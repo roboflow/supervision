@@ -5,6 +5,10 @@ date_modified: 2026-12-05
 
 # Changelog
 
+### Unreleased <small>upcoming</small>
+
+- `sv.IconAnnotator` no longer draws black bars around icons without an alpha channel, such as JPEG or RGB PNG icons, whose aspect ratio differs from `icon_resolution_wh`. The padding added to keep the aspect ratio is now transparent, as it already was for icons with alpha. ([#3168](https://github.com/roboflow/supervision/pull/3168))
+
 ### 0.33.0 <small>Dec 5, 2026</small>
 
 - **Breaking changes, removals and deprecations**: Check native oriented-box payloads, overlap-filter values, removed arguments and deprecated APIs before upgrading.

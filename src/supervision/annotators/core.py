@@ -134,7 +134,8 @@ def _load_icon_from_path(
     Icons are read unchanged to keep their alpha channel, which also keeps a grayscale
     PNG as a 2-D array and a 16-bit PNG at 16 bits. A 16-bit icon is scaled down to 8
     bits and a grayscale icon is expanded to BGR, the depth and layout the icon overlay
-    draws; an icon of any other pixel type is rejected.
+    draws; an icon of any other pixel type is rejected. An icon without alpha gets an
+    opaque one, so the padding that keeps its aspect ratio is transparent.
     """
     icon = cv2.imread(icon_path, cv2.IMREAD_UNCHANGED)
     if icon is None:
@@ -155,6 +156,11 @@ def _load_icon_from_path(
         icon_array = cast(
             npt.NDArray[np.uint8], cv2.cvtColor(icon_array, cv2.COLOR_GRAY2BGR)
         )
+    if icon_array.shape[2] == 3:
+        # Letterboxing pads BGR with opaque black but BGRA with transparent pixels,
+        # so give an opaque icon an alpha channel to keep the scene around it.
+        opaque = np.full((*icon_array.shape[:2], 1), 255, dtype=np.uint8)
+        icon_array = np.concatenate([icon_array, opaque], axis=2)
     result: npt.NDArray[np.uint8] = letterbox_image(
         image=icon_array, resolution_wh=icon_resolution_wh
     )
