@@ -32,10 +32,27 @@ def ensure_cv2_image_for_class_method(
         ValueError: If `scene` is a palette image whose palette is full and has no
             opaque entry to draw with.
     """
+    return _annotate_on_cv2_image(annotate_func, copy_views=True)
+
+
+def _ensure_cv2_image_for_numpy_writes(annotate_func: F) -> F:
+    """Decorates annotators that write into the scene only through NumPy.
+
+    Like :func:`ensure_cv2_image_for_class_method`, but a NumPy view is passed through
+    without a frame copy, because these annotators call OpenCV only to read the scene or
+    to draw into their own scratch arrays, which works for any view layout.
+    """
+    return _annotate_on_cv2_image(annotate_func, copy_views=False)
+
+
+def _annotate_on_cv2_image(annotate_func: F, copy_views: bool) -> F:
+    """Build the annotate wrapper, copying NumPy views for OpenCV when `copy_views`."""
 
     @functools.wraps(annotate_func)
     def wrapper(self: Any, scene: ImageType, *args: Any, **kwargs: Any) -> Any:
         if isinstance(scene, np.ndarray):
+            if not copy_views:
+                return annotate_func(self, scene, *args, **kwargs)
             return _draw_into_scene(
                 lambda image: annotate_func(self, image, *args, **kwargs), scene
             )

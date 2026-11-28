@@ -1,8 +1,11 @@
+import tracemalloc
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 import pytest
+from PIL import Image
 
 import supervision as sv
 from supervision.annotators.base import BaseAnnotator
@@ -16,6 +19,7 @@ LAYOUTS = [
     pytest.param(3, lambda image: image.transpose(1, 0, 2), id="transpose"),
     pytest.param(4, lambda image: image[..., :3], id="bgra-color-channels"),
     pytest.param(1, lambda image: image[:, ::2], id="grayscale-column-step"),
+    pytest.param(1, lambda image: image.T, id="grayscale-transpose"),
 ]
 
 ANNOTATORS = [
@@ -36,6 +40,7 @@ ANNOTATORS = [
     pytest.param(sv.PercentageBarAnnotator, id="percentage-bar"),
     pytest.param(sv.TraceAnnotator, id="trace"),
     pytest.param(sv.HeatMapAnnotator, id="heat-map"),
+    pytest.param(sv.BackgroundOverlayAnnotator, id="background-overlay"),
 ]
 
 
@@ -153,6 +158,100 @@ class TestAnnotateNonContiguousScene:
         # then
         assert result is scene
         np.testing.assert_array_equal(scene, before)
+
+
+NUMPY_WRITING_ANNOTATORS = [
+    pytest.param(sv.BlurAnnotator, id="blur"),
+    pytest.param(sv.PixelateAnnotator, id="pixelate"),
+    pytest.param(sv.MaskAnnotator, id="mask"),
+    pytest.param(sv.ColorAnnotator, id="color"),
+    pytest.param(sv.BackgroundOverlayAnnotator, id="background-overlay"),
+]
+
+VIEW_LAYOUTS = [
+    pytest.param(3, lambda image: image[..., ::-1], id="channel-flip"),
+    pytest.param(3, lambda image: image[:, ::2], id="column-step"),
+    pytest.param(4, lambda image: image[::-1], id="bgra-row-flip"),
+    pytest.param(3, lambda image: image.transpose(1, 0, 2), id="transpose"),
+]
+
+
+def _peak_bytes(annotate: Callable[[], object]) -> int:
+    """Return the peak traced allocation, in bytes, while `annotate` runs."""
+    tracemalloc.start()
+    try:
+        annotate()
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+class TestAnnotateViewWithoutFrameCopy:
+    @pytest.mark.parametrize(("channels", "layout"), VIEW_LAYOUTS)
+    def test_icon_on_view_costs_no_more_memory_than_contiguous_image(
+        self,
+        tmp_path: Path,
+        channels: int,
+        layout: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]],
+    ) -> None:
+        """The icon annotator pastes identical pixels into a view without a copy."""
+        # given
+        icon_path = tmp_path / "icon.png"
+        Image.new("RGBA", (16, 16), (255, 0, 0, 255)).save(icon_path)
+        shape = (256, 512) if channels == 1 else (256, 512, channels)
+        view = layout(np.zeros(shape, np.uint8))
+        contiguous = np.ascontiguousarray(view)
+        detections = _detections_for(view)
+        annotator = sv.IconAnnotator(icon_resolution_wh=(16, 16))
+        contiguous_peak = _peak_bytes(
+            lambda: annotator.annotate(contiguous, detections, icon_path=str(icon_path))
+        )
+
+        expected = annotator.annotate(
+            np.ascontiguousarray(view), detections, icon_path=str(icon_path)
+        )
+
+        # when
+        view_peak = _peak_bytes(
+            lambda: annotator.annotate(view, detections, icon_path=str(icon_path))
+        )
+
+        # then
+        assert view_peak <= contiguous_peak + view.nbytes // 10
+        np.testing.assert_array_equal(view, expected)
+
+    @pytest.mark.parametrize(("channels", "layout"), VIEW_LAYOUTS)
+    @pytest.mark.parametrize("make_annotator", NUMPY_WRITING_ANNOTATORS)
+    def test_view_costs_no_more_memory_than_contiguous_image(
+        self,
+        make_annotator: Callable[[], BaseAnnotator],
+        channels: int,
+        layout: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]],
+    ) -> None:
+        """Annotators writing only through NumPy draw on a view without a frame copy."""
+        # given
+        shape = (256, 512) if channels == 1 else (256, 512, channels)
+        view = layout(np.zeros(shape, np.uint8))
+        contiguous = np.ascontiguousarray(view)
+        detections = _detections_for(view)
+        annotator = make_annotator()
+        contiguous_peak = _peak_bytes(
+            lambda: annotator.annotate(contiguous, detections)
+        )
+
+        # when
+        view_peak = _peak_bytes(lambda: annotator.annotate(view, detections))
+
+        # then
+        # OpenCV copies a non-contiguous input once when the background overlay blends
+        # a BGR scene with `cv2.addWeighted`; this predates the annotate decorator.
+        opencv_input_copy = (
+            view.nbytes
+            if make_annotator is sv.BackgroundOverlayAnnotator and channels == 3
+            else 0
+        )
+        # A frame copy by the decorator would add `view.nbytes`; allow a tenth as slack.
+        assert view_peak <= contiguous_peak + opencv_input_copy + view.nbytes // 10
 
 
 class TestOpencvCanDrawInto:

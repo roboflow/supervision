@@ -54,6 +54,7 @@ from supervision.draw.utils import (
 )
 from supervision.geometry.core import Point, Position, Rect
 from supervision.utils.conversion import (
+    _ensure_cv2_image_for_numpy_writes,
     ensure_cv2_image_for_class_method,
     ensure_pil_image_for_class_method,
 )
@@ -662,7 +663,7 @@ class MaskAnnotator(BaseAnnotator):
         self.opacity = opacity
         self.color_lookup: ColorLookup = color_lookup
 
-    @ensure_cv2_image_for_class_method
+    @_ensure_cv2_image_for_numpy_writes
     def annotate(
         self,
         scene: ImageType,
@@ -879,7 +880,7 @@ class ColorAnnotator(BaseAnnotator):
         self.color_lookup: ColorLookup = color_lookup
         self.opacity = opacity
 
-    @ensure_cv2_image_for_class_method
+    @_ensure_cv2_image_for_numpy_writes
     def annotate(
         self,
         scene: ImageType,
@@ -2226,7 +2227,7 @@ class IconAnnotator(BaseAnnotator):
         self.position = icon_position
         self.offset_xy = offset_xy
 
-    @ensure_cv2_image_for_class_method
+    @_ensure_cv2_image_for_numpy_writes
     def annotate(
         self,
         scene: ImageType,
@@ -2319,7 +2320,7 @@ class BlurAnnotator(BaseAnnotator):
             raise ValueError(f"kernel_size must be >= 1, got {kernel_size}.")
         self.kernel_size: int | None = kernel_size
 
-    @ensure_cv2_image_for_class_method
+    @_ensure_cv2_image_for_numpy_writes
     def annotate(
         self,
         scene: ImageType,
@@ -2944,7 +2945,7 @@ class PixelateAnnotator(BaseAnnotator):
             raise ValueError(f"pixel_size must be >= 1, got {pixel_size}.")
         self.pixel_size: int | None = pixel_size
 
-    @ensure_cv2_image_for_class_method
+    @_ensure_cv2_image_for_numpy_writes
     def annotate(
         self,
         scene: ImageType,
@@ -3658,7 +3659,7 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
         self.opacity = opacity
         self.force_box = force_box
 
-    @ensure_cv2_image_for_class_method
+    @_ensure_cv2_image_for_numpy_writes
     def annotate(self, scene: ImageType, detections: Detections) -> ImageType:
         """Applies a colored overlay to the scene outside of the detected regions.
 
@@ -3694,8 +3695,13 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
         """
         if not isinstance(scene, np.ndarray):
             return scene
+        # C order, so `cv2.addWeighted` can write into it even when `scene` is a
+        # transposed or Fortran-ordered view, which `full_like` would copy.
         colored_mask = np.full_like(
-            scene, _color_for_canvas(self.color.as_bgr(), scene), dtype=np.uint8
+            scene,
+            _color_for_canvas(self.color.as_bgr(), scene),
+            dtype=np.uint8,
+            order="C",
         )
 
         if scene.ndim == 3 and scene.shape[2] == 4:
