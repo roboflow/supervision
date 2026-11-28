@@ -25,6 +25,7 @@ LAYOUTS = [
     pytest.param(3, lambda image: image[..., ::-1], id="channel-flip"),
     pytest.param(3, lambda image: image.transpose(1, 0, 2), id="transpose"),
     pytest.param(4, lambda image: image[..., :3], id="bgra-color-channels"),
+    pytest.param(4, lambda image: image[:, ::2], id="bgra-column-step"),
     pytest.param(1, lambda image: image[:, ::2], id="grayscale-column-step"),
 ]
 
@@ -173,3 +174,36 @@ class TestDrawNonContiguousScene:
         # then
         assert result is view
         np.testing.assert_array_equal(parent, expected_parent)
+
+    def test_flipped_one_pixel_wide_image_is_drawn(self) -> None:
+        """A flipped one-pixel-wide image, which NumPy calls contiguous, is drawn."""
+        # given
+        parent = np.zeros((8, 1, 3), dtype=np.uint8)
+        view = parent[:, ::-1]
+        expected = draw_line(parent.copy(), Point(0, 2), Point(0, 5), sv.Color.RED)
+
+        # when
+        result = draw_line(view, Point(0, 2), Point(0, 5), sv.Color.RED)
+
+        # then
+        assert result is view
+        np.testing.assert_array_equal(parent, expected)
+
+    def test_polygon_zone_with_opacity_returns_new_image(self) -> None:
+        """A translucent polygon zone returns a new image and leaves the view alone."""
+        # given
+        parent = _parent(3)
+        view = parent[..., ::-1]
+        before = parent.copy()
+        annotator = sv.PolygonZoneAnnotator(
+            sv.PolygonZone(TRIANGLE), sv.Color.RED, thickness=1, opacity=0.5
+        )
+        expected = annotator.annotate(np.ascontiguousarray(view))
+
+        # when
+        result = annotator.annotate(view)
+
+        # then
+        assert result is not view
+        np.testing.assert_array_equal(parent, before)
+        np.testing.assert_array_equal(result, expected)
