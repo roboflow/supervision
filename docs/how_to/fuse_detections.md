@@ -76,7 +76,7 @@ fused = sv.Detections.fuse(*passes)
 
 A pass that found nothing still counts as a source. Pass its empty `Detections` as well, so the fused confidence drops for objects that pass missed. If you leave it out, the confidence of the remaining boxes is too high.
 
-Boxes from one pass never fuse with each other. If a pass predicts a low-confidence near-copy of an object next to the real box, the near-copy stays a separate box in the fused result, with its confidence divided by the number of passes, instead of adding a second vote to the object.
+Boxes from one pass never fuse with each other. A low-confidence near-copy cannot add a second vote to a cluster that already contains a detection from that pass, but it can still fuse with detections from other passes into another cluster. With equal source weights, only a near-copy that remains a singleton has its confidence divided by the number of passes.
 
 ## Tune the Fusion
 
@@ -131,7 +131,7 @@ Fusion follows the geometry the detections carry:
 
 - Detections with masks are fused by mask overlap. Each pixel of the fused mask is kept when the members that cover it carry at least half of the cluster's weight.
 - Detections with oriented boxes (`data["xyxyxyxy"]`) are fused as rotated boxes.
-- Pass `overlap_on="box"` to cluster by the plain boxes instead.
+- Pass `overlap_on="box"` to cluster by box overlap instead of mask overlap. Boxes remain rotated when oriented coordinates are present; otherwise `xyxy` is used. With masks, this option unions the members' masks instead of applying weighted pixel voting.
 
 One `Detections` cannot carry both masks and oriented boxes. `Detections.fuse` keeps only the fields that every nonempty input has, so if one model has no masks, the masks are dropped from the result.
 
