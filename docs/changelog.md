@@ -7,7 +7,7 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- Fixed Gaussian Soft-NMS (`sv.Detections.with_soft_nms` and the deprecated `sv.*_soft_non_max_suppression` functions) to re-select the remaining detection with the highest current score at each iteration, matching Bodla et al. (ICCV 2017) instead of decaying scores in a single fixed pass where an already-decayed detection could suppress a higher-scoring neighbor. ([#3098](https://github.com/roboflow/supervision/pull/3098))
+- Fixed Gaussian Soft-NMS (`sv.Detections.with_soft_nms` and the deprecated `sv.*_soft_non_max_suppression` functions) to re-select the remaining detection with the highest current score at each iteration, matching Bodla et al. (ICCV 2017). The fix preserves the previous confidence dtype rules for score thresholding and keeps infinite scores from becoming NaN when the Gaussian multiplier underflows. ([#3098](https://github.com/roboflow/supervision/pull/3098))
 
 - Sped up axis-aligned Weighted Box Fusion overlap calculations while preserving fusion results. ([#3100](https://github.com/roboflow/supervision/pull/3100))
 

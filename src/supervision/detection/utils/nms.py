@@ -345,9 +345,10 @@ def _soft_nms_decay_from_iou_matrix(
 
     Assumes ``ious`` is square with row and column order matching ``categories`` and
     ``scores``, and that ``scores`` are initially ordered descending so tie-breaking
-    favors earlier entries.
+    favors earlier entries. Infinite scores retain their values even when the Gaussian
+    multiplier underflows to zero.
     """
-    score_dtype = np.result_type(scores.dtype, ious.dtype, np.float64)
+    score_dtype = np.result_type(scores.dtype, ious.dtype)
     decayed: npt.NDArray[np.floating] = np.array(scores, dtype=score_dtype, copy=True)
     rows = len(decayed)
     if rows <= 1:
@@ -364,8 +365,12 @@ def _soft_nms_decay_from_iou_matrix(
         remaining[max_idx] = False
         work_scores[max_idx] = -np.inf
 
+        # Multiplying infinity by an underflowed factor would rank NaN first.
         decay_mask = (
-            remaining & (categories == categories[max_idx]) & (ious[max_idx] > 0)
+            remaining
+            & (categories == categories[max_idx])
+            & (ious[max_idx] > 0)
+            & ~np.isinf(decayed)
         )
         if np.any(decay_mask):
             updated = decayed[decay_mask] * np.exp(
