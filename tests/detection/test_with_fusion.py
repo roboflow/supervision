@@ -1706,6 +1706,8 @@ class TestDetectionsFuse:
 
         np.testing.assert_array_equal(result.xyxy, expected.xyxy)
         np.testing.assert_array_equal(result.confidence, expected.confidence)
+        np.testing.assert_array_equal(result.xyxy, [[0, 0, 10, 10], [1, 1, 11, 11]])
+        np.testing.assert_allclose(result.confidence, [0.45, 0.4])
 
     @pytest.mark.parametrize(
         "argument",
