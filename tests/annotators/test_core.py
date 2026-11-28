@@ -473,6 +473,21 @@ class TestBoxCornerAnnotator:
         assert rows.min() >= y1 - half_thickness
         assert rows.max() <= y2 + half_thickness
 
+    def test_short_box_has_complete_outline(self) -> None:
+        """Short corner segments meet to form the complete box outline."""
+        scene = np.zeros((30, 30, 3), dtype=np.uint8)
+        detections = _create_detections(xyxy=[[5, 7, 13, 13]], class_id=[0])
+        annotator = BoxCornerAnnotator(color=Color.WHITE, thickness=1, corner_length=15)
+
+        result = annotator.annotate(scene=scene, detections=detections)
+
+        expected = np.zeros_like(scene)
+        expected[7, 5:14] = 255
+        expected[13, 5:14] = 255
+        expected[7:14, 5] = 255
+        expected[7:14, 13] = 255
+        np.testing.assert_array_equal(result, expected)
+
     def test_keeps_corner_length_for_box_longer_than_it(self) -> None:
         """A box longer than `corner_length` keeps full lines and the gap between."""
         scene = np.zeros((140, 200, 3), dtype=np.uint8)

@@ -1230,9 +1230,9 @@ class BoxCornerAnnotator(BaseAnnotator):
             color: The color or color palette to use for
                 annotating detections.
             thickness: Thickness of the corner lines.
-            corner_length: Length of each corner line. A box shorter than this
-                along an axis gets lines that end at its opposite edge, so the
-                corners never extend past the box.
+            corner_length: Length of each corner line. For a shorter box edge,
+                line endpoints stop at the opposite corner. The stroke can extend
+                beyond the box edges.
             color_lookup: Strategy for mapping colors to annotations.
                 Options are `INDEX`, `CLASS`, `TRACK`.
         """

@@ -7,7 +7,7 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- `sv.BoxCornerAnnotator` no longer draws corners outside a box that is shorter than `corner_length`. Each corner line ran `corner_length` pixels from its corner whatever the box size, so on an 8 × 6 px box the default 15 px lines crossed the opposite corners and the drawing spanned 27 × 29 px. A line now stops at the opposite corner, so a small box shows its full outline. Boxes at least `corner_length` long on both axes are drawn as before. ([#3095](https://github.com/roboflow/supervision/pull/3095))
+- `sv.BoxCornerAnnotator` now stops corner line endpoints at the opposite edge of a box shorter than `corner_length`; the stroke can extend beyond the box edges. Each corner line ran `corner_length` pixels from its corner whatever the box size, so on an 8 × 6 px box the default 15 px lines crossed the opposite corners and the drawing spanned 27 × 29 px. A line now stops at the opposite corner, so a small box shows its full outline. Boxes at least `corner_length` long on both axes are drawn as before. ([#3095](https://github.com/roboflow/supervision/pull/3095))
 
 - Sped up axis-aligned Weighted Box Fusion overlap calculations while preserving fusion results. ([#3100](https://github.com/roboflow/supervision/pull/3100))
 
