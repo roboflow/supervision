@@ -93,6 +93,49 @@ class TestBoxOverlapOneToMany:
 
         assert result.shape == (0,)
 
+    def test_empty_boxes_with_large_candidate_do_not_overflow(self) -> None:
+        """An empty comparison avoids arithmetic on a large candidate."""
+        boxes = np.empty((0, 4), dtype=np.float64)
+        box = np.array([0.0, 0.0, 1e200, 1e200])
+
+        with np.errstate(over="raise"):
+            result = _box_overlap_one_to_many(boxes, box, OverlapMetric.IOU)
+
+        assert result.shape == (0,)
+
+    def test_empty_boxes_reject_unsupported_metric_without_overflow(self) -> None:
+        """An invalid metric is rejected before arithmetic on an empty comparison."""
+        boxes = np.empty((0, 4), dtype=np.float64)
+        box = np.array([0.0, 0.0, 1e200, 1e200])
+
+        with (
+            np.errstate(over="raise"),
+            pytest.raises(ValueError, match="not supported"),
+        ):
+            _box_overlap_one_to_many(boxes, box, "giou")  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        ("overlap_metric", "expected"),
+        [
+            pytest.param(OverlapMetric.IOU, 8 / 29, id="iou"),
+            pytest.param(OverlapMetric.IOS, 0.5, id="ios"),
+        ],
+    )
+    def test_large_origin_partial_overlap(
+        self, overlap_metric: OverlapMetric, expected: float
+    ) -> None:
+        """Partially overlapping boxes at a large origin preserve their overlap."""
+        boxes = np.array([[1e9, 1e9, 1e9 + 3, 1e9 + 7]])
+        box = np.array([1e9 + 1, 1e9 + 2, 1e9 + 5, 1e9 + 6])
+        reference = _box_overlap_float64(boxes, box[np.newaxis, :], overlap_metric)[
+            :, 0
+        ]
+
+        result = _box_overlap_one_to_many(boxes, box, overlap_metric)
+
+        assert result.tolist() == [expected]
+        assert np.array_equal(result, reference)
+
     def test_does_not_modify_its_inputs(self) -> None:
         """The in-place arithmetic works on temporaries, never on the caller's boxes."""
         boxes = _random_boxes(10, seed=3)

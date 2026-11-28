@@ -271,6 +271,14 @@ def _box_overlap_one_to_many(
     Raises:
         ValueError: If `overlap_metric` is neither IOU nor IOS.
     """
+    if len(boxes) == 0:
+        if overlap_metric not in (OverlapMetric.IOU, OverlapMetric.IOS):
+            raise ValueError(
+                f"overlap_metric {overlap_metric} is not supported, "
+                "only 'IOU' and 'IOS' are supported"
+            )
+        return np.empty(0, dtype=np.float64)
+
     x_min, y_min, x_max, y_max = boxes.T
     box_x_min, box_y_min, box_x_max, box_y_max = box
     # Intersection extents, clipped at zero. `np.maximum(..., 0.0)` returns what
