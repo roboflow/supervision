@@ -13,7 +13,7 @@ from supervision.geometry.core import (
     Rect,
     _transform_points,
 )
-from supervision.utils.conversion import ensure_cv2_drawable_scene
+from supervision.utils.conversion import _draw_into_scene, ensure_cv2_drawable_scene
 
 #: Largest absolute pixel coordinate a mapped point may have and still be drawn: it
 #: fits int32 for OpenCV and bounds OpenCV `fillPoly` work, which grows with the
@@ -116,6 +116,25 @@ def _fill_over_bgra(
     region[covered] = composited[covered]
 
 
+def _blend_filled_scene(
+    scene: npt.NDArray[np.uint8],
+    scene_with_annotations: npt.NDArray[np.uint8],
+    opacity: float,
+) -> None:
+    """Blend a filled scratch image back through an OpenCV-compatible destination."""
+    _draw_into_scene(
+        lambda drawable: cv2.addWeighted(
+            scene_with_annotations,
+            opacity,
+            drawable,
+            1 - opacity,
+            gamma=0,
+            dst=drawable,
+        ),
+        scene,
+    )
+
+
 @ensure_cv2_drawable_scene
 def draw_line(
     scene: npt.NDArray[np.uint8],
@@ -203,7 +222,6 @@ def draw_rectangle(
     return scene
 
 
-@ensure_cv2_drawable_scene
 def draw_filled_rectangle(
     scene: npt.NDArray[np.uint8],
     rect: Rect,
@@ -240,14 +258,9 @@ def draw_filled_rectangle(
         # below cannot reduce its empty alpha plane, so return it as it is.
         return scene
     if opacity == 1:
-        cv2.rectangle(
-            scene,
-            rect.top_left.as_xy_int_tuple(),
-            rect.bottom_right.as_xy_int_tuple(),
-            _color_for_scene(color, scene),
-            -1,
-        )
+        draw_rectangle(scene, rect, color, thickness=-1)
     elif _has_transparency(scene):
+        # OpenCV draws only the mask. Write covered pixels directly to the view.
         coverage = np.zeros(scene.shape[:2], dtype=np.uint8)
         cv2.rectangle(
             coverage,
@@ -259,16 +272,8 @@ def draw_filled_rectangle(
         _fill_over_bgra(scene, coverage, color, opacity)
     else:
         scene_with_annotations = scene.copy()
-        cv2.rectangle(
-            scene_with_annotations,
-            rect.top_left.as_xy_int_tuple(),
-            rect.bottom_right.as_xy_int_tuple(),
-            _color_for_scene(color, scene),
-            -1,
-        )
-        cv2.addWeighted(
-            scene_with_annotations, opacity, scene, 1 - opacity, gamma=0, dst=scene
-        )
+        draw_rectangle(scene_with_annotations, rect, color, thickness=-1)
+        _blend_filled_scene(scene, scene_with_annotations, opacity)
 
     return scene
 
@@ -396,7 +401,6 @@ def draw_polygon(
     return scene
 
 
-@ensure_cv2_drawable_scene
 def draw_filled_polygon(
     scene: npt.NDArray[np.uint8],
     polygon: npt.NDArray[np.int_],
@@ -432,7 +436,12 @@ def draw_filled_polygon(
         # below cannot reduce its empty alpha plane, so return it as it is.
         return scene
     if opacity == 1:
-        cv2.fillPoly(scene, [polygon], color=_color_for_scene(color, scene))
+        _draw_into_scene(
+            lambda drawable: cv2.fillPoly(
+                drawable, [polygon], color=_color_for_scene(color, drawable)
+            ),
+            scene,
+        )
     elif _has_transparency(scene):
         coverage = np.zeros(scene.shape[:2], dtype=np.uint8)
         cv2.fillPoly(coverage, [polygon], color=(255,))
@@ -442,14 +451,11 @@ def draw_filled_polygon(
         cv2.fillPoly(
             scene_with_annotations, [polygon], color=_color_for_scene(color, scene)
         )
-        cv2.addWeighted(
-            scene_with_annotations, opacity, scene, 1 - opacity, gamma=0, dst=scene
-        )
+        _blend_filled_scene(scene, scene_with_annotations, opacity)
 
     return scene
 
 
-@ensure_cv2_drawable_scene
 def draw_text(
     scene: npt.NDArray[np.uint8],
     text: str,
@@ -514,13 +520,10 @@ def draw_text(
         height=text_height,
     ).pad(text_padding)
 
-    if background_color is not None:
-        scene = draw_filled_rectangle(
-            scene=scene, rect=text_rect, color=background_color
-        )
-
     text_origin = (text_anchor_x - text_width // 2, text_anchor_y + text_height // 2)
     if scene.ndim == 3 and scene.shape[2] == 4:
+        if background_color is not None:
+            draw_filled_rectangle(scene, text_rect, background_color)
         # OpenCV 5 writes glyph coverage into the alpha channel even for an opaque
         # color, so draw the colors and the coverage separately, and only on the
         # part of the scene the glyphs can reach.
@@ -563,16 +566,23 @@ def draw_text(
         region[opaque, :3] = bgr[opaque]
         return scene
 
-    cv2.putText(
-        img=scene,
-        text=text,
-        org=text_origin,
-        fontFace=text_font,
-        fontScale=text_scale,
-        color=text_color.as_bgr(),
-        thickness=text_thickness,
-        lineType=cv2.LINE_AA,
-    )
+    def draw_on_scene(drawable: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Draw the background and glyphs through the same normalized destination."""
+        if background_color is not None:
+            draw_filled_rectangle(drawable, text_rect, background_color)
+        cv2.putText(
+            img=drawable,
+            text=text,
+            org=text_origin,
+            fontFace=text_font,
+            fontScale=text_scale,
+            color=text_color.as_bgr(),
+            thickness=text_thickness,
+            lineType=cv2.LINE_AA,
+        )
+        return drawable
+
+    _draw_into_scene(draw_on_scene, scene)
     return scene
 
 

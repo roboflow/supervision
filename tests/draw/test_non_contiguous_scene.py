@@ -32,6 +32,24 @@ LAYOUTS = [
 TRIANGLE = np.array([[6, 6], [40, 8], [20, 30]], dtype=np.int64)
 LINE_ZONE = sv.LineZone(start=Point(4, 20), end=Point(28, 20))
 
+HALF_OPACITY_FILLS = [
+    pytest.param(
+        lambda scene: draw_filled_rectangle(
+            scene, Rect(1, 1, 2, 2), sv.Color.RED, opacity=0.5
+        ),
+        id="rectangle",
+    ),
+    pytest.param(
+        lambda scene: draw_filled_polygon(
+            scene,
+            np.array([[1, 1], [3, 1], [3, 3], [1, 3]], dtype=np.int32),
+            sv.Color.RED,
+            opacity=0.5,
+        ),
+        id="polygon",
+    ),
+]
+
 DRAWINGS = [
     pytest.param(
         lambda scene: draw_line(scene, Point(2, 3), Point(30, 25), sv.Color.RED),
@@ -125,6 +143,44 @@ class TestDrawNonContiguousScene:
         assert result is view
         assert not np.array_equal(parent, _parent(channels))
         np.testing.assert_array_equal(parent, expected_parent)
+
+    @pytest.mark.parametrize("draw", HALF_OPACITY_FILLS)
+    def test_opaque_bgra_view_matches_contiguous_fill(
+        self, draw: Callable[[Scene], Scene]
+    ) -> None:
+        """Half-opacity fills preserve pixels outside an opaque BGRA view."""
+        # given
+        parent = np.full((8, 16, 4), 255, dtype=np.uint8)
+        view = parent[:, ::2]
+        expected = parent.copy()
+        expected[:, ::2] = draw(view.copy())
+
+        # when
+        result = draw(view)
+
+        # then
+        assert result is view
+        assert not np.array_equal(parent, np.full_like(parent, 255))
+        np.testing.assert_array_equal(parent, expected)
+
+    @pytest.mark.parametrize("draw", HALF_OPACITY_FILLS)
+    def test_translucent_fill_updates_overlapping_bgra_view(
+        self, draw: Callable[[Scene], Scene]
+    ) -> None:
+        """Half-opacity fills update the shared pixels of a broadcast BGRA view."""
+        # given
+        parent = np.zeros((8, 1, 4), dtype=np.uint8)
+        view = np.broadcast_to(parent, (8, 8, 4))
+        view.setflags(write=True)
+        expected = parent.copy()
+        expected[1:4, 0] = [0, 0, 255, 128]
+
+        # when
+        result = draw(view)
+
+        # then
+        assert result is view
+        np.testing.assert_array_equal(parent, expected)
 
     def test_read_only_view_is_left_unchanged(self) -> None:
         """A read-only view is passed through and never written to."""
