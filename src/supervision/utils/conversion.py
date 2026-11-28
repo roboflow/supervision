@@ -1,4 +1,5 @@
 import functools
+import inspect
 from collections.abc import Callable
 from typing import Any, TypeVar, cast
 
@@ -35,14 +36,9 @@ def ensure_cv2_image_for_class_method(
     @functools.wraps(annotate_func)
     def wrapper(self: Any, scene: ImageType, *args: Any, **kwargs: Any) -> Any:
         if isinstance(scene, np.ndarray):
-            if not _needs_contiguous_copy(scene):
-                return annotate_func(self, scene, *args, **kwargs)
-            # Draw on a copy OpenCV accepts, then write it back to keep the
-            # in-place contract for slices, flips and transposes. `copy()` always
-            # makes positive strides; `np.ascontiguousarray` returns a one-pixel
-            # wide flip unchanged because NumPy already treats it as contiguous.
-            scene[...] = annotate_func(self, scene.copy(), *args, **kwargs)
-            return scene
+            return _draw_into_scene(
+                lambda image: annotate_func(self, image, *args, **kwargs), scene
+            )
 
         if isinstance(scene, Image.Image):
             scene_np = pillow_to_cv2(scene)
@@ -54,6 +50,56 @@ def ensure_cv2_image_for_class_method(
         raise TypeError(f"Unsupported image type: {type(scene)}")
 
     return cast(F, wrapper)
+
+
+def ensure_cv2_drawable_scene(draw_func: F) -> F:
+    """Decorates drawing functions and methods that draw into an image and return it.
+
+    The image is the first parameter after `self`, passed by position or keyword. When
+    OpenCV cannot draw into the layout of a NumPy image, as for column steps, flips,
+    channel subsets and transposes, the function draws on a copy that is written back,
+    so the image and its parent array get the drawing and the image itself is returned.
+    Other images are passed through unchanged.
+    """
+    parameters = list(inspect.signature(draw_func).parameters)
+    image_index = 1 if parameters[0] == "self" else 0
+    image_name = parameters[image_index]
+
+    @functools.wraps(draw_func)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if len(args) > image_index:
+            before, image, after = (
+                args[:image_index],
+                args[image_index],
+                args[image_index + 1 :],
+            )
+            return _draw_into_scene(
+                lambda drawable: draw_func(*before, drawable, *after, **kwargs), image
+            )
+        if image_name in kwargs:
+            image = kwargs.pop(image_name)
+            return _draw_into_scene(
+                lambda drawable: draw_func(*args, **{image_name: drawable}, **kwargs),
+                image,
+            )
+        # A missing image argument raises the decorated function's own TypeError.
+        return draw_func(*args, **kwargs)
+
+    return cast(F, wrapper)
+
+
+def _draw_into_scene(
+    draw: Callable[[npt.NDArray[Any]], Any], scene: npt.NDArray[Any]
+) -> Any:
+    """Call `draw` on `scene`, or on a copy written back when OpenCV needs one."""
+    if not isinstance(scene, np.ndarray) or not _needs_contiguous_copy(scene):
+        return draw(scene)
+    # Draw on a copy OpenCV accepts, then write it back to keep the in-place
+    # contract for slices, flips and transposes. `copy()` always makes positive
+    # strides; `np.ascontiguousarray` returns a one-pixel wide flip unchanged
+    # because NumPy already treats it as contiguous.
+    scene[...] = draw(scene.copy())
+    return scene
 
 
 def _needs_contiguous_copy(scene: npt.NDArray[Any]) -> bool:

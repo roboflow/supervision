@@ -13,6 +13,7 @@ from supervision.geometry.core import (
     Rect,
     _transform_points,
 )
+from supervision.utils.conversion import ensure_cv2_drawable_scene
 
 #: Largest absolute pixel coordinate a mapped point may have and still be drawn: it
 #: fits int32 for OpenCV and bounds OpenCV `fillPoly` work, which grows with the
@@ -115,6 +116,7 @@ def _fill_over_bgra(
     region[covered] = composited[covered]
 
 
+@ensure_cv2_drawable_scene
 def draw_line(
     scene: npt.NDArray[np.uint8],
     start: Point,
@@ -159,6 +161,7 @@ def draw_line(
     return scene
 
 
+@ensure_cv2_drawable_scene
 def draw_rectangle(
     scene: npt.NDArray[np.uint8],
     rect: Rect,
@@ -200,6 +203,7 @@ def draw_rectangle(
     return scene
 
 
+@ensure_cv2_drawable_scene
 def draw_filled_rectangle(
     scene: npt.NDArray[np.uint8],
     rect: Rect,
@@ -269,6 +273,7 @@ def draw_filled_rectangle(
     return scene
 
 
+@ensure_cv2_drawable_scene
 def draw_rounded_rectangle(
     scene: npt.NDArray[np.uint8],
     rect: Rect,
@@ -350,6 +355,7 @@ def draw_rounded_rectangle(
     return scene
 
 
+@ensure_cv2_drawable_scene
 def draw_polygon(
     scene: npt.NDArray[np.uint8],
     polygon: npt.NDArray[np.int_],
@@ -390,6 +396,7 @@ def draw_polygon(
     return scene
 
 
+@ensure_cv2_drawable_scene
 def draw_filled_polygon(
     scene: npt.NDArray[np.uint8],
     polygon: npt.NDArray[np.int_],
@@ -442,6 +449,7 @@ def draw_filled_polygon(
     return scene
 
 
+@ensure_cv2_drawable_scene
 def draw_text(
     scene: npt.NDArray[np.uint8],
     text: str,
