@@ -296,6 +296,63 @@ class TestDetectionsWithSoftNms:
         assert result.confidence.dtype == np.float64
         assert result.confidence[1] > 0.0
 
+    @pytest.mark.parametrize("count", [1, 2])
+    def test_float32_scores_with_uint8_class_ids_are_excluded_at_equal_threshold(
+        self, count: int
+    ) -> None:
+        """Retain threshold precision with or without decay."""
+        detections = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [1, 1, 11, 11]], dtype=np.float32)[:count],
+            confidence=np.full(count, 0.8, dtype=np.float32),
+            class_id=np.ones(count, dtype=np.uint8),
+        )
+
+        result = detections.with_soft_nms(score_threshold=0.8)
+
+        assert result.confidence is not None
+        assert result.confidence.dtype == np.float32
+        assert len(result) == 0
+
+    @pytest.mark.parametrize("kind", ["box", "dense-mask", "compact-mask", "obb"])
+    @pytest.mark.parametrize(
+        ("score_threshold", "kept", "expected_scores"),
+        [
+            pytest.param(None, [0, 1, 2], [0.90, -np.inf, 0.75], id="unfiltered"),
+            pytest.param(0.7, [0, 2], [0.90, 0.75], id="thresholded"),
+        ],
+    )
+    def test_negative_infinity_bridge_cannot_suppress_finite_neighbor(
+        self,
+        kind: str,
+        score_threshold: float | None,
+        kept: list[int],
+        expected_scores: list[float],
+    ) -> None:
+        """Keep the finite neighbor when the bridge's decay factor underflows."""
+        rectangles = [[0, 0, 10, 10], [0, 4, 10, 14], [0, 10, 10, 20]]
+        detections = _make_rectangle_detections(kind, rectangles)
+        detections.confidence = np.array([0.90, -np.inf, 0.75])
+
+        result = detections.with_soft_nms(sigma=0.0001, score_threshold=score_threshold)
+
+        np.testing.assert_array_equal(result.xyxy, detections.xyxy[kept])
+        np.testing.assert_array_equal(result.confidence, expected_scores)
+
+    @pytest.mark.parametrize("kind", ["box", "dense-mask", "compact-mask", "obb"])
+    def test_decayed_bridge_detection_does_not_suppress_higher_neighbor(
+        self, kind: str
+    ) -> None:
+        """Decaying B below C keeps C above score_threshold across geometries."""
+        rectangles = [[0, 0, 10, 10], [0, 4, 10, 14], [0, 10, 10, 20]]
+        detections = _make_rectangle_detections(kind, rectangles)
+        detections.confidence = np.array([0.90, 0.80, 0.75], dtype=np.float32)
+
+        result = detections.with_soft_nms(sigma=0.5, score_threshold=0.7)
+
+        assert len(result) == 2
+        assert result.confidence is not None
+        np.testing.assert_allclose(result.confidence, [0.90, 0.75], rtol=1e-6)
+
 
 class TestDetectionsWithNMS:
     """NMS behaviour tests for 64-bit integer coordinates."""
