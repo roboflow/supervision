@@ -69,3 +69,21 @@ comments: true
 </div>
 
 :::supervision.draw.color.ColorPalette
+
+<div class="md-typeset">
+    <h2><a href="#supervision.annotators.utils.hex_to_rgba">hex_to_rgba</a></h2>
+</div>
+
+:::supervision.annotators.utils.hex_to_rgba
+
+<div class="md-typeset">
+    <h2><a href="#supervision.annotators.utils.rgba_to_hex">rgba_to_hex</a></h2>
+</div>
+
+:::supervision.annotators.utils.rgba_to_hex
+
+<div class="md-typeset">
+    <h2><a href="#supervision.annotators.utils.is_valid_hex">is_valid_hex</a></h2>
+</div>
+
+:::supervision.annotators.utils.is_valid_hex
