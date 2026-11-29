@@ -54,6 +54,16 @@ from supervision.draw.color import Color, ColorPalette, unify_to_bgr
             None,
             pytest.raises(ValueError, match="Invalid characters in color"),
         ),
+        (
+            "##ff00ff",
+            None,
+            pytest.raises(ValueError, match="Invalid characters in color"),
+        ),
+        (
+            "###fff",
+            None,
+            pytest.raises(ValueError, match="Invalid characters in color"),
+        ),
     ],
 )
 def test_color_from_hex(
@@ -348,6 +358,12 @@ def test_empty_palette_lookup_raises() -> None:
 
     with pytest.raises(ValueError, match="at least one color"):
         palette.by_idx(0)
+
+
+def test_palette_from_hex_rejects_multiple_prefixes() -> None:
+    """A hex string with more than one leading # is rejected, as in Color.from_hex."""
+    with pytest.raises(ValueError, match="Invalid characters in color"):
+        ColorPalette.from_hex(["##ff0000"])
 
 
 def test_unify_to_bgr_passes_through_bgr_tuple() -> None:

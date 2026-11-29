@@ -53,7 +53,7 @@ ROBOFLOW_COLOR_PALETTE = ["C28DFC", "A351FB", "8315F9", "6706CE", "5905B3", "4D0
 
 
 def _validate_color_hex(color_hex: str) -> None:
-    color_hex = color_hex.lstrip("#")
+    color_hex = color_hex.removeprefix("#")
     if not all(c in "0123456789abcdefABCDEF" for c in color_hex):
         raise ValueError("Invalid characters in color hash")
     if len(color_hex) not in (3, 4, 6, 8):
@@ -141,7 +141,7 @@ class Color:
             ```
         """
         _validate_color_hex(color_hex)
-        color_hex = color_hex.lstrip("#")
+        color_hex = color_hex.removeprefix("#")
         if len(color_hex) == 3:
             color_hex = "".join(c * 2 for c in color_hex)
         elif len(color_hex) == 4:
