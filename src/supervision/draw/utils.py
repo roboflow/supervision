@@ -15,6 +15,10 @@ from supervision.geometry.core import (
 )
 from supervision.utils.conversion import _draw_into_scene, _ensure_cv2_drawable_scene
 
+#: Annotation for the nested drawing callbacks, built once: an inline
+#: `npt.NDArray[np.uint8]` would be evaluated on every call that defines them.
+_UInt8Image = npt.NDArray[np.uint8]
+
 #: Largest absolute pixel coordinate a mapped point may have and still be drawn: it
 #: fits int32 for OpenCV and bounds OpenCV `fillPoly` work, which grows with the
 #: coordinate magnitude; the NumPy fallback clips shapes to the canvas.
@@ -566,7 +570,7 @@ def draw_text(
         region[opaque, :3] = bgr[opaque]
         return scene
 
-    def draw_on_scene(drawable: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+    def draw_on_scene(drawable: _UInt8Image) -> _UInt8Image:
         """Draw the background and glyphs through the same normalized destination."""
         if background_color is not None:
             draw_filled_rectangle(drawable, text_rect, background_color)
