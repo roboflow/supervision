@@ -213,6 +213,37 @@ class TestDetectionsSmoother:
         assert len(result) == 1
         assert_allclose(result.xyxy, [[0, 0, 10, 10]])
 
+    @pytest.mark.parametrize("both_have_masks", [False, True])
+    def test_get_smoothed_detections_combines_cached_tracks_with_optional_masks(
+        self, both_have_masks: bool
+    ) -> None:
+        """Keep both cached tracks and return masks only if both tracks have them."""
+        smoother = DetectionsSmoother(length=3)
+        first = _track(0, 0.5, tracker_id=1)
+        second = _track(10, 0.5, tracker_id=2)
+        first_mask = np.zeros((1, 20, 20), dtype=bool)
+        first_mask[:, :10, :10] = True
+        second_mask = np.zeros_like(first_mask)
+        second_mask[:, :10, 10:] = True
+        first.mask = first_mask
+        second.mask = second_mask if both_have_masks else None
+        smoother.update_with_detections(first)
+        smoother.update_with_detections(second)
+
+        result = smoother.get_smoothed_detections()
+
+        assert result.tracker_id is not None
+        order = np.argsort(result.tracker_id)
+        np.testing.assert_array_equal(result.tracker_id[order], [1, 2])
+        assert_allclose(result.xyxy[order], [[0, 0, 10, 10], [10, 0, 20, 10]])
+        if both_have_masks:
+            assert isinstance(result.mask, np.ndarray)
+            np.testing.assert_array_equal(
+                result.mask[order], np.concatenate((first_mask, second_mask))
+            )
+        else:
+            assert result.mask is None
+
     def test_untracked_frame_after_reset_leaves_no_tracks(self) -> None:
         """An untracked frame after `reset` does not resurrect any cached track."""
         smoother = DetectionsSmoother(length=3)
