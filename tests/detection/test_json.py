@@ -801,6 +801,41 @@ class TestJSONSinkNonFiniteValues:
         assert write_bytes < os.path.getsize(file_name) // 10
         assert len(_load_strict(file_name)) == 50 * len(detections)
 
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(np.array(["one", "two"]), id="string-array"),
+            pytest.param(
+                np.array([1.0, {"label": "one"}], dtype=object), id="object-array"
+            ),
+            pytest.param(
+                np.array([(1.0, 2)], dtype=[("score", "f8"), ("id", "i4")]),
+                id="structured-array",
+            ),
+        ],
+    )
+    def test_finite_nonnumeric_arrays_are_not_copied(self, value: np.ndarray) -> None:
+        """Reuse finite arrays and their enclosing rows during sanitization."""
+        rows = [{"value": value}]
+
+        sanitized = sv.JSONSink._replace_non_finite(rows)
+
+        assert sanitized is rows
+        assert sanitized[0]["value"] is value
+
+    def test_object_array_nested_non_finite_values_become_null(
+        self, tmp_path: Any
+    ) -> None:
+        """Sanitize non-finite values nested inside an object array."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        value = np.array([{"scores": [1.0, np.nan]}, "label"], dtype=object)
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"value": value})
+
+        assert _load_strict(file_name)[0]["value"] == [{"scores": [1.0, None]}, "label"]
+
     def test_late_non_finite_value_leaves_one_valid_document(
         self, tmp_path: Any
     ) -> None:

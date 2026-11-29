@@ -101,9 +101,7 @@ class JSONSink:
     def _json_default(value: Any) -> Any:
         """Return a JSON-serializable equivalent of a NumPy scalar or array.
 
-        Used as the ``default`` hook of :func:`json.dump` and by
-        :meth:`~supervision.detection.tools.json_sink.JSONSink._replace_non_finite`
-        when a non-finite value needs replacing. Converts
+        Used as the ``default`` hook of :func:`json.dump`. Converts
         :class:`numpy.generic` scalars via ``.item()`` and
         :class:`numpy.ndarray` instances via ``.tolist()``.
 
@@ -162,7 +160,9 @@ class JSONSink:
                 value.dtype.kind == "f" and np.isfinite(value).all()
             ):
                 return value
-            return JSONSink._replace_non_finite(value.tolist())
+            converted = value.tolist()
+            replaced = JSONSink._replace_non_finite(converted)
+            return value if replaced is converted else replaced
         if isinstance(value, dict):
             return JSONSink._replace_in_dict(value)
         if isinstance(value, (list, tuple)):
