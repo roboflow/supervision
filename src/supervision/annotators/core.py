@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from functools import lru_cache
 from math import sqrt
 from types import ModuleType
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -3695,13 +3695,15 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
         """
         if not isinstance(scene, np.ndarray):
             return scene
-        # C order, so `cv2.addWeighted` can write into it even when `scene` is a
-        # transposed or Fortran-ordered view, which `full_like` would copy.
+        # OpenCV's `addWeighted` can only write into a C-ordered overlay, so use C
+        # order with OpenCV even for a transposed or Fortran-ordered scene. The NumPy
+        # backend blends faster when the overlay keeps the scene's own layout.
+        mask_order: Literal["C", "K"] = "C" if cv2._IS_CV2_AVAILABLE else "K"
         colored_mask = np.full_like(
             scene,
             _color_for_canvas(self.color.as_bgr(), scene),
             dtype=np.uint8,
-            order="C",
+            order=mask_order,
         )
 
         if scene.ndim == 3 and scene.shape[2] == 4:
