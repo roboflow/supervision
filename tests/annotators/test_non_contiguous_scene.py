@@ -199,7 +199,9 @@ class TestAnnotateViewWithoutFrameCopy:
         icon_path = tmp_path / "icon.png"
         Image.new("RGBA", (16, 16), (255, 0, 0, 255)).save(icon_path)
         shape = (256, 512) if channels == 1 else (256, 512, channels)
-        view = layout(np.zeros(shape, np.uint8))
+        view = layout(
+            np.random.default_rng(0).integers(0, 255, size=shape, dtype=np.uint8)
+        )
         contiguous = np.ascontiguousarray(view)
         detections = _detections_for(view)
         annotator = sv.IconAnnotator(icon_resolution_wh=(16, 16))
@@ -231,7 +233,9 @@ class TestAnnotateViewWithoutFrameCopy:
         """Annotators writing only through NumPy draw on a view without a frame copy."""
         # given
         shape = (256, 512) if channels == 1 else (256, 512, channels)
-        view = layout(np.zeros(shape, np.uint8))
+        view = layout(
+            np.random.default_rng(0).integers(0, 255, size=shape, dtype=np.uint8)
+        )
         contiguous = np.ascontiguousarray(view)
         detections = _detections_for(view)
         annotator = make_annotator()

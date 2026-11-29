@@ -38,9 +38,10 @@ def ensure_cv2_image_for_class_method(
 def _ensure_cv2_image_for_numpy_writes(annotate_func: F) -> F:
     """Decorates annotators that write into the scene only through NumPy.
 
-    Like :func:`ensure_cv2_image_for_class_method`, but a NumPy view is passed through
-    without a frame copy, because these annotators call OpenCV only to read the scene or
-    to draw into their own scratch arrays, which works for any view layout.
+    Like :func:`~supervision.utils.conversion.ensure_cv2_image_for_class_method`, but a
+    NumPy view is passed through without a frame copy, because these annotators call
+    OpenCV only to read the scene or to draw into their own scratch arrays, which works
+    for any view layout.
     """
     return _annotate_on_cv2_image(annotate_func, copy_views=False)
 
