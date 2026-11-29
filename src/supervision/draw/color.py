@@ -53,6 +53,7 @@ ROBOFLOW_COLOR_PALETTE = ["C28DFC", "A351FB", "8315F9", "6706CE", "5905B3", "4D0
 
 
 def _validate_color_hex(color_hex: str) -> None:
+    """Validate a 3-, 4-, 6-, or 8-digit hex color with an optional leading hash."""
     color_hex = color_hex.removeprefix("#")
     if not all(c in "0123456789abcdefABCDEF" for c in color_hex):
         raise ValueError("Invalid characters in color hash")
