@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `DetectionsSmoother.get_smoothed_detections()` now returns every requested track when only some cached tracks have masks. The combined result omits masks in that case, and individual track queries retain their masks.
+
 - `DetectionDataset.as_pascal_voc` now writes a mask made of disconnected parts as one object instead of one object per part. A person split in two by an occluder was written as two `person` objects, so `from_pascal_voc` reloaded two instances with half the mask each. The parts are now `<polygon>` children of one object whose box spans them, which `from_pascal_voc` already merges back into one mask, as `as_yolo` and `as_labelme` keep such a mask one instance. Masks with a single part export exactly as before. ([#3096](https://github.com/roboflow/supervision/pull/3096))
 
 - Fixed Gaussian Soft-NMS (`sv.Detections.with_soft_nms` and the deprecated `sv.*_soft_non_max_suppression` functions) to re-select the remaining detection with the highest current score at each iteration, matching Bodla et al. (ICCV 2017). The fix preserves the previous confidence dtype rules for score thresholding and keeps infinite scores from becoming NaN when the Gaussian multiplier underflows. ([#3098](https://github.com/roboflow/supervision/pull/3098))
