@@ -196,6 +196,39 @@ class TestDrawNonContiguousScene:
             draw_line(view, Point(1, 2), Point(2, 2), sv.Color.RED, thickness=1)
         np.testing.assert_array_equal(parent, np.zeros_like(parent))
 
+    @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV addWeighted only")
+    @pytest.mark.parametrize("draw", HALF_OPACITY_FILLS)
+    def test_translucent_fill_on_overlapping_rows_is_rejected(
+        self, draw: Callable[[Scene], Scene]
+    ) -> None:
+        """Reject rows that share memory before OpenCV blends into them."""
+        # given
+        parent = np.zeros(128, dtype=np.uint8)
+        view = np.lib.stride_tricks.as_strided(parent, shape=(15, 15), strides=(4, 1))
+
+        # when / then
+        with pytest.raises(ValueError, match="overlapping"):
+            draw(view)
+        assert not parent.any()
+
+    @pytest.mark.skipif(cv2._IS_CV2_AVAILABLE, reason="NumPy backend only")
+    def test_translucent_fill_on_uncertain_layout_blends_on_numpy_backend(
+        self,
+    ) -> None:
+        """A view the overlap check can't prove distinct still blends without OpenCV."""
+        # given
+        parent = np.zeros(11, dtype=np.uint8)
+        view = np.ndarray((3, 3), np.uint8, buffer=parent, strides=(3, 2))
+
+        # when
+        result = draw_filled_rectangle(
+            view, Rect(0, 0, 1, 1), sv.Color.WHITE, opacity=0.5
+        )
+
+        # then
+        assert result is view
+        np.testing.assert_array_equal(view, [[128, 128, 0], [128, 128, 0], [0, 0, 0]])
+
     def test_read_only_view_is_left_unchanged(self) -> None:
         """A read-only view is passed through and never written to."""
         # given
