@@ -52,7 +52,7 @@ def ensure_cv2_image_for_class_method(
     return cast(F, wrapper)
 
 
-def ensure_cv2_drawable_scene(draw_func: F) -> F:
+def _ensure_cv2_drawable_scene(draw_func: F) -> F:
     """Decorates drawing functions and methods that draw into an image and return it.
 
     The image is the first parameter after `self`, passed by position or keyword. When
