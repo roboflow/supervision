@@ -32,10 +32,28 @@ def ensure_cv2_image_for_class_method(
         ValueError: If `scene` is a palette image whose palette is full and has no
             opaque entry to draw with.
     """
+    return _annotate_on_cv2_image(annotate_func, copy_views=True)
+
+
+def _ensure_cv2_image_for_numpy_writes(annotate_func: F) -> F:
+    """Decorates annotators that write into the scene only through NumPy.
+
+    Like :func:`~supervision.utils.conversion.ensure_cv2_image_for_class_method`, but a
+    NumPy view is passed through without a frame copy, because these annotators call
+    OpenCV only to read the scene or to draw into their own scratch arrays, which works
+    for any view layout.
+    """
+    return _annotate_on_cv2_image(annotate_func, copy_views=False)
+
+
+def _annotate_on_cv2_image(annotate_func: F, copy_views: bool) -> F:
+    """Build the annotate wrapper, copying NumPy views for OpenCV when `copy_views`."""
 
     @functools.wraps(annotate_func)
     def wrapper(self: Any, scene: ImageType, *args: Any, **kwargs: Any) -> Any:
         if isinstance(scene, np.ndarray):
+            if not copy_views:
+                return annotate_func(self, scene, *args, **kwargs)
             return _draw_into_scene(
                 lambda image: annotate_func(self, image, *args, **kwargs), scene
             )
@@ -94,12 +112,37 @@ def _draw_into_scene(
     """Call `draw` on `scene`, or on a copy written back when OpenCV needs one."""
     if not isinstance(scene, np.ndarray) or not _needs_contiguous_copy(scene):
         return draw(scene)
+    _reject_overlapping_pixels(scene)
     # Draw on a copy OpenCV accepts, then write it back to keep the in-place
     # contract for slices, flips and transposes. `copy()` always makes positive
     # strides; `np.ascontiguousarray` returns a one-pixel wide flip unchanged
     # because NumPy already treats it as contiguous.
     scene[...] = draw(scene.copy())
     return scene
+
+
+def _reject_overlapping_pixels(scene: npt.NDArray[Any]) -> None:
+    """Raise if `scene` pixels may share memory, since copy-back would lose writes.
+
+    Sorted strides establish a safe bound: each axis stride must clear the span of all
+    smaller-stride axes. Layouts that cannot be proven disjoint, such as broadcast
+    views, are rejected rather than silently losing writes.
+
+    Raises:
+        ValueError: If pixel byte ranges of `scene` may overlap.
+    """
+    if not scene.size:
+        # An empty image has no pixels to lose, and its strides carry no meaning.
+        return
+    span = scene.itemsize
+    for stride, size in sorted(
+        (abs(stride), size)
+        for size, stride in zip(scene.shape, scene.strides)
+        if size > 1
+    ):
+        if stride < span:
+            raise ValueError("Cannot draw into potentially overlapping image pixels.")
+        span += (size - 1) * stride
 
 
 def _needs_contiguous_copy(scene: npt.NDArray[Any]) -> bool:

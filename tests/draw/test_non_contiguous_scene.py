@@ -5,6 +5,7 @@ import numpy.typing as npt
 import pytest
 
 import supervision as sv
+from supervision import _cv2 as cv2
 from supervision.draw.utils import (
     draw_filled_polygon,
     draw_filled_rectangle,
@@ -181,6 +182,19 @@ class TestDrawNonContiguousScene:
         # then
         assert result is view
         np.testing.assert_array_equal(parent, expected)
+
+    @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV copy-back only")
+    def test_overlapping_view_is_rejected_before_copy_back(self) -> None:
+        """Reject a writable broadcast view before it can lose a drawing."""
+        # given
+        parent = np.zeros((8, 1, 3), dtype=np.uint8)
+        view = np.broadcast_to(parent, (8, 8, 3))
+        view.setflags(write=True)
+
+        # when / then
+        with pytest.raises(ValueError, match="overlapping"):
+            draw_line(view, Point(1, 2), Point(2, 2), sv.Color.RED, thickness=1)
+        np.testing.assert_array_equal(parent, np.zeros_like(parent))
 
     def test_read_only_view_is_left_unchanged(self) -> None:
         """A read-only view is passed through and never written to."""
