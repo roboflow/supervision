@@ -28,6 +28,7 @@ from supervision.geometry.core import (
     Vector,
     _transform_points,
 )
+from supervision.utils.conversion import _ensure_cv2_drawable_scene
 from supervision.utils.image import _overlay_image
 from supervision.utils.internal import SupervisionWarnings
 
@@ -557,6 +558,7 @@ class LineZoneAnnotator:
         self.text_orient_to_line: bool = text_orient_to_line
         self.text_centered: bool = text_centered
 
+    @_ensure_cv2_drawable_scene
     def annotate(
         self,
         frame: npt.NDArray[np.uint8],
@@ -1033,6 +1035,7 @@ class LineZoneAnnotatorMulticlass:
         self.text_thickness = text_thickness
         self.force_draw_class_ids = force_draw_class_ids
 
+    @_ensure_cv2_drawable_scene
     def annotate(
         self,
         frame: npt.NDArray[np.uint8],
