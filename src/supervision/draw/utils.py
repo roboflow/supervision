@@ -1,5 +1,6 @@
+import math
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import cast
 
 import numpy as np
@@ -14,8 +15,8 @@ from supervision.geometry.core import (
     _transform_points,
 )
 from supervision.utils.conversion import (
+    _draw_into_region,
     _draw_into_scene,
-    _ensure_cv2_drawable_scene,
     _reject_overlapping_pixels,
 )
 
@@ -124,40 +125,140 @@ def _fill_over_bgra(
     region[covered] = composited[covered]
 
 
-def _blend_filled_scene(
+def _touched_region(
+    xs: Iterable[float], ys: Iterable[float], margin: int
+) -> tuple[int, int, int, int]:
+    """Return the integer box around the points, grown by `margin` on every side.
+
+    The margin covers line thickness and anti-aliasing, so it must be at least as wide
+    as anything the drawing can paint outside the points.
+    """
+    x_values, y_values = list(xs), list(ys)
+    return (
+        math.floor(min(x_values)) - margin,
+        math.floor(min(y_values)) - margin,
+        math.ceil(max(x_values)) + margin + 1,
+        math.ceil(max(y_values)) + margin + 1,
+    )
+
+
+def _polygon_region(
+    polygon: npt.NDArray[np.int_], margin: int
+) -> tuple[int, int, int, int] | None:
+    """Return the box around `polygon` grown by `margin`, or None for the whole scene.
+
+    None is returned when the box is uncertain: no vertices, vertices that are not
+    native integers, or coordinates outside the int32 range, which OpenCV narrows.
+    """
+    points = np.asarray(polygon)
+    int32_range = np.iinfo(np.int32)
+    if (
+        points.size == 0
+        or points.dtype.kind not in "iu"
+        or not points.dtype.isnative
+        or points.min() < int32_range.min
+        or points.max() > int32_range.max
+    ):
+        return None
+    points = points.reshape(-1, 2)
+    return _touched_region(points[:, 0].tolist(), points[:, 1].tolist(), margin)
+
+
+def _shift_polygon(
+    polygon: npt.NDArray[np.int_], offset: tuple[int, int]
+) -> npt.NDArray[np.int_]:
+    """Return `polygon` moved by `-offset`, or `polygon` itself for a zero offset."""
+    if offset == (0, 0):
+        return polygon
+    return polygon - np.asarray(offset, dtype=polygon.dtype)
+
+
+def _pixels_may_overlap(scene: npt.NDArray[np.uint8]) -> bool:
+    """Check whether pixels of `scene` may share memory, as in broadcast views."""
+    if scene.flags.c_contiguous:
+        return False
+    try:
+        _reject_overlapping_pixels(scene)
+    except ValueError:
+        return True
+    return False
+
+
+def _covers_half_of_scene(
+    scene: npt.NDArray[np.uint8], region: tuple[int, int, int, int] | None
+) -> bool:
+    """Check whether `region`, clipped to `scene`, covers at least half of it.
+
+    The region blend keeps two region-sized copies, so above half the scene it would
+    allocate more than the whole-scene blend's single copy.
+    """
+    if region is None:
+        return True
+    height, width = scene.shape[:2]
+    region_width = min(region[2], width) - max(region[0], 0)
+    region_height = min(region[3], height) - max(region[1], 0)
+    if region_width <= 0 or region_height <= 0:
+        return True
+    return bool(2 * region_width * region_height >= width * height)
+
+
+def _blend_filled_region(
     scene: npt.NDArray[np.uint8],
-    scene_with_annotations: npt.NDArray[np.uint8],
+    region: tuple[int, int, int, int] | None,
+    fill: Callable[[npt.NDArray[np.uint8], tuple[int, int]], object],
     opacity: float,
 ) -> None:
-    """Blend a filled scratch image back through an OpenCV-compatible destination.
+    """Blend a filled shape into `scene`, working only on the shape's region.
 
     Raises:
         ValueError: If OpenCV is the backend and pixels of `scene` may share memory,
             such as rows that overlap. OpenCV's `addWeighted` corrupts memory when its
-            destination has overlapping rows, so such scenes are rejected before
-            blending. The NumPy backend blends them as before.
+            destination has overlapping rows, so such scenes are rejected before any
+            blending. The NumPy backend blends them over the whole scene as before.
     """
-    if (
-        cv2.BACKEND_NAME == "opencv"
-        and isinstance(scene, np.ndarray)
-        and scene.flags.writeable
-        and not scene.flags.c_contiguous
-    ):
+    may_overlap = isinstance(scene, np.ndarray) and _pixels_may_overlap(scene)
+    if may_overlap and cv2.BACKEND_NAME == "opencv" and scene.flags.writeable:
         _reject_overlapping_pixels(scene)
-    _draw_into_scene(
-        lambda drawable: cv2.addWeighted(
-            scene_with_annotations,
-            opacity,
-            drawable,
-            1 - opacity,
-            gamma=0,
-            dst=drawable,
-        ),
-        scene,
-    )
+    if (
+        may_overlap
+        or type(scene) is not np.ndarray
+        or scene.dtype != np.uint8
+        or scene.ndim not in (2, 3)
+        or not scene.flags.writeable
+        or _covers_half_of_scene(scene, region)
+        or not math.isfinite(opacity)
+    ):
+        # Keep the whole-scene blend for array subclasses, other dtypes and ranks,
+        # read-only inputs, large shapes and non-finite opacity: masked arrays keep
+        # their mask, float images round as before, read-only inputs fail as before,
+        # a large region would copy more than this, and a NaN or infinite opacity
+        # changes pixels outside the shape too.
+        filled_scene = scene.copy()
+        fill(filled_scene, (0, 0))
+        _draw_into_scene(
+            lambda drawable: cv2.addWeighted(
+                filled_scene, opacity, drawable, 1 - opacity, gamma=0, dst=drawable
+            ),
+            scene,
+        )
+        return
+
+    def blend(destination: _UInt8Image, offset: tuple[int, int]) -> None:
+        """Fill a scratch copy of the region and blend it back at `opacity`."""
+        # Blend contiguous copies: OpenCV rounds the end of each row of a strided
+        # crop differently, which would change pixels by one against the full frame.
+        original = np.ascontiguousarray(destination)
+        filled = original.copy()
+        fill(filled, offset)
+        blended = cv2.addWeighted(
+            filled, opacity, original, 1 - opacity, gamma=0, dst=filled
+        )
+        # OpenCV returns (H, W) for a single-channel (H, W, 1) input.
+        destination[...] = blended.reshape(destination.shape)
+
+    _draw_into_region(scene, region, blend, crop=True)
 
 
-@_ensure_cv2_drawable_scene
 def draw_line(
     scene: npt.NDArray[np.uint8],
     start: Point,
@@ -192,17 +293,27 @@ def draw_line(
 
         ```
     """
-    cv2.line(
+    (x_start, y_start), (x_end, y_end) = start.as_xy_int_tuple(), end.as_xy_int_tuple()
+
+    def draw(destination: _UInt8Image, offset: tuple[int, int]) -> None:
+        """Draw the line on `destination`, whose top-left pixel is at `offset`."""
+        x_offset, y_offset = offset
+        cv2.line(
+            destination,
+            (x_start - x_offset, y_start - y_offset),
+            (x_end - x_offset, y_end - y_offset),
+            _color_for_scene(color, destination),
+            thickness=thickness,
+        )
+
+    _draw_into_region(
         scene,
-        start.as_xy_int_tuple(),
-        end.as_xy_int_tuple(),
-        _color_for_scene(color, scene),
-        thickness=thickness,
+        lambda: _touched_region((x_start, x_end), (y_start, y_end), abs(thickness) + 2),
+        draw,
     )
     return scene
 
 
-@_ensure_cv2_drawable_scene
 def draw_rectangle(
     scene: npt.NDArray[np.uint8],
     rect: Rect,
@@ -234,12 +345,26 @@ def draw_rectangle(
 
         ```
     """
-    cv2.rectangle(
-        scene,
+    (x_min, y_min), (x_max, y_max) = (
         rect.top_left.as_xy_int_tuple(),
         rect.bottom_right.as_xy_int_tuple(),
-        _color_for_scene(color, scene),
-        thickness=thickness,
+    )
+
+    def draw(destination: _UInt8Image, offset: tuple[int, int]) -> None:
+        """Draw the rectangle on `destination`, whose top-left pixel is at `offset`."""
+        x_offset, y_offset = offset
+        cv2.rectangle(
+            destination,
+            (x_min - x_offset, y_min - y_offset),
+            (x_max - x_offset, y_max - y_offset),
+            _color_for_scene(color, destination),
+            thickness=thickness,
+        )
+
+    _draw_into_region(
+        scene,
+        lambda: _touched_region((x_min, x_max), (y_min, y_max), abs(thickness) + 2),
+        draw,
     )
     return scene
 
@@ -297,14 +422,28 @@ def draw_filled_rectangle(
         )
         _fill_over_bgra(scene, coverage, color, opacity)
     else:
-        scene_with_annotations = scene.copy()
-        draw_rectangle(scene_with_annotations, rect, color, thickness=-1)
-        _blend_filled_scene(scene, scene_with_annotations, opacity)
+        (x_min, y_min), (x_max, y_max) = (
+            rect.top_left.as_xy_int_tuple(),
+            rect.bottom_right.as_xy_int_tuple(),
+        )
+
+        def fill(destination: _UInt8Image, offset: tuple[int, int]) -> None:
+            """Fill the rectangle on `destination`, whose top-left is at `offset`."""
+            x_offset, y_offset = offset
+            cv2.rectangle(
+                destination,
+                (x_min - x_offset, y_min - y_offset),
+                (x_max - x_offset, y_max - y_offset),
+                _color_for_scene(color, destination),
+                -1,
+            )
+
+        region = _touched_region((x_min, x_max), (y_min, y_max), 2)
+        _blend_filled_region(scene, region, fill, opacity)
 
     return scene
 
 
-@_ensure_cv2_drawable_scene
 def draw_rounded_rectangle(
     scene: npt.NDArray[np.uint8],
     rect: Rect,
@@ -344,49 +483,54 @@ def draw_rounded_rectangle(
     width, height = x2 - x1, y2 - y1
     border_radius = min(border_radius, min(width, height) // 2)
 
-    if border_radius <= 0:
-        # square corners: a single fill rectangle (the common default), rather
-        # than two rectangles plus four zero-radius corner circles
-        cv2.rectangle(
-            img=scene,
-            pt1=(x1, y1),
-            pt2=(x2, y2),
-            color=_color_for_scene(color, scene),
-            thickness=-1,
-        )
-        return scene
+    def draw(destination: _UInt8Image, offset: tuple[int, int]) -> None:
+        """Draw the shape on `destination`, whose top-left pixel is at `offset`."""
+        x_offset, y_offset = offset
+        left, top = x1 - x_offset, y1 - y_offset
+        right, bottom = x2 - x_offset, y2 - y_offset
+        fill_color = _color_for_scene(color, destination)
+        if border_radius <= 0:
+            # square corners: a single fill rectangle (the common default), rather
+            # than two rectangles plus four zero-radius corner circles
+            cv2.rectangle(
+                img=destination,
+                pt1=(left, top),
+                pt2=(right, bottom),
+                color=fill_color,
+                thickness=-1,
+            )
+            return
+        rectangle_coordinates = [
+            ((left + border_radius, top), (right - border_radius, bottom)),
+            ((left, top + border_radius), (right, bottom - border_radius)),
+        ]
+        circle_centers = [
+            (left + border_radius, top + border_radius),
+            (right - border_radius, top + border_radius),
+            (left + border_radius, bottom - border_radius),
+            (right - border_radius, bottom - border_radius),
+        ]
+        for coordinates in rectangle_coordinates:
+            cv2.rectangle(
+                img=destination,
+                pt1=coordinates[0],
+                pt2=coordinates[1],
+                color=fill_color,
+                thickness=-1,
+            )
+        for center in circle_centers:
+            cv2.circle(
+                img=destination,
+                center=center,
+                radius=border_radius,
+                color=fill_color,
+                thickness=-1,
+            )
 
-    rectangle_coordinates = [
-        ((x1 + border_radius, y1), (x2 - border_radius, y2)),
-        ((x1, y1 + border_radius), (x2, y2 - border_radius)),
-    ]
-    circle_centers = [
-        (x1 + border_radius, y1 + border_radius),
-        (x2 - border_radius, y1 + border_radius),
-        (x1 + border_radius, y2 - border_radius),
-        (x2 - border_radius, y2 - border_radius),
-    ]
-
-    for coordinates in rectangle_coordinates:
-        cv2.rectangle(
-            img=scene,
-            pt1=coordinates[0],
-            pt2=coordinates[1],
-            color=_color_for_scene(color, scene),
-            thickness=-1,
-        )
-    for center in circle_centers:
-        cv2.circle(
-            img=scene,
-            center=center,
-            radius=border_radius,
-            color=_color_for_scene(color, scene),
-            thickness=-1,
-        )
+    _draw_into_region(scene, lambda: _touched_region((x1, x2), (y1, y2), 2), draw)
     return scene
 
 
-@_ensure_cv2_drawable_scene
 def draw_polygon(
     scene: npt.NDArray[np.uint8],
     polygon: npt.NDArray[np.int_],
@@ -417,13 +561,18 @@ def draw_polygon(
 
         ```
     """
-    cv2.polylines(
-        scene,
-        [polygon],
-        isClosed=True,
-        color=_color_for_scene(color, scene),
-        thickness=thickness,
-    )
+
+    def draw(destination: _UInt8Image, offset: tuple[int, int]) -> None:
+        """Draw the outline on `destination`, whose top-left pixel is at `offset`."""
+        cv2.polylines(
+            destination,
+            [_shift_polygon(polygon, offset)],
+            isClosed=True,
+            color=_color_for_scene(color, destination),
+            thickness=thickness,
+        )
+
+    _draw_into_region(scene, lambda: _polygon_region(polygon, abs(thickness) + 2), draw)
     return scene
 
 
@@ -465,23 +614,23 @@ def draw_filled_polygon(
         # A zero-size scene has no pixel to fill, and the transparency check
         # below cannot reduce its empty alpha plane, so return it as it is.
         return scene
-    if opacity == 1:
-        _draw_into_scene(
-            lambda drawable: cv2.fillPoly(
-                drawable, [polygon], color=_color_for_scene(color, drawable)
-            ),
-            scene,
+
+    def fill(destination: _UInt8Image, offset: tuple[int, int]) -> None:
+        """Fill the polygon on `destination`, whose top-left pixel is at `offset`."""
+        cv2.fillPoly(
+            destination,
+            [_shift_polygon(polygon, offset)],
+            color=_color_for_scene(color, destination),
         )
+
+    if opacity == 1:
+        _draw_into_region(scene, lambda: _polygon_region(polygon, 2), fill)
     elif _has_transparency(scene):
         coverage = np.zeros(scene.shape[:2], dtype=np.uint8)
         cv2.fillPoly(coverage, [polygon], color=(255,))
         _fill_over_bgra(scene, coverage, color, opacity)
     else:
-        scene_with_annotations = scene.copy()
-        cv2.fillPoly(
-            scene_with_annotations, [polygon], color=_color_for_scene(color, scene)
-        )
-        _blend_filled_scene(scene, scene_with_annotations, opacity)
+        _blend_filled_region(scene, _polygon_region(polygon, 2), fill, opacity)
 
     return scene
 
