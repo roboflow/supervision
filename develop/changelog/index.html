@@ -4768,6 +4768,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="unreleased-upcoming">Unreleased <small>upcoming</small><a class="headerlink" href="#unreleased-upcoming" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><code>sv.Color.from_hex</code> now rejects a hex string with more than one leading <code>#</code> instead of stripping all of them, so <code>sv.Color.from_hex("##ff00ff")</code> raises <code>ValueError</code> instead of returning magenta. <code>sv.hex_to_rgba</code>, <code>sv.is_valid_hex</code> and every annotator that takes a hex string already rejected the same input, and the <code>from_hex</code> docstring documents a single optional <code>#</code>. <code>sv.ColorPalette.from_hex</code> inherits the check. (<a href="https://github.com/roboflow/supervision/pull/3108">#3108</a>)</p>
+</li>
+<li>
 <p><code>sv.JSONSink</code> no longer copies every buffered row when it writes the file, a memory regression from <a href="https://github.com/roboflow/supervision/pull/3028">#3028</a>; only rows with a non-finite value or key are copied, and the file content is unchanged. (<a href="https://github.com/roboflow/supervision/pull/3105">#3105</a>)</p>
 </li>
 <li>
@@ -7435,7 +7438,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 29, 2026 18:38:02 UTC">November 29, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 29, 2026 18:56:03 UTC">November 29, 2026</span>
   </span>
 
     
@@ -7463,9 +7466,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/AhmetMert01" class="md-author" title="@AhmetMert01">
+        <a href="https://github.com/Irresistible-Ishan" class="md-author" title="@Irresistible-Ishan">
           
-          <img src="https://avatars.githubusercontent.com/u/190357674?v=4&size=72" alt="AhmetMert01">
+          <img src="https://avatars.githubusercontent.com/u/97729881?v=4&size=72" alt="Irresistible-Ishan">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -7473,21 +7476,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/AhmetMert01" class="md-author" title="@AhmetMert01">
+          
+          <img src="https://avatars.githubusercontent.com/u/190357674?v=4&size=72" alt="AhmetMert01">
+        </a>
+      
         <a href="https://github.com/kari-pikkarainen" class="md-author" title="@kari-pikkarainen">
           
           <img src="https://avatars.githubusercontent.com/u/154351964?v=4&size=72" alt="kari-pikkarainen">
-        </a>
-      
-        <a href="https://github.com/aswanth-07" class="md-author" title="@aswanth-07">
-          
-          <img src="https://avatars.githubusercontent.com/u/169923758?v=4&size=72" alt="aswanth-07">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog.md" class="md-author md-author--more">
-            +33
+            +34
           </a>
         
       
