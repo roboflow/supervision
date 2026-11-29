@@ -110,6 +110,27 @@ def _draw_into_scene(
     draw: Callable[[npt.NDArray[Any]], Any], scene: npt.NDArray[Any]
 ) -> Any:
     """Call `draw` on `scene`, or on a copy written back when OpenCV needs one."""
+    if (
+        cv2._IS_CV2_AVAILABLE
+        and type(scene) is np.ndarray
+        and scene.flags.writeable
+        and not scene.flags.c_contiguous
+        and scene.size
+    ):
+        # Copy-back cannot preserve independent pixels if their byte ranges overlap.
+        # Sorted strides establish a safe bound; unusual layouts that cannot be
+        # proven disjoint are rejected rather than silently losing writes.
+        span = scene.itemsize
+        for stride, size in sorted(
+            (abs(stride), size)
+            for size, stride in zip(scene.shape, scene.strides)
+            if size > 1
+        ):
+            if stride < span:
+                raise ValueError(
+                    "Cannot draw into potentially overlapping image pixels."
+                )
+            span += (size - 1) * stride
     if not isinstance(scene, np.ndarray) or not _needs_contiguous_copy(scene):
         return draw(scene)
     # Draw on a copy OpenCV accepts, then write it back to keep the in-place
