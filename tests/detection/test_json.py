@@ -1,5 +1,7 @@
 import json
 import os
+import tracemalloc
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -780,6 +782,101 @@ class TestJSONSinkNonFiniteValues:
         assert row["name"] == "runner"
         assert row["missing"] is None
         assert row["count"] == 3
+
+    def test_finite_rows_write_with_bounded_extra_memory(self, tmp_path: Any) -> None:
+        """Writing finite rows allocates far less memory than the file size."""
+        # given
+        file_name = str(tmp_path / "output.json")
+        detections = _many_detections()
+        sink = sv.JSONSink(file_name)
+        sink.open()
+        for frame in range(50):
+            sink.append(detections, custom_data={"frame": frame})
+
+        # when
+        write_bytes = _peak_traced_bytes(sink.write_and_close)
+
+        # then
+        # A sanitized copy of every row would take more memory than the file text.
+        assert write_bytes < os.path.getsize(file_name) // 10
+        assert len(_load_strict(file_name)) == 50 * len(detections)
+
+    def test_late_non_finite_value_leaves_one_valid_document(
+        self, tmp_path: Any
+    ) -> None:
+        """A non-finite value in the last row still leaves one strict JSON document."""
+        # given
+        file_name = str(tmp_path / "output.json")
+        detections = _many_detections()
+
+        # when
+        with sv.JSONSink(file_name) as sink:
+            for frame in range(20):
+                sink.append(detections, custom_data={"frame": frame, "angle": 1.5})
+            sink.append(detections, custom_data={"frame": 20, "angle": float("nan")})
+
+        # then
+        rows = _load_strict(file_name)
+        assert len(rows) == 21 * len(detections)
+        assert rows[0]["angle"] == 1.5
+        assert rows[-1]["angle"] is None
+
+    def test_structured_scalar_with_non_finite_field_becomes_null(
+        self, tmp_path: Any
+    ) -> None:
+        """A non-finite field of a NumPy structured scalar is written as null."""
+        # given
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        record = np.array([(1.0, np.nan)], dtype=[("a", "f8"), ("b", "f8")])[0]
+
+        # when
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"record": record})
+
+        # then
+        assert _load_strict(file_name)[0]["record"] == [1.0, None]
+
+    def test_long_double_raises_type_error(self, tmp_path: Any) -> None:
+        """A NumPy long double, which has no JSON form, raises TypeError on write."""
+        # given
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        sink = sv.JSONSink(file_name)
+        sink.open()
+        sink.append(detections, custom_data={"value": np.longdouble(1.5)})
+
+        # when / then
+        with pytest.raises(TypeError, match="not JSON serializable"):
+            sink.write_and_close()
+
+
+def _many_detections() -> sv.Detections:
+    """Build 100 seeded detections with confidences and tracker ids."""
+    rng = np.random.default_rng(0)
+    corners = rng.uniform(0, 1000, size=(100, 2))
+    return sv.Detections(
+        xyxy=np.hstack([corners, corners + 50]),
+        confidence=rng.uniform(0.3, 1.0, size=100),
+        class_id=rng.integers(0, 3, size=100),
+        tracker_id=np.arange(100),
+    )
+
+
+def _peak_traced_bytes(function: Callable[[], object]) -> int:
+    """Return the peak traced allocation, in bytes, while `function` runs."""
+    # Keep a tracing session started outside the test, e.g. `-X tracemalloc`.
+    was_tracing = tracemalloc.is_tracing()
+    if not was_tracing:
+        tracemalloc.start()
+    tracemalloc.reset_peak()
+    start_bytes = tracemalloc.get_traced_memory()[0]
+    try:
+        function()
+        return tracemalloc.get_traced_memory()[1] - start_bytes
+    finally:
+        if not was_tracing:
+            tracemalloc.stop()
 
 
 def assert_json_equal(file_name: str, expected_rows: list[dict[str, Any]]) -> None:

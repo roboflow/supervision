@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import itertools
 import json
 import math
 import os
@@ -100,9 +101,9 @@ class JSONSink:
     def _json_default(value: Any) -> Any:
         """Return a JSON-serializable equivalent of a NumPy scalar or array.
 
-        Called by
+        Used as the ``default`` hook of :func:`json.dump` and by
         :meth:`~supervision.detection.tools.json_sink.JSONSink._replace_non_finite`
-        before writing. Converts
+        when a non-finite value needs replacing. Converts
         :class:`numpy.generic` scalars via ``.item()`` and
         :class:`numpy.ndarray` instances via ``.tolist()``.
 
@@ -115,8 +116,12 @@ class JSONSink:
         Raises:
             TypeError: If ``value`` is neither a NumPy scalar nor an ndarray.
         """
-        if isinstance(value, np.generic):
-            return value.item()
+        # `.item()` returns the NumPy scalar itself for types with no Python
+        # equivalent, such as `np.longdouble`, which would loop in the hook.
+        if isinstance(value, np.generic) and not isinstance(
+            item := value.item(), np.generic
+        ):
+            return item
         if isinstance(value, np.ndarray):
             return value.tolist()
         raise TypeError(
@@ -125,31 +130,72 @@ class JSONSink:
 
     @staticmethod
     def _replace_non_finite(value: Any) -> Any:
-        """Return ``value`` as JSON types, with non-finite floats as ``None``.
+        """Return ``value`` with every non-finite float replaced by ``None``.
 
         :func:`json.dump` writes Python floats itself, so its ``default`` hook never
         sees them and ``NaN`` or ``Infinity`` would reach the file as tokens that
-        strict JSON parsers reject. NumPy scalars and arrays are converted first.
+        strict JSON parsers reject. Containers are rebuilt only where something
+        changes, so rows with finite values are written without being copied, and
+        finite NumPy values are left for the ``default`` hook to convert.
 
         Args:
             value: Row data, possibly nested in dictionaries, lists or tuples.
 
         Returns:
-            The same structure with NumPy values converted and every non-finite
-            float replaced by ``None``. Other objects are returned unchanged.
+            ``value`` itself when it holds no non-finite float or non-finite key,
+            otherwise a copy of the changed parts with those floats as ``None``.
+            Other objects are returned unchanged.
         """
-        if isinstance(value, (np.generic, np.ndarray)):
-            value = JSONSink._json_default(value)
         if isinstance(value, float):
             return value if math.isfinite(value) else None
+        if isinstance(value, np.generic):
+            item = value.item()
+            if isinstance(item, float):
+                return value if math.isfinite(item) else None
+            if isinstance(item, tuple):
+                # A structured scalar (`np.void`) holds a record of fields.
+                replaced = JSONSink._replace_in_sequence(item)
+                return value if replaced is item else replaced
+            return value
+        if isinstance(value, np.ndarray):
+            if value.dtype.kind in "biu" or (
+                value.dtype.kind == "f" and np.isfinite(value).all()
+            ):
+                return value
+            return JSONSink._replace_non_finite(value.tolist())
         if isinstance(value, dict):
-            return {
-                JSONSink._json_key(key): JSONSink._replace_non_finite(item)
-                for key, item in value.items()
-            }
+            return JSONSink._replace_in_dict(value)
         if isinstance(value, (list, tuple)):
-            return [JSONSink._replace_non_finite(item) for item in value]
+            return JSONSink._replace_in_sequence(value)
         return value
+
+    @staticmethod
+    def _replace_in_dict(value: dict[Any, Any]) -> dict[Any, Any]:
+        """Return ``value``, or a copy when a key or item had to be replaced."""
+        replaced: dict[Any, Any] | None = None
+        for index, (key, item) in enumerate(value.items()):
+            new_key = JSONSink._json_key(key)
+            new_item = JSONSink._replace_non_finite(item)
+            if replaced is None and (new_key is not key or new_item is not item):
+                # First change: copy the entries already visited, unchanged.
+                replaced = dict(itertools.islice(value.items(), index))
+            if replaced is not None:
+                replaced[new_key] = new_item
+        return value if replaced is None else replaced
+
+    @staticmethod
+    def _replace_in_sequence(
+        value: list[Any] | tuple[Any, ...],
+    ) -> list[Any] | tuple[Any, ...]:
+        """Return ``value``, or a list copy when an item had to be replaced."""
+        replaced: list[Any] | None = None
+        for index, item in enumerate(value):
+            new_item = JSONSink._replace_non_finite(item)
+            if replaced is None and new_item is not item:
+                replaced = list(value[:index])
+            if replaced is not None:
+                replaced.append(new_item)
+        return value if replaced is None else replaced
 
     @staticmethod
     def _json_key(key: Any) -> Any:
@@ -185,6 +231,7 @@ class JSONSink:
                 JSONSink._replace_non_finite(self.data),
                 self.file,
                 indent=4,
+                default=JSONSink._json_default,
                 allow_nan=False,
             )
         finally:
