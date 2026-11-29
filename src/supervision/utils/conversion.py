@@ -69,7 +69,7 @@ def _annotate_on_cv2_image(annotate_func: F, copy_views: bool) -> F:
     return cast(F, wrapper)
 
 
-def ensure_cv2_drawable_scene(draw_func: F) -> F:
+def _ensure_cv2_drawable_scene(draw_func: F) -> F:
     """Decorates drawing functions and methods that draw into an image and return it.
 
     The image is the first parameter after `self`, passed by position or keyword. When
