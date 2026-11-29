@@ -345,6 +345,68 @@ class TestDrawNonContiguousScene:
         np.testing.assert_array_equal(result, expected)
 
 
+TEXT_EDGE_CASES = [
+    pytest.param(
+        {
+            "text": "Aj\t_! gp [Q]",
+            "text_anchor": Point(69, 20),
+            "text_scale": -0.2,
+            "text_thickness": 9,
+        },
+        id="negative-scale",
+    ),
+    pytest.param(
+        {
+            "text": "!g(\n@}qQj&@`g",
+            "text_anchor": Point(71.9, -3.5),
+            "text_scale": 1.0,
+            "text_thickness": 3,
+            "text_font": 6,
+            "text_padding": 5,
+        },
+        id="newline-reaching-below-text-height",
+    ),
+    pytest.param(
+        {
+            "text": "'\n`\njg\\?,pqq",
+            "text_anchor": Point(127.8, -24.8),
+            "text_scale": 1.7,
+            "text_thickness": 1,
+            "text_font": 1,
+            "text_padding": 1,
+        },
+        id="newlines-anchor-outside-frame",
+    ),
+]
+
+TEXT_LAYOUTS = [
+    pytest.param(
+        lambda: np.full((70, 96, 3), 100, np.uint8),
+        lambda a: a[..., ::-1],
+        id="channel-flip",
+    ),
+    pytest.param(
+        lambda: np.full((70, 192, 3), 100, np.uint8),
+        lambda a: a[:, ::2],
+        id="column-step",
+    ),
+    pytest.param(
+        lambda: np.full((96, 70, 3), 100, np.uint8),
+        lambda a: a.transpose(1, 0, 2),
+        id="transpose",
+    ),
+    pytest.param(
+        lambda: np.full((70, 96, 4), 100, np.uint8),
+        lambda a: a[..., :3],
+        id="bgra-color-channels",
+    ),
+    pytest.param(
+        lambda: np.full((96, 70), 100, np.uint8),
+        lambda a: a.T,
+        id="grayscale-transpose",
+    ),
+]
+
 EDGE_SHAPES = [
     pytest.param(
         lambda scene: draw_line(scene, Point(-500, 20), Point(900, 25), thickness=4),
@@ -884,3 +946,83 @@ class TestDrawTouchedRegion:
         # One whole-frame copy, plus small temporaries; two copies would exceed this.
         assert peak < scene.nbytes * 1.25
         assert scene[540, 960].any()
+
+    @pytest.mark.parametrize("text_kwargs", TEXT_EDGE_CASES)
+    @pytest.mark.parametrize(("make_parent", "layout"), TEXT_LAYOUTS)
+    def test_text_on_view_matches_contiguous_copy(
+        self,
+        text_kwargs: dict[str, Any],
+        make_parent: Callable[[], Scene],
+        layout: Callable[[Scene], Scene],
+    ) -> None:
+        """Text that reaches far below its baseline or is mirrored is fully drawn."""
+        # given
+        parent = make_parent()
+        view = layout(parent)
+        expected_parent = parent.copy()
+        expected_view = layout(expected_parent)
+        expected_view[...] = draw_text(
+            np.ascontiguousarray(expected_view), **text_kwargs
+        )
+
+        # when
+        result = draw_text(view, **text_kwargs)
+
+        # then
+        assert result is view
+        np.testing.assert_array_equal(parent, expected_parent)
+
+    def test_label_on_large_view_allocates_less_than_frame(self) -> None:
+        """A label on a large view copies only the label's region, not the frame."""
+        # given
+        view = np.zeros((1080, 1920, 3), dtype=np.uint8)[..., ::-1]
+
+        # when
+        peak = _peak_traced_bytes(
+            lambda: draw_text(
+                view,
+                "person 0.91",
+                Point(200, 200),
+                text_color=sv.Color.WHITE,
+                background_color=sv.Color.RED,
+            )
+        )
+
+        # then
+        # A copy of the frame would allocate at least `view.nbytes`.
+        assert peak < view.nbytes // 4
+        assert view[180:220, 150:250].any()
+
+    @pytest.mark.skipif(
+        not cv2._IS_CV2_AVAILABLE, reason="exact OpenCV glyph rasterization"
+    )
+    def test_negative_scale_text_draws_mirrored_glyph_pixels(self) -> None:
+        """Mirrored text keeps the glyph pixels OpenCV draws far from its anchor."""
+        # given
+        scene = np.full((70, 89, 3), 100, dtype=np.uint8)
+
+        # when
+        draw_text(
+            scene,
+            "Aj\t_! gp [Q]",
+            Point(69, 20),
+            text_scale=-0.2,
+            text_thickness=9,
+        )
+
+        # then
+        np.testing.assert_array_equal(scene[19, 17], [39, 39, 39])
+
+    @pytest.mark.skipif(
+        not cv2._IS_CV2_AVAILABLE, reason="the NumPy backend rejects 1-D images"
+    )
+    def test_one_dimensional_input_is_returned_as_before(self) -> None:
+        """A one-dimensional array reaches the drawing call and is returned as is."""
+        # given
+        scene = np.zeros(12, dtype=np.uint8)
+
+        # when
+        result = draw_text(scene, "A", Point(1, 2))
+
+        # then
+        assert result is scene

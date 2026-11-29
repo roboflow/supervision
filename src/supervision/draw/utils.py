@@ -798,23 +798,59 @@ def draw_text(
         region[opaque, :3] = bgr[opaque]
         return scene
 
-    def draw_on_scene(drawable: _UInt8Image) -> _UInt8Image:
-        """Draw the background and glyphs through the same normalized destination."""
+    def draw_on_scene(destination: _UInt8Image, offset: tuple[int, int]) -> None:
+        """Draw the background and glyphs, with `destination` starting at `offset`."""
+        x_offset, y_offset = offset
         if background_color is not None:
-            draw_filled_rectangle(drawable, text_rect, background_color)
+            draw_filled_rectangle(
+                destination,
+                Rect(
+                    x=text_rect.x - x_offset,
+                    y=text_rect.y - y_offset,
+                    width=text_rect.width,
+                    height=text_rect.height,
+                ),
+                background_color,
+            )
         cv2.putText(
-            img=drawable,
+            img=destination,
             text=text,
-            org=text_origin,
+            org=(text_origin[0] - x_offset, text_origin[1] - y_offset),
             fontFace=text_font,
             fontScale=text_scale,
             color=text_color.as_bgr(),
             thickness=text_thickness,
             lineType=cv2.LINE_AA,
         )
-        return drawable
 
-    _draw_into_scene(draw_on_scene, scene)
+    def text_region() -> tuple[int, int, int, int]:
+        """Return the box the background and glyphs can touch.
+
+        Glyphs reach beyond their text box, and below the baseline by more than the
+        text height when the text has a newline, so the margin covers the height,
+        the baseline and the stroke. Both ends of each dimension are used because
+        the height can be signed.
+        """
+        glyph_margin = abs(text_height) + abs(text_baseline) + text_thickness + 2
+        return _touched_region(
+            (
+                text_origin[0],
+                text_origin[0] + text_width,
+                text_rect.x,
+                text_rect.x + text_rect.width,
+            ),
+            (
+                text_origin[1],
+                text_origin[1] - text_height,
+                text_rect.y,
+                text_rect.y + text_rect.height,
+            ),
+            glyph_margin,
+        )
+
+    # Negative scales mirror the glyphs around the origin in ways the box above does
+    # not bound, so they keep drawing on the whole scene.
+    _draw_into_region(scene, text_region if text_scale >= 0 else None, draw_on_scene)
     return scene
 
 

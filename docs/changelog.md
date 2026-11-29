@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.draw_text` now copies only the region its background and glyphs can reach when OpenCV can't draw into the scene directly, such as `frame[..., ::-1]`, instead of the whole frame. 100 labels on a 4K RGB view took 4.3–6.2 s and now take 5.5–8 ms, with almost no extra memory. Text with a negative `text_scale`, which OpenCV mirrors, still uses the whole frame. Output pixels are unchanged. ([#PRNUMBER](https://github.com/roboflow/supervision/pull/PRNUMBER))
+
 - `sv.draw_line`, `sv.draw_rectangle`, `supervision.draw.utils.draw_rounded_rectangle`, `sv.draw_polygon`, `sv.draw_filled_rectangle` and `sv.draw_filled_polygon` now copy only the region a shape touches when OpenCV can't draw into the scene directly, such as `frame[..., ::-1]`, and translucent fills on contiguous BGR, grayscale and opaque BGRA frames blend only that region unless it covers at least half of the frame. Crops OpenCV blends in place and partially transparent BGRA scenes keep their previous paths. 100 translucent boxes on a 4K frame now take about 1 ms instead of about 0.5 s, and 100 outlines on a 4K RGB view about 3 ms instead of about 5 s. Annotators and `sv.LineZoneAnnotator` still copy views as before. ([#3116](https://github.com/roboflow/supervision/pull/3116))
 
 - Fixed clipping of mirrored (negative `text_scale`) `sv.draw_text` on BGRA scenes with OpenCV 5.1, caused by bounding it with negative-scale text metrics. ([#3115](https://github.com/roboflow/supervision/pull/3115))
