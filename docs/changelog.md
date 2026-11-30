@@ -7,7 +7,7 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- `sv.draw_text` on BGRA scenes no longer cuts off glyphs below the text box, such as descenders after a newline (`"A\ng"`). The BGRA path draws only inside a margin around the text, and that margin left out the baseline; on BGR scenes the same text was complete. ([#PRNUMBER](https://github.com/roboflow/supervision/pull/PRNUMBER))
+- `sv.draw_text` on BGRA scenes no longer cuts off glyphs below the text box, such as descenders after a newline (`"A\ng"`). The BGRA path draws only inside a margin around the text, and that margin left out the baseline; on BGR scenes the same text was complete. ([#3113](https://github.com/roboflow/supervision/pull/3113))
 
 - `sv.Color.from_hex` now rejects a hex string with more than one leading `#` instead of stripping all of them, so `sv.Color.from_hex("##ff00ff")` raises `ValueError` instead of returning magenta. `sv.hex_to_rgba`, `sv.is_valid_hex` and every annotator that takes a hex string already rejected the same input, and the `from_hex` docstring documents a single optional `#`. `sv.ColorPalette.from_hex` inherits the check. ([#3108](https://github.com/roboflow/supervision/pull/3108))
 
