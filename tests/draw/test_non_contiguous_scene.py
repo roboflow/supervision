@@ -412,6 +412,19 @@ def _peak_traced_bytes(function: Callable[[], object]) -> int:
             tracemalloc.stop()
 
 
+def _opencv_narrows_int64_vertices() -> bool:
+    """Check whether OpenCV narrows int64 polygon vertices instead of rejecting them."""
+    if not cv2._IS_CV2_AVAILABLE:
+        return False
+    scene = np.zeros((4, 4), dtype=np.uint8)
+    vertices = np.array([[[2**32, 1], [2, 1], [2, 2]]], dtype=np.int64)
+    try:
+        cv2.fillPoly(scene, vertices, 255)
+    except Exception:
+        return False
+    return True
+
+
 class TestDrawTouchedRegion:
     @pytest.mark.parametrize("draw", EDGE_SHAPES)
     @pytest.mark.parametrize(("channels", "layout"), LAYOUTS)
@@ -612,22 +625,32 @@ class TestDrawTouchedRegion:
         polygon: npt.NDArray[np.int_],
         draw: Callable[[Scene, npt.NDArray[np.int_]], Scene],
     ) -> None:
-        """Vertices OpenCV narrows or reorders are drawn like on a contiguous copy."""
+        """Unusual vertices give the same result or error as on a contiguous copy."""
         # given
         parent = np.zeros((30, 40, 3), dtype=np.uint8)
         view = parent[..., ::-1]
         expected_parent = parent.copy()
         expected_view = expected_parent[..., ::-1]
-        expected_view[...] = draw(np.ascontiguousarray(expected_view), polygon)
+        try:
+            expected_view[...] = draw(np.ascontiguousarray(expected_view), polygon)
+        except Exception as error:
+            # OpenCV 5.1 rejects vertices outside int32 where 5.0 narrowed them.
+            expected_error: type[Exception] | None = type(error)
+        else:
+            expected_error = None
 
-        # when
-        result = draw(view, polygon)
-
-        # then
-        assert result is view
+        # when / then
+        if expected_error is not None:
+            with pytest.raises(expected_error):
+                draw(view, polygon)
+        else:
+            assert draw(view, polygon) is view
         np.testing.assert_array_equal(parent, expected_parent)
 
-    @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV coordinate narrowing")
+    @pytest.mark.skipif(
+        not _opencv_narrows_int64_vertices(),
+        reason="Only OpenCV versions that narrow int64 vertices to 32 bits (5.0)",
+    )
     def test_polygon_vertex_narrowed_by_opencv_is_drawn(self) -> None:
         """A vertex OpenCV narrows to 32 bits is drawn where OpenCV puts it."""
         # given
