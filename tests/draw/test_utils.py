@@ -669,7 +669,7 @@ class TestDrawOnBgraScene:
         result = draw_text(scene, text_anchor=Point(80, 60), **text_kwargs)
 
         # then
-        assert expected.any()
+        assert (expected != 100).any()
         np.testing.assert_array_equal(result[..., :3], expected)
 
     @pytest.mark.skipif(
@@ -710,7 +710,7 @@ class TestDrawOnBgraScene:
         result = draw_text(scene, "A\ng", Point(5, 2), Color.WHITE, text_scale=0.4)
 
         # then
-        assert expected.any()
+        assert (expected != 100).any()
         np.testing.assert_array_equal(result[..., :3], expected)
 
     def test_text_outside_bgra_scene_leaves_it_unchanged(self) -> None:
