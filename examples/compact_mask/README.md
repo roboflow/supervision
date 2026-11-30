@@ -715,29 +715,15 @@ ______________________________________________________________________
 
 ### Bounded union dispatch
 
-The following comparison uses `develop` at `e688ef7f282e827bfce073717c99378019b946ae` as the baseline for #3117. That baseline already has compact unions. This change improves dispatch for full-image, mixed-complexity and shallow wide masks, and avoids copying matched RLE buffers during candidate updates. The preceding tables are historical measurements, not measurements of #3117.
-
-Same environment on both revisions: macOS / Apple Silicon, Python 3.12.12 and NumPy 2.3.1. Values are maximum traced allocations over three calls, excluding input construction, not process RSS or GPU memory.
-
-| Canvas / crop / pattern          | Develop peak | Proposed peak |
-| -------------------------------- | -----------: | ------------: |
-| 4096² / 64² / solid              |    0.043 MiB |     0.044 MiB |
-| 4096² / 64² / checkerboard       |    0.552 MiB |     0.552 MiB |
-| 512² / 200² / checkerboard       |    4.343 MiB |     4.343 MiB |
-| 512² / 200² / solid              |    0.139 MiB |     0.139 MiB |
-| 512² / full image / checkerboard |   41.999 MiB |    11.746 MiB |
-| 1024² / full image / mixed       |   80.503 MiB |    25.989 MiB |
-| 8×8192 / full image / solid      |    2.263 MiB |     0.324 MiB |
-
-`--full-frame` builds one group covering the canvas. `--pattern mixed` places one checkerboard between solid masks; `--duplicates 1` is a solid no-merge control. To compare using the same environment and benchmark script, run from this checkout after installing the example requirements:
+These commands benchmark NMM with fragmented crops and groups that cover the full image. `--full-frame` builds one group covering the canvas, and `--pattern mixed` places one checkerboard among solid masks. Add `--duplicates 1` to the mixed case for a solid control with no merge.
 
 ```bash
-git worktree add --detach /tmp/supervision-nmm-baseline e688ef7f282e827bfce073717c99378019b946ae
-PYTHONPATH=/tmp/supervision-nmm-baseline/src .venv/bin/python examples/compact_mask/benchmark_nmm.py --canvas 512 --full-frame --pattern checkerboard --repeats 3
-PYTHONPATH=src .venv/bin/python examples/compact_mask/benchmark_nmm.py --canvas 512 --full-frame --pattern checkerboard --repeats 3
+uv run python examples/compact_mask/benchmark_nmm.py --canvas 512 --crop-size 200 --pattern checkerboard solid
+uv run python examples/compact_mask/benchmark_nmm.py --canvas 512 --full-frame --pattern checkerboard
+uv run python examples/compact_mask/benchmark_nmm.py --canvas 1024 --full-frame --pattern mixed
 ```
 
-Repeat with `--canvas 1024 --full-frame --pattern mixed`, `--canvas 4096 --crop-size 64 --pattern solid checkerboard`, and `--canvas 512 --crop-size 200 --pattern solid checkerboard`. Use the same pair of `PYTHONPATH` settings for the shallow-mask case:
+To measure a shallow, wide full-image union, run this snippet from the checkout:
 
 ```python
 import numpy as np
