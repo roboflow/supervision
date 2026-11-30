@@ -678,7 +678,7 @@ The output table includes input RLE count, median uninstrumented wall time, peak
 
 The RLE union sorts `K` foreground column intervals. Mask fragmentation and the columns foreground runs cross determine `K`; enlarging the canvas with fixed encoded crops does not. The O(masks) dispatch check estimates work from RLE lengths plus crop widths against the union bbox area. Fragmented, mixed-complexity and shallow wide masks can use a bbox-local dense OR capped at 16 Mi-pixels, including full-image crops within that budget. Neither path constructs an N-mask dense stack. Above the cap, the interval path still runs regardless of fragmentation and can be expensive. NMM overlap evaluation also decodes intersecting crops, so this is not a universal memory bound.
 
-Historical default sweep before [#3117](https://github.com/roboflow/supervision/pull/3117) (`uv run python examples/compact_mask/benchmark_nmm.py`, three duplicates in each of four groups). Time and traced peak are identical across canvas sizes within noise, since fixed encoded crops do not grow with the canvas:
+Historical default sweep, measured before the bounded dense union (`uv run python examples/compact_mask/benchmark_nmm.py`, three duplicates in each of four groups). Time and traced peak are identical across canvas sizes within noise, since fixed encoded crops do not grow with the canvas:
 
 | Canvas | Crop | Pattern      | Input RLE runs | Output area | Time (median, ms) | Peak traced (MiB) |
 | ------ | ---- | ------------ | -------------- | ----------- | ----------------- | ----------------- |
@@ -692,7 +692,7 @@ Historical default sweep before [#3117](https://github.com/roboflow/supervision/
 | 4096   | 64   | checkerboard | 48408          | 8192        | 1.578             | 0.551             |
 | 4096   | 64   | random       | 24048          | 8308        | 2.487             | 0.417             |
 
-Measured on Python 3.12.3 / NumPy 2.3.1 on an Apple M4 Max, comparing the tree before [#2606](https://github.com/roboflow/supervision/pull/2606) (dense unions) with the fragmentation-aware implementation before #3117. Both revisions used the same benchmark script, with four disjoint groups in a 2×2 grid. Peak columns are maximum traced allocation over three complete NMM calls, excluding input construction; time columns are median wall time of the same calls, uninstrumented.
+Measured on Python 3.12.3 / NumPy 2.3.1 on an Apple M4 Max, comparing the tree before [#2606](https://github.com/roboflow/supervision/pull/2606) (dense unions) with the earlier fragmentation-aware implementation, before the bounded dense union. Both revisions used the same benchmark script, with four disjoint groups in a 2×2 grid. Peak columns are maximum traced allocation over three complete NMM calls, excluding input construction; time columns are median wall time of the same calls, uninstrumented.
 
 | Crop / canvas       | Objects | Pattern      | Dense-only mem. peak (MiB) | Current mem. peak (MiB) | Dense-only time (ms) | Current time (ms) |
 | ------------------- | ------- | ------------ | -------------------------- | ----------------------- | -------------------- | ----------------- |
