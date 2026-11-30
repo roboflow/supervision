@@ -194,10 +194,13 @@ def _validate_uniform_image_shape(
 
 
 #: Interval extraction holds several int64 arrays per foreground column interval.
-#: Estimate work from RLE runs plus crop widths, including column-crossing runs.
-#: Benchmarks put a conservative crossover near one unit per sixteen bbox pixels.
-#: Compare against the union canvas, so simple overlapping masks cannot dilute it.
-_DENSE_FALLBACK_RUN_RATIO = 1 / 16
+#: Estimate work from RLE runs plus crop widths, including column-crossing runs,
+#: with each mask's estimate capped by its foreground pixel count.
+#: Interval work allowed per union-bbox pixel before the dense fallback is used.
+#: The value was chosen conservatively from a cost estimate, not a measured
+#: crossover. Compare against the union canvas, so simple overlapping masks cannot
+#: dilute it.
+_DENSE_FALLBACK_WORK_PER_BBOX_PIXEL = 1 / 16
 
 #: Cap on the union's bounding-box area (pixels) for the dense fallback. Above
 #: this, the interval path avoids allocating a canvas spanning distant crops.
@@ -283,7 +286,7 @@ def _should_union_densely(
     bbox_area = bbox_width * bbox_height
     if bbox_area > _DENSE_FALLBACK_MAX_PIXELS:
         return False
-    threshold = _DENSE_FALLBACK_RUN_RATIO * bbox_area
+    threshold = _DENSE_FALLBACK_WORK_PER_BBOX_PIXEL * bbox_area
     total_runs = sum(len(rle) for cm in masks_list for rle in cm._rles)
     column_splits = sum(int(cm._crop_shapes[:, 1].sum()) for cm in masks_list)
     if total_runs + column_splits < threshold:
