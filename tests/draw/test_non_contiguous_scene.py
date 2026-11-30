@@ -346,7 +346,24 @@ class TestDrawNonContiguousScene:
         np.testing.assert_array_equal(result, expected)
 
 
+# OpenCV 5.0's negative-scale putText is nondeterministic and can crash, so mirrored
+# text is only drawn on OpenCV 5.1 and later, or on the NumPy backend.
+_RENDERS_MIRRORED_TEXT_RELIABLY = not cv2._IS_CV2_AVAILABLE or tuple(
+    int(part) for part in sys.modules["cv2"].__version__.split(".")[:2]
+) >= (5, 1)
+
 TEXT_EDGE_CASES = [
+    pytest.param(
+        {
+            "text": "id 7",
+            "text_anchor": Point(45, 55),
+            "text_scale": 0.4,
+            "text_thickness": 1,
+            "text_padding": 3,
+            "background_color": sv.Color.RED,
+        },
+        id="background-and-padding",
+    ),
     pytest.param(
         {
             "text": "Aj\t_! gp [Q]",
@@ -355,11 +372,8 @@ TEXT_EDGE_CASES = [
             "text_thickness": 9,
         },
         id="negative-scale",
-        # OpenCV 5.0's negative-scale putText is nondeterministic and can crash.
         marks=pytest.mark.skipif(
-            cv2._IS_CV2_AVAILABLE
-            and tuple(int(v) for v in sys.modules["cv2"].__version__.split(".")[:2])
-            < (5, 1),
+            not _RENDERS_MIRRORED_TEXT_RELIABLY,
             reason="OpenCV 5.0 renders negatively scaled text nondeterministically.",
         ),
     ),
@@ -971,7 +985,7 @@ class TestDrawTouchedRegion:
         make_parent: Callable[[], Scene],
         layout: Callable[[Scene], Scene],
     ) -> None:
-        """Text that reaches far below its baseline or is mirrored is fully drawn."""
+        """Text drawn on a view matches drawing on a contiguous copy."""
         # given
         parent = make_parent()
         view = layout(parent)
@@ -992,6 +1006,13 @@ class TestDrawTouchedRegion:
         """A label on a large view copies only the label's region, not the frame."""
         # given
         view = np.zeros((1080, 1920, 3), dtype=np.uint8)[..., ::-1]
+        expected = draw_text(
+            np.ascontiguousarray(view),
+            "person 0.91",
+            Point(200, 200),
+            text_color=sv.Color.WHITE,
+            background_color=sv.Color.RED,
+        )
 
         # when
         peak = _peak_traced_bytes(
@@ -1007,7 +1028,8 @@ class TestDrawTouchedRegion:
         # then
         # A copy of the frame would allocate at least `view.nbytes`.
         assert peak < view.nbytes // 4
-        assert view[180:220, 150:250].any()
+        np.testing.assert_array_equal(view, expected)
+        assert (expected == 255).all(axis=-1).any()
 
     @pytest.mark.skipif(
         not cv2._IS_CV2_AVAILABLE, reason="the NumPy backend rejects 1-D images"
