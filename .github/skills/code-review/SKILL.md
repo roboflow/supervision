@@ -15,7 +15,7 @@ Review the proposed changes for concrete defects and risks. The rules below deci
 4. Report each finding with the failure condition, the concrete impact, and the required correction. State whether it is `Must fix` or `Suggestion`.
 5. Name any file you could not read. If no actionable issue is found, say so plainly and do not invent findings. Use a respectful, specific, pragmatic tone.
 
-When a full written report is requested (a local Claude, Codex, or human review rather than inline PR comments), also follow [references/local-report.md](references/local-report.md).
+When a full written report is requested (a local Claude, Codex, or human review rather than inline PR comments), give in this order: `Reviewed commit: <sha or unavailable>`; one recommendation written once, 🟠 **Changes recommended** or 🟢 **Approval recommended**; the findings, Must fix first and then Suggestions, each group ordered by file path and line; and any limitation, such as a file you could not read. An inline Copilot review applies the rules below, not this format.
 
 ## Rules
 
