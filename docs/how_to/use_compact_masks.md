@@ -165,11 +165,11 @@ assert len(merged) == 2
 
 Merge rules:
 
-| Inputs | Output mask type |
+| Inputs                                | Output mask type                |
 | ------------------------------------- | ------------------------------- |
-| All `CompactMask` | `CompactMask` |
-| Mixed `CompactMask` + dense `ndarray` | `CompactMask` |
-| All dense `ndarray` | `ndarray` (backward compatible) |
+| All `CompactMask`                     | `CompactMask`                   |
+| Mixed `CompactMask` + dense `ndarray` | `CompactMask`                   |
+| All dense `ndarray`                   | `ndarray` (backward compatible) |
 
 All `CompactMask` inputs must share the same `image_shape`; mismatches raise `ValueError`.
 
@@ -240,13 +240,13 @@ These estimates apply to the **parsing and annotation stage**, not end-to-end pi
 
 <!-- keep in sync: the `from_inference` row below mirrors examples/compact_mask/README.md, table "Sample results — inference API". When either changes, update the other. -->
 
-| Optimisation | Realistic gain | Applies when |
+| Optimisation                 | Realistic gain                     | Applies when                                                        |
 | ---------------------------- | ---------------------------------- | ------------------------------------------------------------------- |
-| `from_inference` ingestion | 1.4–30× faster parse (median 6.6×) | Native RLE masks on real frames; slower on tiny, fully filled masks |
-| `from_coco_rle` ingestion | 25–60% faster parse | Full-frame COCO RLE payload; current dense decode path |
-| `MaskAnnotator` ROI blending | 10–35% faster annotation | Many small, sparse masks on high-res frames |
-| `PolygonAnnotator` crop path | 15–45% faster polygon draw | Many compact masks; full-frame materialise was the bottleneck |
-| Mixed-mask merge | 5–20% faster merge | Mix of compact and dense sources (e.g. multi-camera stitch) |
+| `from_inference` ingestion   | 1.4–30× faster parse (median 6.6×) | Native RLE masks on real frames; slower on tiny, fully filled masks |
+| `from_coco_rle` ingestion    | 25–60% faster parse                | Full-frame COCO RLE payload; current dense decode path              |
+| `MaskAnnotator` ROI blending | 10–35% faster annotation           | Many small, sparse masks on high-res frames                         |
+| `PolygonAnnotator` crop path | 15–45% faster polygon draw         | Many compact masks; full-frame materialise was the bottleneck       |
+| Mixed-mask merge             | 5–20% faster merge                 | Mix of compact and dense sources (e.g. multi-camera stitch)         |
 
 Upper-end gains assume: ≥1080p frames, tens to hundreds of instances, masks covering less than ~20% of total pixels.
 
