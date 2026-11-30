@@ -100,3 +100,12 @@ class TestFindDuplicates:
         second = _HashedValue("second", 1)
 
         assert find_duplicates([first, second, first, second]) == [first, second]
+
+    def test_orders_by_first_repeat_and_reports_each_value_once(self) -> None:
+        """The first repeat determines order and later repeats are omitted."""
+        first = _HashedValue("first", 2)
+        second = _HashedValue("second", 1)
+
+        result = find_duplicates([second, first, first, second, first])
+
+        assert result == [first, second]

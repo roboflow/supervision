@@ -78,13 +78,13 @@ def find_duplicates(sequence: list[V]) -> list[V]:
         sequence: The input sequence.
 
     Returns:
-        A list of duplicate elements found in the sequence.
+        A list of duplicate elements in the order each first repeats.
 
     Examples:
         ```pycon
         >>> from supervision.utils.iterables import find_duplicates
-        >>> sorted(find_duplicates([1, 2, 3, 2, 4, 5, 1]))
-        [1, 2]
+        >>> find_duplicates([1, 2, 3, 2, 4, 5, 1])
+        [2, 1]
         >>> find_duplicates(['a', 'b', 'c'])
         []
 
