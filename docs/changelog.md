@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.draw_text` on BGRA scenes no longer cuts off glyphs below the text box, such as descenders after a newline (`"A\ng"`). The BGRA path draws only inside a margin around the text, and that margin left out the baseline; on BGR scenes the same text was complete. ([#3113](https://github.com/roboflow/supervision/pull/3113))
+
 - Translucent fills that blend through OpenCV's `addWeighted` (`sv.draw_filled_rectangle` and `sv.draw_filled_polygon` with `opacity < 1`, and the annotators built on them) now raise `ValueError` when the writable scene's rows may overlap in memory, for example an `as_strided` view whose row step is shorter than a row. `addWeighted` corrupted unrelated process memory when its destination had overlapping rows. BGRA scenes with transparent pixels use a separate NumPy compositing path and, like the NumPy backend, blend such views as before. ([#3112](https://github.com/roboflow/supervision/pull/3112))
 
 - `sv.Color.from_hex` now rejects a hex string with more than one leading `#` instead of stripping all of them, so `sv.Color.from_hex("##ff00ff")` raises `ValueError` instead of returning magenta. `sv.hex_to_rgba`, `sv.is_valid_hex` and every annotator that takes a hex string already rejected the same input, and the `from_hex` docstring documents a single optional `#`. `sv.ColorPalette.from_hex` inherits the check. ([#3108](https://github.com/roboflow/supervision/pull/3108))

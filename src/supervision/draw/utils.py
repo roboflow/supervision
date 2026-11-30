@@ -538,12 +538,12 @@ def draw_text(
 
         ```
     """
-    text_width, text_height = cv2.getTextSize(
+    (text_width, text_height), text_baseline = cv2.getTextSize(
         text=text,
         fontFace=text_font,
         fontScale=text_scale,
         thickness=text_thickness,
-    )[0]
+    )
 
     text_anchor_x, text_anchor_y = text_anchor.as_xy_int_tuple()
 
@@ -562,7 +562,9 @@ def draw_text(
         # color, so draw the colors and the coverage separately, and only on the
         # part of the scene the glyphs can reach.
         # Negative scales can make both dimensions signed as the glyphs invert.
-        margin = abs(text_height) + text_thickness + 2
+        # Glyphs also reach below the baseline, by more than the text height when
+        # the text has a newline, so the margin includes the baseline.
+        margin = abs(text_height) + abs(text_baseline) + text_thickness + 2
         x_end = text_origin[0] + text_width
         y_end = text_origin[1] - text_height
         x_min = max(min(text_origin[0], x_end) - margin, 0)
