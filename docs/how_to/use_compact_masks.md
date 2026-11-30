@@ -165,11 +165,11 @@ assert len(merged) == 2
 
 Merge rules:
 
-| Inputs                                | Output mask type                |
+| Inputs | Output mask type |
 | ------------------------------------- | ------------------------------- |
-| All `CompactMask`                     | `CompactMask`                   |
-| Mixed `CompactMask` + dense `ndarray` | `CompactMask`                   |
-| All dense `ndarray`                   | `ndarray` (backward compatible) |
+| All `CompactMask` | `CompactMask` |
+| Mixed `CompactMask` + dense `ndarray` | `CompactMask` |
+| All dense `ndarray` | `ndarray` (backward compatible) |
 
 All `CompactMask` inputs must share the same `image_shape`; mismatches raise `ValueError`.
 
@@ -177,7 +177,7 @@ All `CompactMask` inputs must share the same `image_shape`; mismatches raise `Va
 
 ## Merge Overlapping Predictions
 
-`Detections.with_nmm` and `mask_non_max_merge` keep compact masks compressed while forming mask unions. This applies to both the candidate updated during greedy matching and the final merged detection. They combine foreground run intervals, without allocating a full `(N, H, W)` mask stack or a dense union image.
+`Detections.with_nmm` and `mask_non_max_merge` keep compact masks compressed while forming mask unions. This applies to both the candidate updated during greedy matching and the final merged detection. Inputs and outputs stay compact, and no full `(N, H, W)` mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union; for full-image crops this canvas is image-sized.
 
 !!! Warning "Version requirement"
 
@@ -207,7 +207,7 @@ assert merged.mask.area.tolist() == [1024]
 
 The same path is used by `InferenceSlicer(compact_masks=True, overlap_filter=sv.OverlapFilter.NON_MAX_MERGE)`. The mask union preserves all stored foreground, including pixels outside the detection boxes. Matching thresholds, class grouping, confidence aggregation and winner metadata behave as with dense masks.
 
-Union cost depends on the number of foreground column intervals (`K`), determined by mask fragmentation and the columns foreground runs cross, not by the logical canvas area. Highly fragmented masks can take more time and temporary memory than a dense union, including with large crops. Holding the encoded crops fixed keeps this interval cost independent of canvas size. Overlap evaluation still decodes overlapping crops and allocates pairwise overlap arrays, so a very large or loose crop can still be expensive. This change removes the additional full-image union allocations.
+Union cost depends on the number of foreground column intervals (`K`), determined by mask fragmentation and the columns foreground runs cross, not by the logical canvas area. Highly fragmented masks can take more time and temporary memory than a dense union, including with large crops. Holding the encoded crops fixed keeps this interval cost independent of canvas size. Overlap evaluation still decodes overlapping crops and allocates pairwise overlap arrays, so a very large or loose crop can still be expensive. Inputs and outputs stay compact; only the temporary bbox-local dense canvas (up to 16 Mi pixels) is allocated for the union.
 
 <!-- keep in sync: examples/compact_mask/README.md, section "Non-Maximum Merging Benchmark". When either changes, update the other. -->
 
@@ -240,13 +240,13 @@ These estimates apply to the **parsing and annotation stage**, not end-to-end pi
 
 <!-- keep in sync: the `from_inference` row below mirrors examples/compact_mask/README.md, table "Sample results — inference API". When either changes, update the other. -->
 
-| Optimisation                 | Realistic gain                     | Applies when                                                        |
+| Optimisation | Realistic gain | Applies when |
 | ---------------------------- | ---------------------------------- | ------------------------------------------------------------------- |
-| `from_inference` ingestion   | 1.4–30× faster parse (median 6.6×) | Native RLE masks on real frames; slower on tiny, fully filled masks |
-| `from_coco_rle` ingestion    | 25–60% faster parse                | Full-frame COCO RLE payload; current dense decode path              |
-| `MaskAnnotator` ROI blending | 10–35% faster annotation           | Many small, sparse masks on high-res frames                         |
-| `PolygonAnnotator` crop path | 15–45% faster polygon draw         | Many compact masks; full-frame materialise was the bottleneck       |
-| Mixed-mask merge             | 5–20% faster merge                 | Mix of compact and dense sources (e.g. multi-camera stitch)         |
+| `from_inference` ingestion | 1.4–30× faster parse (median 6.6×) | Native RLE masks on real frames; slower on tiny, fully filled masks |
+| `from_coco_rle` ingestion | 25–60% faster parse | Full-frame COCO RLE payload; current dense decode path |
+| `MaskAnnotator` ROI blending | 10–35% faster annotation | Many small, sparse masks on high-res frames |
+| `PolygonAnnotator` crop path | 15–45% faster polygon draw | Many compact masks; full-frame materialise was the bottleneck |
+| Mixed-mask merge | 5–20% faster merge | Mix of compact and dense sources (e.g. multi-camera stitch) |
 
 Upper-end gains assume: ≥1080p frames, tens to hundreds of instances, masks covering less than ~20% of total pixels.
 

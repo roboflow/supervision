@@ -3379,8 +3379,9 @@ class Detections:
         unchanged before stacking; the final array follows NumPy's common dtype
         promotion, which can round integer coordinates when promoted to float.
 
-        Compact masks remain compressed while forming candidate and output unions;
-        no full-image mask stack is allocated for merging. Overlap evaluation still
+        Compact masks stay compact as inputs and outputs, and no full-image mask
+        stack is allocated for merging. A temporary bbox-local dense canvas of up
+        to 16 Mi pixels may be allocated for the union. Overlap evaluation still
         decodes overlapping mask crops.
 
         Args:
