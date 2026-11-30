@@ -611,6 +611,93 @@ class TestDrawTouchedRegion:
         assert result is scene
         np.testing.assert_array_equal(scene, expected)
 
+    @pytest.mark.skipif(
+        not cv2._IS_CV2_AVAILABLE,
+        reason="Only OpenCV rejects coordinates outside int32",
+    )
+    @pytest.mark.parametrize(
+        "draw",
+        [
+            pytest.param(
+                lambda s: draw_line(s, Point(15, 14), Point(2**31, 16), sv.Color.WHITE),
+                id="line",
+            ),
+            pytest.param(
+                lambda s: draw_rectangle(s, Rect(2**31, 3, 5, 5), sv.Color.WHITE),
+                id="rectangle",
+            ),
+            pytest.param(
+                lambda s: draw_filled_rectangle(
+                    s, Rect(2**31, 3, 5, 5), sv.Color.WHITE, opacity=0.5
+                ),
+                id="translucent-rectangle",
+            ),
+        ],
+    )
+    def test_coordinate_outside_int32_fails_like_contiguous_copy(
+        self, draw: Callable[[Scene], Scene]
+    ) -> None:
+        """A coordinate OpenCV rejects is not shifted into one it would draw."""
+        # given
+        parent = np.zeros((65, 75, 3), dtype=np.uint8)
+        with pytest.raises(Exception) as contiguous_error:  # noqa: PT011
+            draw(np.ascontiguousarray(parent[..., ::-1]))
+
+        # when / then
+        with pytest.raises(type(contiguous_error.value)):
+            draw(parent[..., ::-1])
+        assert not parent.any()
+
+    @pytest.mark.parametrize("opacity", [1e20, 1.5, -0.5])
+    def test_opacity_outside_unit_range_matches_whole_frame_blend(
+        self, opacity: float
+    ) -> None:
+        """An opacity outside [0, 1] blends the whole frame, as develop does."""
+        # given
+        scene = np.full((30, 40, 3), 100, dtype=np.uint8)
+        filled = scene.copy()
+        cv2.rectangle(filled, (10, 10), (13, 13), sv.Color.WHITE.as_bgr(), -1)
+        expected = cv2.addWeighted(filled, opacity, scene, 1 - opacity, 0)
+
+        # when
+        draw_filled_rectangle(scene, Rect(10, 10, 3, 3), sv.Color.WHITE, opacity)
+
+        # then
+        np.testing.assert_array_equal(scene, expected)
+
+    @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV in-place blend")
+    def test_translucent_fill_on_crop_matches_in_place_blend(self) -> None:
+        """A crop OpenCV blends in place rounds exactly as the whole-crop blend."""
+        # given
+        parent = np.full((68, 67, 1), 132, dtype=np.uint8)
+        expected_parent = parent.copy()
+        expected_crop = expected_parent[1:-2, 2:-3]
+        filled = expected_crop.copy()
+        cv2.rectangle(filled, (54, 2), (58, 5), (202,), -1)
+        cv2.addWeighted(filled, 0.65, expected_crop, 0.35, 0, dst=expected_crop)
+        color = sv.Color(r=228, g=186, b=202)
+
+        # when
+        draw_filled_rectangle(parent[1:-2, 2:-3], Rect(54, 2, 4, 3), color, 0.65)
+
+        # then
+        np.testing.assert_array_equal(parent, expected_parent)
+
+    def test_opaque_shape_on_large_view_allocates_less_than_frame(self) -> None:
+        """An opaque shape on a view copies its own region, not the frame."""
+        # given
+        parent = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        view = parent[..., ::-1]
+
+        # when
+        peak = _peak_traced_bytes(
+            lambda: draw_rectangle(view, Rect(100, 100, 60, 40), sv.Color.RED)
+        )
+
+        # then
+        assert peak < parent.nbytes // 4
+        assert parent[100, 130].any()
+
     @pytest.mark.parametrize("opacity", [float("nan"), float("inf")])
     @pytest.mark.parametrize(
         "fill",

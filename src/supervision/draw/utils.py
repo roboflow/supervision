@@ -17,6 +17,7 @@ from supervision.geometry.core import (
 from supervision.utils.conversion import (
     _draw_into_region,
     _draw_into_scene,
+    _opencv_can_draw_into,
     _reject_overlapping_pixels,
 )
 
@@ -127,13 +128,21 @@ def _fill_over_bgra(
 
 def _touched_region(
     xs: Iterable[float], ys: Iterable[float], margin: int
-) -> tuple[int, int, int, int]:
+) -> tuple[int, int, int, int] | None:
     """Return the integer box around the points, grown by `margin` on every side.
 
     The margin covers line thickness and anti-aliasing, so it must be at least as wide
-    as anything the drawing can paint outside the points.
+    as anything the drawing can paint outside the points. None, for the whole scene,
+    is returned when a coordinate is NaN or outside the int32 range: OpenCV must
+    validate the original coordinates, because shifting them into the region could
+    turn a coordinate it rejects into one it draws.
     """
     x_values, y_values = list(xs), list(ys)
+    int32_range = np.iinfo(np.int32)
+    if not all(
+        int32_range.min <= value <= int32_range.max for value in x_values + y_values
+    ):
+        return None
     return (
         math.floor(min(x_values)) - margin,
         math.floor(min(y_values)) - margin,
@@ -204,6 +213,19 @@ def _covers_half_of_scene(
     return bool(2 * region_width * region_height >= width * height)
 
 
+def _blends_in_place_with_strided_rows(scene: npt.NDArray[np.uint8]) -> bool:
+    """Check whether OpenCV would blend into `scene` in place across strided rows.
+
+    OpenCV draws directly into crops and row steps, but its blend rounds a few pixels of
+    such rows differently from a contiguous copy, so they keep the whole-scene blend.
+    """
+    return (
+        cv2.BACKEND_NAME == "opencv"
+        and not scene.flags.c_contiguous
+        and _opencv_can_draw_into(scene)
+    )
+
+
 def _blend_filled_region(
     scene: npt.NDArray[np.uint8],
     region: tuple[int, int, int, int] | None,
@@ -228,13 +250,15 @@ def _blend_filled_region(
         or scene.ndim not in (2, 3)
         or not scene.flags.writeable
         or _covers_half_of_scene(scene, region)
-        or not math.isfinite(opacity)
+        or not 0 <= opacity <= 1
+        or _blends_in_place_with_strided_rows(scene)
     ):
         # Keep the whole-scene blend for array subclasses, other dtypes and ranks,
-        # read-only inputs, large shapes and non-finite opacity: masked arrays keep
-        # their mask, float images round as before, read-only inputs fail as before,
-        # a large region would copy more than this, and a NaN or infinite opacity
-        # changes pixels outside the shape too.
+        # read-only inputs, large shapes, opacity outside [0, 1] and crops OpenCV
+        # blends in place: masked arrays keep their mask, float images round as
+        # before, read-only inputs fail as before, a large region would copy more
+        # than this, such an opacity changes pixels outside the shape too, and
+        # OpenCV rounds the rows of a crop slightly differently from a copy.
         filled_scene = scene.copy()
         fill(filled_scene, (0, 0))
         _draw_into_scene(
