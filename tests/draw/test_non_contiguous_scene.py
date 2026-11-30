@@ -9,6 +9,7 @@ import pytest
 import supervision as sv
 from supervision import _cv2 as cv2
 from supervision.draw.utils import (
+    _color_for_canvas,
     _covers_half_of_scene,
     draw_filled_polygon,
     draw_filled_rectangle,
@@ -123,6 +124,10 @@ def _parent(channels: int) -> Scene:
     return np.random.default_rng(0).integers(0, 255, size=shape, dtype=np.uint8)
 
 
+class _ReadOnlyBlendError(Exception):
+    """Stands in for OpenCV's error on a read-only blend destination."""
+
+
 class TestDrawNonContiguousScene:
     @pytest.mark.parametrize(("channels", "layout"), LAYOUTS)
     @pytest.mark.parametrize("draw", DRAWINGS)
@@ -219,20 +224,23 @@ class TestDrawNonContiguousScene:
 
     @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV addWeighted only")
     def test_translucent_fill_on_read_only_overlapping_rows_fails_as_before(
-        self,
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A read-only view with overlapping rows keeps OpenCV's own error."""
+        """A read-only view with overlapping rows reaches OpenCV, which rejects it."""
         # given
         parent = np.zeros(128, dtype=np.uint8)
         view = np.lib.stride_tricks.as_strided(
             parent, shape=(15, 15), strides=(4, 1), writeable=False
         )
+        # The real call would raise OpenCV's read-only error; the stub stands in for
+        # it, so a regression can never reach the unsafe native blend.
+        blend = Mock(side_effect=_ReadOnlyBlendError)
+        monkeypatch.setattr(cv2, "addWeighted", blend)
 
         # when / then
-        # OpenCV raises its own read-only error type, not the overlap ValueError.
-        with pytest.raises(Exception) as error:  # noqa: PT011
+        with pytest.raises(_ReadOnlyBlendError):
             draw_filled_rectangle(view, Rect(8, 2, 2, 2), sv.Color.WHITE, opacity=0.37)
-        assert "overlapping" not in str(error.value)
+        blend.assert_called_once()
         assert not parent.any()
 
     @pytest.mark.skipif(cv2._IS_CV2_AVAILABLE, reason="NumPy backend only")
@@ -412,10 +420,28 @@ def _peak_traced_bytes(function: Callable[[], object]) -> int:
             tracemalloc.stop()
 
 
-def _opencv_narrows_int64_vertices() -> bool:
-    """Check whether OpenCV narrows int64 polygon vertices instead of rejecting them."""
-    if not cv2._IS_CV2_AVAILABLE:
-        return False
+TRIANGLE_SMALL = np.array([[2, 3], [25, 9], [12, 27]], dtype=np.int32)
+
+
+def _scene_pattern(shape: tuple[int, ...]) -> Scene:
+    """Return a deterministic, non-uniform uint8 scene of `shape`."""
+    return (
+        (np.arange(np.prod(shape), dtype=np.uint32) * 37 % 251)
+        .astype(np.uint8)
+        .reshape(shape)
+    )
+
+
+def _opaque_bgra(bgr: Scene) -> Scene:
+    """Return `bgr` with an opaque alpha channel."""
+    return np.dstack([bgr, np.full(bgr.shape[:2], 255, dtype=np.uint8)])
+
+
+def _fill_poly_accepts_out_of_range_vertices() -> bool:
+    """Check whether the backend draws int64 vertices outside int32 instead of raising.
+
+    OpenCV 5.0 narrows such vertices to 32 bits; OpenCV 5.1 rejects them.
+    """
     scene = np.zeros((4, 4), dtype=np.uint8)
     vertices = np.array([[[2**32, 1], [2, 1], [2, 2]]], dtype=np.int64)
     try:
@@ -423,6 +449,18 @@ def _opencv_narrows_int64_vertices() -> bool:
     except Exception:
         return False
     return True
+
+
+OUT_OF_RANGE_VERTICES_ACCEPTED = _fill_poly_accepts_out_of_range_vertices()
+OUT_OF_RANGE_POLYGON = np.array([[2**32 + 2, 5], [30, 5], [30, 15]], dtype=np.int64)
+POLYGON_DRAWINGS = [
+    pytest.param(lambda s, p: draw_polygon(s, p, sv.Color.WHITE), id="outline"),
+    pytest.param(lambda s, p: draw_filled_polygon(s, p, sv.Color.WHITE), id="fill"),
+    pytest.param(
+        lambda s, p: draw_filled_polygon(s, p, sv.Color.WHITE, opacity=0.5),
+        id="translucent-fill",
+    ),
+]
 
 
 class TestDrawTouchedRegion:
@@ -448,6 +486,67 @@ class TestDrawTouchedRegion:
         # then
         assert result is view
         np.testing.assert_array_equal(parent, expected_parent)
+
+    @pytest.mark.parametrize(
+        "make_scene",
+        [
+            pytest.param(lambda: _scene_pattern((30, 40, 3)), id="bgr"),
+            pytest.param(lambda: _scene_pattern((30, 40)), id="grayscale"),
+            pytest.param(lambda: _scene_pattern((30, 40, 1)), id="single-channel"),
+            pytest.param(lambda: _opaque_bgra(_scene_pattern((30, 40, 3))), id="bgra"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("shape", "fill_reference", "draw"),
+        [
+            pytest.param(
+                Rect(-3, -2, 10, 8),
+                lambda image, color: cv2.rectangle(image, (-3, -2), (7, 6), color, -1),
+                lambda scene: draw_filled_rectangle(
+                    scene, Rect(-3, -2, 10, 8), sv.Color.RED, opacity=0.37
+                ),
+                id="rectangle-at-edge",
+            ),
+            pytest.param(
+                Rect(30, 20, 9, 9),
+                lambda image, color: cv2.rectangle(
+                    image, (30, 20), (39, 29), color, -1
+                ),
+                lambda scene: draw_filled_rectangle(
+                    scene, Rect(30, 20, 9, 9), sv.Color.RED, opacity=0.37
+                ),
+                id="rectangle-at-corner",
+            ),
+            pytest.param(
+                None,
+                lambda image, color: cv2.fillPoly(image, [TRIANGLE_SMALL], color),
+                lambda scene: draw_filled_polygon(
+                    scene, TRIANGLE_SMALL, sv.Color.RED, opacity=0.37
+                ),
+                id="polygon",
+            ),
+        ],
+    )
+    def test_translucent_fill_matches_whole_frame_reference(
+        self,
+        make_scene: Callable[[], Scene],
+        shape: Rect | None,
+        fill_reference: Callable[[Scene, tuple[int, ...]], object],
+        draw: Callable[[Scene], Scene],
+    ) -> None:
+        """A translucent fill equals filling a copy and blending the whole frame."""
+        # given
+        scene = make_scene()
+        filled = scene.copy()
+        fill_reference(filled, _color_for_canvas(sv.Color.RED.as_bgr(), scene))
+        expected = cv2.addWeighted(filled, 0.37, scene, 0.63, 0).reshape(scene.shape)
+
+        # when
+        result = draw(scene)
+
+        # then
+        assert result is scene
+        np.testing.assert_array_equal(scene, expected)
 
     def test_translucent_fill_on_float_image_matches_whole_frame_blend(self) -> None:
         """A float image is blended over the whole frame, so its rounding is kept."""
@@ -598,8 +697,12 @@ class TestDrawTouchedRegion:
         "polygon",
         [
             pytest.param(
-                np.array([[2**32 + 2, 5], [30, 5], [30, 15]], dtype=np.int64),
+                OUT_OF_RANGE_POLYGON,
                 id="int64-vertex-narrowed-by-opencv",
+                marks=pytest.mark.skipif(
+                    not OUT_OF_RANGE_VERTICES_ACCEPTED,
+                    reason="This backend rejects vertices outside int32",
+                ),
             ),
             pytest.param(
                 np.array([[2, 5], [30, 5], [30, 15]], dtype=">i4"),
@@ -607,48 +710,48 @@ class TestDrawTouchedRegion:
             ),
         ],
     )
-    @pytest.mark.parametrize(
-        "draw",
-        [
-            pytest.param(lambda s, p: draw_polygon(s, p, sv.Color.WHITE), id="outline"),
-            pytest.param(
-                lambda s, p: draw_filled_polygon(s, p, sv.Color.WHITE), id="fill"
-            ),
-            pytest.param(
-                lambda s, p: draw_filled_polygon(s, p, sv.Color.WHITE, opacity=0.5),
-                id="translucent-fill",
-            ),
-        ],
-    )
+    @pytest.mark.parametrize("draw", POLYGON_DRAWINGS)
     def test_unusual_polygon_vertices_match_contiguous_copy(
         self,
         polygon: npt.NDArray[np.int_],
         draw: Callable[[Scene, npt.NDArray[np.int_]], Scene],
     ) -> None:
-        """Unusual vertices give the same result or error as on a contiguous copy."""
+        """Vertices OpenCV narrows or reorders are drawn like on a contiguous copy."""
         # given
         parent = np.zeros((30, 40, 3), dtype=np.uint8)
         view = parent[..., ::-1]
         expected_parent = parent.copy()
         expected_view = expected_parent[..., ::-1]
-        try:
-            expected_view[...] = draw(np.ascontiguousarray(expected_view), polygon)
-        except Exception as error:
-            # OpenCV 5.1 rejects vertices outside int32 where 5.0 narrowed them.
-            expected_error: type[Exception] | None = type(error)
-        else:
-            expected_error = None
+        expected_view[...] = draw(np.ascontiguousarray(expected_view), polygon)
 
-        # when / then
-        if expected_error is not None:
-            with pytest.raises(expected_error):
-                draw(view, polygon)
-        else:
-            assert draw(view, polygon) is view
+        # when
+        result = draw(view, polygon)
+
+        # then
+        assert result is view
         np.testing.assert_array_equal(parent, expected_parent)
 
     @pytest.mark.skipif(
-        not _opencv_narrows_int64_vertices(),
+        OUT_OF_RANGE_VERTICES_ACCEPTED,
+        reason="This backend narrows vertices outside int32 instead of rejecting them",
+    )
+    @pytest.mark.parametrize("draw", POLYGON_DRAWINGS)
+    def test_out_of_range_vertex_fails_like_contiguous_copy(
+        self, draw: Callable[[Scene, npt.NDArray[np.int_]], Scene]
+    ) -> None:
+        """A rejected vertex fails as on a contiguous copy and draws nothing."""
+        # given
+        parent = np.zeros((30, 40, 3), dtype=np.uint8)
+        with pytest.raises(Exception) as contiguous_error:  # noqa: PT011
+            draw(np.ascontiguousarray(parent[..., ::-1]), OUT_OF_RANGE_POLYGON)
+
+        # when / then
+        with pytest.raises(type(contiguous_error.value)):
+            draw(parent[..., ::-1], OUT_OF_RANGE_POLYGON)
+        assert not parent.any()
+
+    @pytest.mark.skipif(
+        not (cv2._IS_CV2_AVAILABLE and OUT_OF_RANGE_VERTICES_ACCEPTED),
         reason="Only OpenCV versions that narrow int64 vertices to 32 bits (5.0)",
     )
     def test_polygon_vertex_narrowed_by_opencv_is_drawn(self) -> None:
@@ -667,8 +770,8 @@ class TestDrawTouchedRegion:
         not cv2._IS_CV2_AVAILABLE,
         reason="the NumPy backend blends through float temporaries",
     )
-    def test_frame_sized_translucent_fill_allocates_at_most_one_frame(self) -> None:
-        """A translucent fill covering the frame does not copy more than the frame."""
+    def test_frame_sized_translucent_fill_allocates_about_one_frame(self) -> None:
+        """A translucent fill covering the frame makes one frame copy, as before."""
         # given
         scene = np.zeros((1080, 1920, 3), dtype=np.uint8)
         rect = Rect(-10, -10, 2000, 1200)
@@ -679,5 +782,6 @@ class TestDrawTouchedRegion:
         )
 
         # then
+        # One whole-frame copy, plus small temporaries; two copies would exceed this.
         assert peak < scene.nbytes * 1.25
         assert scene[540, 960].any()
