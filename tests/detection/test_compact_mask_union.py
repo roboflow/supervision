@@ -57,8 +57,8 @@ class TestCompactMaskUnion:
     ) -> None:
         """Match NumPy unions on forced interval, forced dense and natural dispatch.
 
-        Multi-mask input would otherwise always route dense, so each strategy is
-        forced explicitly; ``None`` keeps the natural dispatch decision.
+        Multi-mask input would otherwise always route dense, so each strategy is forced
+        explicitly; ``None`` keeps the natural dispatch decision.
         """
         rng = np.random.default_rng(104)
         dense = np.zeros((count, 31, 43), dtype=bool)

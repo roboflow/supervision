@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 import supervision.detection.utils.nms as nms_module
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.compact_mask import CompactMask, _compact_mask_union
 from supervision.detection.utils._fusion import (
     _box_weighted_box_fusion,
     _box_weighted_fusion_clusters,
@@ -1090,6 +1090,7 @@ class TestUpdateMaskCandidate:
 
         result = _update_mask_candidate(masks, candidate, above_idx)
 
+        assert isinstance(result, CompactMask)
         for rle, rle_before in zip(masks._rles, rles_before):
             np.testing.assert_array_equal(rle, rle_before)
             assert not rle.flags.writeable
@@ -1108,7 +1109,7 @@ class TestUpdateMaskCandidate:
         """The union receives the very RLE arrays of the matched masks, uncopied."""
         masks = _compact_masks_for_candidate_update()
         candidate = masks[[0]]
-        union_spy = Mock(wraps=nms_module._compact_mask_union)
+        union_spy = Mock(wraps=_compact_mask_union)
         monkeypatch.setattr(nms_module, "_compact_mask_union", union_spy)
 
         _update_mask_candidate(masks, candidate, above_idx)
