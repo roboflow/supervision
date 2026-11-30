@@ -561,16 +561,24 @@ def draw_text(
         # OpenCV 5 writes glyph coverage into the alpha channel even for an opaque
         # color, so draw the colors and the coverage separately, and only on the
         # part of the scene the glyphs can reach.
-        # Negative scales can make both dimensions signed as the glyphs invert.
         # Glyphs also reach below the baseline, by more than the text height when
         # the text has a newline, so the margin includes the baseline.
         margin = abs(text_height) + abs(text_baseline) + text_thickness + 2
-        x_end = text_origin[0] + text_width
-        y_end = text_origin[1] - text_height
-        x_min = max(min(text_origin[0], x_end) - margin, 0)
-        y_min = max(min(text_origin[1], y_end) - margin, 0)
-        x_max = min(max(text_origin[0], x_end) + margin, scene.shape[1])
-        y_max = min(max(text_origin[1], y_end) + margin, scene.shape[0])
+        if text_scale < 0:
+            # Negative scales mirror the glyphs around the origin, and OpenCV
+            # versions disagree on which side the text size points to, so bound
+            # them on both sides of the origin.
+            x_start = text_origin[0] - abs(text_width)
+            x_end = text_origin[0] + abs(text_width)
+            y_start = text_origin[1] - abs(text_height)
+            y_end = text_origin[1] + abs(text_height)
+        else:
+            x_start, x_end = sorted((text_origin[0], text_origin[0] + text_width))
+            y_start, y_end = sorted((text_origin[1], text_origin[1] - text_height))
+        x_min = max(x_start - margin, 0)
+        y_min = max(y_start - margin, 0)
+        x_max = min(x_end + margin, scene.shape[1])
+        y_max = min(y_end + margin, scene.shape[0])
         if x_min >= x_max or y_min >= y_max:
             return scene
         region = scene[y_min:y_max, x_min:x_max]

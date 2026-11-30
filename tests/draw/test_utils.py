@@ -726,6 +726,41 @@ class TestDrawOnBgraScene:
         not _supports_negative_text_scale(),
         reason="The active backend does not render negatively scaled text.",
     )
+    @pytest.mark.parametrize(
+        ("text", "anchor", "text_scale"),
+        [
+            pytest.param("gjpqy", (80, 60), -0.5, id="descenders"),
+            pytest.param("Wg\nj", (80, 60), -1.0, id="multiline"),
+            pytest.param("gjpqy", (30, 30), -0.5, id="clipped-top-left"),
+            pytest.param("gjpqy", (40, 8), -0.5, id="clipped-top"),
+            pytest.param("gjpqy", (150, 110), -0.5, id="clipped-bottom-right"),
+            pytest.param("gjpqy", (80, 118), -0.5, id="clipped-bottom"),
+        ],
+    )
+    def test_mirrored_text_on_opaque_bgra_scene_matches_bgr(
+        self, text: str, anchor: tuple[int, int], text_scale: float
+    ) -> None:
+        """Mirrored glyphs on either side of the origin reach an opaque BGRA scene."""
+        # given
+        bgr = np.full((120, 160, 3), 100, dtype=np.uint8)
+        scene = np.dstack([bgr, np.full((120, 160), 255, dtype=np.uint8)])
+        expected = draw_text(
+            bgr, text, Point(*anchor), Color.WHITE, text_scale=text_scale
+        )
+
+        # when
+        result = draw_text(
+            scene, text, Point(*anchor), Color.WHITE, text_scale=text_scale
+        )
+
+        # then
+        assert (expected != 100).any()
+        np.testing.assert_array_equal(result[..., :3], expected)
+
+    @pytest.mark.skipif(
+        not _supports_negative_text_scale(),
+        reason="The active backend does not render negatively scaled text.",
+    )
     def test_negative_scale_text_matches_bgr_on_opaque_scene(self) -> None:
         """Negative-scale text remains visible on an opaque BGRA scene."""
         bgr = np.zeros((150, 300, 3), dtype=np.uint8)
