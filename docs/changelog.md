@@ -7,7 +7,7 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- `sv.draw_text` on BGRA scenes no longer cuts off text drawn with a negative `text_scale` on OpenCV 5.1, which mirrors the glyphs to the other side of the origin than the BGRA path expected. Mirrored text is now bounded like positive-scale text, reflected around the origin. ([#PRNUMBER](https://github.com/roboflow/supervision/pull/PRNUMBER))
+- Fixed clipping of mirrored (negative `text_scale`) `sv.draw_text` on BGRA scenes with OpenCV 5.1, caused by bounding it with negative-scale text metrics. ([#PRNUMBER](https://github.com/roboflow/supervision/pull/PRNUMBER))
 
 - `sv.draw_text` on BGRA scenes no longer cuts off glyphs below the text box, such as descenders after a newline (`"A\ng"`). The BGRA path draws only inside a margin around the text, and that margin left out the baseline; on BGR scenes the same text was complete. ([#3113](https://github.com/roboflow/supervision/pull/3113))
 
