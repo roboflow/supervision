@@ -263,7 +263,7 @@ class TestCompactMaskUnion:
 
 
 class TestUnionDenseFallback:
-    """Fragmented masks dispatch to a bbox-local dense union, sparse ones to RLE."""
+    """Choose between interval and bounded dense unions using estimated work."""
 
     @staticmethod
     def _make_compact(
@@ -288,11 +288,10 @@ class TestUnionDenseFallback:
     def test_should_union_densely_reads_fragmentation(
         self, pattern: str, expected: bool
     ) -> None:
-        """`_should_union_densely` flags checkerboard fragmentation, not solid fill.
+        """A 40x40 checkerboard favors dense union; its solid control favors intervals.
 
-        Both masks fit well under the memory cap, so the run-count ratio alone
-        must decide: one run for a solid crop, near one run per pixel for the
-        checkerboard, at the same bbox size.
+        Both crops fit the pixel cap. RLE length plus crop width exceeds one sixteenth
+        of the bbox area for the checkerboard, but not the solid crop.
         """
         compact = self._make_compact(pattern, size=40, image_size=42)
 
