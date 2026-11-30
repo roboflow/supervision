@@ -13,7 +13,11 @@ from supervision.geometry.core import (
     Rect,
     _transform_points,
 )
-from supervision.utils.conversion import _draw_into_scene, _ensure_cv2_drawable_scene
+from supervision.utils.conversion import (
+    _draw_into_scene,
+    _ensure_cv2_drawable_scene,
+    _reject_overlapping_pixels,
+)
 
 #: Annotation for the nested drawing callbacks, built once: an inline
 #: `npt.NDArray[np.uint8]` would be evaluated on every call that defines them.
@@ -125,7 +129,21 @@ def _blend_filled_scene(
     scene_with_annotations: npt.NDArray[np.uint8],
     opacity: float,
 ) -> None:
-    """Blend a filled scratch image back through an OpenCV-compatible destination."""
+    """Blend a filled scratch image back through an OpenCV-compatible destination.
+
+    Raises:
+        ValueError: If OpenCV is the backend and pixels of `scene` may share memory,
+            such as rows that overlap. OpenCV's `addWeighted` corrupts memory when its
+            destination has overlapping rows, so such scenes are rejected before
+            blending. The NumPy backend blends them as before.
+    """
+    if (
+        cv2.BACKEND_NAME == "opencv"
+        and isinstance(scene, np.ndarray)
+        and scene.flags.writeable
+        and not scene.flags.c_contiguous
+    ):
+        _reject_overlapping_pixels(scene)
     _draw_into_scene(
         lambda drawable: cv2.addWeighted(
             scene_with_annotations,
@@ -242,6 +260,12 @@ def draw_filled_rectangle(
 
     Returns:
         The scene with the rectangle drawn on it
+
+    Raises:
+        ValueError: If OpenCV is the backend, `opacity` is below 1 and the pixels of
+            a writable `scene` may share memory, such as rows that overlap. Scenes
+            with transparent BGRA pixels use NumPy compositing and are not rejected
+            by this check.
 
     Example:
         ```pycon
@@ -421,6 +445,12 @@ def draw_filled_polygon(
 
     Returns:
         The scene with the polygon drawn on it.
+
+    Raises:
+        ValueError: If OpenCV is the backend, `opacity` is below 1 and the pixels of
+            a writable `scene` may share memory, such as rows that overlap. Scenes
+            with transparent BGRA pixels use NumPy compositing and are not rejected
+            by this check.
 
     Example:
         ```pycon
