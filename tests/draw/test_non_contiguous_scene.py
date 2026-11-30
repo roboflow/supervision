@@ -731,6 +731,22 @@ class TestDrawTouchedRegion:
         assert result is view
         np.testing.assert_array_equal(parent, expected_parent)
 
+    @pytest.mark.parametrize("draw", POLYGON_DRAWINGS)
+    def test_polygon_with_three_coordinates_fails_like_contiguous_copy(
+        self, draw: Callable[[Scene, npt.NDArray[np.int_]], Scene]
+    ) -> None:
+        """Vertices that are not (x, y) pairs fail as on a contiguous copy."""
+        # given
+        parent = np.zeros((30, 40, 3), dtype=np.uint8)
+        polygon = np.array([[5, 5, 1], [30, 5, 1], [30, 15, 1]], dtype=np.int32)
+        with pytest.raises(Exception) as contiguous_error:  # noqa: PT011
+            draw(np.ascontiguousarray(parent[..., ::-1]), polygon)
+
+        # when / then
+        with pytest.raises(type(contiguous_error.value)):
+            draw(parent[..., ::-1], polygon)
+        assert not parent.any()
+
     @pytest.mark.skipif(
         OUT_OF_RANGE_VERTICES_ACCEPTED,
         reason="This backend narrows vertices outside int32 instead of rejecting them",

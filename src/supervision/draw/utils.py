@@ -147,13 +147,15 @@ def _polygon_region(
 ) -> tuple[int, int, int, int] | None:
     """Return the box around `polygon` grown by `margin`, or None for the whole scene.
 
-    None is returned when the box is uncertain: no vertices, vertices that are not
-    native integers, or coordinates outside the int32 range, which OpenCV narrows.
+    None is returned when the box is uncertain: no vertices, a last axis that is not
+    two coordinates, vertices that are not native integers, or coordinates outside
+    the int32 range, which OpenCV narrows or rejects.
     """
     points = np.asarray(polygon)
     int32_range = np.iinfo(np.int32)
     if (
         points.size == 0
+        or points.shape[-1] != 2
         or points.dtype.kind not in "iu"
         or not points.dtype.isnative
         or points.min() < int32_range.min
