@@ -1,3 +1,4 @@
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -483,11 +484,16 @@ _POLYGON = np.array([[5, 5], [40, 8], [35, 40], [8, 30]])
 _RECT = Rect(x=10, y=10, width=20, height=20)
 
 
-def _supports_negative_text_scale() -> bool:
-    """Detect whether the active backend renders negatively scaled text."""
-    scene = np.zeros((150, 300, 3), dtype=np.uint8)
-    cv2.putText(scene, "ABCDE", (200, 65), cv2.FONT_HERSHEY_SIMPLEX, -1.0, (0, 0, 255))
-    return bool(scene.any())
+def _renders_mirrored_text_reliably() -> bool:
+    """Check, without drawing, whether negative-scale text renders deterministically.
+
+    OpenCV 5.0's ``putText`` with a negative scale is not deterministic and can crash,
+    so it is never called to find out; OpenCV 5.1 and the NumPy backend are reliable.
+    """
+    if not cv2._IS_CV2_AVAILABLE:
+        return True
+    major, minor = (int(part) for part in sys.modules["cv2"].__version__.split(".")[:2])
+    return (major, minor) >= (5, 1)
 
 
 class TestDrawOnBgraScene:
@@ -669,7 +675,11 @@ class TestDrawOnBgraScene:
         result = draw_text(scene, text_anchor=Point(80, 60), **text_kwargs)
 
         # then
-        assert (expected != 100).any()
+        background = text_kwargs.get("background_color")
+        glyphs = (expected != 100).any(axis=-1)
+        if isinstance(background, Color):
+            glyphs &= (expected != background.as_bgr()).any(axis=-1)
+        assert glyphs.any()
         np.testing.assert_array_equal(result[..., :3], expected)
 
     @pytest.mark.skipif(
@@ -723,8 +733,8 @@ class TestDrawOnBgraScene:
         np.testing.assert_array_equal(result, before)
 
     @pytest.mark.skipif(
-        not _supports_negative_text_scale(),
-        reason="The active backend does not render negatively scaled text.",
+        not _renders_mirrored_text_reliably(),
+        reason="OpenCV 5.0 renders negatively scaled text nondeterministically.",
     )
     @pytest.mark.parametrize(
         ("text", "anchor", "text_scale"),
@@ -735,6 +745,7 @@ class TestDrawOnBgraScene:
             pytest.param("gjpqy", (40, 8), -0.5, id="clipped-top"),
             pytest.param("gjpqy", (150, 110), -0.5, id="clipped-bottom-right"),
             pytest.param("gjpqy", (80, 118), -0.5, id="clipped-bottom"),
+            pytest.param("i\u0301\u0301", (80, 25), -1.0, id="stacked-accents"),
         ],
     )
     def test_mirrored_text_on_opaque_bgra_scene_matches_bgr(
@@ -758,8 +769,8 @@ class TestDrawOnBgraScene:
         np.testing.assert_array_equal(result[..., :3], expected)
 
     @pytest.mark.skipif(
-        not _supports_negative_text_scale(),
-        reason="The active backend does not render negatively scaled text.",
+        not _renders_mirrored_text_reliably(),
+        reason="OpenCV 5.0 renders negatively scaled text nondeterministically.",
     )
     def test_negative_scale_text_matches_bgr_on_opaque_scene(self) -> None:
         """Negative-scale text remains visible on an opaque BGRA scene."""

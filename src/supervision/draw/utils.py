@@ -565,20 +565,29 @@ def draw_text(
         # the text has a newline, so the margin includes the baseline.
         margin = abs(text_height) + abs(text_baseline) + text_thickness + 2
         if text_scale < 0:
-            # Negative scales mirror the glyphs around the origin, and OpenCV
-            # versions disagree on which side the text size points to, so bound
-            # them on both sides of the origin.
-            x_start = text_origin[0] - abs(text_width)
-            x_end = text_origin[0] + abs(text_width)
-            y_start = text_origin[1] - abs(text_height)
-            y_end = text_origin[1] + abs(text_height)
+            # Negative scales mirror the glyphs around the origin, but OpenCV's
+            # size for a negative scale can lose the text height. Bound the mirror
+            # image of the positive-scale box on both sides of the origin instead.
+            (width, height), baseline = cv2.getTextSize(
+                text=text,
+                fontFace=text_font,
+                fontScale=-text_scale,
+                thickness=text_thickness,
+            )
+            reach = height + baseline + text_thickness + 2
+            x_start = text_origin[0] - width - reach
+            x_end = text_origin[0] + width + reach
+            y_start = text_origin[1] - height - reach
+            y_end = text_origin[1] + height + reach
         else:
             x_start, x_end = sorted((text_origin[0], text_origin[0] + text_width))
             y_start, y_end = sorted((text_origin[1], text_origin[1] - text_height))
-        x_min = max(x_start - margin, 0)
-        y_min = max(y_start - margin, 0)
-        x_max = min(x_end + margin, scene.shape[1])
-        y_max = min(y_end + margin, scene.shape[0])
+            x_start, y_start = x_start - margin, y_start - margin
+            x_end, y_end = x_end + margin, y_end + margin
+        x_min = max(x_start, 0)
+        y_min = max(y_start, 0)
+        x_max = min(x_end, scene.shape[1])
+        y_max = min(y_end, scene.shape[0])
         if x_min >= x_max or y_min >= y_max:
             return scene
         region = scene[y_min:y_max, x_min:x_max]
