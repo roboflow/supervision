@@ -24,6 +24,14 @@ class TestCompactMaskUnion:
     the entire collection into an N-mask dense stack.
     """
 
+    @pytest.mark.parametrize(
+        "forced_dense",
+        [
+            pytest.param(False, id="interval"),
+            pytest.param(True, id="dense"),
+            pytest.param(None, id="auto"),
+        ],
+    )
     @pytest.mark.parametrize("count", [0, 1, 7])
     @pytest.mark.parametrize(
         "density", [0.0, 0.1, 0.5, 1.0, pytest.param(None, id="checkerboard")]
@@ -41,12 +49,17 @@ class TestCompactMaskUnion:
     )
     def test_matches_dense_reference(
         self,
+        forced_dense: bool | None,
         count: int,
         density: float | None,
         loose_crops: bool,
         block_offset: tuple[int, int] | None,
     ) -> None:
-        """Match NumPy unions for random and edge-pinned blocks in tight/loose crops."""
+        """Match NumPy unions on forced interval, forced dense and natural dispatch.
+
+        Multi-mask input would otherwise always route dense, so each strategy is
+        forced explicitly; ``None`` keeps the natural dispatch decision.
+        """
         rng = np.random.default_rng(104)
         dense = np.zeros((count, 31, 43), dtype=bool)
         for index in range(count):
@@ -62,6 +75,11 @@ class TestCompactMaskUnion:
         compact = CompactMask.from_dense(dense, boxes, (31, 43))
         original_rles = [rle.copy() for rle in compact._rles]
         expected = np.any(dense, axis=0, keepdims=True)
+        dispatch_patch = (
+            {"wraps": _should_union_densely}
+            if forced_dense is None
+            else {"return_value": forced_dense}
+        )
 
         with (
             patch.object(
@@ -70,9 +88,18 @@ class TestCompactMaskUnion:
             patch.object(
                 CompactMask, "crop", side_effect=AssertionError("crop decode")
             ),
+            patch(
+                "supervision.detection.compact_mask._should_union_densely",
+                **dispatch_patch,
+            ),
+            patch(
+                "supervision.detection.compact_mask._dense_union", wraps=_dense_union
+            ) as dense_union,
         ):
             result = _compact_mask_union([compact])
 
+        if forced_dense is not None:
+            assert dense_union.call_count == int(forced_dense)
         np.testing.assert_array_equal(result.to_dense(), expected)
         assert result.image_shape == (31, 43)
         assert len(result) == 1
