@@ -739,6 +739,30 @@ class TestDrawTouchedRegion:
         assert scene[100, 130].any()
         assert not scene[300, 300].any()
 
+    @pytest.mark.skipif(
+        not cv2._IS_CV2_AVAILABLE,
+        reason="The NumPy backend's own polygon rasterizer allocates more",
+    )
+    @pytest.mark.parametrize("draw", POLYGON_DRAWINGS)
+    def test_dense_polygon_allocates_less_than_twice_its_vertices(
+        self, draw: Callable[[Scene, npt.NDArray[np.int_]], Scene]
+    ) -> None:
+        """Bounding a dense polygon doesn't convert its vertices to Python objects."""
+        # given
+        angles = np.linspace(0, 2 * np.pi, 200_000, endpoint=False)
+        polygon = np.stack(
+            [960 + 100 * np.cos(angles), 540 + 100 * np.sin(angles)], axis=1
+        ).astype(np.int_)
+        view = np.zeros((1080, 1920, 3), dtype=np.uint8)[..., ::-1]
+
+        # when
+        peak = _peak_traced_bytes(lambda: draw(view, polygon))
+
+        # then
+        # The shifted vertices take one polygon-sized copy; Python lists took about 7.
+        assert peak < 2 * polygon.nbytes
+        assert view[540, 860:1061].any()
+
     @pytest.mark.parametrize(
         ("region", "expected"),
         [

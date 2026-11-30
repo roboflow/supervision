@@ -172,7 +172,11 @@ def _polygon_region(
     ):
         return None
     points = points.reshape(-1, 2)
-    return _touched_region(points[:, 0].tolist(), points[:, 1].tolist(), margin)
+    # Only the extremes matter, and converting every vertex to Python would cost more
+    # than the region copy saves for a dense polygon.
+    x_min, y_min = points.min(axis=0)
+    x_max, y_max = points.max(axis=0)
+    return _touched_region((int(x_min), int(x_max)), (int(y_min), int(y_max)), margin)
 
 
 def _shift_polygon(
