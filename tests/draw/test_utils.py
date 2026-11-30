@@ -637,6 +637,10 @@ class TestDrawOnBgraScene:
                 atol=1,
             )
 
+    @pytest.mark.skipif(
+        not cv2._IS_CV2_AVAILABLE,
+        reason="Pillow's raqm layout in the NumPy text fallback rejects newlines.",
+    )
     @pytest.mark.parametrize(
         "text_kwargs",
         [
@@ -691,6 +695,10 @@ class TestDrawOnBgraScene:
         assert glyphs[70:].any()
         assert not (glyphs & ~changed).any()
 
+    @pytest.mark.skipif(
+        not cv2._IS_CV2_AVAILABLE,
+        reason="Pillow's raqm layout in the NumPy text fallback rejects newlines.",
+    )
     def test_text_descender_on_tiny_bgra_scene_matches_bgr(self) -> None:
         """A descender anchored at the edge of a tiny scene is drawn as on BGR."""
         # given
