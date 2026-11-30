@@ -18,6 +18,7 @@ from supervision.utils.conversion import (
     _draw_into_region,
     _draw_into_scene,
     _opencv_can_draw_into,
+    _needs_contiguous_copy,
     _reject_overlapping_pixels,
 )
 
@@ -287,6 +288,90 @@ def _blend_filled_region(
         destination[...] = blended.reshape(destination.shape)
 
     _draw_into_region(scene, region, blend, crop=True)
+
+
+_Region = tuple[int, int, int, int]
+#: Points, a margin around their box and whether only the box outline is drawn.
+_ShapeExtent = tuple[Iterable[float], Iterable[float], int, bool]
+_Shape = tuple[_ShapeExtent | None, Callable[[_UInt8Image, tuple[int, int]], object]]
+
+
+def _shape_regions(
+    xs: Iterable[float], ys: Iterable[float], margin: int, outline: bool
+) -> list[_Region]:
+    """Return the box around the points grown by `margin`, or for an `outline` of
+    that box, its border strips reaching `margin` inside and outside each edge."""
+    x_min, y_min, x_max, y_max = _touched_region(xs, ys, margin)
+    depth = 2 * margin + 1
+    if not outline or x_max - x_min <= 2 * depth or y_max - y_min <= 2 * depth:
+        return [(x_min, y_min, x_max, y_max)]
+    return [
+        (x_min, y_min, x_max, y_min + depth),
+        (x_min, y_max - depth, x_max, y_max),
+        (x_min, y_min + depth, x_min + depth, y_max - depth),
+        (x_max - depth, y_min + depth, x_max, y_max - depth),
+    ]
+
+
+def _draw_shapes(
+    scene: npt.NDArray[np.uint8], shapes: Callable[[], Iterable[_Shape]]
+) -> npt.NDArray[np.uint8]:
+    """Draw the shapes `shapes()` yields on `scene`, copying only what they touch.
+
+    Each shape is ``(extent, draw)``. `draw` is called with a destination and the
+    ``(x, y)`` offset of its top-left pixel in the scene, and shifts its coordinates
+    by it. The regions :func:`_shape_regions` builds from `extent` hold every pixel
+    `draw` can change; None means the whole scene. Scenes OpenCV can draw into get
+    each shape as it is yielded. On other views, every shape is yielded and drawn on
+    a one-pixel probe before anything is written, then drawn on copies of its
+    regions that are written back. If that raises, a region is unknown or the
+    regions cover half of the scene, the shapes are drawn on a copy of the whole
+    scene as before, so an error leaves the view unchanged.
+
+    Raises:
+        ValueError: If `scene` is a view whose pixels may share memory.
+    """
+    if not isinstance(scene, np.ndarray) or not _needs_contiguous_copy(scene):
+        for _, draw in shapes():
+            draw(scene, (0, 0))
+        return scene
+    _reject_overlapping_pixels(scene)
+    height, width = scene.shape[:2]
+    probe = np.zeros((1, 1, *scene.shape[2:]), dtype=scene.dtype)
+    patches: list[tuple[_Region, Callable[[_UInt8Image, tuple[int, int]], object]]]
+    patches = []
+    # Twice the copied area may not reach the scene area, or the copy of the whole
+    # scene is cheaper.
+    budget = width * height
+    try:
+        for extent, draw in shapes():
+            regions = None if extent is None else _shape_regions(*extent)
+            if regions is None or any(
+                abs(value) > _MAX_DRAWING_COORDINATE
+                for region in regions
+                for value in region
+            ):
+                raise LookupError("the region is unknown")
+            for x_min, y_min, x_max, y_max in regions:
+                draw(probe, (x_min, y_min))
+                region = (max(x_min, 0), max(y_min, 0))
+                region += (min(x_max, width), min(y_max, height))
+                if region[0] < region[2] and region[1] < region[3]:
+                    budget -= 2 * (region[2] - region[0]) * (region[3] - region[1])
+                    if budget <= 0:
+                        raise LookupError("the regions cover half of the scene")
+                    patches.append((region, draw))
+    except Exception:
+        return cast(
+            npt.NDArray[np.uint8],
+            _draw_into_scene(lambda copy: _draw_shapes(copy, shapes), scene),
+        )
+    for (x_min, y_min, x_max, y_max), draw in patches:
+        destination = scene[y_min:y_max, x_min:x_max]
+        patch = destination.copy()
+        draw(patch, (x_min, y_min))
+        destination[...] = patch
+    return scene
 
 
 def draw_line(

@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 
 import supervision as sv
+from supervision import _cv2 as cv2
 from supervision.annotators.base import BaseAnnotator
 from supervision.utils.conversion import _opencv_can_draw_into
 
@@ -256,6 +257,282 @@ class TestAnnotateViewWithoutFrameCopy:
         )
         # A frame copy by the decorator would add `view.nbytes`; allow a tenth as slack.
         assert view_peak <= contiguous_peak + opencv_input_copy + view.nbytes // 10
+
+
+REGION_DRAWING_ANNOTATORS = [
+    pytest.param(sv.BoxAnnotator, id="box"),
+    pytest.param(lambda: sv.DotAnnotator(outline_thickness=2), id="dot"),
+    pytest.param(lambda: sv.TriangleAnnotator(outline_thickness=2), id="triangle"),
+    pytest.param(sv.LabelAnnotator, id="label"),
+]
+
+
+def _grid_detections(count: int) -> sv.Detections:
+    """Build `count` 40-pixel detections spread diagonally over a 540x960 frame."""
+    xy = np.array([(60 + 40 * i, 40 + 22 * i) for i in range(count)], dtype=float)
+    return sv.Detections(
+        xyxy=np.hstack([xy, xy + 40]),
+        class_id=np.arange(count),
+        tracker_id=np.arange(count),
+    )
+
+
+def _annotate(
+    annotator: BaseAnnotator,
+    scene: npt.NDArray[np.uint8],
+    detections: sv.Detections,
+    **kwargs: object,
+) -> object:
+    """Annotate `scene`, passing one label per detection to label annotators."""
+    if isinstance(annotator, sv.LabelAnnotator) and "labels" not in kwargs:
+        kwargs["labels"] = [f"car {index}" for index in range(len(detections))]
+    return annotator.annotate(scene, detections, **kwargs)
+
+
+class TestAnnotateTouchedRegion:
+    @pytest.mark.parametrize("make_annotator", REGION_DRAWING_ANNOTATORS)
+    def test_view_copies_less_than_frame(
+        self, make_annotator: Callable[[], BaseAnnotator]
+    ) -> None:
+        """Shapes drawn on a view copy only the regions they touch."""
+        # given
+        parent = np.random.default_rng(0).integers(0, 255, (540, 960, 3), np.uint8)
+        view = parent[..., ::-1]
+        detections = _grid_detections(20)
+        annotator = make_annotator()
+        contiguous = np.ascontiguousarray(view)
+        expected = contiguous.copy()
+        _annotate(annotator, expected, detections)
+        contiguous_peak = _peak_bytes(
+            lambda: _annotate(annotator, contiguous, detections)
+        )
+
+        # when
+        peak = _peak_bytes(lambda: _annotate(annotator, view, detections))
+
+        # then
+        # A copy of the frame would add `view.nbytes`; allow a tenth as slack.
+        assert peak <= contiguous_peak + view.nbytes // 10
+        np.testing.assert_array_equal(view, expected)
+
+    @pytest.mark.parametrize("make_annotator", REGION_DRAWING_ANNOTATORS)
+    def test_shapes_covering_frame_match_contiguous_image(
+        self, make_annotator: Callable[[], BaseAnnotator]
+    ) -> None:
+        """Frame-sized and off-frame shapes on a view match a contiguous image."""
+        # given
+        parent = np.random.default_rng(1).integers(0, 255, (60, 80, 3), np.uint8)
+        view = parent[:, ::-1]
+        detections = sv.Detections(
+            xyxy=np.array(
+                [[0, 0, 80, 60], [10, 10, 30, 30], [-50, -50, -20, -20]], dtype=float
+            ),
+            class_id=np.array([0, 1, 2]),
+        )
+        expected = np.ascontiguousarray(view)
+        _annotate(make_annotator(), expected, detections)
+
+        # when
+        result = _annotate(make_annotator(), view, detections)
+
+        # then
+        assert result is view
+        np.testing.assert_array_equal(view, expected)
+
+    def test_box_on_channel_flipped_view_writes_parent_pixels(self) -> None:
+        """A box drawn on an RGB view of a frame lands in the parent's channels."""
+        # given
+        parent = np.zeros((8, 8, 3), dtype=np.uint8)
+        view = parent[..., ::-1]
+        detections = sv.Detections(
+            xyxy=np.array([[2.0, 2.0, 5.0, 5.0]]), class_id=np.array([0])
+        )
+        annotator = sv.BoxAnnotator(color=sv.Color.RED, thickness=1)
+
+        # when
+        annotator.annotate(view, detections)
+
+        # then
+        expected = np.zeros((8, 8), dtype=bool)
+        expected[2:6, 2:6] = True
+        expected[3:5, 3:5] = False
+        np.testing.assert_array_equal(parent.any(axis=2), expected)
+        np.testing.assert_array_equal(parent[2, 2], [255, 0, 0])
+
+    def test_dot_on_column_step_view_writes_only_its_region(self) -> None:
+        """A dot on a column-step view changes only the stepped parent columns."""
+        # given
+        parent = np.zeros((10, 20, 3), dtype=np.uint8)
+        view = parent[:, ::2]
+        detections = sv.Detections(
+            xyxy=np.array([[4.0, 4.0, 6.0, 6.0]]), class_id=np.array([0])
+        )
+        annotator = sv.DotAnnotator(color=sv.Color.WHITE, radius=1)
+
+        # when
+        annotator.annotate(view, detections)
+
+        # then
+        assert not parent[:, 1::2].any()
+        np.testing.assert_array_equal(
+            parent[4:7, 8:13:2, 0], [[0, 255, 0], [255, 255, 255], [0, 255, 0]]
+        )
+
+    @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV copies views only")
+    @pytest.mark.parametrize("make_annotator", REGION_DRAWING_ANNOTATORS)
+    def test_overlapping_view_is_rejected_without_detections(
+        self, make_annotator: Callable[[], BaseAnnotator]
+    ) -> None:
+        """A view whose rows overlap is rejected even when nothing would be drawn."""
+        # given
+        parent = np.zeros(128, dtype=np.uint8)
+        view = np.lib.stride_tricks.as_strided(
+            parent, shape=(15, 15, 3), strides=(4, 3, 1)
+        )[..., ::-1]
+
+        # when / then
+        with pytest.raises(ValueError, match="overlapping"):
+            _annotate(make_annotator(), view, sv.Detections.empty())
+
+
+LATE_FAILURES = [
+    pytest.param({"class_id": np.array([0.0, np.nan])}, {}, "NaN", id="nan-class-id"),
+    pytest.param({"class_id": None}, {}, "class_id", id="missing-class-id"),
+    pytest.param(
+        {"class_id": np.array([0, 1])},
+        {"custom_color_lookup": np.array([0])},
+        "color lookup",
+        id="short-custom-color-lookup",
+    ),
+]
+
+SOLID_COLOR_WITH_PALETTE_OUTLINE = [
+    pytest.param(
+        lambda: sv.DotAnnotator(
+            color=sv.Color.RED,
+            outline_thickness=2,
+            outline_color=sv.ColorPalette.DEFAULT,
+        ),
+        id="dot",
+    ),
+    pytest.param(
+        lambda: sv.TriangleAnnotator(
+            color=sv.Color.RED,
+            outline_thickness=2,
+            outline_color=sv.ColorPalette.DEFAULT,
+        ),
+        id="triangle",
+    ),
+    pytest.param(
+        lambda: sv.LabelAnnotator(
+            color=sv.Color.RED, text_color=sv.ColorPalette.DEFAULT
+        ),
+        id="label",
+    ),
+]
+
+TRACK_LOOKUP_ANNOTATORS = [
+    pytest.param(lambda: sv.BoxAnnotator(color_lookup=sv.ColorLookup.TRACK), id="box"),
+    pytest.param(
+        lambda: sv.DotAnnotator(
+            outline_thickness=2,
+            outline_color=sv.ColorPalette.DEFAULT,
+            color_lookup=sv.ColorLookup.TRACK,
+        ),
+        id="dot",
+    ),
+    pytest.param(
+        lambda: sv.LabelAnnotator(color_lookup=sv.ColorLookup.TRACK), id="label"
+    ),
+]
+
+
+def _two_boxes(**fields: object) -> sv.Detections:
+    """Build two boxes on a 64x64 frame, overriding detection fields."""
+    xyxy = np.array([[2.0, 2.0, 20.0, 20.0], [30.0, 30.0, 50.0, 50.0]])
+    return sv.Detections(**{"xyxy": xyxy, **fields})
+
+
+@pytest.mark.skipif(
+    not cv2._IS_CV2_AVAILABLE,
+    reason="the NumPy backend draws into views directly, as it did before",
+)
+class TestAnnotateViewLateFailure:
+    @pytest.mark.parametrize(("fields", "kwargs", "message"), LATE_FAILURES)
+    @pytest.mark.parametrize("make_annotator", REGION_DRAWING_ANNOTATORS)
+    def test_color_error_leaves_parent_unchanged(
+        self,
+        make_annotator: Callable[[], BaseAnnotator],
+        fields: dict[str, object],
+        kwargs: dict[str, object],
+        message: str,
+    ) -> None:
+        """A color error on any detection raises before a view pixel changes."""
+        # given
+        parent = np.zeros((64, 64, 3), dtype=np.uint8)
+
+        # when / then
+        with pytest.raises(ValueError, match=message):
+            _annotate(
+                make_annotator(), parent[..., ::-1], _two_boxes(**fields), **kwargs
+            )
+        assert not parent.any()
+
+    @pytest.mark.parametrize("make_annotator", SOLID_COLOR_WITH_PALETTE_OUTLINE)
+    def test_second_color_error_leaves_parent_unchanged(
+        self, make_annotator: Callable[[], BaseAnnotator]
+    ) -> None:
+        """A failing second color of a detection raises before a view pixel changes."""
+        # given
+        parent = np.zeros((64, 64, 3), dtype=np.uint8)
+        detections = _two_boxes(class_id=np.array([0.0, np.nan]))
+
+        # when / then
+        with pytest.raises(ValueError, match="NaN"):
+            _annotate(make_annotator(), parent[..., ::-1], detections)
+        assert not parent.any()
+
+    @pytest.mark.parametrize("make_annotator", TRACK_LOOKUP_ANNOTATORS)
+    def test_missing_tracker_id_leaves_parent_unchanged(
+        self, make_annotator: Callable[[], BaseAnnotator]
+    ) -> None:
+        """Track colors without tracker ids raise before a view pixel changes."""
+        # given
+        parent = np.zeros((64, 64, 3), dtype=np.uint8)
+
+        # when / then
+        with pytest.raises(ValueError, match="tracker_id"):
+            _annotate(
+                make_annotator(),
+                parent[..., ::-1],
+                _two_boxes(class_id=np.array([0, 1])),
+            )
+        assert not parent.any()
+
+    def test_label_count_mismatch_leaves_parent_unchanged(self) -> None:
+        """Fewer labels than detections raise before a view pixel changes."""
+        # given
+        parent = np.zeros((64, 64, 3), dtype=np.uint8)
+        detections = _two_boxes(class_id=np.array([0, 1]))
+
+        # when / then
+        with pytest.raises(ValueError, match="number of labels"):
+            sv.LabelAnnotator().annotate(parent[..., ::-1], detections, labels=["a"])
+        assert not parent.any()
+
+    def test_opencv_error_on_later_box_leaves_parent_unchanged(self) -> None:
+        """A box OpenCV rejects raises before a view pixel changes."""
+        # given
+        parent = np.zeros((64, 64, 3), dtype=np.uint8)
+        detections = sv.Detections(
+            xyxy=np.array([[2.0, 2.0, 20.0, 20.0], [3e9, 3e9, 4e9, 4e9]]),
+            class_id=np.array([0, 1]),
+        )
+
+        # when / then: OpenCV raises its own `cv2.error`
+        with pytest.raises(Exception):  # noqa: PT011
+            sv.BoxAnnotator().annotate(parent[..., ::-1], detections)
+        assert not parent.any()
 
 
 class TestOpencvCanDrawInto:
