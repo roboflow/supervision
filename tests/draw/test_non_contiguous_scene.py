@@ -1,5 +1,6 @@
 import tracemalloc
 from collections.abc import Callable
+from unittest.mock import Mock
 
 import numpy as np
 import numpy.typing as npt
@@ -201,17 +202,20 @@ class TestDrawNonContiguousScene:
     @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV addWeighted only")
     @pytest.mark.parametrize("draw", HALF_OPACITY_FILLS)
     def test_translucent_fill_on_overlapping_rows_is_rejected(
-        self, draw: Callable[[Scene], Scene]
+        self, draw: Callable[[Scene], Scene], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Reject rows that share memory before OpenCV blends into them."""
         # given
         parent = np.zeros(128, dtype=np.uint8)
         view = np.lib.stride_tricks.as_strided(parent, shape=(15, 15), strides=(4, 1))
+        blend = Mock(side_effect=AssertionError("Unsafe native blend reached"))
+        monkeypatch.setattr(cv2, "addWeighted", blend)
 
         # when / then
         with pytest.raises(ValueError, match="overlapping"):
             draw(view)
         assert not parent.any()
+        blend.assert_not_called()
 
     @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV addWeighted only")
     def test_translucent_fill_on_read_only_overlapping_rows_fails_as_before(

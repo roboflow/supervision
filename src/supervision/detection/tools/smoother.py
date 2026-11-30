@@ -331,16 +331,15 @@ class DetectionsSmoother:
         return self._build_smoothed_track(track_id, copy_mask=True)
 
     def get_smoothed_detections(self, track_ids: set[int] | None = None) -> Detections:
-        """Return the smoothed detections for the requested active tracks.
+        """Return the smoothed detections for the requested cached tracks.
 
         Args:
-            track_ids: Optional set of track IDs to include in the output. When
-                provided, tracks absent from the current frame are excluded from the
-                emitted detections but their history stays cached.
+            track_ids: Track IDs to include. If omitted, include all cached tracks,
+                even those absent from the current frame.
 
         Returns:
-            The merged smoothed detections. Oriented-box corners are included only
-            when every returned track has them.
+            The merged smoothed detections. Masks and oriented-box corners are each
+            included only when every returned track has the corresponding field.
 
         Example:
             ```pycon
@@ -367,6 +366,10 @@ class DetectionsSmoother:
         if tracked_detections and any(d.confidence is None for d in tracked_detections):
             for d in tracked_detections:
                 d.confidence = None
+
+        if any(d.mask is None for d in tracked_detections):
+            for d in tracked_detections:
+                d.mask = None
 
         oriented_tracks = [
             track
