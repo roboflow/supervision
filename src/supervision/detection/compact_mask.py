@@ -257,7 +257,11 @@ def _should_union_densely(
     Compare interval work with the union canvas, not summed input areas. Adding
     simple overlapping masks must not hide a fragmented member's interval cost.
     Crop widths bound the additional splits when a foreground run crosses columns.
-    Reads only RLE lengths and crop shapes, so the check costs O(number of masks).
+    The first pass reads only RLE lengths and crop shapes, so it costs O(number of
+    masks). Only when that estimate reaches the threshold does a second pass cap each
+    mask's estimate by its foreground pixel count, since every emitted interval
+    holds at least one foreground pixel. That pass sums RLE values without decoding
+    any pixels, so a loose, sparse crop is not mistaken for fragmentation.
 
     Examples:
         ```pycon
@@ -279,9 +283,20 @@ def _should_union_densely(
     bbox_area = bbox_width * bbox_height
     if bbox_area > _DENSE_FALLBACK_MAX_PIXELS:
         return False
+    threshold = _DENSE_FALLBACK_RUN_RATIO * bbox_area
     total_runs = sum(len(rle) for cm in masks_list for rle in cm._rles)
     column_splits = sum(int(cm._crop_shapes[:, 1].sum()) for cm in masks_list)
-    return total_runs + column_splits >= _DENSE_FALLBACK_RUN_RATIO * bbox_area
+    if total_runs + column_splits < threshold:
+        return False
+
+    # The cheap estimate tripped: tighten it per mask before committing to dense.
+    bounded_work = 0
+    for cm in masks_list:
+        for rle, shape in zip(cm._rles, cm._crop_shapes):
+            bounded_work += min(len(rle) + int(shape[1]), _rle_area(rle))
+        if bounded_work >= threshold:
+            return True
+    return False
 
 
 def _empty_union(image_shape: tuple[int, int]) -> CompactMask:
@@ -369,8 +384,9 @@ def _compact_mask_union(masks_list: list[CompactMask]) -> CompactMask:
     (O(K log K) to sort them), rather than the image or union crop area, so it
     wins for the sparse, mostly-contiguous masks real segmentation models
     produce. When the input is fragmented enough that a dense pass would be
-    cheaper — an O(masks) check of RLE lengths and crop widths decides this
-    without decoding anything — the union instead ORs bbox-local dense crops (bounded by
+    cheaper — an O(masks) check of RLE lengths and crop widths, refined by
+    foreground pixel counts only when that check trips, decides this without
+    decoding anything — the union instead ORs bbox-local dense crops (bounded by
     :data:`_DENSE_FALLBACK_MAX_PIXELS`, including image-sized crops within
     that budget). Neither path constructs an N-mask dense stack.
 

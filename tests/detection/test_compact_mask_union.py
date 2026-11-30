@@ -321,6 +321,26 @@ class TestUnionDenseFallback:
 
         assert result is True
 
+    def test_loose_sparse_crop_stays_on_interval_path(self) -> None:
+        """A 4x4096 crop holding one pixel must not be sent to the dense fallback.
+
+        The crop width alone exceeds one sixteenth of the bbox area, but a single
+        foreground pixel can emit only one interval, so interval union stays cheap.
+        """
+        dense = np.zeros((1, 4, 4096), dtype=bool)
+        dense[0, 2, 1000] = True
+        loose_box = np.array([[0, 0, 4095, 3]], dtype=np.float32)
+        compact = CompactMask.from_dense(dense, loose_box, (4, 4096))
+        assert compact._crop_shapes.tolist() == [[4, 4096]]
+
+        with patch(
+            "supervision.detection.compact_mask._dense_union", wraps=_dense_union
+        ) as dense_union:
+            result = _compact_mask_union([compact])
+
+        dense_union.assert_not_called()
+        np.testing.assert_array_equal(result.to_dense(), dense)
+
     def test_full_image_bbox_uses_bounded_dense_union(self) -> None:
         """An image-sized checkerboard retains exact pixels without an N-mask stack."""
         compact = self._make_compact("checkerboard", size=40)
