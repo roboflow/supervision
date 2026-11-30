@@ -826,10 +826,10 @@ def draw_text(
     def text_region() -> tuple[int, int, int, int] | None:
         """Return the box the background and glyphs can touch, or `None` for all.
 
-        Glyphs reach beyond their text box, and below the baseline by more than the
-        text height when the text has a newline, so the margin covers the height,
-        the baseline and the stroke. Both ends of each dimension are used because
-        the height can be signed.
+        Glyphs reach beyond their text box, and below the baseline by more than the text
+        height when the text has a newline, so the margin covers the height, the
+        baseline and the stroke. Both ends of each dimension are used because the height
+        can be signed.
         """
         glyph_margin = abs(text_height) + abs(text_baseline) + text_thickness + 2
         return _touched_region(
