@@ -373,6 +373,10 @@ TEXT_EDGE_CASES = [
             "text_padding": 5,
         },
         id="newline-reaching-below-text-height",
+        marks=pytest.mark.skipif(
+            not cv2._IS_CV2_AVAILABLE,
+            reason="The NumPy text fallback's raqm layout rejects newlines.",
+        ),
     ),
     pytest.param(
         {
@@ -384,6 +388,10 @@ TEXT_EDGE_CASES = [
             "text_padding": 1,
         },
         id="newlines-anchor-outside-frame",
+        marks=pytest.mark.skipif(
+            not cv2._IS_CV2_AVAILABLE,
+            reason="The NumPy text fallback's raqm layout rejects newlines.",
+        ),
     ),
 ]
 
