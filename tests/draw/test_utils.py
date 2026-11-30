@@ -740,7 +740,16 @@ class TestDrawOnBgraScene:
         ("text", "anchor", "text_scale"),
         [
             pytest.param("gjpqy", (80, 60), -0.5, id="descenders"),
-            pytest.param("Wg\nj", (80, 60), -1.0, id="multiline"),
+            pytest.param(
+                "Wg\nj",
+                (80, 60),
+                -1.0,
+                id="multiline",
+                marks=pytest.mark.skipif(
+                    not cv2._IS_CV2_AVAILABLE,
+                    reason="The NumPy text fallback's raqm layout rejects newlines.",
+                ),
+            ),
             pytest.param("gjpqy", (30, 30), -0.5, id="clipped-top-left"),
             pytest.param("gjpqy", (40, 8), -0.5, id="clipped-top"),
             pytest.param("gjpqy", (150, 110), -0.5, id="clipped-bottom-right"),
