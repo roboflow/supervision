@@ -823,8 +823,8 @@ def draw_text(
             lineType=cv2.LINE_AA,
         )
 
-    def text_region() -> tuple[int, int, int, int]:
-        """Return the box the background and glyphs can touch.
+    def text_region() -> tuple[int, int, int, int] | None:
+        """Return the box the background and glyphs can touch, or `None` for all.
 
         Glyphs reach beyond their text box, and below the baseline by more than the
         text height when the text has a newline, so the margin covers the height,
