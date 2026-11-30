@@ -2,7 +2,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from supervision.utils.iterables import create_batches, fill
+from supervision.utils.iterables import create_batches, fill, find_duplicates
 
 
 @pytest.mark.parametrize(
@@ -76,3 +76,27 @@ def test_fill(
     """Padding reaches the requested size without truncating existing items."""
     result = fill(sequence=sequence, desired_size=desired_size, content=content)
     assert result == expected
+
+
+class _HashedValue:
+    def __init__(self, name: str, bucket: int) -> None:
+        self.name = name
+        self.bucket = bucket
+
+    def __hash__(self) -> int:
+        return self.bucket
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _HashedValue) and self.name == other.name
+
+    def __repr__(self) -> str:
+        return self.name
+
+
+class TestFindDuplicates:
+    def test_reports_duplicates_in_first_repeat_order(self) -> None:
+        """Duplicates follow the order in which each value first repeats."""
+        first = _HashedValue("first", 2)
+        second = _HashedValue("second", 1)
+
+        assert find_duplicates([first, second, first, second]) == [first, second]
