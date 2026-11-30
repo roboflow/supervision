@@ -368,6 +368,29 @@ class TestUnionDenseFallback:
         dense_union.assert_not_called()
         np.testing.assert_array_equal(result.to_dense(), dense)
 
+    @pytest.mark.parametrize(("area_offset", "expected"), [(0, True), (1, False)])
+    def test_should_union_densely_threshold_is_inclusive(
+        self, area_offset: int, expected: bool
+    ) -> None:
+        """Estimated work equal to the threshold goes dense; one pixel more stays.
+
+        With the ratio patched to 1 the threshold equals the bbox area, and the solid
+        crop's estimate (RLE length plus crop width) is its own tight bound, so both the
+        cheap pass and the bounded pass sit exactly on the threshold at offset 0.
+        """
+        compact = self._make_compact("solid", size=40)
+        work = len(compact._rles[0]) + int(compact._crop_shapes[0, 1])
+
+        with patch(
+            "supervision.detection.compact_mask._DENSE_FALLBACK_WORK_PER_BBOX_PIXEL",
+            1.0,
+        ):
+            result = _should_union_densely(
+                [compact], bbox_width=work + area_offset, bbox_height=1
+            )
+
+        assert result is expected
+
     def test_full_image_bbox_uses_bounded_dense_union(self) -> None:
         """An image-sized checkerboard retains exact pixels without an N-mask stack."""
         compact = self._make_compact("checkerboard", size=40)
