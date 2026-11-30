@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -635,6 +636,74 @@ class TestDrawOnBgraScene:
                 np.broadcast_to(Color.RED.as_bgr(), (int(drawn.sum()), 3)),
                 atol=1,
             )
+
+    @pytest.mark.parametrize(
+        "text_kwargs",
+        [
+            pytest.param({"text": "A\ng", "text_scale": 1.0}, id="newline-descender"),
+            pytest.param({"text": "x\n\n\ny", "text_scale": 0.5}, id="blank-lines"),
+            pytest.param(
+                {"text": "A\ng", "text_scale": 1.0, "text_font": 16},
+                id="italic-newline-descender",
+            ),
+            pytest.param(
+                {"text": "A\ng", "text_scale": 0.8, "background_color": Color.BLUE},
+                id="newline-with-background",
+            ),
+        ],
+    )
+    def test_text_glyphs_on_opaque_bgra_scene_match_bgr(
+        self, text_kwargs: dict[str, Any]
+    ) -> None:
+        """Glyphs below the text box still reach an opaque BGRA scene."""
+        # given
+        bgr = np.full((120, 160, 3), 100, dtype=np.uint8)
+        scene = np.dstack([bgr, np.full((120, 160), 255, dtype=np.uint8)])
+        expected = draw_text(bgr, text_anchor=Point(80, 60), **text_kwargs)
+
+        # when
+        result = draw_text(scene, text_anchor=Point(80, 60), **text_kwargs)
+
+        # then
+        assert expected.any()
+        np.testing.assert_array_equal(result[..., :3], expected)
+
+    @pytest.mark.skipif(
+        not cv2._IS_CV2_AVAILABLE,
+        reason="The NumPy text fallback draws nothing below the first line.",
+    )
+    @pytest.mark.parametrize("scene_alpha", [0, 128])
+    def test_text_glyphs_below_box_reach_translucent_bgra_scene(
+        self, scene_alpha: int
+    ) -> None:
+        """Every pixel a glyph covers on BGR also changes on a see-through scene."""
+        # given
+        bgr = np.full((120, 160, 3), 100, dtype=np.uint8)
+        scene = np.dstack([bgr, np.full((120, 160), scene_alpha, dtype=np.uint8)])
+        before = scene.copy()
+        glyphs = (draw_text(bgr, "A\ng", Point(80, 60), Color.WHITE) != 100).any(-1)
+
+        # when
+        result = draw_text(scene, "A\ng", Point(80, 60), Color.WHITE)
+
+        # then
+        changed = (result != before).any(-1)
+        assert glyphs[70:].any()
+        assert not (glyphs & ~changed).any()
+
+    def test_text_descender_on_tiny_bgra_scene_matches_bgr(self) -> None:
+        """A descender anchored at the edge of a tiny scene is drawn as on BGR."""
+        # given
+        bgr = np.full((10, 10, 3), 100, dtype=np.uint8)
+        scene = np.dstack([bgr, np.full((10, 10), 255, dtype=np.uint8)])
+        expected = draw_text(bgr, "A\ng", Point(5, 2), Color.WHITE, text_scale=0.4)
+
+        # when
+        result = draw_text(scene, "A\ng", Point(5, 2), Color.WHITE, text_scale=0.4)
+
+        # then
+        assert expected.any()
+        np.testing.assert_array_equal(result[..., :3], expected)
 
     def test_text_outside_bgra_scene_leaves_it_unchanged(self) -> None:
         """Text anchored far outside a BGRA scene draws nothing."""

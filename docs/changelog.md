@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.draw_text` on BGRA scenes no longer cuts off glyphs below the text box, such as descenders after a newline (`"A\ng"`). The BGRA path draws only inside a margin around the text, and that margin left out the baseline; on BGR scenes the same text was complete. ([#PRNUMBER](https://github.com/roboflow/supervision/pull/PRNUMBER))
+
 - `sv.JSONSink` no longer copies every buffered row when it writes the file, a memory regression from [#3028](https://github.com/roboflow/supervision/pull/3028); only rows with a non-finite value or key are copied, and the file content is unchanged. ([#3105](https://github.com/roboflow/supervision/pull/3105))
 
 - `sv.BlurAnnotator`, `sv.PixelateAnnotator`, `sv.IconAnnotator`, `sv.MaskAnnotator`, `sv.ColorAnnotator` and `sv.BackgroundOverlayAnnotator` no longer make the decorator’s whole-frame copy when given a non-contiguous NumPy view, such as `frame[..., ::-1]`. They write into the scene through NumPy, which handles any view layout, so the copy and write-back added for OpenCV in [#3036](https://github.com/roboflow/supervision/pull/3036) only added memory and time. OpenCV may still copy the input for `BackgroundOverlayAnnotator`. Blurring two regions of a 4K RGB view took 43 ms and 24 MiB, and now takes 0.8 ms and 0.5 MiB. OpenCV-backed drawing rejects writable layouts whose strides cannot prove that pixels do not overlap, avoiding lost writes on broadcast views. ([#3104](https://github.com/roboflow/supervision/pull/3104))
