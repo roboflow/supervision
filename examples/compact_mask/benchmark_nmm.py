@@ -46,12 +46,16 @@ GROUP_COUNT = 4
 
 
 def make_detections(
-    canvas: int, crop_size: int, pattern: str, duplicates: int
+    canvas: int,
+    crop_size: int,
+    pattern: str,
+    duplicates: int,
+    groups: int = GROUP_COUNT,
 ) -> sv.Detections:
-    """Place four disjoint groups of duplicate crops onto a logical square canvas."""
+    """Place disjoint groups of overlapping crops onto a logical square canvas."""
     rng = np.random.default_rng(20260919)
     crop = np.ones((crop_size, crop_size), dtype=bool)
-    if pattern == "checkerboard":
+    if pattern in ("checkerboard", "mixed"):
         crop = np.indices(crop.shape).sum(axis=0) % 2 == 0
     elif pattern == "random":
         crop = rng.random(crop.shape) > 0.5
@@ -60,14 +64,24 @@ def make_detections(
         np.array([[0, 0, crop_size - 1, crop_size - 1]]),
         (crop_size, crop_size),
     )
+    local_masks = [local] * duplicates
+    if pattern == "mixed":
+        solid = CompactMask.from_dense(
+            np.ones((1, crop_size, crop_size), dtype=bool),
+            np.array([[0, 0, crop_size - 1, crop_size - 1]]),
+            (crop_size, crop_size),
+        )
+        local_masks = [solid] * duplicates
+        if duplicates > 1:
+            local_masks[1] = local
     masks = []
     crop_stride = crop_size + 8
-    for group in range(GROUP_COUNT):
+    for group in range(groups):
         row, column = divmod(group, 2)
-        moved = local.with_offset(
-            column * crop_stride, row * crop_stride, (canvas, canvas)
+        masks.extend(
+            mask.with_offset(column * crop_stride, row * crop_stride, (canvas, canvas))
+            for mask in local_masks
         )
-        masks.extend([moved] * duplicates)
     compact = CompactMask.merge(masks)
     return sv.Detections(
         xyxy=compact.bbox_xyxy.astype(float),
@@ -78,7 +92,10 @@ def make_detections(
 
 
 def measure(
-    detections: sv.Detections, repeats: int, expected_output_area: int
+    detections: sv.Detections,
+    repeats: int,
+    expected_output_area: int,
+    expected_output_count: int = GROUP_COUNT,
 ) -> dict[str, int | float]:
     """Time public NMM and track temporary allocation without measuring ingestion."""
     durations = []
@@ -95,8 +112,10 @@ def measure(
         _, peak = tracemalloc.get_traced_memory()
         tracemalloc.stop()
         peaks.append(peak)
-    if not isinstance(result.mask, CompactMask) or len(result) != GROUP_COUNT:
-        raise RuntimeError(f"NMM must return {GROUP_COUNT} compact mask groups")
+    if not isinstance(result.mask, CompactMask) or len(result) != expected_output_count:
+        raise RuntimeError(
+            f"NMM must return {expected_output_count} compact mask groups"
+        )
     output_area = int(result.mask.area.sum())
     if output_area != expected_output_area:
         raise RuntimeError(
@@ -149,43 +168,57 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--canvas", type=int, nargs="+", default=[512, 2048, 4096])
     parser.add_argument("--crop-size", type=int, default=64)
+    parser.add_argument(
+        "--full-frame",
+        action="store_true",
+        help="use one group covering the entire canvas; overrides crop-size",
+    )
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument(
         "--duplicates",
         type=int,
         default=3,
-        help="identical detections in each of the four NMM groups (default: 3)",
+        help=(
+            "detections per NMM group; mixed uses one checkerboard among solids "
+            "or a solid control when duplicates=1 (default: 3)"
+        ),
     )
     parser.add_argument(
         "--pattern",
         nargs="+",
-        choices=["solid", "checkerboard", "random"],
+        choices=["solid", "checkerboard", "random", "mixed"],
         default=["solid", "checkerboard", "random"],
     )
     args = parser.parse_args()
     if args.crop_size < 1 or args.repeats < 1 or args.duplicates < 1:
         parser.error("crop-size, repeats, and duplicates must be positive")
-    if min(args.canvas) < 2 * args.crop_size + 8:
+    if min(args.canvas) < 1:
+        parser.error("canvas must be positive")
+    if not args.full_frame and min(args.canvas) < 2 * args.crop_size + 8:
         parser.error("each canvas must fit four disjoint crops in a 2x2 grid")
     rows = []
     for canvas in args.canvas:
+        crop_size = canvas if args.full_frame else args.crop_size
+        groups = 1 if args.full_frame else GROUP_COUNT
         for pattern in args.pattern:
             detections = make_detections(
-                canvas, args.crop_size, pattern, args.duplicates
+                canvas, crop_size, pattern, args.duplicates, groups
             )
             if not isinstance(detections.mask, CompactMask):
                 raise RuntimeError("Benchmark inputs must have compact masks")
             expected_output_area = int(detections.mask.area.sum() // args.duplicates)
+            if pattern == "mixed":
+                expected_output_area = groups * crop_size**2
             rows.append(
                 {
                     "canvas": canvas,
-                    "crop_size": args.crop_size,
+                    "crop_size": crop_size,
                     "pattern": pattern,
                     "duplicates": args.duplicates,
                     "instances": len(detections),
                     "input_rle_counts": sum(len(rle) for rle in detections.mask._rles),
                     "expected_output_area": expected_output_area,
-                    **measure(detections, args.repeats, expected_output_area),
+                    **measure(detections, args.repeats, expected_output_area, groups),
                 }
             )
     console.print(build_table(rows))

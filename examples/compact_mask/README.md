@@ -676,9 +676,9 @@ Run it on each revision to compare compact `Detections.with_nmm`. By default it 
 
 The output table includes input RLE count, median uninstrumented wall time, peak traced allocation measured in separate calls, and output count/area. The memory number is Python/NumPy allocation tracked by `tracemalloc`, not process RSS. Input construction is excluded. `--crop-size`, `--duplicates` (default: three per group) and `--repeats` control crop size, group size and repetitions. After the compact NMM union change, `--canvas 100000` can demonstrate that increasing canvas dimensions alone no longer allocates full image unions. Avoid that size when benchmarking the old implementation, which materializes several complete images.
 
-The RLE union sorts `K` foreground column intervals. Mask fragmentation and the columns foreground runs cross determine `K`; enlarging the canvas with fixed encoded crops does not. A cheap O(masks) run-count check (`_should_union_densely`) flags mask sets fragmented enough that the sort would cost more than a single dense pass, and unions those via a bbox-local dense OR instead — bounded to a 16 Mi-pixel bbox so it never re-introduces the full-canvas materialization this union function exists to avoid. Above that bbox cap, the interval path runs regardless of fragmentation, since a dense fallback there would cost more memory, not less. NMM overlap evaluation still decodes overlapping crops, and large or loose crops remain expensive.
+The RLE union sorts `K` foreground column intervals. Mask fragmentation and the columns foreground runs cross determine `K`; enlarging the canvas with fixed encoded crops does not. The O(masks) dispatch check estimates work from RLE lengths plus crop widths against the union bbox area. Fragmented, mixed-complexity and shallow wide masks can use a bbox-local dense OR capped at 16 Mi-pixels, including full-image crops within that budget. Neither path constructs an N-mask dense stack. Above the cap, the interval path still runs regardless of fragmentation and can be expensive. NMM overlap evaluation also decodes intersecting crops, so this is not a universal memory bound.
 
-Default sweep on the current implementation (`uv run python examples/compact_mask/benchmark_nmm.py`, three duplicates in each of four groups). Time and traced peak are identical across canvas sizes within noise, since fixed encoded crops do not grow with the canvas:
+Historical default sweep before [#3117](https://github.com/roboflow/supervision/pull/3117) (`uv run python examples/compact_mask/benchmark_nmm.py`, three duplicates in each of four groups). Time and traced peak are identical across canvas sizes within noise, since fixed encoded crops do not grow with the canvas:
 
 | Canvas | Crop | Pattern      | Input RLE runs | Output area | Time (median, ms) | Peak traced (MiB) |
 | ------ | ---- | ------------ | -------------- | ----------- | ----------------- | ----------------- |
@@ -692,7 +692,7 @@ Default sweep on the current implementation (`uv run python examples/compact_mas
 | 4096   | 64   | checkerboard | 48408          | 8192        | 1.578             | 0.551             |
 | 4096   | 64   | random       | 24048          | 8308        | 2.487             | 0.417             |
 
-Measured on Python 3.12.3 / NumPy 2.3.1 on an Apple M4 Max, comparing the tree before [#2606](https://github.com/roboflow/supervision/pull/2606) (dense unions) with the current fragmentation-aware implementation. Both revisions used the same, current benchmark script, with four disjoint groups in a 2×2 grid. Peak columns are maximum traced allocation over three complete NMM calls, excluding input construction; time columns are median wall time of the same calls, uninstrumented.
+Measured on Python 3.12.3 / NumPy 2.3.1 on an Apple M4 Max, comparing the tree before [#2606](https://github.com/roboflow/supervision/pull/2606) (dense unions) with the fragmentation-aware implementation before #3117. Both revisions used the same benchmark script, with four disjoint groups in a 2×2 grid. Peak columns are maximum traced allocation over three complete NMM calls, excluding input construction; time columns are median wall time of the same calls, uninstrumented.
 
 | Crop / canvas       | Objects | Pattern      | Dense-only mem. peak (MiB) | Current mem. peak (MiB) | Dense-only time (ms) | Current time (ms) |
 | ------------------- | ------- | ------------ | -------------------------- | ----------------------- | -------------------- | ----------------- |
@@ -705,11 +705,61 @@ Measured on Python 3.12.3 / NumPy 2.3.1 on an Apple M4 Max, comparing the tree b
 | 400×400 / 4096×4096 | 12      | checkerboard | 103.93                     | **17.37** (0.17×)       | 37.82                | **17.01** (0.45×) |
 | 400×400 / 4096×4096 | 12      | solid        | 96.01                      | **0.48** (0.01×)        | 26.67                | **2.30** (0.09×)  |
 
-Ratios in parentheses are current/dense-only; under 1× means the current implementation wins. The 32×32/512×512 row uses `--duplicates 50` (200 small objects total, instead of the default three per group) — many small fragmented crops on a small canvas. The 400×400 rows previously showed a genuine weak side: at 1024×1024, a single large checkerboard crop cost the old interval-only union 1.79× the dense implementation's memory and 4.5× its time, since sorting `K` ≈ 1.9M foreground intervals cost more than the dense array's single `O(area)` pass. The fragmentation-aware dispatch above closes that gap: every checkerboard row now flags as fragmented (run count ≈ crop area, since checkerboard flips every pixel) and unions via a bbox-local dense OR — matching or beating the dense-only baseline on both memory and time at every measured scale, while keeping peak memory flat (~17.37 MiB) as canvas grows from 1024×1024 to 4096×4096, unlike the dense-only baseline, which scales with canvas area. Solid rows are unaffected (their run count is one column per instance, far under the fragmentation threshold), so they still take the interval path. Two peaks moved since the previous version of this table, which was measured when the dense fallback landed ([#2616](https://github.com/roboflow/supervision/pull/2616); re-running that commit reproduces its 1.69 and 0.69 MiB peaks): the 400×400 solid rows fell from 0.69 to 0.48 MiB (0.69 to 0.64 MiB with [#3053](https://github.com/roboflow/supervision/pull/3053), then to 0.48 MiB with [#3037](https://github.com/roboflow/supervision/pull/3037)), while the 32×32 checkerboard row rose from 1.69 to 2.12 MiB, bisected to [#2744](https://github.com/roboflow/supervision/pull/2744), which sums `CompactMask.area` over concatenated foreground runs. Timings did not change beyond run-to-run noise. A single group right at the dense fallback's 16 Mi-pixel bbox cap (a 4000×4000 checkerboard-fragmented crop, three duplicates) still favors dense decisively: 854 MiB / 390 ms with the fallback versus 2,563 MiB / 2,070 ms on the pure interval path, forced for comparison. These cap-boundary figures use the script's `make_detections` with a single group, since the command line always builds four. The fallback's own encode step is not free on a maximally-fragmented result — several bytes of transient array per pixel, not one bit — but far cheaper than sorting the same fragmentation.
+Ratios in parentheses are current/dense-only; under 1× means the current implementation wins. The 32×32/512×512 row uses `--duplicates 50` (200 small objects total, instead of the default three per group) — many small fragmented crops on a small canvas. The 400×400 rows previously showed a genuine weak side: at 1024×1024, a single large checkerboard crop cost the old interval-only union 1.79× the dense implementation's memory and 4.5× its time, since sorting `K` ≈ 1.9M foreground intervals cost more than the dense array's single `O(area)` pass. The fragmentation-aware dispatch above closes that gap: every checkerboard row now flags as fragmented (run count ≈ crop area, since checkerboard flips every pixel) and unions via a bbox-local dense OR — matching or beating the dense-only baseline on both memory and time at every measured scale, while keeping peak memory flat (~17.37 MiB) as canvas grows from 1024×1024 to 4096×4096, unlike the dense-only baseline, which scales with canvas area. Solid rows are unaffected (their run count is one column per instance, far under the fragmentation threshold), so they still take the interval path. Two peaks moved since the previous version of this table, which was measured when the dense fallback landed ([#2616](https://github.com/roboflow/supervision/pull/2616); re-running that commit reproduces its 1.69 and 0.69 MiB peaks): the 400×400 solid rows fell from 0.69 to 0.48 MiB (0.69 to 0.64 MiB with [#3053](https://github.com/roboflow/supervision/pull/3053), then to 0.48 MiB with [#3037](https://github.com/roboflow/supervision/pull/3037)), while the 32×32 checkerboard row rose from 1.69 to 2.12 MiB, bisected to [#2744](https://github.com/roboflow/supervision/pull/2744), which sums `CompactMask.area` over concatenated foreground runs. Timings did not change beyond run-to-run noise. A single group right at the dense fallback's 16 Mi-pixel bbox cap (a 4000×4000 checkerboard-fragmented crop, three duplicates) still favors dense decisively: 854 MiB / 390 ms with the fallback versus 2,563 MiB / 2,070 ms on the pure interval path, forced for comparison. These cap-boundary figures use the script's `make_detections` with a single group, using the fixture directly; the command line now also supports one group via `--full-frame`. The fallback's own encode step is not free on a maximally-fragmented result — several bytes of transient array per pixel, not one bit — but far cheaper than sorting the same fragmentation.
 
 This does not eliminate the tradeoff in general, only bounds where it can occur: the dense fallback is capped at a 16 Mi-pixel union bbox specifically so a handful of tiny, widely separated fragmented crops cannot force a large dense allocation. A single mask crop larger than 4096×4096 pixels exceeds that cap and takes the interval path regardless of fragmentation, paying the full `K log K` sort with no dense fallback — measured at 4100×4100 (just past the cap, single group, three duplicates): 2,693 MiB / 2,177 ms, the same order of cost as the forced-interval comparison above. The theoretical worst case from before persists only past this exact boundary, for a single object that size — not exercised by the table rows.
 
 Reproduce the small-object row with `uv run python examples/compact_mask/benchmark_nmm.py --crop-size 32 --canvas 512 --duplicates 50 --pattern checkerboard solid --repeats 3`, and the large-crop rows with `uv run python examples/compact_mask/benchmark_nmm.py --crop-size 400 --canvas 1024 2048 4096 --pattern checkerboard solid --repeats 3`, on the current implementation; for the dense-union baseline, find the commit that merged [#2606](https://github.com/roboflow/supervision/pull/2606) with `git log --grep='(#2606)' --format=%H -1`, check out its parent, and run the current script against it (the script was added by that PR; for example with `PYTHONPATH=<baseline checkout>/src`). Foreground area matched between revisions per row: 2,048 (32×32 checkerboard) / 4,096 (32×32 solid) / 320,000 (400×400 checkerboard) / 640,000 (400×400 solid). Absolute measurements depend on the Python/NumPy environment.
+
+______________________________________________________________________
+
+### Bounded union dispatch
+
+The following comparison uses `develop` at `e688ef7f282e827bfce073717c99378019b946ae` as the baseline for #3117. That baseline already has compact unions. This change improves dispatch for full-image, mixed-complexity and shallow wide masks, and avoids copying matched RLE buffers during candidate updates. The preceding tables are historical measurements, not measurements of #3117.
+
+Same environment on both revisions: macOS / Apple Silicon, Python 3.12.12 and NumPy 2.3.1. Values are maximum traced allocations over three calls, excluding input construction, not process RSS or GPU memory.
+
+| Canvas / crop / pattern          | Develop peak | Proposed peak |
+| -------------------------------- | -----------: | ------------: |
+| 4096² / 64² / solid              |    0.043 MiB |     0.044 MiB |
+| 4096² / 64² / checkerboard       |    0.552 MiB |     0.552 MiB |
+| 512² / 200² / checkerboard       |    4.343 MiB |     4.343 MiB |
+| 512² / 200² / solid              |    0.139 MiB |     0.139 MiB |
+| 512² / full image / checkerboard |   41.999 MiB |    11.746 MiB |
+| 1024² / full image / mixed       |   80.503 MiB |    25.989 MiB |
+| 8×8192 / full image / solid      |    2.263 MiB |     0.324 MiB |
+
+`--full-frame` builds one group covering the canvas. `--pattern mixed` places one checkerboard between solid masks; `--duplicates 1` is a solid no-merge control. To compare using the same environment and benchmark script, run from this checkout after installing the example requirements:
+
+```bash
+git worktree add --detach /tmp/supervision-nmm-baseline e688ef7f282e827bfce073717c99378019b946ae
+PYTHONPATH=/tmp/supervision-nmm-baseline/src .venv/bin/python examples/compact_mask/benchmark_nmm.py --canvas 512 --full-frame --pattern checkerboard --repeats 3
+PYTHONPATH=src .venv/bin/python examples/compact_mask/benchmark_nmm.py --canvas 512 --full-frame --pattern checkerboard --repeats 3
+```
+
+Repeat with `--canvas 1024 --full-frame --pattern mixed`, `--canvas 4096 --crop-size 64 --pattern solid checkerboard`, and `--canvas 512 --crop-size 200 --pattern solid checkerboard`. Use the same pair of `PYTHONPATH` settings for the shallow-mask case:
+
+```python
+import numpy as np
+import supervision as sv
+from examples.compact_mask.benchmark_nmm import measure
+
+masks = np.ones((3, 8, 8192), dtype=bool)
+boxes = sv.mask_to_xyxy(masks)
+detections = sv.Detections(
+    xyxy=boxes.astype(float),
+    confidence=np.array([0.9, 0.8, 0.7]),
+    class_id=np.zeros(3, dtype=int),
+    mask=sv.CompactMask.from_dense(masks, boxes, (8, 8192)),
+)
+print(
+    measure(
+        detections, repeats=3, expected_output_area=8 * 8192, expected_output_count=1
+    )
+)
+```
+
+Exact-output tests cover grouping, geometry, pixels and metadata. These synthetic measurements do not establish safe concurrency or ten-minute SAM3 capacity on an 8-GiB worker; fragmented unions above the dense fallback cap and overlap decoding can still be expensive.
 
 ______________________________________________________________________
 

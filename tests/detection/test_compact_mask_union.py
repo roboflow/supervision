@@ -9,6 +9,7 @@ from supervision import Detections, InferenceSlicer, OverlapFilter, OverlapMetri
 from supervision.detection.compact_mask import (
     CompactMask,
     _compact_mask_union,
+    _dense_union,
     _should_union_densely,
 )
 from supervision.detection.core import _merge_detection_group
@@ -19,8 +20,8 @@ class TestCompactMaskUnion:
     """Union sparse crop RLEs without decoding, matching a dense reference.
 
     Fragmented (checkerboard) cases in this class exercise the dense fallback, which
-    does decode crop-local buffers by design; the guards below only assert that a *full-
-    image-sized* array is never decoded.
+    does decode bounded crop-local buffers by design; the guards below prevent decoding
+    the entire collection into an N-mask dense stack.
     """
 
     @pytest.mark.parametrize("count", [0, 1, 7])
@@ -239,10 +240,10 @@ class TestCompactMaskUnion:
     ) -> None:
         """Merge touching intervals while retaining a real one-pixel background gap.
 
-        Two 1x1 crops give a run-count ratio of 2.0 (four runs over two pixels), which
-        would otherwise dispatch to the dense fallback and never exercise this
-        function's interval boundary-merge logic at all. Pin the interval path
-        explicitly so the test still means what it says.
+        Two 1x1 crops give four runs over at most three bbox pixels, which would
+        otherwise dispatch to the dense fallback and never exercise this function's
+        interval boundary-merge logic at all. Pin the interval path explicitly so the
+        test still means what it says.
         """
         compact = CompactMask(
             rles=[np.array([0, 1], dtype=np.int32)] * 2,
@@ -295,57 +296,50 @@ class TestUnionDenseFallback:
         """
         compact = self._make_compact(pattern, size=40, image_size=42)
 
-        result = _should_union_densely(
-            [compact], bbox_width=40, bbox_height=40, image_shape=(42, 42)
-        )
+        result = _should_union_densely([compact], bbox_width=40, bbox_height=40)
 
         assert result is expected
 
-    def test_should_union_densely_respects_memory_cap(self) -> None:
-        """A huge bbox skips the dense fallback even when fully fragmented.
-
-        Two single-pixel masks at opposite corners of a 100000x100000 image have a run-
-        count ratio of 1.0 (maximally "fragmented" by that metric alone), but the bbox
-        they span is far past the memory cap, so falling back to a dense array would
-        reintroduce the full-canvas materialization this union function exists to avoid.
-        """
-        compact = CompactMask(
-            rles=[np.array([0, 1], dtype=np.int32)] * 2,
-            crop_shapes=np.ones((2, 2), dtype=np.int32),
-            offsets=np.array([[0, 0], [99_999, 99_999]], dtype=np.int32),
-            image_shape=(100_000, 100_000),
-        )
-
-        result = _should_union_densely(
-            [compact],
-            bbox_width=100_000,
-            bbox_height=100_000,
-            image_shape=(100_000, 100_000),
-        )
-
-        assert result is False
-
-    def test_should_union_densely_skips_full_image_bbox(self) -> None:
-        """A fragmented bbox matching the image stays on the interval path."""
-        compact = self._make_compact("checkerboard", size=40)
-
-        result = _should_union_densely(
-            [compact], bbox_width=40, bbox_height=40, image_shape=(40, 40)
-        )
-
-        assert result is False
-
-    def test_full_image_bbox_skips_dense_union_decode(self) -> None:
-        """An image-sized fragmented union never decodes into a dense canvas."""
+    @pytest.mark.parametrize(("budget", "expected"), [(1599, False), (1600, True)])
+    def test_should_union_densely_respects_memory_cap(
+        self, budget: int, expected: bool
+    ) -> None:
+        """A fragmented union uses dense storage only when it fits the pixel budget."""
         compact = self._make_compact("checkerboard", size=40)
 
         with patch(
-            "supervision.detection.compact_mask._rle_counts_to_mask",
-            wraps=_rle_counts_to_mask,
-        ) as decode_spy:
-            _compact_mask_union([compact])
+            "supervision.detection.compact_mask._DENSE_FALLBACK_MAX_PIXELS", budget
+        ):
+            result = _should_union_densely([compact], bbox_width=40, bbox_height=40)
 
-        decode_spy.assert_not_called()
+        assert result is expected
+
+    def test_should_union_densely_accepts_bounded_full_image_bbox(self) -> None:
+        """A bounded full-image checkerboard avoids expensive interval expansion."""
+        compact = self._make_compact("checkerboard", size=40)
+
+        result = _should_union_densely([compact], bbox_width=40, bbox_height=40)
+
+        assert result is True
+
+    def test_full_image_bbox_uses_bounded_dense_union(self) -> None:
+        """An image-sized checkerboard retains exact pixels without an N-mask stack."""
+        compact = self._make_compact("checkerboard", size=40)
+        expected = compact.to_dense()
+
+        with (
+            patch.object(
+                CompactMask, "to_dense", side_effect=AssertionError("mask stack")
+            ),
+            patch(
+                "supervision.detection.compact_mask._rle_counts_to_mask",
+                wraps=_rle_counts_to_mask,
+            ) as decode_spy,
+        ):
+            result = _compact_mask_union([compact])
+
+        decode_spy.assert_called_once()
+        np.testing.assert_array_equal(result.to_dense(), expected)
 
     def test_dense_fallback_matches_interval_result(self) -> None:
         """Dense and interval paths agree on a checkerboard union's pixels and crop.
@@ -392,6 +386,63 @@ class TestUnionDenseFallback:
 
 class TestCompactMaskNmmUnion:
     """Compact and dense NMM produce identical groups, masks and metadata."""
+
+    @pytest.mark.parametrize("height", [1, 8, 32])
+    def test_shallow_solid_masks_use_bounded_dense_union(self, height: int) -> None:
+        """Wide foreground runs avoid expensive per-column interval expansion."""
+        dense = np.ones((3, height, 8192), dtype=bool)
+        detections = Detections(
+            xyxy=mask_to_xyxy(dense).astype(float),
+            confidence=np.array([0.9, 0.8, 0.7]),
+            class_id=np.zeros(3, dtype=int),
+            mask=CompactMask.from_dense(dense, mask_to_xyxy(dense), (height, 8192)),
+        )
+
+        with (
+            patch.object(
+                CompactMask, "to_dense", side_effect=AssertionError("mask stack")
+            ),
+            patch(
+                "supervision.detection.compact_mask._dense_union", wraps=_dense_union
+            ) as dense_union,
+        ):
+            result = detections.with_nmm(threshold=0.5)
+
+        assert dense_union.call_count == 2  # Candidate update and final reduction.
+        assert isinstance(result.mask, CompactMask)
+        assert isinstance(detections.mask, CompactMask)
+        np.testing.assert_array_equal(result.mask.to_dense(), dense[:1])
+        np.testing.assert_array_equal(detections.mask.to_dense(), dense)
+
+    @pytest.mark.parametrize("band_height", [1, 4, 8])
+    def test_mixed_complexity_uses_bounded_dense_union(self, band_height: int) -> None:
+        """Solid masks cannot hide a fragmented member's interval allocation cost."""
+        dense = np.ones((3, 32, 32), dtype=bool)
+        dense[1] = ((np.arange(32) // band_height) % 2 == 0)[:, None]
+        detections = Detections(
+            xyxy=mask_to_xyxy(dense).astype(float),
+            confidence=np.array([0.9, 0.8, 0.7]),
+            class_id=np.zeros(3, dtype=int),
+            mask=CompactMask.from_dense(dense, mask_to_xyxy(dense), (32, 32)),
+        )
+
+        with (
+            patch.object(
+                CompactMask, "to_dense", side_effect=AssertionError("mask stack")
+            ),
+            patch(
+                "supervision.detection.compact_mask._dense_union", wraps=_dense_union
+            ) as dense_union,
+        ):
+            result = detections.with_nmm(threshold=0.5)
+
+        assert (
+            dense_union.call_count == 2
+        )  # Candidate update and final group reduction.
+        assert isinstance(result.mask, CompactMask)
+        assert isinstance(detections.mask, CompactMask)
+        np.testing.assert_array_equal(result.mask.to_dense(), dense[:1])
+        np.testing.assert_array_equal(detections.mask.to_dense(), dense)
 
     @pytest.mark.parametrize("overlap_metric", [OverlapMetric.IOU, OverlapMetric.IOS])
     @pytest.mark.parametrize("class_agnostic", [False, True])
@@ -440,25 +491,29 @@ class TestCompactMaskNmmUnion:
         np.testing.assert_array_equal(result.confidence, expected.confidence)
         np.testing.assert_array_equal(result.data["label"], expected.data["label"])
         assert result.metadata == expected.metadata
+        assert isinstance(compact.mask, CompactMask)
+        np.testing.assert_array_equal(compact.mask.to_dense(), dense)
+        np.testing.assert_array_equal(compact.xyxy, detections.xyxy)
 
     def test_final_detection_union_never_decodes(self) -> None:
         """Final group reduction independently avoids full-frame and crop decoding."""
-        dense = np.zeros((2, 10, 12), dtype=bool)
-        dense[0, 2:5, 1:6] = True
-        dense[1, 3:7, 3:9] = True
+        dense = np.zeros((2, 80, 96), dtype=bool)
+        dense[0, 16:40, 8:48] = True
+        dense[1, 24:56, 24:72] = True
         detections = Detections(
             xyxy=mask_to_xyxy(dense).astype(float),
             confidence=np.array([0.9, 0.8]),
             class_id=np.array([0, 0]),
-            mask=CompactMask.from_dense(dense, mask_to_xyxy(dense), (10, 12)),
+            mask=CompactMask.from_dense(dense, mask_to_xyxy(dense), (80, 96)),
         )
 
         with (
             patch.object(
                 CompactMask, "to_dense", side_effect=AssertionError("full image")
             ),
-            patch.object(
-                CompactMask, "crop", side_effect=AssertionError("crop decode")
+            patch(
+                "supervision.detection.compact_mask._rle_counts_to_mask",
+                side_effect=AssertionError("crop decode"),
             ),
         ):
             first = detections[0]
