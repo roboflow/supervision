@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `supervision.utils.iterables.find_duplicates` now returns duplicate values in the order each one first repeats instead of in hash-dependent order, so the result is stable across runs. ([#3114](https://github.com/roboflow/supervision/pull/3114))
+
 - `sv.draw_text` on BGRA scenes no longer cuts off glyphs below the text box, such as descenders after a newline (`"A\ng"`). The BGRA path draws only inside a margin around the text, and that margin left out the baseline; on BGR scenes the same text was complete. ([#3113](https://github.com/roboflow/supervision/pull/3113))
 
 - Translucent fills that blend through OpenCV's `addWeighted` (`sv.draw_filled_rectangle` and `sv.draw_filled_polygon` with `opacity < 1`, and the annotators built on them) now raise `ValueError` when the writable scene's rows may overlap in memory, for example an `as_strided` view whose row step is shorter than a row. `addWeighted` corrupted unrelated process memory when its destination had overlapping rows. BGRA scenes with transparent pixels use a separate NumPy compositing path and, like the NumPy backend, blend such views as before. ([#3112](https://github.com/roboflow/supervision/pull/3112))
