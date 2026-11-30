@@ -848,9 +848,11 @@ def draw_text(
             glyph_margin,
         )
 
-    # Negative scales mirror the glyphs around the origin in ways the box above does
-    # not bound, so they keep drawing on the whole scene.
-    _draw_into_region(scene, text_region if text_scale >= 0 else None, draw_on_scene)
+    # Negative scales mirror the glyphs around the origin, and OpenCV 5.1 draws
+    # non-ASCII text, such as stacked combining marks, beyond its reported size, so
+    # the box above bounds neither; they keep drawing on the whole scene.
+    bounded = text_scale >= 0 and text.isascii()
+    _draw_into_region(scene, text_region if bounded else None, draw_on_scene)
     return scene
 
 

@@ -355,6 +355,15 @@ _RENDERS_MIRRORED_TEXT_RELIABLY = not cv2._IS_CV2_AVAILABLE or tuple(
 TEXT_EDGE_CASES = [
     pytest.param(
         {
+            "text": "i" + "\u0301" * 8,
+            "text_anchor": Point(40, 45),
+            "text_scale": 1.0,
+            "text_padding": 0,
+        },
+        id="stacked-combining-marks-beyond-text-size",
+    ),
+    pytest.param(
+        {
             "text": "id 7",
             "text_anchor": Point(45, 55),
             "text_scale": 0.4,
