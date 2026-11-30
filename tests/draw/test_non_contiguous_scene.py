@@ -421,7 +421,7 @@ def _peak_traced_bytes(function: Callable[[], object]) -> int:
             tracemalloc.stop()
 
 
-TRIANGLE_SMALL = np.array([[2, 3], [25, 9], [12, 27]], dtype=np.int32)
+TRIANGLE_SMALL = np.array([[2, 3], [25, 9], [12, 27]], dtype=np.int_)
 
 
 def _scene_pattern(shape: tuple[int, ...]) -> Scene:
