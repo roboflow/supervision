@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.draw_line`, `sv.draw_rectangle`, `supervision.draw.utils.draw_rounded_rectangle`, `sv.draw_polygon`, `sv.draw_filled_rectangle` and `sv.draw_filled_polygon` now copy only the region a shape touches when OpenCV can't draw into the scene directly, such as `frame[..., ::-1]`, and translucent fills on contiguous BGR, grayscale and opaque BGRA frames blend only that region unless it covers at least half of the frame. Crops OpenCV blends in place and partially transparent BGRA scenes keep their previous paths. 100 translucent boxes on a 4K frame now take about 1 ms instead of about 0.5 s, and 100 outlines on a 4K RGB view about 3 ms instead of about 5 s. Annotators and `sv.LineZoneAnnotator` still copy views as before. ([#3116](https://github.com/roboflow/supervision/pull/3116))
+
 - Fixed clipping of mirrored (negative `text_scale`) `sv.draw_text` on BGRA scenes with OpenCV 5.1, caused by bounding it with negative-scale text metrics. ([#3115](https://github.com/roboflow/supervision/pull/3115))
 
 - `sv.draw_text` on BGRA scenes no longer cuts off glyphs below the text box, such as descenders after a newline (`"A\ng"`). The BGRA path draws only inside a margin around the text, and that margin left out the baseline; on BGR scenes the same text was complete. ([#3113](https://github.com/roboflow/supervision/pull/3113))

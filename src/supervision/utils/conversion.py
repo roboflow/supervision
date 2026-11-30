@@ -121,6 +121,53 @@ def _draw_into_scene(
     return scene
 
 
+def _draw_into_region(
+    scene: npt.NDArray[Any],
+    region: tuple[int, int, int, int]
+    | Callable[[], tuple[int, int, int, int] | None]
+    | None,
+    draw: Callable[[npt.NDArray[Any], tuple[int, int]], Any],
+    crop: bool = False,
+) -> None:
+    """Call `draw` on the part of `scene` inside `region`, copying only that part.
+
+    `region` is ``(x_min, y_min, x_max, y_max)`` in scene pixels and must contain
+    every pixel the drawing can change; it is clipped to the scene, and ``None``
+    means the whole scene. `draw` receives the destination and the ``(x, y)`` offset
+    of its top-left pixel in the scene, and draws with coordinates shifted by it.
+    When OpenCV cannot draw into the layout of `scene`, only the region is copied
+    and written back, instead of the whole frame as in
+    :func:`~supervision.utils.conversion._draw_into_scene`. Otherwise `draw` gets the
+    whole scene, unless `crop` asks for the region, and a callable `region` is only
+    evaluated when the region is used.
+    """
+    needs_copy = isinstance(scene, np.ndarray) and _needs_contiguous_copy(scene)
+    if not needs_copy and (not crop or np.ndim(scene) not in (2, 3)):
+        draw(scene, (0, 0))
+        return
+    if callable(region):
+        region = region()
+    height, width = scene.shape[:2]
+    if region is None:
+        x_min, y_min, x_max, y_max = 0, 0, width, height
+    else:
+        x_min, y_min = max(region[0], 0), max(region[1], 0)
+        x_max, y_max = min(region[2], width), min(region[3], height)
+        if x_min >= x_max or y_min >= y_max:
+            # Nothing the drawing could change is inside the scene. Draw on the
+            # whole scene anyway, so read-only and unsupported inputs still raise.
+            x_min, y_min, x_max, y_max = 0, 0, width, height
+    destination = scene[y_min:y_max, x_min:x_max]
+    if not needs_copy:
+        draw(destination, (x_min, y_min))
+        return
+    _reject_overlapping_pixels(scene)
+    # `copy()` rather than `np.ascontiguousarray`, as in `_draw_into_scene`.
+    patch = destination.copy()
+    draw(patch, (x_min, y_min))
+    destination[...] = patch
+
+
 def _reject_overlapping_pixels(scene: npt.NDArray[Any]) -> None:
     """Raise if `scene` pixels may share memory, since copy-back would lose writes.
 
