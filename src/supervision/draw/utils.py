@@ -263,7 +263,9 @@ def draw_filled_rectangle(
 
     Raises:
         ValueError: If OpenCV is the backend, `opacity` is below 1 and the pixels of
-            a writable `scene` may share memory, such as rows that overlap.
+            a writable `scene` may share memory, such as rows that overlap. Scenes
+            with transparent BGRA pixels use NumPy compositing and are not rejected
+            by this check.
 
     Example:
         ```pycon
@@ -446,7 +448,9 @@ def draw_filled_polygon(
 
     Raises:
         ValueError: If OpenCV is the backend, `opacity` is below 1 and the pixels of
-            a writable `scene` may share memory, such as rows that overlap.
+            a writable `scene` may share memory, such as rows that overlap. Scenes
+            with transparent BGRA pixels use NumPy compositing and are not rejected
+            by this check.
 
     Example:
         ```pycon
