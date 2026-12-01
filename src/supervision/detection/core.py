@@ -12,6 +12,8 @@ import numpy.typing as npt
 
 from supervision.config import (
     CLASS_NAME_DATA_FIELD,
+    HEADING_DATA_FIELD,
+    NATIVE_OBB_DATA_FIELD,
     ORIENTED_BOX_COORDINATES,
 )
 from supervision.detection._geometry_dispatch import (
@@ -73,6 +75,7 @@ from supervision.detection.utils.iou import (
 from supervision.detection.utils.masks import (
     calculate_masks_centroids,
 )
+from supervision.detection.utils.native_obb import _parse_native_obb_result
 from supervision.detection.utils.nms import (
     FusionBoxWeights,
     box_non_max_merge,  # noqa: F401  (re-exported for existing imports from this module)
@@ -874,6 +877,33 @@ class Detections:
                 `detections.mask` is a
                 :class:`~supervision.detection.compact_mask.CompactMask` rather
                 than a dense boolean array.
+                Native `oriented-object-detection` responses retain float ordered
+                corners in `data["xyxyxyxy"]`, required class front capability in
+                `data["heading"]`, and stable `data["detection_id"]`. Each
+                prediction's `obb` is `[cx, cy, width, height, theta]` with
+                `theta` in radians; positive `theta` rotates the box clockwise on
+                screen because the image y axis points down. The positive first-edge
+                direction is the native front axis; ordered width and height are
+                never canonicalized. Frozen capabilities are retained in
+                `metadata["class_heading"]`. Missing direction is an error.
+
+        Raises:
+            ValueError: If an `oriented-object-detection` response has no
+                `class_heading` dict of class names to booleans, or a prediction
+                `heading` is not the boolean that its class maps to.
+            ValueError: If native `predictions` is not a list (or tuple) of
+                objects, or a native prediction lacks `class`, `class_id`,
+                `confidence`, `obb` or a non-empty string `detection_id`.
+            ValueError: If a native `class` is not a string, `obb` is not five
+                finite numbers with positive width and height, `confidence` is
+                not one finite number in `[0, 1]`, or, when every native
+                prediction carries `tracker_id`, one cannot convert to an
+                integer.
+            ValueError: If a native `class_id` is not an integer within the
+                int64 range (booleans and fractions are rejected), or one
+                `class_id` names two different classes.
+            ValueError: If a native `image` is not an object with positive
+                integer `height` and `width`.
 
         Example:
             ```python
@@ -895,6 +925,26 @@ class Detections:
             roboflow_result = roboflow_result.dict(exclude_none=True, by_alias=True)
         elif hasattr(roboflow_result, "json"):
             roboflow_result = roboflow_result.json()
+        if (
+            isinstance(roboflow_result, dict)
+            and roboflow_result.get("task_type") == "oriented-object-detection"
+        ):
+            (
+                native_xyxy,
+                native_confidence,
+                native_class_id,
+                native_tracker_id,
+                native_data,
+                native_metadata,
+            ) = _parse_native_obb_result(roboflow_result)
+            return cls(
+                xyxy=native_xyxy,
+                confidence=native_confidence,
+                class_id=native_class_id,
+                tracker_id=native_tracker_id,
+                data=native_data,
+                metadata=native_metadata,
+            )
         semantic_predictions = (
             roboflow_result.get("predictions")
             if isinstance(roboflow_result, dict)
@@ -3379,8 +3429,9 @@ class Detections:
         unchanged before stacking; the final array follows NumPy's common dtype
         promotion, which can round integer coordinates when promoted to float.
 
-        Compact masks remain compressed while forming candidate and output unions;
-        no full-image mask stack is allocated for merging. Overlap evaluation still
+        Compact masks stay compact as inputs and outputs, and no full-image mask
+        stack is allocated for merging. A temporary bbox-local dense canvas of up
+        to 16 Mi pixels may be allocated for the union. Overlap evaluation still
         decodes overlapping mask crops.
 
         Args:
@@ -3413,12 +3464,25 @@ class Detections:
             For zero-rotation OBBs this equals the axis-aligned union exactly;
             for rotated OBBs the merged rect inherits the winner's rotation angle.
             Groups of size 1 keep the original OBB unchanged.
+            Native Inference OBBs (`data["native_obb"]`) instead retain the exact
+            highest-confidence contributor, including its ordered geometry,
+            front, confidence and identity. Equal-confidence ties keep one
+            tied contributor unchanged; which one is not guaranteed. Opposite
+            fronts can localize the same footprint; this policy
+            selects one observed front and does not assert directional agreement.
+            Conflicting class heading capabilities are rejected.
 
         Raises:
             ValueError: If `confidence` is None.
             ValueError: If `class_id` is None and class_agnostic is False.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.
+            ValueError: If a merge group of two or more overlapping detections
+                contains native Inference OBB rows (`data["native_obb"]`) and
+                mixes them with ordinary rows, lacks `data["xyxyxyxy"]` or
+                `data["heading"]`, has no `class_id` (required for native groups
+                even when `class_agnostic=True`), or gives one `class_id`
+                conflicting heading capabilities.
 
         ![non-max-merging](https://media.roboflow.com/supervision-docs/non-max-merging.png){ align=center width="800" }
         """  # noqa: E501 // docs
@@ -4199,9 +4263,11 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
     Used internally by :meth:`~supervision.detection.core.Detections.with_nmm`
     to combine each merge group into a single output detection. The
     highest-confidence detection is the
-    "winner" whose class_id, tracker_id, and data fields are preserved. Box
-    extents are widened before subtraction to keep confidence weights finite
-    and avoid integer wraparound. Multi-member axis-aligned unions retain the
+    "winner" whose class_id, tracker_id, and data fields are preserved. Native
+    OBB groups retain that exact observed winner, including its front and
+    confidence. Ordinary groups union their boxes and area-weight confidence;
+    box extents are widened before subtraction to keep weights finite and
+    avoid integer wraparound. Multi-member axis-aligned unions retain the
     common integer dtype or the common floating dtype widened to at least
     float32. Other dtypes produce float32 unions. Singleton groups are unchanged.
 
@@ -4220,6 +4286,31 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
     )
     winner_idx = int(np.argmax(confidences))
     winner = detections[winner_idx]
+
+    native_flags = [
+        bool(d.data.get(NATIVE_OBB_DATA_FIELD, np.array([False]))[0])
+        for d in detections
+    ]
+    if any(native_flags):
+        if not all(native_flags):
+            raise ValueError("Native OBB NMM cannot mix ordinary detections")
+        if any(
+            ORIENTED_BOX_COORDINATES not in d.data or HEADING_DATA_FIELD not in d.data
+            for d in detections
+        ):
+            raise ValueError("Native OBB NMM requires ordered corners and heading")
+        capabilities: dict[int, bool] = {}
+        for detection in detections:
+            if detection.class_id is None:
+                raise ValueError("Native OBB NMM requires class identifiers")
+            category = int(detection.class_id[0])
+            heading = bool(detection.data[HEADING_DATA_FIELD][0])
+            if category in capabilities and capabilities[category] != heading:
+                raise ValueError("Conflicting native OBB class heading capabilities")
+            capabilities[category] = heading
+        # Native front belongs to its exact ordered footprint. A union/refit
+        # would need a new front policy, so retain the highest-confidence row.
+        return winner
 
     # Area-weighted confidence: each box contributes proportionally to its
     # footprint so large overlapping boxes dominate over small slivers.

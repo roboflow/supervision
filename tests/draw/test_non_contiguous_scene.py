@@ -2,7 +2,7 @@ import sys
 import tracemalloc
 from collections.abc import Callable
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 import numpy.typing as npt
@@ -208,15 +208,18 @@ class TestDrawNonContiguousScene:
 
     @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV addWeighted only")
     @pytest.mark.parametrize("draw", HALF_OPACITY_FILLS)
+    @patch.object(
+        cv2,
+        "addWeighted",
+        side_effect=AssertionError("Unsafe native blend reached"),
+    )
     def test_translucent_fill_on_overlapping_rows_is_rejected(
-        self, draw: Callable[[Scene], Scene], monkeypatch: pytest.MonkeyPatch
+        self, blend: Mock, draw: Callable[[Scene], Scene]
     ) -> None:
         """Reject rows that share memory before OpenCV blends into them."""
         # given
         parent = np.zeros(128, dtype=np.uint8)
         view = np.lib.stride_tricks.as_strided(parent, shape=(15, 15), strides=(4, 1))
-        blend = Mock(side_effect=AssertionError("Unsafe native blend reached"))
-        monkeypatch.setattr(cv2, "addWeighted", blend)
 
         # when / then
         with pytest.raises(ValueError, match="overlapping"):
@@ -225,8 +228,9 @@ class TestDrawNonContiguousScene:
         blend.assert_not_called()
 
     @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV addWeighted only")
+    @patch.object(cv2, "addWeighted", side_effect=_ReadOnlyBlendError)
     def test_translucent_fill_on_read_only_overlapping_rows_fails_as_before(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, blend: Mock
     ) -> None:
         """A read-only view with overlapping rows reaches OpenCV, which rejects it."""
         # given
@@ -234,10 +238,7 @@ class TestDrawNonContiguousScene:
         view = np.lib.stride_tricks.as_strided(
             parent, shape=(15, 15), strides=(4, 1), writeable=False
         )
-        # The real call would raise OpenCV's read-only error; the stub stands in for
-        # it, so a regression can never reach the unsafe native blend.
-        blend = Mock(side_effect=_ReadOnlyBlendError)
-        monkeypatch.setattr(cv2, "addWeighted", blend)
+        # The stub raises OpenCV's read-only error, so no unsafe native blend runs.
 
         # when / then
         with pytest.raises(_ReadOnlyBlendError):

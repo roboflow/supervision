@@ -9,6 +9,12 @@ date_modified: 2026-11-26
 
 - `sv.metrics.Precision`, `sv.metrics.Recall` and `sv.metrics.F1Score` now put a `float16` or `float32` box whose area is just below 32² or 96² in the smaller size bucket, the one `sv.metrics.MeanAveragePrecision` and `sv.metrics.MeanAverageRecall` already used. `supervision.metrics.utils.object_size.get_bbox_size_category` multiplied width by height in the dtype of the boxes, so the product rounded up onto the threshold, and a `float16` box wider than about 256 px overflowed. ([#3125](https://github.com/roboflow/supervision/pull/3125))
 
+- `sv.PolygonZone.occupancy_ratio` now accepts an optional `coord_transform` parameter matching the existing API on `trigger`. When provided, each detection's footprint is mapped into the zone's reference frame via `coord_transform.rel_to_abs` before the pixel intersection is computed, so occupancy can be measured correctly when the camera has moved between frames. Bounding boxes and oriented boxes are both transformed corner-by-corner and rasterized as polygons. Segmentation masks raise `NotImplementedError` when a transform is given; drop the mask to fall back to oriented boxes or bounding boxes, or warp the mask into the zone's reference frame first. ([#3120](https://github.com/roboflow/supervision/pull/3120))
+
+- `sv.Detections.from_inference` parses native `oriented-object-detection` responses into ordered float corners, frozen class heading capabilities and stable detection IDs. Native NMS preserves selected rows; native NMM retains the highest-confidence contributor's exact shape and front instead of attaching its heading to a refitted rectangle. `oriented-object-detection` payloads missing `class_heading` or a non-empty string `detection_id` per prediction, or whose `class_heading` values are not bools or whose per-prediction `heading` disagrees with them, now raise `ValueError` instead of taking the generic path. `sv.InferenceSlicer` updates supplied image-dimensions metadata to the full-image frame alongside the translated geometry and retains native metadata and typed arrays when every tile is empty. ([#2835](https://github.com/roboflow/supervision/pull/2835))
+
+- Compact-mask NMM uses a bounded dense union for fragmented, mixed-complexity and shallow wide masks, including full-image crops within the pixel budget. Candidate unions also avoid copying matched RLE buffers. This reduces temporary memory while preserving detection grouping, mask pixels and metadata. ([#3117](https://github.com/roboflow/supervision/pull/3117))
+
 - `sv.draw_text` now copies only the region its text touches on non-BGRA views when OpenCV can't draw into the scene directly, such as `frame[..., ::-1]`, instead of the whole frame: 100 labels on a 4K view took about 4–7 s and now take about 10 ms. Mirrored and non-ASCII text, and labels whose calculated region lies entirely outside the scene, still copy the whole view; BGRA rendering is unchanged. ([#3119](https://github.com/roboflow/supervision/pull/3119))
 
 - `sv.draw_line`, `sv.draw_rectangle`, `supervision.draw.utils.draw_rounded_rectangle`, `sv.draw_polygon`, `sv.draw_filled_rectangle` and `sv.draw_filled_polygon` now copy only the region a shape touches when OpenCV can't draw into the scene directly, such as `frame[..., ::-1]`, and translucent fills on contiguous BGR, grayscale and opaque BGRA frames blend only that region unless it covers at least half of the frame. Crops OpenCV blends in place and partially transparent BGRA scenes keep their previous paths. 100 translucent boxes on a 4K frame now take about 1 ms instead of about 0.5 s, and 100 outlines on a 4K RGB view about 3 ms instead of about 5 s. Annotators and `sv.LineZoneAnnotator` still copy views as before. ([#3116](https://github.com/roboflow/supervision/pull/3116))
@@ -884,8 +890,8 @@ date_modified: 2026-11-26
 - Fixed [1894](https://github.com/roboflow/supervision/pull/1894): Error in [`sv.MeanAveragePrecision`](https://supervision.roboflow.com/0.26.1/metrics/mean_average_precision/#supervision.metrics.mean_average_precision.MeanAveragePrecision) where the area used for size-specific evaluation (small / medium / large) was always zero unless explicitly provided in `sv.Detections.data`.
 - Fixed [1895](https://github.com/roboflow/supervision/pull/1895): `ID=0` bug in [`sv.MeanAveragePrecision`](https://supervision.roboflow.com/0.26.1/metrics/mean_average_precision/#supervision.metrics.mean_average_precision.MeanAveragePrecision) where objects were getting `0.0` mAP despite perfect IoU matches due to a bug in annotation ID assignment.
 - Fixed [1898](https://github.com/roboflow/supervision/pull/1898): Issue where [`sv.MeanAveragePrecision`](https://supervision.roboflow.com/0.26.1/metrics/mean_average_precision/#supervision.metrics.mean_average_precision.MeanAveragePrecision) could return negative values when certain object size categories have no data.
-- Fixed [1901](https://github.com/roboflow/supervision/pull/1901): `match_metric` support for [`sv.Detections.with_nms`](https://supervision.roboflow.com/0.26.1/metrics/mean_average_precision/#supervision.detection.core.Detections.with_nms).
-- Fixed [1906](https://github.com/roboflow/supervision/pull/1906): `border_thickness` parameter usage for [`sv.PercentageBarAnnotator`](https://supervision.roboflow.com/0.26.1/metrics/mean_average_precision/#supervision.annotators.core.PercentageBarAnnotator).
+- Fixed [1901](https://github.com/roboflow/supervision/pull/1901): `match_metric` support for [`sv.Detections.with_nms`](https://supervision.roboflow.com/0.26.1/detection/core/#supervision.detection.core.Detections.with_nms).
+- Fixed [1906](https://github.com/roboflow/supervision/pull/1906): `border_thickness` parameter usage for [`sv.PercentageBarAnnotator`](https://supervision.roboflow.com/0.26.1/detection/annotators/#supervision.annotators.core.PercentageBarAnnotator).
 
 ### 0.26.0 <small>Jul 16, 2025</small>
 
@@ -1367,7 +1373,7 @@ date_modified: 2026-11-26
     )
     ```
 
-- Added [#1385](https://github.com/roboflow/supervision/pull/1385): [`BackgroundColorAnnotator`](https://supervision.roboflow.com/0.23.0/detection/annotators/#supervision.annotators.core.BackgroundColorAnnotator), that draws an overlay on the background images of the detections.
+- Added [#1385](https://github.com/roboflow/supervision/pull/1385): [`BackgroundOverlayAnnotator`](https://supervision.roboflow.com/0.23.0/detection/annotators/#supervision.annotators.core.BackgroundOverlayAnnotator), that draws an overlay on the background images of the detections.
 
     ```python
     import supervision as sv
@@ -1722,7 +1728,7 @@ date_modified: 2026-11-26
 
     The `frame_resolution_wh` parameter in `sv.PolygonZone` is deprecated and will be removed in `supervision-0.24.0`.
 
-- Changed [#1084](https://github.com/roboflow/supervision/pull/1084): [`sv.get_polygon_center`](https://supervision.roboflow.com/0.20.0/utils/geometry/#supervision.geometry.core.utils.get_polygon_center) to calculate a more accurate polygon centroid.
+- Changed [#1084](https://github.com/roboflow/supervision/pull/1084): [`sv.get_polygon_center`](https://supervision.roboflow.com/0.20.0/utils/geometry/#supervision.geometry.utils.get_polygon_center) to calculate a more accurate polygon centroid.
 
 - Changed [#1069](https://github.com/roboflow/supervision/pull/1069): [`sv.Detections.from_transformers`](https://supervision.roboflow.com/0.20.0/detection/core/#supervision.detection.core.Detections.from_transformers) by adding support for Transformers segmentation models and extract class names values.
 
@@ -1776,7 +1782,7 @@ date_modified: 2026-11-26
             csv_sink.append(detections, custom_data={"<CUSTOM_LABEL>": "<CUSTOM_DATA>"})
     ```
 
-- Added [#819](https://github.com/roboflow/supervision/pull/819): [`sv.JSONSink`](https://supervision.roboflow.com/0.19.0/detection/tools/save_detections/#supervision.detection.tools.csv_sink.JSONSink) allowing for the straightforward saving of image, video, or stream inference results in a `.json` file.
+- Added [#819](https://github.com/roboflow/supervision/pull/819): [`sv.JSONSink`](https://supervision.roboflow.com/0.19.0/detection/tools/save_detections/#supervision.detection.tools.json_sink.JSONSink) allowing for the straightforward saving of image, video, or stream inference results in a `.json` file.
 
     ```python
     import supervision as sv
@@ -1814,11 +1820,11 @@ date_modified: 2026-11-26
     annotated_frame = crop_annotator.annotate(scene=image.copy(), detections=detections)
     ```
 
-- Changed [#827](https://github.com/roboflow/supervision/pull/827): [`sv.ByteTrack.reset`](https://supervision.roboflow.com/0.19.0/trackers/#supervision.tracker.ByteTrack.reset) allowing users to clear trackers state, enabling the processing of multiple video files in sequence.
+- Changed [#827](https://github.com/roboflow/supervision/pull/827): [`sv.ByteTrack.reset`](https://supervision.roboflow.com/0.19.0/trackers/#supervision.tracker.byte_tracker.core.ByteTrack.reset) allowing users to clear trackers state, enabling the processing of multiple video files in sequence.
 
 - Changed [#802](https://github.com/roboflow/supervision/pull/802): [`sv.LineZoneAnnotator`](https://supervision.roboflow.com/0.19.0/detection/tools/line_zone/#supervision.detection.line_zone.LineZone) allowing to hide in/out count using `display_in_count` and `display_out_count` properties.
 
-- Changed [#787](https://github.com/roboflow/supervision/pull/787): [`sv.ByteTrack`](https://supervision.roboflow.com/0.19.0/trackers/#supervision.tracker.ByteTrack) input arguments and docstrings updated to improve readability and ease of use.
+- Changed [#787](https://github.com/roboflow/supervision/pull/787): [`sv.ByteTrack`](https://supervision.roboflow.com/0.19.0/trackers/#supervision.tracker.byte_tracker.core.ByteTrack) input arguments and docstrings updated to improve readability and ease of use.
 
 !!! failure "Deprecated"
 
