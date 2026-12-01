@@ -919,6 +919,10 @@ class DetectionDataset(BaseDataset):
         :meth:`~supervision.dataset.core.DetectionDataset.split` results do not
         depend on the order in which the filesystem lists files.
 
+        Label files are matched by image filename without the extension. When
+        images such as `frame.jpg` and `frame.png` share a nonempty label file,
+        loading warns and still applies the labels to both images.
+
         Args:
             images_directory_path: The path to the
                 directory containing the images.

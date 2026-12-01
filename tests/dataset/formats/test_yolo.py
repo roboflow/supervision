@@ -1230,6 +1230,55 @@ def test_detections_to_yolo_annotations_raises_for_non_integer_class_id() -> Non
         )
 
 
+class TestSharedYoloLabels:
+    def test_warns_and_keeps_both_annotations(self, tmp_path: Path) -> None:
+        """Warn when two images load one label file and keep their annotations."""
+        images = tmp_path / "images"
+        labels = tmp_path / "labels"
+        images.mkdir()
+        labels.mkdir()
+        first = images / "frame.jpg"
+        second = images / "frame.png"
+        Image.new("RGB", (100, 100), "black").save(first)
+        Image.new("RGB", (200, 100), "white").save(second)
+        (labels / "frame.txt").write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+        yaml_path = tmp_path / "data.yaml"
+        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+
+        with pytest.warns(UserWarning, match=r"frame\.txt.*frame\.jpg.*frame\.png"):
+            dataset = DetectionDataset.from_yolo(
+                str(images), str(labels), str(yaml_path)
+            )
+
+        np.testing.assert_allclose(
+            dataset.annotations[str(first)].xyxy, [[30, 30, 70, 70]]
+        )
+        np.testing.assert_allclose(
+            dataset.annotations[str(second)].xyxy, [[60, 30, 140, 70]]
+        )
+
+    @pytest.mark.parametrize("empty_label_file", [False, True])
+    def test_does_not_warn_without_annotations(
+        self, tmp_path: Path, recwarn: pytest.WarningsRecorder, empty_label_file: bool
+    ) -> None:
+        """Allow same-stem background images without a shared object label."""
+        images = tmp_path / "images"
+        labels = tmp_path / "labels"
+        images.mkdir()
+        labels.mkdir()
+        for name in ("frame.jpg", "frame.png"):
+            Image.new("RGB", (100, 100)).save(images / name)
+        if empty_label_file:
+            (labels / "frame.txt").touch()
+        yaml_path = tmp_path / "data.yaml"
+        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+
+        dataset = DetectionDataset.from_yolo(str(images), str(labels), str(yaml_path))
+
+        assert len(recwarn) == 0
+        assert all(len(annotation) == 0 for annotation in dataset.annotations.values())
+
+
 @pytest.mark.parametrize(
     ("annotation_line", "load_kwargs", "expect_mask"),
     [
