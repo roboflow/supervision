@@ -68,7 +68,11 @@ def _polygons_union_mask(
     valid = np.trunc(polygons[finite].astype(np.float64))
     limits = np.iinfo(np.int32)
     if np.any((valid < limits.min) | (valid > limits.max)):
-        raise ValueError("Oriented box coordinates must fit in int32.")
+        raise ValueError(
+            "Polygon corner coordinates must fit in int32 after truncation; check "
+            "that oriented box corners, and any coord_transform mapping them, give "
+            "frame-scale pixel coordinates."
+        )
     for polygon in valid.astype(np.int32):
         # OpenCV scans every row from a polygon's top vertex, including rows above
         # the canvas, so one corner far above the frame stalls it without painting
@@ -119,6 +123,128 @@ def _boxes_union_mask(
     np.cumsum(coverage, axis=0, out=coverage)
     np.cumsum(coverage, axis=1, out=coverage)
     return coverage[:height, :width] > 0
+
+
+def _quad_row_spans(
+    quad: npt.NDArray[np.float64], resolution_wh: tuple[int, int]
+) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.intp], npt.NDArray[np.intp]]:
+    """Find the column spans one quadrilateral covers on each canvas row.
+
+    Applies the sampling rule of
+    :func:`~supervision.detection.tools.polygon_zone._quads_union_mask`: row
+    ``y`` is sampled along the line ``y + 1`` and column ``x`` is covered when
+    ``x + 1`` falls inside the quadrilateral on that line.
+
+    Args:
+        quad: Corners of shape ``(4, 2)`` with finite ``x``, ``y`` pixels.
+        resolution_wh: Canvas width and height in pixels.
+
+    Returns:
+        Row indices with the start and stop columns of their half-open spans,
+        clipped to the canvas, with empty spans left out. A row can hold two
+        spans when the quadrilateral is not convex.
+    """
+    width, height = resolution_wh
+    no_spans = np.empty(0, dtype=np.intp)
+    start, end = quad, np.roll(quad, -1, axis=0)
+    with np.errstate(over="ignore", invalid="ignore"):
+        delta = end - start
+    # Edges longer than float64 can hold would give NaN crossings below.
+    if not np.isfinite(delta).all():
+        return no_spans, no_spans, no_spans
+    # Only canvas rows are visited, so far-away corners cost nothing. Row y is
+    # sampled when y + 1 lies in (top, bottom], that is y in [floor(top),
+    # floor(bottom)), clipped before casting so huge corners need no int range.
+    top, bottom = quad[:, 1].min(), quad[:, 1].max()
+    first_row = int(np.clip(np.floor(top), 0, height))
+    stop_row = int(np.clip(np.floor(bottom), 0, height))
+    rows = np.arange(first_row, stop_row, dtype=np.intp)
+    if len(rows) == 0:
+        return no_spans, no_spans, no_spans
+    sample_y = rows[:, np.newaxis] + 1.0
+    # Measure every edge from its endpoint with the smaller y, so an edge
+    # traversed in both directions, as in a collapsed quad, gives bit-identical
+    # crossings that cancel out. An edge spans (low_y, high_y], so a vertex on
+    # the sample line is counted once by each edge ending there, and horizontal
+    # edges never count.
+    ascending = delta[:, 1] >= 0
+    low_x = np.where(ascending, start[:, 0], end[:, 0])
+    low_y = np.minimum(start[:, 1], end[:, 1])
+    high_y = np.maximum(start[:, 1], end[:, 1])
+    run_x = np.where(ascending, delta[:, 0], -delta[:, 0])
+    rise_y = np.abs(delta[:, 1])
+    active = (low_y < sample_y) & (sample_y <= high_y)
+    rise_or_one = np.where(rise_y > 0, rise_y, 1.0)
+    with np.errstate(over="ignore", invalid="ignore"):
+        # Multiplying first keeps crossings of integer geometry exact, so pixels
+        # whose sample point lies on an edge follow the boundary rule; dividing
+        # first is the fallback where the product overflows for huge corners.
+        exact_x = low_x + (sample_y - low_y) * run_x / rise_or_one
+        bounded_x = low_x + (sample_y - low_y) / rise_or_one * run_x
+    crossing_x = np.where(np.isfinite(exact_x), exact_x, bounded_x)
+    crossings = np.where(active, crossing_x, np.inf)
+    crossings.sort(axis=1)
+    # Even-odd: the interior lies between the 1st and 2nd and the 3rd and 4th
+    # crossings. Column x is covered when x + 1 lies in (left, right], that is
+    # x in [floor(left), floor(right)); unused crossings are inf, which clips
+    # to the canvas width and leaves an empty span.
+    columns = np.clip(np.floor(crossings), 0, width).astype(np.intp)
+    span_rows = np.repeat(rows, 2)
+    starts = columns[:, 0::2].ravel()
+    stops = columns[:, 1::2].ravel()
+    non_empty = stops > starts
+    return span_rows[non_empty], starts[non_empty], stops[non_empty]
+
+
+def _quads_union_mask(
+    quads: npt.NDArray[np.float64], resolution_wh: tuple[int, int]
+) -> npt.NDArray[np.bool_]:
+    """Rasterize the union of continuous quadrilaterals with the box truncation rule.
+
+    A pixel ``(x, y)`` is covered when the point ``(x + 1, y + 1)`` lies inside a
+    quadrilateral by the even-odd rule, counting points on its right or bottom
+    boundary as inside and on its left or top boundary as outside. On an
+    axis-aligned rectangle this selects exactly the pixels
+    :func:`~supervision.detection.tools.polygon_zone._boxes_union_mask` covers by
+    truncating the box edges, so rectangles take that vectorized path. Other
+    quadrilaterals, such as rotated, sheared or perspective-mapped boxes, are
+    scanned row by row with
+    :func:`~supervision.detection.tools.polygon_zone._quad_row_spans`, which
+    applies the same rule, so both paths agree on rectangles. Quadrilaterals
+    without area, with a non-finite corner or with an edge too long for
+    ``float64`` cover nothing.
+
+    Args:
+        quads: Corners of shape ``(N, 4, 2)`` in ``x``, ``y`` pixels, in drawing
+            order.
+        resolution_wh: Canvas width and height in pixels.
+
+    Returns:
+        Boolean array of shape ``(height, width)`` marking covered pixels.
+    """
+    width, height = resolution_wh
+    quads = quads[np.isfinite(quads).all(axis=(1, 2))]
+    x, y = quads[..., 0], quads[..., 1]
+    # A rectangle's edges alternate between horizontal and vertical, starting
+    # with either. Testing edges rather than coordinate sets keeps collapsed or
+    # diagonal quads such as (0, 0), (9, 9), (0, 0), (9, 9) off the box path.
+    horizontal = y == np.roll(y, -1, axis=1)
+    vertical = x == np.roll(x, -1, axis=1)
+    starts_horizontal = (horizontal[:, 0::2] & vertical[:, 1::2]).all(axis=1)
+    starts_vertical = (vertical[:, 0::2] & horizontal[:, 1::2]).all(axis=1)
+    rectangle = starts_horizontal | starts_vertical
+    rectangles = quads[rectangle]
+    boxes = np.concatenate([rectangles.min(axis=1), rectangles.max(axis=1)], axis=1)
+    canvas = _boxes_union_mask(boxes, resolution_wh)
+    spans = [_quad_row_spans(quad, resolution_wh) for quad in quads[~rectangle]]
+    if spans:
+        rows, starts, stops = (np.concatenate(parts) for parts in zip(*spans))
+        # Same difference-array union as `_boxes_union_mask`, one row at a time.
+        coverage = np.zeros((height, width + 1), dtype=np.int32)
+        np.add.at(coverage, (rows, starts), 1)
+        np.add.at(coverage, (rows, stops), -1)
+        canvas |= np.cumsum(coverage, axis=1)[:, :width] > 0
+    return canvas
 
 
 def _object_integral_key(value: object) -> int | None:
@@ -223,20 +349,19 @@ def _validate_shape(
 
 
 def _footprint_polygons(detections: Detections) -> npt.NDArray[np.float64]:
-    """Return detection footprints as an ``(N, 4, 2)`` corner array (transform path).
+    """Return each detection's footprint corners as an ``(N, 4, 2)`` array.
 
     Oriented boxes stored in ``data[ORIENTED_BOX_COORDINATES]`` are used directly
-    after shape validation. Axis-aligned boxes are filtered to those with positive
-    truncated width and height, then converted to four inclusive corners
-    (``x2 - 1``, ``y2 - 1``) so that :func:`_polygons_union_mask` covers the same
-    pixels as :func:`_boxes_union_mask` with its half-open convention.
+    after shape validation; axis-aligned boxes become their four corners in
+    :func:`~supervision.detection.utils.converters.xyxy_to_polygons` order. The
+    corners stay continuous, neither truncated nor filtered, so a
+    ``coord_transform`` maps the exact footprint before anything is quantized.
 
     Args:
         detections: Detections whose footprints are extracted.
 
     Returns:
-        Corner array of shape ``(M, 4, 2)`` as float64, where ``M`` is the number
-            of detections with positive truncated area (``M`` <= ``N``).
+        Corner array of shape ``(N, 4, 2)`` as float64, one entry per detection.
 
     Raises:
         ValueError: If the oriented box corners are not of shape ``(N, 4, 2)``.
@@ -249,18 +374,7 @@ def _footprint_polygons(detections: Detections) -> npt.NDArray[np.float64]:
             f"data[{ORIENTED_BOX_COORDINATES!r}]",
         )
         return polygons.astype(np.float64)
-    xyxy = detections.xyxy.astype(np.float64)
-    # Drop degenerate boxes (zero or negative truncated width/height) before -1,
-    # mirroring _boxes_union_mask which filters edges[:, 2] > edges[:, 0] etc.
-    truncated = np.trunc(xyxy)
-    positive_w = truncated[:, 2] > truncated[:, 0]
-    positive_h = truncated[:, 3] > truncated[:, 1]
-    xyxy = xyxy[positive_w & positive_h]
-    # Truncate x2/y2 first, then subtract 1: converts half-open [x0, x1) to
-    # inclusive [x0, trunc(x1)-1] for fillPoly without rounding negative values
-    # toward zero (e.g. trunc(0.22)-1 = -1, not trunc(0.22-1) = trunc(-0.78) = 0).
-    xyxy[:, 2:] = np.trunc(xyxy[:, 2:]) - 1
-    return xyxy_to_polygons(xyxy).astype(np.float64)
+    return xyxy_to_polygons(detections.xyxy).astype(np.float64)
 
 
 def _detections_to_union_mask(
@@ -350,9 +464,14 @@ def _transform_footprints_to_union_mask(
 ) -> npt.NDArray[np.bool_]:
     """Rasterize detection footprints mapped through ``coord_transform.rel_to_abs``.
 
-    Boxes are lifted to four corner points, transformed as a batch, and rasterized
-    as oriented polygons via :func:`_polygons_union_mask`. Oriented boxes are
-    transformed corner-by-corner.
+    Footprint corners keep their continuous coordinates through the transform and
+    are quantized once, in the zone's reference frame, so fractional or scaling
+    camera motion does not bias the covered area. Oriented boxes are rasterized
+    by :func:`~supervision.detection.tools.polygon_zone._polygons_union_mask`, as
+    without a transform. Axis-aligned boxes are rasterized by
+    :func:`~supervision.detection.tools.polygon_zone._quads_union_mask`, which
+    truncates like the untransformed box path, so a box that stays axis-aligned
+    covers the pixels of the box spanned by its mapped corners.
 
     Args:
         detections: Detections whose footprints are unioned. Must not carry
@@ -369,13 +488,21 @@ def _transform_footprints_to_union_mask(
 
     Raises:
         ValueError: If oriented box corners are not of shape ``(N, 4, 2)``.
-        ValueError: If any finite corner coordinate cannot be represented as int32.
+        ValueError: If any finite mapped oriented-box corner falls outside int32
+            after truncation; mapped axis-aligned boxes are clipped instead.
         ValueError: If ``coord_transform`` does not return one point per input point.
     """
     transformed = _transform_points(
         _footprint_polygons(detections), coord_transform.rel_to_abs
     )
-    return _polygons_union_mask(transformed, resolution_wh)
+    if ORIENTED_BOX_COORDINATES in detections.data:
+        return _polygons_union_mask(transformed, resolution_wh)
+    xyxy = detections.xyxy
+    # Inverted or empty boxes cover nothing without a transform, while their
+    # corners still span an area once mapped, so they are dropped here. This
+    # happens after mapping so `rel_to_abs` always receives every corner.
+    positive = (xyxy[:, 2] > xyxy[:, 0]) & (xyxy[:, 3] > xyxy[:, 1])
+    return _quads_union_mask(transformed[positive], resolution_wh)
 
 
 class PolygonZone:
@@ -1027,9 +1154,15 @@ class PolygonZone:
         When ``coord_transform`` is provided, each detection's footprint is mapped
         into the zone's reference frame with
         :meth:`~supervision.geometry.core.CoordinatesTransformation.rel_to_abs`
-        before the intersection. Bounding boxes are lifted to four corners and
-        rasterized as oriented polygons; oriented boxes are transformed
-        corner-by-corner. Segmentation masks cannot be warped
+        before the intersection. Corners are mapped with their exact coordinates
+        and quantized only in the zone's reference frame, so fractional or
+        scaling camera motion does not bias the result. A bounding box that stays
+        axis-aligned covers what an untransformed box spanning its mapped corners
+        would; one that becomes a general quadrilateral, for example under
+        rotation or perspective, covers each pixel ``(x, y)`` whose corner
+        ``(x + 1, y + 1)`` lies inside it, the rule that box truncation follows.
+        Oriented boxes are transformed corner-by-corner and filled as without a
+        transform. Segmentation masks cannot be warped
         here: drop the mask from ``detections`` to fall back to bounding boxes, or
         warp it into the zone's reference frame before calling this method.
 
@@ -1058,14 +1191,18 @@ class PolygonZone:
 
         Returns:
             The covered share of the zone's pixels, between `0.0` and `1.0`;
-                `0.0` for empty `detections`.
+                `0.0` for empty `detections`, unless ``coord_transform`` is given
+                and they still carry a mask array, which raises
+                :exc:`NotImplementedError`.
 
         Raises:
             NotImplementedError: If ``coord_transform`` is given and ``detections``
                 carry segmentation masks (dense or
-                :class:`~supervision.detection.compact_mask.CompactMask`). Drop
-                the mask to fall back to oriented boxes (if present) or bounding
-                boxes, or warp the mask into the zone's reference frame first.
+                :class:`~supervision.detection.compact_mask.CompactMask`), even
+                when ``detections`` is empty but still carries a mask array, as it
+                does after filtering every detection out. Drop the mask to fall
+                back to oriented boxes (if present) or bounding boxes, or warp the
+                mask into the zone's reference frame first.
             ValueError: If the zone mask is not 2D.
             ValueError: If the zone mask has no nonzero pixels, for example because
                 the polygon lies entirely at negative coordinates, even when
@@ -1074,10 +1211,10 @@ class PolygonZone:
                 `N` detections.
             ValueError: If the oriented box corners are not of shape `(N, 4, 2)`,
                 with `N` detections.
-            ValueError: If ``coord_transform`` is given and any finite corner
-                coordinate cannot be represented as `int32` after truncation;
-                for example, a box ``[0, 0, 1e12, 50]`` with any transform raises
-                this error even though the same box without a transform clips silently.
+            ValueError: If the finite coordinates of the oriented box corners, mapped
+                by ``coord_transform`` when it is given, cannot be represented as
+                `int32` after truncation. Axis-aligned boxes are clipped instead,
+                with or without a transform.
             ValueError: If ``coord_transform`` does not return one point per input
                 point.
 
@@ -1101,8 +1238,8 @@ class PolygonZone:
             With a camera that has shifted 100 pixels to the right, detections
             arrive shifted but ``coord_transform`` maps them back. The box
             ``[100, 0, 150, 100]`` is entirely outside the zone without a
-            transform; with the shift corrected its corners land at
-            ``[0, 0]``...``[49, 99]``, covering half the zone:
+            transform; with the shift corrected it maps to ``[0, 0, 50, 100]``,
+            covering half the zone:
 
             ```pycon
             >>> class CameraShift:
