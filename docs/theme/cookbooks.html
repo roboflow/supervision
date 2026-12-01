@@ -3,8 +3,6 @@
 {# DOMPurify is the dompurify npm package's dist/purify.min.js, byte for byte. The
    url filter keeps the path relative, so each version tree loads its own copy. #}
 <script src="{{ 'javascripts/vendor/purify.min.js' | url }}"></script>
-<link rel="stylesheet" href="/stylesheets/cookbooks-card.css">
-<script src="/javascripts/cookbooks-card.js"></script>
 {% endblock %}
 {% block content %}
 <section class="mdx-container portfolio-section">
@@ -36,7 +34,7 @@
         <p class="card repo-card" data-name="Object Tracking" data-labels="TRACKING, ANNOTATOR" data-version="v0.18.0"
           data-author="nickherrig"></p>
       </a>
-      <a href="../notebooks/blurring-faces/">
+      <a href="../notebooks/blurring_faces/">
         <p class="card repo-card" data-name="Blurring Faces" data-labels="ANNOTATOR,API,UNIVERSE"
           data-version="v0.18.0" data-author="nickherrig"></p>
       </a>
