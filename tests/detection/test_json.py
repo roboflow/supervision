@@ -1,5 +1,7 @@
 import json
 import os
+import tracemalloc
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -493,6 +495,45 @@ def test_json_default_raises_for_unserializable_type() -> None:
 class TestJSONSinkLifecycle:
     """Tests for opening and reopening a JSON sink."""
 
+    def test_body_exception_survives_serialization_failure(
+        self,
+        tmp_path: Any,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Preserve the body error while logging a failure to serialize on exit."""
+        sink = sv.JSONSink(str(tmp_path / "output.json"))
+        detections = sv.Detections(xyxy=np.array([[0, 0, 1, 1]]))
+        from supervision.detection.tools import json_sink as json_sink_module
+
+        monkeypatch.setattr(json_sink_module.logger, "handlers", [caplog.handler])
+        caplog.set_level("ERROR", logger=json_sink_module.logger.name)
+
+        with pytest.raises(RuntimeError, match="processing failed"):  # noqa: PT012
+            with sink:
+                sink.append(detections, custom_data={"invalid": object()})
+                raise RuntimeError("processing failed")
+
+        assert sink.file is not None
+        assert sink.file.closed
+        assert len(caplog.records) == 1
+        assert caplog.records[0].exc_info is not None
+        assert isinstance(caplog.records[0].exc_info[1], TypeError)
+
+    def test_serialization_failure_without_body_error_propagates(
+        self, tmp_path: Any
+    ) -> None:
+        """Report serialization failures when no body error is active."""
+        sink = sv.JSONSink(str(tmp_path / "output.json"))
+        detections = sv.Detections(xyxy=np.array([[0, 0, 1, 1]]))
+
+        with pytest.raises(TypeError, match="not JSON serializable"):
+            with sink:
+                sink.append(detections, custom_data={"invalid": object()})
+
+        assert sink.file is not None
+        assert sink.file.closed
+
     def test_reopening_starts_fresh_output_session(self, tmp_path: Any) -> None:
         """Reopening a sink excludes rows from the prior output session."""
         first_path = tmp_path / "first.json"
@@ -557,6 +598,320 @@ class TestJSONSinkLifecycle:
                 "tracker_id": "",
             }
         ]
+
+
+class TestJSONSinkReservedFields:
+    """Tests protecting detection fields from additional data collisions."""
+
+    @pytest.mark.parametrize(
+        "field",
+        ["x_min", "y_min", "x_max", "y_max", "class_id", "confidence", "tracker_id"],
+    )
+    @pytest.mark.parametrize("source", ["detections", "custom"])
+    @pytest.mark.parametrize("empty", [False, True])
+    def test_rejects_collision_without_changing_saved_rows(
+        self, tmp_path: Any, field: str, source: str, empty: bool
+    ) -> None:
+        """A rejected batch cannot replace previously buffered detection data."""
+        path = tmp_path / "output.json"
+        valid = sv.Detections(xyxy=np.array([[10.0, 20.0, 30.0, 40.0]]))
+        incoming = sv.Detections.empty() if empty else valid
+        values = np.full(len(incoming), 999)
+        extra = {field: values}
+        if source == "detections":
+            incoming = sv.Detections(xyxy=incoming.xyxy.copy(), data={field: values})
+        custom_data = extra if source == "custom" else None
+
+        with sv.JSONSink(str(path)) as sink:
+            sink.append(valid, custom_data={"frame_id": 42})
+            with pytest.raises(ValueError, match=field):
+                sink.append(incoming, custom_data=custom_data)
+
+        assert json.loads(path.read_text()) == [
+            {
+                "x_min": 10.0,
+                "y_min": 20.0,
+                "x_max": 30.0,
+                "y_max": 40.0,
+                "class_id": "",
+                "confidence": "",
+                "tracker_id": "",
+                "frame_id": 42,
+            }
+        ]
+
+    @pytest.mark.parametrize("empty", [False, True])
+    def test_parser_reports_all_conflicting_names(self, empty: bool) -> None:
+        """The public parser rejects collisions across both extra-data sources."""
+        xyxy = np.zeros((0 if empty else 1, 4))
+        detections = sv.Detections(xyxy=xyxy, data={"confidence": np.zeros(len(xyxy))})
+
+        with pytest.raises(ValueError, match="confidence, x_min"):
+            sv.JSONSink.parse_detection_data(detections, {"x_min": 999})
+
+    def test_custom_data_can_override_an_ordinary_extra_field(
+        self, tmp_path: Any
+    ) -> None:
+        """Custom values retain precedence for non-reserved metadata fields."""
+        path = tmp_path / "metadata.json"
+        detections = sv.Detections(
+            xyxy=np.array([[10.0, 20.0, 30.0, 40.0]]), data={"frame_id": [1]}
+        )
+
+        with sv.JSONSink(str(path)) as sink:
+            sink.append(detections, custom_data={"frame_id": 42})
+
+        rows = json.loads(path.read_text())
+        assert rows[0]["frame_id"] == 42
+        assert [rows[0][key] for key in ("x_min", "y_min", "x_max", "y_max")] == [
+            10.0,
+            20.0,
+            30.0,
+            40.0,
+        ]
+
+
+def _reject_constant(token: str) -> None:
+    """Raise for the non-standard NaN and Infinity tokens a strict parser rejects."""
+    raise ValueError(f"non-standard JSON token {token}")
+
+
+def _load_strict(file_name: str) -> Any:
+    """Load a JSON file, failing on NaN, Infinity or -Infinity tokens."""
+    with open(file_name) as file:
+        return json.load(file, parse_constant=_reject_constant)
+
+
+class TestJSONSinkNonFiniteValues:
+    """Non-finite floats are written as null so the file stays valid JSON."""
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(float("nan"), id="python-nan"),
+            pytest.param(float("inf"), id="python-inf"),
+            pytest.param(float("-inf"), id="python-negative-inf"),
+            pytest.param(np.float32("nan"), id="numpy-float32-nan"),
+            pytest.param(np.float64("-inf"), id="numpy-float64-negative-inf"),
+        ],
+    )
+    def test_scalar_custom_data_becomes_null(self, tmp_path: Any, value: Any) -> None:
+        """A non-finite scalar in custom_data is written as null."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"angle": value})
+
+        assert _load_strict(file_name)[0]["angle"] is None
+
+    def test_per_detection_data_keeps_finite_rows(self, tmp_path: Any) -> None:
+        """Only the non-finite entries of a per-detection array become null."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32),
+            data={"angle": np.array([np.nan, 87.5])},
+        )
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections)
+
+        rows = _load_strict(file_name)
+        assert rows[0]["angle"] is None
+        assert rows[1]["angle"] == 87.5
+
+    def test_nested_values_become_null(self, tmp_path: Any) -> None:
+        """Non-finite values inside nested arrays, lists and dicts become null."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        custom_data = {
+            "joints": np.array([[1.5, np.nan], [np.inf, 2.0]]),
+            "meta": {"scores": [0.25, float("nan")], "pair": (float("-inf"), 3)},
+        }
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data=custom_data)
+
+        row = _load_strict(file_name)[0]
+        assert row["joints"] == [[1.5, None], [None, 2.0]]
+        assert row["meta"] == {"scores": [0.25, None], "pair": [None, 3]}
+
+    def test_non_finite_box_coordinate_becomes_null(self, tmp_path: Any) -> None:
+        """A non-finite box coordinate is written as null, not as a NaN token."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        detections.xyxy[0, 2] = np.nan
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections)
+
+        assert _load_strict(file_name)[0]["x_max"] is None
+
+    def test_non_finite_dict_keys_stay_string_keys(self, tmp_path: Any) -> None:
+        """Non-finite float keys are written as the string keys json always used."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        custom_data = {
+            "meta": {float("nan"): 1.5, float("inf"): 2, float("-inf"): 3, 2.5: 4}
+        }
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data=custom_data)
+
+        row = _load_strict(file_name)[0]
+        assert row["meta"] == {"NaN": 1.5, "Infinity": 2, "-Infinity": 3, "2.5": 4}
+
+    def test_finite_values_unchanged(self, tmp_path: Any) -> None:
+        """Finite numbers, booleans, strings and None are written as before."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        custom_data = {
+            "score": np.float32(0.5),
+            "flag": np.bool_(True),
+            "name": "runner",
+            "missing": None,
+            "count": np.int64(3),
+        }
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data=custom_data)
+
+        row = _load_strict(file_name)[0]
+        assert row["score"] == 0.5
+        assert row["flag"] is True
+        assert row["name"] == "runner"
+        assert row["missing"] is None
+        assert row["count"] == 3
+
+    def test_finite_rows_write_with_bounded_extra_memory(self, tmp_path: Any) -> None:
+        """Writing finite rows allocates far less memory than the file size."""
+        # given
+        file_name = str(tmp_path / "output.json")
+        detections = _many_detections()
+        sink = sv.JSONSink(file_name)
+        sink.open()
+        for frame in range(50):
+            sink.append(detections, custom_data={"frame": frame})
+
+        # when
+        write_bytes = _peak_traced_bytes(sink.write_and_close)
+
+        # then
+        # A sanitized copy of every row would take more memory than the file text.
+        assert write_bytes < os.path.getsize(file_name) // 10
+        assert len(_load_strict(file_name)) == 50 * len(detections)
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(np.array(["one", "two"]), id="string-array"),
+            pytest.param(
+                np.array([1.0, {"label": "one"}], dtype=object), id="object-array"
+            ),
+            pytest.param(
+                np.array([(1.0, 2)], dtype=[("score", "f8"), ("id", "i4")]),
+                id="structured-array",
+            ),
+        ],
+    )
+    def test_finite_nonnumeric_arrays_are_not_copied(self, value: np.ndarray) -> None:
+        """Reuse finite arrays and their enclosing rows during sanitization."""
+        rows = [{"value": value}]
+
+        sanitized = sv.JSONSink._replace_non_finite(rows)
+
+        assert sanitized is rows
+        assert sanitized[0]["value"] is value
+
+    def test_object_array_nested_non_finite_values_become_null(
+        self, tmp_path: Any
+    ) -> None:
+        """Sanitize non-finite values nested inside an object array."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        value = np.array([{"scores": [1.0, np.nan]}, "label"], dtype=object)
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"value": value})
+
+        assert _load_strict(file_name)[0]["value"] == [{"scores": [1.0, None]}, "label"]
+
+    def test_late_non_finite_value_leaves_one_valid_document(
+        self, tmp_path: Any
+    ) -> None:
+        """A non-finite value in the last row still leaves one strict JSON document."""
+        # given
+        file_name = str(tmp_path / "output.json")
+        detections = _many_detections()
+
+        # when
+        with sv.JSONSink(file_name) as sink:
+            for frame in range(20):
+                sink.append(detections, custom_data={"frame": frame, "angle": 1.5})
+            sink.append(detections, custom_data={"frame": 20, "angle": float("nan")})
+
+        # then
+        rows = _load_strict(file_name)
+        assert len(rows) == 21 * len(detections)
+        assert rows[0]["angle"] == 1.5
+        assert rows[-1]["angle"] is None
+
+    def test_structured_scalar_with_non_finite_field_becomes_null(
+        self, tmp_path: Any
+    ) -> None:
+        """A non-finite field of a NumPy structured scalar is written as null."""
+        # given
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        record = np.array([(1.0, np.nan)], dtype=[("a", "f8"), ("b", "f8")])[0]
+
+        # when
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"record": record})
+
+        # then
+        assert _load_strict(file_name)[0]["record"] == [1.0, None]
+
+    def test_long_double_raises_type_error(self, tmp_path: Any) -> None:
+        """A NumPy long double, which has no JSON form, raises TypeError on write."""
+        # given
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        sink = sv.JSONSink(file_name)
+        sink.open()
+        sink.append(detections, custom_data={"value": np.longdouble(1.5)})
+
+        # when / then
+        with pytest.raises(TypeError, match="not JSON serializable"):
+            sink.write_and_close()
+
+
+def _many_detections() -> sv.Detections:
+    """Build 100 seeded detections with confidences and tracker ids."""
+    rng = np.random.default_rng(0)
+    corners = rng.uniform(0, 1000, size=(100, 2))
+    return sv.Detections(
+        xyxy=np.hstack([corners, corners + 50]),
+        confidence=rng.uniform(0.3, 1.0, size=100),
+        class_id=rng.integers(0, 3, size=100),
+        tracker_id=np.arange(100),
+    )
+
+
+def _peak_traced_bytes(function: Callable[[], object]) -> int:
+    """Return the peak traced allocation, in bytes, while `function` runs."""
+    # Keep a tracing session started outside the test, e.g. `-X tracemalloc`.
+    was_tracing = tracemalloc.is_tracing()
+    if not was_tracing:
+        tracemalloc.start()
+    tracemalloc.reset_peak()
+    start_bytes = tracemalloc.get_traced_memory()[0]
+    try:
+        function()
+        return tracemalloc.get_traced_memory()[1] - start_bytes
+    finally:
+        if not was_tracing:
+            tracemalloc.stop()
 
 
 def assert_json_equal(file_name: str, expected_rows: list[dict[str, Any]]) -> None:

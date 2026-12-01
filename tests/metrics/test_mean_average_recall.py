@@ -1,14 +1,88 @@
+import warnings
+from threading import Lock
 from typing import Any
 
 import numpy as np
 import pytest
 
-from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
+from supervision.config import (
+    AREA_DATA_FIELD,
+    ISCROWD_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
+)
 from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
 from supervision.metrics import MeanAverageRecall, MetricTarget
 from supervision.metrics.utils.object_size import get_detection_areas
+from supervision.utils.internal import SupervisionWarnings
 from tests.metrics.coco_reference import evaluate_detections
+
+
+class TestMeanAverageRecallResultParity:
+    def test_mask_recall_follows_logical_boolean_values(self) -> None:
+        """Identical foreground is recalled even when true bytes differ."""
+        boxes = np.array([[0, 0, 2, 1]], dtype=np.float32)
+        class_id = np.array([0])
+        predictions = Detections(
+            xyxy=boxes,
+            mask=np.ones((1, 1, 2), dtype=bool),
+            class_id=class_id,
+            confidence=np.array([0.9]),
+        )
+        target_mask = np.array([[[1, 255]]], dtype=np.uint8).view(np.bool_)
+        targets = Detections(xyxy=boxes, mask=target_mask, class_id=class_id)
+
+        result = (
+            MeanAverageRecall(metric_target=MetricTarget.MASKS)
+            .update(predictions, targets)
+            .compute()
+        )
+
+        np.testing.assert_array_equal(result.recall_per_class, np.ones((3, 1, 10)))
+        assert result.small_objects is not None
+        np.testing.assert_array_equal(
+            result.small_objects.recall_per_class, np.ones((3, 1, 10))
+        )
+
+    def test_oriented_target_with_area_and_no_corners_is_a_miss(self) -> None:
+        """An area-only oriented target yields zero recall."""
+        boxes = np.array([[0, 0, 10, 10]], dtype=np.float32)
+        class_id = np.array([0])
+        corners = np.array([[[0, 0], [10, 0], [10, 10], [0, 10]]], dtype=np.float32)
+        predictions = Detections(
+            xyxy=boxes,
+            class_id=class_id,
+            confidence=np.array([0.9]),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+        targets = Detections(
+            xyxy=boxes, class_id=class_id, data={AREA_DATA_FIELD: np.array([100.0])}
+        )
+
+        result = (
+            MeanAverageRecall(metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES)
+            .update(predictions, targets)
+            .compute()
+        )
+
+        np.testing.assert_array_equal(result.recall_per_class, np.zeros((3, 1, 10)))
+        assert result.small_objects is not None
+        np.testing.assert_array_equal(
+            result.small_objects.recall_per_class, np.zeros((3, 1, 10))
+        )
+
+    def test_bucket_thresholds_have_independent_storage(self) -> None:
+        """Changing a bucket's thresholds leaves overall and sibling results intact."""
+        result = MeanAverageRecall().compute()
+        assert result.small_objects is not None
+        assert result.medium_objects is not None
+        assert result.large_objects is not None
+
+        result.small_objects.iou_thresholds[0] = 0
+
+        assert result.iou_thresholds[0] == 0.5
+        assert result.medium_objects.iou_thresholds[0] == 0.5
+        assert result.large_objects.iou_thresholds[0] == 0.5
 
 
 class TestMeanAverageRecallScalarMetadata:
@@ -40,6 +114,93 @@ class TestMeanAverageRecallScalarMetadata:
         np.testing.assert_allclose(result.large_objects.recall_scores, [0, 1, 1])
         np.testing.assert_array_equal(targets.data["source"], np.array(value))
         np.testing.assert_array_equal(targets.xyxy, boxes)
+
+
+class TestMeanAverageRecallTargetSelection:
+    """Verify target size filtering with image metadata."""
+
+    @pytest.mark.parametrize("compact", [False, True])
+    def test_size_bucket_recall_with_unused_lock_metadata(self, compact: bool) -> None:
+        """Recall by size still works with a lock in target metadata."""
+        boxes = np.array([[0, 0, 2, 2], [3, 3, 5, 5], [6, 6, 8, 8]], dtype=np.float32)
+        masks = np.zeros((3, 8, 8), dtype=bool)
+        masks[0, :2, :2] = True
+        masks[1, 3:5, 3:5] = True
+        masks[2, 6:8, 6:8] = True
+        target_masks = (
+            CompactMask.from_dense(masks, xyxy=boxes, image_shape=(8, 8))
+            if compact
+            else masks.copy()
+        )
+        areas = np.array([32**2, 96**2, 4])
+        frame_context = Lock()
+        predictions = Detections(
+            xyxy=boxes[:2].copy(),
+            mask=target_masks[:2],
+            confidence=np.array([0.9, 0.8]),
+            class_id=np.array([0, 0]),
+        )
+        targets = Detections(
+            xyxy=boxes.copy(),
+            mask=target_masks,
+            class_id=np.array([0, 0, 0]),
+            data={AREA_DATA_FIELD: areas.copy()},
+            metadata={"frame_context": frame_context},
+        )
+
+        metric = MeanAverageRecall(metric_target=MetricTarget.MASKS)
+        result = metric.update(predictions, targets).compute()
+
+        assert result.small_objects is not None
+        assert result.medium_objects is not None
+        assert result.large_objects is not None
+        np.testing.assert_allclose(
+            [
+                result.mAR_at_100,
+                result.small_objects.mAR_at_100,
+                result.medium_objects.mAR_at_100,
+                result.large_objects.mAR_at_100,
+            ],
+            [2 / 3, 1 / 2, 1, 1],
+        )
+        assert targets.metadata["frame_context"] is frame_context
+        assert targets.mask is target_masks
+        np.testing.assert_array_equal(targets.xyxy, boxes)
+        np.testing.assert_array_equal(np.asarray(targets.mask), masks)
+        np.testing.assert_array_equal(targets.data[AREA_DATA_FIELD], areas)
+
+    @pytest.mark.parametrize(
+        "metric_target",
+        [
+            pytest.param(MetricTarget.BOXES, id="boxes"),
+            pytest.param(MetricTarget.MASKS, id="masks"),
+        ],
+    )
+    def test_size_bucket_recall_accepts_previously_validated_legacy_mask(
+        self, metric_target: MetricTarget
+    ) -> None:
+        """A previously accepted non-bool mask retains its values without warnings."""
+        boxes = np.array([[0, 0, 2, 1]], dtype=np.float32)
+        predictions = Detections(
+            xyxy=boxes.copy(),
+            mask=np.array([[[True, True]]]),
+            confidence=np.array([0.9]),
+            class_id=np.array([0]),
+        )
+        with pytest.warns(SupervisionWarnings, match="mask of type uint8"):
+            targets = Detections(
+                xyxy=boxes,
+                mask=np.array([[[2, 0]]], dtype=np.uint8),
+                class_id=np.array([0]),
+            )
+        metric = MeanAverageRecall(metric_target=metric_target)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", SupervisionWarnings)
+            result = metric.update(predictions, targets).compute()
+
+        assert result.small_objects is not None
+        assert result.small_objects.mAR_at_100 == pytest.approx(1.0)
 
 
 class TestMeanAverageRecallConfidenceMatching:
@@ -667,12 +828,50 @@ def test_empty_inputs_keep_max_detection_axis() -> None:
     )
     np.testing.assert_allclose(
         result.recall_scores,
-        np.zeros(result.max_detections.shape[0]),
+        np.full(result.max_detections.shape[0], -1.0),
     )
-    assert result.mAR_at_1 == 0.0
-    assert result.mAR_at_10 == 0.0
-    assert result.mAR_at_100 == 0.0
+    assert result.mAR_at_1 == -1.0
+    assert result.mAR_at_10 == -1.0
+    assert result.mAR_at_100 == -1.0
     assert result.matched_classes.shape == (0,)
+
+
+@pytest.mark.parametrize(
+    "targets",
+    [
+        pytest.param(Detections.empty(), id="no-targets"),
+        pytest.param(
+            Detections(
+                xyxy=np.array([[0, 0, 200, 200]], dtype=np.float32),
+                class_id=np.array([0], dtype=np.int32),
+            ),
+            id="only-large-targets",
+        ),
+    ],
+)
+def test_results_without_targets_match_coco_sentinel(targets: Detections) -> None:
+    """MAR without targets is `-1`, like COCO AR and `MeanAveragePrecision`."""
+    predictions = Detections(
+        xyxy=np.array([[0, 0, 200, 200]], dtype=np.float32),
+        confidence=np.array([0.9], dtype=np.float32),
+        class_id=np.array([0], dtype=np.int32),
+    )
+
+    result = MeanAverageRecall().update(predictions, targets).compute()
+
+    reference = evaluate_detections(predictions, targets)
+    np.testing.assert_allclose(result.recall_scores, reference.stats[6:9])
+    assert result.small_objects is not None
+    assert result.medium_objects is not None
+    assert result.large_objects is not None
+    np.testing.assert_allclose(
+        [
+            result.small_objects.mAR_at_100,
+            result.medium_objects.mAR_at_100,
+            result.large_objects.mAR_at_100,
+        ],
+        reference.stats[9:12],
+    )
 
 
 def test_medium_bucket_scores_target_matched_small_prediction() -> None:
@@ -1024,8 +1223,8 @@ class TestMeanAverageRecallCocoSizeBuckets:
     @pytest.mark.parametrize(
         ("xyxy", "expected_recall"),
         [
-            pytest.param([[0, 0, 32, 32]], [1.0, 1.0, 0.0], id="at-32"),
-            pytest.param([[0, 0, 96, 96]], [0.0, 1.0, 1.0], id="at-96"),
+            pytest.param([[0, 0, 32, 32]], [1.0, 1.0, -1.0], id="at-32"),
+            pytest.param([[0, 0, 96, 96]], [-1.0, 1.0, 1.0], id="at-96"),
             pytest.param(
                 [[0, 0, 32, 32], [0, 0, 96, 96]],
                 [1.0, 1.0, 1.0],
@@ -1062,3 +1261,82 @@ class TestMeanAverageRecallCocoSizeBuckets:
         boxes = np.array([[0, 0, 256, 256]], dtype=np.float16)
         areas = get_detection_areas(Detections(xyxy=boxes))
         np.testing.assert_allclose(areas, [65536.0])
+
+    def test_computes_per_image_iou_once_across_size_buckets(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Caching per-image IoU avoids recomputing IoU per COCO size bucket."""
+        import supervision.metrics.mean_average_recall as mar_mod
+        from supervision.detection.utils.iou import box_iou_batch as original_box_iou
+
+        calls = 0
+
+        def counting_box_iou(*args: Any, **kwargs: Any) -> np.ndarray:
+            """Count box_iou_batch invocations while delegating to original."""
+            nonlocal calls
+            calls += 1
+            return original_box_iou(*args, **kwargs)
+
+        monkeypatch.setattr(mar_mod, "box_iou_batch", counting_box_iou)
+        boxes = np.array(
+            [
+                [0, 0, 10, 10],  # small (100)
+                [100, 100, 160, 160],  # medium (3600)
+                [200, 200, 320, 320],  # large (14400)
+            ],
+            dtype=np.float32,
+        )
+        preds = Detections(
+            xyxy=boxes,
+            confidence=np.array([0.9, 0.8, 0.7], dtype=np.float32),
+            class_id=np.array([0, 0, 1], dtype=np.int32),
+        )
+        targets = Detections(
+            xyxy=boxes.copy(),
+            class_id=np.array([0, 0, 1], dtype=np.int32),
+        )
+
+        result = mar_mod.MeanAverageRecall().update([preds], [targets]).compute()
+
+        assert calls == 1
+        assert result.small_objects is not None
+        assert result.medium_objects is not None
+        assert result.large_objects is not None
+        assert result.mAR_at_100 == pytest.approx(1.0)
+        assert result.small_objects.mAR_at_100 == pytest.approx(1.0)
+        assert result.medium_objects.mAR_at_100 == pytest.approx(1.0)
+        assert result.large_objects.mAR_at_100 == pytest.approx(1.0)
+
+    def test_mask_target_raises_on_maskless_background_or_empty_preds(self) -> None:
+        """MetricTarget.MASKS rejects maskless inputs even on background/empty sides."""
+        maskless_preds = Detections(
+            xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
+            confidence=np.array([0.9], dtype=np.float32),
+            class_id=np.array([0], dtype=np.int32),
+            data={"area": np.array([400.0], dtype=np.float32)},
+        )
+        ignored_target = Detections(
+            xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
+            class_id=np.array([0], dtype=np.int32),
+            data={ISCROWD_DATA_FIELD: np.array([1])},
+        )
+        maskless_targets = Detections(
+            xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
+            class_id=np.array([0], dtype=np.int32),
+            data={"area": np.array([400.0], dtype=np.float32)},
+        )
+
+        with pytest.raises(ValueError, match="masks"):
+            MeanAverageRecall(metric_target=MetricTarget.MASKS).update(
+                maskless_preds, Detections.empty()
+            ).compute()
+
+        with pytest.raises(ValueError, match="masks"):
+            MeanAverageRecall(metric_target=MetricTarget.MASKS).update(
+                maskless_preds, ignored_target
+            ).compute()
+
+        with pytest.raises(ValueError, match="masks"):
+            MeanAverageRecall(metric_target=MetricTarget.MASKS).update(
+                Detections.empty(), maskless_targets
+            ).compute()

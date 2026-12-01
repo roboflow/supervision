@@ -328,7 +328,7 @@ Yes. Use `detections.box_aspect_ratio` for aspect ratio filtering. If you need e
 
 ### How do I remove duplicate detections (NMS) from my results?
 
-Use `detections.with_nms(threshold=0.5)` — it applies non-maximum suppression on the `xyxy` boxes.
+Use `detections.with_nms(threshold=0.5)` — it applies non-maximum suppression on the `xyxy` boxes. To combine the detections of several models instead of discarding duplicates, see [Fuse Detections from Several Models](fuse_detections.md).
 
 ## Author
 

@@ -1,8 +1,10 @@
 import warnings
 from collections import defaultdict, deque
 from copy import deepcopy
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
@@ -154,12 +156,23 @@ class DetectionsSmoother:
         warning is raised before the history changes, so a warning turned into an
         error leaves the cached history intact.
 
+        Detections with a negative `tracker_id` belong to tracks the tracker has not
+        confirmed yet and may share one ID, so they are not smoothed and have no
+        history. They are returned unchanged, after the smoothed tracks.
+        If a confirmed tracker ID appears more than once in a frame, only its
+        first detection contributes to the history and output.
+        When the current frame has oriented corners but confirmed tracks cannot
+        retain smoothed corners, all confirmed tracks use corners of their
+        axis-aligned smoothed bounds so unconfirmed detections retain their original
+        oriented geometry.
+
         Args:
             detections: The detections to add to the smoother.
 
         Returns:
-            Smoothed detections for the tracks present in this frame. When
-            `detections` has no `tracker_id`, the input object itself is returned.
+            Smoothed detections for the tracks present in this frame, followed by
+            the detections with a negative `tracker_id`. When `detections` has no
+            `tracker_id`, the input object itself is returned.
         """
         tracker_ids = detections.tracker_id
         if tracker_ids is None:
@@ -172,13 +185,48 @@ class DetectionsSmoother:
             self._age_tracks(active_ids=set())
             return detections
 
-        for detection_idx in range(len(detections)):
-            tracker_id = int(tracker_ids[detection_idx])
-            self.tracks[tracker_id].append(detections.select(detection_idx))
+        # Unconfirmed tracks share a negative ID; pooling them would average unrelated
+        # boxes, so they skip the history and are returned unchanged.
+        unconfirmed = tracker_ids < 0
+        active_ids: set[int] = set()
+        for detection_idx in np.flatnonzero(~unconfirmed):
+            idx = int(detection_idx)
+            tracker_id = int(tracker_ids[idx])
+            if tracker_id in active_ids:
+                continue
+            active_ids.add(tracker_id)
+            track = self.tracks[tracker_id]
+            # Older history frames only contribute xyxy/confidence/OBB corners;
+            # release stale masks on superseded entries so each track retains at
+            # most one mask instead of `length` full-frame masks.
+            for older in reversed(track):
+                if older is not None:
+                    older.mask = None
+                    break
+            track.append(detections.select(idx))
 
-        active_ids = set(tracker_ids.tolist())
         self._age_tracks(active_ids=active_ids)
-        return self.get_smoothed_detections(track_ids=active_ids)
+        smoothed = self.get_smoothed_detections(track_ids=active_ids)
+        if not unconfirmed.any():
+            return smoothed
+
+        unsmoothed = detections.select(unconfirmed)
+        if len(smoothed) > 0:
+            # `Detections.merge` needs every row to agree on optional fields and
+            # data keys, and smoothing can drop confidence or oriented corners.
+            if unsmoothed.confidence is None:
+                smoothed.confidence = None
+            if ORIENTED_BOX_COORDINATES in unsmoothed.data:
+                # A merged data field needs one row per detection. If history cannot
+                # supply oriented corners, use the smoothed axis-aligned envelope.
+                if ORIENTED_BOX_COORDINATES not in smoothed.data:
+                    smoothed.data[ORIENTED_BOX_COORDINATES] = smoothed.xyxy[
+                        :, [[0, 1], [2, 1], [2, 3], [0, 3]]
+                    ]
+                unsmoothed.data[ORIENTED_BOX_COORDINATES] = np.asarray(
+                    unsmoothed.data[ORIENTED_BOX_COORDINATES]
+                )
+        return Detections.merge([smoothed, unsmoothed])
 
     def _age_tracks(self, active_ids: set[int]) -> None:
         """Advance every cached track by one frame and drop fully expired tracks.
@@ -195,6 +243,68 @@ class DetectionsSmoother:
         for track_id in list(self.tracks.keys()):
             if all(d is None for d in self.tracks[track_id]):
                 del self.tracks[track_id]
+
+    def _build_smoothed_track(
+        self, track_id: int, *, copy_mask: bool
+    ) -> Detections | None:
+        """Build a smoothed single-track Detections without redundant deep copies."""
+        track = self.tracks.get(track_id, None)
+        if track is None:
+            return None
+
+        valid: list[Detections] = [d for d in track if d is not None]
+        if len(valid) == 0:
+            return None
+
+        latest = valid[-1]
+        xyxy: npt.NDArray[Any] = np.mean(
+            np.stack([d.xyxy for d in valid], axis=0), axis=0
+        )
+        # Average confidence only over frames that carry it; frames with
+        # confidence=None contribute nothing to the mean. Retain None when
+        # no frame in the window carries confidence.
+        confidences = [d.confidence for d in valid if d.confidence is not None]
+        confidence = np.mean(np.array(confidences), axis=0) if confidences else None
+
+        data = {
+            key: (
+                value.copy()
+                if isinstance(value, np.ndarray) and not value.dtype.hasobject
+                else deepcopy(value)
+            )
+            for key, value in latest.data.items()
+        }
+        corner_sets = [
+            np.asarray(d.data[ORIENTED_BOX_COORDINATES])
+            for d in valid
+            if ORIENTED_BOX_COORDINATES in d.data
+        ]
+        if len(corner_sets) == len(valid) and len({c.shape for c in corner_sets}) == 1:
+            reference = corner_sets[0]
+            aligned = [
+                _align_oriented_corners(corners, reference) for corners in corner_sets
+            ]
+            smoothed_corners = np.mean(np.stack(aligned, axis=0), axis=0)
+            data[ORIENTED_BOX_COORDINATES] = smoothed_corners
+            xyxy = xyxyxyxy_to_xyxy(smoothed_corners)
+        else:
+            data.pop(ORIENTED_BOX_COORDINATES, None)
+
+        mask = latest.mask
+        if copy_mask and mask is not None:
+            mask = mask.copy() if isinstance(mask, np.ndarray) else deepcopy(mask)
+
+        return Detections(
+            xyxy=xyxy,
+            mask=mask,
+            confidence=confidence,
+            class_id=latest.class_id.copy() if latest.class_id is not None else None,
+            tracker_id=(
+                latest.tracker_id.copy() if latest.tracker_id is not None else None
+            ),
+            data=data,
+            metadata=deepcopy(latest.metadata),
+        )
 
     def get_track(self, track_id: int) -> Detections | None:
         """Return the smoothed :class:`~supervision.detection.core.Detections` for a
@@ -218,57 +328,35 @@ class DetectionsSmoother:
             track, or `None` if the track is unknown or all frames in its window
             are empty.
         """
-        track = self.tracks.get(track_id, None)
-        if track is None:
-            return None
-
-        valid: list[Detections] = [d for d in track if d is not None]
-        if len(valid) == 0:
-            return None
-
-        # Build on the newest frame: for a track active in the current frame that is
-        # the current detection, so its class and data are up to date, and every
-        # emitted track carries the same frame's metadata, which `Detections.merge`
-        # requires to agree.
-        ret = deepcopy(valid[-1])
-        ret.xyxy = np.mean(np.stack([d.xyxy for d in valid], axis=0), axis=0)
-        # Average confidence only over frames that carry it; frames with
-        # confidence=None contribute nothing to the mean. Retain None when
-        # no frame in the window carries confidence.
-        confidences = [d.confidence for d in valid if d.confidence is not None]
-        ret.confidence = np.mean(np.array(confidences), axis=0) if confidences else None
-
-        corner_sets = [
-            np.asarray(d.data[ORIENTED_BOX_COORDINATES])
-            for d in valid
-            if ORIENTED_BOX_COORDINATES in d.data
-        ]
-        if len(corner_sets) == len(valid) and len({c.shape for c in corner_sets}) == 1:
-            reference = corner_sets[0]
-            aligned = [
-                _align_oriented_corners(corners, reference) for corners in corner_sets
-            ]
-            smoothed_corners = np.mean(np.stack(aligned, axis=0), axis=0)
-            ret.data[ORIENTED_BOX_COORDINATES] = smoothed_corners
-            ret.xyxy = xyxyxyxy_to_xyxy(smoothed_corners)
-        else:
-            ret.data.pop(ORIENTED_BOX_COORDINATES, None)
-
-        return ret
+        return self._build_smoothed_track(track_id, copy_mask=True)
 
     def get_smoothed_detections(self, track_ids: set[int] | None = None) -> Detections:
-        """Return the smoothed detections for the requested active tracks.
+        """Return the smoothed detections for the requested cached tracks.
 
         Args:
-            track_ids: Optional set of track IDs to include in the output. When
-                provided, tracks absent from the current frame are excluded from the
-                emitted detections but their history stays cached.
+            track_ids: Track IDs to include. If omitted, include all cached tracks,
+                even those absent from the current frame.
+
+        Returns:
+            The merged smoothed detections. Masks and oriented-box corners are each
+            included only when every returned track has the corresponding field.
+
+        Example:
+            ```pycon
+            >>> import supervision as sv
+            >>> smoother = sv.DetectionsSmoother(length=2)
+            >>> len(smoother.get_smoothed_detections())
+            0
+
+            ```
         """
         tracked_detections = []
         for track_id in self.tracks:
             if track_ids is not None and track_id not in track_ids:
                 continue
-            track = self.get_track(track_id)
+            # `Detections.merge` copies mask buffers into the merged array, so
+            # avoid an extra per-track mask copy here.
+            track = self._build_smoothed_track(track_id, copy_mask=False)
             if track is not None:
                 tracked_detections.append(track)
 
@@ -278,6 +366,19 @@ class DetectionsSmoother:
         if tracked_detections and any(d.confidence is None for d in tracked_detections):
             for d in tracked_detections:
                 d.confidence = None
+
+        if any(d.mask is None for d in tracked_detections):
+            for d in tracked_detections:
+                d.mask = None
+
+        oriented_tracks = [
+            track
+            for track in tracked_detections
+            if ORIENTED_BOX_COORDINATES in track.data
+        ]
+        if len(oriented_tracks) != len(tracked_detections):
+            for track in oriented_tracks:
+                del track.data[ORIENTED_BOX_COORDINATES]
 
         detections = Detections.merge(tracked_detections)
         if len(detections) == 0:

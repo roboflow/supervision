@@ -50,12 +50,15 @@ def move_masks(
             H, W are the dimensions of each mask.
         offset: An array of shape `(2,)` containing int values
             `[dx, dy]`. Supports both positive and negative values for bidirectional
-            movement.
+            movement. Any integer dtype works; slice bounds are computed without
+            integer overflow.
         resolution_wh: The width and height of the desired mask
             resolution.
 
     Returns:
-        Repositioned masks, optionally padded to the specified shape.
+        Repositioned masks, optionally padded to the specified shape. A shift that
+            moves the masks entirely outside the target resolution returns
+            all-`False` masks.
 
     Examples:
         ```pycon
@@ -80,29 +83,34 @@ def move_masks(
 
         ```
     """
-    mask_array = np.full((masks.shape[0], resolution_wh[1], resolution_wh[0]), False)
+    # Slice bounds must not overflow an integer offset or frame dimension's dtype.
+    dx, dy, width, height = (
+        value.item() if isinstance(value, np.integer) else value
+        for value in (offset[0], offset[1], resolution_wh[0], resolution_wh[1])
+    )
+    mask_array = np.full((masks.shape[0], height, width), False)
 
-    if offset[0] < 0:
-        source_x_start = -offset[0]
-        source_x_end = min(masks.shape[2], resolution_wh[0] - offset[0])
+    if dx < 0:
+        source_x_start = -dx
+        source_x_end = min(masks.shape[2], width - dx)
         destination_x_start = 0
-        destination_x_end = min(resolution_wh[0], masks.shape[2] + offset[0])
+        destination_x_end = min(width, masks.shape[2] + dx)
     else:
         source_x_start = 0
-        source_x_end = min(masks.shape[2], resolution_wh[0] - offset[0])
-        destination_x_start = offset[0]
-        destination_x_end = offset[0] + source_x_end - source_x_start
+        source_x_end = min(masks.shape[2], width - dx)
+        destination_x_start = dx
+        destination_x_end = dx + source_x_end - source_x_start
 
-    if offset[1] < 0:
-        source_y_start = -offset[1]
-        source_y_end = min(masks.shape[1], resolution_wh[1] - offset[1])
+    if dy < 0:
+        source_y_start = -dy
+        source_y_end = min(masks.shape[1], height - dy)
         destination_y_start = 0
-        destination_y_end = min(resolution_wh[1], masks.shape[1] + offset[1])
+        destination_y_end = min(height, masks.shape[1] + dy)
     else:
         source_y_start = 0
-        source_y_end = min(masks.shape[1], resolution_wh[1] - offset[1])
-        destination_y_start = offset[1]
-        destination_y_end = offset[1] + source_y_end - source_y_start
+        source_y_end = min(masks.shape[1], height - dy)
+        destination_y_start = dy
+        destination_y_end = dy + source_y_end - source_y_start
 
     if source_x_end > source_x_start and source_y_end > source_y_start:
         mask_array[
@@ -560,22 +568,21 @@ def _compact_masks_to_roi(
         image_shape: Image dimensions as ``(height, width)``.
 
     Returns:
-        Exclusive ``(x1, y1, x2, y2)`` bounds, or ``None`` when no true pixels exist.
+        Exclusive ``(x1, y1, x2, y2)`` bounds, or ``None`` when the foreground
+        bounds are empty or outside the image.
     """
     bboxes = masks.bbox_xyxy[masks.area > 0]
     if len(bboxes) == 0:
         return None
     image_h, image_w = image_shape
-    x_min = int(bboxes[:, 0].min())
-    y_min = int(bboxes[:, 1].min())
-    x_max = int(bboxes[:, 2].max()) + 1  # convert inclusive to exclusive
-    y_max = int(bboxes[:, 3].max()) + 1
-    return (
-        max(0, x_min),
-        max(0, y_min),
-        min(image_w, x_max),
-        min(image_h, y_max),
-    )
+    x_min = max(0, int(bboxes[:, 0].min()))
+    y_min = max(0, int(bboxes[:, 1].min()))
+    # Convert inclusive maxima to exclusive bounds before clipping.
+    x_max = min(image_w, int(bboxes[:, 2].max()) + 1)
+    y_max = min(image_h, int(bboxes[:, 3].max()) + 1)
+    if x_min >= x_max or y_min >= y_max:
+        return None
+    return x_min, y_min, x_max, y_max
 
 
 def _masks_to_roi(

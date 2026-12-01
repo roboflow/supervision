@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator, Mapping, Sequence
+from itertools import pairwise
 from typing import Any, cast, overload
 
 import numpy as np
@@ -32,7 +33,15 @@ from supervision.detection.utils.converters import (
     _delta_decode,
     _mask_to_rle_counts,
     _rle_counts_to_mask,
+    polygon_to_mask,
+    polygon_to_xyxy,
 )
+
+#: Foreground runs summed per ``np.add.reduceat`` call in ``CompactMask.area``.
+#: Keeps its int64 copy near 512 KiB (more only for a single mask with more runs)
+#: instead of the whole collection's RLE payload; on fragmented masks, chunks
+#: this size also beat one large copy.
+_AREA_CHUNK_RUNS = 1 << 16
 
 
 def _rle_area(rle: npt.NDArray[np.int32]) -> int:
@@ -168,7 +177,8 @@ def _validate_uniform_image_shape(
         The ``image_shape`` shared by every mask in ``masks_list``.
 
     Raises:
-        ValueError: If ``masks_list`` is empty or image shapes differ.
+        ValueError: If ``masks_list`` is empty.
+        ValueError: If image shapes differ.
     """
     if not masks_list:
         raise ValueError(f"Cannot {action} an empty list of CompactMask objects.")
@@ -183,15 +193,18 @@ def _validate_uniform_image_shape(
     return image_shape
 
 
-#: Above this foreground-runs / crop-area ratio, runs average under two
-#: pixels each: the interval union's O(K log K) sort is costing more than a
-#: single O(area) dense pass would, so the dense path wins from here up.
-_DENSE_FALLBACK_RUN_RATIO = 0.5
+#: Interval extraction holds several int64 arrays per foreground column interval.
+#: Estimate work from RLE runs plus crop widths, including column-crossing runs,
+#: with each mask's estimate capped by its foreground pixel count.
+#: Interval work allowed per union-bbox pixel before the dense fallback is used.
+#: The value was chosen conservatively from a cost estimate, not a measured
+#: crossover. Compare against the union canvas, so simple overlapping masks cannot
+#: dilute it.
+_DENSE_FALLBACK_WORK_PER_BBOX_PIXEL = 1 / 16
 
-#: Cap on the union's bounding-box area (pixels) for the dense fallback. Keeps
-#: the fallback from decoding a full-image-sized canvas regardless of
-#: fragmentation; above this, the interval path runs instead, since its
-#: memory stays bounded by the foreground it stores, not the union extent.
+#: Cap on the union's bounding-box area (pixels) for the dense fallback. Above
+#: this, the interval path avoids allocating a canvas spanning distant crops.
+#: Within the cap, even an image-sized bbox can use the cheaper dense path.
 _DENSE_FALLBACK_MAX_PIXELS = 16 * 1024 * 1024
 
 
@@ -207,7 +220,8 @@ def _union_bbox(masks_list: list[CompactMask]) -> tuple[int, int, int, int]:
         ```pycon
         >>> import numpy as np
         >>> from supervision.detection.compact_mask import CompactMask, _union_bbox
-        >>> masks = np.ones((1, 4, 4), dtype=bool)
+        >>> masks = np.zeros((1, 10, 10), dtype=bool)
+        >>> masks[0, 3:7, 2:6] = True
         >>> xyxy = np.array([[2, 3, 5, 6]], dtype=np.float32)
         >>> cm = CompactMask.from_dense(masks, xyxy, image_shape=(10, 10))
         >>> _union_bbox([cm])
@@ -240,12 +254,17 @@ def _should_union_densely(
     masks_list: list[CompactMask],
     bbox_width: int,
     bbox_height: int,
-    image_shape: tuple[int, int],
 ) -> bool:
-    """Flag mask sets fragmented enough that dense union beats interval union.
+    """Flag mask sets whose estimated interval work favors bounded dense union.
 
-    Reads only RLE array lengths and crop shapes — no decode — so the check
-    costs O(number of masks), independent of resolution or fragmentation.
+    Compare interval work with the union canvas, not summed input areas. Adding
+    simple overlapping masks must not hide a fragmented member's interval cost.
+    Crop widths bound the additional splits when a foreground run crosses columns.
+    The first pass reads only RLE lengths and crop shapes, so it costs O(number of
+    masks). Only when that estimate reaches the threshold does a second pass cap each
+    mask's estimate by its foreground pixel count, since every emitted interval
+    holds at least one foreground pixel. That pass sums RLE values without decoding
+    any pixels, so a loose, sparse crop is not mistaken for fragmentation.
 
     Examples:
         ```pycon
@@ -255,26 +274,32 @@ def _should_union_densely(
         >>> solid = np.ones((1, 20, 20), dtype=bool)
         >>> xyxy = np.array([[0, 0, 19, 19]], dtype=np.float32)
         >>> cm = CompactMask.from_dense(solid, xyxy, image_shape=(22, 22))
-        >>> _should_union_densely([cm], 20, 20, (22, 22))
+        >>> _should_union_densely([cm], 20, 20)
         False
         >>> checkerboard = np.indices((20, 20)).sum(axis=0) % 2 == 0
         >>> cm = CompactMask.from_dense(checkerboard[None], xyxy, image_shape=(22, 22))
-        >>> _should_union_densely([cm], 20, 20, (22, 22))
+        >>> _should_union_densely([cm], 20, 20)
         True
 
         ```
     """
     bbox_area = bbox_width * bbox_height
-    if (
-        bbox_area > _DENSE_FALLBACK_MAX_PIXELS
-        or (bbox_height, bbox_width) == image_shape
-    ):
+    if bbox_area > _DENSE_FALLBACK_MAX_PIXELS:
         return False
+    threshold = _DENSE_FALLBACK_WORK_PER_BBOX_PIXEL * bbox_area
     total_runs = sum(len(rle) for cm in masks_list for rle in cm._rles)
-    total_pixels = sum(
-        int(shape[0]) * int(shape[1]) for cm in masks_list for shape in cm._crop_shapes
-    )
-    return total_pixels > 0 and total_runs > _DENSE_FALLBACK_RUN_RATIO * total_pixels
+    column_splits = sum(int(cm._crop_shapes[:, 1].sum()) for cm in masks_list)
+    if total_runs + column_splits < threshold:
+        return False
+
+    # The cheap estimate tripped: tighten it per mask before committing to dense.
+    bounded_work = 0
+    for cm in masks_list:
+        for rle, shape in zip(cm._rles, cm._crop_shapes):
+            bounded_work += min(len(rle) + int(shape[1]), _rle_area(rle))
+        if bounded_work >= threshold:
+            return True
+    return False
 
 
 def _empty_union(image_shape: tuple[int, int]) -> CompactMask:
@@ -307,8 +332,8 @@ def _dense_union(
     """Union fragmented masks via a bbox-local dense OR, retightened afterward.
 
     Decodes each input crop and ORs it into a canvas sized to the loose union
-    bbox (bounded by :data:`_DENSE_FALLBACK_MAX_PIXELS`, never the full
-    image), then trims to the actual foreground extent so the result has the
+    bbox (bounded by :data:`_DENSE_FALLBACK_MAX_PIXELS`), then trims to the
+    actual foreground extent so the result has the
     same tight-crop convention as the interval path.
 
     Example:
@@ -328,6 +353,7 @@ def _dense_union(
             local = _rle_counts_to_mask(rle, crop_h, crop_w)
             ox, oy = int(offset[0]) - x_min, int(offset[1]) - y_min
             canvas[oy : oy + crop_h, ox : ox + crop_w] |= local
+            del local
 
     rows = np.flatnonzero(canvas.any(axis=1))
     if len(rows) == 0:
@@ -353,18 +379,19 @@ def _compact_mask_union(masks_list: list[CompactMask]) -> CompactMask:
     ``masks_list`` instead of first allocating an intermediate merged
     :class:`~supervision.detection.compact_mask.CompactMask`, since only the
     union is ever needed. All stored
-    foreground is retained regardless of the detection boxes. An empty list,
-    or a list whose masks are all all-background, produces one all-background
+    foreground is retained regardless of the detection boxes. A list whose
+    masks are all all-background produces one all-background
     mask with a 1x1 crop at the image origin.
 
     Interval union scales with the number of foreground column intervals
     (O(K log K) to sort them), rather than the image or union crop area, so it
     wins for the sparse, mostly-contiguous masks real segmentation models
     produce. When the input is fragmented enough that a dense pass would be
-    cheaper — a cheap O(masks) run-count check decides this without decoding
-    anything — the union instead ORs bbox-local dense crops (bounded by
-    :data:`_DENSE_FALLBACK_MAX_PIXELS`, never the full image), preserving the
-    memory guarantee this function exists for.
+    cheaper — an O(masks) check of RLE lengths and crop widths, refined by
+    foreground pixel counts only when that check trips, decides this without
+    decoding anything — the union instead ORs bbox-local dense crops (bounded by
+    :data:`_DENSE_FALLBACK_MAX_PIXELS`, including image-sized crops within
+    that budget). Neither path constructs an N-mask dense stack.
 
     Args:
         masks_list: Non-empty list of
@@ -376,12 +403,13 @@ def _compact_mask_union(masks_list: list[CompactMask]) -> CompactMask:
         containing a single tight union mask.
 
     Raises:
-        ValueError: If ``masks_list`` is empty or image shapes differ.
+        ValueError: If ``masks_list`` is empty.
+        ValueError: If image shapes differ.
     """
     image_shape = _validate_uniform_image_shape(masks_list, action="union")
 
     bbox_x_min, bbox_y_min, bbox_width, bbox_height = _union_bbox(masks_list)
-    if _should_union_densely(masks_list, bbox_width, bbox_height, image_shape):
+    if _should_union_densely(masks_list, bbox_width, bbox_height):
         return _dense_union(
             masks_list, bbox_x_min, bbox_y_min, bbox_width, bbox_height, image_shape
         )
@@ -966,6 +994,62 @@ class CompactMask:
         return cls(rles, crop_shapes, offsets, image_shape)
 
     @classmethod
+    def _from_dense_tight(
+        cls,
+        masks: npt.NDArray[np.bool_],
+        image_shape: tuple[int, int],
+    ) -> CompactMask:
+        """Create a lossless CompactMask cropped tightly to each mask's foreground.
+
+        Scans each mask's actual True pixels to derive tight inclusive crop bounds
+        instead of relying on declared detection boxes or tiling the full image. All
+        foreground pixels are preserved while keeping downstream crop decodes
+        O(object_area) rather than O(image_area).
+        """
+        img_h, img_w = image_shape
+        num_masks = len(masks)
+        if num_masks == 0:
+            return cls(
+                [],
+                np.empty((0, 2), dtype=np.int32),
+                np.empty((0, 2), dtype=np.int32),
+                image_shape,
+            )
+
+        rles: list[npt.NDArray[np.int32]] = []
+        crop_shapes_list: list[tuple[int, int]] = []
+        offsets_list: list[tuple[int, int]] = []
+        empty_rle = np.array([1], dtype=np.int32)
+
+        for mask_idx in range(num_masks):
+            # Clip padded masks to the requested canvas before scanning bounds.
+            mask = np.asarray(masks[mask_idx, :img_h, :img_w], dtype=np.bool_)
+            scan_h, scan_w = mask.shape
+            row_any = np.asarray(mask.any(axis=1))
+            if not row_any.any():
+                rles.append(empty_rle.copy())
+                crop_shapes_list.append((1, 1))
+                offsets_list.append((0, 0))
+                continue
+            y1 = int(row_any.argmax())
+            y2 = scan_h - 1 - int(row_any[::-1].argmax())
+            band = mask[y1 : y2 + 1]
+            col_any = np.asarray(band.any(axis=0))
+            x1 = int(col_any.argmax())
+            x2 = scan_w - 1 - int(col_any[::-1].argmax())
+            crop = band[:, x1 : x2 + 1]
+            rles.append(_mask_to_rle_counts(crop))
+            crop_shapes_list.append((y2 - y1 + 1, x2 - x1 + 1))
+            offsets_list.append((x1, y1))
+
+        return cls(
+            rles,
+            np.array(crop_shapes_list, dtype=np.int32),
+            np.array(offsets_list, dtype=np.int32),
+            image_shape,
+        )
+
+    @classmethod
     def from_coco_rle(
         cls,
         rles: Sequence[Mapping[str, Any]],
@@ -994,8 +1078,10 @@ class CompactMask:
             A new :class:`~supervision.detection.compact_mask.CompactMask` instance.
 
         Raises:
-            ValueError: If the RLE payloads are malformed, are not aligned with
-                ``xyxy``, or their sizes/counts do not match ``image_shape``.
+            ValueError: If the RLE payloads are malformed.
+            ValueError: If the RLE payloads are not aligned with ``xyxy``.
+            ValueError: If the RLE payload sizes/counts do not match
+                ``image_shape``.
 
         Examples:
             ```pycon
@@ -1349,12 +1435,12 @@ class CompactMask:
         """Compute the area (``True`` pixel count) of each mask.
 
         Note:
-            The implementation iterates over the N individual RLE arrays in a
-            Python loop (one
-            :func:`~supervision.detection.compact_mask._rle_area` call per mask).
-            This is negligible
-            for typical N, but callers processing thousands of detections per
-            frame should be aware of the per-mask Python-level overhead.
+            Counts are read from the RLE runs without decoding any crop. The
+            foreground runs of consecutive masks are concatenated and summed per
+            mask with one NumPy reduction per chunk of about 65,536 runs, instead
+            of one :func:`~supervision.detection.compact_mask._rle_area` call per
+            mask. Accumulation uses int64, avoiding the overflow that could occur
+            for areas above the int32 limit with NumPy 1.x on Windows.
 
         Returns:
             int64 array of shape ``(N,)`` with per-mask pixel counts.
@@ -1373,7 +1459,33 @@ class CompactMask:
 
             ```
         """
-        return np.array([_rle_area(rle) for rle in self._rles], dtype=np.int64)
+        # RLEs alternate background and foreground runs, starting with background,
+        # so each mask's area is the sum of its odd-indexed runs; concatenating
+        # only those views skips the background runs. Casting to int64 during the
+        # copy keeps sums exact (split runs let one crop exceed the int32 range,
+        # and NumPy 1.x on Windows sums int32 in int32) and spares reduceat a
+        # much slower buffered cast.
+        foreground_runs = [rle[1::2] for rle in self._rles]
+        run_counts = np.fromiter(
+            map(len, foreground_runs), dtype=np.int64, count=len(foreground_runs)
+        )
+        areas = np.zeros(len(run_counts), dtype=np.int64)
+        # Consecutive masks are reduced in chunks of about _AREA_CHUNK_RUNS runs,
+        # so the copy does not grow with the collection. Any split gives the same
+        # areas; a mask with more runs than one chunk is reduced on its own.
+        chunk_ids = np.cumsum(run_counts) // _AREA_CHUNK_RUNS
+        bounds = [0, *(np.flatnonzero(np.diff(chunk_ids)) + 1).tolist(), len(areas)]
+        for start, stop in pairwise(bounds):
+            counts = run_counts[start:stop]
+            # reduceat sums each start up to the next one and cannot express an
+            # empty segment, so all-False masks are left out and keep zero area.
+            has_foreground = counts > 0
+            if has_foreground.any():
+                areas[start:stop][has_foreground] = np.add.reduceat(
+                    np.concatenate(foreground_runs[start:stop], dtype=np.int64),
+                    (np.cumsum(counts) - counts)[has_foreground],
+                )
+        return areas
 
     def sum(
         self,
@@ -1437,12 +1549,13 @@ class CompactMask:
     @overload
     def __getitem__(
         self,
-        index: slice
-        | list[int]
-        | list[bool]
-        | npt.NDArray[np.int_]
-        | npt.NDArray[np.bool_],
+        index: slice | list[int] | list[bool] | npt.NDArray[np.bool_],
     ) -> CompactMask: ...
+
+    @overload
+    def __getitem__(
+        self, index: npt.NDArray[np.int_]
+    ) -> npt.NDArray[np.bool_] | CompactMask: ...
 
     def __getitem__(
         self,
@@ -1458,17 +1571,19 @@ class CompactMask:
     ) -> npt.NDArray[np.bool_] | CompactMask:
         """Index into the mask collection.
 
-        * ``int`` → dense ``(H, W)`` bool array (for annotators, iterators).
-        * ``slice | list | ndarray`` → new
+        * ``int`` or 0-d integer ``ndarray`` → dense ``(H, W)`` bool array (for
+          annotators, iterators).
+        * ``slice | list | ndarray`` with at least one dimension → new
           :class:`~supervision.detection.compact_mask.CompactMask` (for filtering).
 
         Args:
-            index: An integer returns a dense ``(H, W)`` mask.  Any other
-                supported index type returns a new
+            index: An integer or 0-d integer array returns a dense ``(H, W)``
+                mask.  Any other supported index type returns a new
                 :class:`~supervision.detection.compact_mask.CompactMask`.
 
         Returns:
-            Dense ``(H, W)`` ``np.ndarray`` for integer index, or a new
+            Dense ``(H, W)`` ``np.ndarray`` for an integer or 0-d integer array
+            index, or a new
             :class:`~supervision.detection.compact_mask.CompactMask` for all
             other index types.
 
@@ -1487,7 +1602,11 @@ class CompactMask:
 
             ```
         """
-        if isinstance(index, (int, np.integer)):
+        if isinstance(index, (int, np.integer)) or (
+            isinstance(index, np.ndarray)
+            and index.ndim == 0
+            and np.issubdtype(index.dtype, np.integer)
+        ):
             idx = int(index)
             img_h, img_w = self._image_shape
             result: npt.NDArray[np.bool_] = np.zeros((img_h, img_w), dtype=bool)
@@ -1612,7 +1731,8 @@ class CompactMask:
             containing every mask from the inputs, in order.
 
         Raises:
-            ValueError: If ``masks_list`` is empty or image shapes differ.
+            ValueError: If ``masks_list`` is empty.
+            ValueError: If image shapes differ.
 
         Examples:
             ```pycon
@@ -1985,3 +2105,51 @@ class CompactMask:
         new_crop_shapes = np.column_stack((new_crop_hs, new_crop_ws)).astype(np.int32)
         new_offsets = np.column_stack((new_x1s, new_y1s)).astype(np.int32)
         return CompactMask(new_rles, new_crop_shapes, new_offsets, new_image_shape)
+
+
+def _polygon_to_compact_mask(
+    vertices: npt.NDArray[np.number], resolution_wh: tuple[int, int]
+) -> CompactMask:
+    """Rasterize one polygon and encode only its rounded vertex bounds.
+
+    The vertices are rounded to whole pixels and the polygon is rasterized on the
+    full frame with :func:`~supervision.detection.utils.converters.polygon_to_mask`,
+    which keeps the clipping and boundary pixels of the dense loaders on every
+    drawing backend. Every filled pixel lies within the rounded vertex bounds, so
+    encoding only that crop is lossless. No reference to the frame survives the call.
+
+    Args:
+        vertices: Polygon vertices of shape ``(N, 2)`` in pixel coordinates, possibly
+            sub-pixel floats.
+        resolution_wh: Image width and height in pixels.
+
+    Returns:
+        A :class:`~supervision.detection.compact_mask.CompactMask` holding one mask of
+        shape ``(1, height, width)``.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.compact_mask import _polygon_to_compact_mask
+        >>> vertices = np.array([[2.4, 1.6], [6.6, 1.6], [6.6, 5.4], [2.4, 5.4]])
+        >>> mask = _polygon_to_compact_mask(vertices, resolution_wh=(10, 8))
+        >>> mask.shape
+        (1, 8, 10)
+        >>> mask.bbox_xyxy.tolist()
+        [[2, 2, 7, 5]]
+
+        ```
+    """
+    width, height = resolution_wh
+    polygon = np.round(vertices).astype(np.int32)
+    # The raster holds only 0 and 1, so a bool view is exact and skips a second
+    # frame-sized copy.
+    mask = polygon_to_mask(polygon=polygon, resolution_wh=resolution_wh).view(np.bool_)
+    # Round before deriving the crop: truncating the floating-point bounds would
+    # drop foreground pixels at the right or bottom polygon edge.
+    bounds = polygon_to_xyxy(polygon)
+    return CompactMask.from_dense(
+        masks=mask[np.newaxis, ...],
+        xyxy=bounds[np.newaxis, :],
+        image_shape=(height, width),
+    )

@@ -213,6 +213,37 @@ class TestDetectionsSmoother:
         assert len(result) == 1
         assert_allclose(result.xyxy, [[0, 0, 10, 10]])
 
+    @pytest.mark.parametrize("both_have_masks", [False, True])
+    def test_get_smoothed_detections_combines_cached_tracks_with_optional_masks(
+        self, both_have_masks: bool
+    ) -> None:
+        """Keep both cached tracks and return masks only if both tracks have them."""
+        smoother = DetectionsSmoother(length=3)
+        first = _track(0, 0.5, tracker_id=1)
+        second = _track(10, 0.5, tracker_id=2)
+        first_mask = np.zeros((1, 20, 20), dtype=bool)
+        first_mask[:, :10, :10] = True
+        second_mask = np.zeros_like(first_mask)
+        second_mask[:, :10, 10:] = True
+        first.mask = first_mask
+        second.mask = second_mask if both_have_masks else None
+        smoother.update_with_detections(first)
+        smoother.update_with_detections(second)
+
+        result = smoother.get_smoothed_detections()
+
+        assert result.tracker_id is not None
+        order = np.argsort(result.tracker_id)
+        np.testing.assert_array_equal(result.tracker_id[order], [1, 2])
+        assert_allclose(result.xyxy[order], [[0, 0, 10, 10], [10, 0, 20, 10]])
+        if both_have_masks:
+            assert isinstance(result.mask, np.ndarray)
+            np.testing.assert_array_equal(
+                result.mask[order], np.concatenate((first_mask, second_mask))
+            )
+        else:
+            assert result.mask is None
+
     def test_untracked_frame_after_reset_leaves_no_tracks(self) -> None:
         """An untracked frame after `reset` does not resurrect any cached track."""
         smoother = DetectionsSmoother(length=3)
@@ -706,6 +737,34 @@ class TestDetectionsSmootherOrientedBoxes:
         assert ORIENTED_BOX_COORDINATES not in result.data
         assert_allclose(result.xyxy, np.array([[40.0, -10.0, 60.0, 10.0]]))
 
+    def test_mixed_track_history_returns_all_boxes(self) -> None:
+        """An axis-aligned track does not prevent an oriented track from merging."""
+        smoother = DetectionsSmoother(length=2)
+        previous_frame = self._obb(0.0, 0.0)
+        del previous_frame.data[ORIENTED_BOX_COORDINATES]
+        smoother.update_with_detections(previous_frame)
+        existing_track = self._obb(100.0, 0.0)
+        new_track = self._obb(300.0, 0.0)
+        new_track.tracker_id = np.array([2])
+        new_track.class_id = np.array([1])
+        current_frame = Detections.merge([existing_track, new_track])
+        current_frame.data["label"] = np.array(["existing", "new"])
+        current_frame.metadata["source"] = "camera"
+
+        result = smoother.update_with_detections(current_frame)
+
+        assert_allclose(result.xyxy, [[40, -10, 60, 10], [290, -10, 310, 10]])
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == [1, 2]
+        assert result.class_id is not None
+        assert result.class_id.tolist() == [0, 1]
+        assert list(result.data["label"]) == ["existing", "new"]
+        assert result.metadata == {"source": "camera"}
+        assert ORIENTED_BOX_COORDINATES not in result.data
+        oriented_track = smoother.get_track(2)
+        assert oriented_track is not None
+        assert ORIENTED_BOX_COORDINATES in oriented_track.data
+
     def test_detections_without_oriented_boxes_are_unaffected(self) -> None:
         """The common axis-aligned case must not gain the key."""
         smoother = DetectionsSmoother(length=2)
@@ -720,3 +779,271 @@ class TestDetectionsSmootherOrientedBoxes:
 
         assert ORIENTED_BOX_COORDINATES not in result.data
         assert_allclose(result.xyxy[0], np.array([50.0, 0.0, 70.0, 20.0]))
+
+
+class TestDetectionsSmootherUnconfirmedTracks:
+    """Detections with a negative `tracker_id` are left unsmoothed."""
+
+    @staticmethod
+    def _frame(x: float) -> Detections:
+        """Build two unconfirmed boxes far apart beside confirmed track 7 at `x`."""
+        return Detections(
+            xyxy=np.array(
+                [[0, 0, 10, 10], [100, 100, 110, 110], [x, 50, x + 10, 60]],
+                dtype=np.float32,
+            ),
+            confidence=np.array([0.5, 0.6, 0.9]),
+            tracker_id=np.array([-1, -1, 7]),
+        )
+
+    def test_unconfirmed_detections_are_returned_unchanged(self) -> None:
+        """Distinct unconfirmed boxes are neither averaged nor merged into one row."""
+        smoother = DetectionsSmoother(length=3)
+        result = Detections.empty()
+
+        for x in (0.0, 30.0):
+            result = smoother.update_with_detections(self._frame(x))
+
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == [7, -1, -1]
+        assert_allclose(
+            result.xyxy,
+            [[15, 50, 25, 60], [0, 0, 10, 10], [100, 100, 110, 110]],
+        )
+        assert result.confidence is not None
+        assert_allclose(result.confidence, [0.9, 0.5, 0.6])
+
+    def test_unconfirmed_detections_leave_no_history(self) -> None:
+        """A negative ID is not kept as a track between frames."""
+        smoother = DetectionsSmoother(length=3)
+
+        smoother.update_with_detections(self._frame(0.0))
+
+        assert smoother.get_track(-1) is None
+        assert list(smoother.tracks) == [7]
+
+    def test_frame_of_only_unconfirmed_detections_is_returned_unchanged(self) -> None:
+        """Without confirmed tracks the frame passes through as it came in."""
+        smoother = DetectionsSmoother(length=3)
+        frame = self._frame(0.0).select(slice(0, 2))
+
+        result = smoother.update_with_detections(frame)
+
+        assert result == frame
+
+    def test_unconfirmed_oriented_boxes_keep_corners_with_mixed_history(self) -> None:
+        """Unconfirmed corners survive when a confirmed track lacks smoothed corners."""
+        smoother = DetectionsSmoother(length=2)
+        smoother.update_with_detections(
+            Detections(
+                xyxy=np.array([[-10.0, -10.0, 10.0, 10.0]], dtype=np.float32),
+                tracker_id=np.array([1]),
+            )
+        )
+        oriented = TestDetectionsSmootherOrientedBoxes._obb(100.0, 0.0)
+        unconfirmed = TestDetectionsSmootherOrientedBoxes._obb(300.0, 0.0)
+        unconfirmed.tracker_id = np.array([-1])
+        unconfirmed.data[ORIENTED_BOX_COORDINATES] = np.array(
+            [[[300, -10], [310, 0], [300, 10], [290, 0]]], dtype=np.float32
+        )
+
+        result = smoother.update_with_detections(
+            Detections.merge([oriented, unconfirmed])
+        )
+
+        np.testing.assert_array_equal(
+            result.data[ORIENTED_BOX_COORDINATES][1],
+            unconfirmed.data[ORIENTED_BOX_COORDINATES][0],
+        )
+        np.testing.assert_array_equal(
+            result.data[ORIENTED_BOX_COORDINATES][0],
+            [[40, -10], [60, -10], [60, 10], [40, 10]],
+        )
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == [1, -1]
+        assert_allclose(result.xyxy, [[40, -10, 60, 10], [290, -10, 310, 10]])
+
+    def test_list_oriented_corners_merge_with_unconfirmed_rows(self) -> None:
+        """List-valued corners merge when confirmed and unconfirmed IDs coexist."""
+        oriented = TestDetectionsSmootherOrientedBoxes._obb(0.0, 0.0)
+        unconfirmed = TestDetectionsSmootherOrientedBoxes._obb(100.0, 0.0)
+        unconfirmed.tracker_id = np.array([-1])
+        frame = Detections.merge([oriented, unconfirmed])
+        frame.data[ORIENTED_BOX_COORDINATES] = np.asarray(
+            frame.data[ORIENTED_BOX_COORDINATES]
+        ).tolist()
+
+        result = DetectionsSmoother(length=2).update_with_detections(frame)
+
+        np.testing.assert_array_equal(
+            result.data[ORIENTED_BOX_COORDINATES], frame.data[ORIENTED_BOX_COORDINATES]
+        )
+
+    def test_unconfirmed_detections_without_confidence_keep_all_rows(self) -> None:
+        """A confidence-less unconfirmed row does not make the merge raise."""
+        smoother = DetectionsSmoother(length=3)
+        smoother.update_with_detections(_track(0, 0.9))
+        frame = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [100, 100, 110, 110]], dtype=np.float32),
+            tracker_id=np.array([7, -1]),
+        )
+
+        result = smoother.update_with_detections(frame)
+
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == [7, -1]
+        assert result.confidence is None
+
+    def test_smoother_releases_superseded_masks_while_keeping_latest_mask(
+        self,
+    ) -> None:
+        """Superseded history drops masks while output preserves the latest mask."""
+        smoother = DetectionsSmoother(length=4)
+        expected_latest = np.zeros((1, 16, 16), dtype=bool)
+        for frame_idx in range(4):
+            mask = np.zeros((1, 16, 16), dtype=bool)
+            mask[0, frame_idx : frame_idx + 4, frame_idx : frame_idx + 4] = True
+            expected_latest = mask.copy()
+            smoothed = smoother.update_with_detections(
+                Detections(
+                    xyxy=np.array(
+                        [[frame_idx, frame_idx, frame_idx + 10, frame_idx + 10]],
+                        dtype=np.float32,
+                    ),
+                    mask=mask,
+                    tracker_id=np.array([1]),
+                )
+            )
+
+        history = list(smoother.tracks[1])
+        assert [entry is not None and entry.mask is None for entry in history[:-1]] == [
+            True,
+            True,
+            True,
+        ]
+        latest_entry = history[-1]
+        assert latest_entry is not None
+        assert latest_entry.mask is not None
+        assert isinstance(smoothed.mask, np.ndarray)
+        np.testing.assert_array_equal(smoothed.mask, expected_latest)
+        smoothed.mask[:] = False
+        np.testing.assert_array_equal(latest_entry.mask, expected_latest)
+
+    def test_smoother_deep_copies_object_dtype_data_arrays(self) -> None:
+        """Mutating nested mutable elements in object-dtype data isolates history."""
+        smoother = DetectionsSmoother(length=3)
+        payload = np.empty(1, dtype=object)
+        payload[0] = ["initial"]
+        det = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            tracker_id=np.array([1]),
+            data={"tags": payload},
+        )
+
+        smoothed = smoother.update_with_detections(det)
+        smoothed_tags = smoothed.data["tags"]
+        assert isinstance(smoothed_tags, np.ndarray)
+        smoothed_tags[0].append("mutated")
+
+        again = smoother.get_track(1)
+        assert again is not None
+        again_tags = again.data["tags"]
+        assert isinstance(again_tags, np.ndarray)
+        assert again_tags[0] == ["initial"]
+
+    def test_structured_object_fields_do_not_share_track_history(self) -> None:
+        """Both smoother result paths isolate mutable structured data fields."""
+        smoother = DetectionsSmoother(length=3)
+        payload = np.array([(["initial"],)], dtype=[("tags", object)])
+        detection = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            tracker_id=np.array([1]),
+            data={"payload": payload},
+        )
+
+        updated = smoother.update_with_detections(detection)
+        updated_payload = updated.data["payload"]
+        assert isinstance(updated_payload, np.ndarray)
+        (updated_tags,) = updated_payload.item()
+        updated_tags.append("from update")
+        retrieved = smoother.get_track(1)
+        assert retrieved is not None
+        retrieved_payload = retrieved.data["payload"]
+        assert isinstance(retrieved_payload, np.ndarray)
+        (retrieved_tags,) = retrieved_payload.item()
+        after_update = retrieved_tags.copy()
+        retrieved_tags.append("from get_track")
+        fresh = smoother.get_track(1)
+
+        assert after_update == ["initial"]
+        assert fresh is not None
+        fresh_payload = fresh.data["payload"]
+        assert isinstance(fresh_payload, np.ndarray)
+        assert fresh_payload.item() == (["initial"],)
+
+    def test_get_track_copies_compact_mask_independently(self) -> None:
+        """Mutating a CompactMask returned by get_track leaves history intact."""
+        from supervision.detection.compact_mask import CompactMask
+
+        smoother = DetectionsSmoother(length=3)
+        dense = np.zeros((1, 16, 16), dtype=bool)
+        dense[0, 2:6, 3:7] = True
+        xyxy = np.array([[3, 2, 6, 5]], dtype=np.float32)
+        compact = CompactMask.from_dense(dense, xyxy, (16, 16))
+        smoother.update_with_detections(
+            Detections(xyxy=xyxy, mask=compact, tracker_id=np.array([1]))
+        )
+
+        first = smoother.get_track(1)
+        assert first is not None
+        assert isinstance(first.mask, CompactMask)
+        first.mask.offsets[:] = 99
+
+        second = smoother.get_track(1)
+        assert second is not None
+        assert isinstance(second.mask, CompactMask)
+        assert second.mask.offsets.tolist() == [[3, 2]]
+
+
+class TestRepeatedTrackIds:
+    def test_repeated_confirmed_id_contributes_only_first_detection_per_frame(
+        self,
+    ) -> None:
+        """A duplicate does not evict the previous frame or change its weight."""
+        smoother = DetectionsSmoother(length=2)
+        smoother.update_with_detections(_track(0, 0.2))
+        frame = Detections(
+            xyxy=np.array([[10, 0, 20, 10], [100, 0, 110, 10]], dtype=float),
+            confidence=np.array([0.8, 0.4]),
+            tracker_id=np.array([7, 7]),
+        )
+
+        result = smoother.update_with_detections(frame)
+
+        assert len(result) == 1
+        assert_allclose(result.xyxy, [[5, 0, 15, 10]])
+        assert result.confidence is not None
+        assert_allclose(result.confidence, [0.5])
+
+    def test_repeated_ids_do_not_affect_other_or_unconfirmed_tracks(self) -> None:
+        """Distinct confirmed tracks and negative-ID detections remain independent."""
+        smoother = DetectionsSmoother(length=2)
+        frame = Detections(
+            xyxy=np.array(
+                [
+                    [0, 0, 10, 10],
+                    [20, 0, 30, 10],
+                    [40, 0, 50, 10],
+                    [60, 0, 70, 10],
+                    [80, 0, 90, 10],
+                ],
+                dtype=float,
+            ),
+            tracker_id=np.array([1, 2, 1, -1, -1]),
+        )
+
+        result = smoother.update_with_detections(frame)
+
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == [1, 2, -1, -1]
+        assert_allclose(result.xyxy, frame.xyxy[[0, 1, 3, 4]])

@@ -4,7 +4,7 @@ These tests verify that:
 - compact_mask_iou_batch gives numerically identical results to the
   dense mask_iou_batch (raster IoU) for all overlap patterns.
 - mask_iou_batch dispatches correctly when given CompactMask inputs.
-- mask_non_max_suppression and mask_non_max_merge work with CompactMask
+- _mask_non_max_suppression and mask_non_max_merge work with CompactMask
   and produce the same keep-set as when given equivalent dense arrays.
 """
 
@@ -12,12 +12,14 @@ import numpy as np
 import pytest
 
 from supervision.detection.compact_mask import CompactMask
-from supervision.detection.utils.iou_and_nms import (
+from supervision.detection.utils.iou import (
     OverlapMetric,
     compact_mask_iou_batch,
     mask_iou_batch,
+)
+from supervision.detection.utils.nms import (
+    _mask_non_max_suppression,
     mask_non_max_merge,
-    mask_non_max_suppression,
 )
 
 # ---------------------------------------------------------------------------
@@ -75,6 +77,18 @@ class TestCompactMaskIouBatch:
         result = compact_mask_iou_batch(cm_a, cm_b)
         assert result.shape == (1, 1)
         assert result[0, 0] == pytest.approx(0.0)
+
+    def test_sparse_rectangular_overlap_preserves_row_order(self) -> None:
+        """Keep each overlap in its original row when bounding boxes are disjoint."""
+        masks_true = np.zeros((4, 10, 10), dtype=bool)
+        masks_true[np.arange(4), [1, 3, 5, 7], [1, 3, 5, 7]] = True
+        masks_detection = masks_true[[2]].copy()
+        true_compact = _cm_tight(masks_true, (10, 10))
+        detection_compact = _cm_tight(masks_detection, (10, 10))
+
+        result = compact_mask_iou_batch(true_compact, detection_compact)
+
+        np.testing.assert_array_equal(result, [[0.0], [0.0], [1.0], [0.0]])
 
     def test_identical_masks_give_one(self) -> None:
         """IoU of a mask with itself must be 1.0."""
@@ -263,8 +277,8 @@ class TestNmsWithCompactMask:
 
         cm = _cm_from_masks(masks, (img_h, img_w))
 
-        keep_dense = mask_non_max_suppression(predictions, masks, iou_threshold=0.3)
-        keep_compact = mask_non_max_suppression(predictions, cm, iou_threshold=0.3)
+        keep_dense = _mask_non_max_suppression(predictions, masks, iou_threshold=0.3)
+        keep_compact = _mask_non_max_suppression(predictions, cm, iou_threshold=0.3)
 
         np.testing.assert_array_equal(keep_compact, keep_dense)
 
@@ -285,8 +299,8 @@ class TestNmsWithCompactMask:
         predictions = np.column_stack([np.zeros((2, 4)), scores])
         cm = _cm_from_masks(masks, (img_h, img_w))
 
-        keep_dense = mask_non_max_suppression(predictions, masks, iou_threshold=0.5)
-        keep_compact = mask_non_max_suppression(predictions, cm, iou_threshold=0.5)
+        keep_dense = _mask_non_max_suppression(predictions, masks, iou_threshold=0.5)
+        keep_compact = _mask_non_max_suppression(predictions, cm, iou_threshold=0.5)
 
         np.testing.assert_array_equal(keep_compact, keep_dense)
 
@@ -302,7 +316,7 @@ class TestNmsWithCompactMask:
         predictions = np.column_stack([np.zeros((3, 4)), scores])
         cm = _cm_from_masks(masks, (img_h, img_w))
 
-        keep = mask_non_max_suppression(predictions, cm, iou_threshold=0.5)
+        keep = _mask_non_max_suppression(predictions, cm, iou_threshold=0.5)
         assert keep.all(), "All non-overlapping masks should be kept"
 
     def test_nms_compact_full_suppression(self) -> None:
@@ -316,7 +330,7 @@ class TestNmsWithCompactMask:
         predictions = np.column_stack([np.zeros((3, 4)), scores])
         cm = _cm_from_masks(masks, (img_h, img_w))
 
-        keep = mask_non_max_suppression(predictions, cm, iou_threshold=0.5)
+        keep = _mask_non_max_suppression(predictions, cm, iou_threshold=0.5)
         assert keep.sum() == 1
         assert keep[0], "Highest-confidence mask should survive"
 
@@ -496,3 +510,29 @@ class TestCompactMaskIouRandom:
             atol=1e-9,
             err_msg=f"Tight bbox IoU mismatch for seed={seed}",
         )
+
+    @pytest.mark.parametrize(
+        "overlap_metric",
+        [
+            pytest.param(OverlapMetric.IOU, id="iou"),
+            pytest.param(OverlapMetric.IOS, id="ios"),
+        ],
+    )
+    def test_self_iou_matches_cross_iou_including_empty_masks(
+        self, overlap_metric: OverlapMetric
+    ) -> None:
+        """Self-IoU matches cross-IoU bit-for-bit across empty and overlapping masks."""
+        img_h, img_w = 40, 50
+        masks = np.zeros((4, img_h, img_w), dtype=bool)
+        masks[0, 5:15, 5:15] = True
+        masks[1, 10:20, 10:20] = True
+        masks[3, 30:35, 35:45] = True
+        cm_a = CompactMask._from_dense_tight(masks, (img_h, img_w))
+        cm_b = CompactMask._from_dense_tight(masks.copy(), (img_h, img_w))
+
+        self_result = compact_mask_iou_batch(cm_a, cm_a, overlap_metric=overlap_metric)
+        cross_result = compact_mask_iou_batch(cm_a, cm_b, overlap_metric=overlap_metric)
+
+        np.testing.assert_array_equal(self_result, cross_result)
+        assert self_result[2, 2] == 0.0
+        assert self_result[0, 0] == pytest.approx(1.0)

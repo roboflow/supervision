@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any, cast
 
 import numpy as np
@@ -149,6 +151,52 @@ def _blend_like_opencv_float32(
         return _fused_multiply_add_float32(src1, alpha32, inner.astype(np.float64))
 
 
+_ADD_WEIGHTED_STRIP_ROWS = 64
+_UINT8_LUT_SIZE = 256**2
+# Leave headroom for rounding both products and their sum for any uint8 pair.
+_UINT8_LUT_MAX_WEIGHT = float(np.finfo(np.float32).max) / 1024
+
+
+@lru_cache(maxsize=64)
+def _uint8_add_weighted_lut(
+    alpha32: float, beta32: float, gamma32: float
+) -> npt.NDArray[np.uint8]:
+    """Build a bit-exact 256x256 lookup table for uint8 `addWeighted`.
+
+    Evaluates the exact OpenCV float32 FMA emulation over all 65,536 uint8 pairs once
+    per `(alpha, beta, gamma)` weight tuple so full-frame blends reduce to indexed
+    lookups without allocating float64 frame temporaries.
+    """
+    values = np.arange(256, dtype=np.uint8)
+    src1_grid = np.broadcast_to(values[:, np.newaxis], (256, 256))
+    src2_grid = np.broadcast_to(values[np.newaxis, :], (256, 256))
+    return cast(
+        npt.NDArray[np.uint8],
+        _cast_array_like_opencv(
+            _blend_like_opencv_float32(src1_grid, alpha32, src2_grid, beta32, gamma32),
+            np.dtype(np.uint8),
+        ),
+    )
+
+
+def _can_stream_blend(
+    first: npt.NDArray[Any], second: npt.NDArray[Any], dst: npt.NDArray[Any]
+) -> bool:
+    """Check whether strip writes preserve all future reads and destination order."""
+    if not dst.flags.c_contiguous:
+        return False
+    address = dst.__array_interface__["data"][0]
+    return all(
+        not np.may_share_memory(src, dst)
+        or (
+            src.flags.c_contiguous
+            and src.dtype == dst.dtype
+            and src.__array_interface__["data"][0] == address
+        )
+        for src in (first, second)
+    )
+
+
 def _add_weighted(
     src1: npt.NDArray[Any],
     alpha: float,
@@ -166,7 +214,37 @@ def _add_weighted(
         )
     if src1.shape != src2.shape:
         raise ValueError("addWeighted inputs must have equal shapes")
-    if src1.dtype in _FLOAT32_BLEND_DTYPES:
+
+    if (
+        src1.size >= _UINT8_LUT_SIZE
+        and src1.dtype == np.uint8
+        and src2.dtype == np.uint8
+        and (dst is None or dst.shape == src1.shape)
+        # The full table evaluates pairs absent from the inputs, including zeros.
+        and np.geterr()["under"] == "ignore"
+        and all(
+            math.isfinite(weight) and abs(weight) <= _UINT8_LUT_MAX_WEIGHT
+            for weight in (alpha, beta, gamma)
+        )
+    ):
+        lut = _uint8_add_weighted_lut(
+            float(np.float32(alpha)),
+            float(np.float32(beta)),
+            float(np.float32(gamma)),
+        )
+        if (
+            src1.ndim >= 2
+            and src1.shape[0] > _ADD_WEIGHTED_STRIP_ROWS
+            and (dst is None or _can_stream_blend(src1, src2, dst))
+        ):
+            target = dst if dst is not None else np.empty(src1.shape, dtype=np.uint8)
+            for start in range(0, src1.shape[0], _ADD_WEIGHTED_STRIP_ROWS):
+                stop = min(start + _ADD_WEIGHTED_STRIP_ROWS, src1.shape[0])
+                target[start:stop] = lut[src1[start:stop], src2[start:stop]]
+            return target
+        # Materialize the lookup before writing an overlapping destination.
+        result = lut[src1, src2]
+    elif src1.dtype in _FLOAT32_BLEND_DTYPES:
         result = _cast_array_like_opencv(
             _blend_like_opencv_float32(src1, alpha, src2, beta, gamma), src1.dtype
         )
@@ -175,17 +253,34 @@ def _add_weighted(
             src1.astype(np.float64) * alpha + src2.astype(np.float64) * beta + gamma,
             src1.dtype,
         )
+
     if dst is not None:
         dst[...] = result
         return dst
-    return result
+    return np.asarray(result, order="C")
 
 
 def _convert_scale_abs(
     image: npt.NDArray[Any], alpha: float = 1, beta: float = 0
 ) -> npt.NDArray[np.uint8]:
-    """Scale, offset, take the absolute value, and saturate to uint8."""
-    values = np.abs(image.astype(np.float64) * alpha + beta)
+    """Scale, offset, take the absolute value, and saturate to uint8.
+
+    OpenCV does this arithmetic in float32 for every source depth, with `alpha` and
+    `beta` cast to float32 first, so the value is rounded to float32 before the final
+    round-half-to-even. Doing it in float64 lands on the other side of a `.5` tie for
+    inputs like `95 * 1.3`, which is `123.5` in float64 but just under it in float32.
+    OpenCV's SIMD path computes `src * alpha + beta` as one fused multiply-add, so
+    the product is not rounded on its own: `38 * 1.3 + 0.1` gives `50`, while
+    rounding the product to float32 first gives `49`. The fused helper also preserves
+    small offsets that a float64 addition could lose at a float32 midpoint.
+    """
+    with np.errstate(invalid="ignore", over="ignore"):
+        fused = _fused_multiply_add_float32(
+            image.astype(np.float32),
+            np.float64(np.float32(alpha)),
+            np.float64(np.float32(beta)),
+        )
+        values = np.abs(fused)
     return _cast_array_like_opencv(values, np.dtype(np.uint8))
 
 
@@ -209,7 +304,10 @@ def _mean(
         means = np.zeros(4, dtype=np.float64)
     else:
         means = np.zeros(4, dtype=np.float64)
-        means[: selected.shape[1]] = np.mean(selected, axis=0, dtype=np.float64)
+        # OpenCV multiplies the sum by `1. / count` rather than dividing by
+        # the count, so a 7x7 block of 100 averages to 99.99999999999999.
+        sums = np.sum(selected, axis=0, dtype=np.float64)
+        means[: selected.shape[1]] = sums * (1.0 / selected.shape[0])
     return cast(
         tuple[float, float, float, float],
         tuple(float(value) for value in means),
@@ -276,24 +374,35 @@ def _resize(
     wy = y - y_floor
     wx = x - x_floor
 
-    source = src.astype(np.float64)
-    top_left = source[y0[:, np.newaxis], x0]
-    top_right = source[y0[:, np.newaxis], x1]
-    bottom_left = source[y1[:, np.newaxis], x0]
-    bottom_right = source[y1[:, np.newaxis], x1]
     if src.ndim == 3:
-        wy = wy[:, np.newaxis, np.newaxis]
         wx = wx[np.newaxis, :, np.newaxis]
     else:
-        wy = wy[:, np.newaxis]
         wx = wx[np.newaxis, :]
-    resized = (
-        top_left * (1 - wx) * (1 - wy)
-        + top_right * wx * (1 - wy)
-        + bottom_left * (1 - wx) * wy
-        + bottom_right * wx * wy
-    )
-    return np.ascontiguousarray(_cast_array_like_opencv(resized, src.dtype))
+    resized = np.empty((height, width, *src.shape[2:]), dtype=src.dtype)
+    channels = 1 if src.ndim == 2 else src.shape[2]
+    block = max(1, _RESIZE_BLOCK_ELEMENTS // (width * channels))
+    # Limit the four float64 sampling buffers to a block of output rows.
+    for start in range(0, height, block):
+        stop = min(start + block, height)
+        rows0 = y0[start:stop, np.newaxis]
+        rows1 = y1[start:stop, np.newaxis]
+        weights = wy[start:stop]
+        if src.ndim == 3:
+            weights = weights[:, np.newaxis, np.newaxis]
+        else:
+            weights = weights[:, np.newaxis]
+        top_left = src[rows0, x0].astype(np.float64)
+        top_right = src[rows0, x1].astype(np.float64)
+        bottom_left = src[rows1, x0].astype(np.float64)
+        bottom_right = src[rows1, x1].astype(np.float64)
+        values = (
+            top_left * (1 - wx) * (1 - weights)
+            + top_right * wx * (1 - weights)
+            + bottom_left * (1 - wx) * weights
+            + bottom_right * wx * weights
+        )
+        resized[start:stop] = _cast_array_like_opencv(values, src.dtype)
+    return resized
 
 
 # OpenCV's uint8 `INTER_LINEAR` resize uses 11-bit fixed-point weights.

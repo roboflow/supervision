@@ -8,12 +8,28 @@ authors:
   - name: Soumik Mandal
     role: ML Engineer, Roboflow
     github: https://github.com/soumik12345
-date_modified: 2026-11-05
+date_modified: 2026-11-25
 ---
 
 # Track Objects
 
 Leverage Supervision's advanced capabilities for enhancing your video analysis by seamlessly tracking objects recognized by a multitude of object detection, segmentation and keypoint models. This comprehensive guide will take you through the steps to perform inference using native [RF-DETR](https://github.com/roboflow/rf-detr), with [Inference](https://github.com/roboflow/inference) and [Ultralytics](https://github.com/ultralytics/ultralytics) alternatives. Following this, you'll discover how to track these objects efficiently and annotate your video content for a deeper analysis.
+
+## Prerequisites
+
+This tutorial requires Python 3.10 or later. Install Supervision and the external `trackers` package, which provides `ByteTrackTracker`:
+
+```bash
+pip install "supervision>=0.31.0" "trackers>=2.7.0"
+```
+
+Then install the inference framework you plan to use. The examples for each framework are alternatives, so you only need one:
+
+- RF-DETR: `pip install "rfdetr>=1.8.0"` (provides `RFDETRMedium` and `RFDETRKeypointPreview`; the keypoint preview model was added in 1.8.0)
+- Inference: `pip install inference` (supports Python 3.10 to 3.13)
+- Ultralytics: `pip install ultralytics`
+
+The Inference examples need a Roboflow API key. Replace `<ROBOFLOW_API_KEY>` with your key, which you can [find in your Roboflow settings](https://docs.roboflow.com/developer/authentication/find-your-roboflow-api-key). Keep the key private and do not commit it to source control. The RF-DETR and Ultralytics examples do not need an API key.
 
 ## Object Detection & Segmentation
 
@@ -439,6 +455,10 @@ Adding traces to the video involves overlaying the historical paths of the detec
 
 ## Keypoints
 
+!!! tip
+
+    To compare pose models, colour joints and measure joint angles with `sv.joint_angles`, see the [keypoint detection cookbook](../notebooks/keypoint-detection.ipynb).
+
 Models aren't limited to object detection and segmentation. Keypoint detection allows for detailed analysis of body joints and connections, especially valuable for applications like human pose estimation. This section introduces keypoint tracking. We'll walk through the steps of annotating keypoints, converting them into bounding box detections compatible with `ByteTrack`, and applying detection smoothing for enhanced stability.
 
 To make it easier for you to follow our tutorial, let's download the video we will use as an example. You can do this using the [`supervision.assets`](https://supervision.roboflow.com/latest/assets/) module included in the base package.
@@ -489,22 +509,27 @@ Let's immediately visualize the results with our [`EdgeAnnotator`](https://super
 
 === "Inference"
 
-    ```{ .py hl_lines="5-6 11-12" }
+    ```{ .py hl_lines="4 6-7 11-12 14-20" }
     import numpy as np
     import supervision as sv
     from inference.models.utils import get_roboflow_model
+    from supervision.key_points.skeletons import Skeleton
 
     model = get_roboflow_model(
         model_id="yolov8m-pose-640", api_key="<ROBOFLOW_API_KEY>")
-    edge_annotator = sv.EdgeAnnotator()
     vertex_annotator = sv.VertexAnnotator()
 
     def callback(frame: np.ndarray, _: int) -> np.ndarray:
         results = model.infer(frame)[0]
         key_points = sv.KeyPoints.from_inference(results)
 
-        annotated_frame = edge_annotator.annotate(
-            frame.copy(), key_points=key_points)
+        # Inference may omit trailing joints, so keep only edges within the array.
+        keypoint_count = key_points.xy.shape[1]
+        edges = [edge for edge in Skeleton.COCO.value if max(edge) <= keypoint_count]
+        annotated_frame = frame.copy()
+        if edges:
+            annotated_frame = sv.EdgeAnnotator(edges=edges).annotate(
+                annotated_frame, key_points=key_points)
         return vertex_annotator.annotate(
             annotated_frame, key_points=key_points)
 
@@ -588,14 +613,14 @@ Let's convert to detections and visualize the results with our [`BoxAnnotator`](
 
 === "Inference"
 
-    ```{ .py hl_lines="9 14 20-21" }
+    ```{ .py hl_lines="9 14 25-26" }
     import numpy as np
     import supervision as sv
     from inference.models.utils import get_roboflow_model
+    from supervision.key_points.skeletons import Skeleton
 
     model = get_roboflow_model(
         model_id="yolov8m-pose-640", api_key="<ROBOFLOW_API_KEY>")
-    edge_annotator = sv.EdgeAnnotator()
     vertex_annotator = sv.VertexAnnotator()
     box_annotator = sv.BoxAnnotator()
 
@@ -604,8 +629,13 @@ Let's convert to detections and visualize the results with our [`BoxAnnotator`](
         key_points = sv.KeyPoints.from_inference(results)
         detections = key_points.as_detections()
 
-        annotated_frame = edge_annotator.annotate(
-            frame.copy(), key_points=key_points)
+        # Inference may omit trailing joints, so keep only edges within the array.
+        keypoint_count = key_points.xy.shape[1]
+        edges = [edge for edge in Skeleton.COCO.value if max(edge) <= keypoint_count]
+        annotated_frame = frame.copy()
+        if edges:
+            annotated_frame = sv.EdgeAnnotator(edges=edges).annotate(
+                annotated_frame, key_points=key_points)
         annotated_frame = vertex_annotator.annotate(
             annotated_frame, key_points=key_points)
         return box_annotator.annotate(
@@ -697,15 +727,15 @@ Now that we have a `Detections` object, we can track it throughout the video. Th
 
 === "Inference"
 
-    ```{ .py hl_lines="12-13 19 28-29" }
+    ```{ .py hl_lines="12-13 19 33-34" }
     import numpy as np
     import supervision as sv
     from inference.models.utils import get_roboflow_model
+    from supervision.key_points.skeletons import Skeleton
     from trackers import ByteTrackTracker
 
     model = get_roboflow_model(
         model_id="yolov8m-pose-640", api_key="<ROBOFLOW_API_KEY>")
-    edge_annotator = sv.EdgeAnnotator()
     vertex_annotator = sv.VertexAnnotator()
     box_annotator = sv.BoxAnnotator()
 
@@ -719,8 +749,13 @@ Now that we have a `Detections` object, we can track it throughout the video. Th
         detections = tracker.update(detections)
         detections = detections[detections.tracker_id != -1]
 
-        annotated_frame = edge_annotator.annotate(
-            frame.copy(), key_points=key_points)
+        # Inference may omit trailing joints, so keep only edges within the array.
+        keypoint_count = key_points.xy.shape[1]
+        edges = [edge for edge in Skeleton.COCO.value if max(edge) <= keypoint_count]
+        annotated_frame = frame.copy()
+        if edges:
+            annotated_frame = sv.EdgeAnnotator(edges=edges).annotate(
+                annotated_frame, key_points=key_points)
         annotated_frame = vertex_annotator.annotate(
             annotated_frame, key_points=key_points)
         annotated_frame = box_annotator.annotate(
@@ -828,11 +863,11 @@ We could stop here as we have successfully tracked the object detected by the ke
     import numpy as np
     import supervision as sv
     from inference.models.utils import get_roboflow_model
+    from supervision.key_points.skeletons import Skeleton
     from trackers import ByteTrackTracker
 
     model = get_roboflow_model(
         model_id="yolov8m-pose-640", api_key="<ROBOFLOW_API_KEY>")
-    edge_annotator = sv.EdgeAnnotator()
     vertex_annotator = sv.VertexAnnotator()
     box_annotator = sv.BoxAnnotator()
 
@@ -848,8 +883,13 @@ We could stop here as we have successfully tracked the object detected by the ke
         detections = detections[detections.tracker_id != -1]
         detections = smoother.update_with_detections(detections)
 
-        annotated_frame = edge_annotator.annotate(
-            frame.copy(), key_points=key_points)
+        # Inference may omit trailing joints, so keep only edges within the array.
+        keypoint_count = key_points.xy.shape[1]
+        edges = [edge for edge in Skeleton.COCO.value if max(edge) <= keypoint_count]
+        annotated_frame = frame.copy()
+        if edges:
+            annotated_frame = sv.EdgeAnnotator(edges=edges).annotate(
+                annotated_frame, key_points=key_points)
         annotated_frame = vertex_annotator.annotate(
             annotated_frame, key_points=key_points)
         annotated_frame = box_annotator.annotate(
@@ -933,7 +973,7 @@ The samples above track boxes. For per-person pose analysis you need the tracker
         detections = tracker.update(key_points.as_detections())
 
         key_points.data["tracker_id"] = np.full(len(key_points), -1)
-        if len(detections) > 0:
+        if len(detections):
             key_points.data["tracker_id"][detections.data["row"]] = detections.tracker_id
         key_points = key_points[key_points.data["tracker_id"] != -1]
 
@@ -951,7 +991,7 @@ The samples above track boxes. For per-person pose analysis you need the tracker
 
 === "Inference"
 
-    ```{ .py hl_lines="16-22" }
+    ```{ .py hl_lines="16-21" }
     import numpy as np
     import supervision as sv
     from inference.models.utils import get_roboflow_model
@@ -971,7 +1011,7 @@ The samples above track boxes. For per-person pose analysis you need the tracker
         detections = tracker.update(key_points.as_detections())
 
         key_points.data["tracker_id"] = np.full(len(key_points), -1)
-        if len(detections) > 0:
+        if len(detections):
             key_points.data["tracker_id"][detections.data["row"]] = detections.tracker_id
         key_points = key_points[key_points.data["tracker_id"] != -1]
 
@@ -994,7 +1034,7 @@ The samples above track boxes. For per-person pose analysis you need the tracker
 
 === "Ultralytics"
 
-    ```{ .py hl_lines="15-21" }
+    ```{ .py hl_lines="15-20" }
     import numpy as np
     import supervision as sv
     from trackers import ByteTrackTracker
@@ -1013,7 +1053,7 @@ The samples above track boxes. For per-person pose analysis you need the tracker
         detections = tracker.update(key_points.as_detections())
 
         key_points.data["tracker_id"] = np.full(len(key_points), -1)
-        if len(detections) > 0:
+        if len(detections):
             key_points.data["tracker_id"][detections.data["row"]] = detections.tracker_id
         key_points = key_points[key_points.data["tracker_id"] != -1]
 
@@ -1029,7 +1069,7 @@ The samples above track boxes. For per-person pose analysis you need the tracker
     )
     ```
 
-The `len(detections) > 0` check matters on frames without people: `as_detections()` then returns `Detections.empty()`, which has no `row` field. Each skeleton in `key_points` now has its ID in `key_points.data["tracker_id"]`; new tracks start with `tracker_id=-1`. With these tracker settings, a track started by a detection that meets the activation threshold can receive an ID on its next successfully matched frame. The filter keeps only skeletons that have been assigned an ID. Inference can omit low-confidence joints, including the last COCO joint; the example filters the COCO edges to the available keypoint indices so that the remaining edges can still be drawn.
+On frames without tracked detections, the assignment is skipped because older Supervision releases can omit the `row` field from empty results. Each skeleton in `key_points` now has its ID in `key_points.data["tracker_id"]`; new tracks start with `tracker_id=-1`. With these tracker settings, a track started by a detection that meets the activation threshold can receive an ID on its next successfully matched frame. The filter keeps only skeletons that have been assigned an ID. Inference can omit low-confidence joints, including the last COCO joint; the example filters the COCO edges to the available keypoint indices so that the remaining edges can still be drawn.
 
 This structured walkthrough should give a detailed pathway to annotate videos effectively using Supervision’s various functionalities, including object tracking and trace annotations.
 

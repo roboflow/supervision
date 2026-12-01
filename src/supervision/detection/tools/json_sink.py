@@ -1,14 +1,24 @@
 from __future__ import annotations
 
 import io
+import itertools
 import json
+import math
 import os
 from copy import deepcopy
+from types import TracebackType
 from typing import Any
 
 import numpy as np
 
 from supervision.detection.core import Detections
+from supervision.utils.logger import _get_logger
+
+logger = _get_logger(__name__)
+
+_RESERVED_FIELDS = frozenset(
+    ("x_min", "y_min", "x_max", "y_max", "class_id", "confidence", "tracker_id")
+)
 
 
 class JSONSink:
@@ -27,6 +37,8 @@ class JSONSink:
         is broadcast to all rows.
         NumPy scalars (e.g. ``np.int64``, ``np.float32``) are serialized as
         JSON numbers; NumPy arrays are serialized as JSON arrays.
+        Non-finite floats (``NaN``, ``inf``, ``-inf``) are written as ``null``,
+        so the file stays valid JSON for strict parsers.
 
     Args:
         file_name: The name of the JSON file where the detections will be stored.
@@ -64,11 +76,17 @@ class JSONSink:
 
     def __exit__(
         self,
-        exc_type: type | None,
-        exc_val: Exception | None,
-        exc_tb: Any | None,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
     ) -> None:
-        self.write_and_close()
+        """Close the JSON sink while preserving an exception from the managed block."""
+        try:
+            self.write_and_close()
+        except Exception:
+            if exc_val is None:
+                raise
+            logger.exception("Failed to close JSON sink while handling an error.")
 
     def open(self) -> None:
         """Open the JSON file for writing."""
@@ -83,12 +101,12 @@ class JSONSink:
     def _json_default(value: Any) -> Any:
         """Return a JSON-serializable equivalent of a NumPy scalar or array.
 
-        Called as the ``default`` hook by :func:`json.dump`. Converts
+        Used as the ``default`` hook of :func:`json.dump`. Converts
         :class:`numpy.generic` scalars via ``.item()`` and
         :class:`numpy.ndarray` instances via ``.tolist()``.
 
         Args:
-            value: Object the standard JSON encoder could not serialize.
+            value: NumPy scalar or array to convert.
 
         Returns:
             A Python scalar or nested list equivalent of ``value``.
@@ -96,13 +114,109 @@ class JSONSink:
         Raises:
             TypeError: If ``value`` is neither a NumPy scalar nor an ndarray.
         """
-        if isinstance(value, np.generic):
-            return value.item()
+        # `.item()` returns the NumPy scalar itself for types with no Python
+        # equivalent, such as `np.longdouble`, which would loop in the hook.
+        if isinstance(value, np.generic) and not isinstance(
+            item := value.item(), np.generic
+        ):
+            return item
         if isinstance(value, np.ndarray):
             return value.tolist()
         raise TypeError(
             f"Object of type {type(value).__name__} is not JSON serializable"
         )
+
+    @staticmethod
+    def _replace_non_finite(value: Any) -> Any:
+        """Return ``value`` with every non-finite float replaced by ``None``.
+
+        :func:`json.dump` writes Python floats itself, so its ``default`` hook never
+        sees them and ``NaN`` or ``Infinity`` would reach the file as tokens that
+        strict JSON parsers reject. Containers are rebuilt only where something
+        changes, so rows with finite values are written without being copied, and
+        finite NumPy values are left for the ``default`` hook to convert.
+
+        Args:
+            value: Row data, possibly nested in dictionaries, lists or tuples.
+
+        Returns:
+            ``value`` itself when it holds no non-finite float or non-finite key,
+            otherwise a copy of the changed parts with those floats as ``None``.
+            Other objects are returned unchanged.
+        """
+        if isinstance(value, float):
+            return value if math.isfinite(value) else None
+        if isinstance(value, np.generic):
+            item = value.item()
+            if isinstance(item, float):
+                return value if math.isfinite(item) else None
+            if isinstance(item, tuple):
+                # A structured scalar (`np.void`) holds a record of fields.
+                replaced = JSONSink._replace_in_sequence(item)
+                return value if replaced is item else replaced
+            return value
+        if isinstance(value, np.ndarray):
+            if value.dtype.kind in "biu" or (
+                value.dtype.kind == "f" and np.isfinite(value).all()
+            ):
+                return value
+            converted = value.tolist()
+            replaced = JSONSink._replace_non_finite(converted)
+            return value if replaced is converted else replaced
+        if isinstance(value, dict):
+            return JSONSink._replace_in_dict(value)
+        if isinstance(value, (list, tuple)):
+            return JSONSink._replace_in_sequence(value)
+        return value
+
+    @staticmethod
+    def _replace_in_dict(value: dict[Any, Any]) -> dict[Any, Any]:
+        """Return ``value``, or a copy when a key or item had to be replaced."""
+        replaced: dict[Any, Any] | None = None
+        for index, (key, item) in enumerate(value.items()):
+            new_key = JSONSink._json_key(key)
+            new_item = JSONSink._replace_non_finite(item)
+            if replaced is None and (new_key is not key or new_item is not item):
+                # First change: copy the entries already visited, unchanged.
+                replaced = dict(itertools.islice(value.items(), index))
+            if replaced is not None:
+                replaced[new_key] = new_item
+        return value if replaced is None else replaced
+
+    @staticmethod
+    def _replace_in_sequence(
+        value: list[Any] | tuple[Any, ...],
+    ) -> list[Any] | tuple[Any, ...]:
+        """Return ``value``, or a list copy when an item had to be replaced."""
+        replaced: list[Any] | None = None
+        for index, item in enumerate(value):
+            new_item = JSONSink._replace_non_finite(item)
+            if replaced is None and new_item is not item:
+                replaced = list(value[:index])
+            if replaced is not None:
+                replaced.append(new_item)
+        return value if replaced is None else replaced
+
+    @staticmethod
+    def _json_key(key: Any) -> Any:
+        """Return a non-finite float key as the string :func:`json.dump` wrote for it.
+
+        JSON object keys are strings, so a ``NaN`` key was always written as the valid
+        key ``"NaN"``; ``allow_nan=False`` would now reject it, so it is converted
+        here to keep that output.
+
+        Args:
+            key: Dictionary key from row data.
+
+        Returns:
+            ``"NaN"``, ``"Infinity"`` or ``"-Infinity"`` for a non-finite float key,
+            otherwise ``key`` unchanged.
+        """
+        if isinstance(key, float) and not math.isfinite(key):
+            if math.isnan(key):
+                return "NaN"
+            return "Infinity" if key > 0 else "-Infinity"
+        return key
 
     def write_and_close(self) -> None:
         """Write and close the JSON file.
@@ -113,7 +227,13 @@ class JSONSink:
         if self.file is None or self.file.closed:
             return
         try:
-            json.dump(self.data, self.file, indent=4, default=JSONSink._json_default)
+            json.dump(
+                JSONSink._replace_non_finite(self.data),
+                self.file,
+                indent=4,
+                default=JSONSink._json_default,
+                allow_nan=False,
+            )
         finally:
             self.file.close()
 
@@ -162,7 +282,18 @@ class JSONSink:
             A list of dictionaries, one per detection, containing ``xyxy``
             coordinates, ``class_id``, ``confidence``, ``tracker_id``, and any
             values from ``detections.data`` or ``custom_data``.
+
+        Raises:
+            ValueError: If additional data uses a built-in detection field name.
         """
+        extra_fields = set(detections.data)
+        if custom_data is not None:
+            extra_fields.update(custom_data)
+        conflicts = extra_fields.intersection(_RESERVED_FIELDS)
+        if conflicts:
+            names = ", ".join(sorted(conflicts))
+            raise ValueError(f"Additional data uses reserved JSON field names {names}.")
+
         parsed_rows = []
         n = len(detections.xyxy)
         for i in range(n):
@@ -209,6 +340,11 @@ class JSONSink:
                 this batch. NumPy arrays, lists, and tuples with length equal
                 to ``len(detections)`` are sliced per detection; other lists
                 and tuples are broadcast unchanged.
+
+        Raises:
+            ValueError: If additional data uses a built-in detection field name.
+                The batch is rejected before any buffered rows are changed,
+                including when the batch contains no detections.
         """
         parsed_rows = JSONSink.parse_detection_data(detections, custom_data)
         self.data.extend(deepcopy(parsed_rows))

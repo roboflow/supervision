@@ -1,17 +1,18 @@
 from __future__ import annotations
 
-from copy import deepcopy
+from copy import copy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import numpy.typing as npt
+from deprecate import deprecated, void
 
 from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
 from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
 from supervision.detection.utils.internal import get_data_item
-from supervision.detection.utils.iou_and_nms import (
+from supervision.detection.utils.iou import (
     box_iou_batch,
     mask_iou_batch,
     oriented_box_iou_batch,
@@ -29,17 +30,50 @@ from supervision.metrics.utils.object_size import (
     ObjectSizeCategory,
     get_detection_areas,
 )
+from supervision.metrics.utils.object_size import (
+    get_detection_size_category as _get_detection_size_category,
+)
 from supervision.metrics.utils.utils import ensure_pandas_installed
+from supervision.utils.internal import (
+    _DEPRECATION_TEMPLATE_KEYWORD,
+    _DEPRECATION_WARNING_STREAM,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
+
+#: Warning text for the copy of the size-category helper that this module exposed as
+#: a side effect of using it. The helper itself stays public in its own module.
+_SIZE_CATEGORY_MODULE_DEPRECATION = (
+    "`%(source_name)s` imported from `supervision.metrics.mean_average_recall` is "
+    "deprecated in `%(deprecated_in)s` and will be removed in `%(remove_in)s`. "
+    "Import it from `supervision.metrics.utils.object_size` instead."
+)
+
+
+@deprecated(  # type: ignore[untyped-decorator]
+    target=_get_detection_size_category,
+    deprecated_in="0.32.0",
+    remove_in="0.35.0",
+    stream=_DEPRECATION_WARNING_STREAM,
+    **{_DEPRECATION_TEMPLATE_KEYWORD: _SIZE_CATEGORY_MODULE_DEPRECATION},
+)
+def get_detection_size_category(
+    detections: Detections, metric_target: MetricTarget = MetricTarget.BOXES
+) -> npt.NDArray[np.int_]:
+    """Deprecated: import `get_detection_size_category` from its own module.
+
+    Releases before `0.32.0` exposed this helper from this module, so the name stays
+    importable here until `0.35.0`.
+    """
+    return void(detections, metric_target)  # type: ignore[no-any-return]
 
 
 @dataclass
 class MeanAverageRecallResult(MetricResult):
     """The results of the Mean Average Recall metric calculation.
 
-    Defaults to `0` if no detections or targets were provided.
+    Returns `-1` sentinel scores when no targets are present.
 
     Attributes:
         metric_target: the type of data used for the metric -
@@ -128,7 +162,7 @@ class MeanAverageRecallResult(MetricResult):
             Medium objects:
               MeanAverageRecallResult:
               Metric target:  MetricTarget.BOXES
-              mAR @ 1:    0.0000
+              mAR @ 1:    -1.0000
               ...
 
             ```
@@ -235,33 +269,34 @@ class MeanAverageRecallResult(MetricResult):
         ){ align=center width="800" }
         """
         from matplotlib import pyplot as plt
+        from matplotlib import rc_context
 
         details = self._get_plot_details()
 
-        plt.rcParams["font.family"] = "monospace"
+        with rc_context({"font.family": "monospace"}):
+            _, ax = plt.subplots(figsize=(10, 6))
+            ax.set_ylim(0, 1)
+            ax.set_ylabel("Value", fontweight="bold")
+            ax.set_title(details.title, fontweight="bold")
 
-        _, ax = plt.subplots(figsize=(10, 6))
-        ax.set_ylim(0, 1)
-        ax.set_ylabel("Value", fontweight="bold")
-        ax.set_title(details.title, fontweight="bold")
-
-        x_positions = range(len(details.labels))
-        bars = ax.bar(x_positions, details.values, color=details.colors, align="center")
-
-        ax.set_xticks(x_positions)
-        ax.set_xticklabels(details.labels, rotation=45, ha="right")
-
-        for bar in bars:
-            y_value = bar.get_height()
-            ax.text(
-                bar.get_x() + bar.get_width() / 2,
-                y_value + 0.02,
-                f"{y_value:.2f}",
-                ha="center",
-                va="bottom",
+            x_positions = range(len(details.labels))
+            bars = ax.bar(
+                x_positions, details.values, color=details.colors, align="center"
             )
 
-        plt.rcParams["font.family"] = "sans-serif"
+            ax.set_xticks(x_positions)
+            ax.set_xticklabels(details.labels, rotation=45, ha="right")
+
+            for bar in bars:
+                y_value = bar.get_height()
+                label = "N/A" if y_value == -1 else f"{y_value:.2f}"
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2,
+                    max(y_value, 0) + 0.02,
+                    label,
+                    ha="center",
+                    va="bottom",
+                )
 
         plt.tight_layout()
         plt.show()
@@ -362,141 +397,183 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
 
         return self
 
-    def compute(self) -> MeanAverageRecallResult:
-        """Calculate the Mean Average Recall metric based on the stored predictions and
-        ground-truth, at different IoU thresholds and maximum detection counts.
-
-        Returns:
-            The Mean Average Recall metric result.
-        """
-        result = self._compute(self._predictions_list, self._targets_list)
-        result.small_objects = self._compute(
-            self._predictions_list, self._targets_list, ObjectSizeCategory.SMALL
-        )
-        result.medium_objects = self._compute(
-            self._predictions_list, self._targets_list, ObjectSizeCategory.MEDIUM
-        )
-        result.large_objects = self._compute(
-            self._predictions_list, self._targets_list, ObjectSizeCategory.LARGE
-        )
-
-        return result
-
-    def _compute(
+    def _compute_iou_matrix(
         self,
-        predictions_list: list[Detections],
-        targets_list: list[Detections],
-        size_category: ObjectSizeCategory = ObjectSizeCategory.ANY,
-    ) -> MeanAverageRecallResult:
-        # COCO treats crowd and `ignore`-flagged targets as ignore regions: they
-        # are never counted as misses, and a prediction on one is not a hit.
-        targets_list = [self._drop_ignored_targets(targets) for targets in targets_list]
-        if size_category != ObjectSizeCategory.ANY:
-            # Recall is unaffected by false-positive bookkeeping, and out-of-bucket
-            # predictions must still consume top-K rank slots, so bucket-filtering
-            # the targets is all the size handling mAR needs.
-            targets_list = [
-                self._filter_detections_by_size(targets, size_category)
-                for targets in targets_list
-            ]
+        target_contents: npt.NDArray[Any] | CompactMask,
+        prediction_contents: npt.NDArray[Any] | CompactMask,
+    ) -> npt.NDArray[np.float32]:
+        """Compute the pairwise target-by-prediction IoU matrix for one image."""
+        if self._metric_target == MetricTarget.BOXES:
+            # BOXES target never yields CompactMask; narrow for mypy.
+            return box_iou_batch(
+                cast(npt.NDArray[np.number], target_contents),
+                cast(npt.NDArray[np.number], prediction_contents),
+            )
+        if self._metric_target == MetricTarget.MASKS:
+            return cast(
+                npt.NDArray[np.float32],
+                mask_iou_batch(target_contents, prediction_contents),
+            )
+        if self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+            # OBB target never yields CompactMask; narrow for mypy.
+            # The float32 cast matches `box_iou_batch`: the thresholds
+            # are float32, which rounds 0.55, 0.6, 0.8 and 0.85 up, so
+            # a float64 IoU exactly on one of them would fall below it.
+            return oriented_box_iou_batch(
+                cast(npt.NDArray[np.number], target_contents),
+                cast(npt.NDArray[np.number], prediction_contents),
+            ).astype(np.float32)
+        raise ValueError("Unsupported metric target for IoU calculation")
 
-        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float32)
-        stats: list[Any] = []
+    def _collect_image_stats(
+        self,
+        predictions: Detections,
+        base_targets: Detections,
+        size_categories: tuple[ObjectSizeCategory, ...],
+        iou_thresholds: npt.NDArray[np.float32],
+        stats_by_size: dict[ObjectSizeCategory, list[Any]],
+    ) -> None:
+        """Validate one image, compute its IoU once, and collect stats per size bucket.
 
-        for predictions, targets in zip(predictions_list, targets_list):
-            prediction_contents = self._detections_content(predictions)
-            target_contents = self._detections_content(targets)
-            if len(targets) > 0:
-                if predictions.class_id is None or targets.class_id is None:
-                    raise ValueError(
-                        "MeanAverageRecall metric requires `class_id` on both "
-                        "predictions and targets."
-                    )
-                if len(predictions) == 0:
-                    target_class_ids = np.asarray(targets.class_id, dtype=np.int32)
-                    if len(target_class_ids) == 0:
-                        continue
-                    stats.append(
-                        (
-                            np.zeros(
-                                (0, iou_thresholds.size, self.max_detections.size),
-                                dtype=bool,
-                            ),
-                            np.zeros((0, iou_thresholds.size), dtype=bool),
-                            np.zeros((0,), dtype=int),
-                            np.zeros((0,), dtype=int),
-                            target_class_ids,
-                        )
-                    )
+        Processes all requested size buckets per image so each image's IoU matrix is
+        released before advancing, keeping memory O(1 image) rather than O(dataset).
+        """
+        # Always validate target/prediction contents before empty-side branches so
+        # maskless detections under `MetricTarget.MASKS` still raise on background,
+        # ignored-only, or prediction-free images.
+        prediction_contents = self._detections_content(predictions)
+        base_target_contents = self._detections_content(base_targets)
 
-                else:
-                    if predictions.confidence is None:
-                        raise ValueError(
-                            "MeanAverageRecall metric requires `confidence` on "
-                            "predictions."
-                        )
-                    prediction_class_ids = np.asarray(
-                        predictions.class_id, dtype=np.int32
-                    )
-                    target_class_ids = np.asarray(targets.class_id, dtype=np.int32)
-                    prediction_confidence = np.asarray(
-                        predictions.confidence, dtype=np.float32
-                    )
-                    if self._metric_target == MetricTarget.BOXES:
-                        # BOXES target never yields CompactMask; narrow for mypy.
-                        iou = box_iou_batch(
-                            cast(npt.NDArray[np.number], target_contents),
-                            cast(npt.NDArray[np.number], prediction_contents),
-                        )
-                    elif self._metric_target == MetricTarget.MASKS:
-                        iou = mask_iou_batch(target_contents, prediction_contents)
-                    elif self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-                        # OBB target never yields CompactMask; narrow for mypy.
-                        # The float32 cast matches `box_iou_batch`: the thresholds
-                        # are float32, which rounds 0.55, 0.6, 0.8 and 0.85 up, so
-                        # a float64 IoU exactly on one of them would fall below it.
-                        iou = oriented_box_iou_batch(
-                            cast(npt.NDArray[np.number], target_contents),
-                            cast(npt.NDArray[np.number], prediction_contents),
-                        ).astype(np.float32)
-                    else:
-                        raise ValueError(
-                            "Unsupported metric target for IoU calculation"
-                        )
+        if len(base_targets) == 0:
+            return
 
-                    # A stable sort keeps tied scores in input order, as COCO's
-                    # mergesort does, so equal-score boxes cross the K cutoff alike.
-                    sorted_indices = np.argsort(-prediction_confidence, kind="stable")
-                    sorted_class_ids = prediction_class_ids[sorted_indices]
-                    # COCO applies the detection limit to each (image, class) pair,
-                    # so every prediction is ranked among its own class only.
-                    class_ranks = self._rank_within_class(sorted_class_ids)
-                    matches = self._match_top_predictions(
-                        sorted_class_ids,
-                        class_ranks,
+        if predictions.class_id is None or base_targets.class_id is None:
+            raise ValueError(
+                "MeanAverageRecall metric requires `class_id` on both "
+                "predictions and targets."
+            )
+        base_target_class_ids = np.asarray(base_targets.class_id, dtype=np.int32)
+
+        needs_size = any(cat != ObjectSizeCategory.ANY for cat in size_categories)
+        target_areas = (
+            get_detection_areas(base_targets, self._metric_target)
+            if needs_size
+            else None
+        )
+        small_area, medium_area = SIZE_THRESHOLDS
+        max_all_area = 1e5**2
+
+        def _mask_for_size(
+            size_category: ObjectSizeCategory,
+        ) -> npt.NDArray[np.bool_] | None:
+            """Return inclusive COCO target size mask for ``size_category``."""
+            if size_category == ObjectSizeCategory.ANY:
+                return None
+            assert target_areas is not None
+            if size_category == ObjectSizeCategory.SMALL:
+                return (target_areas >= 0) & (target_areas <= small_area)
+            if size_category == ObjectSizeCategory.MEDIUM:
+                return (target_areas >= small_area) & (target_areas <= medium_area)
+            if size_category == ObjectSizeCategory.LARGE:
+                return (target_areas >= medium_area) & (target_areas <= max_all_area)
+            raise ValueError(f"Invalid size category: {size_category}")
+
+        if len(predictions) == 0:
+            for size_category in size_categories:
+                size_mask = _mask_for_size(size_category)
+                target_class_ids = (
+                    base_target_class_ids[size_mask]
+                    if size_mask is not None
+                    else base_target_class_ids
+                )
+                if len(target_class_ids) == 0:
+                    continue
+                stats_by_size[size_category].append(
+                    (
+                        np.zeros(
+                            (0, iou_thresholds.size, self.max_detections.size),
+                            dtype=bool,
+                        ),
+                        np.zeros((0, iou_thresholds.size), dtype=bool),
+                        np.zeros((0,), dtype=int),
+                        np.zeros((0,), dtype=int),
                         target_class_ids,
-                        iou[:, sorted_indices],
-                        iou_thresholds,
                     )
-                    ignored_matches = np.zeros(
-                        (len(sorted_indices), iou_thresholds.size), dtype=bool
-                    )
+                )
+            return
 
-                    stats.append(
-                        (
-                            matches,
-                            ignored_matches,
-                            class_ranks,
-                            sorted_class_ids,
-                            target_class_ids,
-                        )
-                    )
+        if predictions.confidence is None:
+            raise ValueError(
+                "MeanAverageRecall metric requires `confidence` on predictions."
+            )
+        prediction_class_ids = np.asarray(predictions.class_id, dtype=np.int32)
+        prediction_confidence = np.asarray(predictions.confidence, dtype=np.float32)
 
+        # Sort predictions and compute pairwise IoU once for all size buckets.
+        if (
+            self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES
+            and len(base_target_contents) == 0
+            and len(prediction_contents) > 0
+        ):
+            # Oriented targets can have class IDs and areas but no corners. Keep
+            # their rows aligned with the target metadata and score them as misses.
+            full_iou = np.zeros((len(base_targets), len(predictions)), dtype=np.float32)
+        else:
+            full_iou = self._compute_iou_matrix(
+                base_target_contents, prediction_contents
+            )
+        # A stable sort keeps tied scores in input order, as COCO's
+        # mergesort does, so equal-score boxes cross the K cutoff alike.
+        sorted_indices = np.argsort(-prediction_confidence, kind="stable")
+        sorted_class_ids = prediction_class_ids[sorted_indices]
+        # COCO applies the detection limit to each (image, class) pair,
+        # so every prediction is ranked among its own class only.
+        class_ranks = self._rank_within_class(sorted_class_ids)
+        sorted_iou = full_iou[:, sorted_indices]
+        ignored_matches = np.zeros(
+            (len(sorted_indices), iou_thresholds.size), dtype=bool
+        )
+
+        for size_category in size_categories:
+            size_mask = _mask_for_size(size_category)
+            if size_mask is not None:
+                if not np.any(size_mask):
+                    continue
+                target_class_ids = base_target_class_ids[size_mask]
+                bucket_iou = sorted_iou[size_mask]
+            else:
+                target_class_ids = base_target_class_ids
+                bucket_iou = sorted_iou
+
+            matches = self._match_top_predictions(
+                sorted_class_ids,
+                class_ranks,
+                target_class_ids,
+                bucket_iou,
+                iou_thresholds,
+            )
+            stats_by_size[size_category].append(
+                (
+                    matches,
+                    ignored_matches,
+                    class_ranks,
+                    sorted_class_ids,
+                    target_class_ids,
+                )
+            )
+
+    def _finalize_result(
+        self,
+        stats: list[Any],
+        iou_thresholds: npt.NDArray[np.float32],
+    ) -> MeanAverageRecallResult:
+        """Aggregate collected per-image stats into a MeanAverageRecallResult."""
+        iou_thresholds = iou_thresholds.copy()
         if not stats:
             max_detection_count = self.max_detections.shape[0]
             return MeanAverageRecallResult(
                 metric_target=self._metric_target,
-                recall_scores=np.zeros(max_detection_count),
+                recall_scores=np.full(max_detection_count, -1.0),
                 recall_per_class=np.zeros(
                     (max_detection_count, 0, iou_thresholds.shape[0])
                 ),
@@ -524,6 +601,65 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             medium_objects=None,
             large_objects=None,
         )
+
+    def compute(self) -> MeanAverageRecallResult:
+        """Calculate the Mean Average Recall metric based on the stored predictions and
+        ground-truth, at different IoU thresholds and maximum detection counts.
+
+        Returns:
+            The Mean Average Recall metric result.
+        """
+        categories = (
+            ObjectSizeCategory.ANY,
+            ObjectSizeCategory.SMALL,
+            ObjectSizeCategory.MEDIUM,
+            ObjectSizeCategory.LARGE,
+        )
+        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float32)
+        stats_by_size: dict[ObjectSizeCategory, list[Any]] = {
+            cat: [] for cat in categories
+        }
+        # Compute all 4 size buckets per image and release each IoU matrix
+        # immediately before advancing to keep memory O(1 image).
+        for predictions, targets in zip(self._predictions_list, self._targets_list):
+            base_targets = self._drop_ignored_targets(targets)
+            self._collect_image_stats(
+                predictions, base_targets, categories, iou_thresholds, stats_by_size
+            )
+
+        result = self._finalize_result(
+            stats_by_size[ObjectSizeCategory.ANY], iou_thresholds
+        )
+        result.small_objects = self._finalize_result(
+            stats_by_size[ObjectSizeCategory.SMALL], iou_thresholds
+        )
+        result.medium_objects = self._finalize_result(
+            stats_by_size[ObjectSizeCategory.MEDIUM], iou_thresholds
+        )
+        result.large_objects = self._finalize_result(
+            stats_by_size[ObjectSizeCategory.LARGE], iou_thresholds
+        )
+        return result
+
+    def _compute(
+        self,
+        predictions_list: list[Detections],
+        targets_list: list[Detections],
+        size_category: ObjectSizeCategory = ObjectSizeCategory.ANY,
+    ) -> MeanAverageRecallResult:
+        """Compute MeanAverageRecall for a single size category."""
+        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float32)
+        stats_by_size: dict[ObjectSizeCategory, list[Any]] = {size_category: []}
+        for predictions, targets in zip(predictions_list, targets_list):
+            base_targets = self._drop_ignored_targets(targets)
+            self._collect_image_stats(
+                predictions,
+                base_targets,
+                (size_category,),
+                iou_thresholds,
+                stats_by_size,
+            )
+        return self._finalize_result(stats_by_size[size_category], iou_thresholds)
 
     @staticmethod
     def _rank_within_class(
@@ -598,37 +734,61 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
                 predictions ranked below that limit within their class are `False`.
         """
         prediction_count = sorted_prediction_class_ids.shape[0]
-        matches = np.zeros(
-            (prediction_count, iou_thresholds.size, self.max_detections.size),
-            dtype=bool,
-        )
-        for limit_index, max_detections in enumerate(self.max_detections):
-            # Ascending indices keep the confidence order the matcher relies on.
-            within_limit = np.flatnonzero(class_ranks < max_detections)
-            limit_class_ids = sorted_prediction_class_ids[within_limit]
-            limit_iou = sorted_iou[:, within_limit]
-            for threshold_index, threshold in enumerate(iou_thresholds):
-                matched_targets = np.zeros(target_class_ids.size, dtype=bool)
-                for prediction_index, class_id in enumerate(limit_class_ids):
-                    eligible_targets = (
-                        (target_class_ids == class_id)
-                        & ~matched_targets
-                        & (limit_iou[:, prediction_index] >= threshold)
-                    )
-                    if not eligible_targets.any():
-                        continue
+        num_thresholds = iou_thresholds.size
+        num_limits = self.max_detections.size
+        if prediction_count == 0 or num_thresholds == 0 or num_limits == 0:
+            return np.zeros(
+                (prediction_count, num_thresholds, num_limits),
+                dtype=bool,
+            )
 
-                    # COCO visits detections by score, then assigns each its best
-                    # unmatched target; the shared matcher instead ranks all pairs.
-                    # COCO lets the last eligible target win an equal-IoU tie.
-                    eligible_indices = np.flatnonzero(eligible_targets)[::-1]
-                    target_index = eligible_indices[
-                        np.argmax(limit_iou[eligible_indices, prediction_index])
-                    ]
-                    matched_targets[target_index] = True
-                    matches[
-                        within_limit[prediction_index], threshold_index, limit_index
-                    ] = True
+        max_limit = int(self.max_detections.max())
+        min_threshold = float(iou_thresholds.min())
+        thresholds_list = iou_thresholds.tolist()
+
+        # Matching is independent per class and strictly sequential in score order,
+        # so the match state for any limit K <= max_limit is the exact prefix of
+        # matching up to max_limit once.
+        full_matches = np.zeros((prediction_count, num_thresholds), dtype=bool)
+        if max_limit > 0 and target_class_ids.size > 0:
+            targets_by_class: dict[int, npt.NDArray[np.intp]] = {}
+            for cls_id in np.unique(target_class_ids).tolist():
+                # Reverse target order so argmax picks the last target on exact ties,
+                # matching COCO's tie-breaking rule.
+                targets_by_class[cls_id] = np.flatnonzero(target_class_ids == cls_id)[
+                    ::-1
+                ]
+
+            within_max = np.flatnonzero(class_ranks < max_limit)
+            for cls_id, cls_targets in targets_by_class.items():
+                cls_preds = within_max[
+                    sorted_prediction_class_ids[within_max] == cls_id
+                ]
+                if len(cls_preds) == 0:
+                    continue
+                cls_iou = sorted_iou[np.ix_(cls_targets, cls_preds)]
+                pred_max_iou = cls_iou.max(axis=0)
+                candidate_cols = np.flatnonzero(pred_max_iou >= min_threshold)
+                if len(candidate_cols) == 0:
+                    continue
+                matched = np.zeros((num_thresholds, len(cls_targets)), dtype=bool)
+                for col_pos in candidate_cols.tolist():
+                    col = cls_iou[:, col_pos]
+                    col_max = float(pred_max_iou[col_pos])
+                    pred_idx = int(cls_preds[col_pos])
+                    for t_idx, thresh in enumerate(thresholds_list):
+                        if col_max < thresh:
+                            continue
+                        eligible = (~matched[t_idx]) & (col >= thresh)
+                        if not eligible.any():
+                            continue
+                        best_local = int(np.argmax(np.where(eligible, col, -1.0)))
+                        matched[t_idx, best_local] = True
+                        full_matches[pred_idx, t_idx] = True
+
+        matches: npt.NDArray[np.bool_] = full_matches[:, :, None] & (
+            class_ranks[:, None, None] < self.max_detections[None, None, :]
+        )
         return matches
 
     def _compute_average_recall_for_classes(
@@ -656,7 +816,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             max_detection_count = self.max_detections.shape[0]
             num_thresholds = matches.shape[1]
             return (
-                np.zeros(max_detection_count, dtype=np.float64),
+                np.full(max_detection_count, -1.0, dtype=np.float64),
                 np.zeros((max_detection_count, 0, num_thresholds), dtype=np.float64),
                 unique_classes,
             )
@@ -851,10 +1011,31 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         # A boolean mask always selects a `Detections`; narrow for mypy.
         return cast(Detections, targets[~ignored])
 
+    def _size_bucket_mask(
+        self, detections: Detections, size_category: ObjectSizeCategory
+    ) -> npt.NDArray[np.bool_]:
+        """Return a boolean mask for rows in the inclusive COCO size range."""
+        if detections.is_empty() or size_category == ObjectSizeCategory.ANY:
+            return np.ones(len(detections), dtype=bool)
+        areas = get_detection_areas(detections, self._metric_target)
+        small_area, medium_area = SIZE_THRESHOLDS
+        max_all_area = 1e5**2
+        if size_category == ObjectSizeCategory.SMALL:
+            return (areas >= 0) & (areas <= small_area)
+        if size_category == ObjectSizeCategory.MEDIUM:
+            return (areas >= small_area) & (areas <= medium_area)
+        if size_category == ObjectSizeCategory.LARGE:
+            return (areas >= medium_area) & (areas <= max_all_area)
+        raise ValueError(f"Invalid size category: {size_category}")
+
     def _filter_detections_by_size(
         self, detections: Detections, size_category: ObjectSizeCategory
     ) -> Detections:
-        """Return a copy of detections kept by the inclusive COCO size range.
+        """Select a copy of the rows in the inclusive COCO size range.
+
+        Slice the selected rows on a shallow copy to avoid copying unused
+        masks and metadata. The targets were validated at construction, so
+        do not revalidate accepted non-bool masks during each size filter.
 
         Matches
         :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`
@@ -864,32 +1045,18 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         :class:`~supervision.metrics.utils.object_size.ObjectSizeCategory` stay
         for general filtering; mAR needs the inclusive COCO semantics.
         """
-        new_detections = deepcopy(detections)
-        if detections.is_empty() or size_category == ObjectSizeCategory.ANY:
-            return new_detections
+        size_mask = self._size_bucket_mask(detections, size_category)
 
-        areas = get_detection_areas(new_detections, self._metric_target)
-        small_area, medium_area = SIZE_THRESHOLDS
-        max_all_area = 1e5**2
-        if size_category == ObjectSizeCategory.SMALL:
-            size_mask = (areas >= 0) & (areas <= small_area)
-        elif size_category == ObjectSizeCategory.MEDIUM:
-            size_mask = (areas >= small_area) & (areas <= medium_area)
-        elif size_category == ObjectSizeCategory.LARGE:
-            size_mask = (areas >= medium_area) & (areas <= max_all_area)
-        else:
-            raise ValueError(f"Invalid size category: {size_category}")
-
-        new_detections.xyxy = new_detections.xyxy[size_mask]
-        if new_detections.mask is not None:
-            new_detections.mask = new_detections.mask[size_mask]
-        if new_detections.class_id is not None:
-            new_detections.class_id = new_detections.class_id[size_mask]
-        if new_detections.confidence is not None:
-            new_detections.confidence = new_detections.confidence[size_mask]
-        if new_detections.tracker_id is not None:
-            new_detections.tracker_id = new_detections.tracker_id[size_mask]
-        if new_detections.data is not None:
-            new_detections.data = get_data_item(new_detections.data, size_mask)
-
-        return new_detections
+        selected = copy(detections)
+        selected.xyxy = detections.xyxy[size_mask]
+        if detections.mask is not None:
+            selected.mask = detections.mask[size_mask]
+        if detections.class_id is not None:
+            selected.class_id = detections.class_id[size_mask]
+        if detections.confidence is not None:
+            selected.confidence = detections.confidence[size_mask]
+        if detections.tracker_id is not None:
+            selected.tracker_id = detections.tracker_id[size_mask]
+        if detections.data is not None:
+            selected.data = get_data_item(detections.data, size_mask)
+        return selected

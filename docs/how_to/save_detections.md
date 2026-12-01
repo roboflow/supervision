@@ -41,7 +41,7 @@ To generate predictions for saving, initialize your model and iterate over video
     frames_generator = sv.get_video_frames_generator("<SOURCE_VIDEO_PATH>")
 
     for frame in frames_generator:
-        results = model.infer(image)[0]
+        results = model.infer(frame)[0]
         detections = sv.Detections.from_inference(results)
     ```
 
@@ -117,7 +117,7 @@ To save detections to a `.CSV` file, open our [`sv.CSVSink`](https://supervision
     with sv.CSVSink("<TARGET_CSV_PATH>") as sink:
         for frame in frames_generator:
 
-            results = model.infer(image)[0]
+            results = model.infer(frame)[0]
             detections = sv.Detections.from_inference(results)
             sink.append(detections, {})
     ```
@@ -205,7 +205,7 @@ Besides regular fields in [`sv.Detections`](https://supervision.roboflow.com/lat
     with sv.CSVSink("<TARGET_CSV_PATH>") as sink:
         for frame_index, frame in enumerate(frames_generator):
 
-            results = model.infer(image)[0]
+            results = model.infer(frame)[0]
             detections = sv.Detections.from_inference(results)
             sink.append(detections, {"frame_index": frame_index})
     ```
@@ -293,7 +293,7 @@ If you prefer to save the result in a `.JSON` file instead of a `.CSV` file, all
     with sv.JSONSink("<TARGET_JSON_PATH>") as sink:
         for frame_index, frame in enumerate(frames_generator):
 
-            results = model.infer(image)[0]
+            results = model.infer(frame)[0]
             detections = sv.Detections.from_inference(results)
             sink.append(detections, {"frame_index": frame_index})
     ```
@@ -347,7 +347,7 @@ If you prefer to save the result in a `.JSON` file instead of a `.CSV` file, all
 
 ### How do I save detections to CSV with supervision?
 
-Open `sv.CSVSink("output.csv")` as a context manager and call `sink.append(detections)` for each frame. The CSV includes box coordinates, confidence, class ID, tracker ID, and any fields stored in `detections.data`.
+Open `sv.CSVSink("output.csv")` as a context manager and call `sink.append(detections)` for each frame. The CSV includes box coordinates, confidence, class ID, tracker ID, and any fields stored in `detections.data`. A field in `detections.data` named like a built-in column, such as `confidence` or `x_min`, raises `ValueError`; rename it first.
 
 ### Can I save detections to JSON instead?
 
@@ -355,7 +355,7 @@ Yes. Open `sv.JSONSink("output.json")` as a context manager and call `sink.appen
 
 ### Can I add custom fields to the saved output?
 
-Yes. Pass a dict as the second argument: `sink.append(detections, {"frame_index": 5})` — the keys become extra columns in the CSV or extra fields in the JSON.
+Yes. Pass a dict as the second argument: `sink.append(detections, {"frame_index": 5})` — the keys become extra columns in the CSV or extra fields in the JSON. For CSV, a key named like a built-in column, such as `confidence` or `x_min`, raises `ValueError`.
 
 ### Can I save only specific classes or confidence levels?
 

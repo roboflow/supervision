@@ -144,6 +144,27 @@ class TestMatchDetections:
         matched_pairs, _, _ = match_detections(a, b, iou_threshold=0.3)
         assert matched_pairs.tolist() == [[0, 0]]
 
+    def test_zero_threshold_does_not_pair_disjoint_detections(self) -> None:
+        """At threshold 0, overlapping boxes pair and non-overlapping ones do not."""
+        a = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [200, 200, 210, 210]], dtype=np.float32),
+            class_id=np.array([0, 0]),
+        )
+        b = Detections(
+            xyxy=np.array(
+                [[100, 100, 110, 110], [205, 205, 215, 215]], dtype=np.float32
+            ),
+            class_id=np.array([0, 0]),
+        )
+
+        matched_pairs, unmatched_a, unmatched_b = match_detections(
+            a, b, iou_threshold=0.0
+        )
+
+        assert matched_pairs.tolist() == [[1, 1]]
+        assert unmatched_a.tolist() == [0]
+        assert unmatched_b.tolist() == [0]
+
     def test_assignment_is_one_to_one(self) -> None:
         """A prediction contested by two targets goes to the higher IoU."""
         a = Detections(
@@ -238,3 +259,46 @@ class TestMatchDetections:
 
         with pytest.raises(ValueError, match="class_id"):
             match_detections(empty, classified_empty)
+
+    def test_match_detection_batch_multi_threshold_greedy_assignment(self) -> None:
+        """Pre-sorted multi-threshold matching assigns each target at most once."""
+        from supervision.detection.utils.matching import (
+            _match_detection_batch_with_target_indices,
+        )
+
+        predictions_classes = np.array([0, 0, 0], dtype=np.int32)
+        target_classes = np.array([0, 0], dtype=np.int32)
+        # Shape (num_targets=2, num_predictions=3)
+        iou = np.array(
+            [
+                [0.9, 0.85, 0.4],
+                [0.6, 0.7, 0.3],
+            ],
+            dtype=np.float32,
+        )
+        thresholds = np.array([0.5, 0.75, 0.95], dtype=np.float32)
+
+        matches, target_indices = _match_detection_batch_with_target_indices(
+            predictions_classes=predictions_classes,
+            target_classes=target_classes,
+            iou=iou,
+            iou_thresholds=thresholds,
+        )
+
+        expected_matches = np.array(
+            [
+                [True, True, False],
+                [True, False, False],
+                [False, False, False],
+            ]
+        )
+        expected_targets = np.array(
+            [
+                [0, 0, -1],
+                [1, -1, -1],
+                [-1, -1, -1],
+            ],
+            dtype=np.int32,
+        )
+        np.testing.assert_array_equal(matches, expected_matches)
+        np.testing.assert_array_equal(target_indices, expected_targets)

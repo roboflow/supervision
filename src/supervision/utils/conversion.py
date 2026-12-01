@@ -1,4 +1,5 @@
 import functools
+import inspect
 from collections.abc import Callable
 from typing import Any, TypeVar, cast
 
@@ -11,6 +12,8 @@ from supervision.draw.base import ImageType
 
 F = TypeVar("F", bound=Callable[..., Any])
 
+_PALETTE_MATCH_BATCH_SIZE = 4096
+
 
 def ensure_cv2_image_for_class_method(
     annotate_func: F,
@@ -19,16 +22,41 @@ def ensure_cv2_image_for_class_method(
     implementations, converts scene to an image type used internally by the annotators,
     and converts back when annotation is complete.
 
-    Assumes the annotators modify the scene in-place.
+    Assumes the annotators modify the scene in-place. A Pillow scene is updated in
+    place and only the pixels the annotator drew change. On a palette scene (modes
+    `P` and `PA`), RGB palettes add drawn colors in opaque slots unused by untouched
+    pixels; RGBA palettes and colors without a free slot use the nearest opaque entry.
 
     Raises:
         TypeError: If `scene` is not a `numpy.ndarray` or `PIL.Image.Image`.
+        ValueError: If `scene` is a palette image whose palette is full and has no
+            opaque entry to draw with.
     """
+    return _annotate_on_cv2_image(annotate_func, copy_views=True)
+
+
+def _ensure_cv2_image_for_numpy_writes(annotate_func: F) -> F:
+    """Decorates annotators that write into the scene only through NumPy.
+
+    Like :func:`~supervision.utils.conversion.ensure_cv2_image_for_class_method`, but a
+    NumPy view is passed through without a frame copy, because these annotators call
+    OpenCV only to read the scene or to draw into their own scratch arrays, which works
+    for any view layout.
+    """
+    return _annotate_on_cv2_image(annotate_func, copy_views=False)
+
+
+def _annotate_on_cv2_image(annotate_func: F, copy_views: bool) -> F:
+    """Build the annotate wrapper, copying NumPy views for OpenCV when `copy_views`."""
 
     @functools.wraps(annotate_func)
     def wrapper(self: Any, scene: ImageType, *args: Any, **kwargs: Any) -> Any:
         if isinstance(scene, np.ndarray):
-            return annotate_func(self, scene, *args, **kwargs)
+            if not copy_views:
+                return annotate_func(self, scene, *args, **kwargs)
+            return _draw_into_scene(
+                lambda image: annotate_func(self, image, *args, **kwargs), scene
+            )
 
         if isinstance(scene, Image.Image):
             scene_np = pillow_to_cv2(scene)
@@ -40,6 +68,164 @@ def ensure_cv2_image_for_class_method(
         raise TypeError(f"Unsupported image type: {type(scene)}")
 
     return cast(F, wrapper)
+
+
+def _ensure_cv2_drawable_scene(draw_func: F) -> F:
+    """Decorates drawing functions and methods that draw into an image and return it.
+
+    The image is the first parameter after `self`, passed by position or keyword. When
+    OpenCV cannot draw into the layout of a NumPy image, as for column steps, flips,
+    channel subsets and transposes, the function draws on a copy that is written back,
+    so the image and its parent array get the drawing and the image itself is returned.
+    Other images are passed through unchanged.
+    """
+    parameters = list(inspect.signature(draw_func).parameters)
+    image_index = 1 if parameters[0] == "self" else 0
+    image_name = parameters[image_index]
+
+    @functools.wraps(draw_func)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if len(args) > image_index:
+            before, image, after = (
+                args[:image_index],
+                args[image_index],
+                args[image_index + 1 :],
+            )
+            return _draw_into_scene(
+                lambda drawable: draw_func(*before, drawable, *after, **kwargs), image
+            )
+        if image_name in kwargs:
+            image = kwargs.pop(image_name)
+            return _draw_into_scene(
+                lambda drawable: draw_func(*args, **{image_name: drawable}, **kwargs),
+                image,
+            )
+        # A missing image argument raises the decorated function's own TypeError.
+        return draw_func(*args, **kwargs)
+
+    return cast(F, wrapper)
+
+
+def _draw_into_scene(
+    draw: Callable[[npt.NDArray[Any]], Any], scene: npt.NDArray[Any]
+) -> Any:
+    """Call `draw` on `scene`, or on a copy written back when OpenCV needs one."""
+    if not isinstance(scene, np.ndarray) or not _needs_contiguous_copy(scene):
+        return draw(scene)
+    _reject_overlapping_pixels(scene)
+    # Draw on a copy OpenCV accepts, then write it back to keep the in-place
+    # contract for slices, flips and transposes. `copy()` always makes positive
+    # strides; `np.ascontiguousarray` returns a one-pixel wide flip unchanged
+    # because NumPy already treats it as contiguous.
+    scene[...] = draw(scene.copy())
+    return scene
+
+
+def _draw_into_region(
+    scene: npt.NDArray[Any],
+    region: tuple[int, int, int, int]
+    | Callable[[], tuple[int, int, int, int] | None]
+    | None,
+    draw: Callable[[npt.NDArray[Any], tuple[int, int]], Any],
+    crop: bool = False,
+) -> None:
+    """Call `draw` on the part of `scene` inside `region`, copying only that part.
+
+    `region` is ``(x_min, y_min, x_max, y_max)`` in scene pixels and must contain
+    every pixel the drawing can change; it is clipped to the scene, and ``None``
+    means the whole scene. `draw` receives the destination and the ``(x, y)`` offset
+    of its top-left pixel in the scene, and draws with coordinates shifted by it.
+    When OpenCV cannot draw into the layout of `scene`, only the region is copied
+    and written back, instead of the whole frame as in
+    :func:`~supervision.utils.conversion._draw_into_scene`. Otherwise `draw` gets the
+    whole scene, unless `crop` asks for the region, and a callable `region` is only
+    evaluated when the region is used.
+    """
+    needs_copy = isinstance(scene, np.ndarray) and _needs_contiguous_copy(scene)
+    if not needs_copy and (not crop or np.ndim(scene) not in (2, 3)):
+        draw(scene, (0, 0))
+        return
+    if callable(region):
+        region = region()
+    height, width = scene.shape[:2]
+    if region is None:
+        x_min, y_min, x_max, y_max = 0, 0, width, height
+    else:
+        x_min, y_min = max(region[0], 0), max(region[1], 0)
+        x_max, y_max = min(region[2], width), min(region[3], height)
+        if x_min >= x_max or y_min >= y_max:
+            # Nothing the drawing could change is inside the scene. Draw on the
+            # whole scene anyway, so read-only and unsupported inputs still raise.
+            x_min, y_min, x_max, y_max = 0, 0, width, height
+    destination = scene[y_min:y_max, x_min:x_max]
+    if not needs_copy:
+        draw(destination, (x_min, y_min))
+        return
+    _reject_overlapping_pixels(scene)
+    # `copy()` rather than `np.ascontiguousarray`, as in `_draw_into_scene`.
+    patch = destination.copy()
+    draw(patch, (x_min, y_min))
+    destination[...] = patch
+
+
+def _reject_overlapping_pixels(scene: npt.NDArray[Any]) -> None:
+    """Raise if `scene` pixels may share memory, since copy-back would lose writes.
+
+    Sorted strides establish a safe bound: each axis stride must clear the span of all
+    smaller-stride axes. Layouts that cannot be proven disjoint, such as broadcast
+    views, are rejected rather than silently losing writes.
+
+    Raises:
+        ValueError: If pixel byte ranges of `scene` may overlap.
+    """
+    if not scene.size:
+        # An empty image has no pixels to lose, and its strides carry no meaning.
+        return
+    span = scene.itemsize
+    for stride, size in sorted(
+        (abs(stride), size)
+        for size, stride in zip(scene.shape, scene.strides)
+        if size > 1
+    ):
+        if stride < span:
+            raise ValueError("Cannot draw into potentially overlapping image pixels.")
+        span += (size - 1) * stride
+
+
+def _needs_contiguous_copy(scene: npt.NDArray[Any]) -> bool:
+    """Check whether an annotator must draw on a copy of `scene` and write it back.
+
+    Only OpenCV rejects these layouts; the NumPy backend draws into any view. Array
+    subclasses such as masked arrays and read-only views keep the direct call, because a
+    plain copy written back would drop the subclass state or fail. Arrays that aren't 2D
+    or 3D images also keep the direct call.
+    """
+    return (
+        cv2._IS_CV2_AVAILABLE
+        and type(scene) is np.ndarray
+        and scene.ndim in (2, 3)
+        and scene.flags.writeable
+        and not _opencv_can_draw_into(scene)
+    )
+
+
+def _opencv_can_draw_into(image: npt.NDArray[Any]) -> bool:
+    """Check whether OpenCV can draw into `image` without a copy.
+
+    OpenCV accepts rows at any positive spacing that is a whole number of elements, so
+    crops and row steps work, but pixels and channels within a row must be adjacent and
+    in order. Column steps, flips, channel subsets and transposes break that and make
+    OpenCV raise. Other dimensions return `False`.
+    """
+    if image.ndim not in (2, 3):
+        return False
+    row_stride = image.strides[0]
+    if row_stride <= 0 or row_stride % image.itemsize:
+        return False
+    channels = 1 if image.ndim == 2 else image.shape[2]
+    if image.ndim == 3 and image.strides[2] != image.itemsize:
+        return False
+    return bool(image.strides[1] == image.itemsize * channels)
 
 
 def _paste_annotated_pixels(
@@ -74,9 +260,112 @@ def _paste_annotated_pixels(
         # pillow_to_cv2 kept the high byte of these deep integer modes; scaling by
         # 257 maps 0-255 back onto 0-65535 so drawn pixels keep their brightness.
         patch = Image.fromarray(annotated.astype(np.int32) * 257)
+    elif scene.mode in ("P", "PA"):
+        patch = _palette_index_patch(scene, annotated, changed)
     else:
         patch = cv2_to_pillow(annotated)
     scene.paste(patch, mask=Image.fromarray(changed))
+
+
+def _opaque_palette_entries(scene: Image.Image) -> npt.NDArray[np.bool_]:
+    """Return which of the 256 palette indices of `scene` its `info` leaves opaque.
+
+    Args:
+        scene: Pillow image in mode `P` or `PA`.
+
+    Returns:
+        Boolean array of shape `(256,)`, `False` at the transparent indices named by
+        `scene.info["transparency"]`, one index as in GIF or an alpha per index as
+        in PNG.
+    """
+    opaque = np.ones(256, dtype=bool)
+    transparency = scene.info.get("transparency")
+    if isinstance(transparency, int) and 0 <= transparency < 256:
+        opaque[transparency] = False
+    elif isinstance(transparency, bytes):
+        alphas = np.frombuffer(transparency, dtype=np.uint8)[:256]
+        opaque[: len(alphas)] = alphas == 255
+    return opaque
+
+
+def _palette_index_patch(
+    scene: Image.Image,
+    annotated: npt.NDArray[np.uint8],
+    changed: npt.NDArray[np.bool_],
+) -> Image.Image:
+    """Return the annotated pixels as indices into the palette of a `P` or `PA` scene.
+
+    Pasting RGB pixels would index them with Pillow's web palette, and the scene's
+    own palette then shows those indices as other colors or black. RGB palettes can
+    grow into opaque slots unused by untouched pixels. RGBA palettes and colors
+    without an available slot use the nearest opaque entry. A palette without any
+    usable opaque entry cannot show a drawing, so it is an error.
+
+    Args:
+        scene: Pillow image in mode `P` or `PA`, whose palette may grow.
+        annotated: Annotated `(H, W, 3)` BGR copy of `scene`.
+        changed: Boolean `(H, W)` array of the pixels the annotator drew.
+
+    Returns:
+        Image of the scene's mode whose changed pixels hold palette indices.
+    """
+    # Packing RGB keeps lexicographic color order while avoiding the structured
+    # three-channel sort used by unique(axis=0) on large blurred regions.
+    rgb = annotated[changed][:, ::-1].astype(np.int32)
+    packed = (rgb[:, 0] << 16) | (rgb[:, 1] << 8) | rgb[:, 2]
+    unique, inverse = np.unique(packed, return_inverse=True)
+    colors = np.column_stack((unique >> 16, (unique >> 8) & 255, unique & 255))
+    entries = np.array(scene.getpalette("RGBA"), dtype=np.int32).reshape(-1, 4)
+    palette = entries[:, :3]
+    opaque = _opaque_palette_entries(scene)
+    # A palette that holds alpha per entry cannot take RGB additions below.
+    opaque[: len(entries)] &= entries[:, 3] == 255
+
+    known_colors = {tuple(color) for color in palette[opaque[: len(palette)]].tolist()}
+    missing = [color for color in colors.tolist() if tuple(color) not in known_colors]
+    if missing and scene.palette.mode == "RGB":
+        indices = np.asarray(scene)
+        if scene.mode == "PA":
+            indices = indices[:, :, 0]
+        available = opaque.copy()
+        available[: len(palette)] = False
+        # Undefined indices still used outside the drawing display black; adding
+        # a color there would recolor those pixels even though paste skips them.
+        available[indices[~changed]] = False
+        slots = np.flatnonzero(available)[: len(missing)]
+        if slots.size:
+            palette = np.pad(palette, ((0, int(slots[-1]) + 1 - len(palette)), (0, 0)))
+            palette[slots] = missing[: len(slots)]
+            scene.putpalette(palette.astype(np.uint8).tobytes())
+
+    candidates = np.flatnonzero(opaque[: len(palette)])
+    if candidates.size == 0:
+        raise ValueError(
+            "Cannot draw on this palette image: its palette is full and has no "
+            "opaque entry to draw with."
+        )
+    nearest = np.empty(len(colors), dtype=np.intp)
+    candidate_colors = palette[candidates]
+    squared_norms = (candidate_colors**2).sum(axis=1)
+    # A blurred or iconified region can hold far more colors than the palette, so
+    # comparing them in batches keeps the distance table small.
+    for start in range(0, len(colors), _PALETTE_MATCH_BATCH_SIZE):
+        batch = colors[start : start + _PALETTE_MATCH_BATCH_SIZE]
+        # Squared norms and an integer dot product give the same exact distance
+        # and first-index tie order without a three-channel distance temporary.
+        distances = (
+            (batch**2).sum(axis=1)[:, np.newaxis]
+            + squared_norms
+            - 2 * (batch @ candidate_colors.T)
+        )
+        nearest[start : start + len(batch)] = candidates[distances.argmin(axis=1)]
+    indices = np.zeros(changed.shape, dtype=np.uint8)
+    indices[changed] = nearest[inverse.reshape(-1)]
+
+    patch = Image.fromarray(indices)
+    if scene.mode == "PA":
+        patch = Image.merge("PA", (patch, Image.new("L", scene.size, 255)))
+    return patch
 
 
 def ensure_cv2_image_for_standalone_function(
@@ -121,9 +410,19 @@ def ensure_pil_image_for_class_method(
     @functools.wraps(annotate_func)
     def wrapper(self: Any, scene: ImageType, *args: Any, **kwargs: Any) -> Any:
         if isinstance(scene, np.ndarray):
-            scene_pil = cv2_to_pillow(scene)
+            # A view without the singleton axis, so (H, W, 1) grayscale converts
+            # like (H, W) and the result is still written into `scene`.
+            canvas = (
+                scene[:, :, 0] if scene.ndim == 3 and scene.shape[2] == 1 else scene
+            )
+            scene_pil = cv2_to_pillow(canvas)
             annotated_pil = annotate_func(self, scene_pil, *args, **kwargs)
-            np.copyto(scene, pillow_to_cv2(annotated_pil))
+            if canvas.ndim == 3 and canvas.shape[2] == 4:
+                # `pillow_to_cv2` returns BGR, which a BGRA scene cannot take back.
+                annotated_rgba = np.asarray(annotated_pil.convert("RGBA"))
+                np.copyto(canvas, annotated_rgba[..., [2, 1, 0, 3]])
+            else:
+                np.copyto(canvas, pillow_to_cv2(annotated_pil))
             return scene
 
         if isinstance(scene, Image.Image):
@@ -217,6 +516,10 @@ def pillow_to_cv2(image: Image.Image) -> npt.NDArray[np.uint8]:
     if image.mode != "RGB":
         values = np.asarray(image.convert("RGB"))
 
+    if values.size == 0:
+        # OpenCV rejects empty arrays; keep the BGR layout and writable result.
+        return cast(npt.NDArray[np.uint8], values[..., ::-1].copy())
+
     scene = cv2.cvtColor(values, cv2.COLOR_RGB2BGR)
     # cvtColor already returns uint8 here, so astype is a no-op other than the
     # full-image copy it forces; copy=False keeps the dtype guard without it.
@@ -256,8 +559,9 @@ def cv2_to_pillow(image: npt.NDArray[np.uint8]) -> Image.Image:
     if image.ndim == 2:
         return Image.fromarray(np.ascontiguousarray(image))
     if image.ndim == 3 and image.shape[2] == 3:
-        rgb_image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-        return Image.fromarray(rgb_image)
+        # Reversing the channels also handles an empty crop, which
+        # `cv2.cvtColor` rejects.
+        return Image.fromarray(np.ascontiguousarray(image[..., ::-1]))
     if image.ndim == 3 and image.shape[2] == 4:
         return Image.fromarray(np.ascontiguousarray(image[..., [2, 1, 0, 3]]))
     raise ValueError(f"Expected shape (H,W), (H,W,3), or (H,W,4), got {image.shape}.")

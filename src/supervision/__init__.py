@@ -31,6 +31,7 @@ from supervision.annotators.core import (
     TraceAnnotator,
     TriangleAnnotator,
 )
+from supervision.annotators.label_map import LabelMapAnnotator
 from supervision.annotators.utils import (
     ColorLookup,
     hex_to_rgba,
@@ -42,9 +43,15 @@ from supervision.dataset.core import (
     BaseDataset,
     ClassificationDataset,
     DetectionDataset,
+    KeyPointsDataset,
 )
 from supervision.dataset.formats.coco import get_coco_class_index_mapping
-from supervision.depth.annotators import DepthAnnotator, DepthClipRange
+from supervision.depth.annotators import (
+    DepthAnnotator,
+    DepthClipRange,
+    GradientMapAnnotator,
+    NormalMapAnnotator,
+)
 from supervision.depth.colormaps import DepthColormap
 from supervision.depth.core import (
     DepthCamera,
@@ -91,22 +98,15 @@ from supervision.detection.utils.converters import (
     xyxy_to_xcycarh,
     xyxy_to_xywh,
 )
-from supervision.detection.utils.iou_and_nms import (
+from supervision.detection.utils.iou import (
     OverlapFilter,
     OverlapMetric,
+    OverlapOn,
     box_iou,
     box_iou_batch,
     box_iou_batch_with_jaccard,
-    box_non_max_merge,
-    box_non_max_suppression,
-    box_soft_non_max_suppression,
     mask_iou_batch,
-    mask_non_max_merge,
-    mask_non_max_suppression,
-    mask_soft_non_max_suppression,
     oriented_box_iou_batch,
-    oriented_box_non_max_merge,
-    oriented_box_non_max_suppression,
 )
 from supervision.detection.utils.masks import (
     calculate_masks_centroids,
@@ -117,6 +117,19 @@ from supervision.detection.utils.masks import (
     move_masks,
 )
 from supervision.detection.utils.matching import match_detections
+from supervision.detection.utils.nms import (
+    FusionBoxWeights,
+    box_non_max_merge,
+    box_non_max_suppression,
+    box_soft_non_max_suppression,
+    box_weighted_box_fusion,
+    mask_non_max_merge,
+    mask_non_max_suppression,
+    mask_soft_non_max_suppression,
+    oriented_box_non_max_merge,
+    oriented_box_non_max_suppression,
+    oriented_box_soft_non_max_suppression,
+)
 from supervision.detection.utils.polygons import (
     approximate_polygon,
     filter_polygons_by_area,
@@ -138,8 +151,10 @@ from supervision.draw.utils import (
 )
 from supervision.geometry.core import CoordinatesTransformation, Point, Position, Rect
 from supervision.geometry.utils import get_polygon_center
+from supervision.key_points.angles import joint_angles
 from supervision.key_points.annotators import (
     EdgeAnnotator,
+    JointAngleAnnotator,
     VertexAnnotator,
     VertexEllipseAnnotator,
     VertexEllipseAreaAnnotator,
@@ -207,6 +222,8 @@ __all__ = [
     "EdgeAnnotator",
     "EllipseAnnotator",
     "FPSMonitor",
+    "FusionBoxWeights",
+    "GradientMapAnnotator",
     "HaloAnnotator",
     "HeatMapAnnotator",
     "IconAnnotator",
@@ -214,15 +231,20 @@ __all__ = [
     "ImageWindow",
     "InferenceSlicer",
     "JSONSink",
+    "JointAngleAnnotator",
     "KeyPoints",
+    "KeyPointsDataset",
     "LabelAnnotator",
+    "LabelMapAnnotator",
     "LineZone",
     "LineZoneAnnotator",
     "LineZoneAnnotatorMulticlass",
     "MaskAnnotator",
+    "NormalMapAnnotator",
     "OrientedBoxAnnotator",
     "OverlapFilter",
     "OverlapMetric",
+    "OverlapOn",
     "PercentageBarAnnotator",
     "PixelateAnnotator",
     "Point",
@@ -251,6 +273,7 @@ __all__ = [
     "box_non_max_merge",
     "box_non_max_suppression",
     "box_soft_non_max_suppression",
+    "box_weighted_box_fusion",
     "calculate_masks_centroids",
     "calculate_optimal_line_thickness",
     "calculate_optimal_text_scale",
@@ -279,6 +302,7 @@ __all__ = [
     "hex_to_rgba",
     "is_compressed_rle",
     "is_valid_hex",
+    "joint_angles",
     "letterbox_image",
     "list_files_with_extensions",
     "load_image_from_url",
@@ -297,6 +321,7 @@ __all__ = [
     "oriented_box_iou_batch",
     "oriented_box_non_max_merge",
     "oriented_box_non_max_suppression",
+    "oriented_box_soft_non_max_suppression",
     "pad_boxes",
     "pillow_to_cv2",
     "plot_image",

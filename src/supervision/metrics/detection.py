@@ -8,16 +8,12 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import numpy.typing as npt
-from deprecate import (  # type: ignore[import-untyped,unused-ignore]
-    deprecated,
-    void,
-)
 
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.dataset.core import DetectionDataset
 from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
-from supervision.detection.utils.iou_and_nms import (
+from supervision.detection.utils.iou import (
     box_iou_batch,
     mask_iou_batch,
     oriented_box_iou_batch,
@@ -314,8 +310,9 @@ def detections_to_tensor(
         ValueError: If `detections.class_id` is `None`.
         ValueError: If `with_confidence=True` and `detections.confidence` is `None`.
         ValueError: If `metric_target` is `MetricTarget.ORIENTED_BOUNDING_BOXES`
-            and `detections.data` does not contain `ORIENTED_BOX_COORDINATES`,
-            or if the stored array does not have exactly `N * 8` elements.
+            and `detections.data` does not contain `ORIENTED_BOX_COORDINATES`.
+        ValueError: If `metric_target` is `MetricTarget.ORIENTED_BOUNDING_BOXES`
+            and the stored array does not have exactly `N * 8` elements.
 
     Examples:
         ```pycon
@@ -871,18 +868,6 @@ def _save_detection_validation_visualization(
         )
 
 
-@deprecated(  # type: ignore[untyped-decorator]
-    target=_validate_input_tensors,
-    deprecated_in="0.29.0",
-    remove_in="0.32.0",
-)
-def validate_input_tensors(
-    predictions: list[npt.NDArray[np.float32]],
-    targets: list[npt.NDArray[np.float32]],
-) -> None:
-    void(predictions, targets)
-
-
 @dataclass
 class ConfusionMatrix:
     """Confusion matrix for object detection and instance segmentation tasks.
@@ -969,12 +954,14 @@ class ConfusionMatrix:
             New instance of ConfusionMatrix.
 
         Raises:
-            ValueError: If `predictions` and `targets` differ in length, if any
-                :class:`~supervision.detection.core.Detections` lacks
-                `class_id`, if a prediction lacks
-                `confidence`, or if `MetricTarget.MASKS` is requested and a
-                non-empty :class:`~supervision.detection.core.Detections` lacks
-                `mask` or the masks of one image differ in resolution.
+            ValueError: If `predictions` and `targets` differ in length.
+            ValueError: If any :class:`~supervision.detection.core.Detections` lacks
+                `class_id`.
+            ValueError: If a prediction lacks `confidence`.
+            ValueError: If `MetricTarget.MASKS` is requested and a non-empty
+                :class:`~supervision.detection.core.Detections` lacks `mask`.
+            ValueError: If `MetricTarget.MASKS` is requested and the masks of one
+                image differ in resolution.
 
         Examples:
             ```pycon
@@ -1219,9 +1206,9 @@ class ConfusionMatrix:
                 Detections with lower iou will be classified as `FP`.
             metric_target: The type of detection data to use.
                 Determines IoU function
-                (:func:`~supervision.detection.utils.iou_and_nms.box_iou_batch`
+                (:func:`~supervision.detection.utils.iou.box_iou_batch`
                 vs
-                :func:`~supervision.detection.utils.iou_and_nms.oriented_box_iou_batch`)
+                :func:`~supervision.detection.utils.iou.oriented_box_iou_batch`)
                 and coordinate column count. Masks
                 have no tensor row layout, so `MetricTarget.MASKS` is rejected
                 here; use
@@ -1450,7 +1437,10 @@ class ConfusionMatrix:
             title: Title of the plot.
             classes: List of classes to be displayed on the plot.
                 If not provided, all classes will be displayed.
-            normalize: If True, normalize the confusion matrix.
+            normalize: If True, divide each row by its sum. Ground-truth class
+                rows show the share of each class's targets in each predicted
+                column, with per-class recall on the diagonal. The FP row shows
+                the distribution of unmatched predictions across classes.
             fig_size: Size of the plot.
 
         Returns:
@@ -1463,10 +1453,17 @@ class ConfusionMatrix:
         array = self.matrix.astype(np.float64)
 
         if normalize:
-            eps = 1e-8
-            array = array / (array.sum(0).reshape(1, -1) + eps)
+            # Divide only populated rows by their exact sums, so a row of many
+            # small shares still sums to 1 and an empty row stays all zero.
+            row_sums = array.sum(axis=1, keepdims=True)
+            array = np.divide(
+                array, row_sums, out=np.zeros_like(array), where=row_sums > 0
+            )
 
-        array[array < 0.005] = np.nan
+        # Hide only empty cells; a positive share too small to print stays visible
+        # in the heatmap and is skipped by the text cutoff below.
+        array[array <= 0] = np.nan
+        text_cutoff = 0.005
 
         fig, ax = plt.subplots(figsize=fig_size, tight_layout=True, facecolor="white")
 
@@ -1501,7 +1498,7 @@ class ConfusionMatrix:
             for i in range(array.shape[0]):
                 for j in range(array.shape[1]):
                     n_preds = array[i, j]
-                    if not np.isnan(n_preds):
+                    if n_preds >= text_cutoff:
                         ax.text(
                             j,
                             i,

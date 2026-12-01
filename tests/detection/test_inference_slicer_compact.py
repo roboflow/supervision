@@ -86,7 +86,7 @@ class TestInferenceSlicerCompactMasks:
             callback=callback if batch_size == 1 else batch_callback,
             slice_wh=4,
             overlap_wh=0,
-            overlap_filter=sv.OverlapFilter.NONE,
+            overlap_filter=sv.OverlapFilter.KEEP_ALL,
             compact_masks=compact_masks,
             batch_size=batch_size,
         )
@@ -98,6 +98,39 @@ class TestInferenceSlicerCompactMasks:
         np.testing.assert_array_equal(np.asarray(result.mask), expected_masks)
         for buffer, source_mask in zip(buffers, source_masks):
             assert buffer.mask is source_mask
+
+    def test_reused_compact_callback_counts_preserve_earlier_tile(self) -> None:
+        """Keep each tile's pixels when a sequential callback reuses compact counts."""
+        counts = np.array([0, 1], dtype=np.int32)
+        mask = CompactMask(
+            [counts],
+            np.array([[1, 1]], dtype=np.int32),
+            np.array([[0, 0]], dtype=np.int32),
+            (1, 1),
+        )
+        detections = Detections(xyxy=np.array([[0, 0, 0, 0]]), mask=mask)
+
+        def callback(tile: npt.NDArray[np.uint8]) -> Detections:
+            """Reuse one run array and replace its foreground with each tile's pixel."""
+            foreground = int(tile[0, 0, 0])
+            counts[:] = [1 - foreground, foreground]
+            return detections
+
+        image = np.array([[[1, 0, 0], [0, 0, 0]]], dtype=np.uint8)
+        slicer = sv.InferenceSlicer(
+            callback=callback,
+            slice_wh=1,
+            overlap_wh=0,
+            overlap_filter=sv.OverlapFilter.KEEP_ALL,
+            thread_workers=1,
+            compact_masks=True,
+        )
+
+        result = slicer(image)
+
+        np.testing.assert_array_equal(
+            np.asarray(result.mask), [[[True, False]], [[False, False]]]
+        )
 
     @pytest.mark.parametrize("batch_size", [1, 2])
     @pytest.mark.parametrize("thread_workers", [1, 2])
@@ -122,7 +155,7 @@ class TestInferenceSlicerCompactMasks:
             callback=callback if batch_size == 1 else batch_callback,
             slice_wh=4,
             overlap_wh=0,
-            overlap_filter=sv.OverlapFilter.NONE,
+            overlap_filter=sv.OverlapFilter.KEEP_ALL,
             compact_masks=True,
             batch_size=batch_size,
             thread_workers=thread_workers,
@@ -142,7 +175,7 @@ class TestInferenceSlicerCompactMasks:
             callback=_fake_seg_callback,
             slice_wh=200,
             overlap_wh=0,
-            overlap_filter=sv.OverlapFilter.NONE,
+            overlap_filter=sv.OverlapFilter.KEEP_ALL,
             compact_masks=True,
         )
         result = slicer(image)
@@ -157,7 +190,7 @@ class TestInferenceSlicerCompactMasks:
             callback=_fake_seg_callback,
             slice_wh=200,
             overlap_wh=0,
-            overlap_filter=sv.OverlapFilter.NONE,
+            overlap_filter=sv.OverlapFilter.KEEP_ALL,
             compact_masks=False,
         )
         result = slicer(image)
@@ -228,19 +261,47 @@ class TestInferenceSlicerCompactMasks:
             callback=callback,
             slice_wh=100,
             overlap_wh=0,
-            overlap_filter=sv.OverlapFilter.NONE,
+            overlap_filter=sv.OverlapFilter.KEEP_ALL,
             compact_masks=False,
         )(image)
         compact = sv.InferenceSlicer(
             callback=callback,
             slice_wh=100,
             overlap_wh=0,
-            overlap_filter=sv.OverlapFilter.NONE,
+            overlap_filter=sv.OverlapFilter.KEEP_ALL,
             compact_masks=True,
         )(image)
 
         assert isinstance(compact.mask, CompactMask)
         np.testing.assert_array_equal(compact.mask.to_dense(), dense.mask)
+
+    def test_compact_masks_use_tight_crop_shapes(self) -> None:
+        """InferenceSlicer stores tight foreground crops instead of full tiles."""
+        image = np.zeros((120, 120, 3), dtype=np.uint8)
+
+        def callback(tile: np.ndarray) -> Detections:
+            """Return one small mask inside the tile."""
+            h, w = tile.shape[:2]
+            masks = np.zeros((1, h, w), dtype=bool)
+            masks[0, 10:22, 15:30] = True
+            return Detections(
+                xyxy=np.array([[15, 10, 30, 22]], dtype=np.float32),
+                mask=masks,
+                confidence=np.array([0.9], dtype=np.float32),
+                class_id=np.array([0]),
+            )
+
+        result = sv.InferenceSlicer(
+            callback=callback,
+            slice_wh=120,
+            overlap_wh=0,
+            overlap_filter=sv.OverlapFilter.KEEP_ALL,
+            compact_masks=True,
+        )(image)
+
+        assert isinstance(result.mask, CompactMask)
+        assert result.mask.offsets.tolist() == [[15, 10]]
+        assert result.mask._crop_shapes.tolist() == [[12, 15]]
 
     def test_nms_with_overlapping_tiles_uses_rle_iou(self) -> None:
         """With overlapping tiles, NMS must suppress duplicates using RLE IoU."""
@@ -284,7 +345,7 @@ class TestInferenceSlicerCompactMasks:
             callback=box_only_callback,
             slice_wh=200,
             overlap_wh=0,
-            overlap_filter=sv.OverlapFilter.NONE,
+            overlap_filter=sv.OverlapFilter.KEEP_ALL,
             compact_masks=True,
         )
         result = slicer(image)

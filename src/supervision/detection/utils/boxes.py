@@ -3,7 +3,7 @@ from typing import Any, cast
 import numpy as np
 import numpy.typing as npt
 
-from supervision.detection.utils.iou_and_nms import box_iou_batch
+from supervision.detection.utils.iou import box_iou_batch
 from supervision.geometry.core import Position
 
 # Built once: subscripting `npt.NDArray[...]` inside `cast` costs ~1.5 µs per call.
@@ -188,7 +188,7 @@ def _sort_box_corners(
 
     `Detections.xyxy` is defined as `(x_min, y_min, x_max, y_max)`, and every
     box operation in the library relies on that ordering:
-    :func:`~supervision.detection.utils.iou_and_nms.box_iou_batch`
+    :func:`~supervision.detection.utils.iou.box_iou_batch`
     clamps its intersection widths at zero, so a box whose corners arrive
     swapped scores an IoU of `0` even against itself. The box area calculation
     hides the problem rather than surfacing it, because negating both sides leaves
@@ -222,7 +222,7 @@ def _sort_box_corners(
 
 
 def _add_integer_offset(
-    coordinates: npt.NDArray[np.number], offset: npt.NDArray[np.integer]
+    coordinates: npt.NDArray[np.number], offset: npt.NDArray[np.number]
 ) -> npt.NDArray[np.number]:
     """Add an offset to coordinates without wrapping integer values.
 
@@ -233,7 +233,7 @@ def _add_integer_offset(
 
     Args:
         coordinates: Coordinate array to translate.
-        offset: Integer offset, broadcastable to the shape of `coordinates`.
+        offset: Numeric offset, broadcastable to the shape of `coordinates`.
 
     Returns:
         Translated coordinates.
@@ -493,8 +493,8 @@ def _oriented_box_anchors(
         Anchor coordinates as an array of shape `(N, 2)`.
 
     Raises:
-        ValueError: If `xyxyxyxy` does not have shape `(N, 4, 2)`, or the anchor
-            is not supported.
+        ValueError: If `xyxyxyxy` does not have shape `(N, 4, 2)`.
+        ValueError: If the anchor is not supported.
 
     Note:
         Corners must be in consecutive winding order (clockwise or

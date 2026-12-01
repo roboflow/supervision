@@ -397,6 +397,53 @@ class TestLoadPascalVocDeterministicClasses:
             p: _class_ids(d) for p, d in second[2].items()
         }
 
+    def test_classes_sorted_across_files(self, tmp_path: Path) -> None:
+        """Class ids follow sorted names, not the file a class first appears in."""
+        images_dir = tmp_path / "images"
+        images_dir.mkdir()
+        annotations_dir = tmp_path / "annotations"
+        annotations_dir.mkdir()
+        _write_voc_sample(images_dir, annotations_dir, "a_img", ["zebra"])
+        _write_voc_sample(images_dir, annotations_dir, "b_img", ["mango", "ant"])
+
+        classes, image_paths, annotations = load_pascal_voc_annotations(
+            images_directory_path=str(images_dir),
+            annotations_directory_path=str(annotations_dir),
+        )
+
+        assert classes == ["ant", "mango", "zebra"]
+        assert [_class_ids(annotations[path]) for path in image_paths] == [[2], [1, 0]]
+
+    def test_splits_with_same_classes_get_same_class_ids(self, tmp_path: Path) -> None:
+        """Two splits holding the same classes in a different file order agree."""
+        datasets = []
+        for split, first, second in [
+            ("train", "person", "car"),
+            ("valid", "car", "person"),
+        ]:
+            images_dir = tmp_path / split / "images"
+            images_dir.mkdir(parents=True)
+            annotations_dir = tmp_path / split / "annotations"
+            annotations_dir.mkdir(parents=True)
+            _write_voc_sample(images_dir, annotations_dir, "a_img", [first])
+            _write_voc_sample(images_dir, annotations_dir, "b_img", [second])
+            datasets.append(
+                DetectionDataset.from_pascal_voc(
+                    images_directory_path=str(images_dir),
+                    annotations_directory_path=str(annotations_dir),
+                )
+            )
+
+        train, valid = datasets
+        assert train.classes == valid.classes == ["car", "person"]
+        for dataset, names in [(train, ["person", "car"]), (valid, ["car", "person"])]:
+            loaded = [
+                dataset.classes[class_id]
+                for path in dataset.image_paths
+                for class_id in _class_ids(dataset.annotations[path])
+            ]
+            assert loaded == names
+
 
 class TestLoadPascalVocBackgroundImages:
     """Regression tests for VOC images that contain no annotated objects."""
@@ -988,6 +1035,103 @@ class TestAsPascalVocMaskWithHole:
         )
         dataset = DetectionDataset(
             classes=["ring"], images=[image_path], annotations={image_path: detections}
+        )
+
+        dataset.as_pascal_voc(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "annotations"),
+        )
+        reloaded = DetectionDataset.from_pascal_voc(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "annotations"),
+            force_masks=True,
+        )
+
+        result = next(iter(reloaded.annotations.values()))
+        assert len(result) == 1
+        np.testing.assert_array_equal(result.mask, mask)
+
+    def test_simplified_export_keeps_hole_behind_thin_walls(
+        self, tmp_path: Path, ragged_mask_with_hole: np.ndarray
+    ) -> None:
+        """A ragged mask exports with simplification instead of raising."""
+        mask = ragged_mask_with_hole[np.newaxis, ...]
+        image_path = str(tmp_path / "source" / "ragged.png")
+        Path(image_path).parent.mkdir()
+        cv2.imwrite(image_path, np.zeros((10, 7, 3), dtype=np.uint8))
+        detections = Detections(
+            xyxy=np.array([[1, 1, 5, 8]], dtype=np.float32),
+            class_id=np.array([0]),
+            mask=mask,
+        )
+        dataset = DetectionDataset(
+            classes=["blob"], images=[image_path], annotations={image_path: detections}
+        )
+
+        dataset.as_pascal_voc(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "annotations"),
+            approximation_percentage=0.5,
+        )
+        reloaded = DetectionDataset.from_pascal_voc(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "annotations"),
+            force_masks=True,
+        )
+
+        result = next(iter(reloaded.annotations.values()))
+        assert len(result) == 1
+        np.testing.assert_array_equal(result.mask, mask)
+
+
+class TestAsPascalVocMaskWithDisconnectedParts:
+    """Tests for exporting a mask made of disconnected parts to Pascal VOC."""
+
+    @staticmethod
+    def _two_part_mask() -> np.ndarray:
+        """Return one object split into two parts, as an occluder would leave it."""
+        mask = np.zeros((1, 100, 120), dtype=bool)
+        mask[0, 10:31, 70:81] = True
+        mask[0, 60:91, 90:111] = True
+        return mask
+
+    def test_writes_parts_as_polygons_of_one_object(self) -> None:
+        """Both parts are polygons of one object whose box spans them."""
+        detections = Detections(
+            xyxy=np.array([[70, 10, 111, 91]], dtype=np.float32),
+            class_id=np.array([0]),
+            mask=self._two_part_mask(),
+        )
+
+        xml_string = detections_to_pascal_voc(
+            detections,
+            classes=["person"],
+            filename="image.png",
+            image_shape=(100, 120, 3),
+        )
+
+        objects = ElementTree.fromstring(xml_string).findall("object")
+        assert len(objects) == 1
+        assert len(objects[0].findall("polygon")) == 2
+        box = _find(objects[0], "bndbox")
+        actual = [box.findtext(tag) for tag in ("xmin", "ymin", "xmax", "ymax")]
+        assert actual == ["71", "11", "111", "91"]
+
+    def test_round_trip_keeps_one_instance(self, tmp_path: Path) -> None:
+        """A mask with two disconnected parts reloads as one detection."""
+        image_path = str(tmp_path / "source" / "occluded.png")
+        Path(image_path).parent.mkdir()
+        cv2.imwrite(image_path, np.zeros((100, 120, 3), dtype=np.uint8))
+        mask = self._two_part_mask()
+        detections = Detections(
+            xyxy=np.array([[70, 10, 111, 91]], dtype=np.float32),
+            class_id=np.array([0]),
+            mask=mask,
+        )
+        dataset = DetectionDataset(
+            classes=["person"],
+            images=[image_path],
+            annotations={image_path: detections},
         )
 
         dataset.as_pascal_voc(
