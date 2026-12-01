@@ -16,6 +16,7 @@ from supervision.detection.compact_mask import (
 from supervision.detection.utils.converters import (
     MIN_POLYGON_POINT_COUNT,
     polygon_to_mask,
+    xyxy_to_polygons,
 )
 from supervision.draw.color import Color
 from supervision.draw.utils import (
@@ -221,6 +222,47 @@ def _validate_shape(
         )
 
 
+def _footprint_polygons(detections: Detections) -> npt.NDArray[np.float64]:
+    """Return detection footprints as an ``(N, 4, 2)`` corner array (transform path).
+
+    Oriented boxes stored in ``data[ORIENTED_BOX_COORDINATES]`` are used directly
+    after shape validation. Axis-aligned boxes are filtered to those with positive
+    truncated width and height, then converted to four inclusive corners
+    (``x2 - 1``, ``y2 - 1``) so that :func:`_polygons_union_mask` covers the same
+    pixels as :func:`_boxes_union_mask` with its half-open convention.
+
+    Args:
+        detections: Detections whose footprints are extracted.
+
+    Returns:
+        Corner array of shape ``(M, 4, 2)`` as float64, where ``M`` is the number
+            of detections with positive truncated area (``M`` <= ``N``).
+
+    Raises:
+        ValueError: If the oriented box corners are not of shape ``(N, 4, 2)``.
+    """
+    if ORIENTED_BOX_COORDINATES in detections.data:
+        polygons = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+        _validate_shape(
+            polygons.shape,
+            (len(detections), 4, 2),
+            f"data[{ORIENTED_BOX_COORDINATES!r}]",
+        )
+        return polygons.astype(np.float64)
+    xyxy = detections.xyxy.astype(np.float64)
+    # Drop degenerate boxes (zero or negative truncated width/height) before -1,
+    # mirroring _boxes_union_mask which filters edges[:, 2] > edges[:, 0] etc.
+    truncated = np.trunc(xyxy)
+    positive_w = truncated[:, 2] > truncated[:, 0]
+    positive_h = truncated[:, 3] > truncated[:, 1]
+    xyxy = xyxy[positive_w & positive_h]
+    # Truncate x2/y2 first, then subtract 1: converts half-open [x0, x1) to
+    # inclusive [x0, trunc(x1)-1] for fillPoly without rounding negative values
+    # toward zero (e.g. trunc(0.22)-1 = -1, not trunc(0.22-1) = trunc(-0.78) = 0).
+    xyxy[:, 2:] = np.trunc(xyxy[:, 2:]) - 1
+    return xyxy_to_polygons(xyxy).astype(np.float64)
+
+
 def _detections_to_union_mask(
     detections: Detections, resolution_wh: tuple[int, int]
 ) -> npt.NDArray[np.bool_]:
@@ -299,6 +341,41 @@ def _detections_to_union_mask(
         )
         return _polygons_union_mask(polygons, resolution_wh)
     return _boxes_union_mask(detections.xyxy, resolution_wh)
+
+
+def _transform_footprints_to_union_mask(
+    detections: Detections,
+    resolution_wh: tuple[int, int],
+    coord_transform: CoordinatesTransformation,
+) -> npt.NDArray[np.bool_]:
+    """Rasterize detection footprints mapped through ``coord_transform.rel_to_abs``.
+
+    Boxes are lifted to four corner points, transformed as a batch, and rasterized
+    as oriented polygons via :func:`_polygons_union_mask`. Oriented boxes are
+    transformed corner-by-corner.
+
+    Args:
+        detections: Detections whose footprints are unioned. Must not carry
+            segmentation masks; callers are expected to guard against that before
+            calling this function.
+        resolution_wh: Canvas width and height in pixels.
+        coord_transform: Per-frame camera motion;
+            :meth:`~supervision.geometry.core.CoordinatesTransformation.rel_to_abs`
+            maps current-frame points into the zone's reference frame.
+
+    Returns:
+        Boolean array of shape ``(height, width)`` marking covered pixels; all
+            `False` for empty `detections`.
+
+    Raises:
+        ValueError: If oriented box corners are not of shape ``(N, 4, 2)``.
+        ValueError: If any finite corner coordinate cannot be represented as int32.
+        ValueError: If ``coord_transform`` does not return one point per input point.
+    """
+    transformed = _transform_points(
+        _footprint_polygons(detections), coord_transform.rel_to_abs
+    )
+    return _polygons_union_mask(transformed, resolution_wh)
 
 
 class PolygonZone:
@@ -928,7 +1005,11 @@ class PolygonZone:
             else:
                 self._frames_absent[key] = frames_absent
 
-    def occupancy_ratio(self, detections: Detections) -> float:
+    def occupancy_ratio(
+        self,
+        detections: Detections,
+        coord_transform: CoordinatesTransformation | None = None,
+    ) -> float:
         """Measure which fraction of the zone's pixels the detections cover.
 
         Every detection footprint is rasterized onto one boolean canvas and the
@@ -943,16 +1024,21 @@ class PolygonZone:
         includes the pixels on its vertices, so a box ``[0, 0, 100, 100]`` covers
         exactly a zone with vertices from ``0`` to ``99``.
 
+        When ``coord_transform`` is provided, each detection's footprint is mapped
+        into the zone's reference frame with
+        :meth:`~supervision.geometry.core.CoordinatesTransformation.rel_to_abs`
+        before the intersection. Bounding boxes are lifted to four corners and
+        rasterized as oriented polygons; oriented boxes are transformed
+        corner-by-corner. Segmentation masks cannot be warped
+        here: drop the mask from ``detections`` to fall back to bounding boxes, or
+        warp it into the zone's reference frame before calling this method.
+
         The detections must be in the pixel coordinates of the frame the zone's
-        polygon was drawn on. No frame size is needed: the union is computed over
-        the zone's own
+        polygon was drawn on (or the current frame when ``coord_transform`` is
+        given). No frame size is needed: the union is computed over the zone's own
         :attr:`~supervision.detection.tools.polygon_zone.PolygonZone.mask`
         extent, so frame-sized masks are cropped to it, masks of a smaller frame
-        are zero-padded, and anything outside the zone is ignored. Camera motion
-        compensation is not supported yet: unlike
-        :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.trigger`,
-        this method takes no ``coord_transform``, so map the detections into the
-        zone's reference frame before calling it.
+        are zero-padded, and anything outside the zone is ignored.
 
         The ratio divides pixel counts, never sums of mask values: a pixel is
         covered when any detection mask is nonzero there, so non-boolean masks, which
@@ -963,12 +1049,23 @@ class PolygonZone:
 
         Args:
             detections: The detections whose combined footprint is measured.
+            coord_transform: Optional per-frame camera motion. Footprints are mapped
+                into the zone's reference frame with
+                :meth:`~supervision.geometry.core.CoordinatesTransformation.rel_to_abs`
+                before the intersection. Segmentation masks raise
+                :exc:`NotImplementedError`; drop the mask to fall back to oriented
+                boxes (if present) or bounding boxes.
 
         Returns:
             The covered share of the zone's pixels, between `0.0` and `1.0`;
                 `0.0` for empty `detections`.
 
         Raises:
+            NotImplementedError: If ``coord_transform`` is given and ``detections``
+                carry segmentation masks (dense or
+                :class:`~supervision.detection.compact_mask.CompactMask`). Drop
+                the mask to fall back to oriented boxes (if present) or bounding
+                boxes, or warp the mask into the zone's reference frame first.
             ValueError: If the zone mask is not 2D.
             ValueError: If the zone mask has no nonzero pixels, for example because
                 the polygon lies entirely at negative coordinates, even when
@@ -977,8 +1074,12 @@ class PolygonZone:
                 `N` detections.
             ValueError: If the oriented box corners are not of shape `(N, 4, 2)`,
                 with `N` detections.
-            ValueError: If the finite coordinates of the oriented box corners cannot
-                be represented as `int32` after truncation.
+            ValueError: If ``coord_transform`` is given and any finite corner
+                coordinate cannot be represented as `int32` after truncation;
+                for example, a box ``[0, 0, 1e12, 50]`` with any transform raises
+                this error even though the same box without a transform clips silently.
+            ValueError: If ``coord_transform`` does not return one point per input
+                point.
 
         Example:
             ```pycon
@@ -996,6 +1097,29 @@ class PolygonZone:
             0.0
 
             ```
+
+            With a camera that has shifted 100 pixels to the right, detections
+            arrive shifted but ``coord_transform`` maps them back. The box
+            ``[100, 0, 150, 100]`` is entirely outside the zone without a
+            transform; with the shift corrected its corners land at
+            ``[0, 0]``...``[49, 99]``, covering half the zone:
+
+            ```pycon
+            >>> class CameraShift:
+            ...     def abs_to_rel(self, p): return np.asarray(p) + [100, 0]
+            ...     def rel_to_abs(self, p): return np.asarray(p) - [100, 0]
+            >>> zone = sv.PolygonZone(
+            ...     polygon=np.array([[0, 0], [99, 0], [99, 99], [0, 99]])
+            ... )
+            >>> shifted = sv.Detections(
+            ...     xyxy=np.array([[100.0, 0.0, 150.0, 100.0]])
+            ... )
+            >>> zone.occupancy_ratio(shifted)
+            0.0
+            >>> zone.occupancy_ratio(shifted, coord_transform=CameraShift())
+            0.5
+
+            ```
         """
         _validate_shape(np.shape(self.mask), ("H", "W"), "zone mask")
         zone = self.mask.astype(bool)
@@ -1009,10 +1133,26 @@ class PolygonZone:
                 f"coordinates; got a zone mask of shape {zone.shape} with no "
                 "nonzero pixels."
             )
+        if coord_transform is not None and detections.mask is not None:
+            raise NotImplementedError(
+                "coord_transform is not supported for detections with segmentation "
+                "masks. Warp the mask array into the zone's reference frame before "
+                "calling occupancy_ratio, or drop the mask to fall back to oriented "
+                "boxes (if present) or bounding boxes."
+            )
         if len(detections) == 0:
             return 0.0
         mask_h, mask_w = zone.shape
-        occupied = _detections_to_union_mask(detections, resolution_wh=(mask_w, mask_h))
+        if coord_transform is not None:
+            occupied = _transform_footprints_to_union_mask(
+                detections,
+                resolution_wh=(mask_w, mask_h),
+                coord_transform=coord_transform,
+            )
+        else:
+            occupied = _detections_to_union_mask(
+                detections, resolution_wh=(mask_w, mask_h)
+            )
         return int(np.count_nonzero(occupied & zone)) / zone_pixels
 
 
