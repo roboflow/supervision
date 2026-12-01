@@ -3382,10 +3382,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#turn-coco-annotations-into" class="md-nav__link">
+  <a href="#turn-coco-annotations-into-svkeypoints" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Turn COCO annotations into
+        Turn COCO annotations into sv.KeyPoints
       
     </span>
   </a>
@@ -4513,7 +4513,7 @@ with ThreadPoolExecutor(max_workers=16) as pool:
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="turn-coco-annotations-into-svkeypoints">Turn COCO annotations into <code>sv.KeyPoints</code><a class="anchor-link" href="#turn-coco-annotations-into-svkeypoints">¶</a></h2><p>Each COCO person carries 17 <code>(x, y, v)</code> keypoints. We keep <code>v &gt; 0</code> as visible, since COCO evaluation counts occluded (<code>v=1</code>) and visible (<code>v=2</code>) points alike. Three extra fields bring the score in line with <code>pycocotools</code>:</p>
+<h2 id="turn-coco-annotations-into-svkeypoints">Turn COCO annotations into sv.KeyPoints<a class="anchor-link" href="#turn-coco-annotations-into-svkeypoints">¶</a></h2><p>Each COCO person carries 17 <code>(x, y, v)</code> keypoints. We keep <code>v &gt; 0</code> as visible, since COCO evaluation counts occluded (<code>v=1</code>) and visible (<code>v=2</code>) points alike. Three extra fields bring the score in line with <code>pycocotools</code>:</p>
 <ul>
 <li><code>data["area"]</code>: the annotated area, which scales OKS and sets the size buckets (medium: an area of 32² to 96² pixels, large: above 96²).</li>
 <li><code>data["iscrowd"]</code>: crowd annotations, where one label covers a group of people. They act as ignore regions: predictions that match them are not counted as false positives.</li>
@@ -5096,7 +5096,7 @@ class ids 1 vs 0: mAP50-95 = 0.000
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 16, 2026 22:36:06 UTC">November 16, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 13:30:24 UTC">December 1, 2026</span>
   </span>
 
     
@@ -5124,9 +5124,9 @@ class ids 1 vs 0: mAP50-95 = 0.000
     
     <nav>
       
-        <a href="https://github.com/8rulerstar" class="md-author" title="@8rulerstar">
+        <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
           
-          <img src="https://avatars.githubusercontent.com/u/190670431?v=4&size=72" alt="8rulerstar">
+          <img src="https://avatars.githubusercontent.com/u/69796643?v=4&size=72" alt="jmurel">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -5134,21 +5134,21 @@ class ids 1 vs 0: mAP50-95 = 0.000
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/8rulerstar" class="md-author" title="@8rulerstar">
+          
+          <img src="https://avatars.githubusercontent.com/u/190670431?v=4&size=72" alt="8rulerstar">
+        </a>
+      
         <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
           <img src="https://avatars.githubusercontent.com/u/6035284?u=7c22640672aa21785bef224ee8cee1a52e5fc1c1&v=4&size=72" alt="Jirka Borovec">
-        </a>
-      
-        <a href="https://github.com/claude%5Bbot%5D" class="md-author" title="@claude[bot]">
-          
-          <img src="https://avatars.githubusercontent.com/in/1236702?v=4&size=72" alt="GitHub user">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/notebooks/evaluate-pose-estimation.ipynb" class="md-author md-author--more">
-            +1
+            +2
           </a>
         
       

@@ -3456,10 +3456,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#vitpose_1" class="md-nav__link">
+  <a href="#vitpose-large" class="md-nav__link">
     <span class="md-ellipsis">
       
-        ViTPose++
+        ViTPose++-large
       
     </span>
   </a>
@@ -3489,10 +3489,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#colour-keypoints-with-and" class="md-nav__link">
+  <a href="#colour-keypoints-with-colorpalette-and-colorlookup" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Colour keypoints with and
+        Colour keypoints with ColorPalette and ColorLookup
       
     </span>
   </a>
@@ -5614,7 +5614,7 @@ print(f"xy: {vitpose_key_points.xy.shape}")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="vitpose">ViTPose++<a class="anchor-link" href="#vitpose">¶</a></h2><p>ViTPose++ is the larger follow-up, trained on several pose datasets at once. It keeps one expert per dataset inside the model, so the forward pass needs to know which expert to use. Index <code>0</code> selects the COCO expert, which predicts the same 17 joints as the other models. The processor, post-processing and supervision call do not change.</p>
+<h2 id="vitpose-large">ViTPose++-large<a class="anchor-link" href="#vitpose-large">¶</a></h2><p>ViTPose++ is the larger follow-up, trained on several pose datasets at once. It keeps one expert per dataset inside the model, so the forward pass needs to know which expert to use. Index <code>0</code> selects the COCO expert, which predicts the same 17 joints as the other models. The processor, post-processing and supervision call do not change.</p>
 </div>
 </div>
 </div>
@@ -6401,7 +6401,7 @@ YOLO26m-pose               12 people, 12 matched, mean 2.4px
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="colour-keypoints-with-colorpalette-and-colorlookup">Colour keypoints with <code>ColorPalette</code> and <code>ColorLookup</code><a class="anchor-link" href="#colour-keypoints-with-colorpalette-and-colorlookup">¶</a></h2><p>So far every skeleton was coloured by person. The vertex, edge and label annotators accept an <code>sv.ColorPalette</code> and a <code>color_lookup</code> that decides which palette entry each keypoint receives:</p>
+<h2 id="colour-keypoints-with-colorpalette-and-colorlookup">Colour keypoints with ColorPalette and ColorLookup<a class="anchor-link" href="#colour-keypoints-with-colorpalette-and-colorlookup">¶</a></h2><p>So far every skeleton was coloured by person. The vertex, edge and label annotators accept an <code>sv.ColorPalette</code> and a <code>color_lookup</code> that decides which palette entry each keypoint receives:</p>
 <ul>
 <li><code>sv.ColorLookup.INDEX</code>: one colour per person, in the order the model returned them.</li>
 <li><code>sv.ColorLookup.CLASS</code>: one colour per class id. All people share class <code>0</code> here, so they share one colour.</li>
@@ -7154,7 +7154,7 @@ sv.plot_images_grid(
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 17:42:08 UTC">November 26, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 13:30:24 UTC">December 1, 2026</span>
   </span>
 
     
@@ -7182,9 +7182,9 @@ sv.plot_images_grid(
     
     <nav>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/69796643?v=4&size=72" alt="jmurel">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -7192,17 +7192,23 @@ sv.plot_images_grid(
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+          
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+        </a>
+      
         <a href="https://github.com/claude%5Bbot%5D" class="md-author" title="@claude[bot]">
           
           <img src="https://avatars.githubusercontent.com/in/1236702?v=4&size=72" alt="GitHub user">
         </a>
       
-        <a href="https://github.com/codex" class="md-author" title="@codex">
-          
-          <img src="https://avatars.githubusercontent.com/u/267193182?u=8d933ea4ecf726d71bfa940532b8cf8f04ee0ab3&v=4&size=72" alt="Codex">
-        </a>
       
       
+        
+          <a href="https://github.com/roboflow/supervision/blob/develop/docs/notebooks/keypoint-detection.ipynb" class="md-author md-author--more">
+            +1
+          </a>
+        
       
     </nav>
   </span>

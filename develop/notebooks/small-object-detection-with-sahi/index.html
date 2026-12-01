@@ -25,7 +25,7 @@
     
     
       
-        <title>Detect Small Objects with - Supervision</title>
+        <title>Detect Small Objects with supervision.InferenceSlicer - Supervision</title>
       
     
     
@@ -192,7 +192,7 @@
     {
       "@type": "ListItem",
       "position": 2,
-      "name": "Detect Small Objects with",
+      "name": "Detect Small Objects with supervision.InferenceSlicer",
       "item": "https://supervision.roboflow.com/latest/notebooks/small-object-detection-with-sahi/"
     }
   ]
@@ -203,7 +203,7 @@
 
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Supervision" />
-<meta property="og:title" content="Detect Small Objects with" />
+<meta property="og:title" content="Detect Small Objects with supervision.InferenceSlicer" />
 <meta property="og:description" content="Model-agnostic Python library for computer vision. Annotate, track, filter, and export detections from supported model outputs including RF-DETR, Roboflow Inference, Transformers, SAM, Detectron2, MMDetection, Ultralytics, and VLM parsers." />
 <meta property="og:url" content="https://supervision.roboflow.com/latest/notebooks/small-object-detection-with-sahi/" />
 <meta property="og:image" content="https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png" />
@@ -213,7 +213,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:site" content="@roboflow" />
 <meta name="twitter:creator" content="@roboflow" />
-<meta name="twitter:title" content="Detect Small Objects with" />
+<meta name="twitter:title" content="Detect Small Objects with supervision.InferenceSlicer" />
 <meta name="twitter:description" content="Model-agnostic Python library for computer vision. Annotate, track, filter, and export detections from supported model outputs including RF-DETR, Roboflow Inference, Transformers, SAM, Detectron2, MMDetection, Ultralytics, and VLM parsers." />
 <meta name="twitter:image" content="https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png" />
 <meta name="twitter:image:alt" content="Supervision computer vision Python library by Roboflow" />
@@ -250,7 +250,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#detect-small-objects-with" class="md-skip">
+        <a href="#detect-small-objects-with-supervisioninferenceslicer" class="md-skip">
           Skip to content
         </a>
       
@@ -334,7 +334,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
             </a>
             
-              Detect Small Objects with
+              Detect Small Objects with supervision.InferenceSlicer
             
           </span>
         </div>
@@ -3454,15 +3454,15 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#using-for-small-object-detection" class="md-nav__link">
+  <a href="#using-svinferenceslicer-for-small-object-detection" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Using for small object detection
+        Using sv.InferenceSlicer for small object detection
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Using for small object detection">
+    <nav class="md-nav" aria-label="Using sv.InferenceSlicer for small object detection">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -3482,15 +3482,15 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#slicing-our-image-with" class="md-nav__link">
+  <a href="#slicing-our-image-with-supervision" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Slicing our image with
+        Slicing our image with supervision
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Slicing our image with">
+    <nav class="md-nav" aria-label="Slicing our image with supervision">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -3527,10 +3527,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
-  <a href="#run-inference-on-a-sliced-image-with" class="md-nav__link">
+  <a href="#run-inference-on-a-sliced-image-with-supervision" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Run Inference on a Sliced Image With
+        Run Inference on a Sliced Image With supervision
       
     </span>
   </a>
@@ -4368,7 +4368,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h1 id="detect-small-objects-with-supervisioninferenceslicer">Detect Small Objects with <code>supervision.InferenceSlicer</code><a class="anchor-link" href="#detect-small-objects-with-supervisioninferenceslicer">¶</a></h1><p><a href="https://colab.research.google.com/github/roboflow/supervision/blob/develop/docs/notebooks/small-object-detection-with-sahi.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg"/></a>
+<h1 id="detect-small-objects-with-supervisioninferenceslicer">Detect Small Objects with supervision.InferenceSlicer<a class="anchor-link" href="#detect-small-objects-with-supervisioninferenceslicer">¶</a></h1><p><a href="https://colab.research.google.com/github/roboflow/supervision/blob/develop/docs/notebooks/small-object-detection-with-sahi.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg"/></a>
 <a href="https://blog.roboflow.com/detect-small-objects/"><img alt="Roboflow" src="https://raw.githubusercontent.com/roboflow-ai/notebooks/main/assets/badges/roboflow-blogpost.svg"/></a>
 <a href="https://arxiv.org/abs/2202.06934"><img alt="arXiv" src="https://img.shields.io/badge/arXiv-2401.17270-b31b1b.svg"/></a></p>
 <p>This cookbook shows how to use <a href="https://arxiv.org/abs/2202.06934">Slicing Aided Hyper Inference (SAHI) </a> for small object detection with <code>supervision</code>.</p>
@@ -4783,7 +4783,7 @@ sv.plot_images_grid(
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="using-svinferenceslicer-for-small-object-detection">Using <code>sv.InferenceSlicer</code> for small object detection<a class="anchor-link" href="#using-svinferenceslicer-for-small-object-detection">¶</a></h2><p>The <code>InferenceSlicer</code> is a utility for performing slicing-based inference on large images, particularly useful for detecting small objects. It divides a large image into smaller slices, runs inference on each slice, and then merges the results to form the final detections for the entire image. This method, known as Slicing Aided Hyper Inference (SAHI), improves detection accuracy by focusing on smaller regions where small objects might be missed in a full-scale inference.</p>
+<h2 id="using-svinferenceslicer-for-small-object-detection">Using sv.InferenceSlicer for small object detection<a class="anchor-link" href="#using-svinferenceslicer-for-small-object-detection">¶</a></h2><p>The <code>InferenceSlicer</code> is a utility for performing slicing-based inference on large images, particularly useful for detecting small objects. It divides a large image into smaller slices, runs inference on each slice, and then merges the results to form the final detections for the entire image. This method, known as Slicing Aided Hyper Inference (SAHI), improves detection accuracy by focusing on smaller regions where small objects might be missed in a full-scale inference.</p>
 <h3 id="key-features">Key Features:<a class="anchor-link" href="#key-features">¶</a></h3><ul>
 <li><strong>Slicing Strategy</strong>: Divides an image into smaller slices with configurable sizes and overlaps.</li>
 <li><strong>Overlap Management</strong>: Supports different overlap strategies (ratio-based or pixel-based) to ensure smooth transitions between slices.</li>
@@ -4818,7 +4818,7 @@ sv.plot_images_grid(
 <span class="n">detections</span> <span class="o">=</span> <span class="n">slicer</span><span class="p">(</span><span class="n">image</span><span class="p">)</span>
 </pre></div>
 <p>Check the documentation of <code>sv.InferenceSlicer</code> <a href="https://supervision.roboflow.com/develop/detection/tools/inference_slicer/">here</a>.</p>
-<h2 id="slicing-our-image-with-supervision">Slicing our image with <code>supervision</code><a class="anchor-link" href="#slicing-our-image-with-supervision">¶</a></h2><p>Let’s begin by visualizing how these tiles would appear on our image. Let's start with a small set of 2x2 tiles, with a zero overlap both vertically (height) and horizontally (width) between the tiles. The final values of these parameters will ultimately depend on your use case, so trial and error is encouraged!</p>
+<h2 id="slicing-our-image-with-supervision">Slicing our image with supervision<a class="anchor-link" href="#slicing-our-image-with-supervision">¶</a></h2><p>Let’s begin by visualizing how these tiles would appear on our image. Let's start with a small set of 2x2 tiles, with a zero overlap both vertically (height) and horizontally (width) between the tiles. The final values of these parameters will ultimately depend on your use case, so trial and error is encouraged!</p>
 <p>Some of the methods below are for visualizing the tiles and overlapping. You'll only need the <code>calculate_tile_size</code> method in your application to calculate the size of the tiles.</p>
 <h3 id="utility-functions-for-visualizing-tiles">Utility functions for visualizing tiles<a class="anchor-link" href="#utility-functions-for-visualizing-tiles">¶</a></h3>
 </div>
@@ -5213,7 +5213,7 @@ Tile 4
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p>You can see that the image has been sliced into four different tiles. Next, each tile will be independently processed by the model, and supervision will merge all the predictions into a coherent set of detections. Notice that we're not using overlapping in at this time (more on that later).</p>
-<h3 id="run-inference-on-a-sliced-image-with-supervision">Run Inference on a Sliced Image With <code>supervision</code><a class="anchor-link" href="#run-inference-on-a-sliced-image-with-supervision">¶</a></h3><p>Running inference on slices of your image is easy with the class <code>InferenceSlicer</code> from <a href="https://supervision.roboflow.com/latest/detection/tools/inference_slicer/#inferenceslicer">Supervision</a>. This API from Roboflow divides a larger image into smaller slices, performs inference on each slice, and then merges the detections into a single <code>detections</code> object.</p>
+<h3 id="run-inference-on-a-sliced-image-with-supervision">Run Inference on a Sliced Image With supervision<a class="anchor-link" href="#run-inference-on-a-sliced-image-with-supervision">¶</a></h3><p>Running inference on slices of your image is easy with the class <code>InferenceSlicer</code> from <a href="https://supervision.roboflow.com/latest/detection/tools/inference_slicer/#inferenceslicer">Supervision</a>. This API from Roboflow divides a larger image into smaller slices, performs inference on each slice, and then merges the detections into a single <code>detections</code> object.</p>
 </div>
 </div>
 </div>
@@ -5825,7 +5825,7 @@ sv.plot_images_grid(
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 18, 2026 11:03:26 UTC">November 18, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 13:30:24 UTC">December 1, 2026</span>
   </span>
 
     
@@ -5853,9 +5853,9 @@ sv.plot_images_grid(
     
     <nav>
       
-        <a href="https://github.com/Raed2180416" class="md-author" title="@Raed2180416">
+        <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
           
-          <img src="https://avatars.githubusercontent.com/u/91275175?v=4&size=72" alt="Raed2180416">
+          <img src="https://avatars.githubusercontent.com/u/69796643?v=4&size=72" alt="jmurel">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -5863,21 +5863,21 @@ sv.plot_images_grid(
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/Raed2180416" class="md-author" title="@Raed2180416">
+          
+          <img src="https://avatars.githubusercontent.com/u/91275175?v=4&size=72" alt="Raed2180416">
+        </a>
+      
         <a href="https://github.com/lidongze1002" class="md-author" title="@lidongze1002">
           
           <img src="https://avatars.githubusercontent.com/u/234317428?v=4&size=72" alt="lidongze1002">
-        </a>
-      
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
-          
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/notebooks/small-object-detection-with-sahi.ipynb" class="md-author md-author--more">
-            +8
+            +9
           </a>
         
       
