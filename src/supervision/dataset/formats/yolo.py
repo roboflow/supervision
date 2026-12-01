@@ -149,8 +149,7 @@ def _polygons_to_compact_masks(
     :func:`~supervision.dataset.formats.yolo._polygons_to_masks`. Each polygon is
     rasterized full-frame and encoded by
     :func:`~supervision.detection.shapes.compact_mask._polygon_to_compact_mask` before
-    the
-    next one is drawn, so the temporary memory stays bounded by a few frame-sized
+    the next one is drawn, so the temporary memory stays bounded by a few frame-sized
     buffers whatever the number of polygons, and a dense ``(N, H, W)`` stack is never
     constructed.
     """
@@ -912,8 +911,8 @@ def detections_to_yolo_annotations(
         merge_segments: When ``True`` (default), multiple disconnected polygon
             contours belonging to a single detection mask are joined using zero-width
             seams via
-            :func:`~supervision.detection.shapes.polygons.merge_multi_segment`,
-            emitting exactly one YOLO polygon line per detection. When ``False``, each
+            :func:`~supervision.detection.shapes.polygons.merge_multi_segment`, emitting
+            exactly one YOLO polygon line per detection. When ``False``, each
             disconnected contour is exported on its own separate line.
 
     Returns:

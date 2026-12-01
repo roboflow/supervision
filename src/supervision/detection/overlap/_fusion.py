@@ -843,10 +843,9 @@ def _fuse_single_class_oriented_boxes(
     """Cluster and fuse the oriented boxes of one class with Weighted Box Fusion.
 
     Follows :func:`~supervision.detection.overlap._fusion._fuse_single_class_boxes`:
-    boxes
-    are visited in descending score order, each joins the cluster whose current
-    fused box it overlaps most (when above the threshold) or starts a new one, and
-    the overlap is measured with
+    boxes are visited in descending score order, each joins the cluster whose current
+    fused box it overlaps most (when above the threshold) or starts a new one, and the
+    overlap is measured with
     :func:`~supervision.detection.overlap.iou.oriented_box_iou_batch` against the
     running fused polygon.
 
@@ -1046,8 +1045,7 @@ def _oriented_box_weighted_fusion_clusters(
 
     The oriented counterpart of
     :func:`~supervision.detection.overlap._fusion._box_weighted_fusion_clusters`: the
-    same
-    per-class clustering, `num_models` rescale and stable descending-score order,
+    same per-class clustering, `num_models` rescale and stable descending-score order,
     with each cluster fused in the frame of its seed.
 
     Args:

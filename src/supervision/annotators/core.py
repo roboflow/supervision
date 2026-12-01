@@ -545,9 +545,8 @@ def _paint_masks_by_area(
 
     Smaller masks are drawn on top of larger ones.
     :class:`~supervision.detection.shapes.compact_mask.CompactMask` detections are
-    painted
-    into their bounding-box crop only, avoiding a full `(H, W)`
-    allocation per mask; dense masks fall back to full-frame boolean indexing.
+    painted into their bounding-box crop only, avoiding a full `(H, W)` allocation per
+    mask; dense masks fall back to full-frame boolean indexing.
 
     Args:
         canvas: Image array painted in place: BGR of shape ``(H, W, 3)``, or

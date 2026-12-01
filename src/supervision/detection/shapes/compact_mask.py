@@ -835,33 +835,26 @@ class CompactMask:
     * ``np.asarray(mask)`` → dense ``(N, H, W)`` bool array (numpy interop).
     * ``mask.shape``, ``mask.dtype``, ``mask.area`` — match the dense API.
 
-    :class:`~supervision.detection.shapes.compact_mask.CompactMask` is **not** a
-    drop-in ``np.ndarray`` replacement.
-    When you need to call arbitrary ndarray methods (``astype``, ``reshape``,
-    ``ravel``, ``any``, ``all``, …) call
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask` is **not** a drop-in
+    ``np.ndarray`` replacement. When you need to call arbitrary ndarray methods
+    (``astype``, ``reshape``, ``ravel``, ``any``, ``all``, …) call
     :meth:`~supervision.detection.shapes.compact_mask.CompactMask.to_dense` first:
     ``cm.to_dense().astype(np.uint8)``.
     :meth:`~supervision.detection.shapes.compact_mask.CompactMask.to_dense` is the
-    single
-    explicit materialisation boundary.
+    single explicit materialisation boundary.
 
     .. note:: **RLE encoding — COCO / pycocotools pixel-scan order**
 
         :class:`~supervision.detection.shapes.compact_mask.CompactMask` uses
         **column-major
-        (Fortran-order, F-order)**
-        run-lengths scoped to each mask's bounding-box crop, matching the
-        pixel-scan order used by the COCO API (pycocotools).  The crop scope
+        (Fortran-order, F-order)** run-lengths scoped to each mask's bounding-box crop,
+        matching the pixel-scan order used by the COCO API (pycocotools). The crop scope
         still differs from the full-image scope used by pycocotools, so a
         :class:`~supervision.detection.shapes.compact_mask.CompactMask` RLE cannot be
-        passed
-        directly to
-        ``maskUtils.iou()`` or ``maskUtils.decode()`` without re-scoping to
-        the full canvas. Use
+        passed directly to ``maskUtils.iou()`` or ``maskUtils.decode()`` without
+        re-scoping to the full canvas. Use
         :meth:`~supervision.detection.shapes.compact_mask.CompactMask.to_dense` to
-        obtain a
-        standard boolean
-        array for pycocotools interop.
+        obtain a standard boolean array for pycocotools interop.
 
         This scan order is part of CompactMask's internal RLE representation.
         Switching from row-major (C-order) to column-major (F-order) is a
@@ -871,14 +864,12 @@ class CompactMask:
         external storage of ``._rles``.  Older stored RLE arrays will decode
         incorrectly under the new convention.
 
-        Migration note: load or decode legacy masks with the older version,
-        materialize them to dense boolean arrays, and then re-encode them
-        with the current version (for example via
+        Migration note: load or decode legacy masks with the older version, materialize
+        them to dense boolean arrays, and then re-encode them with the current version
+        (for example via
         :meth:`~supervision.detection.shapes.compact_mask.CompactMask.to_dense` followed
-        by
-        :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_dense`)
-        before
-        persisting them again.
+        by :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_dense`)
+        before persisting them again.
 
     Args:
         rles: List of N int32 run-length arrays.
@@ -929,8 +920,7 @@ class CompactMask:
         image_shape: tuple[int, int],
     ) -> CompactMask:
         """Create a :class:`~supervision.detection.shapes.compact_mask.CompactMask` from
-        a
-        dense ``(N, H, W)`` bool array.
+        a dense ``(N, H, W)`` bool array.
 
         Bounding boxes are clipped to image bounds and interpreted in the
         supervision ``xyxy`` convention (inclusive max coordinates). A
@@ -1072,8 +1062,7 @@ class CompactMask:
         image_shape: tuple[int, int],
     ) -> CompactMask:
         """Create a :class:`~supervision.detection.shapes.compact_mask.CompactMask` from
-        full-
-        frame COCO RLE masks.
+        full-frame COCO RLE masks.
 
         Transcodes full-image COCO RLE payloads into the crop-scoped RLE format
         used by :class:`~supervision.detection.shapes.compact_mask.CompactMask`. The
@@ -1879,13 +1868,12 @@ class CompactMask:
         new_image_shape: tuple[int, int],
     ) -> CompactMask:
         """Return a new :class:`~supervision.detection.shapes.compact_mask.CompactMask`
-        with
-        adjusted offsets and image shape.
+        with adjusted offsets and image shape.
 
         Used by
-        :class:`~supervision.detection.inference.inference_slicer.InferenceSlicer`
-        to relocate tile-local masks into full-image coordinates without
-        materialising the dense ``(N, H, W)`` array.
+        :class:`~supervision.detection.inference.inference_slicer.InferenceSlicer` to
+        relocate tile-local masks into full-image coordinates without materialising the
+        dense ``(N, H, W)`` array.
 
         Args:
             dx: Pixels to add to every mask's ``x1`` offset.
@@ -2146,8 +2134,7 @@ def _polygon_to_compact_mask(
 
     Returns:
         A :class:`~supervision.detection.shapes.compact_mask.CompactMask` holding one
-        mask of
-        shape ``(1, height, width)``.
+        mask of shape ``(1, height, width)``.
 
     Examples:
         ```pycon

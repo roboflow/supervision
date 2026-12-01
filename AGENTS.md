@@ -22,11 +22,12 @@ ______________________________________________________________________
 src/supervision/
 ├── detection/
 │   ├── core.py          — Detections dataclass; all model connectors as classmethods
-│   ├── compact_mask.py  — compact mask representation
-│   ├── vlm.py           — VLM connectors (Florence-2, Gemini, Qwen, PaliGemma)
-│   ├── utils/           — pure NumPy helpers: boxes, converters, iou, masks, nms, polygons
-│   ├── line_zone.py     — LineZone
-│   └── tools/           — InferenceSlicer, PolygonZone, CSVSink, JSONSink, DetectionsSmoother
+│   ├── smoother.py      — DetectionsSmoother
+│   ├── shapes/          — pure NumPy helpers: boxes, converters, masks, polygons; CompactMask
+│   ├── overlap/         — IoU, NMS, NMM, fusion, matching
+│   ├── zones/           — LineZone, PolygonZone
+│   └── inference/       — VLM connectors (Florence-2, Gemini, Qwen, PaliGemma), InferenceSlicer, framework adapters
+├── io/                  — CSVSink, JSONSink
 ├── annotators/core.py   — BoxAnnotator, MaskAnnotator, LabelAnnotator, … each: .annotate(scene, detections)
 ├── key_points/          — KeyPoints, EdgeAnnotator, VertexAnnotator (use this, NOT keypoint/ — see §4)
 ├── tracker/             — DEPRECATED
@@ -88,7 +89,8 @@ ______________________________________________________________________
 
 **Minimum window**: deprecated APIs must remain for at least **3 minor releases** before removal. Example: deprecated in `0.29.0` → removed in `0.32.0`.
 
-- Module-level: `supervision.utils.internal.warn_deprecated` in the deprecated module's own `__init__.py`
+- Moved or renamed module: leave a file at the old path that calls `supervision._moved.moved_module` with the new modules and the public names they now hold; its `TYPE_CHECKING` imports and `__all__` keep the names typed
+- Module with no new home: `supervision.utils.internal.warn_deprecated` in the deprecated module's own `__init__.py`
 - Parameter renamed (old→new): `supervision.utils.internal.deprecated_parameter` decorator
 - Public function, method, or class: `@deprecated` from `pydeprecate`
 
@@ -143,7 +145,7 @@ def from_myframework(cls, result) -> "Detections":
     )
 ```
 
-VLM connectors go in `detection/vlm.py`, not `core.py`.
+VLM connectors go in `detection/inference/vlm.py`, not `core.py`.
 
 ______________________________________________________________________
 

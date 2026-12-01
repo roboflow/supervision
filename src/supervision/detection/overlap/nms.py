@@ -213,9 +213,8 @@ def _mask_soft_non_max_suppression(
     """Perform Soft-NMS on segmentation predictions and return decayed scores.
 
     Each confidence is rescaled by `exp(-iou**2 / sigma)` for every higher-scoring,
-    same-category overlap. IoU is computed exactly on the full-resolution masks for
-    both dense and :class:`~supervision.detection.shapes.compact_mask.CompactMask`
-    inputs.
+    same-category overlap. IoU is computed exactly on the full-resolution masks for both
+    dense and :class:`~supervision.detection.shapes.compact_mask.CompactMask` inputs.
     The behaviour of the deprecated public
     :func:`~supervision.detection.overlap.nms.mask_soft_non_max_suppression`.
 

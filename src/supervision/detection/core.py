@@ -2249,9 +2249,8 @@ class Detections:
             **Mask merge policy** — the output mask type follows these rules:
 
             * All inputs carry
-              :class:`~supervision.detection.shapes.compact_mask.CompactMask`
-              → result mask is
-              :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
+              :class:`~supervision.detection.shapes.compact_mask.CompactMask` → result
+              mask is :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
             * Mixed dense `ndarray` +
               :class:`~supervision.detection.shapes.compact_mask.CompactMask` inputs →
               dense masks are converted to
@@ -2264,15 +2263,14 @@ class Detections:
               !!! warning "Lossy conversion"
 
                   :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_dense`
-                  crops each dense mask to its detection bounding box
-                  (`xyxy`). **True pixels outside the bounding box are silently
-                  discarded.** This matches the behaviour of
-                  :meth:`~supervision.detection.core.Detections.from_inference`
-                  with `compact_masks=True`. If pixel-perfect
-                  preservation is required, ensure all inputs are already
+                  crops each dense mask to its detection bounding box (`xyxy`). **True
+                  pixels outside the bounding box are silently discarded.** This matches
+                  the behaviour of
+                  :meth:`~supervision.detection.core.Detections.from_inference` with
+                  `compact_masks=True`. If pixel-perfect preservation is required,
+                  ensure all inputs are already
                   :class:`~supervision.detection.shapes.compact_mask.CompactMask` or use
-                  the
-                  all-dense path (no
+                  the all-dense path (no
                   :class:`~supervision.detection.shapes.compact_mask.CompactMask`
                   inputs).
 

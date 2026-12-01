@@ -1552,13 +1552,10 @@ def mask_iou_batch(
     `masks_detection`.
 
     Accepts both dense ``(N, H, W)`` boolean arrays and
-    :class:`~supervision.detection.shapes.compact_mask.CompactMask` objects.
-    When both inputs are
-    :class:`~supervision.detection.shapes.compact_mask.CompactMask`,
-    the computation uses
-    :func:`~supervision.detection.overlap.iou.compact_mask_iou_batch`
-    to avoid materialising
-    full ``(N, H, W)`` arrays.
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask` objects. When both
+    inputs are :class:`~supervision.detection.shapes.compact_mask.CompactMask`, the
+    computation uses :func:`~supervision.detection.overlap.iou.compact_mask_iou_batch`
+    to avoid materialising full ``(N, H, W)`` arrays.
 
     Args:
         masks_true: 3D `np.ndarray` representing ground-truth masks.

@@ -129,8 +129,7 @@ def calculate_masks_centroids(
 
     Args:
         masks: A 3D NumPy array of shape (num_masks, height, width).
-            Each 2D array in the tensor represents a binary mask.
-            Also accepts a
+            Each 2D array in the tensor represents a binary mask. Also accepts a
             :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
 
     Returns:
