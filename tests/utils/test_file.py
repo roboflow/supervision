@@ -20,6 +20,7 @@ from supervision.utils.file import (
     read_yaml_file,
     save_json_file,
     save_text_file,
+    save_yaml_file,
 )
 
 
@@ -328,3 +329,39 @@ class TestSaveJsonFile:
         result = json.loads(file_path.read_text(encoding="utf-8"))["value"]
         assert result == expected
         assert type(result) is type(expected)
+
+
+class TestSaveYamlFile:
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(np.str_("cat"), "cat", id="numpy-string"),
+            pytest.param(np.int64(7), 7, id="numpy-integer"),
+            pytest.param(np.float32(0.5), 0.5, id="numpy-float"),
+            pytest.param(np.bool_(True), True, id="numpy-boolean"),
+            pytest.param(np.array([1, 2]), [1, 2], id="numpy-array"),
+            pytest.param(
+                np.array(["cat", "dog"]), ["cat", "dog"], id="numpy-string-array"
+            ),
+        ],
+    )
+    def test_saves_numpy_values_as_plain_yaml(
+        self, tmp_path: Path, value: Any, expected: Any
+    ) -> None:
+        """NumPy scalars and arrays load back as plain values with a safe loader."""
+        file_path = tmp_path / "data.yaml"
+
+        save_yaml_file({"value": value}, file_path)
+
+        result = read_yaml_file(file_path)["value"]
+        assert result == expected
+        assert type(result) is type(expected)
+
+    def test_saves_numpy_integer_keys_as_plain_integers(self, tmp_path: Path) -> None:
+        """NumPy integer keys, as in a YOLO `names` mapping, stay integer keys."""
+        file_path = tmp_path / "data.yaml"
+        data = {"names": {np.int64(0): "cat", np.int64(1): "dog"}}
+
+        save_yaml_file(data, file_path)
+
+        assert read_yaml_file(file_path) == {"names": {0: "cat", 1: "dog"}}

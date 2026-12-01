@@ -2129,6 +2129,20 @@ def test_save_data_yaml(tmp_path: Path) -> None:
     assert data == {"nc": 3, "names": ["dog", "cat", "horse"]}
 
 
+def test_save_data_yaml_writes_numpy_class_names_as_plain_strings(
+    tmp_path: Path,
+) -> None:
+    """Class names taken from a NumPy array, as in `class_name` data, load back."""
+    from supervision.utils.file import read_yaml_file
+
+    yaml_path = tmp_path / "data.yaml"
+    classes = list(np.array(["dog", "cat"]))
+
+    save_data_yaml(data_yaml_path=str(yaml_path), classes=classes)
+
+    assert read_yaml_file(str(yaml_path)) == {"nc": 2, "names": ["dog", "cat"]}
+
+
 _IMAGE_ORDER_STEMS = ["c", "a", "e", "b", "d"]
 
 

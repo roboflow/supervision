@@ -114,6 +114,21 @@ class NumpyJsonEncoder(json.JSONEncoder):
         return super().default(obj)
 
 
+class _NumpyYamlDumper(yaml.Dumper):
+    """YAML dumper that writes NumPy scalars and arrays as plain YAML values.
+
+    PyYAML picks a representer by exact type, so a NumPy scalar is not written as the
+    ``str``, ``int`` or ``float`` it stands for. Without this dumper it becomes a
+    ``!!python/object/apply:numpy...`` tag, which ``yaml.safe_load`` refuses to read.
+    """
+
+    def represent_data(self, data: Any) -> yaml.Node:
+        """Represent NumPy scalars and arrays as their plain Python equivalents."""
+        if isinstance(data, (np.generic, np.ndarray)):
+            data = data.tolist()
+        return super().represent_data(data)
+
+
 def list_files_with_extensions(
     directory: str | Path, extensions: Sequence[str] | None = None
 ) -> list[Path]:
@@ -301,9 +316,19 @@ def read_yaml_file(file_path: str | Path) -> dict[str, Any]:
 def save_yaml_file(data: dict[str, Any], file_path: str | Path) -> None:
     """Save a dict to a yaml file.
 
+    NumPy scalars and arrays are written as plain YAML values, so the file can be
+    read back with :func:`~supervision.utils.file.read_yaml_file` and by other safe
+    YAML loaders.
+
     Args:
         data: dict with unique keys and value as pair.
         file_path: The file path as a string or Path object.
     """
     with open(str(file_path), "w") as outfile:
-        yaml.dump(data, outfile, sort_keys=False, default_flow_style=None)
+        yaml.dump(
+            data,
+            outfile,
+            Dumper=_NumpyYamlDumper,
+            sort_keys=False,
+            default_flow_style=None,
+        )
