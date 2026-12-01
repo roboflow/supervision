@@ -52,8 +52,8 @@ def _tile_callback(tile_responses: list[dict[str, Any]]) -> Any:
     """Build a slicer callback answering each tile with its marked native response.
 
     The tile index is read from the red channel of the tile's top-left pixel, which
-    ``_marked_image`` sets to ``index + 1``, so the answer is independent of the
-    order in which the slicer visits tiles.
+    ``_marked_image`` sets to ``index + 1``, so the answer is independent of the order
+    in which the slicer visits tiles.
     """
 
     def predict(tile: np.ndarray) -> sv.Detections:

@@ -102,9 +102,7 @@ def _native_corners(
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Return axis-aligned bounds and ordered float corners of native `obb` rows."""
     try:
-        obb = np.asarray([row["obb"] for row in rows], dtype=np.float64).reshape(
-            -1, 5
-        )
+        obb = np.asarray([row["obb"] for row in rows], dtype=np.float64).reshape(-1, 5)
     except (KeyError, TypeError, ValueError, OverflowError) as error:
         raise ValueError(
             "Native OBB predictions require [cx,cy,width,height,theta] in 'obb'"
@@ -212,8 +210,8 @@ def _parse_native_obb_result(
 ]:
     """Validate frozen semantics and derive float corners from native image tuples.
 
-    Every malformed field raises `ValueError` naming that field. Tracker ids are
-    kept only when every row carries one, matching the ordinary parser.
+    Every malformed field raises `ValueError` naming that field. Tracker ids are kept
+    only when every row carries one, matching the ordinary parser.
     """
     class_heading = _frozen_class_heading(result)
     rows = _native_rows(result)
