@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- Image helpers such as `sv.crop_image` and `sv.scale_image`, and every annotator, now accept Pillow images in mode `La` (grayscale with premultiplied alpha). `sv.pillow_to_cv2` raised `ValueError: conversion from La to L not supported` for them, although it lists `La` among the modes it reduces to grayscale, and annotators could not write their result back into an `La` scene. ([#3122](https://github.com/roboflow/supervision/pull/3122))
+
 - `sv.draw_text` now copies only the region its text touches on non-BGRA views when OpenCV can't draw into the scene directly, such as `frame[..., ::-1]`, instead of the whole frame: 100 labels on a 4K view took about 4–7 s and now take about 10 ms. Mirrored and non-ASCII text, and labels whose calculated region lies entirely outside the scene, still copy the whole view; BGRA rendering is unchanged. ([#3119](https://github.com/roboflow/supervision/pull/3119))
 
 - `sv.draw_line`, `sv.draw_rectangle`, `supervision.draw.utils.draw_rounded_rectangle`, `sv.draw_polygon`, `sv.draw_filled_rectangle` and `sv.draw_filled_polygon` now copy only the region a shape touches when OpenCV can't draw into the scene directly, such as `frame[..., ::-1]`, and translucent fills on contiguous BGR, grayscale and opaque BGRA frames blend only that region unless it covers at least half of the frame. Crops OpenCV blends in place and partially transparent BGRA scenes keep their previous paths. 100 translucent boxes on a 4K frame now take about 1 ms instead of about 0.5 s, and 100 outlines on a 4K RGB view about 3 ms instead of about 5 s. Annotators and `sv.LineZoneAnnotator` still copy views as before. ([#3116](https://github.com/roboflow/supervision/pull/3116))
