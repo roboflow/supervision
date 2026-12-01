@@ -3,10 +3,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
 
+import supervision.detection.utils.nms as nms_module
+from supervision.detection.compact_mask import CompactMask, _compact_mask_union
 from supervision.detection.utils._fusion import (
     _box_weighted_box_fusion,
     _box_weighted_fusion_clusters,
@@ -20,6 +23,7 @@ from supervision.detection.utils.nms import (
     _mask_non_max_suppression,
     _mask_soft_non_max_suppression,
     _oriented_box_soft_non_max_suppression,
+    _update_mask_candidate,
     box_non_max_merge,
     mask_non_max_merge,
     oriented_box_non_max_merge,
@@ -1033,6 +1037,88 @@ def test_mask_non_max_merge_compact_mask_matches_dense_chained_union() -> None:
 
     assert sorted([sorted(group) for group in dense_result]) == [[0, 1, 2]]
     assert sorted([sorted(group) for group in compact_result]) == [[0, 1, 2]]
+
+
+#: Matched-index arrays covering unordered, single-element and int64 selections.
+_ABOVE_IDX_CASES = [
+    pytest.param(np.array([3, 1, 2]), id="unordered"),
+    pytest.param(np.array([2]), id="single-element"),
+    pytest.param(np.array([2, 0, 3], dtype=np.int64), id="int64"),
+]
+
+
+def _compact_masks_for_candidate_update() -> CompactMask:
+    """Build four compact masks with distinct crops and offsets on an 8x10 image."""
+    rectangles = [[0, 0, 4, 3], [2, 1, 7, 5], [6, 4, 10, 8], [1, 5, 3, 8]]
+    dense = np.zeros((len(rectangles), 8, 10), dtype=bool)
+    for index, (left, top, right, bottom) in enumerate(rectangles):
+        dense[index, top:bottom, left:right] = True
+    xyxy = np.array([[x1, y1, x2 - 1, y2 - 1] for x1, y1, x2, y2 in rectangles])
+    return CompactMask.from_dense(masks=dense, xyxy=xyxy, image_shape=(8, 10))
+
+
+class TestUpdateMaskCandidate:
+    """_update_mask_candidate unions matched compact masks into the candidate."""
+
+    @pytest.mark.parametrize("above_idx", _ABOVE_IDX_CASES)
+    def test_union_matches_dense_logical_or(self, above_idx: np.ndarray) -> None:
+        """The compact union of matched masks and candidate equals the dense OR."""
+        masks = _compact_masks_for_candidate_update()
+        candidate = masks[[0]]
+        dense_masks = masks.to_dense()
+        expected = np.logical_or.reduce(
+            np.concatenate([dense_masks[above_idx], dense_masks[[0]]]), axis=0
+        )
+
+        result = _update_mask_candidate(masks, candidate, above_idx)
+
+        assert isinstance(result, CompactMask)
+        np.testing.assert_array_equal(result.to_dense()[0], expected)
+
+    @pytest.mark.parametrize("above_idx", _ABOVE_IDX_CASES)
+    def test_leaves_read_only_inputs_unchanged_and_unshared(
+        self, above_idx: np.ndarray
+    ) -> None:
+        """Read-only source RLEs are not written to, nor shared with the result."""
+        masks = _compact_masks_for_candidate_update()
+        candidate = masks[[0]]
+        for rle in masks._rles:
+            rle.flags.writeable = False
+        rles_before = [rle.copy() for rle in masks._rles]
+        crop_shapes_before = masks._crop_shapes.copy()
+        offsets_before = masks._offsets.copy()
+
+        result = _update_mask_candidate(masks, candidate, above_idx)
+
+        assert isinstance(result, CompactMask)
+        for rle, rle_before in zip(masks._rles, rles_before):
+            np.testing.assert_array_equal(rle, rle_before)
+            assert not rle.flags.writeable
+        np.testing.assert_array_equal(masks._crop_shapes, crop_shapes_before)
+        np.testing.assert_array_equal(masks._offsets, offsets_before)
+        assert not any(
+            np.shares_memory(result_rle, rle)
+            for result_rle in result._rles
+            for rle in masks._rles
+        )
+
+    @pytest.mark.parametrize("above_idx", _ABOVE_IDX_CASES)
+    @patch.object(nms_module, "_compact_mask_union", wraps=_compact_mask_union)
+    def test_borrows_matched_rle_buffers_instead_of_copying(
+        self, union_spy: Mock, above_idx: np.ndarray
+    ) -> None:
+        """The union receives the very RLE arrays of the matched masks, uncopied."""
+        masks = _compact_masks_for_candidate_update()
+        candidate = masks[[0]]
+
+        _update_mask_candidate(masks, candidate, above_idx)
+
+        union_spy.assert_called_once()
+        matched, passed_candidate = union_spy.call_args.args[0]
+        assert passed_candidate is candidate
+        assert len(matched._rles) == len(above_idx)
+        for borrowed, index in zip(matched._rles, above_idx):
+            assert borrowed is masks._rles[int(index)]
 
 
 # ---------------------------------------------------------------------------

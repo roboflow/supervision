@@ -193,15 +193,18 @@ def _validate_uniform_image_shape(
     return image_shape
 
 
-#: Above this foreground-runs / crop-area ratio, runs average under two
-#: pixels each: the interval union's O(K log K) sort is costing more than a
-#: single O(area) dense pass would, so the dense path wins from here up.
-_DENSE_FALLBACK_RUN_RATIO = 0.5
+#: Interval extraction holds several int64 arrays per foreground column interval.
+#: Estimate work from RLE runs plus crop widths, including column-crossing runs,
+#: with each mask's estimate capped by its foreground pixel count.
+#: Interval work allowed per union-bbox pixel before the dense fallback is used.
+#: The value was chosen conservatively from a cost estimate, not a measured
+#: crossover. Compare against the union canvas, so simple overlapping masks cannot
+#: dilute it.
+_DENSE_FALLBACK_WORK_PER_BBOX_PIXEL = 1 / 16
 
-#: Cap on the union's bounding-box area (pixels) for the dense fallback. Keeps
-#: the fallback from decoding a full-image-sized canvas regardless of
-#: fragmentation; above this, the interval path runs instead, since its
-#: memory stays bounded by the foreground it stores, not the union extent.
+#: Cap on the union's bounding-box area (pixels) for the dense fallback. Above
+#: this, the interval path avoids allocating a canvas spanning distant crops.
+#: Within the cap, even an image-sized bbox can use the cheaper dense path.
 _DENSE_FALLBACK_MAX_PIXELS = 16 * 1024 * 1024
 
 
@@ -217,7 +220,8 @@ def _union_bbox(masks_list: list[CompactMask]) -> tuple[int, int, int, int]:
         ```pycon
         >>> import numpy as np
         >>> from supervision.detection.compact_mask import CompactMask, _union_bbox
-        >>> masks = np.ones((1, 4, 4), dtype=bool)
+        >>> masks = np.zeros((1, 10, 10), dtype=bool)
+        >>> masks[0, 3:7, 2:6] = True
         >>> xyxy = np.array([[2, 3, 5, 6]], dtype=np.float32)
         >>> cm = CompactMask.from_dense(masks, xyxy, image_shape=(10, 10))
         >>> _union_bbox([cm])
@@ -250,12 +254,17 @@ def _should_union_densely(
     masks_list: list[CompactMask],
     bbox_width: int,
     bbox_height: int,
-    image_shape: tuple[int, int],
 ) -> bool:
-    """Flag mask sets fragmented enough that dense union beats interval union.
+    """Flag mask sets whose estimated interval work favors bounded dense union.
 
-    Reads only RLE array lengths and crop shapes — no decode — so the check
-    costs O(number of masks), independent of resolution or fragmentation.
+    Compare interval work with the union canvas, not summed input areas. Adding
+    simple overlapping masks must not hide a fragmented member's interval cost.
+    Crop widths bound the additional splits when a foreground run crosses columns.
+    The first pass reads only RLE lengths and crop shapes, so it costs O(number of
+    masks). Only when that estimate reaches the threshold does a second pass cap each
+    mask's estimate by its foreground pixel count, since every emitted interval
+    holds at least one foreground pixel. That pass sums RLE values without decoding
+    any pixels, so a loose, sparse crop is not mistaken for fragmentation.
 
     Examples:
         ```pycon
@@ -265,26 +274,32 @@ def _should_union_densely(
         >>> solid = np.ones((1, 20, 20), dtype=bool)
         >>> xyxy = np.array([[0, 0, 19, 19]], dtype=np.float32)
         >>> cm = CompactMask.from_dense(solid, xyxy, image_shape=(22, 22))
-        >>> _should_union_densely([cm], 20, 20, (22, 22))
+        >>> _should_union_densely([cm], 20, 20)
         False
         >>> checkerboard = np.indices((20, 20)).sum(axis=0) % 2 == 0
         >>> cm = CompactMask.from_dense(checkerboard[None], xyxy, image_shape=(22, 22))
-        >>> _should_union_densely([cm], 20, 20, (22, 22))
+        >>> _should_union_densely([cm], 20, 20)
         True
 
         ```
     """
     bbox_area = bbox_width * bbox_height
-    if (
-        bbox_area > _DENSE_FALLBACK_MAX_PIXELS
-        or (bbox_height, bbox_width) == image_shape
-    ):
+    if bbox_area > _DENSE_FALLBACK_MAX_PIXELS:
         return False
+    threshold = _DENSE_FALLBACK_WORK_PER_BBOX_PIXEL * bbox_area
     total_runs = sum(len(rle) for cm in masks_list for rle in cm._rles)
-    total_pixels = sum(
-        int(shape[0]) * int(shape[1]) for cm in masks_list for shape in cm._crop_shapes
-    )
-    return total_pixels > 0 and total_runs > _DENSE_FALLBACK_RUN_RATIO * total_pixels
+    column_splits = sum(int(cm._crop_shapes[:, 1].sum()) for cm in masks_list)
+    if total_runs + column_splits < threshold:
+        return False
+
+    # The cheap estimate tripped: tighten it per mask before committing to dense.
+    bounded_work = 0
+    for cm in masks_list:
+        for rle, shape in zip(cm._rles, cm._crop_shapes):
+            bounded_work += min(len(rle) + int(shape[1]), _rle_area(rle))
+        if bounded_work >= threshold:
+            return True
+    return False
 
 
 def _empty_union(image_shape: tuple[int, int]) -> CompactMask:
@@ -317,8 +332,8 @@ def _dense_union(
     """Union fragmented masks via a bbox-local dense OR, retightened afterward.
 
     Decodes each input crop and ORs it into a canvas sized to the loose union
-    bbox (bounded by :data:`_DENSE_FALLBACK_MAX_PIXELS`, never the full
-    image), then trims to the actual foreground extent so the result has the
+    bbox (bounded by :data:`_DENSE_FALLBACK_MAX_PIXELS`), then trims to the
+    actual foreground extent so the result has the
     same tight-crop convention as the interval path.
 
     Example:
@@ -338,6 +353,7 @@ def _dense_union(
             local = _rle_counts_to_mask(rle, crop_h, crop_w)
             ox, oy = int(offset[0]) - x_min, int(offset[1]) - y_min
             canvas[oy : oy + crop_h, ox : ox + crop_w] |= local
+            del local
 
     rows = np.flatnonzero(canvas.any(axis=1))
     if len(rows) == 0:
@@ -363,18 +379,19 @@ def _compact_mask_union(masks_list: list[CompactMask]) -> CompactMask:
     ``masks_list`` instead of first allocating an intermediate merged
     :class:`~supervision.detection.compact_mask.CompactMask`, since only the
     union is ever needed. All stored
-    foreground is retained regardless of the detection boxes. An empty list,
-    or a list whose masks are all all-background, produces one all-background
+    foreground is retained regardless of the detection boxes. A list whose
+    masks are all all-background produces one all-background
     mask with a 1x1 crop at the image origin.
 
     Interval union scales with the number of foreground column intervals
     (O(K log K) to sort them), rather than the image or union crop area, so it
     wins for the sparse, mostly-contiguous masks real segmentation models
     produce. When the input is fragmented enough that a dense pass would be
-    cheaper — a cheap O(masks) run-count check decides this without decoding
-    anything — the union instead ORs bbox-local dense crops (bounded by
-    :data:`_DENSE_FALLBACK_MAX_PIXELS`, never the full image), preserving the
-    memory guarantee this function exists for.
+    cheaper — an O(masks) check of RLE lengths and crop widths, refined by
+    foreground pixel counts only when that check trips, decides this without
+    decoding anything — the union instead ORs bbox-local dense crops (bounded by
+    :data:`_DENSE_FALLBACK_MAX_PIXELS`, including image-sized crops within
+    that budget). Neither path constructs an N-mask dense stack.
 
     Args:
         masks_list: Non-empty list of
@@ -392,7 +409,7 @@ def _compact_mask_union(masks_list: list[CompactMask]) -> CompactMask:
     image_shape = _validate_uniform_image_shape(masks_list, action="union")
 
     bbox_x_min, bbox_y_min, bbox_width, bbox_height = _union_bbox(masks_list)
-    if _should_union_densely(masks_list, bbox_width, bbox_height, image_shape):
+    if _should_union_densely(masks_list, bbox_width, bbox_height):
         return _dense_union(
             masks_list, bbox_x_min, bbox_y_min, bbox_width, bbox_height, image_shape
         )
