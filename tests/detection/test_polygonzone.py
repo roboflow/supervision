@@ -21,6 +21,8 @@ from tests.helpers import (
     _ConstantTransform,
     _create_detections,
     _NanBeyondX,
+    _ScaleTransform,
+    _ShearXTransform,
     _ShiftTransform,
     _WrongShapeTransform,
 )
@@ -2021,3 +2023,362 @@ class TestPolygonZoneOccupancyRatio:
 
         assert ratio == pytest.approx(expected)
         assert ratio < 0.6
+
+    @pytest.mark.parametrize(
+        ("xyxy", "expected"),
+        [
+            pytest.param([5.0, 5.0, 5.0, 5.0], 0.0, id="zero-size-box"),
+            pytest.param([5.0, 5.0, 5.5, 6.0], 0.0, id="sub-pixel-width"),
+            pytest.param([0.0, 0.0, 1e12, 50.0], 0.5, id="large-box-clipped"),
+        ],
+    )
+    def test_no_transform_box_edge_cases(
+        self, xyxy: list[float], expected: float
+    ) -> None:
+        """_boxes_union_mask clips and filters degenerate or oversized boxes."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        detections = sv.Detections(xyxy=np.array([xyxy]))
+
+        ratio = zone.occupancy_ratio(detections)
+
+        assert ratio == pytest.approx(expected)
+
+
+class TestPolygonZoneOccupancyRatioWithCoordTransform:
+    """`PolygonZone.occupancy_ratio` with a per-frame `coord_transform`."""
+
+    @pytest.mark.parametrize(
+        ("xyxy", "coord_transform", "expected"),
+        [
+            # Box corners are mapped through the transform as continuous geometry,
+            # then truncated once in the reference frame; the zone covers 10000 px.
+            pytest.param(
+                [100.0, 0.0, 150.0, 100.0],
+                _ShiftTransform(100, 0),
+                0.5,
+                id="integer-shift",  # mapped to [0, 0, 50, 100]: 50 cols x 100 rows
+            ),
+            pytest.param(
+                [100.5, 0.0, 150.5, 100.0],
+                _ShiftTransform(100.5, 0),
+                0.5,
+                id="fractional-shift",  # mapped to [0, 0, 50, 100]
+            ),
+            pytest.param(
+                [100.1, 0.0, 100.9, 100.0],
+                _ShiftTransform(99.5, 0),
+                0.01,
+                id="sub-pixel-box-kept",  # mapped to [0.6, 0, 1.4, 100]: column 0
+            ),
+            pytest.param(
+                [0.0, 0.0, 50.0, 50.0],
+                _ScaleTransform(2.0),
+                1.0,
+                id="scale-up",  # mapped to [0, 0, 100, 100]: the whole zone
+            ),
+            pytest.param(
+                [0.0, 0.0, 100.0, 100.0],
+                _ScaleTransform(0.5),
+                0.25,
+                id="scale-down",  # mapped to [0, 0, 50, 50]: 2500 px
+            ),
+            pytest.param(
+                [0.0, 0.0, 33.0, 33.0],
+                _ScaleTransform(1.5),
+                0.2401,
+                id="fractional-scale-truncates",  # mapped to [0, 0, 49.5, 49.5]: 49x49
+            ),
+            pytest.param(
+                [-10.0, -10.0, 110.0, 110.0],
+                _ShiftTransform(0, 0),
+                1.0,
+                id="enclosing-box",  # every corner outside the zone, yet all covered
+            ),
+            pytest.param(
+                [90.0, 90.0, 210.0, 210.0],
+                _ShiftTransform(100, 100),
+                1.0,
+                id="enclosing-box-after-shift",  # mapped to [-10, -10, 110, 110]
+            ),
+        ],
+    )
+    def test_transform_maps_box_into_zone(
+        self,
+        xyxy: list[float],
+        coord_transform: sv.CoordinatesTransformation,
+        expected: float,
+    ) -> None:
+        """A box is mapped into the zone's frame before measuring its coverage."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        detections = sv.Detections(xyxy=np.array([xyxy]))
+
+        ratio = zone.occupancy_ratio(detections, coord_transform=coord_transform)
+
+        assert ratio == pytest.approx(expected)
+
+    def test_shift_gives_same_result_regardless_of_starting_position(self) -> None:
+        """Two boxes shifted to the same place give the same ratio."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        at_origin = sv.Detections(xyxy=np.array([[0.0, 0.0, 50.0, 100.0]]))
+        shifted = sv.Detections(xyxy=np.array([[30.0, -20.0, 80.0, 80.0]]))
+
+        at_origin_ratio = zone.occupancy_ratio(
+            at_origin, coord_transform=_ShiftTransform(0, 0)
+        )
+        shifted_ratio = zone.occupancy_ratio(
+            shifted, coord_transform=_ShiftTransform(30, -20)
+        )
+
+        assert shifted_ratio == pytest.approx(at_origin_ratio)
+
+    def test_empty_detections_with_transform_return_zero(self) -> None:
+        """Empty detections return 0.0 regardless of the transform."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+
+        ratio = zone.occupancy_ratio(
+            sv.Detections.empty(), coord_transform=_ShiftTransform(50, 50)
+        )
+
+        assert ratio == 0.0
+
+    def test_constant_transform_collapsing_corners_outside_covers_nothing(
+        self,
+    ) -> None:
+        """A transform collapsing all corners to one outside point covers nothing."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        # Detection centered in the zone; the constant transform collapses the whole
+        # footprint to the single point (200, 200), outside the 100x100 zone. Having
+        # all corners outside is not enough on its own: a box surrounding the zone
+        # also has every corner outside yet covers it.
+        detections = sv.Detections(xyxy=np.array([[40.0, 40.0, 60.0, 60.0]]))
+
+        ratio = zone.occupancy_ratio(
+            detections, coord_transform=_ConstantTransform(200.0, 200.0)
+        )
+
+        assert ratio == 0.0
+
+    def test_zero_size_box_with_transform_gives_zero(self) -> None:
+        """A degenerate box filtered by _footprint_polygons contributes no coverage."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        detections = sv.Detections(xyxy=np.array([[5.0, 5.0, 5.0, 5.0]]))
+
+        ratio = zone.occupancy_ratio(detections, coord_transform=_ShiftTransform(0, 0))
+
+        assert ratio == 0.0
+
+    def test_oriented_boxes_are_transformed(self) -> None:
+        """Oriented box corners are transformed before rasterization."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        # Oriented corners at [100,0],[149,0],[149,99],[100,99]; camera shifted 100px
+        # right. After transform: corners land at [0,0],[49,0],[49,99],[0,99] → 50%.
+        corners = np.array(
+            [[[100, 0], [149, 0], [149, 99], [100, 99]]], dtype=np.float32
+        )
+        detections = sv.Detections(
+            xyxy=np.array([[100.0, 0.0, 149.0, 99.0]]),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        ratio = zone.occupancy_ratio(
+            detections, coord_transform=_ShiftTransform(100, 0)
+        )
+
+        assert ratio == pytest.approx(0.5)
+
+    def test_raises_for_dense_masks_with_transform(self) -> None:
+        """Dense segmentation masks cannot be warped; NotImplementedError is raised."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        masks = np.zeros((1, 100, 100), dtype=bool)
+        masks[0, :, :50] = True
+        detections = sv.Detections(xyxy=np.array([[0.0, 0.0, 50.0, 100.0]]), mask=masks)
+
+        with pytest.raises(NotImplementedError, match="segmentation masks"):
+            zone.occupancy_ratio(detections, coord_transform=_ShiftTransform(10, 0))
+
+    def test_raises_for_compact_masks_with_transform(self) -> None:
+        """CompactMask detections also raise when a transform is requested."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        masks = np.zeros((1, 100, 100), dtype=bool)
+        masks[0, :, :50] = True
+        xyxy = np.array([[0.0, 0.0, 50.0, 100.0]], dtype=np.float32)
+        compact = CompactMask.from_dense(masks, xyxy, image_shape=(100, 100))
+        detections = sv.Detections(xyxy=xyxy, mask=compact)
+
+        with pytest.raises(NotImplementedError, match="segmentation masks"):
+            zone.occupancy_ratio(detections, coord_transform=_ShiftTransform(10, 0))
+
+    def test_rejects_transform_returning_wrong_shape(self) -> None:
+        """A transform returning the wrong number of points raises ValueError."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        detections = sv.Detections(xyxy=np.array([[0.0, 0.0, 50.0, 100.0]]))
+
+        with pytest.raises(ValueError, match="coord_transform must return"):
+            zone.occupancy_ratio(detections, coord_transform=_WrongShapeTransform())
+
+    def test_non_finite_transformed_corners_cover_nothing(self) -> None:
+        """NaN-mapped corners are silently ignored rather than raising."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        detections = sv.Detections(xyxy=np.array([[40.0, 40.0, 60.0, 60.0]]))
+
+        ratio = zone.occupancy_ratio(
+            detections, coord_transform=_ConstantTransform(np.nan, np.nan)
+        )
+
+        assert ratio == 0.0
+
+    @pytest.mark.parametrize(
+        ("xyxy", "expected"),
+        [
+            pytest.param(
+                [[40.0, 0.0, 80.0, 100.0]],
+                0.0,
+                id="partial-nan-corners",  # two corners finite, two NaN: no footprint
+            ),
+            pytest.param(
+                [[0.0, 0.0, 50.0, 100.0], [70.0, 0.0, 90.0, 100.0]],
+                0.5,
+                id="mixed-nan-and-finite-batch",  # only the first box keeps its corners
+            ),
+        ],
+    )
+    def test_non_finite_corners_drop_only_their_own_box(
+        self, xyxy: list[list[float]], expected: float
+    ) -> None:
+        """A box with any NaN-mapped corner is ignored; finite boxes still count."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        detections = sv.Detections(xyxy=np.array(xyxy))
+
+        # Points right of x=60 map to NaN, so the finite box [0, 0, 50, 100] covers
+        # 50 cols x 100 rows = 5000 of 10000 pixels.
+        ratio = zone.occupancy_ratio(detections, coord_transform=_NanBeyondX(60.0))
+
+        assert ratio == pytest.approx(expected)
+
+    @pytest.mark.parametrize(
+        ("corners", "coord_transform"),
+        [
+            pytest.param(
+                [[0.0, 0.0], [1e12, 0.0], [1e12, 50.0], [0.0, 50.0]],
+                _ShiftTransform(0, 0),
+                id="out-of-range-input",
+            ),
+            pytest.param(
+                [[0.0, 0.0], [50.0, 0.0], [50.0, 50.0], [0.0, 50.0]],
+                _ScaleTransform(2.0**32),
+                id="transform-pushes-box-out-of-range",  # 50 * 2**32 > int32 max
+            ),
+        ],
+    )
+    def test_rejects_oriented_corners_beyond_int32(
+        self, corners: list[list[float]], coord_transform: sv.CoordinatesTransformation
+    ) -> None:
+        """Mapped oriented corners that overflow int32 after truncation raise."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        detections = sv.Detections(
+            xyxy=np.array([[0.0, 0.0, 50.0, 50.0]]),
+            data={ORIENTED_BOX_COORDINATES: np.array([corners])},
+        )
+
+        with pytest.raises(ValueError, match="int32"):
+            zone.occupancy_ratio(detections, coord_transform=coord_transform)
+
+    @pytest.mark.parametrize(
+        ("xyxy", "coord_transform", "expected"),
+        [
+            pytest.param(
+                [0.0, 0.0, 1e12, 50.0],
+                _ShiftTransform(0, 0),
+                0.5,
+                id="out-of-range-input",  # 100 cols x 50 rows of the zone
+            ),
+            pytest.param(
+                [0.0, 0.0, 50.0, 50.0],
+                _ScaleTransform(2.0**32),
+                1.0,
+                id="transform-pushes-box-out-of-range",  # mapped box spans the zone
+            ),
+        ],
+    )
+    def test_axis_aligned_box_beyond_int32_is_clipped(
+        self,
+        xyxy: list[float],
+        coord_transform: sv.CoordinatesTransformation,
+        expected: float,
+    ) -> None:
+        """Axis-aligned boxes mapped beyond int32 are clipped to the zone."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        detections = sv.Detections(xyxy=np.array([xyxy]))
+
+        ratio = zone.occupancy_ratio(detections, coord_transform=coord_transform)
+
+        assert ratio == pytest.approx(expected)
+
+    def test_out_of_range_box_scaled_into_range_does_not_raise(self) -> None:
+        """The int32 limit applies to mapped corners, not to the input box."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        # 2**40 overflows int32, but mapped by 2**-32 the box is [0, 0, 256, 256],
+        # which covers the whole zone.
+        detections = sv.Detections(xyxy=np.array([[0.0, 0.0, 2.0**40, 2.0**40]]))
+
+        ratio = zone.occupancy_ratio(
+            detections, coord_transform=_ScaleTransform(2.0**-32)
+        )
+
+        assert ratio == pytest.approx(1.0)
+
+    def test_multiple_boxes_overlapping_after_transform(self) -> None:
+        """Overlapping transformed boxes count their union, not each separately."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        # After shift, inclusive corners land at [0,0,49,99] and [25,0,74,99].
+        # Their union covers columns 0-74 (75 cols) x 100 rows = 7500 / 10000 = 0.75.
+        shift = 100.0
+        detections = sv.Detections(
+            xyxy=np.array(
+                [
+                    [shift + 0.0, 0.0, shift + 50.0, 100.0],
+                    [shift + 25.0, 0.0, shift + 75.0, 100.0],
+                ]
+            )
+        )
+
+        ratio = zone.occupancy_ratio(
+            detections, coord_transform=_ShiftTransform(shift, 0)
+        )
+
+        assert ratio == pytest.approx(0.75)
+
+    @pytest.mark.parametrize(
+        "xyxy",
+        [
+            pytest.param([0.0, 0.0, 50.0, 100.0], id="half-zone"),
+            pytest.param([0.0, 0.0, 10.0, 10.0], id="small-box"),
+            pytest.param([10.0, 10.0, 90.0, 90.0], id="inner-box"),
+            pytest.param([24.87, -1.10, 53.97, 0.22], id="far-edge-just-inside"),
+        ],
+    )
+    def test_identity_transform_matches_no_transform(self, xyxy: list[float]) -> None:
+        """An identity coord_transform gives the same ratio as no transform."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        detections = sv.Detections(xyxy=np.array([xyxy]))
+
+        ratio_no_transform = zone.occupancy_ratio(detections)
+        ratio_identity = zone.occupancy_ratio(
+            detections, coord_transform=_ShiftTransform(0, 0)
+        )
+
+        assert ratio_identity == pytest.approx(ratio_no_transform)
+
+    def test_non_rectangular_transform_uses_polygon_shape(self) -> None:
+        """A shear transform fills the actual parallelogram, not its bounding box."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        # _ShearXTransform(factor=-1) maps rel_to_abs as x' = x + y. The box
+        # [0,0,20,80] gets inclusive corners [0,0],[19,0],[19,79],[0,79]; after
+        # the shear each of the 80 rows has 20 filled pixels: 1600 / 10000 = 0.16.
+        # The axis-aligned bounding box of the transformed corners spans x 0-98,
+        # y 0-79, giving 7920 pixels - proving the polygon shape, not the bbox, is used.
+        detections = sv.Detections(xyxy=np.array([[0.0, 0.0, 20.0, 80.0]]))
+
+        ratio = zone.occupancy_ratio(detections, coord_transform=_ShearXTransform(-1.0))
+
+        assert ratio == pytest.approx(0.16)

@@ -1,3 +1,5 @@
+from typing import cast
+
 import numpy as np
 import pytest
 
@@ -50,7 +52,10 @@ class TestJointAngle:
     def test_numpy_integer_positions_are_accepted(self) -> None:
         """NumPy integers, as produced by array indexing, are valid positions."""
         joint = JointAngle(
-            name="joint", start=np.int64(0), joint=np.int64(1), end=np.int64(2)
+            name="joint",
+            start=cast(int, np.int64(0)),
+            joint=cast(int, np.int64(1)),
+            end=cast(int, np.int64(2)),
         )
 
         assert (joint.start, joint.joint, joint.end) == (0, 1, 2)
