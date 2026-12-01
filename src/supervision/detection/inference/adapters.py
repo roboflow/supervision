@@ -409,7 +409,7 @@ def process_roboflow_result(
 
     Examples:
         ```pycon
-        >>> from supervision.detection.utils.internal import process_roboflow_result
+        >>> from supervision.detection.inference.adapters import process_roboflow_result
         >>> result = {"predictions": [], "image": {"width": 100, "height": 100}}
         >>> _, _, _, _, _, data = process_roboflow_result(result)
         >>> data["class_name"].dtype.kind
@@ -745,7 +745,7 @@ def _split_class_regions(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.internal import _split_class_regions
+        >>> from supervision.detection.inference.adapters import _split_class_regions
         >>> mask = np.array([[True, False, True]])
         >>> [box for box, _ in _split_class_regions(mask, split_components=True)]
         [[0, 0, 0, 0], [2, 0, 2, 0]]
@@ -782,7 +782,7 @@ def _count_semantic_regions(
     """Count the regions each class contributes.
 
     This matches the output of
-    :func:`~supervision.detection.utils.internal._split_class_regions`.
+    :func:`~supervision.detection.inference.adapters._split_class_regions`.
 
     Knowing the count up front lets a dense output be allocated once, instead of
     stacking one full-size mask per region at the end. Patches are counted with the
@@ -799,7 +799,7 @@ def _count_semantic_regions(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.internal import _count_semantic_regions
+        >>> from supervision.detection.inference.adapters import _count_semantic_regions
         >>> labels = np.array([[1, 0, 1]])
         >>> _count_semantic_regions(labels, np.array([1]), split_components=True)
         2
@@ -864,7 +864,7 @@ def process_semantic_segmentation(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.internal import (
+        >>> from supervision.detection.inference.adapters import (
         ...     process_semantic_segmentation,
         ... )
         >>> label_map = np.array([[0, 1, 1], [0, 2, 2]], dtype=np.uint8)

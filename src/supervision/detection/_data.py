@@ -183,11 +183,11 @@ def merge_metadata_lenient(
 ) -> tuple[_MetadataType, set[str]]:
     """Merge metadata dictionaries, dropping keys that cannot be reconciled.
 
-    Unlike :func:`~supervision.detection.utils.internal.merge_metadata`, which
+    Unlike :func:`~supervision.detection._data.merge_metadata`, which
     raises on any disagreement, this variant applies a lenient policy: a key
     survives only when every dictionary carries it
     and all of its values compare equal under
-    :func:`~supervision.detection.utils.internal.metadata_values_equal`. Every
+    :func:`~supervision.detection._data.metadata_values_equal`. Every
     other key is dropped and reported back so the caller can react to the loss.
 
     A single traversal both detects conflicts and builds the merged dictionary;
@@ -204,7 +204,7 @@ def merge_metadata_lenient(
 
     Examples:
         ```pycon
-        >>> from supervision.detection.utils.internal import merge_metadata_lenient
+        >>> from supervision.detection._data import merge_metadata_lenient
         >>> merge_metadata_lenient([{"a": 1, "b": 2}, {"a": 1, "b": 3}])
         ({'a': 1}, {'b'})
 
