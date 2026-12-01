@@ -228,18 +228,25 @@ class TestNativeOBBInference:
 
     @pytest.mark.parametrize(
         "field",
-        ["heading", "obb", "detection_id", "class", "class_id", "confidence", "image"],
+        ["heading", "obb", "detection_id", "class", "class_id", "confidence"],
     )
     def test_rejects_missing_native_field(self, field: str) -> None:
-        """A required native field or image size is rejected naming that field."""
+        """A required native prediction field is rejected naming that field."""
         response = _response()
-        if field == "image":
-            del response[field]
-        else:
-            del response["predictions"][0][field]
+        del response["predictions"][0][field]
 
         with pytest.raises(ValueError, match=rf"(?i){field}"):
             sv.Detections.from_inference(response)
+
+    def test_missing_image_is_tolerated_without_dimensions(self) -> None:
+        """A response without ``image`` parses and records no image dimensions."""
+        response = _response()
+        del response["image"]
+
+        detections = sv.Detections.from_inference(response)
+
+        assert len(detections) == len(response["predictions"])
+        assert IMAGE_DIMENSIONS_METADATA_FIELD not in detections.metadata
 
     @pytest.mark.parametrize(
         "capabilities",
