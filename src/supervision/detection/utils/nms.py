@@ -785,9 +785,15 @@ def _update_mask_candidate(
     """Union newly matched masks into the candidate, retaining compact storage."""
     if isinstance(masks, CompactMask):
         compact_candidate = cast(CompactMask, candidate)
-        # `above_idx` is one-dimensional, so indexing returns a CompactMask.
-        matched_masks = cast(CompactMask, masks[above_idx])
-        return _compact_mask_union([matched_masks, compact_candidate])
+        # Union only reads its inputs. Borrow the selected RLE buffers instead of
+        # copying them through fancy indexing, which doubles fragmented-mask storage.
+        matched = CompactMask(
+            rles=[masks._rles[int(index)] for index in above_idx],
+            crop_shapes=masks._crop_shapes[above_idx],
+            offsets=masks._offsets[above_idx],
+            image_shape=masks.image_shape,
+        )
+        return _compact_mask_union([matched, compact_candidate])
     dense_candidate = cast(npt.NDArray[Any], candidate)
     dense_union: npt.NDArray[Any] = np.logical_or.reduce(
         np.concatenate([masks[above_idx], dense_candidate]),

@@ -7,7 +7,9 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- `sv.DetectionDataset.from_yolo` now warns when images such as `frame.jpg` and `frame.png` both load annotations from `frame.txt`. The warning names both images and the shared label file. The labels are still loaded for both images.
+- `sv.DetectionDataset.from_yolo` now warns when images such as `frame.jpg` and `frame.png` both load annotations from `frame.txt`. The warning names both images and the shared label file. The labels are still loaded for both images. ([#3124](https://github.com/roboflow/supervision/pull/3124))
+
+- Compact-mask NMM uses a bounded dense union for fragmented, mixed-complexity and shallow wide masks, including full-image crops within the pixel budget. Candidate unions also avoid copying matched RLE buffers. This reduces temporary memory while preserving detection grouping, mask pixels and metadata. ([#3117](https://github.com/roboflow/supervision/pull/3117))
 
 - `sv.draw_text` now copies only the region its text touches on non-BGRA views when OpenCV can't draw into the scene directly, such as `frame[..., ::-1]`, instead of the whole frame: 100 labels on a 4K view took about 4–7 s and now take about 10 ms. Mirrored and non-ASCII text, and labels whose calculated region lies entirely outside the scene, still copy the whole view; BGRA rendering is unchanged. ([#3119](https://github.com/roboflow/supervision/pull/3119))
 
