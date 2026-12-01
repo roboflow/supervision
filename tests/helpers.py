@@ -205,6 +205,22 @@ class _ShearXTransform:
         return sheared
 
 
+class _ScaleTransform:
+    """A camera zoom that multiplies current-frame coordinates by `factor`."""
+
+    def __init__(self, factor: float) -> None:
+        """Store the factor from current-frame to reference-frame coordinates."""
+        self.factor = factor
+
+    def abs_to_rel(self, points: np.ndarray) -> np.ndarray:
+        """Map reference-frame points to the current frame."""
+        return points / self.factor
+
+    def rel_to_abs(self, points: np.ndarray) -> np.ndarray:
+        """Map current-frame points to the reference frame."""
+        return points * self.factor
+
+
 class _InPlaceShiftTransform:
     """A shift that adds `(dx, dy)` to the points array it is given, in place."""
 
