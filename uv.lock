@@ -4731,7 +4731,7 @@ requires-dist = [
     { name = "pandas", marker = "extra == 'metrics'", specifier = ">=2" },
     { name = "pillow", specifier = ">=10.4" },
     { name = "pycocotools", marker = "extra == 'coco'", specifier = ">=2.0.11" },
-    { name = "pydeprecate", specifier = ">=0.12,<0.16" },
+    { name = "pydeprecate", specifier = ">=0.14,<0.16" },
     { name = "pyyaml", specifier = ">=5.3" },
     { name = "rasterio", marker = "extra == 'geotiff'", specifier = ">=1.3" },
     { name = "requests", specifier = ">=2.26" },
