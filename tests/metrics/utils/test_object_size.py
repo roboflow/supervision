@@ -118,6 +118,57 @@ def test_size_category_handles_integer_coordinates(
     )
 
 
+class TestFloatingBoxSizeCategory:
+    @pytest.mark.parametrize(
+        ("xyxy", "expected"),
+        [
+            pytest.param(
+                np.array([[0, 0, 32.03125, 31.96875]], dtype=np.float16),
+                ObjectSizeCategory.SMALL,
+                id="float16-just-below-medium",
+            ),
+            pytest.param(
+                np.array([[0, 0, 96.0625, 95.9375]], dtype=np.float16),
+                ObjectSizeCategory.MEDIUM,
+                id="float16-just-below-large",
+            ),
+            pytest.param(
+                np.array([[0, 0, 32.00390625, 31.99609375]], dtype=np.float32),
+                ObjectSizeCategory.SMALL,
+                id="float32-just-below-medium",
+            ),
+        ],
+    )
+    def test_box_just_below_a_threshold_stays_in_the_smaller_category(
+        self, xyxy: np.ndarray, expected: ObjectSizeCategory
+    ) -> None:
+        """An area that rounds up to a threshold in the box dtype is still below it."""
+        result = get_bbox_size_category(xyxy)
+
+        np.testing.assert_array_equal(result, [expected.value])
+
+    def test_matches_the_category_of_the_detection_area(self) -> None:
+        """Boxes fall in the bucket their `get_detection_areas` area belongs to."""
+        detections = Detections(
+            xyxy=np.array([[0, 0, 32.03125, 31.96875]], dtype=np.float16)
+        )
+
+        category = get_detection_size_category(detections, MetricTarget.BOXES)
+        area = get_detection_areas(detections, MetricTarget.BOXES)
+
+        assert area[0] < SIZE_THRESHOLDS[0]
+        np.testing.assert_array_equal(category, [ObjectSizeCategory.SMALL.value])
+
+    def test_float16_box_wider_than_its_dtype_range_does_not_overflow(self) -> None:
+        """A float16 area past 65504 is computed without an overflow warning."""
+        xyxy = np.array([[0, 0, 300, 300]], dtype=np.float16)
+
+        with np.errstate(over="raise"):
+            result = get_bbox_size_category(xyxy)
+
+        np.testing.assert_array_equal(result, [ObjectSizeCategory.LARGE.value])
+
+
 def test_detection_size_category_preserves_integer_oriented_box_coordinates() -> None:
     """Detection OBB fallback keeps integer coordinates exact at large offsets."""
     offset = 2**60

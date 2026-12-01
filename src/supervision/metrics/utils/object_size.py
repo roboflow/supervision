@@ -110,28 +110,9 @@ def get_bbox_size_category(xyxy: npt.NDArray[np.number]) -> npt.NDArray[np.int_]
 
         ```
     """
-    if len(xyxy.shape) != 2 or xyxy.shape[1] != 4:
-        raise ValueError("Bounding boxes must be shaped (N, 4)")
-
-    width: npt.NDArray[np.number]
-    height: npt.NDArray[np.number]
-    if np.issubdtype(xyxy.dtype, np.integer):
-        # Wider integers preserve exact deltas before float area multiplication.
-        dtype = np.int64 if xyxy.dtype.itemsize < 8 else object
-        coordinates = xyxy.astype(dtype)
-        width = np.asarray(coordinates[:, 2] - coordinates[:, 0], dtype=np.float64)
-        height = np.asarray(coordinates[:, 3] - coordinates[:, 1], dtype=np.float64)
-    else:
-        width = xyxy[:, 2] - xyxy[:, 0]
-        height = xyxy[:, 3] - xyxy[:, 1]
-    areas = width * height
-
-    result = np.full(areas.shape, ObjectSizeCategory.ANY.value)
-    SM, LG = SIZE_THRESHOLDS
-    result[areas < SM] = ObjectSizeCategory.SMALL.value
-    result[(areas >= SM) & (areas < LG)] = ObjectSizeCategory.MEDIUM.value
-    result[areas >= LG] = ObjectSizeCategory.LARGE.value
-    return result
+    # Size the boxes from `_bbox_areas`, which promotes to float64 first: a product
+    # taken in float16 or float32 can round up onto a threshold the area is below.
+    return get_area_size_category(_bbox_areas(xyxy))
 
 
 def get_area_size_category(
