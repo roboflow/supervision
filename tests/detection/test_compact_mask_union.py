@@ -1,6 +1,7 @@
 """Exact compact unions and NMM without full-frame mask materialization."""
 
-from unittest.mock import patch
+from typing import NoReturn
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
@@ -14,6 +15,25 @@ from supervision.detection.compact_mask import (
 )
 from supervision.detection.core import _merge_detection_group
 from supervision.detection.utils.converters import _rle_counts_to_mask, mask_to_xyxy
+
+
+def _fail_on_decode(*_args: object, **_kwargs: object) -> NoReturn:
+    """Fail the test when a path that must stay sparse decodes pixels."""
+    raise AssertionError("unexpected mask decode")
+
+
+_forbid_to_dense = patch.object(CompactMask, "to_dense", new=_fail_on_decode)
+_forbid_crop = patch.object(CompactMask, "crop", new=_fail_on_decode)
+_forbid_rle_decode = patch(
+    "supervision.detection.compact_mask._rle_counts_to_mask", new=_fail_on_decode
+)
+_spy_dense_union = patch(
+    "supervision.detection.compact_mask._dense_union", wraps=_dense_union
+)
+_spy_rle_decode = patch(
+    "supervision.detection.compact_mask._rle_counts_to_mask",
+    wraps=_rle_counts_to_mask,
+)
 
 
 class TestCompactMaskUnion:
@@ -47,8 +67,10 @@ class TestCompactMaskUnion:
             pytest.param((20, 26), id="bottom-right-edge"),
         ],
     )
+    @_spy_dense_union
     def test_matches_dense_reference(
         self,
+        dense_union: Mock,
         forced_dense: bool | None,
         count: int,
         density: float | None,
@@ -82,19 +104,12 @@ class TestCompactMaskUnion:
         )
 
         with (
-            patch.object(
-                CompactMask, "to_dense", side_effect=AssertionError("full image")
-            ),
-            patch.object(
-                CompactMask, "crop", side_effect=AssertionError("crop decode")
-            ),
+            _forbid_to_dense,
+            _forbid_crop,
             patch(
                 "supervision.detection.compact_mask._should_union_densely",
                 **dispatch_patch,
             ),
-            patch(
-                "supervision.detection.compact_mask._dense_union", wraps=_dense_union
-            ) as dense_union,
         ):
             result = _compact_mask_union([compact])
 
@@ -144,20 +159,15 @@ class TestCompactMaskUnion:
         np.testing.assert_array_equal(compact._crop_shapes, expected_crop_shapes)
         expected = np.any(dense, axis=0, keepdims=True)
 
-        with (
-            patch.object(
-                CompactMask, "to_dense", side_effect=AssertionError("full image")
-            ),
-            patch.object(
-                CompactMask, "crop", side_effect=AssertionError("crop decode")
-            ),
-        ):
+        with _forbid_to_dense, _forbid_crop:
             result = _compact_mask_union([compact])
 
         np.testing.assert_array_equal(result.to_dense(), expected)
         np.testing.assert_array_equal(result.bbox_xyxy, mask_to_xyxy(expected))
         np.testing.assert_array_equal(result.area, expected.sum(axis=(1, 2)))
 
+    @_forbid_to_dense
+    @_forbid_crop
     def test_encodes_distant_pixels_with_long_background_runs(self) -> None:
         """A union crop larger than int32 stays sparse and preserves RLE parity."""
         compact = CompactMask(
@@ -167,15 +177,7 @@ class TestCompactMaskUnion:
             image_shape=(100_000, 100_000),
         )
 
-        with (
-            patch.object(
-                CompactMask, "to_dense", side_effect=AssertionError("full image")
-            ),
-            patch.object(
-                CompactMask, "crop", side_effect=AssertionError("crop decode")
-            ),
-        ):
-            result = _compact_mask_union([compact])
+        result = _compact_mask_union([compact])
 
         rle = result._rles[0]
         assert rle.dtype == np.int32
@@ -187,6 +189,8 @@ class TestCompactMaskUnion:
         nonempty_foreground = (np.arange(len(rle)) % 2 == 1) & (rle > 0)
         np.testing.assert_array_equal(ends[nonempty_foreground], [1, 10_000_000_000])
 
+    @_forbid_to_dense
+    @_forbid_crop
     def test_splits_a_foreground_run_larger_than_int32(self) -> None:
         """Adjacent solid crops form a huge foreground run without pixel allocation."""
         compact = CompactMask(
@@ -196,15 +200,7 @@ class TestCompactMaskUnion:
             image_shape=(50_000, 50_000),
         )
 
-        with (
-            patch.object(
-                CompactMask, "to_dense", side_effect=AssertionError("full image")
-            ),
-            patch.object(
-                CompactMask, "crop", side_effect=AssertionError("crop decode")
-            ),
-        ):
-            result = _compact_mask_union([compact])
+        result = _compact_mask_union([compact])
 
         assert result.area.tolist() == [2_500_000_000]
         assert result._rles[0].tolist() == [0, 2_147_483_647, 0, 352_516_353]
@@ -262,6 +258,10 @@ class TestCompactMaskUnion:
             pytest.param(2, [0, 1, 1, 1], id="one-pixel-gap"),
         ],
     )
+    @patch(
+        "supervision.detection.compact_mask._should_union_densely",
+        new=Mock(return_value=False),
+    )
     def test_canonicalizes_interval_boundaries(
         self, second_offset_y: int, expected_rle: list[int]
     ) -> None:
@@ -279,11 +279,7 @@ class TestCompactMaskUnion:
             image_shape=(3, 1),
         )
 
-        with patch(
-            "supervision.detection.compact_mask._should_union_densely",
-            return_value=False,
-        ):
-            result = _compact_mask_union([compact])
+        result = _compact_mask_union([compact])
 
         assert result._rles[0].tolist() == expected_rle
         assert result._crop_shapes.tolist() == [[second_offset_y + 1, 1]]
@@ -348,7 +344,8 @@ class TestUnionDenseFallback:
 
         assert result is True
 
-    def test_loose_sparse_crop_stays_on_interval_path(self) -> None:
+    @_spy_dense_union
+    def test_loose_sparse_crop_stays_on_interval_path(self, dense_union: Mock) -> None:
         """A 4x4096 crop holding one pixel must not be sent to the dense fallback.
 
         The crop width alone exceeds one sixteenth of the bbox area, but a single
@@ -360,15 +357,16 @@ class TestUnionDenseFallback:
         compact = CompactMask.from_dense(dense, loose_box, (4, 4096))
         assert compact._crop_shapes.tolist() == [[4, 4096]]
 
-        with patch(
-            "supervision.detection.compact_mask._dense_union", wraps=_dense_union
-        ) as dense_union:
-            result = _compact_mask_union([compact])
+        result = _compact_mask_union([compact])
 
         dense_union.assert_not_called()
         np.testing.assert_array_equal(result.to_dense(), dense)
 
     @pytest.mark.parametrize(("area_offset", "expected"), [(0, True), (1, False)])
+    @patch(
+        "supervision.detection.compact_mask._DENSE_FALLBACK_WORK_PER_BBOX_PIXEL",
+        new=1.0,
+    )
     def test_should_union_densely_threshold_is_inclusive(
         self, area_offset: int, expected: bool
     ) -> None:
@@ -381,13 +379,9 @@ class TestUnionDenseFallback:
         compact = self._make_compact("solid", size=40)
         work = len(compact._rles[0]) + int(compact._crop_shapes[0, 1])
 
-        with patch(
-            "supervision.detection.compact_mask._DENSE_FALLBACK_WORK_PER_BBOX_PIXEL",
-            1.0,
-        ):
-            result = _should_union_densely(
-                [compact], bbox_width=work + area_offset, bbox_height=1
-            )
+        result = _should_union_densely(
+            [compact], bbox_width=work + area_offset, bbox_height=1
+        )
 
         assert result is expected
 
@@ -396,15 +390,7 @@ class TestUnionDenseFallback:
         compact = self._make_compact("checkerboard", size=40)
         expected = compact.to_dense()
 
-        with (
-            patch.object(
-                CompactMask, "to_dense", side_effect=AssertionError("mask stack")
-            ),
-            patch(
-                "supervision.detection.compact_mask._rle_counts_to_mask",
-                wraps=_rle_counts_to_mask,
-            ) as decode_spy,
-        ):
+        with _forbid_to_dense, _spy_rle_decode as decode_spy:
             result = _compact_mask_union([compact])
 
         decode_spy.assert_called_once()
@@ -457,7 +443,10 @@ class TestCompactMaskNmmUnion:
     """Compact and dense NMM produce identical groups, masks and metadata."""
 
     @pytest.mark.parametrize("height", [1, 8, 32])
-    def test_shallow_solid_masks_use_bounded_dense_union(self, height: int) -> None:
+    @_spy_dense_union
+    def test_shallow_solid_masks_use_bounded_dense_union(
+        self, dense_union: Mock, height: int
+    ) -> None:
         """Wide foreground runs avoid expensive per-column interval expansion."""
         dense = np.ones((3, height, 8192), dtype=bool)
         detections = Detections(
@@ -467,14 +456,7 @@ class TestCompactMaskNmmUnion:
             mask=CompactMask.from_dense(dense, mask_to_xyxy(dense), (height, 8192)),
         )
 
-        with (
-            patch.object(
-                CompactMask, "to_dense", side_effect=AssertionError("mask stack")
-            ),
-            patch(
-                "supervision.detection.compact_mask._dense_union", wraps=_dense_union
-            ) as dense_union,
-        ):
+        with _forbid_to_dense:
             result = detections.with_nmm(threshold=0.5)
 
         assert dense_union.call_count == 2  # Candidate update and final reduction.
@@ -484,7 +466,10 @@ class TestCompactMaskNmmUnion:
         np.testing.assert_array_equal(detections.mask.to_dense(), dense)
 
     @pytest.mark.parametrize("band_height", [1, 4, 8])
-    def test_mixed_complexity_uses_bounded_dense_union(self, band_height: int) -> None:
+    @_spy_dense_union
+    def test_mixed_complexity_uses_bounded_dense_union(
+        self, dense_union: Mock, band_height: int
+    ) -> None:
         """Solid masks cannot hide a fragmented member's interval allocation cost."""
         dense = np.ones((3, 32, 32), dtype=bool)
         dense[1] = ((np.arange(32) // band_height) % 2 == 0)[:, None]
@@ -495,14 +480,7 @@ class TestCompactMaskNmmUnion:
             mask=CompactMask.from_dense(dense, mask_to_xyxy(dense), (32, 32)),
         )
 
-        with (
-            patch.object(
-                CompactMask, "to_dense", side_effect=AssertionError("mask stack")
-            ),
-            patch(
-                "supervision.detection.compact_mask._dense_union", wraps=_dense_union
-            ) as dense_union,
-        ):
+        with _forbid_to_dense:
             result = detections.with_nmm(threshold=0.5)
 
         assert (
@@ -543,9 +521,7 @@ class TestCompactMaskNmmUnion:
         )
         compact = detections.to_compact_masks()
 
-        with patch.object(
-            CompactMask, "to_dense", side_effect=AssertionError("full image")
-        ):
+        with _forbid_to_dense:
             result = compact.with_nmm(
                 threshold=threshold,
                 class_agnostic=class_agnostic,
@@ -576,15 +552,7 @@ class TestCompactMaskNmmUnion:
             mask=CompactMask.from_dense(dense, mask_to_xyxy(dense), (80, 96)),
         )
 
-        with (
-            patch.object(
-                CompactMask, "to_dense", side_effect=AssertionError("full image")
-            ),
-            patch(
-                "supervision.detection.compact_mask._rle_counts_to_mask",
-                side_effect=AssertionError("crop decode"),
-            ),
-        ):
+        with _forbid_to_dense, _forbid_rle_decode:
             first = detections[0]
             second = detections[1]
             assert isinstance(first, Detections)
@@ -613,9 +581,7 @@ class TestCompactMaskNmmUnion:
             mask=compact,
         )
 
-        with patch.object(
-            CompactMask, "to_dense", side_effect=AssertionError("full image")
-        ):
+        with _forbid_to_dense:
             result = detections.with_nmm(threshold=0.5)
 
         assert isinstance(result.mask, CompactMask)
@@ -651,9 +617,7 @@ class TestCompactMaskNmmUnion:
         expected = np.zeros((1, 16, 24), dtype=bool)
         expected[0, 4:9, 10:14] = True
 
-        with patch.object(
-            CompactMask, "to_dense", side_effect=AssertionError("full image")
-        ):
+        with _forbid_to_dense:
             result = slicer(image)
 
         assert isinstance(result.mask, CompactMask)

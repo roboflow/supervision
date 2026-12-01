@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
@@ -1103,14 +1103,13 @@ class TestUpdateMaskCandidate:
         )
 
     @pytest.mark.parametrize("above_idx", _ABOVE_IDX_CASES)
+    @patch.object(nms_module, "_compact_mask_union", wraps=_compact_mask_union)
     def test_borrows_matched_rle_buffers_instead_of_copying(
-        self, monkeypatch: pytest.MonkeyPatch, above_idx: np.ndarray
+        self, union_spy: Mock, above_idx: np.ndarray
     ) -> None:
         """The union receives the very RLE arrays of the matched masks, uncopied."""
         masks = _compact_masks_for_candidate_update()
         candidate = masks[[0]]
-        union_spy = Mock(wraps=_compact_mask_union)
-        monkeypatch.setattr(nms_module, "_compact_mask_union", union_spy)
 
         _update_mask_candidate(masks, candidate, above_idx)
 
