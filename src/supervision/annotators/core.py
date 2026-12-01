@@ -3266,7 +3266,9 @@ class TriangleAnnotator(BaseAnnotator):
     ) -> None:
         """Fill one triangle, or outline it with `thickness`, on `image`."""
         # OpenCV needs int32 points, so the shift keeps the vertices' dtype.
-        shifted = vertices - np.asarray(offset, dtype=vertices.dtype)
+        shifted = vertices
+        if offset != (0, 0):
+            shifted = vertices - np.asarray(offset, dtype=vertices.dtype)
         bgr = _color_for_canvas(color.as_bgr(), image)
         if thickness is None:
             cv2.fillPoly(image, [shifted], bgr)

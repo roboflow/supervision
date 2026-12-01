@@ -290,7 +290,86 @@ def _annotate(
     return annotator.annotate(scene, detections, **kwargs)
 
 
+MARGIN_STRESS_ANNOTATORS = [
+    pytest.param(lambda: sv.BoxAnnotator(thickness=9), id="thick-box-outline"),
+    pytest.param(lambda: sv.BoxAnnotator(thickness=-1), id="filled-box"),
+    pytest.param(
+        lambda: sv.DotAnnotator(radius=7, outline_thickness=5), id="thick-dot-outline"
+    ),
+    pytest.param(
+        lambda: sv.TriangleAnnotator(base=21, height=17, outline_thickness=5),
+        id="thick-triangle-outline",
+    ),
+    pytest.param(
+        lambda: sv.LabelAnnotator(text_scale=2.0, text_thickness=4, text_padding=0),
+        id="large-label-text",
+    ),
+    pytest.param(
+        lambda: sv.LabelAnnotator(text_padding=12, border_radius=8),
+        id="label-padding-and-radius",
+    ),
+    pytest.param(lambda: sv.DotAnnotator(radius=150), id="dots-over-half-frame"),
+]
+
+
 class TestAnnotateTouchedRegion:
+    @pytest.mark.skipif(
+        not cv2._IS_CV2_AVAILABLE,
+        reason="the NumPy backend's circles allocate their own buffers",
+    )
+    def test_shapes_over_half_the_frame_copy_the_frame_once(self) -> None:
+        """Regions covering half of the frame fall back to one whole-frame copy."""
+        # given
+        view = np.zeros((240, 320, 3), dtype=np.uint8)[..., ::-1]
+        detections = sv.Detections(
+            xyxy=np.array([[60.0, 60.0, 80.0, 80.0], [240.0, 160.0, 260.0, 180.0]]),
+            class_id=np.array([0, 1]),
+        )
+        annotator = sv.DotAnnotator(radius=150)
+
+        # when
+        peak = _peak_bytes(lambda: annotator.annotate(view, detections))
+
+        # then
+        # Copying each region and keeping its original would take about 3 frames.
+        assert peak < view.nbytes * 1.5
+        assert view.any()
+
+    @pytest.mark.parametrize("make_annotator", MARGIN_STRESS_ANNOTATORS)
+    def test_shapes_at_their_margins_match_contiguous_image(
+        self, make_annotator: Callable[[], BaseAnnotator]
+    ) -> None:
+        """Thick, filled, large and frame-covering shapes on a view match a copy."""
+        # given
+        parent = np.random.default_rng(1).integers(0, 255, (240, 320, 3), np.uint8)
+        view = parent[..., ::-1]
+        detections = sv.Detections(
+            xyxy=np.array([[40.0, 60.0, 130.0, 150.0], [150.0, 90.0, 290.0, 200.0]]),
+            class_id=np.array([0, 1]),
+        )
+        annotator = make_annotator()
+        # Descenders and underscores reach furthest below the text box.
+        kwargs = (
+            {"labels": ["gjpqy", "Ag_|"]}
+            if isinstance(annotator, sv.LabelAnnotator)
+            else {}
+        )
+        expected = _annotate(
+            annotator, np.ascontiguousarray(view), detections, **kwargs
+        )
+
+        # when
+        _annotate(annotator, view, detections, **kwargs)
+
+        # then
+        np.testing.assert_array_equal(view, expected)
+        assert (
+            view
+            != np.random.default_rng(1).integers(0, 255, (240, 320, 3), np.uint8)[
+                ..., ::-1
+            ]
+        ).any()
+
     @pytest.mark.parametrize("make_annotator", REGION_DRAWING_ANNOTATORS)
     def test_view_copies_less_than_frame(
         self, make_annotator: Callable[[], BaseAnnotator]
@@ -312,8 +391,9 @@ class TestAnnotateTouchedRegion:
         peak = _peak_bytes(lambda: _annotate(annotator, view, detections))
 
         # then
-        # A copy of the frame would add `view.nbytes`; allow a tenth as slack.
-        assert peak <= contiguous_peak + view.nbytes // 10
+        # A copy of the frame would add `view.nbytes`. The regions, and the originals
+        # kept to restore them after a failed draw, stay within the half-frame budget.
+        assert peak <= contiguous_peak + view.nbytes // 2
         np.testing.assert_array_equal(view, expected)
 
     @pytest.mark.parametrize("make_annotator", REGION_DRAWING_ANNOTATORS)
@@ -479,6 +559,37 @@ def _two_boxes(**fields: Any) -> sv.Detections:
     reason="the NumPy backend draws into views directly, as it did before",
 )
 class TestAnnotateViewLateFailure:
+    @pytest.mark.skipif(
+        not cv2._IS_CV2_AVAILABLE, reason="stubs OpenCV's rectangle drawing"
+    )
+    def test_failure_drawing_a_later_region_restores_written_regions(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A draw failing after earlier regions were written leaves the view as is."""
+        # given
+        parent = np.zeros((64, 64, 3), dtype=np.uint8)
+        rectangle = cv2.rectangle
+        region_draws = []
+
+        def fail_on_second_region(*args: Any, **kwargs: Any) -> Any:
+            """Draw like OpenCV, but fail on the second draw outside the probe."""
+            image = kwargs["img"] if "img" in kwargs else args[0]
+            if image.shape[:2] != (1, 1):
+                region_draws.append(image.shape)
+                if len(region_draws) == 2:
+                    raise MemoryError("injected")
+            return rectangle(*args, **kwargs)
+
+        monkeypatch.setattr(cv2, "rectangle", fail_on_second_region)
+
+        # when / then
+        with pytest.raises(MemoryError, match="injected"):
+            sv.BoxAnnotator(thickness=1).annotate(
+                parent[..., ::-1], _two_boxes(class_id=np.array([0, 1]))
+            )
+        assert len(region_draws) == 2
+        assert not parent.any()
+
     @pytest.mark.parametrize(("fields", "kwargs", "message"), LATE_FAILURES)
     @pytest.mark.parametrize("make_annotator", REGION_DRAWING_ANNOTATORS)
     def test_color_error_leaves_parent_unchanged(

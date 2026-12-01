@@ -327,11 +327,13 @@ def _draw_shapes(
     ``(x, y)`` offset of its top-left pixel in the scene, and shifts its coordinates
     by it. The regions :func:`_shape_regions` builds from `extent` hold every pixel
     `draw` can change; None means the whole scene. Scenes OpenCV can draw into get
-    each shape as it is yielded. On other views, every shape is yielded and drawn on
-    a one-pixel probe before anything is written, then drawn on copies of its
-    regions that are written back. If that raises, a region is unknown or the
-    regions cover half of the scene, the shapes are drawn on a copy of the whole
-    scene as before, so an error leaves the view unchanged.
+    each shape as it is yielded. On other views, every shape is yielded and its
+    regions are checked before anything is written. If a region is unknown or the
+    regions cover half of the scene, `shapes()` is called again and drawn on a copy
+    of the whole scene as before; the annotators' generators have no side effects.
+    Otherwise each shape is drawn on a copy of its region that is written back, and
+    if a draw raises, the regions already written are restored, so an error leaves
+    the view unchanged.
 
     Raises:
         ValueError: If `scene` is a view whose pixels may share memory.
@@ -342,11 +344,10 @@ def _draw_shapes(
         return scene
     _reject_overlapping_pixels(scene)
     height, width = scene.shape[:2]
-    probe = np.zeros((1, 1, *scene.shape[2:]), dtype=scene.dtype)
     patches: list[tuple[_Region, Callable[[_UInt8Image, tuple[int, int]], object]]]
     patches = []
-    # Twice the copied area may not reach the scene area, or the copy of the whole
-    # scene is cheaper.
+    # Each region is copied and written back, so once the copied area reaches half
+    # of the scene, one copy of the whole scene is cheaper.
     budget = width * height
     try:
         for extent, draw in shapes():
@@ -358,7 +359,6 @@ def _draw_shapes(
             ):
                 raise LookupError("the region is unknown")
             for x_min, y_min, x_max, y_max in regions:
-                draw(probe, (x_min, y_min))
                 clipped: _Region = (
                     max(x_min, 0),
                     max(y_min, 0),
@@ -370,16 +370,25 @@ def _draw_shapes(
                     if budget <= 0:
                         raise LookupError("the regions cover half of the scene")
                     patches.append((clipped, draw))
-    except Exception:
+    except LookupError:
         return cast(
             npt.NDArray[np.uint8],
             _draw_into_scene(lambda copy: _draw_shapes(copy, shapes), scene),
         )
-    for (x_min, y_min, x_max, y_max), draw in patches:
-        destination = scene[y_min:y_max, x_min:x_max]
-        patch = destination.copy()
-        draw(patch, (x_min, y_min))
-        destination[...] = patch
+    written: list[tuple[_UInt8Image, _UInt8Image]] = []
+    try:
+        for (x_min, y_min, x_max, y_max), draw in patches:
+            destination = scene[y_min:y_max, x_min:x_max]
+            original = destination.copy()
+            patch = original.copy()
+            draw(patch, (x_min, y_min))
+            destination[...] = patch
+            written.append((destination, original))
+    except BaseException:
+        # Regions may overlap, so they are restored in reverse order.
+        for destination, original in reversed(written):
+            destination[...] = original
+        raise
     return scene
 
 
