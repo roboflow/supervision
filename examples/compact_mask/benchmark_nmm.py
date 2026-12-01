@@ -5,15 +5,15 @@ Run with:
 
 ``--canvas``, ``--crop-size``, ``--pattern``, ``--duplicates`` and ``--repeats`` select
 the scenario. For example, ``uv run python examples/compact_mask/benchmark_nmm.py
---canvas 512 --crop-size 200 --pattern checkerboard``.
+--canvas 512 --crop-size 200 --pattern checkerboard``. Add ``--dense`` to run the same
+inputs as dense ``(N, H, W)`` masks for comparison.
 
-No GPU or real model is required — everything is synthesized with NumPy. Run from the
-checkout being measured and compare the same command on the base and proposed
-revisions. Input construction is
-excluded from measurements. Python and NumPy allocations are measured by tracemalloc;
-this is peak traced allocation during NMM, not process RSS or GPU memory. Each table row
-reports median uninstrumented wall time and maximum traced peak from separate calls over
-the requested repeats, so tracing overhead is excluded from the timing.
+No GPU or real model is required — everything is synthesized with NumPy. Input
+construction is excluded from measurements. Python and NumPy allocations are measured
+by tracemalloc; this is peak traced allocation during NMM, not process RSS or GPU
+memory. Each table row reports the bytes the masks occupy, median uninstrumented wall
+time and maximum traced peak from separate calls over the requested repeats, so tracing
+overhead is excluded from the timing.
 
 The 200-pixel checkerboard case is intentionally fragmented and exposes RLE-union
 regressions that the default 64-pixel canvas sweep can hide. The matching solid case
@@ -112,11 +112,17 @@ def measure(
         _, peak = tracemalloc.get_traced_memory()
         tracemalloc.stop()
         peaks.append(peak)
-    if not isinstance(result.mask, CompactMask) or len(result) != expected_output_count:
+    if (
+        not isinstance(result.mask, type(detections.mask))
+        or len(result) != expected_output_count
+    ):
         raise RuntimeError(
-            f"NMM must return {expected_output_count} compact mask groups"
+            f"NMM must return {expected_output_count} mask groups of the input type"
         )
-    output_area = int(result.mask.area.sum())
+    if isinstance(result.mask, CompactMask):
+        output_area = int(result.mask.area.sum())
+    else:
+        output_area = int(np.asarray(result.mask).sum())
     if output_area != expected_output_area:
         raise RuntimeError(
             "NMM output area does not equal the area of one crop per duplicate group"
@@ -129,10 +135,23 @@ def measure(
     }
 
 
-def build_table(rows: list[dict[str, int | float | str]]) -> Table:
+def stored_mib(mask: CompactMask | np.ndarray) -> float:
+    """Return the bytes held by a mask collection in MiB, excluding Python objects."""
+    if isinstance(mask, CompactMask):
+        nbytes = (
+            sum(rle.nbytes for rle in mask._rles)
+            + mask._crop_shapes.nbytes
+            + mask._offsets.nbytes
+        )
+    else:
+        nbytes = mask.nbytes
+    return nbytes / 1024**2
+
+
+def build_table(rows: list[dict[str, int | float | str]], dense: bool = False) -> Table:
     """Format benchmark rows as a rich table matching the sibling scripts' style."""
     table = Table(
-        title="Compact NMM union benchmark",
+        title="Dense NMM benchmark" if dense else "Compact NMM union benchmark",
         box=box.ROUNDED,
         header_style="bold",
         width=console.width,
@@ -143,6 +162,7 @@ def build_table(rows: list[dict[str, int | float | str]]) -> Table:
     table.add_column("Dup.", justify="right")
     table.add_column("Instances", justify="right")
     table.add_column("Input\nRLE runs", justify="right")
+    table.add_column("Stored\n(MiB)", justify="right")
     table.add_column("Output\ncount", justify="right", style="green")
     table.add_column("Output\narea", justify="right", style="green")
     table.add_column("Time\n(median, ms)", justify="right", style="yellow")
@@ -155,6 +175,7 @@ def build_table(rows: list[dict[str, int | float | str]]) -> Table:
             str(row["duplicates"]),
             str(row["instances"]),
             str(row["input_rle_counts"]),
+            f"{row['stored_mib']:.3f}",
             str(row["output_count"]),
             str(row["output_area"]),
             f"{row['seconds_median'] * 1e3:.3f}",
@@ -189,6 +210,11 @@ def main() -> None:
         choices=["solid", "checkerboard", "random", "mixed"],
         default=["solid", "checkerboard", "random"],
     )
+    parser.add_argument(
+        "--dense",
+        action="store_true",
+        help="run the same inputs as dense (N, H, W) masks to give the baseline",
+    )
     args = parser.parse_args()
     if args.crop_size < 1 or args.repeats < 1 or args.duplicates < 1:
         parser.error("crop-size, repeats, and duplicates must be positive")
@@ -209,6 +235,10 @@ def main() -> None:
             expected_output_area = int(detections.mask.area.sum() // args.duplicates)
             if pattern == "mixed":
                 expected_output_area = groups * crop_size**2
+            input_rle_counts = sum(len(rle) for rle in detections.mask._rles)
+            if args.dense:
+                detections.mask = detections.mask.to_dense()
+            stored = stored_mib(detections.mask)
             rows.append(
                 {
                     "canvas": canvas,
@@ -216,12 +246,13 @@ def main() -> None:
                     "pattern": pattern,
                     "duplicates": args.duplicates,
                     "instances": len(detections),
-                    "input_rle_counts": sum(len(rle) for rle in detections.mask._rles),
+                    "input_rle_counts": input_rle_counts,
+                    "stored_mib": stored,
                     "expected_output_area": expected_output_area,
                     **measure(detections, args.repeats, expected_output_area, groups),
                 }
             )
-    console.print(build_table(rows))
+    console.print(build_table(rows, args.dense))
 
 
 if __name__ == "__main__":
