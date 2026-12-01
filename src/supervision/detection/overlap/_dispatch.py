@@ -8,23 +8,20 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection.compact_mask import CompactMask
-from supervision.detection.utils._fusion import (
+from supervision.detection.overlap._fusion import (
     _box_weighted_fusion_clusters,
     _oriented_box_weighted_fusion_clusters,
     _validate_fusion_boxes,
 )
-from supervision.detection.utils._mask_fusion import _mask_weighted_fusion_clusters
-from supervision.detection.utils.boxes import obb_polygon_area
-from supervision.detection.utils.iou import (
+from supervision.detection.overlap._mask_fusion import _mask_weighted_fusion_clusters
+from supervision.detection.overlap.iou import (
     OverlapMetric,
     OverlapOn,
     box_iou_batch,
     mask_iou_batch,
     oriented_box_iou_batch,
 )
-from supervision.detection.utils.masks import count_mask_pixels
-from supervision.detection.utils.nms import (
+from supervision.detection.overlap.nms import (
     FusionBoxWeights,
     _box_non_max_merge_from_arrays,
     _box_non_max_suppression_from_arrays,
@@ -36,6 +33,9 @@ from supervision.detection.utils.nms import (
     mask_non_max_merge,
     oriented_box_non_max_merge,
 )
+from supervision.detection.shapes.boxes import obb_polygon_area
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.masks import count_mask_pixels
 
 if TYPE_CHECKING:
     from supervision.detection.core import Detections
@@ -94,7 +94,7 @@ def detection_iou(
     3. Otherwise, use axis-aligned box IoU.
 
     This is a **shared**-geometry dispatch, unlike
-    :func:`~supervision.detection._geometry_dispatch.detection_area`'s
+    :func:`~supervision.detection.overlap._dispatch.detection_area`'s
     per-operand dispatch: if the two operands carry different kinds of
     richer geometry (e.g. one has only a mask, the other only oriented-box
     coordinates), neither is used and the axis-aligned box IoU is computed

@@ -31,8 +31,8 @@ import pytest
 from numpy.testing import assert_allclose
 
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection._geometry_dispatch import detection_area, detection_iou
 from supervision.detection.core import Detections
+from supervision.detection.overlap._dispatch import detection_area, detection_iou
 
 #: Half-diagonal of the rotated square used throughout.
 HALF_DIAGONAL = 10.0

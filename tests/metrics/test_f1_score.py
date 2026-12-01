@@ -5,8 +5,8 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.metrics.core import AveragingMethod, MetricTarget
 from supervision.metrics.f1_score import F1Score
 from tests.helpers import assert_almost_equal
@@ -577,7 +577,7 @@ class TestComputeF1:
     ) -> None:
         """F1Score computes per-image IoU once across ANY/SMALL/MEDIUM/LARGE."""
         import supervision.metrics._confusion_matrix_metric as cmm_mod
-        from supervision.detection.utils.iou import box_iou_batch as original_box_iou
+        from supervision.detection.overlap.iou import box_iou_batch as original_box_iou
         from supervision.metrics.f1_score import F1Score as LiveF1Score
 
         calls = 0

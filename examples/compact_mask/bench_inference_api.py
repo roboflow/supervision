@@ -34,7 +34,7 @@ from rich.table import Table
 import supervision as sv
 from supervision.assets import ImageAssets, VideoAssets, download_assets
 from supervision.config import CLASS_NAME_DATA_FIELD
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 # Width of the results table; source rules and the table share it so they line up.
 REPORT_WIDTH = 111

@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
 
 
 def _full_xyxy(n: int, h: int, w: int) -> np.ndarray:

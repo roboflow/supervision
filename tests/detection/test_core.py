@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import (
     Detections,
 )
-from supervision.detection.utils.masks import calculate_masks_centroids
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.masks import calculate_masks_centroids
 from supervision.geometry.core import Position
 from supervision.utils.internal import SupervisionWarnings
 from tests.detection.helpers import (

@@ -132,7 +132,7 @@ def xywh_to_xyxy(xywh: npt.NDArray[np.number]) -> npt.NDArray[np.number]:
         ```
     """
     # Import at call time: boxes imports converters through compact_mask.
-    from supervision.detection.utils.boxes import _add_integer_offset
+    from supervision.detection.shapes.boxes import _add_integer_offset
 
     bottom_right = _add_integer_offset(xywh[:, :2], xywh[:, 2:])
     output_dtype = (
@@ -275,7 +275,7 @@ def xyxy_to_xcycarh(xyxy: npt.NDArray[np.number]) -> npt.NDArray[np.floating]:
     if np.issubdtype(xyxy.dtype, np.integer):
         # Compute integer differences before float conversion to retain small
         # extents at origins beyond float64's exact integer range.
-        from supervision.detection.utils.boxes import _box_midpoint
+        from supervision.detection.shapes.boxes import _box_midpoint
 
         extents = xyxy_to_xywh(xyxy)
         width, height = extents[:, 2], extents[:, 3]
@@ -485,7 +485,7 @@ def _base48_decode(s: str) -> list[int]:
     of the final character signals a negative value.
 
     This is the pure codec layer — call
-    :func:`~supervision.detection.utils.converters._delta_decode` on the result
+    :func:`~supervision.detection.shapes.converters._delta_decode` on the result
     to obtain absolute run-length counts.
 
     Args:
@@ -499,7 +499,7 @@ def _base48_decode(s: str) -> list[int]:
 
     Examples:
         ```pycon
-        >>> from supervision.detection.utils.converters import _base48_decode
+        >>> from supervision.detection.shapes.converters import _base48_decode
         >>> _base48_decode("52203")
         [5, 2, 2, 0, 3]
 
@@ -531,10 +531,10 @@ def _base48_encode(values: list[int]) -> str:
     """Encode raw (delta-encoded) integers to a COCO base-48 string.
 
     The inverse of
-    :func:`~supervision.detection.utils.converters._base48_decode`. Applies the
+    :func:`~supervision.detection.shapes.converters._base48_decode`. Applies the
     same variable-length base-48 codec used by pycocotools.
 
-    Apply :func:`~supervision.detection.utils.converters._delta_encode` to
+    Apply :func:`~supervision.detection.shapes.converters._delta_encode` to
     absolute run-length counts before calling this function to produce a valid
     COCO compressed RLE string.
 
@@ -546,7 +546,7 @@ def _base48_encode(values: list[int]) -> str:
 
     Examples:
         ```pycon
-        >>> from supervision.detection.utils.converters import _base48_encode
+        >>> from supervision.detection.shapes.converters import _base48_encode
         >>> _base48_encode([5, 2, 2, 0, 3])
         '52203'
 
@@ -574,14 +574,14 @@ def _delta_decode(values: list[int]) -> list[int]:
 
     Args:
         values: Raw delta-encoded integers from
-            :func:`~supervision.detection.utils.converters._base48_decode`.
+            :func:`~supervision.detection.shapes.converters._base48_decode`.
 
     Returns:
         Absolute run-length counts (alternating background / foreground).
 
     Examples:
         ```pycon
-        >>> from supervision.detection.utils.converters import _delta_decode
+        >>> from supervision.detection.shapes.converters import _delta_decode
         >>> _delta_decode([5, 2, 2, 0, 3])
         [5, 2, 2, 2, 5]
 
@@ -602,7 +602,7 @@ def _delta_encode(counts: list[int]) -> list[int]:
     """Apply COCO delta encoding: ``d[i] = counts[i] - counts[i - 2]`` for ``i > 2``.
 
     The inverse of
-    :func:`~supervision.detection.utils.converters._delta_decode`. Converts
+    :func:`~supervision.detection.shapes.converters._delta_decode`. Converts
     absolute run lengths to the relative representation required by the COCO
     compressed RLE format.
 
@@ -611,11 +611,11 @@ def _delta_encode(counts: list[int]) -> list[int]:
 
     Returns:
         Delta-encoded integers ready for
-        :func:`~supervision.detection.utils.converters._base48_encode`.
+        :func:`~supervision.detection.shapes.converters._base48_encode`.
 
     Examples:
         ```pycon
-        >>> from supervision.detection.utils.converters import _delta_encode
+        >>> from supervision.detection.shapes.converters import _delta_encode
         >>> _delta_encode([5, 2, 2, 2, 5])
         [5, 2, 2, 0, 3]
 
@@ -631,10 +631,10 @@ def is_compressed_rle(rle: object) -> bool:
     """Return ``True`` if ``rle`` is a COCO compressed RLE (``str`` or ``bytes``).
 
     Use this to branch between the compressed-string pipeline
-    (:func:`~supervision.detection.utils.converters._base48_decode` →
-    :func:`~supervision.detection.utils.converters._delta_decode`) and the
+    (:func:`~supervision.detection.shapes.converters._base48_decode` →
+    :func:`~supervision.detection.shapes.converters._delta_decode`) and the
     uncompressed integer-list / array pipeline before calling
-    :func:`~supervision.detection.utils.converters.rle_to_mask`.
+    :func:`~supervision.detection.shapes.converters.rle_to_mask`.
 
     Args:
         rle: Candidate RLE value to inspect.
@@ -644,7 +644,7 @@ def is_compressed_rle(rle: object) -> bool:
 
     Examples:
         ```pycon
-        >>> from supervision.detection.utils.converters import is_compressed_rle
+        >>> from supervision.detection.shapes.converters import is_compressed_rle
         >>> is_compressed_rle("52203")
         True
         >>> is_compressed_rle([5, 2, 2, 2, 5])
@@ -663,8 +663,8 @@ def _mask_to_rle_counts(mask_2d: npt.NDArray[Any]) -> npt.NDArray[np.int32]:
     ``False`` pixels (may be 0 if the mask starts with ``True``).
 
     This is the shared low-level encoder used by both
-    :func:`~supervision.detection.utils.converters.mask_to_rle` and
-    :class:`~supervision.detection.compact_mask.CompactMask`.
+    :func:`~supervision.detection.shapes.converters.mask_to_rle` and
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
 
     Args:
         mask_2d: 2D boolean array of shape ``(H, W)``.
@@ -675,7 +675,7 @@ def _mask_to_rle_counts(mask_2d: npt.NDArray[Any]) -> npt.NDArray[np.int32]:
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.converters import _mask_to_rle_counts
+        >>> from supervision.detection.shapes.converters import _mask_to_rle_counts
         >>> mask = np.array([[False, True], [True, False]])
         >>> _mask_to_rle_counts(mask).tolist()
         [1, 2, 1]
@@ -703,12 +703,12 @@ def _rle_counts_to_mask(
     """Decode COCO F-order run lengths back to a 2D boolean mask.
 
     This is the shared low-level decoder used by both
-    :func:`~supervision.detection.utils.converters.rle_to_mask` and
-    :class:`~supervision.detection.compact_mask.CompactMask`.
+    :func:`~supervision.detection.shapes.converters.rle_to_mask` and
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
 
     Args:
         rle: int32 array of run lengths as produced by
-            :func:`~supervision.detection.utils.converters._mask_to_rle_counts`.
+            :func:`~supervision.detection.shapes.converters._mask_to_rle_counts`.
         height: Height of the output mask.
         width: Width of the output mask.
 
@@ -718,7 +718,7 @@ def _rle_counts_to_mask(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.converters import _rle_counts_to_mask
+        >>> from supervision.detection.shapes.converters import _rle_counts_to_mask
         >>> rle = np.array([0, 1, 2, 1], dtype=np.int32)
         >>> _rle_counts_to_mask(rle, 2, 2)
         array([[ True, False],

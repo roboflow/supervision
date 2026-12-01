@@ -3,7 +3,7 @@ from typing import Any, cast
 import numpy as np
 import numpy.typing as npt
 
-from supervision.detection.utils.iou import box_iou_batch
+from supervision.detection.overlap.iou import box_iou_batch
 from supervision.geometry.core import Position
 
 # Built once: subscripting `npt.NDArray[...]` inside `cast` costs ~1.5 µs per call.
@@ -188,7 +188,7 @@ def _sort_box_corners(
 
     `Detections.xyxy` is defined as `(x_min, y_min, x_max, y_max)`, and every
     box operation in the library relies on that ordering:
-    :func:`~supervision.detection.utils.iou.box_iou_batch`
+    :func:`~supervision.detection.overlap.iou.box_iou_batch`
     clamps its intersection widths at zero, so a box whose corners arrive
     swapped scores an IoU of `0` even against itself. The box area calculation
     hides the problem rather than surfacing it, because negating both sides leaves
@@ -205,7 +205,7 @@ def _sort_box_corners(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.boxes import _sort_box_corners
+        >>> from supervision.detection.shapes.boxes import _sort_box_corners
         >>> _sort_box_corners(np.array([[300.0, 320.0, 200.0, 80.0]]))
         array([[200.,  80., 300., 320.]])
 
@@ -339,7 +339,7 @@ def move_oriented_boxes(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.boxes import move_oriented_boxes
+        >>> from supervision.detection.shapes.boxes import move_oriented_boxes
         >>> xyxyxyxy = np.array([
         ...     [
         ...         [20, 10],
@@ -386,7 +386,7 @@ def obb_polygon_area(corners: npt.NDArray[np.number]) -> npt.NDArray[np.float64]
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.boxes import obb_polygon_area
+        >>> from supervision.detection.shapes.boxes import obb_polygon_area
         >>> corners = np.array([[[0, 5], [5, 10], [10, 5], [5, 0]]], dtype=np.float32)
         >>> obb_polygon_area(corners)
         array([50.])
@@ -511,7 +511,7 @@ def _oriented_box_anchors(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.boxes import _oriented_box_anchors
+        >>> from supervision.detection.shapes.boxes import _oriented_box_anchors
         >>> from supervision.geometry.core import Position
         >>> corners = np.array(
         ...     [[[0, 0], [10, 0], [10, 4], [0, 4]]], dtype=np.float32
@@ -569,7 +569,7 @@ def _box_midpoint(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.boxes import _box_midpoint
+        >>> from supervision.detection.shapes.boxes import _box_midpoint
         >>> _box_midpoint(
         ...     np.array([20000], dtype=np.int16), np.array([22000], dtype=np.int16)
         ... )
@@ -731,7 +731,7 @@ def spread_out_boxes(
     Example:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.boxes import spread_out_boxes
+        >>> from supervision.detection.shapes.boxes import spread_out_boxes
         >>> xyxy = np.array([
         ...     [10, 10, 20, 20],
         ...     [12, 12, 22, 22]

@@ -11,7 +11,7 @@ import pytest
 
 import supervision as sv
 from supervision.config import CLASS_NAME_DATA_FIELD
-from supervision.detection.tools.transformers import (
+from supervision.detection.inference.transformers import (
     append_class_names_to_data,
     png_string_to_segmentation_array,
     process_transformers_detection_result,

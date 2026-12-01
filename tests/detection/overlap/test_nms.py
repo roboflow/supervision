@@ -8,15 +8,14 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pytest
 
-import supervision.detection.utils.nms as nms_module
-from supervision.detection.compact_mask import CompactMask, _compact_mask_union
-from supervision.detection.utils._fusion import (
+import supervision.detection.overlap.nms as nms_module
+from supervision.detection.overlap._fusion import (
     _box_weighted_box_fusion,
     _box_weighted_fusion_clusters,
     _oriented_box_weighted_fusion_clusters,
 )
-from supervision.detection.utils.iou import OverlapMetric, box_iou_batch
-from supervision.detection.utils.nms import (
+from supervision.detection.overlap.iou import OverlapMetric, box_iou_batch
+from supervision.detection.overlap.nms import (
     _box_non_max_suppression,
     _box_soft_non_max_suppression,
     _group_overlapping_boxes,
@@ -28,6 +27,7 @@ from supervision.detection.utils.nms import (
     mask_non_max_merge,
     oriented_box_non_max_merge,
 )
+from supervision.detection.shapes.compact_mask import CompactMask, _compact_mask_union
 from supervision.utils.internal import SupervisionWarnings
 
 
@@ -1004,7 +1004,7 @@ def test_mask_non_max_merge_warns_for_legacy_positional_trailing_args() -> None:
 
 def test_mask_non_max_merge_compact_mask_matches_dense_chained_union() -> None:
     """CompactMask NMM matches dense masks when merge candidates expand."""
-    from supervision.detection.compact_mask import CompactMask
+    from supervision.detection.shapes.compact_mask import CompactMask
 
     predictions = np.array(
         [
@@ -2046,7 +2046,7 @@ def _nmm_groups(kind: str, rectangles: list[list[int]]) -> list[list[int]]:
         masks[index, top:bottom, left:right] = True
     if kind == "dense-mask":
         return mask_non_max_merge(predictions, masks, iou_threshold=0.0)
-    from supervision.detection.compact_mask import CompactMask
+    from supervision.detection.shapes.compact_mask import CompactMask
 
     compact_mask = CompactMask.from_dense(
         masks=masks,

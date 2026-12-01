@@ -5,7 +5,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
-from supervision.detection.utils.polygons import (
+from supervision.detection.shapes.polygons import (
     approximate_polygon,
     filter_polygons_by_area,
     merge_multi_segment,

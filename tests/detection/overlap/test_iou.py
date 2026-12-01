@@ -10,11 +10,11 @@ from contextlib import ExitStack as DoesNotRaise
 import numpy as np
 import pytest
 
-from supervision.detection.utils import iou
-from supervision.detection.utils._fusion import (
+from supervision.detection.overlap import iou
+from supervision.detection.overlap._fusion import (
     _box_weighted_box_fusion,
 )
-from supervision.detection.utils.iou import (
+from supervision.detection.overlap.iou import (
     OverlapFilter,
     OverlapMetric,
     box_iou,
@@ -22,7 +22,7 @@ from supervision.detection.utils.iou import (
     box_iou_batch_with_jaccard,
     mask_iou_batch,
 )
-from supervision.detection.utils.nms import (
+from supervision.detection.overlap.nms import (
     _box_non_max_suppression,
     _mask_non_max_suppression,
     _mask_soft_non_max_suppression,
@@ -1033,7 +1033,7 @@ class TestMaskIouBatch:
 
     def test_compact_masks_mismatched_spatial_shape_raises(self) -> None:
         """Compact masks must reject different image canvases like dense masks."""
-        from supervision.detection.compact_mask import CompactMask
+        from supervision.detection.shapes.compact_mask import CompactMask
 
         true_mask = np.zeros((1, 10, 10), dtype=bool)
         detection_mask = np.zeros((1, 20, 20), dtype=bool)
@@ -1049,7 +1049,7 @@ class TestMaskIouBatch:
 
     def test_compact_masks_match_dense_precision_at_nms_threshold(self) -> None:
         """Compact and dense NMS must make the same threshold decision."""
-        from supervision.detection.compact_mask import CompactMask
+        from supervision.detection.shapes.compact_mask import CompactMask
 
         masks = np.zeros((2, 1, 10), dtype=bool)
         masks[0, 0, 0] = True
@@ -1071,7 +1071,7 @@ class TestMaskIouBatch:
         self,
     ) -> None:
         """Invalid metrics must fail even when the bbox pre-filter finds no pairs."""
-        from supervision.detection.compact_mask import CompactMask
+        from supervision.detection.shapes.compact_mask import CompactMask
 
         true_mask = np.zeros((1, 4, 4), dtype=bool)
         true_mask[0, 0, 0] = True
@@ -1147,8 +1147,8 @@ class TestMaskIouBatch:
 
     def test_compact_mask_mixed_input_gives_same_result(self) -> None:
         """CompactMask + dense mixed dispatch must match dense + dense."""
-        from supervision.detection.compact_mask import CompactMask
-        from supervision.detection.utils.converters import mask_to_xyxy
+        from supervision.detection.shapes.compact_mask import CompactMask
+        from supervision.detection.shapes.converters import mask_to_xyxy
 
         rng = np.random.default_rng(3)
         masks = (rng.random((4, 20, 24)) > 0.3).astype(bool)

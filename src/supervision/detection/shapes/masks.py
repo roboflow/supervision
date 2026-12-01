@@ -5,7 +5,7 @@ import numpy.typing as npt
 
 from supervision import _cv2 as cv2
 from supervision._cv2._components import _contains_holes
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 
 def count_mask_pixels(masks: npt.NDArray[np.bool_]) -> npt.NDArray[np.int64]:
@@ -23,7 +23,7 @@ def count_mask_pixels(masks: npt.NDArray[np.bool_]) -> npt.NDArray[np.int64]:
     Example:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.masks import count_mask_pixels
+        >>> from supervision.detection.shapes.masks import count_mask_pixels
         >>> m = np.zeros((2, 4, 4), dtype=bool)
         >>> m[0, :2, :2] = True  # 4 pixels
         >>> m[1, :3, :3] = True  # 9 pixels
@@ -130,7 +130,8 @@ def calculate_masks_centroids(
     Args:
         masks: A 3D NumPy array of shape (num_masks, height, width).
             Each 2D array in the tensor represents a binary mask.
-            Also accepts a :class:`~supervision.detection.compact_mask.CompactMask`.
+            Also accepts a
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
 
     Returns:
         A 2D NumPy array of shape (num_masks, 2), where each row contains the x and y
@@ -521,7 +522,7 @@ def mask_to_roi(mask: npt.NDArray[np.bool_]) -> tuple[int, int, int, int] | None
     """Return exclusive ``(x1, y1, x2, y2)`` bounds for true mask pixels.
 
     Use this helper when you need NumPy slice semantics. Unlike
-    :func:`~supervision.detection.utils.converters.mask_to_xyxy`, this
+    :func:`~supervision.detection.shapes.converters.mask_to_xyxy`, this
     function uses exclusive upper bounds (``+1``) and returns ``None`` for
     empty masks instead of zeros. The inclusive ``mask_to_xyxy`` convention
     stays in place for compatibility with CompactMask and box-based adapters.
@@ -536,7 +537,7 @@ def mask_to_roi(mask: npt.NDArray[np.bool_]) -> tuple[int, int, int, int] | None
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.masks import mask_to_roi
+        >>> from supervision.detection.shapes.masks import mask_to_roi
         >>> mask = np.zeros((10, 10), dtype=bool)
         >>> mask[2:5, 3:6] = True
         >>> mask_to_roi(mask)
@@ -594,7 +595,7 @@ def _masks_to_roi(
 
     Args:
         masks: Dense boolean mask array of shape ``(N, H, W)`` or ``(H, W)``,
-            or a :class:`~supervision.detection.compact_mask.CompactMask`.
+            or a :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
         image_shape: Image dimensions as ``(height, width)``.
         xyxy: Optional detection boxes of shape ``(N, 4)`` in
             ``[x1, y1, x2, y2]`` format. When provided, the dense path

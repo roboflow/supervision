@@ -4,7 +4,7 @@ from collections import Counter, defaultdict, deque
 from collections.abc import Iterable
 from functools import lru_cache
 from itertools import islice
-from typing import Literal
+from typing import Literal, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -12,7 +12,6 @@ import numpy.typing as npt
 from supervision import _cv2 as cv2
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
-from supervision.detection.utils.internal import cross_product
 from supervision.draw.color import Color
 from supervision.draw.utils import (
     _draw_antialiased,
@@ -33,6 +32,49 @@ from supervision.utils.image import _overlay_image
 from supervision.utils.internal import SupervisionWarnings
 
 TEXT_MARGIN = 10
+
+
+def cross_product(
+    anchors: npt.NDArray[np.number], vector: Vector
+) -> npt.NDArray[np.number]:
+    """Get signed z-component of cross product (2-D determinant) per anchor.
+
+    Replaces the deprecated `np.cross` 2-D path (NumPy 2.0) with an explicit
+    determinant: ``a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]``.
+
+    Args:
+        anchors: Array of anchors of shape (number of anchors, detections, 2).
+        vector: Vector to calculate cross product with.
+
+    Returns:
+        Array of signed cross-product values, shape (number of anchors,
+        detections). Positive = anchor is to the left of the vector direction;
+        negative = to the right; zero = on the line.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.geometry.core import Point, Vector
+        >>> anchors = np.array([[[10.0, 5.0]], [[20.0, 5.0]]])
+        >>> vector = Vector(start=Point(0, 0), end=Point(1, 0))
+        >>> cross_product(anchors, vector)
+        array([[5.],
+               [5.]])
+
+        ```
+    """
+    vector_at_zero = np.array(
+        [
+            vector.end.x - vector.start.x,
+            vector.end.y - vector.start.y,
+        ]
+    )
+    vector_start = np.array([vector.start.x, vector.start.y])
+    diff = anchors - vector_start
+    return cast(
+        npt.NDArray[np.number],
+        vector_at_zero[0] * diff[..., 1] - vector_at_zero[1] * diff[..., 0],
+    )
 
 
 class LineZone:
@@ -497,11 +539,11 @@ class LineZone:
 
 
 class LineZoneAnnotator:
-    """Draw a :class:`~supervision.detection.line_zone.LineZone` and its in/out counts
-    on a video frame.
+    """Draw a :class:`~supervision.detection.zones.line_zone.LineZone` and its in/out
+    counts on a video frame.
 
     Use this annotator after calling
-    :meth:`~supervision.detection.line_zone.LineZone.trigger` so the rendered
+    :meth:`~supervision.detection.zones.line_zone.LineZone.trigger` so the rendered
     counts reflect the latest tracked detections.
     """
 
@@ -522,7 +564,8 @@ class LineZoneAnnotator:
         text_orient_to_line: bool = False,
         text_centered: bool = True,
     ) -> None:
-        """A class for drawing the :class:`~supervision.detection.line_zone.LineZone`
+        """A class for drawing the
+        :class:`~supervision.detection.zones.line_zone.LineZone`
         and its detected object count on an image.
 
         Args:
@@ -571,7 +614,7 @@ class LineZoneAnnotator:
             frame: The image on which the line will be drawn.
             line_counter: The line zone that will be used to draw the line.
             coord_transform: Optional per-frame camera motion, the same one passed
-                to :meth:`~supervision.detection.line_zone.LineZone.trigger`. The
+                to :meth:`~supervision.detection.zones.line_zone.LineZone.trigger`. The
                 line's endpoints are mapped into the current frame with
                 :meth:`~supervision.geometry.core.CoordinatesTransformation.abs_to_rel`
                 and rounded to the nearest pixel, where drawing without a transform
@@ -975,7 +1018,7 @@ class LineZoneAnnotator:
 
 class LineZoneAnnotatorMulticlass:
     """Draw per-class crossing counts for one or more
-    :class:`~supervision.detection.line_zone.LineZone` instances.
+    :class:`~supervision.detection.zones.line_zone.LineZone` instances.
 
     The annotator renders a table with one row per line zone and one column per class
     observed by the zones.

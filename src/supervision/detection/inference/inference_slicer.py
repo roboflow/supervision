@@ -15,12 +15,12 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.config import ORIENTED_BOX_COORDINATES, SOURCE_IMAGE_METADATA_FIELD
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection._data import merge_metadata_lenient
 from supervision.detection.core import Detections
-from supervision.detection.utils.boxes import move_boxes, move_oriented_boxes
-from supervision.detection.utils.internal import merge_metadata_lenient
-from supervision.detection.utils.iou import OverlapFilter, OverlapMetric
-from supervision.detection.utils.masks import move_masks
+from supervision.detection.overlap.iou import OverlapFilter, OverlapMetric
+from supervision.detection.shapes.boxes import move_boxes, move_oriented_boxes
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.masks import move_masks
 from supervision.draw.base import ImageType
 from supervision.utils.image import crop_image, get_image_resolution_wh
 from supervision.utils.internal import SupervisionWarnings
@@ -32,7 +32,7 @@ class WindowedRasterDataset(Protocol):
     """Structural type for a rasterio-style dataset read window-by-window.
 
     Matched structurally by
-    :func:`~supervision.detection.tools.inference_slicer._is_windowed_raster`
+    :func:`~supervision.detection.inference.inference_slicer._is_windowed_raster`
     rather than by import so `rasterio`
     stays an optional dependency — any object exposing these members works.
     `rasterio.io.DatasetReader` satisfies this protocol.
@@ -174,7 +174,7 @@ class InferenceSlicer:
             (e.g. two-slice images) effective parallelism is reduced.
         compact_masks: If ``True``, dense ``(N, H, W)`` boolean mask
             arrays returned by the callback are immediately converted to a
-            :class:`~supervision.detection.compact_mask.CompactMask`. This
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`. This
             keeps masks in run-length-encoded form for the entire pipeline —
             merge, NMS, and annotation — avoiding the large ``(N, H, W)``
             allocations that cause OOM on high-resolution images with many

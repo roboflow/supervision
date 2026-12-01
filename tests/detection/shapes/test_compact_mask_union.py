@@ -7,14 +7,14 @@ import numpy as np
 import pytest
 
 from supervision import Detections, InferenceSlicer, OverlapFilter, OverlapMetric
-from supervision.detection.compact_mask import (
+from supervision.detection.core import _merge_detection_group
+from supervision.detection.shapes.compact_mask import (
     CompactMask,
     _compact_mask_union,
     _dense_union,
     _should_union_densely,
 )
-from supervision.detection.core import _merge_detection_group
-from supervision.detection.utils.converters import _rle_counts_to_mask, mask_to_xyxy
+from supervision.detection.shapes.converters import _rle_counts_to_mask, mask_to_xyxy
 
 
 def _fail_on_decode(*_args: object, **_kwargs: object) -> NoReturn:
@@ -25,13 +25,13 @@ def _fail_on_decode(*_args: object, **_kwargs: object) -> NoReturn:
 _forbid_to_dense = patch.object(CompactMask, "to_dense", new=_fail_on_decode)
 _forbid_crop = patch.object(CompactMask, "crop", new=_fail_on_decode)
 _forbid_rle_decode = patch(
-    "supervision.detection.compact_mask._rle_counts_to_mask", new=_fail_on_decode
+    "supervision.detection.shapes.compact_mask._rle_counts_to_mask", new=_fail_on_decode
 )
 _spy_dense_union = patch(
-    "supervision.detection.compact_mask._dense_union", wraps=_dense_union
+    "supervision.detection.shapes.compact_mask._dense_union", wraps=_dense_union
 )
 _spy_rle_decode = patch(
-    "supervision.detection.compact_mask._rle_counts_to_mask",
+    "supervision.detection.shapes.compact_mask._rle_counts_to_mask",
     wraps=_rle_counts_to_mask,
 )
 
@@ -107,7 +107,7 @@ class TestCompactMaskUnion:
             _forbid_to_dense,
             _forbid_crop,
             patch(
-                "supervision.detection.compact_mask._should_union_densely",
+                "supervision.detection.shapes.compact_mask._should_union_densely",
                 **dispatch_patch,
             ),
         ):
@@ -259,7 +259,7 @@ class TestCompactMaskUnion:
         ],
     )
     @patch(
-        "supervision.detection.compact_mask._should_union_densely",
+        "supervision.detection.shapes.compact_mask._should_union_densely",
         new=Mock(return_value=False),
     )
     def test_canonicalizes_interval_boundaries(
@@ -330,7 +330,8 @@ class TestUnionDenseFallback:
         compact = self._make_compact("checkerboard", size=40)
 
         with patch(
-            "supervision.detection.compact_mask._DENSE_FALLBACK_MAX_PIXELS", budget
+            "supervision.detection.shapes.compact_mask._DENSE_FALLBACK_MAX_PIXELS",
+            budget,
         ):
             result = _should_union_densely([compact], bbox_width=40, bbox_height=40)
 
@@ -364,7 +365,7 @@ class TestUnionDenseFallback:
 
     @pytest.mark.parametrize(("area_offset", "expected"), [(0, True), (1, False)])
     @patch(
-        "supervision.detection.compact_mask._DENSE_FALLBACK_WORK_PER_BBOX_PIXEL",
+        "supervision.detection.shapes.compact_mask._DENSE_FALLBACK_WORK_PER_BBOX_PIXEL",
         new=1.0,
     )
     def test_should_union_densely_threshold_is_inclusive(
@@ -410,11 +411,11 @@ class TestUnionDenseFallback:
 
         with (
             patch(
-                "supervision.detection.compact_mask._should_union_densely",
+                "supervision.detection.shapes.compact_mask._should_union_densely",
                 return_value=True,
             ),
             patch(
-                "supervision.detection.compact_mask._rle_counts_to_mask",
+                "supervision.detection.shapes.compact_mask._rle_counts_to_mask",
                 wraps=_rle_counts_to_mask,
             ) as decode_spy,
         ):
@@ -422,11 +423,11 @@ class TestUnionDenseFallback:
             decode_spy.assert_called_once()
         with (
             patch(
-                "supervision.detection.compact_mask._should_union_densely",
+                "supervision.detection.shapes.compact_mask._should_union_densely",
                 return_value=False,
             ),
             patch(
-                "supervision.detection.compact_mask._rle_counts_to_mask",
+                "supervision.detection.shapes.compact_mask._rle_counts_to_mask",
                 wraps=_rle_counts_to_mask,
             ) as decode_spy,
         ):

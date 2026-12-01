@@ -11,7 +11,7 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision._cv2._geometry import _intersect_convex_convex
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 #: ``np.bitwise_count`` (popcount) was added in NumPy 2.0; the packed mask
 #: overlap path needs it.
@@ -828,8 +828,8 @@ def oriented_box_iou_batch(
             column count other than 8.
         ValueError: If ``boxes_true`` or ``boxes_detection`` is not 2-D or 3-D.
         ValueError: If ``overlap_metric`` is not
-            :attr:`~supervision.detection.utils.iou.OverlapMetric.IOU` or
-            :attr:`~supervision.detection.utils.iou.OverlapMetric.IOS`.
+            :attr:`~supervision.detection.overlap.iou.OverlapMetric.IOU` or
+            :attr:`~supervision.detection.overlap.iou.OverlapMetric.IOS`.
 
     Examples:
         ```pycon
@@ -1029,7 +1029,7 @@ def _keypoint_oks_batch(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.utils.iou import _keypoint_oks_batch
+        >>> from supervision.detection.overlap.iou import _keypoint_oks_batch
         >>> keypoints_true = np.array([[[10, 10], [20, 10], [15, 20]]])
         >>> keypoints_detection = np.array([
         ...     [[10, 10], [20, 10], [15, 20]],
@@ -1124,7 +1124,7 @@ def compact_mask_iou_batch(
     overlap_metric: OverlapMetric = OverlapMetric.IOU,
 ) -> npt.NDArray[np.floating]:
     """Compute pairwise overlap between two
-    :class:`~supervision.detection.compact_mask.CompactMask` collections.
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask` collections.
 
     Avoids materialising full ``(N, H, W)`` arrays by:
 
@@ -1136,15 +1136,15 @@ def compact_mask_iou_batch(
        participates in many pairs.
 
     The result is numerically identical to running the dense
-    :func:`~supervision.detection.utils.iou.mask_iou_batch` on
+    :func:`~supervision.detection.overlap.iou.mask_iou_batch` on
     ``np.asarray(masks_true)`` / ``np.asarray(masks_detection)``.
 
     Args:
-        masks_true: :class:`~supervision.detection.compact_mask.CompactMask`
+        masks_true: :class:`~supervision.detection.shapes.compact_mask.CompactMask`
             holding the ground-truth masks.
-        masks_detection: :class:`~supervision.detection.compact_mask.CompactMask`
+        masks_detection: :class:`~supervision.detection.shapes.compact_mask.CompactMask`
             holding the detection masks.
-        overlap_metric: :class:`~supervision.detection.utils.iou.OverlapMetric`
+        overlap_metric: :class:`~supervision.detection.overlap.iou.OverlapMetric`
             — ``IOU`` or ``IOS``.
 
     Returns:
@@ -1320,7 +1320,7 @@ def _packed_mask_iou_batch(
     """Internal function.
 
     Pairwise overlap of two sets of masks packed by
-    :func:`~supervision.detection.utils.iou._pack_masks`, counted with
+    :func:`~supervision.detection.overlap.iou._pack_masks`, counted with
     popcount so the counts are exact integers. Intersections are counted for
     blocks of true-mask rows at once, so the row loop runs `N / block_rows`
     times instead of `N` times.
@@ -1367,7 +1367,7 @@ def _pack_masks(masks: npt.NDArray[np.bool_]) -> npt.NDArray[np.uint64]:
 
     Pack boolean masks into one row of `uint64` words per mask, zero-padded to
     a whole word. Requires NumPy >= 2.0 to count them with
-    :func:`~supervision.detection.utils.iou._count_pixels`.
+    :func:`~supervision.detection.overlap.iou._count_pixels`.
 
     Args:
         masks: 3D boolean `np.ndarray` of shape `(N, H, W)`.
@@ -1457,7 +1457,7 @@ def _mask_iou_batch_packed(
 
     Chunked bit-packed overlap of two non-empty boolean mask stacks, sized to
     `memory_limit`. Counts are exact integers, so the result equals the float
-    matmul path of :func:`~supervision.detection.utils.iou.mask_iou_batch`.
+    matmul path of :func:`~supervision.detection.overlap.iou.mask_iou_batch`.
 
     Args:
         masks_true: 3D boolean `np.ndarray` of shape `(N, H, W)`.
@@ -1552,10 +1552,11 @@ def mask_iou_batch(
     `masks_detection`.
 
     Accepts both dense ``(N, H, W)`` boolean arrays and
-    :class:`~supervision.detection.compact_mask.CompactMask` objects.
-    When both inputs are :class:`~supervision.detection.compact_mask.CompactMask`,
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask` objects.
+    When both inputs are
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask`,
     the computation uses
-    :func:`~supervision.detection.utils.iou.compact_mask_iou_batch`
+    :func:`~supervision.detection.overlap.iou.compact_mask_iou_batch`
     to avoid materialising
     full ``(N, H, W)`` arrays.
 
@@ -1574,7 +1575,7 @@ def mask_iou_batch(
             when detection buffers alone exceed the limit, as chunking cannot
             reduce peak memory below that floor. The output and a minimum
             one-row chunk may also exceed the limit. Ignored when both inputs
-            are :class:`~supervision.detection.compact_mask.CompactMask`.
+            are :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
 
     Returns:
         Pairwise IoU of masks from `masks_true` and `masks_detection`.

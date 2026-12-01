@@ -45,7 +45,7 @@ class CSVSink:
         element is written to the corresponding detection row; any other value
         is broadcast to all rows. A NumPy array that remains in a cell (for
         example an embedding or the corners of an oriented box) is written as a
-        JSON list, as :class:`~supervision.detection.tools.json_sink.JSONSink` does,
+        JSON list, as :class:`~supervision.io.json_sink.JSONSink` does,
         so it can be read back with
         ``json.loads``.
 
@@ -179,9 +179,9 @@ class CSVSink:
         elements with ``...`` and uses a space-separated, multi-line layout.
         Arrays with at least one dimension are written as ``json.dumps`` of
         ``tolist()``, the list layout
-        :class:`~supervision.detection.tools.json_sink.JSONSink` uses, except that
+        :class:`~supervision.io.json_sink.JSONSink` uses, except that
         non-finite values stay ``NaN``, ``Infinity`` or ``-Infinity`` where
-        :class:`~supervision.detection.tools.json_sink.JSONSink` writes ``null``.
+        :class:`~supervision.io.json_sink.JSONSink` writes ``null``.
         Other values pass through unchanged, as do arrays JSON cannot represent
         (e.g. object arrays).
 

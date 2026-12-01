@@ -14,8 +14,8 @@ import pytest
 
 import supervision as sv
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection.tools import csv_sink as csv_sink_module
-from supervision.detection.tools.csv_sink import CSVSink
+from supervision.io import csv_sink as csv_sink_module
+from supervision.io.csv_sink import CSVSink
 from tests.helpers import _create_detections
 
 

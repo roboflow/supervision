@@ -4,4 +4,4 @@ comments: true
 
 # CompactMask
 
-:::supervision.detection.compact_mask.CompactMask
+:::supervision.detection.shapes.compact_mask.CompactMask

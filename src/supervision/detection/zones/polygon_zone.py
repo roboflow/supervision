@@ -9,11 +9,11 @@ from supervision import Detections
 from supervision import _cv2 as cv2
 from supervision._cv2._drawing import _fill_poly
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection.compact_mask import (
+from supervision.detection.shapes.compact_mask import (
     CompactMask,
     _rle_split_cols,
 )
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes.converters import (
     MIN_POLYGON_POINT_COUNT,
     polygon_to_mask,
 )
@@ -51,7 +51,7 @@ def _polygons_union_mask(
     Args:
         polygons: Polygon vertices of shape ``(N, K, 2)`` in ``x``, ``y`` pixels,
             with ``K`` at least 1, truncated to integers as
-            :func:`~supervision.detection.utils.converters.polygon_to_mask` does.
+            :func:`~supervision.detection.shapes.converters.polygon_to_mask` does.
             Polygons with non-finite vertices cover nothing.
         resolution_wh: Canvas width and height in pixels.
 
@@ -84,7 +84,7 @@ def _boxes_union_mask(
     """Rasterize the union of half-open axis-aligned boxes onto one boolean canvas.
 
     Covers the same pixels as
-    :func:`~supervision.detection.utils.converters.xyxy_to_mask` with
+    :func:`~supervision.detection.shapes.converters.xyxy_to_mask` with
     ``coordinate_convention="exclusive"`` reduced over the boxes, but allocates
     only the canvas, never one mask per box: box corners are accumulated in a
     2D difference array whose prefix sums count how many boxes cover each pixel.
@@ -228,7 +228,7 @@ def _detections_to_union_mask(
 
     The footprint source follows the order
     :attr:`~supervision.detection.core.Detections.area` uses: segmentation masks
-    (dense or :class:`~supervision.detection.compact_mask.CompactMask`, which is
+    (dense or :class:`~supervision.detection.shapes.compact_mask.CompactMask`, which is
     never densified), then oriented boxes stored in
     ``data[ORIENTED_BOX_COORDINATES]``, then axis-aligned boxes. Axis-aligned
     boxes use the exclusive convention of
@@ -307,15 +307,15 @@ class PolygonZone:
     !!! warning
 
         Entry and exit counts
-        (:attr:`~supervision.detection.tools.polygon_zone.PolygonZone.in_count`,
-        :attr:`~supervision.detection.tools.polygon_zone.PolygonZone.out_count`
+        (:attr:`~supervision.detection.zones.polygon_zone.PolygonZone.in_count`,
+        :attr:`~supervision.detection.zones.polygon_zone.PolygonZone.out_count`
         and their per-class variants) and
-        :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.time_in_zone`
+        :meth:`~supervision.detection.zones.polygon_zone.PolygonZone.time_in_zone`
         use the `tracker_id`. Read
         [here](https://trackers.roboflow.com/latest/) to learn how to plug
         tracking into your inference pipeline. Without a `tracker_id` the counts
         stay at zero and dwell time is `NaN`, while `current_count` and
-        :attr:`~supervision.detection.tools.polygon_zone.PolygonZone.current_count_per_class`
+        :attr:`~supervision.detection.zones.polygon_zone.PolygonZone.current_count_per_class`
         still work. Detections with a negative `tracker_id`, which trackers
         report for tracks they have not confirmed yet, or a non-finite,
         fractional or non-numeric one never enter or exit, but still count in
@@ -324,7 +324,7 @@ class PolygonZone:
 
     Entry and exit counts share their names, their `class_id` keys and their
     `minimum_crossing_threshold` debounce and `max_absent_frames` eviction with
-    :class:`~supervision.detection.line_zone.LineZone`, so the same side
+    :class:`~supervision.detection.zones.line_zone.LineZone`, so the same side
     sequence of a tracked object gives the same counts. As there, a detection
     with a non-finite anchor, for example one a `coord_transform` cannot map, has
     no known side, so it neither crosses nor resets its track's state or dwell.
@@ -336,12 +336,12 @@ class PolygonZone:
     integers rather than using them as keys, and emits no warning for frames
     without a `tracker_id`.
 
-    Call :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.trigger`
+    Call :meth:`~supervision.detection.zones.polygon_zone.PolygonZone.trigger`
     exactly once per frame for each zone; frame-mode dwell,
     `minimum_crossing_threshold` and `max_absent_frames` count `trigger` calls,
     and a tracked object missing from a call is counted absent. Use one
     `PolygonZone` per stream (or
-    :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.reset` between
+    :meth:`~supervision.detection.zones.polygon_zone.PolygonZone.reset` between
     streams); tracker ids from different streams collide.
 
     Attributes:
@@ -465,7 +465,7 @@ class PolygonZone:
                 zone has not entered it.
             max_absent_frames: Number of consecutive `trigger` calls missing a
                 tracked object at which its entry/exit state is dropped, as in
-                :class:`~supervision.detection.line_zone.LineZone`. An object
+                :class:`~supervision.detection.zones.line_zone.LineZone`. An object
                 that returns sooner keeps its state, so a short occlusion does
                 not reset it, while dropping bounds memory on long streams. If
                 `None`, the limit is the larger of 30 and
@@ -606,7 +606,7 @@ class PolygonZone:
 
         Dwell is measured from the start of each object's current stay to the
         latest
-        :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.trigger`
+        :meth:`~supervision.detection.zones.polygon_zone.PolygonZone.trigger`
         call, in the units of the `timestamp` values passed to it, or in frames
         counted as `trigger` calls when none are passed. A stay starts when an
         entry is confirmed, dated to the first observation of the run that
@@ -616,7 +616,7 @@ class PolygonZone:
         than `max_absent_frames` do not interrupt it. Detections are matched to
         the zone's state by
         `tracker_id`, so pass the same frame's detections given to
-        :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.trigger`.
+        :meth:`~supervision.detection.zones.polygon_zone.PolygonZone.trigger`.
 
         Args:
             detections: Tracked detections to look up.
@@ -627,7 +627,7 @@ class PolygonZone:
             `minimum_crossing_threshold` above 1, an entry or exit takes effect
             only once confirmed), has a missing, negative, non-finite,
             fractional or non-numeric `tracker_id`, or when
-            :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.trigger`
+            :meth:`~supervision.detection.zones.polygon_zone.PolygonZone.trigger`
             was never called.
 
         Example:
@@ -682,9 +682,9 @@ class PolygonZone:
         Call this exactly once per frame for each zone; frame-mode dwell,
         `minimum_crossing_threshold` and `max_absent_frames` count `trigger`
         calls, and a tracked object missing from a call is counted absent. Use
-        one :class:`~supervision.detection.tools.polygon_zone.PolygonZone` per
+        one :class:`~supervision.detection.zones.polygon_zone.PolygonZone` per
         stream (or
-        :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.reset`
+        :meth:`~supervision.detection.zones.polygon_zone.PolygonZone.reset`
         between streams); tracker ids from different streams collide. A shared
         zone is not reliably detected: with explicit timestamps it raises only
         when a call's timestamp is earlier than the previous one, so streams
@@ -698,7 +698,7 @@ class PolygonZone:
                 before the inside test; anchors mapped outside the zone's bounds
                 or to non-finite values are outside.
             timestamp: Time of this frame, used by
-                :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.time_in_zone`.
+                :meth:`~supervision.detection.zones.polygon_zone.PolygonZone.time_in_zone`.
                 Pass it on every call, for example `frame_index / fps` for
                 seconds in a video or `time.monotonic()` for a live stream, or
                 never, to measure time in frames. Equal consecutive timestamps
@@ -716,7 +716,7 @@ class PolygonZone:
                 timestamp.
             ValueError: If `timestamp` is given on some calls but not others since
                 construction or the last
-                :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.reset`.
+                :meth:`~supervision.detection.zones.polygon_zone.PolygonZone.reset`.
 
         Example:
             ```pycon
@@ -842,7 +842,7 @@ class PolygonZone:
         state, counting confirmed boundary crossings.
 
         Takes keys built by
-        :func:`~supervision.detection.tools.polygon_zone._integral_keys`, so
+        :func:`~supervision.detection.zones.polygon_zone._integral_keys`, so
         nothing here can raise once the frame is committed. Detections with an
         unusable `class_id` are counted under the `None` key, so the per-class
         counts always add up to `current_count`. A track whose side is unknown
@@ -946,11 +946,11 @@ class PolygonZone:
         The detections must be in the pixel coordinates of the frame the zone's
         polygon was drawn on. No frame size is needed: the union is computed over
         the zone's own
-        :attr:`~supervision.detection.tools.polygon_zone.PolygonZone.mask`
+        :attr:`~supervision.detection.zones.polygon_zone.PolygonZone.mask`
         extent, so frame-sized masks are cropped to it, masks of a smaller frame
         are zero-padded, and anything outside the zone is ignored. Camera motion
         compensation is not supported yet: unlike
-        :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.trigger`,
+        :meth:`~supervision.detection.zones.polygon_zone.PolygonZone.trigger`,
         this method takes no ``coord_transform``, so map the detections into the
         zone's reference frame before calling it.
 
@@ -958,7 +958,7 @@ class PolygonZone:
         covered when any detection mask is nonzero there, so non-boolean masks, which
         :class:`~supervision.detection.core.Detections` deprecates, treat every
         nonzero value, soft scores included, as foreground. The method leaves
-        :attr:`~supervision.detection.tools.polygon_zone.PolygonZone.current_count`
+        :attr:`~supervision.detection.zones.polygon_zone.PolygonZone.current_count`
         unchanged.
 
         Args:
@@ -1087,7 +1087,7 @@ class PolygonZoneAnnotator:
                 within the polygon zone (default: None)
             coord_transform: Optional per-frame camera motion, the same one
                 passed to
-                :meth:`~supervision.detection.tools.polygon_zone.PolygonZone.trigger`.
+                :meth:`~supervision.detection.zones.polygon_zone.PolygonZone.trigger`.
                 The zone's vertices, and its count label when shown, are mapped
                 into the current frame with
                 :meth:`~supervision.geometry.core.CoordinatesTransformation.abs_to_rel`

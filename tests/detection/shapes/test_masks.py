@@ -6,8 +6,8 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
-from supervision.detection.compact_mask import CompactMask
-from supervision.detection.utils.masks import (
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.masks import (
     _compact_masks_to_roi,
     _mask_to_roi,
     _masks_to_roi,

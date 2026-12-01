@@ -6,8 +6,8 @@ import numpy.typing as npt
 import pytest
 
 from supervision.config import ISCROWD_DATA_FIELD
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.metrics.core import AveragingMethod, MetricTarget
 from supervision.metrics.f1_score import F1Score
 from supervision.metrics.precision import Precision

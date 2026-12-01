@@ -488,7 +488,7 @@ ______________________________________________________________________
 
 ```python
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 # Build from an existing dense (N, H, W) bool array:
 compact = CompactMask.from_dense(masks_dense, xyxy, image_shape=(H, W))

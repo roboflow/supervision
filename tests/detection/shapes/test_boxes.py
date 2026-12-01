@@ -6,13 +6,14 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
-from supervision.detection.utils.boxes import (
+from supervision.detection.overlap.iou import box_iou_batch
+from supervision.detection.shapes.boxes import (
     _box_midpoint as box_midpoint,
 )
-from supervision.detection.utils.boxes import (
+from supervision.detection.shapes.boxes import (
     _oriented_box_anchors as oriented_box_anchors,
 )
-from supervision.detection.utils.boxes import (
+from supervision.detection.shapes.boxes import (
     clip_boxes,
     denormalize_boxes,
     move_boxes,
@@ -23,7 +24,6 @@ from supervision.detection.utils.boxes import (
     spread_out_boxes,
     xyxyxyxy_to_xyxy,
 )
-from supervision.detection.utils.iou import box_iou_batch
 from supervision.geometry.core import Position
 
 _ALL_ANCHORS = [

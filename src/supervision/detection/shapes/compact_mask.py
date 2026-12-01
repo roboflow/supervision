@@ -2,7 +2,7 @@
 
 Dense ``(N, H, W)`` boolean masks use O(N·H·W) memory, which becomes
 prohibitive for aerial imagery (e.g. 1000 objects x 4K image ~ 8.3 GB).
-:class:`~supervision.detection.compact_mask.CompactMask` stores each mask as a
+:class:`~supervision.detection.shapes.compact_mask.CompactMask` stores each mask as a
 run-length encoding of its bounding-box crop, reducing typical usage to tens of
 MB.
 
@@ -28,7 +28,7 @@ import numpy.typing as npt
 # _base48_decode and _delta_decode are private to the COCO RLE codec. They
 # live in converters.py and are shared by public conversion helpers here and
 # in that module.
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes.converters import (
     _base48_decode,
     _delta_decode,
     _mask_to_rle_counts,
@@ -49,7 +49,7 @@ def _rle_area(rle: npt.NDArray[np.int32]) -> int:
 
     Args:
         rle: int32 array of run lengths as produced by
-            :func:`~supervision.detection.utils.converters._mask_to_rle_counts`.
+            :func:`~supervision.detection.shapes.converters._mask_to_rle_counts`.
 
     Returns:
         Total number of ``True`` pixels.
@@ -57,7 +57,7 @@ def _rle_area(rle: npt.NDArray[np.int32]) -> int:
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.compact_mask import _rle_area
+        >>> from supervision.detection.shapes.compact_mask import _rle_area
         >>> rle = np.array([1, 2, 1, 1, 1], dtype=np.int32)
         >>> _rle_area(rle)
         3
@@ -78,14 +78,16 @@ def _rle_to_column_intervals(
     empty columns, are skipped without allocating pixels or per-column lists. Work and
     storage scale with foreground runs plus the columns they cross.
 
-    Use :func:`~supervision.detection.compact_mask._rle_split_cols` for crop work
+    Use :func:`~supervision.detection.shapes.compact_mask._rle_split_cols` for crop work
     that needs per-column run lists; use this helper when vectorized ``(K, 3)``
     foreground intervals are needed.
 
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.compact_mask import _rle_to_column_intervals
+        >>> from supervision.detection.shapes.compact_mask import (
+        ...     _rle_to_column_intervals,
+        ... )
         >>> rle = np.array([1, 2, 2, 1], dtype=np.int32)
         >>> offset = np.array([10, 20], dtype=np.int32)
         >>> _rle_to_column_intervals(rle, crop_height=3, offset=offset)
@@ -131,7 +133,7 @@ def _rle_counts_int32(counts: npt.NDArray[np.int64]) -> npt.NDArray[np.int32]:
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.compact_mask import _rle_counts_int32
+        >>> from supervision.detection.shapes.compact_mask import _rle_counts_int32
         >>> limit = np.iinfo(np.int32).max
         >>> _rle_counts_int32(np.array([1, limit + 5], dtype=np.int64)).tolist()
         [1, 2147483647, 0, 5]
@@ -162,13 +164,13 @@ def _validate_uniform_image_shape(
 ) -> tuple[int, int]:
     """Ensure every mask in a list shares one image shape before a collection op.
 
-    Shared by :meth:`~supervision.detection.compact_mask.CompactMask.merge`
-    and :func:`~supervision.detection.compact_mask._compact_mask_union` so both
+    Shared by :meth:`~supervision.detection.shapes.compact_mask.CompactMask.merge`
+    and :func:`~supervision.detection.shapes.compact_mask._compact_mask_union` so both
     raise the same error for an empty list or mismatched shapes.
 
     Args:
         masks_list: List of
-            :class:`~supervision.detection.compact_mask.CompactMask` objects to
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask` objects to
             validate.
         action: Present-tense verb naming the caller's operation, used in the
             raised error message (e.g. ``"merge"`` or ``"union"``).
@@ -219,7 +221,10 @@ def _union_bbox(masks_list: list[CompactMask]) -> tuple[int, int, int, int]:
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.compact_mask import CompactMask, _union_bbox
+        >>> from supervision.detection.shapes.compact_mask import (
+        ...     CompactMask,
+        ...     _union_bbox,
+        ... )
         >>> masks = np.zeros((1, 10, 10), dtype=bool)
         >>> masks[0, 3:7, 2:6] = True
         >>> xyxy = np.array([[2, 3, 5, 6]], dtype=np.float32)
@@ -269,7 +274,7 @@ def _should_union_densely(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.compact_mask import (
+        >>> from supervision.detection.shapes.compact_mask import (
         ...     CompactMask, _should_union_densely)
         >>> solid = np.ones((1, 20, 20), dtype=bool)
         >>> xyxy = np.array([[0, 0, 19, 19]], dtype=np.float32)
@@ -307,7 +312,7 @@ def _empty_union(image_shape: tuple[int, int]) -> CompactMask:
 
     Examples:
         ```pycon
-        >>> from supervision.detection.compact_mask import _empty_union
+        >>> from supervision.detection.shapes.compact_mask import _empty_union
         >>> _empty_union((10, 20)).shape
         (1, 10, 20)
 
@@ -371,13 +376,13 @@ def _dense_union(
 
 
 def _compact_mask_union(masks_list: list[CompactMask]) -> CompactMask:
-    """Reduce a list of :class:`~supervision.detection.compact_mask.CompactMask` objects
-    to one tight union mask.
+    """Reduce a list of :class:`~supervision.detection.shapes.compact_mask.CompactMask`
+    objects to one tight union mask.
 
     Used by NMM for both its evolving candidate and its final output, and by
     detection-group merging for the final per-group mask. Works directly on
     ``masks_list`` instead of first allocating an intermediate merged
-    :class:`~supervision.detection.compact_mask.CompactMask`, since only the
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask`, since only the
     union is ever needed. All stored
     foreground is retained regardless of the detection boxes. A list whose
     masks are all all-background produces one all-background
@@ -395,11 +400,11 @@ def _compact_mask_union(masks_list: list[CompactMask]) -> CompactMask:
 
     Args:
         masks_list: Non-empty list of
-            :class:`~supervision.detection.compact_mask.CompactMask` objects.
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask` objects.
             All must share the same ``image_shape``.
 
     Returns:
-        A new :class:`~supervision.detection.compact_mask.CompactMask`
+        A new :class:`~supervision.detection.shapes.compact_mask.CompactMask`
         containing a single tight union mask.
 
     Raises:
@@ -469,14 +474,14 @@ def _rle_split_cols(
     Runs that cross column boundaries are split at the boundary.  Each
     returned list starts with a ``False``-run count (possibly 0), matching
     the convention of
-    :func:`~supervision.detection.utils.converters._mask_to_rle_counts`.
+    :func:`~supervision.detection.shapes.converters._mask_to_rle_counts`.
 
     When ``x_start`` and ``x_stop`` are provided, only columns in the closed
     range ``[x_start, x_stop]`` are collected.  Pixels in skipped columns
     are consumed without being stored, which avoids O(W) allocation when
     only a small crop of a wide image is needed.
 
-    Use :func:`~supervision.detection.compact_mask._rle_to_column_intervals`
+    Use :func:`~supervision.detection.shapes.compact_mask._rle_to_column_intervals`
     when vectorized ``(K, 3)`` foreground intervals are sufficient; use this
     helper for resize or crop work on run lists.
 
@@ -487,7 +492,7 @@ def _rle_split_cols(
 
     Args:
         rle: int32 run-length array as produced by
-            :func:`~supervision.detection.utils.converters._mask_to_rle_counts`.
+            :func:`~supervision.detection.shapes.converters._mask_to_rle_counts`.
         crop_h: Number of rows (pixels per column).
         crop_w: Number of columns.
         x_start: First column to collect (0-indexed, inclusive).  Columns
@@ -504,8 +509,8 @@ def _rle_split_cols(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.compact_mask import _rle_split_cols
-        >>> from supervision.detection.utils.converters import _mask_to_rle_counts
+        >>> from supervision.detection.shapes.compact_mask import _rle_split_cols
+        >>> from supervision.detection.shapes.converters import _mask_to_rle_counts
         >>> mask = np.array([[True, False], [True, True]], dtype=bool)
         >>> rle = _mask_to_rle_counts(mask)
         >>> rle.tolist()
@@ -614,7 +619,7 @@ def _rle_join_cols(
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.compact_mask import _rle_join_cols
+        >>> from supervision.detection.shapes.compact_mask import _rle_join_cols
         >>> cols = [[1, 2], [1, 2]]  # each col: F=1, T=2
         >>> _rle_join_cols(cols, 6).tolist()
         [1, 2, 1, 2]
@@ -656,7 +661,7 @@ def _rle_trim_col_runs(col_runs: Sequence[int], y1: int, y2: int) -> list[int]:
 
     Examples:
         ```pycon
-        >>> from supervision.detection.compact_mask import _rle_trim_col_runs
+        >>> from supervision.detection.shapes.compact_mask import _rle_trim_col_runs
         >>> # Full column F=2, T=2, F=2 (height 6); crop to rows 1..4 inclusive
         >>> # yields rows [F, T, T, F] → F=1, T=2, F=1.
         >>> _rle_trim_col_runs([2, 2, 2], y1=1, y2=4)
@@ -713,7 +718,9 @@ def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
 
     Examples:
         ```pycon
-        >>> from supervision.detection.compact_mask import _coco_rle_counts_to_array
+        >>> from supervision.detection.shapes.compact_mask import (
+        ...     _coco_rle_counts_to_array,
+        ... )
         >>> _coco_rle_counts_to_array([0, 2, 2, 2, 10])
         array([ 0,  2,  2,  2, 10], dtype=int32)
 
@@ -814,7 +821,7 @@ class CompactMask:
     """Memory-efficient crop-RLE mask storage for instance segmentation.
 
     Instead of storing N full ``(H, W)`` boolean arrays,
-    :class:`~supervision.detection.compact_mask.CompactMask` encodes each mask as
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask` encodes each mask as
     a run-length sequence of its bounding-box crop. This
     reduces memory from O(N·H·W) to roughly O(N·bbox_area), which is orders of
     magnitude smaller for sparse masks on high-resolution images.
@@ -824,38 +831,42 @@ class CompactMask:
 
     * ``mask[int]`` → dense ``(H, W)`` bool array (annotators, converters).
     * ``mask[slice | list | ndarray]`` → new
-      :class:`~supervision.detection.compact_mask.CompactMask` (filtering).
+      :class:`~supervision.detection.shapes.compact_mask.CompactMask` (filtering).
     * ``np.asarray(mask)`` → dense ``(N, H, W)`` bool array (numpy interop).
     * ``mask.shape``, ``mask.dtype``, ``mask.area`` — match the dense API.
 
-    :class:`~supervision.detection.compact_mask.CompactMask` is **not** a
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask` is **not** a
     drop-in ``np.ndarray`` replacement.
     When you need to call arbitrary ndarray methods (``astype``, ``reshape``,
     ``ravel``, ``any``, ``all``, …) call
-    :meth:`~supervision.detection.compact_mask.CompactMask.to_dense` first:
+    :meth:`~supervision.detection.shapes.compact_mask.CompactMask.to_dense` first:
     ``cm.to_dense().astype(np.uint8)``.
-    :meth:`~supervision.detection.compact_mask.CompactMask.to_dense` is the single
+    :meth:`~supervision.detection.shapes.compact_mask.CompactMask.to_dense` is the
+    single
     explicit materialisation boundary.
 
     .. note:: **RLE encoding — COCO / pycocotools pixel-scan order**
 
-        :class:`~supervision.detection.compact_mask.CompactMask` uses **column-major
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask` uses
+        **column-major
         (Fortran-order, F-order)**
         run-lengths scoped to each mask's bounding-box crop, matching the
         pixel-scan order used by the COCO API (pycocotools).  The crop scope
         still differs from the full-image scope used by pycocotools, so a
-        :class:`~supervision.detection.compact_mask.CompactMask` RLE cannot be passed
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask` RLE cannot be
+        passed
         directly to
         ``maskUtils.iou()`` or ``maskUtils.decode()`` without re-scoping to
         the full canvas. Use
-        :meth:`~supervision.detection.compact_mask.CompactMask.to_dense` to obtain a
+        :meth:`~supervision.detection.shapes.compact_mask.CompactMask.to_dense` to
+        obtain a
         standard boolean
         array for pycocotools interop.
 
         This scan order is part of CompactMask's internal RLE representation.
         Switching from row-major (C-order) to column-major (F-order) is a
         backward-incompatible format change for any persisted or serialized
-        :class:`~supervision.detection.compact_mask.CompactMask` state, including
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask` state, including
         pickled objects and any
         external storage of ``._rles``.  Older stored RLE arrays will decode
         incorrectly under the new convention.
@@ -863,8 +874,10 @@ class CompactMask:
         Migration note: load or decode legacy masks with the older version,
         materialize them to dense boolean arrays, and then re-encode them
         with the current version (for example via
-        :meth:`~supervision.detection.compact_mask.CompactMask.to_dense` followed by
-        :meth:`~supervision.detection.compact_mask.CompactMask.from_dense`) before
+        :meth:`~supervision.detection.shapes.compact_mask.CompactMask.to_dense` followed
+        by
+        :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_dense`)
+        before
         persisting them again.
 
     Args:
@@ -876,7 +889,7 @@ class CompactMask:
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.compact_mask import CompactMask
+        >>> from supervision.detection.shapes.compact_mask import CompactMask
         >>> masks = np.zeros((2, 100, 100), dtype=bool)
         >>> masks[0, 10:20, 10:20] = True
         >>> masks[1, 50:70, 50:80] = True
@@ -915,7 +928,8 @@ class CompactMask:
         xyxy: npt.NDArray[np.number],
         image_shape: tuple[int, int],
     ) -> CompactMask:
-        """Create a :class:`~supervision.detection.compact_mask.CompactMask` from a
+        """Create a :class:`~supervision.detection.shapes.compact_mask.CompactMask` from
+        a
         dense ``(N, H, W)`` bool array.
 
         Bounding boxes are clipped to image bounds and interpreted in the
@@ -930,12 +944,13 @@ class CompactMask:
             image_shape: ``(H, W)`` of the full image.
 
         Returns:
-            A new :class:`~supervision.detection.compact_mask.CompactMask` instance.
+            A new :class:`~supervision.detection.shapes.compact_mask.CompactMask`
+            instance.
 
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((1, 100, 100), dtype=bool)
             >>> masks[0, 10:20, 10:20] = True
             >>> xyxy = np.array([[10, 10, 19, 19]], dtype=np.float32)
@@ -1056,11 +1071,12 @@ class CompactMask:
         xyxy: npt.NDArray[np.floating],
         image_shape: tuple[int, int],
     ) -> CompactMask:
-        """Create a :class:`~supervision.detection.compact_mask.CompactMask` from full-
+        """Create a :class:`~supervision.detection.shapes.compact_mask.CompactMask` from
+        full-
         frame COCO RLE masks.
 
         Transcodes full-image COCO RLE payloads into the crop-scoped RLE format
-        used by :class:`~supervision.detection.compact_mask.CompactMask`. The
+        used by :class:`~supervision.detection.shapes.compact_mask.CompactMask`. The
         conversion uses run-length arithmetic
         scoped by ``xyxy`` boxes and does not materialise a dense ``(N, H, W)``
         mask stack.
@@ -1075,7 +1091,8 @@ class CompactMask:
                 ``"size"`` value.
 
         Returns:
-            A new :class:`~supervision.detection.compact_mask.CompactMask` instance.
+            A new :class:`~supervision.detection.shapes.compact_mask.CompactMask`
+            instance.
 
         Raises:
             ValueError: If the RLE payloads are malformed.
@@ -1086,7 +1103,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> # 4x4 image with a 2x2 True block at the top-left corner.
             >>> # Uncompressed F-order COCO counts: F=0, T=2, F=2, T=2, F=10
             >>> # (column-major: col0=[T,T,F,F], col1=[T,T,F,F], cols2-3 all F).
@@ -1230,7 +1247,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((1, 50, 50), dtype=bool)
             >>> masks[0, 10:20, 10:30] = True
             >>> xyxy = np.array([[10, 10, 29, 19]], dtype=np.float32)
@@ -1268,7 +1285,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((1, 100, 100), dtype=bool)
             >>> masks[0, 20:30, 10:40] = True
             >>> xyxy = np.array([[10, 20, 39, 29]], dtype=np.float32)
@@ -1294,7 +1311,7 @@ class CompactMask:
 
         Examples:
             ```pycon
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> import numpy as np
             >>> cm = CompactMask(
             ...     [], np.empty((0, 2), dtype=np.int32),
@@ -1320,7 +1337,7 @@ class CompactMask:
 
         Examples:
             ```pycon
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> import numpy as np
             >>> cm = CompactMask(
             ...     [], np.empty((0, 2), dtype=np.int32),
@@ -1342,7 +1359,7 @@ class CompactMask:
 
         Examples:
             ```pycon
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> import numpy as np
             >>> cm = CompactMask(
             ...     [], np.empty((0, 2), dtype=np.int32),
@@ -1364,7 +1381,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((1, 10, 10), dtype=bool)
             >>> masks[0, 2:4, 3:5] = True
             >>> xyxy = np.array([[3, 2, 4, 3]], dtype=np.float32)
@@ -1390,7 +1407,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((1, 10, 10), dtype=bool)
             >>> masks[0, 2:5, 3:7] = True
             >>> xyxy = np.array([[3, 2, 6, 4]], dtype=np.float32)
@@ -1418,7 +1435,7 @@ class CompactMask:
 
         Examples:
             ```pycon
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> import numpy as np
             >>> cm = CompactMask(
             ...     [], np.empty((0, 2), dtype=np.int32),
@@ -1438,7 +1455,7 @@ class CompactMask:
             Counts are read from the RLE runs without decoding any crop. The
             foreground runs of consecutive masks are concatenated and summed per
             mask with one NumPy reduction per chunk of about 65,536 runs, instead
-            of one :func:`~supervision.detection.compact_mask._rle_area` call per
+            of one :func:`~supervision.detection.shapes.compact_mask._rle_area` call per
             mask. Accumulation uses int64, avoiding the overflow that could occur
             for areas above the int32 limit with NumPy 1.x on Windows.
 
@@ -1448,7 +1465,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((2, 100, 100), dtype=bool)
             >>> masks[0, 0:10, 0:10] = True  # 100 pixels
             >>> masks[1, 0:5, 0:5] = True    # 25 pixels
@@ -1498,7 +1515,7 @@ class CompactMask:
 
         When ``axis=(1, 2)`` and no other argument is set, returns the per-mask
         True-pixel count via
-        :attr:`~supervision.detection.compact_mask.CompactMask.area` without
+        :attr:`~supervision.detection.shapes.compact_mask.CompactMask.area` without
         materialising the full dense array. Any other call materialises the dense
         array, so ``np.sum(compact_mask, ...)`` matches ``np.sum`` on the dense mask.
 
@@ -1515,7 +1532,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((1, 10, 10), dtype=bool)
             >>> masks[0, 0:3, 0:3] = True
             >>> xyxy = np.array([[0, 0, 2, 2]], dtype=np.float32)
@@ -1574,23 +1591,24 @@ class CompactMask:
         * ``int`` or 0-d integer ``ndarray`` → dense ``(H, W)`` bool array (for
           annotators, iterators).
         * ``slice | list | ndarray`` with at least one dimension → new
-          :class:`~supervision.detection.compact_mask.CompactMask` (for filtering).
+          :class:`~supervision.detection.shapes.compact_mask.CompactMask` (for
+          filtering).
 
         Args:
             index: An integer or 0-d integer array returns a dense ``(H, W)``
                 mask.  Any other supported index type returns a new
-                :class:`~supervision.detection.compact_mask.CompactMask`.
+                :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
 
         Returns:
             Dense ``(H, W)`` ``np.ndarray`` for an integer or 0-d integer array
             index, or a new
-            :class:`~supervision.detection.compact_mask.CompactMask` for all
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask` for all
             other index types.
 
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((3, 20, 20), dtype=bool)
             >>> xyxy = np.array(
             ...     [[0,0,5,5],[5,5,10,10],[10,10,15,15]], dtype=np.float32)
@@ -1663,7 +1681,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((1, 10, 10), dtype=bool)
             >>> xyxy = np.array([[0, 0, 5, 5]], dtype=np.float32)
             >>> cm = CompactMask.from_dense(masks, xyxy, image_shape=(10, 10))
@@ -1681,11 +1699,11 @@ class CompactMask:
 
     def __eq__(self, other: object) -> bool:
         """Element-wise equality with another
-        :class:`~supervision.detection.compact_mask.CompactMask` or ndarray.
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask` or ndarray.
 
         Args:
             other: Another
-                :class:`~supervision.detection.compact_mask.CompactMask` or
+                :class:`~supervision.detection.shapes.compact_mask.CompactMask` or
                 ``np.ndarray``.
 
         Returns:
@@ -1694,7 +1712,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((1, 10, 10), dtype=bool)
             >>> xyxy = np.array([[0, 0, 5, 5]], dtype=np.float32)
             >>> cm1 = CompactMask.from_dense(masks, xyxy, image_shape=(10, 10))
@@ -1716,18 +1734,19 @@ class CompactMask:
 
     @staticmethod
     def merge(masks_list: list[CompactMask]) -> CompactMask:
-        """Concatenate multiple :class:`~supervision.detection.compact_mask.CompactMask`
+        """Concatenate multiple
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask`
         objects into one.
 
         All inputs must have the same ``image_shape``.
 
         Args:
             masks_list: Non-empty list of
-                :class:`~supervision.detection.compact_mask.CompactMask`
+                :class:`~supervision.detection.shapes.compact_mask.CompactMask`
                 objects.
 
         Returns:
-            A new :class:`~supervision.detection.compact_mask.CompactMask`
+            A new :class:`~supervision.detection.shapes.compact_mask.CompactMask`
             containing every mask from the inputs, in order.
 
         Raises:
@@ -1737,7 +1756,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks1 = np.zeros((2, 50, 50), dtype=bool)
             >>> masks2 = np.zeros((3, 50, 50), dtype=bool)
             >>> xyxy1 = np.array([[0,0,10,10],[10,10,20,20]], dtype=np.float32)
@@ -1782,17 +1801,17 @@ class CompactMask:
 
         The call is O(sum of crop areas) — suitable as a one-time cleanup
         after accumulating many merges (e.g. after
-        :class:`~supervision.detection.tools.inference_slicer.InferenceSlicer`
+        :class:`~supervision.detection.inference.inference_slicer.InferenceSlicer`
         tiles are merged).
 
         Returns:
-            A new :class:`~supervision.detection.compact_mask.CompactMask` with
+            A new :class:`~supervision.detection.shapes.compact_mask.CompactMask` with
             minimal-area crops and updated offsets.
 
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((1, 10, 10), dtype=bool)
             >>> masks[0, 3:7, 3:7] = True
             >>> # Deliberately loose bbox: covers the full image.
@@ -1859,10 +1878,12 @@ class CompactMask:
         dy: int,
         new_image_shape: tuple[int, int],
     ) -> CompactMask:
-        """Return a new :class:`~supervision.detection.compact_mask.CompactMask` with
+        """Return a new :class:`~supervision.detection.shapes.compact_mask.CompactMask`
+        with
         adjusted offsets and image shape.
 
-        Used by :class:`~supervision.detection.tools.inference_slicer.InferenceSlicer`
+        Used by
+        :class:`~supervision.detection.inference.inference_slicer.InferenceSlicer`
         to relocate tile-local masks into full-image coordinates without
         materialising the dense ``(N, H, W)`` array.
 
@@ -1872,7 +1893,7 @@ class CompactMask:
             new_image_shape: ``(H, W)`` of the full (destination) image.
 
         Returns:
-            New :class:`~supervision.detection.compact_mask.CompactMask` with
+            New :class:`~supervision.detection.shapes.compact_mask.CompactMask` with
             updated offsets and image shape.
             Crops are clipped to stay inside ``new_image_shape``; masks fully
             outside are represented as ``1x1`` all-False crops.
@@ -1880,7 +1901,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((1, 20, 20), dtype=bool)
             >>> xyxy = np.array([[5, 5, 15, 15]], dtype=np.float32)
             >>> cm = CompactMask.from_dense(masks, xyxy, image_shape=(20, 20))
@@ -2002,7 +2023,7 @@ class CompactMask:
             new_image_shape: ``(H, W)`` of the target image.
 
         Returns:
-            New :class:`~supervision.detection.compact_mask.CompactMask` with
+            New :class:`~supervision.detection.shapes.compact_mask.CompactMask` with
             updated ``image_shape``, offsets, crop shapes, and re-encoded RLE crops.
 
         Raises:
@@ -2011,7 +2032,7 @@ class CompactMask:
         Examples:
             ```pycon
             >>> import numpy as np
-            >>> from supervision.detection.compact_mask import CompactMask
+            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> masks = np.zeros((1, 100, 100), dtype=bool)
             >>> masks[0, 20:40, 30:60] = True
             >>> xyxy = np.array([[30, 20, 59, 39]], dtype=np.float32)
@@ -2113,7 +2134,7 @@ def _polygon_to_compact_mask(
     """Rasterize one polygon and encode only its rounded vertex bounds.
 
     The vertices are rounded to whole pixels and the polygon is rasterized on the
-    full frame with :func:`~supervision.detection.utils.converters.polygon_to_mask`,
+    full frame with :func:`~supervision.detection.shapes.converters.polygon_to_mask`,
     which keeps the clipping and boundary pixels of the dense loaders on every
     drawing backend. Every filled pixel lies within the rounded vertex bounds, so
     encoding only that crop is lossless. No reference to the frame survives the call.
@@ -2124,13 +2145,16 @@ def _polygon_to_compact_mask(
         resolution_wh: Image width and height in pixels.
 
     Returns:
-        A :class:`~supervision.detection.compact_mask.CompactMask` holding one mask of
+        A :class:`~supervision.detection.shapes.compact_mask.CompactMask` holding one
+        mask of
         shape ``(1, height, width)``.
 
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.detection.compact_mask import _polygon_to_compact_mask
+        >>> from supervision.detection.shapes.compact_mask import (
+        ...     _polygon_to_compact_mask,
+        ... )
         >>> vertices = np.array([[2.4, 1.6], [6.6, 1.6], [6.6, 5.4], [2.4, 5.4]])
         >>> mask = _polygon_to_compact_mask(vertices, resolution_wh=(10, 8))
         >>> mask.shape

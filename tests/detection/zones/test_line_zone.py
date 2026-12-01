@@ -1,3 +1,4 @@
+import warnings
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -15,6 +16,7 @@ from supervision import (
     LineZoneAnnotatorMulticlass,
     _cv2,
 )
+from supervision.detection.zones.line_zone import cross_product
 from supervision.draw.color import Color
 from supervision.geometry.core import Point, Position, Vector
 from supervision.utils.internal import SupervisionWarnings
@@ -2277,3 +2279,49 @@ class TestLineZoneCenterOfMassEmptyMask:
             line_zone.trigger(frame)
 
         assert (line_zone.in_count, line_zone.out_count) == (0, 0)
+
+
+def test_cross_product_no_deprecation_warning() -> None:
+    """Regression for #2384: cross_product must not fire DeprecationWarning."""
+    anchors = np.array([[[5.0, 5.0]]])
+    v = Vector(start=Point(0, 0), end=Point(10, 0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        cross_product(anchors, v)
+
+
+@pytest.mark.parametrize(
+    ("anchors", "vector", "expected_sign"),
+    [
+        pytest.param(
+            np.array([[[5.0, 5.0]]]),
+            Vector(Point(0, 0), Point(10, 0)),
+            1,
+            id="above",
+        ),
+        pytest.param(
+            np.array([[[5.0, -5.0]]]),
+            Vector(Point(0, 0), Point(10, 0)),
+            -1,
+            id="below",
+        ),
+        pytest.param(
+            np.array([[[5.0, 0.0]]]),
+            Vector(Point(0, 0), Point(10, 0)),
+            0,
+            id="on-line",
+        ),
+        pytest.param(
+            np.array([[[3.0, 3.0]]]),
+            Vector(Point(1, 1), Point(5, 1)),
+            1,
+            id="offset-start",
+        ),
+    ],
+)
+def test_cross_product_sign(
+    anchors: np.ndarray, vector: Vector, expected_sign: int
+) -> None:
+    """Verify cross_product returns correct sign for known anchor/vector pairs."""
+    result = cross_product(anchors, vector)
+    assert int(np.sign(result[0, 0])) == expected_sign

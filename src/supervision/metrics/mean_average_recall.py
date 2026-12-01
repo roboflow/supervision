@@ -9,14 +9,14 @@ import numpy.typing as npt
 from deprecate import deprecated, void
 
 from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection._data import get_data_item
 from supervision.detection.core import Detections
-from supervision.detection.utils.internal import get_data_item
-from supervision.detection.utils.iou import (
+from supervision.detection.overlap.iou import (
     box_iou_batch,
     mask_iou_batch,
     oriented_box_iou_batch,
 )
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.draw.color import LEGACY_COLOR_PALETTE
 from supervision.metrics.core import (
     Metric,
@@ -950,7 +950,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         """Return boxes, masks or oriented bounding boxes from detections.
 
         For the mask target this may return a
-        :class:`~supervision.detection.compact_mask.CompactMask` rather than a
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask` rather than a
         dense boolean array when the detections carry compact masks. Oriented
         corners retain their precision until IoU translates them into a local frame;
         float16 corners are promoted before subtracting potentially large extents.

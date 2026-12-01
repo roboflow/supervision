@@ -7,11 +7,11 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
-from supervision.detection.utils._fusion import (
+from supervision.detection.overlap._fusion import (
     _box_overlap_one_to_many,
     _box_weighted_fusion_clusters,
 )
-from supervision.detection.utils.iou import OverlapMetric, _box_overlap_float64
+from supervision.detection.overlap.iou import OverlapMetric, _box_overlap_float64
 
 
 def _random_boxes(count: int, seed: int) -> np.ndarray:

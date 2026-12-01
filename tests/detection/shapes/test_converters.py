@@ -7,7 +7,7 @@ import numpy.typing as npt
 import pytest
 
 import supervision as sv
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes.converters import (
     _base48_decode,
     _base48_encode,
     _delta_decode,

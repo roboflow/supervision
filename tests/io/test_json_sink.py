@@ -504,7 +504,7 @@ class TestJSONSinkLifecycle:
         """Preserve the body error while logging a failure to serialize on exit."""
         sink = sv.JSONSink(str(tmp_path / "output.json"))
         detections = sv.Detections(xyxy=np.array([[0, 0, 1, 1]]))
-        from supervision.detection.tools import json_sink as json_sink_module
+        from supervision.io import json_sink as json_sink_module
 
         monkeypatch.setattr(json_sink_module.logger, "handlers", [caplog.handler])
         caplog.set_level("ERROR", logger=json_sink_module.logger.name)

@@ -8,7 +8,7 @@ import numpy.typing as npt
 from PIL import Image
 
 from supervision.config import CLASS_NAME_DATA_FIELD
-from supervision.detection.utils.converters import mask_to_xyxy
+from supervision.detection.shapes.converters import mask_to_xyxy
 from supervision.utils.internal import _to_numpy
 
 

@@ -13,8 +13,8 @@ import numpy.typing as npt
 import pytest
 
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
 
 
 def _fake_seg_callback(tile: np.ndarray) -> Detections:

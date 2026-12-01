@@ -19,13 +19,16 @@ from supervision.dataset.utils import (
     map_detections_class_id,
 )
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes.converters import (
     MIN_POLYGON_POINT_COUNT,
     mask_to_rle,
     polygon_to_mask,
     rle_to_mask,
 )
-from supervision.detection.utils.masks import contains_holes, contains_multiple_segments
+from supervision.detection.shapes.masks import (
+    contains_holes,
+    contains_multiple_segments,
+)
 from supervision.utils.file import read_json_file, save_json_file
 from supervision.utils.internal import SupervisionWarnings
 

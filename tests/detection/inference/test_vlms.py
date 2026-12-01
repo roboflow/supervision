@@ -1,6 +1,6 @@
 import pytest
 
-from supervision.detection.utils.vlms import edit_distance, fuzzy_match_index
+from supervision.detection.inference.vlms import edit_distance, fuzzy_match_index
 
 
 @pytest.mark.parametrize(

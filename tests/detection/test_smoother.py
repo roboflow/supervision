@@ -9,7 +9,7 @@ from numpy.testing import assert_allclose
 
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
-from supervision.detection.tools.smoother import DetectionsSmoother
+from supervision.detection.smoother import DetectionsSmoother
 from supervision.utils.internal import SupervisionWarnings
 
 
@@ -983,7 +983,7 @@ class TestDetectionsSmootherUnconfirmedTracks:
 
     def test_get_track_copies_compact_mask_independently(self) -> None:
         """Mutating a CompactMask returned by get_track leaves history intact."""
-        from supervision.detection.compact_mask import CompactMask
+        from supervision.detection.shapes.compact_mask import CompactMask
 
         smoother = DetectionsSmoother(length=3)
         dense = np.zeros((1, 16, 16), dtype=bool)

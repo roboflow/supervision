@@ -13,7 +13,7 @@ from PIL import Image
 
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
-from supervision.detection.vlm import (
+from supervision.detection.inference.vlm import (
     VLM,
     from_google_gemini_2_0,
     from_google_gemini_2_5,

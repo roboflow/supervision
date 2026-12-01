@@ -8,7 +8,7 @@ import numpy.typing as npt
 
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
-from supervision.detection.utils.boxes import xyxyxyxy_to_xyxy
+from supervision.detection.shapes.boxes import xyxyxyxy_to_xyxy
 from supervision.utils.internal import SupervisionWarnings
 
 
@@ -42,7 +42,7 @@ class DetectionsSmoother:
 
     !!! warning
 
-        - :class:`~supervision.detection.tools.smoother.DetectionsSmoother`
+        - :class:`~supervision.detection.smoother.DetectionsSmoother`
           requires the `tracker_id` for each detection. Refer to
           [Roboflow Trackers](https://trackers.roboflow.com/latest/) for
           information on integrating tracking into your inference pipeline.

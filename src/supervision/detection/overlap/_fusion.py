@@ -16,16 +16,16 @@ from typing import Any, Literal
 import numpy as np
 import numpy.typing as npt
 
-from supervision.detection.utils._obb_frame import (
+from supervision.detection.overlap.iou import (
+    OverlapMetric,
+    _validate_iou_threshold,
+    oriented_box_iou_batch,
+)
+from supervision.detection.shapes._obb_frame import (
     _offsets_from_origin,
     corners_to_frame,
     frame_to_corners,
     seed_frame,
-)
-from supervision.detection.utils.iou import (
-    OverlapMetric,
-    _validate_iou_threshold,
-    oriented_box_iou_batch,
 )
 
 #: Weighting of the member boxes in the Weighted Box Fusion mean: by confidence
@@ -46,7 +46,7 @@ def _validate_num_models(num_models: int | None) -> None:
 
     Args:
         num_models: The model count passed to
-            :func:`~supervision.detection.utils.nms.box_weighted_box_fusion`.
+            :func:`~supervision.detection.overlap.nms.box_weighted_box_fusion`.
 
     Raises:
         ValueError: If `num_models` is not `None` and not a positive integer.
@@ -143,7 +143,7 @@ def _validate_fusion_predictions_shape(predictions: npt.NDArray[np.number]) -> N
 
     Args:
         predictions: The predictions passed to
-            :func:`~supervision.detection.utils.nms.box_weighted_box_fusion`.
+            :func:`~supervision.detection.overlap.nms.box_weighted_box_fusion`.
 
     Raises:
         ValueError: If `predictions` is not a 2-D array with 5 or 6 columns.
@@ -167,7 +167,7 @@ def _validate_fusion_confidences(confidences: npt.NDArray[np.number]) -> None:
 
     Args:
         confidences: The confidence column of the predictions passed to
-            :func:`~supervision.detection.utils.nms.box_weighted_box_fusion`,
+            :func:`~supervision.detection.overlap.nms.box_weighted_box_fusion`,
             shape `(n,)`.
 
     Raises:
@@ -195,7 +195,7 @@ def _validate_fusion_boxes(boxes: npt.NDArray[np.number]) -> None:
 
     Args:
         boxes: The `[x1, y1, x2, y2]` columns of the predictions passed to
-            :func:`~supervision.detection.utils.nms.box_weighted_box_fusion`,
+            :func:`~supervision.detection.overlap.nms.box_weighted_box_fusion`,
             shape `(n, 4)`.
 
     Raises:
@@ -227,7 +227,7 @@ def _validate_fusion_class_ids(class_ids: npt.NDArray[np.number]) -> None:
 
     Args:
         class_ids: The class id column of the predictions passed to
-            :func:`~supervision.detection.utils.nms.box_weighted_box_fusion`,
+            :func:`~supervision.detection.overlap.nms.box_weighted_box_fusion`,
             shape `(n,)`.
 
     Raises:
@@ -386,7 +386,7 @@ def _fuse_single_class_boxes(
 
     Boxes are visited in descending score order; a stable sort keeps equal
     scores in input order. Each box joins the cluster chosen by
-    :func:`~supervision.detection.utils._fusion._best_matching_cluster` or
+    :func:`~supervision.detection.overlap._fusion._best_matching_cluster` or
     starts a new one. After every join, the cluster's fused box is recomputed
     from running sums, so later boxes are matched against its updated position
     rather than against the cluster's first box. The fused box is the
@@ -842,15 +842,16 @@ def _fuse_single_class_oriented_boxes(
 ]:
     """Cluster and fuse the oriented boxes of one class with Weighted Box Fusion.
 
-    Follows :func:`~supervision.detection.utils._fusion._fuse_single_class_boxes`: boxes
+    Follows :func:`~supervision.detection.overlap._fusion._fuse_single_class_boxes`:
+    boxes
     are visited in descending score order, each joins the cluster whose current
     fused box it overlaps most (when above the threshold) or starts a new one, and
     the overlap is measured with
-    :func:`~supervision.detection.utils.iou.oriented_box_iou_batch` against the
+    :func:`~supervision.detection.overlap.iou.oriented_box_iou_batch` against the
     running fused polygon.
 
     Each cluster has the frame of its seed, the first and highest-scoring member
-    (see :mod:`supervision.detection.utils._obb_frame`). Every member's corners are
+    (see :mod:`supervision.detection.shapes._obb_frame`). Every member's corners are
     projected onto the seed's axes, and the fused box is the rectangle whose
     per-axis minima and maxima are the confidence-weighted means of the members'
     minima and maxima, or their plain means when the weights sum to zero, rotated
@@ -1044,7 +1045,8 @@ def _oriented_box_weighted_fusion_clusters(
     """Cluster and fuse oriented boxes with Weighted Box Fusion and report membership.
 
     The oriented counterpart of
-    :func:`~supervision.detection.utils._fusion._box_weighted_fusion_clusters`: the same
+    :func:`~supervision.detection.overlap._fusion._box_weighted_fusion_clusters`: the
+    same
     per-class clustering, `num_models` rescale and stable descending-score order,
     with each cluster fused in the frame of its seed.
 
@@ -1065,7 +1067,7 @@ def _oriented_box_weighted_fusion_clusters(
             member extents in the fused box; the fused score is unaffected.
         source_weights: Optional weight of each source id, indexed by id, with one
             weight per model (`num_models` is required); see
-            :func:`~supervision.detection.utils._fusion._box_weighted_fusion_clusters`.
+            :func:`~supervision.detection.overlap._fusion._box_weighted_fusion_clusters`.
 
     Raises:
         ValueError: If the box weights, sources or any input values are invalid.
@@ -1116,9 +1118,9 @@ def _box_weighted_box_fusion(
     """Fuse `(n, 5)` or `(n, 6)` prediction rows with Weighted Box Fusion.
 
     Validates the arguments and the prediction rows, runs
-    :func:`~supervision.detection.utils._fusion._box_weighted_fusion_clusters`
+    :func:`~supervision.detection.overlap._fusion._box_weighted_fusion_clusters`
     and returns the fused rows in the input's column layout. The public
-    :func:`~supervision.detection.utils.nms.box_weighted_box_fusion`
+    :func:`~supervision.detection.overlap.nms.box_weighted_box_fusion`
     documents the behaviour.
 
     Args:

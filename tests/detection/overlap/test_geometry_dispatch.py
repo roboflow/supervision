@@ -5,17 +5,17 @@ import numpy.typing as npt
 import pytest
 
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection._geometry_dispatch import detection_area, detection_iou
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
-from supervision.detection.utils.boxes import xyxyxyxy_to_xyxy
-from supervision.detection.utils.iou import (
+from supervision.detection.overlap._dispatch import detection_area, detection_iou
+from supervision.detection.overlap.iou import (
     OverlapMetric,
     box_iou_batch,
     mask_iou_batch,
     oriented_box_iou_batch,
 )
-from supervision.detection.utils.masks import count_mask_pixels
+from supervision.detection.shapes.boxes import xyxyxyxy_to_xyxy
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.masks import count_mask_pixels
 
 
 def _rotated_rect(

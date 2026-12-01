@@ -1,4 +1,4 @@
-"""Tests for supervision.detection.utils.matching — greedy one-to-one IoU matching."""
+"""Tests for supervision.detection.overlap.matching — greedy one-to-one IoU matching."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from supervision.detection.core import Detections
-from supervision.detection.utils.matching import _greedy_match, match_detections
+from supervision.detection.overlap.matching import _greedy_match, match_detections
 
 
 class TestGreedyMatch:
@@ -262,7 +262,7 @@ class TestMatchDetections:
 
     def test_match_detection_batch_multi_threshold_greedy_assignment(self) -> None:
         """Pre-sorted multi-threshold matching assigns each target at most once."""
-        from supervision.detection.utils.matching import (
+        from supervision.detection.overlap.matching import (
             _match_detection_batch_with_target_indices,
         )
 

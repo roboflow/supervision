@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from supervision.detection.core import Detections
-from supervision.detection.tools.inference_slicer import InferenceSlicer
+from supervision.detection.inference.inference_slicer import InferenceSlicer
 
 TileCallback = Callable[[np.ndarray], Detections]
 RecordingCallbackFactory = Callable[[list[np.ndarray]], TileCallback]

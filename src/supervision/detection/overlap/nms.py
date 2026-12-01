@@ -10,9 +10,8 @@ import numpy as np
 import numpy.typing as npt
 from deprecate import deprecated, void
 
-from supervision.detection.compact_mask import CompactMask, _compact_mask_union
-from supervision.detection.utils._fusion import _box_weighted_box_fusion
-from supervision.detection.utils.iou import (
+from supervision.detection.overlap._fusion import _box_weighted_box_fusion
+from supervision.detection.overlap.iou import (
     OverlapMetric,
     _count_dtype,
     _count_pixels,
@@ -25,6 +24,7 @@ from supervision.detection.utils.iou import (
     mask_iou_batch,
     oriented_box_iou_batch,
 )
+from supervision.detection.shapes.compact_mask import CompactMask, _compact_mask_union
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,
@@ -139,9 +139,9 @@ def _mask_non_max_suppression(
     """Perform NMS on segmentation predictions and return the keep mask.
 
     IoU is computed exactly on the full-resolution masks for both dense and
-    :class:`~supervision.detection.compact_mask.CompactMask` inputs. The
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask` inputs. The
     behaviour of the deprecated public
-    :func:`~supervision.detection.utils.nms.mask_non_max_suppression`.
+    :func:`~supervision.detection.overlap.nms.mask_non_max_suppression`.
 
     Args:
         predictions: Rows `(x_min, y_min, x_max, y_max, score[, class])`, shape
@@ -214,9 +214,10 @@ def _mask_soft_non_max_suppression(
 
     Each confidence is rescaled by `exp(-iou**2 / sigma)` for every higher-scoring,
     same-category overlap. IoU is computed exactly on the full-resolution masks for
-    both dense and :class:`~supervision.detection.compact_mask.CompactMask` inputs.
+    both dense and :class:`~supervision.detection.shapes.compact_mask.CompactMask`
+    inputs.
     The behaviour of the deprecated public
-    :func:`~supervision.detection.utils.nms.mask_soft_non_max_suppression`.
+    :func:`~supervision.detection.overlap.nms.mask_soft_non_max_suppression`.
 
     Args:
         predictions: Rows `(x_min, y_min, x_max, y_max, score[, class])`, shape
@@ -407,7 +408,7 @@ def _box_non_max_suppression(
     """Perform NMS on `(n, 5)` or `(n, 6)` box predictions and return a keep mask.
 
     The behaviour of the deprecated public
-    :func:`~supervision.detection.utils.nms.box_non_max_suppression`.
+    :func:`~supervision.detection.overlap.nms.box_non_max_suppression`.
 
     Args:
         predictions: Rows `(x_min, y_min, x_max, y_max, score[, class])`.
@@ -482,7 +483,7 @@ def _box_soft_non_max_suppression(
     """Perform Soft-NMS on `(n, 5)` or `(n, 6)` box predictions.
 
     The behaviour of the deprecated public
-    :func:`~supervision.detection.utils.nms.box_soft_non_max_suppression`.
+    :func:`~supervision.detection.overlap.nms.box_soft_non_max_suppression`.
 
     Args:
         predictions: Rows `(x_min, y_min, x_max, y_max, score[, class])`.
@@ -1067,7 +1068,7 @@ def _oriented_box_non_max_suppression(
 
     Overlap is computed on the four corners of each box. The behaviour of the
     deprecated public
-    :func:`~supervision.detection.utils.nms.oriented_box_non_max_suppression`.
+    :func:`~supervision.detection.overlap.nms.oriented_box_non_max_suppression`.
 
     Args:
         predictions: Rows `(x_min, y_min, x_max, y_max, score[, class])`; only the
@@ -1124,7 +1125,7 @@ def _oriented_box_soft_non_max_suppression(
 
     Overlap is computed on the four corners of each box. The behaviour of the
     deprecated public
-    :func:`~supervision.detection.utils.nms.oriented_box_soft_non_max_suppression`.
+    :func:`~supervision.detection.overlap.nms.oriented_box_soft_non_max_suppression`.
 
     Args:
         predictions: Rows `(x_min, y_min, x_max, y_max, score[, class])`; only the
@@ -1180,8 +1181,8 @@ def _group_overlapping_oriented_boxes(
     """Greedy non-maximum merging on oriented boxes.
 
     Mirrors
-    :func:`~supervision.detection.utils.nms._group_overlapping_boxes`
-    but uses :func:`~supervision.detection.utils.iou.oriented_box_iou_batch`.
+    :func:`~supervision.detection.overlap.nms._group_overlapping_boxes`
+    but uses :func:`~supervision.detection.overlap.iou.oriented_box_iou_batch`.
     """
     merge_groups: list[list[int]] = []
     scores = predictions[:, 4]
@@ -1213,7 +1214,7 @@ def oriented_box_non_max_merge(
     """Perform Non-Maximum Merging on oriented bounding box predictions, grouped per
     category.
 
-    Mirrors :func:`~supervision.detection.utils.nms.box_non_max_merge`
+    Mirrors :func:`~supervision.detection.overlap.nms.box_non_max_merge`
     but uses oriented-box IoU, so groups of rotated detections sharing the same
     body — rather than the same
     axis-aligned bounding box — are merged.

@@ -2,10 +2,10 @@ import numpy as np
 import pytest
 
 from supervision.config import AREA_DATA_FIELD
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
-from supervision.detection.utils._typing import _DetectionDataType
-from supervision.detection.utils.converters import mask_to_xyxy
+from supervision.detection.shapes._typing import _DetectionDataType
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import mask_to_xyxy
 from supervision.metrics.core import MetricTarget
 from supervision.metrics.mean_average_precision import MeanAveragePrecision
 

@@ -10,7 +10,7 @@ date_modified: 2026-07-01
 
 # Use Compact Masks for Memory-Efficient Segmentation
 
-[CompactMask][supervision.detection.compact_mask.CompactMask] stores each instance mask as a run-length encoding of its bounding-box **crop** rather than a full `(H, W)` boolean frame. For high-resolution images with many sparse masks this can reduce memory from tens of gigabytes to tens of megabytes, and eliminates full-frame decode work in annotators that only need the cropped region.
+[CompactMask][supervision.detection.shapes.compact_mask.CompactMask] stores each instance mask as a run-length encoding of its bounding-box **crop** rather than a full `(H, W)` boolean frame. For high-resolution images with many sparse masks this can reduce memory from tens of gigabytes to tens of megabytes, and eliminates full-frame decode work in annotators that only need the cropped region.
 
 !!! Note
 
@@ -34,7 +34,7 @@ If your model or API returns masks in the COCO RLE format (`{"size": [H, W], "co
 ```python
 import numpy as np
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 # Example: two COCO RLE masks for a 720×1280 frame.
 # Replace the counts strings with actual compressed RLE payloads from your
@@ -73,7 +73,7 @@ import supervision as sv
 # result: a Roboflow Inference v2 response dict with instance masks.
 detections = sv.Detections.from_inference(result, compact_masks=True)
 
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 assert isinstance(detections.mask, CompactMask)
 ```
@@ -140,7 +140,7 @@ When merging `Detections` objects that mix dense `ndarray` masks and `CompactMas
 ```python
 import numpy as np
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 H, W = 720, 1280
 
@@ -186,7 +186,7 @@ All `CompactMask` inputs must share the same `image_shape`; mismatches raise `Va
 ```python
 import numpy as np
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 # Encode model output in tile coordinates, then relocate it to a large image.
 tile_masks = np.ones((2, 32, 32), dtype=bool)
@@ -254,9 +254,9 @@ Upper-end gains assume: ≥1080p frames, tens to hundreds of instances, masks co
 
 ## API Reference
 
-- [CompactMask][supervision.detection.compact_mask.CompactMask]
-- [CompactMask.from_coco_rle][supervision.detection.compact_mask.CompactMask.from_coco_rle]
-- [CompactMask.from_dense][supervision.detection.compact_mask.CompactMask.from_dense]
+- [CompactMask][supervision.detection.shapes.compact_mask.CompactMask]
+- [CompactMask.from_coco_rle][supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle]
+- [CompactMask.from_dense][supervision.detection.shapes.compact_mask.CompactMask.from_dense]
 - [Detections.from_inference][supervision.detection.core.Detections.from_inference]
 - [DetectionDataset.from_yolo][supervision.dataset.core.DetectionDataset.from_yolo]
 - [Detections.to_compact_masks][supervision.detection.core.Detections.to_compact_masks]

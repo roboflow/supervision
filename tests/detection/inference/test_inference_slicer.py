@@ -10,11 +10,11 @@ from PIL import Image
 
 from supervision.config import ORIENTED_BOX_COORDINATES, SOURCE_IMAGE_METADATA_FIELD
 from supervision.detection.core import Detections
-from supervision.detection.tools.inference_slicer import (
+from supervision.detection.inference.inference_slicer import (
     InferenceSlicer,
     move_detections,
 )
-from supervision.detection.utils.iou import OverlapFilter
+from supervision.detection.overlap.iou import OverlapFilter
 from supervision.utils.internal import SupervisionWarnings
 
 
@@ -839,7 +839,7 @@ class TestInferenceSlicerOrdering:
                 return future
 
         monkeypatch.setattr(
-            "supervision.detection.tools.inference_slicer.ThreadPoolExecutor",
+            "supervision.detection.inference.inference_slicer.ThreadPoolExecutor",
             CompletionAcknowledgingExecutor,
         )
         return completion_order, release_events

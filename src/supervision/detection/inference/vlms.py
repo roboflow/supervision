@@ -78,7 +78,7 @@ def fuzzy_match_index(
 
     Examples:
         ```pycon
-        >>> from supervision.detection.utils.vlms import fuzzy_match_index
+        >>> from supervision.detection.inference.vlms import fuzzy_match_index
         >>> fuzzy_match_index(["cat", "dog", "rat"], "dat", threshold=1)
         0
         >>> fuzzy_match_index(["alpha", "beta", "gamma"], "bata", threshold=1)
