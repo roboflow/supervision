@@ -698,7 +698,7 @@ Annotators accept detections and apply box or mask visualizations to the detecti
 :::supervision.annotators.core.ComparisonAnnotator
 
 <div class="md-typeset">
-    <h2><a href="#supervision.annotators.core.ColorLookup">ColorLookup</a></h2>
+    <h2><a href="#supervision.annotators.utils.ColorLookup">ColorLookup</a></h2>
 </div>
 
 :::supervision.annotators.utils.ColorLookup

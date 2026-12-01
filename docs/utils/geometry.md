@@ -3,7 +3,7 @@ comments: true
 ---
 
 <div class="md-typeset">
-    <h2><a href="#supervision.geometry.core.utils.get_polygon_center">get_polygon_center</a></h2>
+    <h2><a href="#supervision.geometry.utils.get_polygon_center">get_polygon_center</a></h2>
 </div>
 
 :::supervision.geometry.utils.get_polygon_center
