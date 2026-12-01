@@ -89,7 +89,7 @@ ______________________________________________________________________
 
 **Minimum window**: deprecated APIs must remain for at least **3 minor releases** before removal. Example: deprecated in `0.29.0` → removed in `0.32.0`.
 
-- Moved or renamed module: leave a file at the old path that calls `supervision._moved.moved_module` with the new modules and the public names they now hold; its `TYPE_CHECKING` imports and `__all__` keep the names typed
+- Moved or renamed module: leave a file at the old path that imports the public names from the new modules, lists them in `__all__` and calls `deprecate.deprecated_module` with `stream=_DEPRECATION_WARNING_STREAM`; the plain imports and `__all__` keep the names typed
 - Module with no new home: `supervision.utils.internal.warn_deprecated` in the deprecated module's own `__init__.py`
 - Parameter renamed (old→new): `supervision.utils.internal.deprecated_parameter` decorator
 - Public function, method, or class: `@deprecated` from `pydeprecate`

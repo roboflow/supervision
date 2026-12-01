@@ -1,19 +1,25 @@
 """Deprecated import path; use the module that now holds these names."""
 
-from typing import TYPE_CHECKING
+from deprecate import deprecated_module
 
-from supervision._moved import moved_module
-
-if TYPE_CHECKING:
-    from supervision.detection.smoother import (
-        DetectionsSmoother,
-    )
+from supervision.detection.smoother import (
+    DetectionsSmoother,
+)
+from supervision.utils.internal import _DEPRECATION_WARNING_STREAM
 
 __all__ = [
     "DetectionsSmoother",
 ]
 
-moved_module(
+deprecated_module(
     __name__,
-    {"supervision.detection.smoother": __all__},
+    deprecated_in="0.33.0",
+    remove_in="0.36.0",
+    stream=_DEPRECATION_WARNING_STREAM,
+    num_warns=1,
+    message_template=(
+        "`%(source_name)s` is deprecated in `%(deprecated_in)s` and will be "
+        "removed in `%(remove_in)s`. Import from "
+        "`supervision.detection.smoother` instead."
+    ),
 )

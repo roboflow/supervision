@@ -1,20 +1,18 @@
 """Deprecated import path; use the module that now holds these names."""
 
-from typing import TYPE_CHECKING
+from deprecate import deprecated_module
 
-from supervision._moved import moved_module
-
-if TYPE_CHECKING:
-    from supervision.detection.shapes.masks import (
-        calculate_masks_centroids,
-        contains_holes,
-        contains_multiple_segments,
-        count_mask_pixels,
-        filter_segments_by_distance,
-        mask_to_roi,
-        move_masks,
-        resize_masks,
-    )
+from supervision.detection.shapes.masks import (
+    calculate_masks_centroids,
+    contains_holes,
+    contains_multiple_segments,
+    count_mask_pixels,
+    filter_segments_by_distance,
+    mask_to_roi,
+    move_masks,
+    resize_masks,
+)
+from supervision.utils.internal import _DEPRECATION_WARNING_STREAM
 
 __all__ = [
     "calculate_masks_centroids",
@@ -27,7 +25,15 @@ __all__ = [
     "resize_masks",
 ]
 
-moved_module(
+deprecated_module(
     __name__,
-    {"supervision.detection.shapes.masks": __all__},
+    deprecated_in="0.33.0",
+    remove_in="0.36.0",
+    stream=_DEPRECATION_WARNING_STREAM,
+    num_warns=1,
+    message_template=(
+        "`%(source_name)s` is deprecated in `%(deprecated_in)s` and will be "
+        "removed in `%(remove_in)s`. Import from "
+        "`supervision.detection.shapes.masks` instead."
+    ),
 )
