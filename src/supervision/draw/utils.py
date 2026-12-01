@@ -297,7 +297,10 @@ _Shape = tuple[_ShapeExtent | None, Callable[[_UInt8Image, tuple[int, int]], obj
 
 
 class _RegionsUnusable(Exception):
-    """Raised by :func:`_draw_shapes` when its shapes must be drawn on a scene copy."""
+    """Raised when :func:`~supervision.draw.utils._draw_shapes` must use a scene copy.
+
+    Its shapes are then drawn on a copy of the whole scene, which is written back.
+    """
 
 
 def _shape_regions(
@@ -328,16 +331,16 @@ def _draw_shapes(
     """Draw the shapes `shapes()` yields on `scene`, copying only what they touch.
 
     Each shape is ``(extent, draw)``. `draw` is called with a destination and the
-    ``(x, y)`` offset of its top-left pixel in the scene, and shifts its coordinates
-    by it. The regions :func:`_shape_regions` builds from `extent` hold every pixel
-    `draw` can change; None means the whole scene. Scenes OpenCV can draw into get
-    each shape as it is yielded. On other views, every shape is yielded and its
-    regions are checked before anything is written. If a region is unknown or the
-    regions cover half of the scene, `shapes()` is called again and drawn on a copy
+    ``(x, y)`` offset of its top-left pixel in the scene, and shifts its coordinates by
+    it. The regions :func:`~supervision.draw.utils._shape_regions` builds from `extent`
+    hold every pixel `draw` can change; None means the whole scene. Scenes OpenCV can
+    draw into get each shape as it is yielded. On other views, every shape is yielded
+    and its regions are checked before anything is written. If a region is unknown or
+    the regions cover half of the scene, `shapes()` is called again and drawn on a copy
     of the whole scene as before; the annotators' generators have no side effects.
-    Otherwise each shape is drawn on a copy of its region that is written back, and
-    if a draw raises, the regions already written are restored, so an error leaves
-    the view unchanged.
+    Otherwise each shape is drawn on a copy of its region that is written back, and if a
+    draw raises, the regions already written are restored, so an error leaves the view
+    unchanged.
 
     Raises:
         ValueError: If `scene` is a view whose pixels may share memory.
