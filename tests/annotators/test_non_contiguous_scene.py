@@ -582,6 +582,26 @@ class TestAnnotateViewLateFailure:
     @pytest.mark.skipif(
         not cv2._IS_CV2_AVAILABLE, reason="OpenCV validates drawing arguments"
     )
+    def test_first_failing_shape_raises_like_contiguous_image(self) -> None:
+        """An earlier shape's draw error wins over a later shape's color error."""
+        # given
+        parent = np.zeros((64, 64, 3), dtype=np.uint8)
+        detections = sv.Detections(
+            xyxy=np.array([[5.0, 5.0, 20.0, 20.0], [30.0, 30.0, 50.0, 50.0]]),
+            class_id=np.array([0.0, np.nan]),
+        )
+        annotator = sv.TriangleAnnotator(outline_thickness=-1)
+        with pytest.raises(Exception) as expected:  # noqa: PT011
+            annotator.annotate(np.zeros_like(parent), detections)
+
+        # when / then
+        with pytest.raises(expected.type):
+            annotator.annotate(parent[..., ::-1], detections)
+        assert not parent.any()
+
+    @pytest.mark.skipif(
+        not cv2._IS_CV2_AVAILABLE, reason="OpenCV validates drawing arguments"
+    )
     @pytest.mark.parametrize(
         "make_annotator",
         [

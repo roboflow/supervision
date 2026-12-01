@@ -379,7 +379,10 @@ def _draw_shapes(
                     patches.append((clipped, draw))
                 else:
                     draw(scratch, (x_min, y_min))
-    except _RegionsUnusable:
+    except Exception:
+        # Unusable regions, or an error while preparing a shape: nothing is written
+        # yet, so the whole-scene path replays the shapes in draw order and raises
+        # the same error, in the same order, as drawing on a contiguous copy.
         return cast(
             npt.NDArray[np.uint8],
             _draw_into_scene(lambda copy: _draw_shapes(copy, shapes), scene),
