@@ -912,6 +912,7 @@ class Detections:
                 native_xyxy,
                 native_confidence,
                 native_class_id,
+                native_tracker_id,
                 native_data,
                 native_metadata,
             ) = _parse_native_obb_result(roboflow_result)
@@ -919,6 +920,7 @@ class Detections:
                 xyxy=native_xyxy,
                 confidence=native_confidence,
                 class_id=native_class_id,
+                tracker_id=native_tracker_id,
                 data=native_data,
                 metadata=native_metadata,
             )
@@ -3443,8 +3445,9 @@ class Detections:
             Groups of size 1 keep the original OBB unchanged.
             Native Inference OBBs (`data["native_obb"]`) instead retain the exact
             highest-confidence contributor, including its ordered geometry,
-            front, confidence and identity. Ties use the merge group's source
-            order. Opposite fronts can localize the same footprint; this policy
+            front, confidence and identity. Equal-confidence ties keep one
+            tied contributor unchanged; which one is not guaranteed. Opposite
+            fronts can localize the same footprint; this policy
             selects one observed front and does not assert directional agreement.
             Conflicting class heading capabilities are rejected.
 

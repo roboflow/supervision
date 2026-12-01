@@ -1,5 +1,6 @@
 """Parse native Inference OBB tuples without altering ordered sides or front."""
 
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -15,18 +16,44 @@ from supervision.config import (
     ORIENTED_BOX_COORDINATES,
 )
 from supervision.detection.utils._typing import _DetectionDataType, _MetadataType
+from supervision.detection.utils.internal import _all_present_or_none
 
 
-def _parse_native_obb_result(
-    result: dict[str, Any],
-) -> tuple[
-    npt.NDArray[np.float64],
-    npt.NDArray[np.float64],
-    npt.NDArray[np.int64],
-    _DetectionDataType,
-    _MetadataType,
-]:
-    """Validate frozen semantics and derive float corners from native image tuples."""
+def _native_rows(result: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Return native prediction rows; absent or `None` predictions are empty."""
+    rows = result.get("predictions")
+    if rows is None:
+        return []
+    if not isinstance(rows, (list, tuple)) or not all(
+        isinstance(row, Mapping) for row in rows
+    ):
+        raise ValueError(
+            "Native OBB 'predictions' must be a list of prediction objects"
+        )
+    return list(rows)
+
+
+def _required_values(rows: Sequence[Mapping[str, Any]], field: str) -> list[Any]:
+    """Read one required field from every native row, naming it when absent."""
+    try:
+        return [row[field] for row in rows]
+    except KeyError as error:
+        raise ValueError(
+            f"Native OBB predictions require '{field}' on every row"
+        ) from error
+
+
+def _integer(value: Any, field: str) -> int:
+    """Return an integral number as `int`, rejecting booleans and fractions."""
+    if isinstance(value, (int, np.integer)) and not isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        return int(value)
+    raise ValueError(f"Native OBB {field} must be an integer, got {value!r}")
+
+
+def _frozen_class_heading(result: Mapping[str, Any]) -> dict[Any, bool]:
+    """Return the frozen class-name to front-capability map of a response."""
     class_heading = result.get(CLASS_HEADING_METADATA_FIELD)
     if not isinstance(class_heading, dict) or any(
         type(v) is not bool for v in class_heading.values()
@@ -34,9 +61,24 @@ def _parse_native_obb_result(
         raise ValueError(
             "Native OBB responses require frozen class_heading capabilities"
         )
-    rows = result.get("predictions", [])
-    names = np.asarray([p["class"] for p in rows], dtype=str)
-    headings = [p.get(HEADING_DATA_FIELD) for p in rows]
+    return dict(class_heading)
+
+
+def _native_names(rows: Sequence[Mapping[str, Any]]) -> npt.NDArray[np.str_]:
+    """Return the required string `class` name of every native row."""
+    values = _required_values(rows, "class")
+    if any(not isinstance(value, str) for value in values):
+        raise ValueError("Native OBB 'class' must be a string on every row")
+    return np.asarray(values, dtype=str)
+
+
+def _native_headings(
+    rows: Sequence[Mapping[str, Any]],
+    names: npt.NDArray[np.str_],
+    class_heading: dict[Any, bool],
+) -> npt.NDArray[np.bool_]:
+    """Return row fronts after checking each against its frozen class capability."""
+    headings = [row.get(HEADING_DATA_FIELD) for row in rows]
     if any(
         type(h) is not bool or class_heading.get(n) is not h
         for n, h in zip(names, headings)
@@ -44,17 +86,28 @@ def _parse_native_obb_result(
         raise ValueError(
             "Each native OBB heading must match its frozen class capability"
         )
-    if any(
-        not isinstance(p.get(DETECTION_ID_DATA_FIELD), str)
-        or not p[DETECTION_ID_DATA_FIELD]
-        for p in rows
-    ):
+    return np.asarray(headings, dtype=bool)
+
+
+def _native_detection_ids(rows: Sequence[Mapping[str, Any]]) -> npt.NDArray[np.str_]:
+    """Return the required non-empty string `detection_id` of every row."""
+    values = [row.get(DETECTION_ID_DATA_FIELD) for row in rows]
+    if any(not isinstance(value, str) or not value for value in values):
         raise ValueError("Native OBB responses require stable detection_id values")
+    return np.asarray(values, dtype=str)
+
+
+def _native_corners(
+    rows: Sequence[Mapping[str, Any]],
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Return axis-aligned bounds and ordered float corners of native `obb` rows."""
     try:
-        obb = np.asarray([p["obb"] for p in rows], dtype=np.float64).reshape(-1, 5)
-    except (KeyError, TypeError, ValueError) as error:
+        obb = np.asarray([row["obb"] for row in rows], dtype=np.float64).reshape(
+            -1, 5
+        )
+    except (KeyError, TypeError, ValueError, OverflowError) as error:
         raise ValueError(
-            "Native OBB predictions require [cx,cy,width,height,theta]"
+            "Native OBB predictions require [cx,cy,width,height,theta] in 'obb'"
         ) from error
     if (
         obb.shape != (len(rows), 5)
@@ -62,7 +115,7 @@ def _parse_native_obb_result(
         or np.any(obb[:, 2:4] <= 0)
     ):
         raise ValueError(
-            "Native OBB geometry must be finite with positive ordered sides"
+            "Native OBB 'obb' geometry must be finite with positive ordered sides"
         )
     local = obb[:, None, 2:4] * np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) / 2
     c, s = np.cos(obb[:, 4, None]), np.sin(obb[:, 4, None])
@@ -77,31 +130,113 @@ def _parse_native_obb_result(
         + obb[:, None, :2]
     )
     bounds = np.concatenate((corners.min(1), corners.max(1)), axis=1)
-    confidence = np.asarray([p["confidence"] for p in rows], dtype=np.float64)
+    return bounds, corners
+
+
+def _native_confidence(
+    rows: Sequence[Mapping[str, Any]],
+) -> npt.NDArray[np.float64]:
+    """Return one finite `confidence` in `[0, 1]` per native row."""
+    values = _required_values(rows, "confidence")
+    try:
+        confidence = np.asarray(values, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError("Native OBB confidence must be a number per row") from error
+    if confidence.shape != (len(rows),):
+        raise ValueError("Native OBB confidence must be a number per row")
     if not np.isfinite(confidence).all() or np.any((confidence < 0) | (confidence > 1)):
         raise ValueError("Native OBB confidence must be finite and in [0,1]")
+    return confidence
+
+
+def _native_class_ids(
+    rows: Sequence[Mapping[str, Any]],
+    names: npt.NDArray[np.str_],
+) -> npt.NDArray[np.int64]:
+    """Return one integral int64 `class_id` per row, each naming a single class."""
+    class_ids = [
+        _integer(value, "class_id") for value in _required_values(rows, "class_id")
+    ]
+    # Headings are already tied to class names through `class_heading`, so one
+    # name per class_id also guarantees one heading capability per class_id.
+    class_names: dict[int, str] = {}
+    for class_id, name in zip(class_ids, names.tolist()):
+        known = class_names.setdefault(class_id, name)
+        if known != name:
+            raise ValueError(
+                f"Native OBB class_id {class_id} names conflicting classes "
+                f"{known!r} and {name!r}"
+            )
+    try:
+        return np.asarray(class_ids, dtype=np.int64)
+    except OverflowError as error:
+        raise ValueError("Native OBB class_id must fit in int64") from error
+
+
+def _native_tracker_ids(
+    rows: Sequence[Mapping[str, Any]],
+) -> npt.NDArray[np.int64] | None:
+    """Return tracker ids when every row has one, else `None` like ordinary rows."""
+    values = [row.get("tracker_id") for row in rows]
+    try:
+        return _all_present_or_none(values, "tracker_id", dtype=np.int64)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError("Native OBB tracker_id must be an integer per row") from error
+
+
+def _native_image_dimensions(image: Any) -> list[int]:
+    """Return native `[height, width]` as positive integers, naming bad fields."""
+    if not isinstance(image, Mapping):
+        raise ValueError("Native OBB 'image' must be an object with height and width")
+    dimensions: list[int] = []
+    for field in ("height", "width"):
+        try:
+            value = _integer(image[field], f"image {field}")
+        except KeyError as error:
+            raise ValueError(f"Native OBB 'image' requires '{field}'") from error
+        if value <= 0:
+            raise ValueError(f"Native OBB image {field} must be positive, got {value}")
+        dimensions.append(value)
+    return dimensions
+
+
+def _parse_native_obb_result(
+    result: dict[str, Any],
+) -> tuple[
+    npt.NDArray[np.float64],
+    npt.NDArray[np.float64],
+    npt.NDArray[np.int64],
+    npt.NDArray[np.int64] | None,
+    _DetectionDataType,
+    _MetadataType,
+]:
+    """Validate frozen semantics and derive float corners from native image tuples.
+
+    Every malformed field raises `ValueError` naming that field. Tracker ids are
+    kept only when every row carries one, matching the ordinary parser.
+    """
+    class_heading = _frozen_class_heading(result)
+    rows = _native_rows(result)
+    names = _native_names(rows)
+    headings = _native_headings(rows, names, class_heading)
+    detection_ids = _native_detection_ids(rows)
+    bounds, corners = _native_corners(rows)
+    confidence = _native_confidence(rows)
+    class_id = _native_class_ids(rows, names)
+    tracker_id = _native_tracker_ids(rows)
     data: _DetectionDataType = {
         CLASS_NAME_DATA_FIELD: names,
         ORIENTED_BOX_COORDINATES: corners,
-        HEADING_DATA_FIELD: np.asarray(headings, dtype=bool),
+        HEADING_DATA_FIELD: headings,
         NATIVE_OBB_DATA_FIELD: np.ones(len(rows), dtype=bool),
-        DETECTION_ID_DATA_FIELD: np.asarray(
-            [p[DETECTION_ID_DATA_FIELD] for p in rows], dtype=str
-        ),
+        DETECTION_ID_DATA_FIELD: detection_ids,
     }
     metadata: _MetadataType = {
-        CLASS_HEADING_METADATA_FIELD: dict(class_heading),
+        CLASS_HEADING_METADATA_FIELD: class_heading,
         NATIVE_OBB_DATA_FIELD: True,
     }
     if "image" in result:
-        metadata[IMAGE_DIMENSIONS_METADATA_FIELD] = [
-            result["image"]["height"],
-            result["image"]["width"],
-        ]
-    return (
-        bounds,
-        confidence,
-        np.asarray([p["class_id"] for p in rows], dtype=np.int64),
-        data,
-        metadata,
-    )
+        metadata[IMAGE_DIMENSIONS_METADATA_FIELD] = _native_image_dimensions(
+            result["image"]
+        )
+    return bounds, confidence, class_id, tracker_id, data, metadata
