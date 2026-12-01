@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import importlib
-import inspect
+import pickle
 from typing import Any
 
 import numpy as np
@@ -66,15 +66,30 @@ class TestOldPathsForward:
         """Each name in the old module's `__all__` matches the new module's object."""
         module = importlib.import_module(old_module)
 
-        for name in module.__all__:
-            forwarded = getattr(module, name)
-            target = _new_object(new_modules, name)
-            if inspect.isclass(target):
-                assert forwarded.__name__ == target.__name__, name
-            elif callable(target):
-                assert inspect.signature(forwarded) == inspect.signature(target), name
-            else:
-                assert forwarded == target, name
+        mismatches = [
+            name
+            for name in module.__all__
+            if getattr(module, name) is not _new_object(new_modules, name)
+        ]
+        assert not mismatches
+
+    def test_loads_csv_sink_pickled_before_move(self) -> None:
+        """A saved sink resolves its legacy class name and restores its state."""
+        from supervision.io.csv_sink import CSVSink
+
+        # Produced by pickling CSVSink("legacy.csv") with protocol 4 at 201ebf586.
+        payload = (
+            b"\x80\x04\x95\xa2\x00\x00\x00\x00\x00\x00\x00"
+            b"\x8c$supervision.detection.tools.csv_sink\x94\x8c\x07CSVSink\x94"
+            b"\x93\x94)\x81\x94}\x94(\x8c\tfile_name\x94\x8c\nlegacy.csv\x94"
+            b"\x8c\x04file\x94N\x8c\x06writer\x94N\x8c\x0eheader_written\x94\x89"
+            b"\x8c\x0bfield_names\x94]\x94\x8c\x14deferred_field_names\x94]\x94ub."
+        )
+
+        sink = pickle.loads(payload)  # noqa: S301
+
+        assert type(sink) is CSVSink
+        assert sink.file_name == "legacy.csv"
 
     def test_function_call_forwards_arguments(self) -> None:
         """A function called through its old path gets the same arguments."""

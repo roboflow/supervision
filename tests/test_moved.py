@@ -8,6 +8,7 @@ from enum import Enum
 import pytest
 
 from supervision._moved import moved_module
+from supervision.utils.internal import SupervisionWarnings
 
 OLD_MODULE = "fake_pkg_old.module"
 NEW_MODULE_A = "fake_pkg_new.module_a"
@@ -124,6 +125,18 @@ class TestMovedModule:
 
         assert old.LIMIT + 1 == 8
         assert old.add_one(0) == 1
+
+    def test_warns_when_legacy_module_is_loaded(
+        self, fake_modules: Callable[[], types.ModuleType]
+    ) -> None:
+        """Loading the legacy module warns before the caller uses its exports."""
+        fake_modules()
+
+        with pytest.warns(
+            SupervisionWarnings,
+            match=r"fake_pkg_old\.module.*0\.33\.0.*0\.36\.0.*fake_pkg_new\.module_a",
+        ):
+            moved_module(OLD_MODULE, {NEW_MODULE_A: ["Shape"]})
 
     def test_missing_name_raises(
         self, fake_modules: Callable[[], types.ModuleType]
