@@ -261,4 +261,4 @@ Upper-end gains assume: ≥1080p frames, tens to hundreds of instances, masks co
 - [DetectionDataset.from_yolo][supervision.dataset.core.DetectionDataset.from_yolo]
 - [Detections.to_compact_masks][supervision.detection.core.Detections.to_compact_masks]
 - [Detections.merge][supervision.detection.core.Detections.merge]
-- [BaseAnnotator.requires_mask][supervision.annotators.base.BaseAnnotator]
+- `BaseAnnotator.requires_mask`
