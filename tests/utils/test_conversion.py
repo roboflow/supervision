@@ -227,6 +227,11 @@ def test_pillow_to_cv2_handles_rgba_images() -> None:
             id="grayscale-alpha-drops-alpha",
         ),
         pytest.param(
+            Image.frombytes("La", (2, 1), bytes([40, 51, 200, 255])),
+            np.array([[200, 200]], dtype=np.uint8),
+            id="premultiplied-grayscale-alpha-restores-luminance",
+        ),
+        pytest.param(
             Image.fromarray(np.array([[0, 255, 256, 30000, 65535]], dtype=np.uint16)),
             np.array([[0, 0, 1, 117, 255]], dtype=np.uint8),
             id="16-bit-high-byte-not-wrapped",
@@ -335,12 +340,13 @@ def test_pillow_to_cv2_matches_opencv_reads_of_the_same_file(tmp_path: Path) -> 
         np.testing.assert_array_equal(from_memory, from_disk, mode)
 
 
-def test_annotators_accept_grayscale_alpha_scenes() -> None:
-    """Annotating an LA scene used to raise from ``cvtColor`` on two channels."""
+@pytest.mark.parametrize("mode", ["LA", "La"])
+def test_annotators_accept_grayscale_alpha_scenes(mode: str) -> None:
+    """A box is drawn on a grayscale scene with straight or premultiplied alpha."""
     from supervision.annotators.core import BoxAnnotator
     from supervision.detection.core import Detections
 
-    scene = Image.new("LA", (20, 20), color=(0, 255))
+    scene = Image.new(mode, (20, 20), color=(0, 255))
     detections = Detections(
         xyxy=np.array([[2, 2, 17, 17]], dtype=np.float32), class_id=np.array([0])
     )
@@ -348,7 +354,7 @@ def test_annotators_accept_grayscale_alpha_scenes() -> None:
     annotated = BoxAnnotator(thickness=1).annotate(scene=scene, detections=detections)
 
     assert annotated is scene
-    assert annotated.mode == "LA"
+    assert annotated.mode == mode
     edge_pixel = annotated.getpixel((2, 10))
     interior_pixel = annotated.getpixel((10, 10))
     assert isinstance(edge_pixel, tuple)
@@ -370,6 +376,11 @@ class TestAnnotatePillowScene:
                 lambda: Image.new("LA", (20, 20), color=(0, 0)),
                 (0, 0),
                 id="transparent-la",
+            ),
+            pytest.param(
+                lambda: Image.new("La", (20, 20), color=(0, 0)),
+                (0, 0),
+                id="transparent-premultiplied-la",
             ),
             pytest.param(
                 lambda: Image.fromarray(np.full((20, 20), 40000, dtype=np.uint16)),

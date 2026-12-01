@@ -262,6 +262,10 @@ def _paste_annotated_pixels(
         patch = Image.fromarray(annotated.astype(np.int32) * 257)
     elif scene.mode in ("P", "PA"):
         patch = _palette_index_patch(scene, annotated, changed)
+    elif scene.mode == "La":
+        # Pillow cannot convert the grayscale patch to premultiplied `La` directly,
+        # so `paste` would raise; `LA` is a mode it can take the rest of the way.
+        patch = cv2_to_pillow(annotated).convert("LA")
     else:
         patch = cv2_to_pillow(annotated)
     scene.paste(patch, mask=Image.fromarray(changed))
@@ -509,6 +513,10 @@ def pillow_to_cv2(image: Image.Image) -> npt.NDArray[np.uint8]:
     if image.mode in _SINGLE_CHANNEL_MODES:
         # Annotators draw into the returned array, so hand back a writable copy
         # rather than the read-only view `np.asarray` makes of a Pillow buffer.
+        if image.mode == "La":
+            # Pillow cannot convert premultiplied `La` to `L` directly; going
+            # through `LA` first restores the luminance the alpha was multiplied into.
+            image = image.convert("LA")
         if image.mode != "L":
             return np.array(image.convert("L"), dtype=np.uint8)
         return np.array(values, dtype=np.uint8)
