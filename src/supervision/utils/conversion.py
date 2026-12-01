@@ -474,7 +474,8 @@ def pillow_to_cv2(image: Image.Image) -> npt.NDArray[np.uint8]:
     palette indices are resolved to their actual colors, and CMYK ink values are
     converted to color instead of being read as RGB plus an extra channel. Alpha is
     dropped, matching `cv2.imread` with its default flags, so RGBA becomes BGR and
-    LA becomes grayscale. A 1-bit image becomes `0` and `255`. An integer image
+    LA becomes grayscale. A premultiplied `La` image is converted to `LA` first, which
+    undoes the premultiplication. A 1-bit image becomes `0` and `255`. An integer image
     deeper than 8 bits (`I;16` and its endian variants, or the signed 32-bit `I`) is
     clipped to the 16-bit range and keeps its high byte, as `cv2.imread` does when
     it reads a 16-bit PNG as 8-bit. A 32-bit float image is clipped to `0`-`255`
