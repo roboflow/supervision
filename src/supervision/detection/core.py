@@ -873,16 +873,37 @@ class Detections:
                 `detections.mask` is `None` when no predictions include mask
                 data, or when only a subset carry masks — all masks are dropped
                 to preserve xyxy alignment.
-                Native `oriented-object-detection` responses retain float ordered
-                corners in `data["xyxyxyxy"]`, required class front capability in
-                `data["heading"]`, and stable `data["detection_id"]`. The positive
-                first-edge direction is the native front axis; ordered width and
-                height are never canonicalized. Frozen capabilities are retained
-                in `metadata["class_heading"]`. Missing direction is an error.
                 When `compact_masks=True` and all predictions carry mask data,
                 `detections.mask` is a
                 :class:`~supervision.detection.compact_mask.CompactMask` rather
                 than a dense boolean array.
+                Native `oriented-object-detection` responses retain float ordered
+                corners in `data["xyxyxyxy"]`, required class front capability in
+                `data["heading"]`, and stable `data["detection_id"]`. Each
+                prediction's `obb` is `[cx, cy, width, height, theta]` with
+                `theta` in radians; positive `theta` rotates the box clockwise on
+                screen because the image y axis points down. The positive first-edge
+                direction is the native front axis; ordered width and height are
+                never canonicalized. Frozen capabilities are retained in
+                `metadata["class_heading"]`. Missing direction is an error.
+
+        Raises:
+            ValueError: If an `oriented-object-detection` response has no
+                `class_heading` dict of class names to booleans, or a prediction
+                `heading` is not the boolean that its class maps to.
+            ValueError: If native `predictions` is not a list (or tuple) of
+                objects, or a native prediction lacks `class`, `class_id`,
+                `confidence`, `obb` or a non-empty string `detection_id`.
+            ValueError: If a native `class` is not a string, `obb` is not five
+                finite numbers with positive width and height, `confidence` is
+                not one finite number in `[0, 1]`, or, when every native
+                prediction carries `tracker_id`, one cannot convert to an
+                integer.
+            ValueError: If a native `class_id` is not an integer within the
+                int64 range (booleans and fractions are rejected), or one
+                `class_id` names two different classes.
+            ValueError: If a native `image` is not an object with positive
+                integer `height` and `width`.
 
         Example:
             ```python
@@ -3456,6 +3477,12 @@ class Detections:
             ValueError: If `class_id` is None and class_agnostic is False.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.
+            ValueError: If a merge group of two or more overlapping detections
+                contains native Inference OBB rows (`data["native_obb"]`) and
+                mixes them with ordinary rows, lacks `data["xyxyxyxy"]` or
+                `data["heading"]`, has no `class_id` (required for native groups
+                even when `class_agnostic=True`), or gives one `class_id`
+                conflicting heading capabilities.
 
         ![non-max-merging](https://media.roboflow.com/supervision-docs/non-max-merging.png){ align=center width="800" }
         """  # noqa: E501 // docs

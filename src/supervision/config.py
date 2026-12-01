@@ -96,9 +96,11 @@ RELATIVE_INVERSE_DATA_FIELD: str = "relative_inverse"
 #: Native OBB provenance: aligned bool array in ``Detections.data`` and a bool
 #: in ``Detections.metadata`` that also identifies empty native results.
 NATIVE_OBB_DATA_FIELD: str = "native_obb"
-#: Per-class semantic-front capability, aligned with each detection row.
+#: Per-class semantic-front capability, aligned with each detection row, stored
+#: as a ``bool`` array.
 HEADING_DATA_FIELD: str = "heading"
 #: Frozen class-name to semantic-front capability map in ``Detections.metadata``.
 CLASS_HEADING_METADATA_FIELD: str = "class_heading"
-#: Stable source inference identity, aligned with each detection row.
+#: Stable source inference identity, aligned with each detection row, stored as a
+#: ``str`` array.
 DETECTION_ID_DATA_FIELD: str = "detection_id"
