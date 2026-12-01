@@ -128,11 +128,15 @@ class TestNativeOBBInference:
         }
         assert result.metadata[SOURCE_IMAGE_METADATA_FIELD] is image
         corners = result.data[ORIENTED_BOX_COORDINATES]
+        headings = result.data[HEADING_DATA_FIELD]
+        detection_ids = result.data[DETECTION_ID_DATA_FIELD]
         assert isinstance(corners, np.ndarray)
+        assert isinstance(headings, np.ndarray)
+        assert isinstance(detection_ids, np.ndarray)
         assert corners.shape == (0, 4, 2)
         assert corners.dtype == np.float64
-        assert result.data[HEADING_DATA_FIELD].dtype == bool
-        assert result.data[DETECTION_ID_DATA_FIELD].shape == (0,)
+        assert headings.dtype == bool
+        assert detection_ids.shape == (0,)
 
     @pytest.mark.parametrize("batch_size", [1, 2])
     @pytest.mark.parametrize(
@@ -178,9 +182,12 @@ class TestNativeOBBInference:
         with pytest.warns(SupervisionWarnings, match="oriented bounding boxes"):
             result = slicer(image)
 
+        corners = result.data[ORIENTED_BOX_COORDINATES]
+        assert isinstance(corners, np.ndarray)
+        assert corners.dtype == np.float64
         expected_corners = np.array([[4.25, 1], [4.25, 5], [2.25, 5], [2.25, 1]])
         np.testing.assert_allclose(
-            result.data[ORIENTED_BOX_COORDINATES],
+            corners.astype(np.float64),
             expected_corners[None] + np.array(offsets)[:, None],
             atol=1e-12,
         )
@@ -428,12 +435,15 @@ class TestNativeOBBInference:
 
         result = source.with_nms(threshold=0.5)
 
+        source_corners = source.data[ORIENTED_BOX_COORDINATES]
+        source_ids = source.data[DETECTION_ID_DATA_FIELD]
+        assert isinstance(source_corners, np.ndarray)
+        assert isinstance(source_ids, np.ndarray)
         np.testing.assert_array_equal(
-            result.data[ORIENTED_BOX_COORDINATES],
-            source.data[ORIENTED_BOX_COORDINATES][[winner]],
+            result.data[ORIENTED_BOX_COORDINATES], source_corners[[winner]]
         )
         np.testing.assert_array_equal(
-            result.data["detection_id"], source.data["detection_id"][[winner]]
+            result.data[DETECTION_ID_DATA_FIELD], source_ids[[winner]]
         )
 
     @pytest.mark.parametrize(
@@ -455,12 +465,15 @@ class TestNativeOBBInference:
 
         result = source.with_nmm(threshold=0.5)
 
+        source_corners = source.data[ORIENTED_BOX_COORDINATES]
+        source_ids = source.data[DETECTION_ID_DATA_FIELD]
+        assert isinstance(source_corners, np.ndarray)
+        assert isinstance(source_ids, np.ndarray)
         np.testing.assert_array_equal(
-            result.data[ORIENTED_BOX_COORDINATES],
-            source.data[ORIENTED_BOX_COORDINATES][[winner]],
+            result.data[ORIENTED_BOX_COORDINATES], source_corners[[winner]]
         )
         np.testing.assert_array_equal(
-            result.data["detection_id"], source.data["detection_id"][[winner]]
+            result.data[DETECTION_ID_DATA_FIELD], source_ids[[winner]]
         )
         np.testing.assert_array_equal(result.confidence, [confidences[winner]])
 
@@ -481,9 +494,10 @@ class TestNativeOBBInference:
         survivor = list(source.data["detection_id"]).index(
             result.data["detection_id"][0]
         )
+        source_corners = source.data[ORIENTED_BOX_COORDINATES]
+        assert isinstance(source_corners, np.ndarray)
         np.testing.assert_array_equal(
-            result.data[ORIENTED_BOX_COORDINATES],
-            source.data[ORIENTED_BOX_COORDINATES][[survivor]],
+            result.data[ORIENTED_BOX_COORDINATES], source_corners[[survivor]]
         )
         np.testing.assert_array_equal(result.confidence, [0.8])
 
@@ -600,11 +614,15 @@ class TestNativeOBBInferenceSlicer:
         assert result.metadata[CLASS_HEADING_METADATA_FIELD] == class_heading
         assert result.metadata[IMAGE_DIMENSIONS_METADATA_FIELD] == [128, 128]
         corners = result.data[ORIENTED_BOX_COORDINATES]
+        headings = result.data[HEADING_DATA_FIELD]
+        detection_ids = result.data[DETECTION_ID_DATA_FIELD]
         assert isinstance(corners, np.ndarray)
+        assert isinstance(headings, np.ndarray)
+        assert isinstance(detection_ids, np.ndarray)
         assert corners.shape == (expected_count, 4, 2)
         assert corners.dtype == np.float64
-        assert result.data[HEADING_DATA_FIELD].dtype == bool
-        assert result.data[DETECTION_ID_DATA_FIELD].shape == (expected_count,)
+        assert headings.dtype == bool
+        assert detection_ids.shape == (expected_count,)
 
     @pytest.mark.parametrize(
         "overlap_filter",
