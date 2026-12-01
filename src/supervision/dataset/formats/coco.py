@@ -92,6 +92,9 @@ def build_coco_class_index_mapping(
 
     Categories that share a name are matched in ascending id order: the n-th
     occurrence of the name in ``target_classes`` takes the n-th category with it.
+    When ``target_classes`` repeats a name more often than ``coco_categories`` has
+    categories with it, the surplus occurrences reuse the last of those categories,
+    so its id maps to the index of the last occurrence.
 
     Args:
         coco_categories: List of COCO category dictionaries, each containing

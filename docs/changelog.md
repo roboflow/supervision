@@ -7,7 +7,7 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- `sv.DetectionDataset.from_coco` now loads a COCO file in which two categories have the same name, giving each category its own class as `sv.DetectionDataset.from_yolo` already does. Annotations of one of the two categories failed to load with `ValueError: Detections class_id must be a subset of source_to_target_mapping keys`, and `sv.get_coco_class_index_mapping` returned a mapping with a class index missing. ([#3123](https://github.com/roboflow/supervision/pull/3123))
+- `sv.DetectionDataset.from_coco` now loads a COCO file in which two categories have the same name, giving each category its own class as `sv.DetectionDataset.from_yolo` already does. Loading raised `ValueError: Detections class_id must be a subset of source_to_target_mapping keys` when an annotation used the one listed first, and `sv.get_coco_class_index_mapping` returned a mapping with a class index missing. ([#3123](https://github.com/roboflow/supervision/pull/3123))
 
 - `sv.PolygonZone.occupancy_ratio` now accepts an optional `coord_transform` parameter matching the existing API on `trigger`. When provided, each detection's footprint is mapped into the zone's reference frame via `coord_transform.rel_to_abs` before the pixel intersection is computed, so occupancy can be measured correctly when the camera has moved between frames. Bounding boxes and oriented boxes are both transformed corner-by-corner and rasterized as polygons. Segmentation masks raise `NotImplementedError` when a transform is given; drop the mask to fall back to oriented boxes or bounding boxes, or warp the mask into the zone's reference frame first. ([#3120](https://github.com/roboflow/supervision/pull/3120))
 

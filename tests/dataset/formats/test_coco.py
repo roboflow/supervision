@@ -1094,6 +1094,13 @@ def test_coco_annotations_to_detections(
             DoesNotRaise(),
             id="categories-sharing-a-name-keep-their-own-index",
         ),
+        pytest.param(
+            [{"id": 1, "name": "car"}, {"id": 2, "name": "car"}],
+            ["car", "car", "car"],
+            {1: 0, 2: 2},
+            DoesNotRaise(),
+            id="surplus-target-names-reuse-the-last-category",
+        ),
     ],
 )
 def test_build_coco_class_index_mapping(
