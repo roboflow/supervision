@@ -1,6 +1,7 @@
 import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -378,6 +379,26 @@ class TestAnnotateTouchedRegion:
             parent[4:7, 8:13:2, 0], [[0, 255, 0], [255, 255, 255], [0, 255, 0]]
         )
 
+    def test_label_with_stacked_combining_marks_on_view_matches_contiguous(
+        self,
+    ) -> None:
+        """Marks OpenCV draws beyond the reported text size are kept on a view."""
+        # given
+        view = np.full((200, 400, 3), 100, dtype=np.uint8)[:, ::2]
+        detections = sv.Detections(
+            xyxy=np.array([[40.0, 120.0, 140.0, 150.0]]), class_id=np.array([0])
+        )
+        annotator = sv.LabelAnnotator(text_scale=1, text_padding=0)
+        expected = annotator.annotate(
+            np.ascontiguousarray(view), detections, labels=["i" + "\u0301" * 8]
+        )
+
+        # when
+        annotator.annotate(view, detections, labels=["i" + "\u0301" * 8])
+
+        # then
+        np.testing.assert_array_equal(view, expected)
+
     @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV copies views only")
     @pytest.mark.parametrize("make_annotator", REGION_DRAWING_ANNOTATORS)
     def test_overlapping_view_is_rejected_without_detections(
@@ -447,7 +468,7 @@ TRACK_LOOKUP_ANNOTATORS = [
 ]
 
 
-def _two_boxes(**fields: object) -> sv.Detections:
+def _two_boxes(**fields: Any) -> sv.Detections:
     """Build two boxes on a 64x64 frame, overriding detection fields."""
     xyxy = np.array([[2.0, 2.0, 20.0, 20.0], [30.0, 30.0, 50.0, 50.0]])
     return sv.Detections(**{"xyxy": xyxy, **fields})

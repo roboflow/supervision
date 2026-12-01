@@ -50,7 +50,6 @@ from supervision.draw.utils import (
     _draw_antialiased,
     _draw_shapes,
     _Shape,
-    _shift_polygon,
     draw_polygon,
     draw_rounded_rectangle,
     draw_text,
@@ -1837,8 +1836,11 @@ class LabelAnnotator(_BaseLabelAnnotator):
                 # stroke and anti-aliasing.
                 margin = text_h + baseline + abs(self.text_thickness) + 2
                 region = ((text_x, text_x + text_w), (text_y - text_h, text_y))
+                # OpenCV 5.1 draws non-ASCII text, such as stacked combining marks,
+                # beyond its reported size, so like mirrored text it is not bounded.
+                bounded = self.text_scale >= 0 and line.isascii()
                 yield (
-                    (*region, margin, False) if self.text_scale >= 0 else None,
+                    (*region, margin, False) if bounded else None,
                     partial(self._draw_text_line, line, (text_x, text_y), text_color),
                 )
 
@@ -1852,11 +1854,11 @@ class LabelAnnotator(_BaseLabelAnnotator):
         offset: tuple[int, int],
     ) -> None:
         """Draw one label background on `image`, whose top-left is at `offset`."""
-        if offset != (0, 0):
-            xyxy = xyxy - np.array([*offset, *offset])
+        x1, y1, x2, y2 = (int(value) for value in xyxy)
+        x_offset, y_offset = offset
         self.draw_rounded_rectangle(
             scene=image,
-            xyxy=xyxy,
+            xyxy=(x1 - x_offset, y1 - y_offset, x2 - x_offset, y2 - y_offset),
             color=_color_for_canvas(color.as_bgr(), image),
             border_radius=self.border_radius,
         )
@@ -3263,12 +3265,13 @@ class TriangleAnnotator(BaseAnnotator):
         offset: tuple[int, int],
     ) -> None:
         """Fill one triangle, or outline it with `thickness`, on `image`."""
-        vertices = _shift_polygon(vertices, offset)
+        # OpenCV needs int32 points, so the shift keeps the vertices' dtype.
+        shifted = vertices - np.asarray(offset, dtype=vertices.dtype)
         bgr = _color_for_canvas(color.as_bgr(), image)
         if thickness is None:
-            cv2.fillPoly(image, [vertices], bgr)
+            cv2.fillPoly(image, [shifted], bgr)
         else:
-            cv2.polylines(image, [vertices], True, bgr, thickness=thickness)
+            cv2.polylines(image, [shifted], True, bgr, thickness=thickness)
 
 
 class RoundBoxAnnotator(BaseAnnotator):

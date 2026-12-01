@@ -17,8 +17,8 @@ from supervision.geometry.core import (
 from supervision.utils.conversion import (
     _draw_into_region,
     _draw_into_scene,
-    _opencv_can_draw_into,
     _needs_contiguous_copy,
+    _opencv_can_draw_into,
     _reject_overlapping_pixels,
 )
 
@@ -298,10 +298,15 @@ _Shape = tuple[_ShapeExtent | None, Callable[[_UInt8Image, tuple[int, int]], obj
 
 def _shape_regions(
     xs: Iterable[float], ys: Iterable[float], margin: int, outline: bool
-) -> list[_Region]:
+) -> list[_Region] | None:
     """Return the box around the points grown by `margin`, or for an `outline` of
-    that box, its border strips reaching `margin` inside and outside each edge."""
-    x_min, y_min, x_max, y_max = _touched_region(xs, ys, margin)
+    that box, its border strips reaching `margin` inside and outside each edge.
+
+    Returns `None` when the box is unknown, such as for NaN coordinates."""
+    box = _touched_region(xs, ys, margin)
+    if box is None:
+        return None
+    x_min, y_min, x_max, y_max = box
     depth = 2 * margin + 1
     if not outline or x_max - x_min <= 2 * depth or y_max - y_min <= 2 * depth:
         return [(x_min, y_min, x_max, y_max)]
@@ -354,13 +359,17 @@ def _draw_shapes(
                 raise LookupError("the region is unknown")
             for x_min, y_min, x_max, y_max in regions:
                 draw(probe, (x_min, y_min))
-                region = (max(x_min, 0), max(y_min, 0))
-                region += (min(x_max, width), min(y_max, height))
-                if region[0] < region[2] and region[1] < region[3]:
-                    budget -= 2 * (region[2] - region[0]) * (region[3] - region[1])
+                clipped: _Region = (
+                    max(x_min, 0),
+                    max(y_min, 0),
+                    min(x_max, width),
+                    min(y_max, height),
+                )
+                if clipped[0] < clipped[2] and clipped[1] < clipped[3]:
+                    budget -= 2 * (clipped[2] - clipped[0]) * (clipped[3] - clipped[1])
                     if budget <= 0:
                         raise LookupError("the regions cover half of the scene")
-                    patches.append((region, draw))
+                    patches.append((clipped, draw))
     except Exception:
         return cast(
             npt.NDArray[np.uint8],
