@@ -1781,8 +1781,8 @@ class LabelAnnotator(_BaseLabelAnnotator):
         detections: Detections,
         color_lookup: ColorLookup | npt.NDArray[np.int_],
     ) -> Iterator[_Shape]:
-        """Yield the region each label background and text line touches, with how
-        to draw it."""
+        """Yield the region each label background and text line touches, with how to
+        draw it."""
         # A subclass may draw anything as background; a negative scale mirrors
         # glyphs around their origin. Both are drawn on the whole scene.
         known = (
