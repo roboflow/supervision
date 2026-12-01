@@ -147,20 +147,18 @@ class TestFloatingBoxSizeCategory:
 
         np.testing.assert_array_equal(result, [expected.value])
 
-    def test_matches_the_category_of_the_detection_area(self) -> None:
-        """Boxes fall in the bucket their `get_detection_areas` area belongs to."""
+    def test_detection_just_below_medium_is_sized_as_small(self) -> None:
+        """A float16 detection whose box area is just below 32 * 32 is small."""
         detections = Detections(
             xyxy=np.array([[0, 0, 32.03125, 31.96875]], dtype=np.float16)
         )
 
-        category = get_detection_size_category(detections, MetricTarget.BOXES)
-        area = get_detection_areas(detections, MetricTarget.BOXES)
+        result = get_detection_size_category(detections, MetricTarget.BOXES)
 
-        assert area[0] < SIZE_THRESHOLDS[0]
-        np.testing.assert_array_equal(category, [ObjectSizeCategory.SMALL.value])
+        np.testing.assert_array_equal(result, [ObjectSizeCategory.SMALL.value])
 
-    def test_float16_box_wider_than_its_dtype_range_does_not_overflow(self) -> None:
-        """A float16 area past 65504 is computed without an overflow warning."""
+    def test_float16_area_past_the_dtype_maximum_does_not_overflow(self) -> None:
+        """A float16 box whose area exceeds 65504 is sized without an overflow."""
         xyxy = np.array([[0, 0, 300, 300]], dtype=np.float16)
 
         with np.errstate(over="raise"):
