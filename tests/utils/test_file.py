@@ -10,10 +10,12 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pytest
 import requests
+import yaml
 
 from supervision.utils.file import (
     _download_to_file,
     _normalize_http_url,
+    _NumpyYamlDumper,
     list_files_with_extensions,
     read_json_file,
     read_txt_file,
@@ -336,19 +338,29 @@ class TestSaveYamlFile:
         ("value", "expected"),
         [
             pytest.param(np.str_("cat"), "cat", id="numpy-string"),
-            pytest.param(np.int64(7), 7, id="numpy-integer"),
-            pytest.param(np.float32(0.5), 0.5, id="numpy-float"),
             pytest.param(np.bool_(True), True, id="numpy-boolean"),
+            pytest.param(np.int64(7), 7, id="numpy-integer"),
+            pytest.param(np.uint8(255), 255, id="numpy-unsigned-integer"),
+            pytest.param(np.float32(0.5), 0.5, id="numpy-float"),
+            pytest.param(np.longdouble(1.5), 1.5, id="numpy-longdouble"),
             pytest.param(np.array([1, 2]), [1, 2], id="numpy-array"),
+            pytest.param(
+                np.array([[0.5, 1.5]], dtype=np.float32),
+                [[0.5, 1.5]],
+                id="numpy-nested-float-array",
+            ),
+            pytest.param(
+                np.array([True, False]), [True, False], id="numpy-boolean-array"
+            ),
             pytest.param(
                 np.array(["cat", "dog"]), ["cat", "dog"], id="numpy-string-array"
             ),
         ],
     )
-    def test_saves_numpy_values_as_plain_yaml(
+    def test_saves_supported_numpy_values_as_plain_yaml(
         self, tmp_path: Path, value: Any, expected: Any
     ) -> None:
-        """NumPy scalars and arrays load back as plain values with a safe loader."""
+        """NumPy strings, booleans and real numbers, and arrays of them, load back."""
         file_path = tmp_path / "data.yaml"
 
         save_yaml_file({"value": value}, file_path)
@@ -365,3 +377,13 @@ class TestSaveYamlFile:
         save_yaml_file(data, file_path)
 
         assert read_yaml_file(file_path) == {"names": {0: "cat", 1: "dog"}}
+
+
+class TestNumpyYamlDumper:
+    def test_dumps_numpy_values_a_safe_loader_reads(self) -> None:
+        """NumPy strings and integers dumped with the dumper load with a safe loader."""
+        data = {"names": np.array(["cat", "dog"]), "nc": np.int64(2)}
+
+        text = yaml.dump(data, Dumper=_NumpyYamlDumper)
+
+        assert yaml.safe_load(text) == {"names": ["cat", "dog"], "nc": 2}
