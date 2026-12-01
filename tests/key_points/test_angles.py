@@ -49,9 +49,8 @@ class TestJointAngle:
 
     def test_numpy_integer_positions_are_accepted(self) -> None:
         """NumPy integers, as produced by array indexing, are valid positions."""
-        joint = JointAngle(
-            name="joint", start=np.int64(0), joint=np.int64(1), end=np.int64(2)
-        )
+        positions = {"start": np.int64(0), "joint": np.int64(1), "end": np.int64(2)}
+        joint = JointAngle(name="joint", **positions)  # type: ignore[arg-type]
 
         assert (joint.start, joint.joint, joint.end) == (0, 1, 2)
 
