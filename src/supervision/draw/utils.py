@@ -303,10 +303,11 @@ class _RegionsUnusable(Exception):
 def _shape_regions(
     xs: Iterable[float], ys: Iterable[float], margin: int, outline: bool
 ) -> list[_Region] | None:
-    """Return the box around the points grown by `margin`, or for an `outline` of
-    that box, its border strips reaching `margin` inside and outside each edge.
+    """Return the box around the points grown by `margin`, or for an `outline` of that
+    box, its border strips reaching `margin` inside and outside each edge.
 
-    Returns `None` when the box is unknown, such as for NaN coordinates."""
+    Returns `None` when the box is unknown, such as for NaN coordinates.
+    """
     box = _touched_region(xs, ys, margin)
     if box is None:
         return None
