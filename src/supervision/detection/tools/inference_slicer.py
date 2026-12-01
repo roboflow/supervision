@@ -14,11 +14,20 @@ if TYPE_CHECKING:
 import numpy as np
 import numpy.typing as npt
 
-from supervision.config import ORIENTED_BOX_COORDINATES, SOURCE_IMAGE_METADATA_FIELD
+from supervision.config import (
+    CLASS_HEADING_METADATA_FIELD,
+    IMAGE_DIMENSIONS_METADATA_FIELD,
+    NATIVE_OBB_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
+    SOURCE_IMAGE_METADATA_FIELD,
+)
 from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
 from supervision.detection.utils.boxes import move_boxes, move_oriented_boxes
-from supervision.detection.utils.internal import merge_metadata_lenient
+from supervision.detection.utils.internal import (
+    merge_metadata_lenient,
+    metadata_values_equal,
+)
 from supervision.detection.utils.iou import OverlapFilter, OverlapMetric
 from supervision.detection.utils.masks import move_masks
 from supervision.draw.base import ImageType
@@ -59,6 +68,57 @@ def _is_windowed_raster(image: object) -> TypeGuard[WindowedRasterDataset]:
     )
 
 
+def _differing_class_names(first: object, second: object) -> list[str]:
+    """List classes whose frozen heading differs or appears in only one map."""
+    if not isinstance(first, dict) or not isinstance(second, dict):
+        return []
+    return sorted(
+        str(name)
+        for name in first.keys() | second.keys()
+        if name not in first
+        or name not in second
+        or not metadata_values_equal(first[name], second[name])
+    )
+
+
+def _validate_native_class_headings(detections_list: list[Detections]) -> None:
+    """Reject native OBB slices whose frozen ``class_heading`` maps disagree.
+
+    Every native slice is compared, empty ones included. Otherwise the lenient
+    metadata merge would drop a conflicting map while keeping the native marker, or
+    keep a non-empty slice's map and silently ignore an empty slice's contradiction.
+
+    Args:
+        detections_list: Per-slice detections in merge order.
+
+    Raises:
+        ValueError: If two native OBB slices carry different ``class_heading`` maps,
+            including maps that differ only by a class present in one of them.
+    """
+    reference: tuple[int, object] | None = None
+    for index, detections in enumerate(detections_list):
+        if detections.metadata.get(NATIVE_OBB_DATA_FIELD) is not True:
+            continue
+        class_heading = detections.metadata.get(CLASS_HEADING_METADATA_FIELD)
+        if reference is None:
+            reference = (index, class_heading)
+            continue
+        reference_index, reference_heading = reference
+        if metadata_values_equal(reference_heading, class_heading):
+            continue
+        # A missing or non-mapping policy has no per-class diff to name.
+        differing = _differing_class_names(reference_heading, class_heading)
+        differing_text = ", ".join(differing) or "entire map"
+        message = (
+            "InferenceSlicer cannot merge native OBB slices with conflicting "
+            f"`class_heading` maps: slice {reference_index} has "
+            f"{reference_heading!r}, slice {index} has {class_heading!r} "
+            f"(differing classes: {differing_text}). Every slice must come from "
+            "one model with the same frozen class capabilities."
+        )
+        raise ValueError(message)
+
+
 def move_detections(
     detections: Detections,
     offset: npt.NDArray[Any],
@@ -71,7 +131,8 @@ def move_detections(
             a fresh copy is returned.
         offset: An array of shape `(2,)` containing offset values in the
             format `[dx, dy]`.
-        resolution_wh: The width and height of the desired mask
+        resolution_wh: The width and height of the destination coordinate frame.
+            Updates existing image-dimensions metadata and sets the desired mask
             resolution. Required for segmentation detections.
 
     Returns:
@@ -89,6 +150,10 @@ def move_detections(
         key: value.copy() if isinstance(value, np.ndarray) else list(value)
         for key, value in detections.data.items()
     }
+    # Copy before updating so the caller's metadata dict is never mutated.
+    moved_metadata = dict(detections.metadata)
+    if resolution_wh is not None and IMAGE_DIMENSIONS_METADATA_FIELD in moved_metadata:
+        moved_metadata[IMAGE_DIMENSIONS_METADATA_FIELD] = list(resolution_wh[::-1])
     if ORIENTED_BOX_COORDINATES in moved_data:
         moved_data[ORIENTED_BOX_COORDINATES] = move_oriented_boxes(
             xyxyxyxy=cast(npt.NDArray[np.number], moved_data[ORIENTED_BOX_COORDINATES]),
@@ -123,7 +188,7 @@ def move_detections(
             detections.tracker_id.copy() if detections.tracker_id is not None else None
         ),
         data=moved_data,
-        metadata=dict(detections.metadata),
+        metadata=moved_metadata,
     )
 
 
@@ -356,7 +421,15 @@ class InferenceSlicer:
         ``metadata`` dict returned is always freshly built, never the same
         dict object as any slice's own metadata.
 
-        ``source_image`` is the one metadata key handled specially: it is
+        Existing ``image_dimensions`` metadata is updated to the full-image
+        ``[height, width]`` when each slice's geometry is translated.
+        If every slice is an empty native OBB result, its typed empty arrays and
+        frozen ``class_heading`` map are retained in the merged result. Native OBB
+        slices, empty ones included, must carry equal ``class_heading`` maps; a
+        conflicting map, including one with a class the others lack, raises
+        :exc:`ValueError` instead of being merged leniently.
+
+        ``source_image`` is handled specially: it is
         removed from every slice before the lenient merge, then reattached
         afterward as a reference to ``image`` itself — not a copy, and not the
         per-slice tile — for in-memory input (array or PIL image); a windowed
@@ -392,6 +465,8 @@ class InferenceSlicer:
             ValueError: If ``image`` is a rasterio-style dataset whose CRS is
                 geographic (non-projected). Reproject to a projected CRS
                 (e.g. with ``gdalwarp``) before calling.
+            ValueError: If native OBB slices carry conflicting ``class_heading``
+                maps.
         """
         detections_list: list[Detections] = []
         resolution_wh = self._get_resolution_wh(image)
@@ -534,6 +609,11 @@ class InferenceSlicer:
         since a key the user meant to be global (``video_name``, ``camera_id``, …)
         would otherwise vanish silently.
 
+        All-empty native OBB slices retain their metadata and one slice's typed
+        empty schema so negative images keep their frozen ``class_heading`` map.
+        Every native slice, empty or not, must carry an equal ``class_heading``
+        map; a conflict raises :exc:`ValueError` rather than being merged leniently.
+
         Because the source image is restored wholesale, it is removed from every
         slice up front: leaving it in would make the lenient merge — and every
         downstream merge group of ``NON_MAX_MERGE`` — compare whole image arrays
@@ -547,26 +627,44 @@ class InferenceSlicer:
         Returns:
             The merged detections before overlap filtering, and whether any slice
             carried a source image that the caller should restore.
+
+        Raises:
+            ValueError: If native OBB slices carry conflicting ``class_heading``
+                maps.
         """
-        non_empty = [d for d in detections_list if not d.is_empty()]
+        # Check before the empty-slice filter below, which would hide an empty
+        # native slice's contradicting class policy from the merge.
+        _validate_native_class_headings(detections_list)
+        metadata_slices = [d for d in detections_list if not d.is_empty()]
+        if (
+            not metadata_slices
+            and detections_list
+            and all(
+                d.metadata.get(NATIVE_OBB_DATA_FIELD) is True for d in detections_list
+            )
+        ):
+            metadata_slices = detections_list
 
         restorable = not _is_windowed_raster(image)
         had_source_image = False
         if restorable:
-            for d in non_empty:
+            for d in metadata_slices:
                 if SOURCE_IMAGE_METADATA_FIELD in d.metadata:
                     del d.metadata[SOURCE_IMAGE_METADATA_FIELD]
                     had_source_image = True
 
         merged_metadata, dropped_keys = merge_metadata_lenient(
-            [d.metadata for d in non_empty]
+            [d.metadata for d in metadata_slices]
         )
 
         # `Detections.merge` would re-compare the same metadata and raise on the
         # conflicts just resolved, so hand it empty dicts and attach the result.
-        for d in non_empty:
+        for d in metadata_slices:
             d.metadata = {}
         merged = Detections.merge(detections_list=detections_list)
+        if merged.is_empty() and metadata_slices:
+            # Global merge discards empty schemas; native negatives still need theirs.
+            merged = metadata_slices[0].select(slice(None))
         merged.metadata = merged_metadata
 
         self._warn_dropped_metadata(dropped_keys)
