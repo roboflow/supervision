@@ -1,3 +1,4 @@
+from contextlib import AbstractContextManager
 from contextlib import nullcontext as DoesNotRaise
 from typing import Any
 
@@ -8,7 +9,7 @@ from supervision.config import (
     KEYPOINT_COVARIANCE_DATA_FIELD,
     KEYPOINT_VISIBILITY_DATA_FIELD,
 )
-from supervision.key_points.core import KeyPoints
+from supervision.key_points.core import Index1D, Index2D, KeyPoints
 from tests.helpers import (
     _create_key_points,
 )
@@ -26,6 +27,15 @@ KEY_POINTS = _create_key_points(
     ],
     class_id=[0, 1, 2],
 )
+
+
+SINGLE_POSE = _create_key_points(
+    xy=[[[0, 1], [2, 3], [4, 5]]],
+    confidence=[[0.8, 0.2, 0.6]],
+    class_id=[0],
+)
+SINGLE_POSE_CONFIDENCE = SINGLE_POSE.keypoint_confidence
+assert SINGLE_POSE_CONFIDENCE is not None
 
 
 @pytest.mark.parametrize(
@@ -348,17 +358,8 @@ KEY_POINTS = _create_key_points(
             DoesNotRaise(),
         ),  # all-False 2D mask — all rows select 0 keypoints, equal counts → ok
         (
-            _create_key_points(
-                xy=[[[0, 1], [2, 3], [4, 5]]],
-                confidence=[[0.8, 0.2, 0.6]],
-                class_id=[0],
-            ),
-            _create_key_points(
-                xy=[[[0, 1], [2, 3], [4, 5]]],
-                confidence=[[0.8, 0.2, 0.6]],
-                class_id=[0],
-            ).keypoint_confidence
-            > 0.5,
+            SINGLE_POSE,
+            SINGLE_POSE_CONFIDENCE > 0.5,
             _create_key_points(
                 xy=[[[0, 1], [4, 5]]],
                 confidence=[[0.8, 0.6]],
@@ -368,7 +369,13 @@ KEY_POINTS = _create_key_points(
         ),  # kp[kp.keypoint_confidence > 0.5] — single-object canonical use case
     ],
 )
-def test_key_points_getitem(key_points, index, expected_result, exception):
+def test_key_points_getitem(
+    key_points: KeyPoints,
+    index: Index1D | Index2D,
+    expected_result: KeyPoints | None,
+    exception: AbstractContextManager[object],
+) -> None:
+    """Index skeletons and anchors while preserving their associated fields."""
     with exception:
         result = key_points[index]
         assert result == expected_result
@@ -420,12 +427,18 @@ KEY_POINTS_WITH_DET_CONF = _create_key_points(
 )
 
 
+DETECTION_CONFIDENCE = KEY_POINTS_WITH_DET_CONF.detection_confidence
+assert DETECTION_CONFIDENCE is not None
+DETECTION_CLASS_ID = KEY_POINTS_WITH_DET_CONF.class_id
+assert DETECTION_CLASS_ID is not None
+
+
 @pytest.mark.parametrize(
     ("key_points", "index", "expected_result"),
     [
         pytest.param(
             KEY_POINTS_WITH_DET_CONF,
-            KEY_POINTS_WITH_DET_CONF.detection_confidence > 0.5,
+            DETECTION_CONFIDENCE > 0.5,
             _create_key_points(
                 xy=[
                     [[0, 1], [2, 3], [4, 5]],
@@ -439,7 +452,7 @@ KEY_POINTS_WITH_DET_CONF = _create_key_points(
         ),
         pytest.param(
             KEY_POINTS_WITH_DET_CONF,
-            KEY_POINTS_WITH_DET_CONF.class_id == 0,
+            DETECTION_CLASS_ID == 0,
             _create_key_points(
                 xy=[
                     [[0, 1], [2, 3], [4, 5]],
@@ -453,7 +466,7 @@ KEY_POINTS_WITH_DET_CONF = _create_key_points(
         ),
         pytest.param(
             KEY_POINTS_WITH_DET_CONF,
-            KEY_POINTS_WITH_DET_CONF.class_id == 1,
+            DETECTION_CLASS_ID == 1,
             _create_key_points(
                 xy=[[[10, 11], [12, 13], [14, 15]]],
                 confidence=[[0.7, 0.9, 0.3]],
@@ -464,8 +477,7 @@ KEY_POINTS_WITH_DET_CONF = _create_key_points(
         ),
         pytest.param(
             KEY_POINTS_WITH_DET_CONF,
-            (KEY_POINTS_WITH_DET_CONF.detection_confidence > 0.5)
-            & (KEY_POINTS_WITH_DET_CONF.class_id == 0),
+            (DETECTION_CONFIDENCE > 0.5) & (DETECTION_CLASS_ID == 0),
             _create_key_points(
                 xy=[
                     [[0, 1], [2, 3], [4, 5]],
@@ -479,7 +491,7 @@ KEY_POINTS_WITH_DET_CONF = _create_key_points(
         ),
         pytest.param(
             KEY_POINTS_WITH_DET_CONF,
-            KEY_POINTS_WITH_DET_CONF.detection_confidence > 0.99,
+            DETECTION_CONFIDENCE > 0.99,
             KeyPoints(
                 xy=np.zeros((0, 3, 2), dtype=np.float32),
                 keypoint_confidence=np.zeros((0, 3), dtype=np.float32),
@@ -490,7 +502,7 @@ KEY_POINTS_WITH_DET_CONF = _create_key_points(
         ),
         pytest.param(
             KEY_POINTS_WITH_DET_CONF,
-            KEY_POINTS_WITH_DET_CONF.class_id == 99,
+            DETECTION_CLASS_ID == 99,
             KeyPoints(
                 xy=np.zeros((0, 3, 2), dtype=np.float32),
                 keypoint_confidence=np.zeros((0, 3), dtype=np.float32),
@@ -507,7 +519,7 @@ KEY_POINTS_WITH_DET_CONF = _create_key_points(
         ),
         pytest.param(
             KEY_POINTS_WITH_DET_CONF,
-            KEY_POINTS_WITH_DET_CONF.detection_confidence > 0.0,
+            DETECTION_CONFIDENCE > 0.0,
             KEY_POINTS_WITH_DET_CONF,
             id="filter-keeps-all-when-all-pass",
         ),
@@ -535,7 +547,9 @@ KEY_POINTS_WITH_DET_CONF = _create_key_points(
         ),
     ],
 )
-def test_key_points_getitem_detection_level(key_points, index, expected_result):
+def test_key_points_getitem_detection_level(
+    key_points: KeyPoints, index: Index1D, expected_result: KeyPoints
+) -> None:
     """Detection-level filtering mirrors Detections API patterns."""
     result = key_points[index]
     assert result == expected_result
@@ -663,16 +677,19 @@ class TestKeyPointsSelect:
         index = (mask, [0]) if axis == 0 else ([0], mask)
 
         with pytest.raises(IndexError, match="boolean index"):
-            key_points.select(index)
+            # The runtime accepts lists of NumPy booleans as masks.
+            key_points.select(index)  # type: ignore[arg-type]
 
     @pytest.mark.parametrize("axis", [0, 1])
     def test_selects_with_numpy_boolean_list(self, axis: int) -> None:
         """Select matching entries using a list of NumPy boolean scalars."""
-        key_points = KeyPoints(xy=np.arange(12).reshape(2, 3, 2))
+        xy = np.arange(12).reshape(2, 3, 2)
+        key_points = KeyPoints(xy=xy)  # type: ignore[arg-type]
         mask = [np.bool_(True)] + [np.bool_(False)] * (key_points.xy.shape[axis] - 1)
         index = (mask, [0]) if axis == 0 else ([0], mask)
 
-        result = key_points.select(index)
+        # The runtime accepts lists of NumPy booleans as masks.
+        result = key_points.select(index)  # type: ignore[arg-type]
 
         np.testing.assert_array_equal(result.xy, key_points.xy[:1, :1])
 
@@ -927,7 +944,8 @@ class TestKeyPointsSelectKeypointAlignedData:
 class TestKeyPointsVisible:
     """Tests for the `visible` mask field on KeyPoints."""
 
-    def test_visible_defaults_to_none(self):
+    def test_visible_defaults_to_none(self) -> None:
+        """Visibility is optional when creating keypoints."""
         kp = _create_key_points(
             xy=[[[0, 1], [2, 3]]],
             confidence=[[0.9, 0.8]],
@@ -935,17 +953,21 @@ class TestKeyPointsVisible:
         )
         assert kp.visible is None
 
-    def test_visible_set_from_confidence_threshold(self):
+    def test_visible_set_from_confidence_threshold(self) -> None:
+        """Set visibility by applying a threshold to joint confidence."""
         kp = _create_key_points(
             xy=[[[0, 1], [2, 3], [4, 5]]],
             confidence=[[0.9, 0.1, 0.6]],
             class_id=[0],
         )
-        kp.visible = kp.keypoint_confidence > 0.5
+        confidence = kp.keypoint_confidence
+        assert confidence is not None
+        kp.visible = confidence > 0.5
         expected = np.array([[True, False, True]])
         np.testing.assert_array_equal(kp.visible, expected)
 
-    def test_visible_preserved_on_skeleton_filter(self):
+    def test_visible_preserved_on_skeleton_filter(self) -> None:
+        """Keep the visibility mask for skeletons remaining after filtering."""
         kp = _create_key_points(
             xy=[
                 [[0, 1], [2, 3]],
@@ -956,11 +978,15 @@ class TestKeyPointsVisible:
             detection_confidence=[0.95, 0.40],
             visible=[[True, False], [False, True]],
         )
-        result = kp[kp.detection_confidence > 0.5]
+        confidence = kp.detection_confidence
+        assert confidence is not None
+        result = kp[confidence > 0.5]
+        assert isinstance(result, KeyPoints)
         assert result.visible is not None
         np.testing.assert_array_equal(result.visible, np.array([[True, False]]))
 
-    def test_visible_preserved_on_int_index(self):
+    def test_visible_preserved_on_int_index(self) -> None:
+        """Keep the visibility mask when indexing one skeleton."""
         kp = _create_key_points(
             xy=[[[0, 1], [2, 3]], [[10, 11], [12, 13]]],
             confidence=[[0.9, 0.1], [0.3, 0.8]],
@@ -968,10 +994,12 @@ class TestKeyPointsVisible:
             visible=[[True, False], [False, True]],
         )
         result = kp[0]
+        assert isinstance(result, KeyPoints)
         assert result.visible is not None
         np.testing.assert_array_equal(result.visible, np.array([[True, False]]))
 
-    def test_visible_preserved_on_anchor_slice(self):
+    def test_visible_preserved_on_anchor_slice(self) -> None:
+        """Slice visibility along the same anchors as the coordinates."""
         kp = _create_key_points(
             xy=[[[0, 1], [2, 3], [4, 5]]],
             confidence=[[0.9, 0.1, 0.6]],
@@ -979,10 +1007,12 @@ class TestKeyPointsVisible:
             visible=[[True, False, True]],
         )
         result = kp[:, [0, 2]]
+        assert isinstance(result, KeyPoints)
         assert result.visible is not None
         np.testing.assert_array_equal(result.visible, np.array([[True, True]]))
 
-    def test_visible_preserved_on_2d_bool_mask(self):
+    def test_visible_preserved_on_2d_bool_mask(self) -> None:
+        """Select the same joints from visibility and coordinates."""
         kp = _create_key_points(
             xy=[
                 [[0, 1], [2, 3], [4, 5]],
@@ -994,20 +1024,24 @@ class TestKeyPointsVisible:
         )
         mask = np.array([[True, False, True], [True, False, True]])
         result = kp[mask]
+        assert isinstance(result, KeyPoints)
         assert result.visible is not None
         np.testing.assert_array_equal(
             result.visible, np.array([[True, True], [True, True]])
         )
 
-    def test_visible_none_stays_none_on_filter(self):
+    def test_visible_none_stays_none_on_filter(self) -> None:
+        """Filtering preserves absent visibility."""
         kp = _create_key_points(
             xy=[[[0, 1], [2, 3]], [[10, 11], [12, 13]]],
             class_id=[0, 1],
         )
         result = kp[0]
+        assert isinstance(result, KeyPoints)
         assert result.visible is None
 
-    def test_equality_with_visible(self):
+    def test_equality_with_visible(self) -> None:
+        """Compare visibility masks as part of keypoint equality."""
         kp1 = _create_key_points(
             xy=[[[0, 1], [2, 3]]],
             class_id=[0],
@@ -1026,7 +1060,8 @@ class TestKeyPointsVisible:
         assert kp1 == kp2
         assert kp1 != kp3
 
-    def test_equality_visible_none_vs_set(self):
+    def test_equality_visible_none_vs_set(self) -> None:
+        """Distinguish absent visibility from an explicit mask."""
         kp1 = _create_key_points(
             xy=[[[0, 1], [2, 3]]],
             class_id=[0],
@@ -1039,7 +1074,7 @@ class TestKeyPointsVisible:
         assert kp1 != kp2
 
 
-def test_key_points_empty():
+def test_key_points_empty() -> None:
     """Test the creation and behavior of an empty KeyPoints object."""
     empty_key_points = KeyPoints.empty()
     assert len(empty_key_points) == 0
@@ -1054,10 +1089,11 @@ def test_key_points_empty_filters_by_confidence(field: str) -> None:
 
     filtered = key_points[getattr(key_points, field) > 0.5]
 
+    assert isinstance(filtered, KeyPoints)
     assert filtered.is_empty()
 
 
-def test_key_points_is_empty():
+def test_key_points_is_empty() -> None:
     """Test the is_empty method for KeyPoints objects."""
     empty_key_points = KeyPoints.empty()
     assert empty_key_points.is_empty()
@@ -1070,7 +1106,7 @@ def test_key_points_is_empty():
     assert not non_empty_key_points.is_empty()
 
 
-def test_key_points_zero_length_slice_is_empty():
+def test_key_points_zero_length_slice_is_empty() -> None:
     """A filtered KeyPoints object with zero rows is empty."""
     key_points = _create_key_points(
         xy=[[[0, 1], [2, 3]]],
@@ -1078,10 +1114,13 @@ def test_key_points_zero_length_slice_is_empty():
         class_id=[0],
     )
 
-    assert key_points[np.array([], dtype=int)].is_empty()
+    result = key_points[np.array([], dtype=int)]
+
+    assert isinstance(result, KeyPoints)
+    assert result.is_empty()
 
 
-def test_key_points_setitem():
+def test_key_points_setitem() -> None:
     """Test the __setitem__ method for KeyPoints objects."""
     key_points = _create_key_points(
         xy=[[[0, 1], [2, 3]]],
@@ -1094,10 +1133,10 @@ def test_key_points_setitem():
     assert np.array_equal(key_points.data["custom_data"], np.array(["value1"]))
 
     with pytest.raises(TypeError, match=r"Value must be a np\.ndarray or a list"):
-        key_points["invalid_data"] = 123
+        key_points["invalid_data"] = 123  # type: ignore[assignment]
 
 
-def test_key_points_getitem_empty_list():
+def test_key_points_getitem_empty_list() -> None:
     """Selecting with an empty list returns an empty KeyPoints, like Detections."""
     key_points = _create_key_points(
         xy=[[[1, 2], [3, 4]], [[5, 6], [7, 8]]],
@@ -1106,6 +1145,7 @@ def test_key_points_getitem_empty_list():
 
     result = key_points[[]]
 
+    assert isinstance(result, KeyPoints)
     assert len(result) == 0
     assert result.is_empty()
 
@@ -1293,7 +1333,7 @@ def test_key_points_getitem_empty_list():
 def test_key_points_merge(
     key_points_list: list[KeyPoints],
     expected_result: KeyPoints | None,
-    exception: Exception,
+    exception: AbstractContextManager[object],
 ) -> None:
     """Test KeyPoints.merge field merging, mismatches, and zero-keypoint cases."""
     with exception:
@@ -1301,7 +1341,7 @@ def test_key_points_merge(
         assert result == expected_result, f"Expected: {expected_result}, Got: {result}"
 
 
-def test_key_points_iteration():
+def test_key_points_iteration() -> None:
     """Test the iteration over KeyPoints objects."""
     key_points = _create_key_points(
         xy=[[[0, 1], [2, 3]], [[4, 5], [6, 7]]],
@@ -1313,13 +1353,14 @@ def test_key_points_iteration():
     for i, (xy, kp_confidence, class_id, data) in enumerate(key_points):
         iterations += 1
         assert xy.shape == (2, 2)
+        assert kp_confidence is not None
         assert kp_confidence.shape == (2,)
         assert class_id in [0, 1]
         assert isinstance(data, dict)
     assert iterations == 2
 
 
-def test_key_points_iteration_no_confidence():
+def test_key_points_iteration_no_confidence() -> None:
     """Test the iteration over KeyPoints objects without confidence."""
     key_points_no_conf = _create_key_points(
         xy=[[[0, 1], [2, 3]]],
@@ -1371,13 +1412,15 @@ def test_key_points_iteration_no_confidence():
         ),
     ],
 )
-def test_key_points_equality(key_points1, key_points2, expected_equal):
+def test_key_points_equality(
+    key_points1: KeyPoints, key_points2: KeyPoints, expected_equal: bool
+) -> None:
     """Test the equality comparison for KeyPoints objects."""
     status = key_points1 == key_points2
     assert status is expected_equal
 
 
-def test_key_points_equality_with_data():
+def test_key_points_equality_with_data() -> None:
     """Test the equality comparison for KeyPoints objects with data."""
     key_points1 = _create_key_points(
         xy=[[[0, 1], [2, 3]]], confidence=[[0.8, 0.9]], class_id=[0]
@@ -1392,7 +1435,7 @@ def test_key_points_equality_with_data():
 class TestKeyPointsConstructor:
     """Tests for the `KeyPoints()` constructor."""
 
-    def test_constructor_normal_keypoint_confidence_path(self):
+    def test_constructor_normal_keypoint_confidence_path(self) -> None:
         """Normal keypoint_confidence= path works and emits no deprecation warning."""
         import warnings
 
@@ -1406,14 +1449,14 @@ class TestKeyPointsConstructor:
         np.testing.assert_array_equal(kp.keypoint_confidence, kp_conf)
         assert kp.data == {}
 
-    def test_constructor_data_none_defaults_to_empty_dict(self):
+    def test_constructor_data_none_defaults_to_empty_dict(self) -> None:
         """Explicit data=None normalizes to empty dict, not None."""
         xy = np.array([[[1.0, 2.0]]], dtype=np.float32)
 
         assert KeyPoints(xy=xy).data == {}
         assert KeyPoints(xy=xy, data=None).data == {}
 
-    def test_keypoints_init_covers_all_dataclass_fields(self):
+    def test_keypoints_init_covers_all_dataclass_fields(self) -> None:
         """Custom __init__ must assign every dataclass field — guards against drift."""
         import dataclasses
         import inspect

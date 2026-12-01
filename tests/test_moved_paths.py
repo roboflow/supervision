@@ -112,6 +112,9 @@ class TestOldPathsForward:
         from supervision.detection._data import merge_data
         from supervision.detection.utils.internal import merge_data as old_merge_data
 
-        data = [{"a": np.array([1])}, {"a": np.array([2])}]
+        data: list[dict[str, np.ndarray | list[Any]]] = [
+            {"a": np.array([1])},
+            {"a": np.array([2])},
+        ]
 
-        assert old_merge_data(data)["a"].tolist() == merge_data(data)["a"].tolist()
+        assert np.array_equal(old_merge_data(data)["a"], merge_data(data)["a"])
