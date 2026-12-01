@@ -296,6 +296,10 @@ _ShapeExtent = tuple[Iterable[float], Iterable[float], int, bool]
 _Shape = tuple[_ShapeExtent | None, Callable[[_UInt8Image, tuple[int, int]], object]]
 
 
+class _RegionsUnusable(Exception):
+    """Raised by :func:`_draw_shapes` when its shapes must be drawn on a scene copy."""
+
+
 def _shape_regions(
     xs: Iterable[float], ys: Iterable[float], margin: int, outline: bool
 ) -> list[_Region] | None:
@@ -349,6 +353,9 @@ def _draw_shapes(
     # Each region is copied and written back, so once the copied area reaches half
     # of the scene, one copy of the whole scene is cheaper.
     budget = width * height
+    # Shapes entirely outside the scene are drawn on a one-pixel scratch image, so
+    # OpenCV still validates their arguments before anything is written.
+    scratch = np.zeros((1, 1, *scene.shape[2:]), dtype=scene.dtype)
     try:
         for extent, draw in shapes():
             regions = None if extent is None else _shape_regions(*extent)
@@ -357,7 +364,7 @@ def _draw_shapes(
                 for region in regions
                 for value in region
             ):
-                raise LookupError("the region is unknown")
+                raise _RegionsUnusable("the region is unknown")
             for x_min, y_min, x_max, y_max in regions:
                 clipped: _Region = (
                     max(x_min, 0),
@@ -368,9 +375,11 @@ def _draw_shapes(
                 if clipped[0] < clipped[2] and clipped[1] < clipped[3]:
                     budget -= 2 * (clipped[2] - clipped[0]) * (clipped[3] - clipped[1])
                     if budget <= 0:
-                        raise LookupError("the regions cover half of the scene")
+                        raise _RegionsUnusable("the regions cover half of the scene")
                     patches.append((clipped, draw))
-    except LookupError:
+                else:
+                    draw(scratch, (x_min, y_min))
+    except _RegionsUnusable:
         return cast(
             npt.NDArray[np.uint8],
             _draw_into_scene(lambda copy: _draw_shapes(copy, shapes), scene),
@@ -382,8 +391,9 @@ def _draw_shapes(
             original = destination.copy()
             patch = original.copy()
             draw(patch, (x_min, y_min))
-            destination[...] = patch
+            # Recorded before the write, so a failure during it is also undone.
             written.append((destination, original))
+            destination[...] = patch
     except BaseException:
         # Regions may overlap, so they are restored in reverse order.
         for destination, original in reversed(written):

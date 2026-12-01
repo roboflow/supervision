@@ -1765,6 +1765,8 @@ class LabelAnnotator(_BaseLabelAnnotator):
             if custom_color_lookup is not None
             else self.color_lookup
         )
+        # `scene` is always drawn in place, including on the fallback copy, which is
+        # written back, so the returned scene is not needed here.
         _draw_shapes(
             scene,
             partial(

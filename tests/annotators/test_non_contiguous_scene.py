@@ -313,6 +313,30 @@ MARGIN_STRESS_ANNOTATORS = [
 
 
 class TestAnnotateTouchedRegion:
+    @pytest.mark.parametrize("alpha", [0, 128, 255])
+    def test_labels_on_bgra_view_match_contiguous_image(self, alpha: int) -> None:
+        """Labels composited on a flipped BGRA view match drawing on a copy."""
+        # given
+        parent = np.random.default_rng(2).integers(0, 255, (120, 160, 4), np.uint8)
+        parent[..., 3] = alpha
+        view = parent[::-1]
+        detections = sv.Detections(
+            xyxy=np.array([[20.0, 30.0, 70.0, 80.0], [90.0, 60.0, 150.0, 110.0]]),
+            class_id=np.array([0, 1]),
+        )
+        annotator = sv.LabelAnnotator(text_padding=4)
+        expected = annotator.annotate(
+            np.ascontiguousarray(view), detections, labels=["gjpqy", "car 1"]
+        )
+        before = parent.copy()
+
+        # when
+        annotator.annotate(view, detections, labels=["gjpqy", "car 1"])
+
+        # then
+        np.testing.assert_array_equal(view, expected)
+        assert (parent != before).any()
+
     @pytest.mark.skipif(
         not cv2._IS_CV2_AVAILABLE,
         reason="the NumPy backend's circles allocate their own buffers",
@@ -342,6 +366,7 @@ class TestAnnotateTouchedRegion:
         """Thick, filled, large and frame-covering shapes on a view match a copy."""
         # given
         parent = np.random.default_rng(1).integers(0, 255, (240, 320, 3), np.uint8)
+        original = parent.copy()
         view = parent[..., ::-1]
         detections = sv.Detections(
             xyxy=np.array([[40.0, 60.0, 130.0, 150.0], [150.0, 90.0, 290.0, 200.0]]),
@@ -363,12 +388,7 @@ class TestAnnotateTouchedRegion:
 
         # then
         np.testing.assert_array_equal(view, expected)
-        assert (
-            view
-            != np.random.default_rng(1).integers(0, 255, (240, 320, 3), np.uint8)[
-                ..., ::-1
-            ]
-        ).any()
+        assert (parent != original).any()
 
     @pytest.mark.parametrize("make_annotator", REGION_DRAWING_ANNOTATORS)
     def test_view_copies_less_than_frame(
@@ -560,6 +580,37 @@ def _two_boxes(**fields: Any) -> sv.Detections:
 )
 class TestAnnotateViewLateFailure:
     @pytest.mark.skipif(
+        not cv2._IS_CV2_AVAILABLE, reason="OpenCV validates drawing arguments"
+    )
+    @pytest.mark.parametrize(
+        "make_annotator",
+        [
+            pytest.param(lambda: sv.DotAnnotator(radius=-1), id="negative-radius"),
+            pytest.param(lambda: sv.BoxAnnotator(thickness=40000), id="huge-thickness"),
+            pytest.param(
+                lambda: sv.TriangleAnnotator(outline_thickness=-1),
+                id="negative-outline",
+            ),
+        ],
+    )
+    def test_invalid_shape_outside_view_raises_like_contiguous_image(
+        self, make_annotator: Callable[[], BaseAnnotator]
+    ) -> None:
+        """Arguments OpenCV rejects still raise when the shape is off the view."""
+        # given
+        parent = np.zeros((64, 64, 3), dtype=np.uint8)
+        detections = sv.Detections(
+            xyxy=np.array([[1e5, 1e5, 1e5 + 20, 1e5 + 20]]), class_id=np.array([0])
+        )
+        with pytest.raises(Exception) as expected:  # noqa: PT011
+            make_annotator().annotate(np.zeros_like(parent), detections)
+
+        # when / then
+        with pytest.raises(expected.type):
+            make_annotator().annotate(parent[..., ::-1], detections)
+        assert not parent.any()
+
+    @pytest.mark.skipif(
         not cv2._IS_CV2_AVAILABLE, reason="stubs OpenCV's rectangle drawing"
     )
     def test_failure_drawing_a_later_region_restores_written_regions(
@@ -572,12 +623,11 @@ class TestAnnotateViewLateFailure:
         region_draws = []
 
         def fail_on_second_region(*args: Any, **kwargs: Any) -> Any:
-            """Draw like OpenCV, but fail on the second draw outside the probe."""
+            """Draw like OpenCV, but fail on the second region draw."""
             image = kwargs["img"] if "img" in kwargs else args[0]
-            if image.shape[:2] != (1, 1):
-                region_draws.append(image.shape)
-                if len(region_draws) == 2:
-                    raise MemoryError("injected")
+            region_draws.append(image.shape)
+            if len(region_draws) == 2:
+                raise MemoryError("injected")
             return rectangle(*args, **kwargs)
 
         monkeypatch.setattr(cv2, "rectangle", fail_on_second_region)
