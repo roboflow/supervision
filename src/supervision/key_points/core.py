@@ -14,18 +14,18 @@ from supervision.config import (
     KEYPOINT_ALIGNED_DATA_FIELDS,
     KEYPOINT_COVARIANCE_DATA_FIELD,
 )
-from supervision.detection.core import Detections
-from supervision.detection.utils._typing import (
-    _DetectionDataType,
-    _DetectionDataValueType,
-)
-from supervision.detection.utils.internal import (
+from supervision.detection._data import (
     get_data_item,
     is_data_equal,
     merge_data,
 )
-from supervision.detection.utils.iou import OverlapMetric
-from supervision.detection.utils.nms import _box_non_max_suppression
+from supervision.detection.core import Detections
+from supervision.detection.overlap.iou import OverlapMetric
+from supervision.detection.overlap.nms import _box_non_max_suppression
+from supervision.detection.shapes._typing import (
+    _DetectionDataType,
+    _DetectionDataValueType,
+)
 from supervision.utils.internal import _to_numpy
 from supervision.validators import _validate_data, _validate_keypoints_fields
 

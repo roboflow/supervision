@@ -53,7 +53,7 @@ HANDEDNESS_SCORE_DATA_FIELD: str = "handedness_score"
 #: An RF-DETR / ``inference``-package convention rather than a field supervision
 #: itself populates: model connectors from those packages attach the image the
 #: predictions were produced from under this key.
-#: :class:`~supervision.detection.tools.inference_slicer.InferenceSlicer` drops it
+#: :class:`~supervision.detection.inference.inference_slicer.InferenceSlicer` drops it
 #: while merging slices (each slice carries a different tile) and restores the full
 #: input image afterwards.
 #: The stored value is a reference to the caller's image, not a copy — mutating

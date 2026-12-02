@@ -7,13 +7,13 @@ import numpy as np
 import pytest
 
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import (
     Detections,
     _merge_detection_group,
     _merge_obb_corners,
 )
-from supervision.detection.utils.boxes import xyxyxyxy_to_xyxy
+from supervision.detection.shapes.boxes import xyxyxyxy_to_xyxy
+from supervision.detection.shapes.compact_mask import CompactMask
 from tests.detection.helpers import (
     TEST_DET_1,
     TEST_MASK,

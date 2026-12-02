@@ -24,10 +24,8 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import xyxy_to_xywh
-from supervision.detection.utils.iou import (
+from supervision.detection.overlap.iou import (
     _has_coordinates_beyond_float64_exact_int,
     _large_integer_box_areas,
     box_iou_batch,
@@ -35,9 +33,11 @@ from supervision.detection.utils.iou import (
     mask_iou_batch,
     oriented_box_iou_batch,
 )
-from supervision.detection.utils.matching import (
+from supervision.detection.overlap.matching import (
     _match_detection_batch_with_target_indices,
 )
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import xyxy_to_xywh
 from supervision.draw.color import LEGACY_COLOR_PALETTE
 from supervision.metrics.core import AveragingMethod, Metric, MetricTarget
 from supervision.metrics.mean_average_precision import (
@@ -607,7 +607,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         """Return boxes, masks or oriented bounding boxes from detections.
 
         For the mask target this may return a
-        :class:`~supervision.detection.compact_mask.CompactMask` rather than a
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask` rather than a
         dense boolean array when the detections carry compact masks. Oriented
         corners retain their precision until IoU translates them into a local frame;
         float16 corners are promoted before subtracting potentially large extents.

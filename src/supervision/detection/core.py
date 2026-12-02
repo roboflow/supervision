@@ -16,79 +16,27 @@ from supervision.config import (
     NATIVE_OBB_DATA_FIELD,
     ORIENTED_BOX_COORDINATES,
 )
-from supervision.detection._geometry_dispatch import (
-    detection_area,
-    resolve_overlap_strategy,
-)
-from supervision.detection.compact_mask import CompactMask, _compact_mask_union
-from supervision.detection.tools.transformers import (
-    process_transformers_detection_result,
-    process_transformers_v4_segmentation_result,
-    process_transformers_v5_segmentation_result,
-)
-from supervision.detection.utils._fusion import (
-    _prepare_fusion_sources,
-    _validate_num_models,
-)
-from supervision.detection.utils._mask_fusion import _paint_fused_masks
-from supervision.detection.utils._obb_frame import (
-    corners_to_frame,
-    frame_to_corners,
-    seed_frame,
-)
-from supervision.detection.utils._typing import (
-    _DetectionDataType,
-    _DetectionDataValueType,
-    _MetadataType,
-)
-from supervision.detection.utils.boxes import (
-    _box_midpoint,
-    _oriented_box_anchors,
-    _sort_box_corners,
-    xyxyxyxy_to_xyxy,
-)
-from supervision.detection.utils.converters import (
-    MIN_POLYGON_POINT_COUNT,
-    mask_to_xyxy,
-    polygon_to_mask,
-    rle_to_mask,
-    xywh_to_xyxy,
-)
-from supervision.detection.utils.internal import (
-    extract_ultralytics_masks,
-    extract_ultralytics_semantic_masks,
+from supervision.detection._data import (
     get_data_item,
     is_data_equal,
     is_metadata_equal,
     merge_data,
     merge_metadata,
     merge_metadata_lenient,
+)
+from supervision.detection.inference.adapters import (
+    extract_ultralytics_masks,
+    extract_ultralytics_semantic_masks,
     process_roboflow_result,
     process_semantic_segmentation,
     read_semantic_result,
 )
-from supervision.detection.utils.iou import (
-    OverlapMetric,
-    OverlapOn,
-    _validate_iou_threshold,
+from supervision.detection.inference.transformers import (
+    process_transformers_detection_result,
+    process_transformers_v4_segmentation_result,
+    process_transformers_v5_segmentation_result,
 )
-from supervision.detection.utils.masks import (
-    calculate_masks_centroids,
-)
-from supervision.detection.utils.native_obb import _parse_native_obb_result
-from supervision.detection.utils.nms import (
-    FusionBoxWeights,
-    box_non_max_merge,  # noqa: F401  (re-exported for existing imports from this module)
-    box_non_max_suppression,  # noqa: F401
-    box_soft_non_max_suppression,  # noqa: F401
-    mask_non_max_merge,  # noqa: F401
-    mask_non_max_suppression,  # noqa: F401
-    mask_soft_non_max_suppression,  # noqa: F401
-    oriented_box_non_max_merge,  # noqa: F401
-    oriented_box_non_max_suppression,  # noqa: F401
-    oriented_box_soft_non_max_suppression,  # noqa: F401
-)
-from supervision.detection.vlm import (
+from supervision.detection.inference.vlm import (
     VLM,
     _validate_vlm_parameters,
     from_deepseek_vl_2,
@@ -104,6 +52,60 @@ from supervision.detection.vlm import (
     from_qwen_2_5_vl,
     from_qwen_3_vl,
 )
+from supervision.detection.overlap._dispatch import (
+    detection_area,
+    resolve_overlap_strategy,
+)
+from supervision.detection.overlap._fusion import (
+    _prepare_fusion_sources,
+    _validate_num_models,
+)
+from supervision.detection.overlap._mask_fusion import _paint_fused_masks
+from supervision.detection.overlap.iou import (
+    OverlapMetric,
+    OverlapOn,
+    _validate_iou_threshold,
+)
+from supervision.detection.overlap.nms import (
+    FusionBoxWeights,
+    box_non_max_merge,  # noqa: F401  (re-exported for existing imports from this module)
+    box_non_max_suppression,  # noqa: F401
+    box_soft_non_max_suppression,  # noqa: F401
+    mask_non_max_merge,  # noqa: F401
+    mask_non_max_suppression,  # noqa: F401
+    mask_soft_non_max_suppression,  # noqa: F401
+    oriented_box_non_max_merge,  # noqa: F401
+    oriented_box_non_max_suppression,  # noqa: F401
+    oriented_box_soft_non_max_suppression,  # noqa: F401
+)
+from supervision.detection.shapes._obb_frame import (
+    corners_to_frame,
+    frame_to_corners,
+    seed_frame,
+)
+from supervision.detection.shapes._typing import (
+    _DetectionDataType,
+    _DetectionDataValueType,
+    _MetadataType,
+)
+from supervision.detection.shapes.boxes import (
+    _box_midpoint,
+    _oriented_box_anchors,
+    _sort_box_corners,
+    xyxyxyxy_to_xyxy,
+)
+from supervision.detection.shapes.compact_mask import CompactMask, _compact_mask_union
+from supervision.detection.shapes.converters import (
+    MIN_POLYGON_POINT_COUNT,
+    mask_to_xyxy,
+    polygon_to_mask,
+    rle_to_mask,
+    xywh_to_xyxy,
+)
+from supervision.detection.shapes.masks import (
+    calculate_masks_centroids,
+)
+from supervision.detection.shapes.native_obb import _parse_native_obb_result
 from supervision.geometry.core import Position
 from supervision.utils.internal import (
     SupervisionWarnings,
@@ -233,7 +235,7 @@ class Detections:
             the bounding boxes coordinates in format `[x1, y1, x2, y2]`
         mask: An array of shape `(n, H, W)` containing the segmentation masks
             (`bool` data type), or `None` when masks are not available, or as
-            :class:`~supervision.detection.compact_mask.CompactMask`.
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
         confidence: An array of shape `(n,)` containing the confidence scores
             of the detections, or `None` when confidence values are not available.
         class_id: An array of shape `(n,)` containing the class ids of the
@@ -833,7 +835,7 @@ class Detections:
             roboflow_result: The result from the
                 Roboflow API or Inference package containing predictions.
             compact_masks: When `True`, return segmentation masks as
-                :class:`~supervision.detection.compact_mask.CompactMask`.
+                :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
                 The default `False` preserves the existing dense NumPy mask
                 representation.
 
@@ -875,7 +877,7 @@ class Detections:
                 to preserve xyxy alignment.
                 When `compact_masks=True` and all predictions carry mask data,
                 `detections.mask` is a
-                :class:`~supervision.detection.compact_mask.CompactMask` rather
+                :class:`~supervision.detection.shapes.compact_mask.CompactMask` rather
                 than a dense boolean array.
                 Native `oriented-object-detection` responses retain float ordered
                 corners in `data["xyxyxyxy"]`, required class front capability in
@@ -1039,7 +1041,7 @@ class Detections:
             background_id: Class id left out of the result. Pass `None` to keep
                 every class.
             compact_masks: When `True`, return
-                :class:`~supervision.detection.compact_mask.CompactMask`, built
+                :class:`~supervision.detection.shapes.compact_mask.CompactMask`, built
                 one detection at a time, instead of a dense `(N, H, W)` array.
             split_components: When `True`, split each class into its 8-connected
                 patches, so pixels touching only at a corner belong to the same
@@ -1457,7 +1459,7 @@ class Detections:
         **kwargs: Any,
     ) -> Detections:
         """Creates a Detections object from the given result string based on the
-        specified Vision Language Model, :class:`~supervision.detection.vlm.VLM`.
+        specified Vision Language Model, :class:`~supervision.detection.inference.vlm.VLM`.
 
         | Name                | VLM member           | Tasks                   | Required parameters         | Optional parameters |
         |---------------------|----------------------|-------------------------|-----------------------------|---------------------|
@@ -2297,29 +2299,29 @@ class Detections:
             **Mask merge policy** — the output mask type follows these rules:
 
             * All inputs carry
-              :class:`~supervision.detection.compact_mask.CompactMask`
-              → result mask is :class:`~supervision.detection.compact_mask.CompactMask`.
+              :class:`~supervision.detection.shapes.compact_mask.CompactMask` → result
+              mask is :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
             * Mixed dense `ndarray` +
-              :class:`~supervision.detection.compact_mask.CompactMask` inputs →
+              :class:`~supervision.detection.shapes.compact_mask.CompactMask` inputs →
               dense masks are converted to
-              :class:`~supervision.detection.compact_mask.CompactMask` via
-              :meth:`~supervision.detection.compact_mask.CompactMask.from_dense`;
-              result is :class:`~supervision.detection.compact_mask.CompactMask`.
+              :class:`~supervision.detection.shapes.compact_mask.CompactMask` via
+              :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_dense`;
+              result is :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
               No full
               `(N, H, W)` stack is allocated.
 
               !!! warning "Lossy conversion"
 
-                  :meth:`~supervision.detection.compact_mask.CompactMask.from_dense`
-                  crops each dense mask to its detection bounding box
-                  (`xyxy`). **True pixels outside the bounding box are silently
-                  discarded.** This matches the behaviour of
-                  :meth:`~supervision.detection.core.Detections.from_inference`
-                  with `compact_masks=True`. If pixel-perfect
-                  preservation is required, ensure all inputs are already
-                  :class:`~supervision.detection.compact_mask.CompactMask` or use the
-                  all-dense path (no
-                  :class:`~supervision.detection.compact_mask.CompactMask`
+                  :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_dense`
+                  crops each dense mask to its detection bounding box (`xyxy`). **True
+                  pixels outside the bounding box are silently discarded.** This matches
+                  the behaviour of
+                  :meth:`~supervision.detection.core.Detections.from_inference` with
+                  `compact_masks=True`. If pixel-perfect preservation is required,
+                  ensure all inputs are already
+                  :class:`~supervision.detection.shapes.compact_mask.CompactMask` or use
+                  the all-dense path (no
+                  :class:`~supervision.detection.shapes.compact_mask.CompactMask`
                   inputs).
 
             * All inputs carry dense `ndarray` → result is `ndarray` (backward
@@ -2338,10 +2340,11 @@ class Detections:
         Raises:
             ValueError: If some :class:`~supervision.detection.core.Detections`
                 have a `mask` and others do not.
-            ValueError: If :class:`~supervision.detection.compact_mask.CompactMask`
+            ValueError: If
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`
                 inputs have different `image_shape` values.
             ValueError: If a dense mask `(H, W)` shape differs from the
-                :class:`~supervision.detection.compact_mask.CompactMask`
+                :class:`~supervision.detection.shapes.compact_mask.CompactMask`
                 `image_shape` when mixing mask types.
 
         Example:
@@ -2375,7 +2378,7 @@ class Detections:
             ```python
             import numpy as np
             import supervision as sv
-            from supervision.detection.compact_mask import CompactMask
+            from supervision.detection.shapes.compact_mask import CompactMask
 
             H, W = 720, 1280
             masks_a = np.zeros((2, H, W), dtype=bool)
@@ -3161,10 +3164,10 @@ class Detections:
 
         The dense :attr:`~supervision.detection.core.Detections.mask` field
         (``NDArray[np.bool_]``) is converted to a
-        :class:`~supervision.detection.compact_mask.CompactMask` without changing
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask` without changing
         mask pixels. When :attr:`~supervision.detection.core.Detections.mask` is
         already a
-        :class:`~supervision.detection.compact_mask.CompactMask` or is ``None``,
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask` or is ``None``,
         the instance is returned unchanged.
 
         Each crop is bounded by the mask's foreground, preserving pixels
@@ -3173,7 +3176,8 @@ class Detections:
 
         Returns:
             A new :class:`~supervision.detection.core.Detections` instance with
-            ``mask`` set to a :class:`~supervision.detection.compact_mask.CompactMask`,
+            ``mask`` set to a
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`,
             or ``self``
             when conversion is not needed.
 
@@ -3195,7 +3199,7 @@ class Detections:
 
             ```
         """
-        from supervision.detection.compact_mask import CompactMask
+        from supervision.detection.shapes.compact_mask import CompactMask
 
         if self.mask is None or isinstance(self.mask, CompactMask):
             return self
@@ -3629,7 +3633,7 @@ class Detections:
                 equally before any source weighting. The confidence formula for a
                 fixed cluster is the same either way, but moving the running
                 geometry can change which detections join. Accepts a
-                :class:`~supervision.detection.utils.nms.FusionBoxWeights` member or
+                :class:`~supervision.detection.overlap.nms.FusionBoxWeights` member or
                 its string.
             source_weights: One positive finite weight per source id, indexed by id,
                 with `len(source_weights) == num_models`; requires `sources`. A
@@ -3927,7 +3931,7 @@ class Detections:
         whose `class_id`, `tracker_id` and `data` the fused detection takes, then
         lists the other members in the order fusion visits them: descending
         confidence, input order on ties. This differs from the groups of
-        :func:`~supervision.detection.utils.nms.box_non_max_merge`, which orders by
+        :func:`~supervision.detection.overlap.nms.box_non_max_merge`, which orders by
         class and seed confidence and does not specify an input order for ties.
         Fusion groups follow the order of the fused rows by descending confidence.
 

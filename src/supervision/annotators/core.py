@@ -32,15 +32,15 @@ from supervision.annotators.utils import (
     wrap_text,
 )
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
-from supervision.detection.utils.boxes import clip_boxes, spread_out_boxes
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes.boxes import clip_boxes, spread_out_boxes
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import (
     mask_to_polygons,
     polygon_to_mask,
     xyxy_to_polygons,
 )
-from supervision.detection.utils.masks import _masks_to_roi
+from supervision.detection.shapes.masks import _masks_to_roi
 from supervision.draw.base import ImageType
 from supervision.draw.color import Color, ColorPalette
 from supervision.draw.utils import (
@@ -546,10 +546,10 @@ def _iter_mask_crops(
 ) -> Iterator[tuple[int, npt.NDArray[np.bool_], npt.NDArray[np.int32] | None]]:
     """Yield ``(detection_idx, mask_or_crop, offset_or_None)`` for each mask.
 
-    Encapsulates the :class:`~supervision.detection.compact_mask.CompactMask` vs
+    Encapsulates the :class:`~supervision.detection.shapes.compact_mask.CompactMask` vs
     dense dispatch so individual annotators do not need inline ``isinstance``
     checks. For
-    :class:`~supervision.detection.compact_mask.CompactMask` inputs yields
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask` inputs yields
     the bbox crop and its ``(x1, y1)`` image-space origin; for dense masks
     yields the full-frame boolean slice with ``offset=None``.
 
@@ -559,7 +559,7 @@ def _iter_mask_crops(
     Yields:
         Tuple of ``(detection_idx, mask_or_crop, offset_or_None)``.
         ``mask_or_crop`` is boolean (crop-sized for
-        :class:`~supervision.detection.compact_mask.CompactMask`, full-frame
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask`, full-frame
         for dense). ``offset_or_None`` is an int32 ``(x1, y1)`` array for
         crop→image translation, or ``None`` for dense masks.
     """
@@ -621,9 +621,9 @@ def _paint_masks_by_area(
     """Paint each detection's mask into `canvas` in descending-area order.
 
     Smaller masks are drawn on top of larger ones.
-    :class:`~supervision.detection.compact_mask.CompactMask` detections are painted
-    into their bounding-box crop only, avoiding a full `(H, W)`
-    allocation per mask; dense masks fall back to full-frame boolean indexing.
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask` detections are
+    painted into their bounding-box crop only, avoiding a full `(H, W)` allocation per
+    mask; dense masks fall back to full-frame boolean indexing.
 
     Args:
         canvas: Image array painted in place: BGR of shape ``(H, W, 3)``, or
@@ -898,7 +898,7 @@ class PolygonAnnotator(BaseAnnotator):
 
         Note:
             When `detections.mask` is a
-            :class:`~supervision.detection.compact_mask.CompactMask`, each
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`, each
             detection's polygon is decoded from a bbox-sized crop (O(crop_area))
             rather than a full-frame ``(H, W)`` allocation (O(H·W)). Polygon
             coordinates are

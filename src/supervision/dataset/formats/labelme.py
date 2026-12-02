@@ -12,7 +12,7 @@ from supervision.dataset.utils import (
     check_no_basename_collisions,
 )
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes.converters import (
     polygon_to_mask,
     polygon_to_xyxy,
 )

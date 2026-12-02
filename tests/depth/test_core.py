@@ -19,7 +19,7 @@ from supervision.config import (
     RELATIVE_INVERSE_DATA_FIELD,
 )
 from supervision.depth.core import _DATA_FIELD_BY_KIND, _Conversion
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 from tests.helpers import _FakeTensor
 
 #: A stereo rig whose `fx_px * baseline_m` is 100, so 100 px of disparity is 1 m.

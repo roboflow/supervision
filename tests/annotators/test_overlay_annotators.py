@@ -21,9 +21,9 @@ from supervision.annotators.core import (
 )
 from supervision.annotators.utils import ColorLookup
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import xyxy_to_mask, xyxy_to_polygons
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import xyxy_to_mask, xyxy_to_polygons
 from supervision.draw.color import Color
 from supervision.geometry.core import Position
 from tests.helpers import _create_detections

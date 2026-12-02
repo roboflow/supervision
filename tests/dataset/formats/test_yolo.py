@@ -22,8 +22,8 @@ from supervision.dataset.formats.yolo import (
     save_yolo_annotations,
     yolo_annotations_to_detections,
 )
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
 from tests.dataset.formats.helpers import (
     interleaved_paths,
     list_files_in_order,

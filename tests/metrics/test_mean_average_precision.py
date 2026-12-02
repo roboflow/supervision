@@ -13,9 +13,9 @@ from supervision.config import (
     ORIENTED_BOX_COORDINATES,
 )
 from supervision.dataset.core import DetectionDataset
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import mask_to_xyxy
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import mask_to_xyxy
 from supervision.metrics.core import MetricTarget
 from supervision.metrics.mean_average_precision import (
     COCOEvaluator,
