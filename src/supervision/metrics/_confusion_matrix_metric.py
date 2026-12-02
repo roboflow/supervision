@@ -15,6 +15,7 @@ disappear from the rendered documentation.
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from fractions import Fraction
@@ -169,6 +170,214 @@ def _match_unscored_targets(
                 available[best] = False
 
 
+def _iou_matrix_for_target(
+    metric_target: MetricTarget,
+    target_contents: npt.NDArray[Any] | CompactMask,
+    prediction_contents: npt.NDArray[Any] | CompactMask,
+    *,
+    box_iou: Callable[
+        [npt.NDArray[np.number], npt.NDArray[np.number]], npt.NDArray[np.float32]
+    ] = box_iou_batch,
+) -> npt.NDArray[np.float32]:
+    """Compute pairwise IoU for one image using the selected geometry.
+
+    Args:
+        metric_target: The geometry to compare.
+        target_contents: Geometry of the ground-truth detections.
+        prediction_contents: Geometry of the predicted detections.
+        box_iou: Box overlap function, passed by each caller so its module-level
+            function remains available for tracking invocations.
+
+    Returns:
+        A matrix with one row per target and one column per prediction.
+
+    Raises:
+        ValueError:
+            - The metric target is unsupported.
+            - The selected overlap function rejects the geometry shapes.
+
+    Example:
+        ```pycon
+        >>> boxes = np.array([[0, 0, 2, 2]])
+        >>> _iou_matrix_for_target(MetricTarget.BOXES, boxes, boxes).item()
+        1.0
+
+        ```
+    """
+    if metric_target == MetricTarget.BOXES:
+        # BOXES target never yields CompactMask; narrow for mypy.
+        return box_iou(
+            cast(npt.NDArray[np.number], target_contents),
+            cast(npt.NDArray[np.number], prediction_contents),
+        )
+    if metric_target == MetricTarget.MASKS:
+        return cast(
+            npt.NDArray[np.float32],
+            mask_iou_batch(target_contents, prediction_contents),
+        )
+    if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        # OBB target never yields CompactMask; narrow for mypy.
+        # The float32 cast matches `box_iou_batch`: the thresholds
+        # are float32, which rounds 0.55, 0.6, 0.8 and 0.85 up, so
+        # a float64 IoU exactly on one of them would fall below it.
+        return oriented_box_iou_batch(
+            cast(npt.NDArray[np.number], target_contents),
+            cast(npt.NDArray[np.number], prediction_contents),
+        ).astype(np.float32)
+    raise ValueError("Unsupported metric target for IoU calculation")
+
+
+def _confusion_matrix_by_class(
+    sorted_matches: npt.NDArray[np.bool_],
+    sorted_ignored_matches: npt.NDArray[np.bool_],
+    sorted_prediction_class_ids: npt.NDArray[np.int32],
+    unique_classes: npt.NDArray[np.integer],
+    class_counts: npt.NDArray[np.integer],
+) -> npt.NDArray[np.float64]:
+    """Count true positives, false positives, and false negatives by class.
+
+    The match arrays and prediction class IDs are sorted by descending confidence.
+
+    Args:
+        sorted_matches: True-positive flags of shape `(predictions, thresholds)`.
+        sorted_ignored_matches: Flags of the same shape for ignored predictions.
+        sorted_prediction_class_ids: One class ID per prediction.
+        unique_classes: Class IDs to include in the output.
+        class_counts: Number of ground-truth instances for each included class.
+
+    Returns:
+        Counts of shape `(classes, thresholds, 3)` in TP, FP, FN order.
+
+    Example:
+        ```pycon
+        >>> matches = np.array([[True]])
+        >>> ignored = np.array([[False]])
+        >>> classes = np.array([0], dtype=np.int32)
+        >>> _confusion_matrix_by_class(
+        ...     matches, ignored, classes, classes, np.array([2])
+        ... ).tolist()
+        [[[1.0, 0.0, 1.0]]]
+
+        ```
+    """
+    num_thresholds = sorted_matches.shape[1]
+    num_classes = unique_classes.shape[0]
+
+    confusion_matrix: npt.NDArray[np.float64] = np.zeros(
+        (num_classes, num_thresholds, 3), dtype=np.float64
+    )
+    for class_idx, class_id in enumerate(unique_classes):
+        is_class = sorted_prediction_class_ids == class_id
+        num_true = class_counts[class_idx]
+        num_predictions = is_class.sum()
+
+        if num_predictions == 0:
+            true_positives = np.zeros(num_thresholds)
+            false_positives = np.zeros(num_thresholds)
+            false_negatives = np.full(num_thresholds, num_true)
+        elif num_true == 0:
+            true_positives = np.zeros(num_thresholds)
+            false_positives = (~sorted_ignored_matches[is_class]).sum(0)
+            false_negatives = np.zeros(num_thresholds)
+        else:
+            true_positives = sorted_matches[is_class].sum(0)
+            false_positives = (
+                ~sorted_matches[is_class] & ~sorted_ignored_matches[is_class]
+            ).sum(0)
+            false_negatives = num_true - true_positives
+        confusion_matrix[class_idx] = np.stack(
+            [true_positives, false_positives, false_negatives], axis=1
+        )
+    return confusion_matrix
+
+
+def _detections_content_for_target(
+    detections: Detections, metric_target: MetricTarget, metric_name: str
+) -> npt.NDArray[Any] | CompactMask:
+    """Select the detection geometry used by the metric.
+
+    Masks retain their original representation. Oriented corners retain their
+    precision until IoU translates them into a local frame. Float16 corners are
+    promoted before subtracting potentially large extents.
+
+    Args:
+        detections: Detections supplying the geometry.
+        metric_target: The geometry to select.
+        metric_name: Display name of the metric in the missing-mask error.
+
+    Returns:
+        Boxes, masks, or oriented corners as an array or
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
+
+    Raises:
+        ValueError:
+            - The mask target receives nonempty detections without masks.
+            - The metric target is invalid.
+
+    Example:
+        ```pycon
+        >>> detections = Detections(xyxy=np.array([[0, 0, 2, 2]]))
+        >>> _detections_content_for_target(
+        ...     detections, MetricTarget.BOXES, "Recall"
+        ... ).tolist()
+        [[0, 0, 2, 2]]
+
+        ```
+    """
+    if metric_target == MetricTarget.BOXES:
+        return cast(npt.NDArray[Any], detections.xyxy)
+    if metric_target == MetricTarget.MASKS:
+        if detections.mask is not None:
+            return detections.mask
+        if len(detections) > 0:
+            raise ValueError(
+                f"{metric_name} with `MetricTarget.MASKS` requires "
+                "detections to include masks."
+            )
+        return _empty_content_for_target(metric_target)
+    if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        obb = detections.data.get(ORIENTED_BOX_COORDINATES)
+        if obb is not None and len(obb) > 0:
+            result_obb: npt.NDArray[Any] = np.array(obb)
+            if np.issubdtype(result_obb.dtype, np.float16):
+                result_obb = result_obb.astype(np.float32)
+            return result_obb
+        return _empty_content_for_target(metric_target)
+    raise ValueError(f"Invalid metric target: {metric_target}")
+
+
+def _empty_content_for_target(metric_target: MetricTarget) -> npt.NDArray[Any]:
+    """Return an empty array with the selected geometry's shape and dtype.
+
+    Args:
+        metric_target: The geometry whose empty array to create.
+
+    Returns:
+        Float32 boxes or oriented corners, or boolean masks.
+
+    Raises:
+        ValueError:
+            - The metric target is invalid.
+
+    Example:
+        ```pycon
+        >>> _empty_content_for_target(MetricTarget.MASKS).shape
+        (0, 0, 0)
+
+        ```
+    """
+    if metric_target == MetricTarget.BOXES:
+        empty_boxes: npt.NDArray[np.float32] = np.empty((0, 4), dtype=np.float32)
+        return empty_boxes
+    if metric_target == MetricTarget.MASKS:
+        empty_masks: npt.NDArray[np.bool_] = np.empty((0, 0, 0), dtype=bool)
+        return empty_masks
+    if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        empty_obb: npt.NDArray[np.float32] = np.empty((0, 4, 2), dtype=np.float32)
+        return empty_obb
+    raise ValueError(f"Invalid metric target: {metric_target}")
+
+
 class _ConfusionMatrixMetric(Metric[_ResultT]):
     """Shared machinery for metrics derived from a `(TP, FP, FN)` confusion matrix.
 
@@ -212,27 +421,12 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         prediction_contents: npt.NDArray[Any] | CompactMask,
     ) -> npt.NDArray[np.float32]:
         """Compute the pairwise target-by-prediction IoU matrix for one image."""
-        if self._metric_target == MetricTarget.BOXES:
-            # BOXES target never yields CompactMask; narrow for mypy.
-            return box_iou_batch(
-                cast(npt.NDArray[np.number], target_contents),
-                cast(npt.NDArray[np.number], prediction_contents),
-            )
-        if self._metric_target == MetricTarget.MASKS:
-            return cast(
-                npt.NDArray[np.float32],
-                mask_iou_batch(target_contents, prediction_contents),
-            )
-        if self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-            # OBB target never yields CompactMask; narrow for mypy.
-            # The float32 cast matches `box_iou_batch`: the thresholds
-            # are float32, which rounds 0.55, 0.6, 0.8 and 0.85 up, so
-            # a float64 IoU exactly on one of them would fall below it.
-            return oriented_box_iou_batch(
-                cast(npt.NDArray[np.number], target_contents),
-                cast(npt.NDArray[np.number], prediction_contents),
-            ).astype(np.float32)
-        raise ValueError("Unsupported metric target for IoU calculation")
+        return _iou_matrix_for_target(
+            self._metric_target,
+            target_contents,
+            prediction_contents,
+            box_iou=box_iou_batch,
+        )
 
     def _collect_image_stats(
         self,
@@ -574,89 +768,22 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         unique_classes: npt.NDArray[np.integer],
         class_counts: npt.NDArray[np.integer],
     ) -> npt.NDArray[np.float64]:
-        """Compute the confusion matrix for each class and IoU threshold.
-
-        Assumes the matches and prediction_class_ids are sorted by confidence
-        in descending order.
-
-        Args:
-            sorted_matches: shape (P, Th), that is True
-                if the prediction is a true positive at the given IoU threshold.
-            sorted_ignored_matches: shape (P, Th), that is True
-                if the prediction should not affect the given IoU threshold.
-            sorted_prediction_class_ids: shape (P,), containing
-                the class id for each prediction.
-            unique_classes: shape (C,), containing the unique
-                class ids.
-            class_counts: shape (C,), containing the number
-                of true instances for each class.
-
-        Returns:
-            shape (C, Th, 3), containing the true positives, false
-                positives, and false negatives for each class and IoU threshold.
-        """
-        num_thresholds = sorted_matches.shape[1]
-        num_classes = unique_classes.shape[0]
-
-        confusion_matrix: npt.NDArray[np.float64] = np.zeros(
-            (num_classes, num_thresholds, 3), dtype=np.float64
+        """Compute the confusion matrix for each class and IoU threshold."""
+        return _confusion_matrix_by_class(
+            sorted_matches,
+            sorted_ignored_matches,
+            sorted_prediction_class_ids,
+            unique_classes,
+            class_counts,
         )
-        for class_idx, class_id in enumerate(unique_classes):
-            is_class = sorted_prediction_class_ids == class_id
-            num_true = class_counts[class_idx]
-            num_predictions = is_class.sum()
-
-            if num_predictions == 0:
-                true_positives = np.zeros(num_thresholds)
-                false_positives = np.zeros(num_thresholds)
-                false_negatives = np.full(num_thresholds, num_true)
-            elif num_true == 0:
-                true_positives = np.zeros(num_thresholds)
-                false_positives = (~sorted_ignored_matches[is_class]).sum(0)
-                false_negatives = np.zeros(num_thresholds)
-            else:
-                true_positives = sorted_matches[is_class].sum(0)
-                false_positives = (
-                    ~sorted_matches[is_class] & ~sorted_ignored_matches[is_class]
-                ).sum(0)
-                false_negatives = num_true - true_positives
-            confusion_matrix[class_idx] = np.stack(
-                [true_positives, false_positives, false_negatives], axis=1
-            )
-        return confusion_matrix
 
     def _detections_content(
         self, detections: Detections
     ) -> npt.NDArray[Any] | CompactMask:
-        """Return boxes, masks or oriented bounding boxes from detections.
-
-        For the mask target this may return a
-        :class:`~supervision.detection.shapes.compact_mask.CompactMask` rather than a
-        dense boolean array when the detections carry compact masks. Oriented
-        corners retain their precision until IoU translates them into a local frame;
-        float16 corners are promoted before subtracting potentially large extents.
-        """
-        if self._metric_target == MetricTarget.BOXES:
-            return cast(npt.NDArray[Any], detections.xyxy)
-        if self._metric_target == MetricTarget.MASKS:
-            if detections.mask is not None:
-                # detections.mask is NDArray[bool] | CompactMask; return as-is.
-                return detections.mask
-            if len(detections) > 0:
-                raise ValueError(
-                    f"{self._metric_name} with `MetricTarget.MASKS` requires "
-                    "detections to include masks."
-                )
-            return self._make_empty_content()
-        if self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-            obb = detections.data.get(ORIENTED_BOX_COORDINATES)
-            if obb is not None and len(obb) > 0:
-                result_obb: npt.NDArray[Any] = np.array(obb)
-                if np.issubdtype(result_obb.dtype, np.float16):
-                    result_obb = result_obb.astype(np.float32)
-                return result_obb
-            return self._make_empty_content()
-        raise ValueError(f"Invalid metric target: {self._metric_target}")
+        """Return the geometry selected by the configured metric target."""
+        return _detections_content_for_target(
+            detections, self._metric_target, self._metric_name
+        )
 
     def _crowd_overlaps(
         self,
@@ -738,16 +865,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
 
     def _make_empty_content(self) -> npt.NDArray[Any]:
         """Return the empty content array matching the configured metric target."""
-        if self._metric_target == MetricTarget.BOXES:
-            empty_boxes: npt.NDArray[np.float32] = np.empty((0, 4), dtype=np.float32)
-            return empty_boxes
-        if self._metric_target == MetricTarget.MASKS:
-            empty_masks: npt.NDArray[np.bool_] = np.empty((0, 0, 0), dtype=bool)
-            return empty_masks
-        if self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-            empty_obb: npt.NDArray[np.float32] = np.empty((0, 4, 2), dtype=np.float32)
-            return empty_obb
-        raise ValueError(f"Invalid metric target: {self._metric_target}")
+        return _empty_content_for_target(self._metric_target)
 
     def _filter_detections_by_size(
         self, detections: Detections, size_category: ObjectSizeCategory
