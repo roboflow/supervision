@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from supervision import _cv2 as cv2
-from supervision.io.image_sink import ImageSink
+from supervision.image.sink import ImageSink
 
 
 def test_image_sink_raises_when_cv2_write_fails(

@@ -11,10 +11,10 @@ from supervision.image.ops import (
     scale_image,
     tint_image,
 )
-from supervision.io.image_sink import (
+from supervision.image.sink import (
     ImageSink,
 )
-from supervision.io.image_url import (
+from supervision.image.url import (
     DEFAULT_IMAGE_URL_CACHE_DIR,
     load_image_from_url,
 )
@@ -42,7 +42,7 @@ deprecated_module(
     message_template=(
         "`%(source_name)s` is deprecated in `%(deprecated_in)s` and will be "
         "removed in `%(remove_in)s`. Import from "
-        "`supervision.image.ops`, `supervision.io.image_sink` or "
-        "`supervision.io.image_url` instead."
+        "`supervision.image.ops`, `supervision.image.sink` or "
+        "`supervision.image.url` instead."
     ),
 )

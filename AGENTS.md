@@ -27,9 +27,9 @@ src/supervision/
 │   ├── overlap/         — IoU, NMS, NMM, fusion, matching
 │   ├── zones/           — LineZone, PolygonZone
 │   └── inference/       — VLM connectors (Florence-2, Gemini, Qwen, PaliGemma), InferenceSlicer, framework adapters
-├── image/               — image types, cv2/PIL conversion, pixel ops (crop, resize, letterbox, tint)
-├── draw/                — Color, ColorPalette, drawing functions, notebook plots, ImageWindow
-├── io/                  — CSVSink, JSONSink, ImageSink, VideoSink, file, video and image-URL helpers
+├── image/               — image types, cv2/PIL conversion, pixel ops (crop, resize, letterbox, tint), ImageSink, load_image_from_url
+├── draw/                — Color, ColorPalette, drawing primitives, notebook plots, ImageWindow
+├── io/                  — CSVSink, JSONSink, VideoSink, file and video helpers
 ├── annotators/core.py   — BoxAnnotator, MaskAnnotator, LabelAnnotator, … each: .annotate(scene, detections)
 ├── key_points/          — KeyPoints, EdgeAnnotator, VertexAnnotator (use this, NOT keypoint/ — see §4)
 ├── tracker/             — DEPRECATED

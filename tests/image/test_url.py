@@ -9,7 +9,7 @@ import requests
 
 from supervision import _cv2 as cv2
 from supervision._cv2._image import _imdecode
-from supervision.io.image_url import load_image_from_url
+from supervision.image.url import load_image_from_url
 
 
 class TestLoadImageFromUrl:
@@ -25,7 +25,7 @@ class TestLoadImageFromUrl:
 
         with (
             patch("supervision.io.file.requests.get", return_value=response),
-            patch("supervision.io.image_url.cv2.imdecode", side_effect=_imdecode),
+            patch("supervision.image.url.cv2.imdecode", side_effect=_imdecode),
         ):
             result = load_image_from_url(
                 "https://example.test/image.png",

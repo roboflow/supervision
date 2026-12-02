@@ -42,7 +42,7 @@ from supervision.detection.shapes.converters import (
 )
 from supervision.detection.shapes.masks import _masks_to_roi
 from supervision.draw.color import Color, ColorPalette
-from supervision.draw.utils import (
+from supervision.draw.primitives import (
     _draw_antialiased,
     _draw_shapes,
     _Shape,

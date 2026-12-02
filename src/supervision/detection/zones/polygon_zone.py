@@ -19,7 +19,7 @@ from supervision.detection.shapes.converters import (
     xyxy_to_polygons,
 )
 from supervision.draw.color import Color
-from supervision.draw.utils import (
+from supervision.draw.primitives import (
     _map_to_drawing_coordinates,
     draw_filled_polygon,
     draw_polygon,

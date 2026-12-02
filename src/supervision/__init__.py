@@ -137,7 +137,7 @@ from supervision.detection.zones.line_zone import (
 from supervision.detection.zones.polygon_zone import PolygonZone, PolygonZoneAnnotator
 from supervision.draw.color import Color, ColorPalette
 from supervision.draw.notebook import plot_image, plot_images_grid
-from supervision.draw.utils import (
+from supervision.draw.primitives import (
     calculate_optimal_line_thickness,
     calculate_optimal_text_scale,
     draw_filled_polygon,
@@ -161,10 +161,10 @@ from supervision.image.ops import (
     scale_image,
     tint_image,
 )
+from supervision.image.sink import ImageSink
+from supervision.image.url import load_image_from_url
 from supervision.io.csv_sink import CSVSink
 from supervision.io.file import list_files_with_extensions
-from supervision.io.image_sink import ImageSink
-from supervision.io.image_url import load_image_from_url
 from supervision.io.json_sink import JSONSink
 from supervision.io.video import (
     FPSMonitor,

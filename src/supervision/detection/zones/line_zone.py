@@ -14,7 +14,7 @@ from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
 from supervision.detection.zones._track_ids import _first_confirmed_rows
 from supervision.draw.color import Color
-from supervision.draw.utils import (
+from supervision.draw.primitives import (
     _draw_antialiased,
     _map_to_drawing_coordinates,
     draw_rectangle,

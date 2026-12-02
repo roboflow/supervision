@@ -14,7 +14,7 @@ from supervision.annotators.utils import (
 from supervision.config import KEYPOINT_COVARIANCE_DATA_FIELD
 from supervision.detection.shapes.boxes import pad_boxes, spread_out_boxes
 from supervision.draw.color import Color, ColorPalette
-from supervision.draw.utils import (
+from supervision.draw.primitives import (
     _draw_antialiased,
     draw_rounded_rectangle,
     draw_text,

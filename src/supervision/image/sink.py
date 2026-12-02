@@ -22,9 +22,9 @@ from supervision import _cv2 as cv2
 class ImageSink:
     """Save sequential images into a directory through a context manager.
 
-    :class:`~supervision.io.image_sink.ImageSink` creates the target directory on
+    :class:`~supervision.image.sink.ImageSink` creates the target directory on
     entry and writes each image using
-    :meth:`~supervision.io.image_sink.ImageSink.save_image`, incrementing the image
+    :meth:`~supervision.image.sink.ImageSink.save_image`, incrementing the image
     name pattern after every save.
     """
 

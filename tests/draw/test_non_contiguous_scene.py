@@ -10,7 +10,7 @@ import pytest
 
 import supervision as sv
 from supervision import _cv2 as cv2
-from supervision.draw.utils import (
+from supervision.draw.primitives import (
     _covers_half_of_scene,
     draw_filled_polygon,
     draw_filled_rectangle,

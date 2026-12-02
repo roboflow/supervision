@@ -9,7 +9,7 @@ import pytest
 
 from supervision import _cv2 as cv2
 from supervision.draw.color import Color
-from supervision.draw.utils import (
+from supervision.draw.primitives import (
     _map_to_drawing_coordinates,
     draw_filled_polygon,
     draw_filled_rectangle,

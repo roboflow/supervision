@@ -518,8 +518,8 @@ def _match_overlay_to_scene_channels(
     an icon, as its gray luminance. A grayscale overlay is reshaped to the scene's
     layout, because ``cv2.resize`` drops the channel axis of a crop taken from an ``(H,
     W, 1)`` scene. A BGRA scene, shaped ``(H, W, 4)``, takes a BGR overlay with an
-    opaque alpha, as :func:`~supervision.draw.utils.draw_image` does, and a grayscale
-    overlay as opaque gray.
+    opaque alpha, as :func:`~supervision.draw.primitives.draw_image` does, and a
+    grayscale overlay as opaque gray.
     """
     if roi.ndim == 3 and roi.shape[2] == 4:
         if _is_single_channel(overlay):
