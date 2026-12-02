@@ -13,13 +13,6 @@ from supervision import _cv2 as cv2
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
 from supervision.detection.zones._track_ids import _first_confirmed_rows
-from supervision.visual.color import Color
-from supervision.draw.utils import (
-    _draw_antialiased,
-    _map_to_drawing_coordinates,
-    draw_rectangle,
-    draw_text,
-)
 from supervision.geometry.core import (
     CoordinatesTransformation,
     Point,
@@ -29,8 +22,15 @@ from supervision.geometry.core import (
     _transform_points,
 )
 from supervision.image.conversion import _ensure_cv2_drawable_scene
-from supervision.utils.image import _overlay_image
+from supervision.image.ops import _overlay_image
 from supervision.utils.internal import SupervisionWarnings
+from supervision.visual.color import Color
+from supervision.visual.primitives import (
+    _draw_antialiased,
+    _map_to_drawing_coordinates,
+    draw_rectangle,
+    draw_text,
+)
 
 TEXT_MARGIN = 10
 

@@ -30,8 +30,8 @@ from supervision.detection.overlap.iou import OverlapFilter, OverlapMetric
 from supervision.detection.shapes.boxes import move_boxes, move_oriented_boxes
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.masks import move_masks
+from supervision.image.ops import crop_image, get_image_resolution_wh
 from supervision.image.types import ImageType
-from supervision.utils.image import crop_image, get_image_resolution_wh
 from supervision.utils.internal import SupervisionWarnings
 from supervision.utils.iterables import create_batches
 

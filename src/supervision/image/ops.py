@@ -1,13 +1,19 @@
+"""Transform and composite images in memory.
+
+Purpose: Share pixel operations between the public image utilities, drawing primitives
+and annotators. Scope: Crop, resize, pad, tint and convert arrays or Pillow images. The
+private     compositing functions also handle grayscale and straight-alpha BGRA
+canvases. Usage: Call the public transforms with an image and the target dimensions or
+color. Drawing code uses the private helpers on NumPy arrays. Outputs: The transforms
+return images or dimensions. The overlay and coverage     helpers can write directly
+into the destination. Failure: Invalid inputs raise as documented by each operation or
+by its backend. Used by: The package API, annotators, inference slicing and visual
+primitives.
+"""
+
 from __future__ import annotations
 
 import math
-import os
-import shutil
-import tempfile
-import urllib.parse
-from hashlib import md5
-from pathlib import Path
-from types import TracebackType
 from typing import Any, cast
 
 import numpy as np
@@ -15,128 +21,116 @@ import numpy.typing as npt
 from PIL import Image
 
 from supervision import _cv2 as cv2
+from supervision.image.conversion import ensure_cv2_image_for_standalone_function
 from supervision.image.types import ImageType
 from supervision.visual.color import Color, unify_to_bgr
-from supervision.draw.utils import _composite_over_bgra
-from supervision.image.conversion import (
-    ensure_cv2_image_for_standalone_function,
-)
-from supervision.io.file import (
-    SUPERVISION_CACHE_DIR,
-    _download_to_file,
-    _normalize_http_url,
-)
-
-DEFAULT_IMAGE_URL_CACHE_DIR = SUPERVISION_CACHE_DIR / "image-url"
 
 
-def _get_image_url_cache_path(value: str, cache_dir: str | Path | None) -> Path:
-    """Build the cache file path for a URL: `<cache root>/<md5(url)><suffix>`."""
-    cache_root = (
-        DEFAULT_IMAGE_URL_CACHE_DIR
-        if cache_dir is None
-        else Path(cache_dir).expanduser().resolve()
-    )
-    url_path = urllib.parse.urlparse(value).path
-    suffix = Path(url_path).suffix or ".image"
-    url_hash = md5(value.encode("utf-8"), usedforsecurity=False).hexdigest()
-    return cache_root / f"{url_hash}{suffix}"
+def _color_for_canvas(
+    color_bgr: tuple[int, int, int], canvas: npt.NDArray[np.uint8]
+) -> tuple[int, ...]:
+    """Return the color as the pixel value OpenCV drawing writes to `canvas`.
+
+    A grayscale canvas, shaped ``(H, W)`` or ``(H, W, 1)``, takes the first (blue)
+    channel, as ``cv2.rectangle`` and ``cv2.fillPoly`` do, so masks match the boxes and
+    polygons other annotators draw on the same scene. A BGRA canvas gets an opaque
+    alpha, because OpenCV pads a 3-value color with 0 and would leave the drawn pixels
+    fully transparent.
+    """
+    if canvas.ndim == 2 or canvas.shape[2] == 1:
+        return color_bgr[:1]
+    if canvas.shape[2] == 4:
+        return (*color_bgr, 255)
+    return color_bgr
 
 
-def _decode_image_from_bytes(
-    value: bytes,
-    cv_imread_flags: int,
+def _overlay_in_scene_channels(
+    bgr: npt.NDArray[np.uint8], channels: int
 ) -> npt.NDArray[np.uint8]:
-    """Decode raw image bytes into an OpenCV image, raising on undecodable data."""
-    image = cv2.imdecode(
-        np.frombuffer(value, dtype=np.uint8),
-        cv_imread_flags,
-    )
-    if image is None:
-        raise ValueError("Data pointed by URL could not be decoded into image.")
+    """Return a BGR overlay with the channel count of the scene it is drawn on.
 
-    return cast(npt.NDArray[np.uint8], image)
+    One channel takes the overlay's gray luminance. Four channels append an opaque
+    alpha, so blending makes the drawn pixels of a BGRA scene opaque in proportion to
+    the overlay's alpha.
+    """
+    if channels == 1:
+        gray = cv2.cvtColor(np.ascontiguousarray(bgr), cv2.COLOR_BGR2GRAY)
+        return cast(npt.NDArray[np.uint8], gray)[..., np.newaxis]
+    if channels == 4:
+        opaque = np.full((*bgr.shape[:2], 1), 255, dtype=np.uint8)
+        return np.concatenate((bgr, opaque), axis=2)
+    return bgr
 
 
-def load_image_from_url(
-    value: str,
-    cv_imread_flags: int = cv2.IMREAD_COLOR,
-    timeout: float = 30.0,
-    use_cache: bool = True,
-    cache_dir: str | Path | None = None,
-    force_reload: bool = False,
+def _composite_over_bgra(
+    scene: npt.NDArray[np.uint8],
+    overlay: npt.NDArray[np.uint8],
+    alpha: npt.NDArray[np.float32],
 ) -> npt.NDArray[np.uint8]:
-    """Load an image from a URL as an OpenCV image.
+    """Composite `overlay` over a straight-alpha BGRA region.
+
+    Colors are weighted by how much each layer shows and divided by the result's
+    alpha, so a translucent draw on a transparent scene keeps its color instead of
+    fading toward the scene's hidden one. Where the result has no alpha at all the
+    scene's color is kept.
 
     Args:
-        value: HTTP(S) URL of the image.
-        cv_imread_flags: OpenCV image read flag passed to `cv2.imdecode`.
-            Defaults to `cv2.IMREAD_COLOR`.
-        timeout: Request timeout in seconds. Defaults to `30.0`.
-        use_cache: If `True`, cache downloaded image bytes locally and reuse them
-            on repeated calls. Defaults to `True`.
-        cache_dir: Directory where downloaded image bytes are cached. If `None`,
-            uses the system temporary directory. Defaults to `None`.
-        force_reload: If `True`, re-download the image and refresh the cache.
-            Defaults to `False`.
+        scene: BGRA region of shape `(H, W, 4)`.
+        overlay: BGR pixels of shape `(H, W, 3)`.
+        alpha: Overlay coverage in `[0, 1]`, of shape `(H, W, 1)`.
 
     Returns:
-        Image as a NumPy array in the format selected by `cv_imread_flags`.
-
-    Raises:
-        ValueError: If the URL is invalid.
-        ValueError: If the downloaded bytes cannot be decoded.
-        requests.RequestException: If the request fails or returns an error status.
-
-    Note:
-        Without OpenCV, ``cv_imread_flags=0`` (``IMREAD_GRAYSCALE``) returns a
-        two-dimensional ``uint8`` image. Pillow-backed grayscale conversions for
-        other codecs or color modes can differ from OpenCV's decoder, even when
-        their shape and dtype agree.
-
-    Examples:
-        ```python
-        import supervision as sv
-
-        image = sv.load_image_from_url(
-            "https://media.roboflow.com/quickstart/dog.jpeg"
-        )
-        image.shape
-
-        ```
+        The composited BGRA region of shape `(H, W, 4)`.
     """
-    prepared_url = _normalize_http_url(url=value)
-    if not use_cache:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            temp_target = Path(temp_dir) / "image"
-            _download_to_file(prepared_url, temp_target, timeout=timeout)
-            return _decode_image_from_bytes(
-                value=temp_target.read_bytes(),
-                cv_imread_flags=cv_imread_flags,
-            )
-
-    cache_path = _get_image_url_cache_path(
-        value=prepared_url,
-        cache_dir=cache_dir,
+    scene_colors = scene[..., :3].astype(np.float32)
+    scene_weight = (1 - alpha) * (scene[..., 3:].astype(np.float32) / 255.0)
+    output_alpha = alpha + scene_weight
+    colors = np.divide(
+        alpha * overlay + scene_weight * scene_colors,
+        output_alpha,
+        out=scene_colors.copy(),
+        where=np.broadcast_to(output_alpha > 0, scene_colors.shape),
     )
-    if cache_path.exists() and not force_reload:
-        try:
-            return _decode_image_from_bytes(
-                value=cache_path.read_bytes(),
-                cv_imread_flags=cv_imread_flags,
-            )
-        except ValueError:
-            cache_path.unlink(missing_ok=True)
+    return cast(
+        npt.NDArray[np.uint8],
+        cv2.convertScaleAbs(np.dstack([colors, output_alpha * 255.0])),
+    )
 
-    _download_to_file(prepared_url, cache_path, timeout=timeout)
-    try:
-        return _decode_image_from_bytes(
-            value=cache_path.read_bytes(),
-            cv_imread_flags=cv_imread_flags,
-        )
-    except ValueError:
-        cache_path.unlink(missing_ok=True)
-        raise
+
+def _composite_coverage_over_bgra(
+    scene: npt.NDArray[np.uint8],
+    colors: npt.NDArray[np.uint8] | npt.NDArray[np.float32] | tuple[int, int, int],
+    coverage: npt.NDArray[np.uint8] | npt.NDArray[np.float32],
+    opacity: float,
+) -> npt.NDArray[np.uint8]:
+    """Composite drawn colors over a BGRA scene in place, by coverage times opacity.
+
+    Only the bounding box of the covered pixels is composited, so pixels outside the
+    drawn shapes are left untouched. Unlike `_fill_over_bgra`, colors may vary per
+    pixel and coverage may be fractional (anti-aliased edges).
+
+    Args:
+        scene: BGRA scene of shape `(H, W, 4)`, modified in place.
+        colors: BGR colors of shape `(H, W, 3)`, or one BGR color for every pixel.
+        coverage: Shape coverage of shape `(H, W)`, in `[0, 255]` for `uint8` or
+            `[0, 1]` for floats.
+        opacity: Opacity applied on top of the coverage, in `[0, 1]`.
+
+    Returns:
+        The composited scene.
+    """
+    rows = np.flatnonzero(coverage.any(axis=1))
+    if rows.size == 0:
+        return scene
+    cols = np.flatnonzero(coverage.any(axis=0))
+    region = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
+    scale = opacity / 255.0 if coverage.dtype == np.uint8 else opacity
+    alpha = coverage[region][..., None].astype(np.float32) * scale
+    overlay = np.asarray(colors)
+    if overlay.ndim == 3:
+        overlay = overlay[region]
+    scene[region] = _composite_over_bgra(scene[region], overlay, alpha)
+    return scene
 
 
 @ensure_cv2_image_for_standalone_function
@@ -524,8 +518,8 @@ def _match_overlay_to_scene_channels(
     an icon, as its gray luminance. A grayscale overlay is reshaped to the scene's
     layout, because ``cv2.resize`` drops the channel axis of a crop taken from an ``(H,
     W, 1)`` scene. A BGRA scene, shaped ``(H, W, 4)``, takes a BGR overlay with an
-    opaque alpha, as :func:`~supervision.draw.utils.draw_image` does, and a grayscale
-    overlay as opaque gray.
+    opaque alpha, as :func:`~supervision.visual.primitives.draw_image` does, and a
+    grayscale overlay as opaque gray.
     """
     if roi.ndim == 3 and roi.shape[2] == 4:
         if _is_single_channel(overlay):
@@ -765,99 +759,3 @@ def get_image_resolution_wh(image: ImageType) -> tuple[int, int]:
         "`image` must be a numpy.ndarray or PIL.Image.Image. "
         f"Received type: {type(image)}"
     )
-
-
-class ImageSink:
-    """Save sequential images into a directory through a context manager.
-
-    :class:`~supervision.utils.image.ImageSink` creates the target directory on
-    entry and writes each image using
-    :meth:`~supervision.utils.image.ImageSink.save_image`, incrementing the image
-    name pattern after every save.
-    """
-
-    def __init__(
-        self,
-        target_dir_path: str,
-        overwrite: bool = False,
-        image_name_pattern: str = "image_{:05d}.png",
-    ) -> None:
-        """Initialize context manager for saving images to directory.
-
-        Args:
-            target_dir_path: Target directory path where images will be
-                saved.
-            overwrite: Whether to overwrite existing directory.
-                Also permits replacing an existing image file. Defaults to `False`.
-            image_name_pattern: File name pattern for saved images.
-                Defaults to `"image_{:05d}.png"`.
-
-        Examples:
-            ```pycon
-            >>> import numpy as np
-            >>> import supervision as sv
-            >>> import tempfile
-            >>> import os
-            >>> with tempfile.TemporaryDirectory() as tmpdir:
-            ...     image = np.zeros((100, 100, 3), dtype=np.uint8)
-            ...     with sv.ImageSink(target_dir_path=tmpdir, overwrite=True) as sink:
-            ...         sink.save_image(image=image)
-            ...         sink.save_image(image=image)
-            ...     files = sorted(os.listdir(tmpdir))
-            ...     len(files)
-            2
-
-            ```
-        """
-        self.target_dir_path = target_dir_path
-        self.overwrite = overwrite
-        self.image_name_pattern = image_name_pattern
-        self.image_count = 0
-
-    def __enter__(self) -> ImageSink:
-        if os.path.exists(self.target_dir_path):
-            if self.overwrite:
-                shutil.rmtree(self.target_dir_path)
-                os.makedirs(self.target_dir_path)
-        else:
-            os.makedirs(self.target_dir_path)
-
-        return self
-
-    def save_image(
-        self, image: npt.NDArray[np.uint8], image_name: str | None = None
-    ) -> None:
-        """Save image to target directory with optional custom filename.
-
-        Args:
-            image: Image to save with shape `(height, width, 3)`
-                in BGR format.
-            image_name: Custom filename for saved image. If
-                `None`, generates name using `image_name_pattern`. Defaults to
-                `None`.
-
-        Raises:
-            ValueError: If the target path contains an embedded null character.
-            FileExistsError: If `overwrite` is `False` and the target file exists.
-            OSError: If `cv2.imwrite` cannot write the image to disk.
-        """
-        if image_name is None:
-            image_name = self.image_name_pattern.format(self.image_count)
-
-        image_path = os.path.join(self.target_dir_path, image_name)
-        # Native image writers can truncate at NUL, bypassing the existence guard.
-        if "\0" in image_path:
-            raise ValueError("Image path contains an embedded null character")
-        if not self.overwrite and os.path.lexists(image_path):
-            raise FileExistsError(f"Image already exists: {image_path}")
-        if not cv2.imwrite(image_path, image):
-            raise OSError(f"Failed to save image to path: {image_path}")
-        self.image_count += 1
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_value: BaseException | None,
-        exc_traceback: TracebackType | None,
-    ) -> None:
-        pass

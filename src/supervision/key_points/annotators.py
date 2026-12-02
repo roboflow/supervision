@@ -13,22 +13,24 @@ from supervision.annotators.utils import (
 )
 from supervision.config import KEYPOINT_COVARIANCE_DATA_FIELD
 from supervision.detection.shapes.boxes import pad_boxes, spread_out_boxes
-from supervision.image.types import ImageType
-from supervision.visual.color import Color, ColorPalette
-from supervision.draw.utils import (
+from supervision.geometry.core import Point, Rect
+from supervision.image.conversion import ensure_cv2_image_for_class_method
+from supervision.image.ops import (
     _color_for_canvas,
     _composite_coverage_over_bgra,
+)
+from supervision.image.types import ImageType
+from supervision.key_points.angles import JointAngle, joint_angles
+from supervision.key_points.core import KeyPoints
+from supervision.key_points.skeletons import SKELETONS_BY_VERTEX_COUNT
+from supervision.utils.internal import warn_deprecated
+from supervision.utils.logger import _get_logger
+from supervision.visual.color import Color, ColorPalette
+from supervision.visual.primitives import (
     _draw_antialiased,
     draw_rounded_rectangle,
     draw_text,
 )
-from supervision.geometry.core import Point, Rect
-from supervision.key_points.angles import JointAngle, joint_angles
-from supervision.key_points.core import KeyPoints
-from supervision.key_points.skeletons import SKELETONS_BY_VERTEX_COUNT
-from supervision.image.conversion import ensure_cv2_image_for_class_method
-from supervision.utils.internal import warn_deprecated
-from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
 

@@ -135,22 +135,29 @@ from supervision.detection.zones.line_zone import (
     LineZoneAnnotatorMulticlass,
 )
 from supervision.detection.zones.polygon_zone import PolygonZone, PolygonZoneAnnotator
-from supervision.visual.color import Color, ColorPalette
-from supervision.draw.utils import (
-    calculate_optimal_line_thickness,
-    calculate_optimal_text_scale,
-    draw_filled_polygon,
-    draw_filled_rectangle,
-    draw_image,
-    draw_line,
-    draw_polygon,
-    draw_rectangle,
-    draw_text,
-)
 from supervision.geometry.core import CoordinatesTransformation, Point, Position, Rect
 from supervision.geometry.utils import get_polygon_center
+from supervision.image.conversion import cv2_to_pillow, pillow_to_cv2
+from supervision.image.ops import (
+    crop_image,
+    get_image_resolution_wh,
+    grayscale_image,
+    letterbox_image,
+    resize_image,
+    scale_image,
+    tint_image,
+)
 from supervision.io.csv_sink import CSVSink
+from supervision.io.file import list_files_with_extensions
+from supervision.io.image import ImageSink, load_image_from_url
 from supervision.io.json_sink import JSONSink
+from supervision.io.video import (
+    FPSMonitor,
+    VideoInfo,
+    VideoSink,
+    get_video_frames_generator,
+    process_video,
+)
 from supervision.key_points.angles import joint_angles
 from supervision.key_points.annotators import (
     EdgeAnnotator,
@@ -164,28 +171,20 @@ from supervision.key_points.annotators import (
 )
 from supervision.key_points.core import KeyPoints
 from supervision.metrics.detection import ConfusionMatrix
-from supervision.image.conversion import cv2_to_pillow, pillow_to_cv2
-from supervision.io.file import list_files_with_extensions
-from supervision.utils.image import (
-    ImageSink,
-    crop_image,
-    get_image_resolution_wh,
-    grayscale_image,
-    letterbox_image,
-    load_image_from_url,
-    resize_image,
-    scale_image,
-    tint_image,
+from supervision.visual.color import Color, ColorPalette
+from supervision.visual.notebook import plot_image, plot_images_grid
+from supervision.visual.primitives import (
+    calculate_optimal_line_thickness,
+    calculate_optimal_text_scale,
+    draw_filled_polygon,
+    draw_filled_rectangle,
+    draw_image,
+    draw_line,
+    draw_polygon,
+    draw_rectangle,
+    draw_text,
 )
 from supervision.visual.window import ImageWindow
-from supervision.visual.notebook import plot_image, plot_images_grid
-from supervision.io.video import (
-    FPSMonitor,
-    VideoInfo,
-    VideoSink,
-    get_video_frames_generator,
-    process_video,
-)
 
 __all__ = [
     "VLM",

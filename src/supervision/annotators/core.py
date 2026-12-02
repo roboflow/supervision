@@ -41,12 +41,30 @@ from supervision.detection.shapes.converters import (
     xyxy_to_polygons,
 )
 from supervision.detection.shapes.masks import _masks_to_roi
-from supervision.image.types import ImageType
-from supervision.visual.color import Color, ColorPalette
-from supervision.draw.utils import (
+from supervision.geometry.core import Point, Position, Rect
+from supervision.image.conversion import (
+    _ensure_cv2_image_for_numpy_writes,
+    ensure_cv2_image_for_class_method,
+    ensure_pil_image_for_class_method,
+)
+from supervision.image.ops import (
     _color_for_canvas,
     _composite_coverage_over_bgra,
     _composite_over_bgra,
+    _match_overlay_to_scene_channels,
+    _overlay_image,
+    crop_image,
+    letterbox_image,
+    scale_image,
+)
+from supervision.image.types import ImageType
+from supervision.utils.internal import (
+    _DEPRECATION_TEMPLATE_KEYWORD,
+    _DEPRECATION_WARNING_STREAM,
+)
+from supervision.utils.logger import _get_logger
+from supervision.visual.color import Color, ColorPalette
+from supervision.visual.primitives import (
     _draw_antialiased,
     _draw_shapes,
     _Shape,
@@ -54,24 +72,6 @@ from supervision.draw.utils import (
     draw_rounded_rectangle,
     draw_text,
 )
-from supervision.geometry.core import Point, Position, Rect
-from supervision.image.conversion import (
-    _ensure_cv2_image_for_numpy_writes,
-    ensure_cv2_image_for_class_method,
-    ensure_pil_image_for_class_method,
-)
-from supervision.utils.image import (
-    _match_overlay_to_scene_channels,
-    _overlay_image,
-    crop_image,
-    letterbox_image,
-    scale_image,
-)
-from supervision.utils.internal import (
-    _DEPRECATION_TEMPLATE_KEYWORD,
-    _DEPRECATION_WARNING_STREAM,
-)
-from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
 
@@ -160,8 +160,8 @@ def _normalize_color_input(color: Color | ColorPalette | str) -> Color | ColorPa
     """Normalize accepted color inputs to internal color objects.
 
     Accepts :class:`~supervision.visual.color.Color`,
-    :class:`~supervision.visual.color.ColorPalette`, or hex string input. Hex strings are
-    parsed via :func:`~supervision.annotators.utils.hex_to_rgba` and converted to
+    :class:`~supervision.visual.color.ColorPalette`, or hex string input. Hex strings
+    are parsed via :func:`~supervision.annotators.utils.hex_to_rgba` and converted to
     :class:`~supervision.visual.color.Color` (alpha channel is ignored because annotator
     drawing uses RGB/BGR colors).
     """
@@ -587,7 +587,7 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
     """Return `color` as the fill Pillow's `ImageDraw` accepts for a scene of `mode`.
 
     Pillow rejects an RGB tuple on grayscale modes. Those take the first (blue) BGR
-    channel, as :func:`~supervision.draw.utils._color_for_canvas` does, so rich
+    channel, as :func:`~supervision.image.ops._color_for_canvas` does, so rich
     labels match what the other annotators draw on the same scene. Integer modes
     deeper than 8 bits scale it by 257, the mapping of 0-255 onto 0-65535 that
     :func:`~supervision.image.conversion.ensure_cv2_image_for_class_method` applies.

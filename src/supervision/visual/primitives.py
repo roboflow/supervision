@@ -1,3 +1,16 @@
+"""Draw shapes, text and overlays onto image arrays.
+
+Purpose: Provide primitive drawing operations with shared handling for image     channel
+layouts and non-contiguous NumPy views. Scope: Transform drawing coordinates, compute
+affected regions and render     shapes, labels and overlays through the image backend.
+Usage: Pass a NumPy scene with geometry and drawing parameters such as color, thickness
+or opacity. The sizing helpers take the image resolution. Outputs: Drawing functions
+write into the scene and return it. The sizing     helpers return a font scale or line
+thickness. Failure: Bad overlay inputs and unsupported drawing layouts raise as
+documented     by the individual operations. Used by: The package API, annotators,
+keypoint annotators and detection zones.
+"""
+
 import math
 import os
 from collections.abc import Callable, Iterable
@@ -7,7 +20,6 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
-from supervision.visual.color import Color
 from supervision.geometry.core import (
     CoordinatesTransformation,
     Point,
@@ -21,6 +33,13 @@ from supervision.image.conversion import (
     _opencv_can_draw_into,
     _reject_overlapping_pixels,
 )
+from supervision.image.ops import (
+    _color_for_canvas,
+    _composite_coverage_over_bgra,
+    _composite_over_bgra,
+    _overlay_in_scene_channels,
+)
+from supervision.visual.color import Color
 
 #: Annotation for the nested drawing callbacks, built once: an inline
 #: `npt.NDArray[np.uint8]` would be evaluated on every call that defines them.
@@ -61,30 +80,12 @@ def _map_to_drawing_coordinates(
     return mapped
 
 
-def _color_for_canvas(
-    color_bgr: tuple[int, int, int], canvas: npt.NDArray[np.uint8]
-) -> tuple[int, ...]:
-    """Return the color as the pixel value OpenCV drawing writes to `canvas`.
-
-    A grayscale canvas, shaped ``(H, W)`` or ``(H, W, 1)``, takes the first (blue)
-    channel, as ``cv2.rectangle`` and ``cv2.fillPoly`` do, so masks match the boxes and
-    polygons other annotators draw on the same scene. A BGRA canvas gets an opaque
-    alpha, because OpenCV pads a 3-value color with 0 and would leave the drawn pixels
-    fully transparent.
-    """
-    if canvas.ndim == 2 or canvas.shape[2] == 1:
-        return color_bgr[:1]
-    if canvas.shape[2] == 4:
-        return (*color_bgr, 255)
-    return color_bgr
-
-
 def _color_for_scene(color: Color, scene: npt.NDArray[np.uint8]) -> tuple[int, ...]:
     """Return `color` as the value OpenCV should draw on `scene`.
 
-    Delegates to :func:`_color_for_canvas`: a BGRA scene, shaped ``(H, W, 4)``, takes
-    the color with an opaque alpha, because OpenCV fills the alpha a BGR color lacks
-    with 0 and would make whatever it draws transparent.
+    Delegates to :func:`~supervision.image.ops._color_for_canvas`. A BGRA scene, shaped
+    ``(H, W, 4)``, takes the color with an opaque alpha because OpenCV fills the alpha a
+    BGR color lacks with 0 and would make whatever it draws transparent.
     """
     return _color_for_canvas(color.as_bgr(), scene)
 
@@ -297,9 +298,10 @@ _Shape = tuple[_ShapeExtent | None, Callable[[_UInt8Image, tuple[int, int]], obj
 
 
 class _RegionsUnusable(Exception):
-    """Raised when :func:`~supervision.draw.utils._draw_shapes` must use a scene copy.
+    """Signal that drawing must use a copy of the scene.
 
-    Its shapes are then drawn on a copy of the whole scene, which is written back.
+    :func:`~supervision.visual.primitives._draw_shapes` draws its shapes on a copy of
+    the whole scene, which is then written back.
 
     Example:
         ```pycon
@@ -347,12 +349,12 @@ def _draw_shapes(
 
     Each shape is ``(extent, draw)``. `draw` is called with a destination and the
     ``(x, y)`` offset of its top-left pixel in the scene, and shifts its coordinates by
-    it. The regions :func:`~supervision.draw.utils._shape_regions` builds from `extent`
-    hold every pixel `draw` can change; None means the whole scene. Scenes OpenCV can
-    draw into get each shape as it is yielded. On other views, every shape is yielded
-    and its regions are checked before anything is written. If a region is unknown or
-    the regions cover half of the scene, `shapes()` is called again and drawn on a copy
-    of the whole scene as before; the annotators' generators have no side effects.
+    it. The regions :func:`~supervision.visual.primitives._shape_regions` builds from
+    `extent` hold every pixel `draw` can change. None means the whole scene. Scenes
+    OpenCV can draw into get each shape as it is yielded. On other views, every shape
+    is yielded and its regions are checked before anything is written. If a region is
+    unknown or the regions cover half of the scene, `shapes()` is called again and
+    drawn on a copy of the whole scene. The annotators' generators have no side effects.
     Otherwise each shape is drawn on a copy of its region that is written back, and if a
     draw raises, the regions already written are restored, so an error leaves the view
     unchanged.
@@ -462,7 +464,7 @@ def draw_line(
     Example:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.draw.utils import draw_line
+        >>> from supervision.visual.primitives import draw_line
         >>> from supervision.visual.color import Color
         >>> from supervision.geometry.core import Point
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
@@ -515,7 +517,7 @@ def draw_rectangle(
     Example:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.draw.utils import draw_rectangle
+        >>> from supervision.visual.primitives import draw_rectangle
         >>> from supervision.visual.color import Color
         >>> from supervision.geometry.core import Rect
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
@@ -576,7 +578,7 @@ def draw_filled_rectangle(
     Example:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.draw.utils import draw_filled_rectangle
+        >>> from supervision.visual.primitives import draw_filled_rectangle
         >>> from supervision.visual.color import Color
         >>> from supervision.geometry.core import Rect
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
@@ -651,7 +653,7 @@ def draw_rounded_rectangle(
     Example:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.draw.utils import draw_rounded_rectangle
+        >>> from supervision.visual.primitives import draw_rounded_rectangle
         >>> from supervision.visual.color import Color
         >>> from supervision.geometry.core import Rect
         >>> scene = np.zeros((200, 300, 3), dtype=np.uint8)
@@ -734,7 +736,7 @@ def draw_polygon(
     Example:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.draw.utils import draw_polygon
+        >>> from supervision.visual.primitives import draw_polygon
         >>> from supervision.visual.color import Color
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
         >>> polygon = np.array([[10, 10], [90, 10], [90, 90], [10, 90]])
@@ -785,7 +787,7 @@ def draw_filled_polygon(
     Example:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.draw.utils import draw_filled_polygon
+        >>> from supervision.visual.primitives import draw_filled_polygon
         >>> from supervision.visual.color import Color
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
         >>> polygon = np.array([[10, 10], [90, 10], [90, 90], [10, 90]])
@@ -857,7 +859,7 @@ def draw_text(
         ```pycon
         >>> import numpy as np
         >>> from supervision.geometry.core import Point
-        >>> from supervision.draw.utils import draw_text
+        >>> from supervision.visual.primitives import draw_text
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
         >>> text_anchor = Point(x=50, y=50)
         >>> scene = draw_text(
@@ -1007,95 +1009,6 @@ def draw_text(
     return scene
 
 
-def _overlay_in_scene_channels(
-    bgr: npt.NDArray[np.uint8], channels: int
-) -> npt.NDArray[np.uint8]:
-    """Return a BGR overlay with the channel count of the scene it is drawn on.
-
-    One channel takes the overlay's gray luminance. Four channels append an opaque
-    alpha, so blending makes the drawn pixels of a BGRA scene opaque in proportion to
-    the overlay's alpha.
-    """
-    if channels == 1:
-        gray = cv2.cvtColor(np.ascontiguousarray(bgr), cv2.COLOR_BGR2GRAY)
-        return cast(npt.NDArray[np.uint8], gray)[..., np.newaxis]
-    if channels == 4:
-        opaque = np.full((*bgr.shape[:2], 1), 255, dtype=np.uint8)
-        return np.concatenate((bgr, opaque), axis=2)
-    return bgr
-
-
-def _composite_over_bgra(
-    scene: npt.NDArray[np.uint8],
-    overlay: npt.NDArray[np.uint8],
-    alpha: npt.NDArray[np.float32],
-) -> npt.NDArray[np.uint8]:
-    """Composite `overlay` over a straight-alpha BGRA region.
-
-    Colors are weighted by how much each layer shows and divided by the result's
-    alpha, so a translucent draw on a transparent scene keeps its color instead of
-    fading toward the scene's hidden one. Where the result has no alpha at all the
-    scene's color is kept.
-
-    Args:
-        scene: BGRA region of shape `(H, W, 4)`.
-        overlay: BGR pixels of shape `(H, W, 3)`.
-        alpha: Overlay coverage in `[0, 1]`, of shape `(H, W, 1)`.
-
-    Returns:
-        The composited BGRA region of shape `(H, W, 4)`.
-    """
-    scene_colors = scene[..., :3].astype(np.float32)
-    scene_weight = (1 - alpha) * (scene[..., 3:].astype(np.float32) / 255.0)
-    output_alpha = alpha + scene_weight
-    colors = np.divide(
-        alpha * overlay + scene_weight * scene_colors,
-        output_alpha,
-        out=scene_colors.copy(),
-        where=np.broadcast_to(output_alpha > 0, scene_colors.shape),
-    )
-    return cast(
-        npt.NDArray[np.uint8],
-        cv2.convertScaleAbs(np.dstack([colors, output_alpha * 255.0])),
-    )
-
-
-def _composite_coverage_over_bgra(
-    scene: npt.NDArray[np.uint8],
-    colors: npt.NDArray[np.uint8] | npt.NDArray[np.float32] | tuple[int, int, int],
-    coverage: npt.NDArray[np.uint8] | npt.NDArray[np.float32],
-    opacity: float,
-) -> npt.NDArray[np.uint8]:
-    """Composite drawn colors over a BGRA scene in place, by coverage times opacity.
-
-    Only the bounding box of the covered pixels is composited, so pixels outside the
-    drawn shapes are left untouched. Unlike `_fill_over_bgra`, colors may vary per
-    pixel and coverage may be fractional (anti-aliased edges).
-
-    Args:
-        scene: BGRA scene of shape `(H, W, 4)`, modified in place.
-        colors: BGR colors of shape `(H, W, 3)`, or one BGR color for every pixel.
-        coverage: Shape coverage of shape `(H, W)`, in `[0, 255]` for `uint8` or
-            `[0, 1]` for floats.
-        opacity: Opacity applied on top of the coverage, in `[0, 1]`.
-
-    Returns:
-        The composited scene.
-    """
-    rows = np.flatnonzero(coverage.any(axis=1))
-    if rows.size == 0:
-        return scene
-    cols = np.flatnonzero(coverage.any(axis=0))
-    region = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
-    scale = opacity / 255.0 if coverage.dtype == np.uint8 else opacity
-    alpha = coverage[region][..., None].astype(np.float32) * scale
-    overlay = np.asarray(colors)
-    if overlay.ndim == 3:
-        overlay = overlay[region]
-    scene[region] = _composite_over_bgra(scene[region], overlay, alpha)
-    return scene
-
-
 def _draw_antialiased(
     scene: npt.NDArray[np.uint8],
     color: tuple[int, int, int],
@@ -1140,14 +1053,15 @@ def draw_image(
     Raises:
         FileNotFoundError: If the image path does not exist.
         OSError: If the image path exists but cannot be decoded.
-        ValueError: If the image is not 3-D with 3 (BGR) or 4 (BGRA) channels.
-        ValueError: If the opacity is invalid.
-        ValueError: If the rectangle dimensions are invalid.
+        ValueError:
+            - If the image is not 3-D with 3 (BGR) or 4 (BGRA) channels.
+            - If the opacity is invalid.
+            - If the rectangle dimensions are invalid.
 
     Example:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.draw.utils import draw_image
+        >>> from supervision.visual.primitives import draw_image
         >>> from supervision.geometry.core import Rect
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
         >>> image = np.full((40, 40, 3), 255, dtype=np.uint8)

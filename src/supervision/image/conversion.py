@@ -42,8 +42,8 @@ def _ensure_cv2_image_for_numpy_writes(annotate_func: F) -> F:
     NumPy view is passed through without a frame copy, because these annotators write
     into the scene only through NumPy, call OpenCV only to read the scene or to draw
     into their own scratch arrays, or draw through
-    :func:`~supervision.draw.utils._draw_shapes`, which rejects views whose pixels may
-    overlap when a contiguous copy is needed.
+    :func:`~supervision.visual.primitives._draw_shapes`, which rejects views whose
+    pixels may overlap when a contiguous copy is needed.
     """
     return _annotate_on_cv2_image(annotate_func, copy_views=False)
 
