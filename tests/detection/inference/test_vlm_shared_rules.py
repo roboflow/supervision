@@ -187,7 +187,8 @@ class TestVlmClassIds:
         assert np.issubdtype(detections.class_id.dtype, np.integer)
         np.testing.assert_array_equal(detections.class_id, expected_ids)
         np.testing.assert_array_equal(
-            detections.data[CLASS_NAME_DATA_FIELD], expected_labels
+            detections.data[CLASS_NAME_DATA_FIELD],
+            np.asarray(expected_labels, dtype=str),
         )
 
 
