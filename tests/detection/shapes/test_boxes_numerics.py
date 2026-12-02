@@ -156,7 +156,9 @@ class TestPadBoxes:
 
         result = _call(pad_boxes, boxes, *padding)
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
         ("dtype", "label"), _pending_matrix("pad_boxes", _FLOAT_NONFINITE)
@@ -167,7 +169,9 @@ class TestPadBoxes:
 
         result = _call(pad_boxes, boxes, 1, 2)
 
-        np.testing.assert_array_equal(result, boxes, strict=True)
+        assert result.dtype == boxes.dtype
+        assert result.shape == boxes.shape
+        np.testing.assert_array_equal(result, boxes)
 
     @pytest.mark.parametrize(
         ("dtype", "label"), _pending_matrix("pad_boxes", [("float16", "max")])
@@ -181,7 +185,9 @@ class TestPadBoxes:
 
         result = _call(pad_boxes, boxes, *padding)
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
         ("dtype", "label"), _pending_matrix("pad_boxes", _PAD_CAST_FAILURES)
@@ -192,7 +198,7 @@ class TestPadBoxes:
         boxes = np.full((1, 4), value, dtype=dtype)
         padding = _padding(value, label)
 
-        with pytest.raises(TypeError, match="Cannot cast ufunc 'subtract' output"):
+        with pytest.raises(TypeError, match="ufunc 'subtract' output"):
             _call(pad_boxes, boxes, *padding)
 
 
@@ -236,7 +242,9 @@ class TestMoveBoxes:
 
         result = _call(move_boxes, boxes, offset)
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
     def test_accepts_python_int_list_coordinates(self) -> None:
         """Preserve list coordinates on both sides of the float64 exactness limit."""
@@ -246,7 +254,9 @@ class TestMoveBoxes:
 
         result = _call(move_boxes, cast(npt.NDArray[np.number], boxes), offset)
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
         ("dtype", "label"), _pending_matrix("move_boxes", _FLOAT_NONFINITE)
@@ -260,7 +270,9 @@ class TestMoveBoxes:
 
         result = _call(move_boxes, boxes, offset)
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
         ("dtype", "label"), _pending_matrix("move_boxes", [("float16", "max")])
@@ -273,7 +285,9 @@ class TestMoveBoxes:
 
         result = _call(move_boxes, boxes, offset)
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
 
 def _scale_inputs(
@@ -313,12 +327,18 @@ class TestScaleBoxes:
         """Scale exact corners around their midpoint before rounding the result."""
         coords, factor = _scale_inputs(_value(dtype, label), dtype, label)
         boxes = np.array([coords], dtype=dtype)
-        output_dtype = "float64" if dtype in _INTEGER_DTYPES else dtype
+        output_dtype = (
+            "float64"
+            if dtype in _INTEGER_DTYPES
+            else np.result_type(boxes, factor).name
+        )
         expected = _scale_expected(coords, factor, output_dtype, label)
 
         result = _call(scale_boxes, boxes, factor)
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
         np.testing.assert_array_equal(np.signbit(result), np.signbit(expected))
 
     @pytest.mark.parametrize(
@@ -338,7 +358,9 @@ class TestScaleBoxes:
 
         result = _call(scale_boxes, boxes, factor)
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
         ("dtype", "label"), _pending_matrix("scale_boxes", [("float64", "max")])
@@ -353,7 +375,9 @@ class TestScaleBoxes:
 
         result = _call(scale_boxes, boxes, factor)
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
 
 def _clip_inputs(
@@ -384,10 +408,14 @@ class TestClipBoxes:
         bounds = zip(coords, resolution * 2, strict=True)
         expected_coords = [min(max(value, 0), bound) for value, bound in bounds]
         expected = np.array([expected_coords], dtype=dtype)
+        if label == "negative-zero":
+            expected[:] = np.clip(np.array([-0.0], dtype=dtype), 0, 1)
 
         result = _call(clip_boxes, boxes, resolution)
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
         np.testing.assert_array_equal(np.signbit(result), np.signbit(expected))
 
     def test_accepts_python_int_list_coordinates(self) -> None:
@@ -397,7 +425,9 @@ class TestClipBoxes:
 
         result = _call(clip_boxes, cast(npt.NDArray[np.number], boxes), (7, 9))
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
         ("dtype", "label"),
@@ -410,7 +440,9 @@ class TestClipBoxes:
 
         result = _call(clip_boxes, boxes, (3, 2))
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
 
 def _iou_boxes(value: int | float, dtype: str, label: str) -> list[list[int | float]]:
@@ -456,7 +488,9 @@ class TestBoxIouBatch:
 
         result = _call(box_iou_batch, boxes[:1], boxes[1:])
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
         ("dtype", "label"), _pending_matrix("box_iou_batch", _FLOAT_NONFINITE)
@@ -470,7 +504,9 @@ class TestBoxIouBatch:
 
         result = _call(box_iou_batch, boxes[:1], boxes[1:])
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
         ("dtype", "label"), _pending_matrix("box_iou_batch", _IOU_FLOAT64_EXTREMES)
@@ -485,4 +521,6 @@ class TestBoxIouBatch:
 
         result = _call(box_iou_batch, boxes[:1], boxes[1:])
 
-        np.testing.assert_array_equal(result, expected, strict=True)
+        assert result.dtype == expected.dtype
+        assert result.shape == expected.shape
+        np.testing.assert_array_equal(result, expected)

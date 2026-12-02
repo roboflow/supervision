@@ -20,7 +20,7 @@ from supervision.detection.shapes.converters import (
 )
 
 _Array: TypeAlias = npt.NDArray[Any]
-_Dtype: TypeAlias = np.dtype[Any]
+_Dtype: TypeAlias = np.dtype
 _Value: TypeAlias = int | float
 _Exact: TypeAlias = int | float | Fraction
 _Box: TypeAlias = tuple[_Value, _Value, _Value, _Value]
