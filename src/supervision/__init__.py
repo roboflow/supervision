@@ -60,22 +60,38 @@ from supervision.depth.core import (
     DepthResizeMethod,
     DepthScale,
 )
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
-from supervision.detection.line_zone import (
-    LineZone,
-    LineZoneAnnotator,
-    LineZoneAnnotatorMulticlass,
-)
-from supervision.detection.tools.csv_sink import CSVSink
-from supervision.detection.tools.inference_slicer import (
+from supervision.detection.inference.inference_slicer import (
     InferenceSlicer,
     WindowedRasterDataset,
 )
-from supervision.detection.tools.json_sink import JSONSink
-from supervision.detection.tools.polygon_zone import PolygonZone, PolygonZoneAnnotator
-from supervision.detection.tools.smoother import DetectionsSmoother
-from supervision.detection.utils.boxes import (
+from supervision.detection.inference.vlm import VLM
+from supervision.detection.inference.vlms import edit_distance, fuzzy_match_index
+from supervision.detection.overlap.iou import (
+    OverlapFilter,
+    OverlapMetric,
+    OverlapOn,
+    box_iou,
+    box_iou_batch,
+    box_iou_batch_with_jaccard,
+    mask_iou_batch,
+    oriented_box_iou_batch,
+)
+from supervision.detection.overlap.matching import match_detections
+from supervision.detection.overlap.nms import (
+    FusionBoxWeights,
+    box_non_max_merge,
+    box_non_max_suppression,
+    box_soft_non_max_suppression,
+    box_weighted_box_fusion,
+    mask_non_max_merge,
+    mask_non_max_suppression,
+    mask_soft_non_max_suppression,
+    oriented_box_non_max_merge,
+    oriented_box_non_max_suppression,
+    oriented_box_soft_non_max_suppression,
+)
+from supervision.detection.shapes.boxes import (
     clip_boxes,
     denormalize_boxes,
     move_boxes,
@@ -83,7 +99,8 @@ from supervision.detection.utils.boxes import (
     scale_boxes,
     xyxyxyxy_to_xyxy,
 )
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import (
     is_compressed_rle,
     mask_to_polygons,
     mask_to_rle,
@@ -98,17 +115,7 @@ from supervision.detection.utils.converters import (
     xyxy_to_xcycarh,
     xyxy_to_xywh,
 )
-from supervision.detection.utils.iou import (
-    OverlapFilter,
-    OverlapMetric,
-    OverlapOn,
-    box_iou,
-    box_iou_batch,
-    box_iou_batch_with_jaccard,
-    mask_iou_batch,
-    oriented_box_iou_batch,
-)
-from supervision.detection.utils.masks import (
+from supervision.detection.shapes.masks import (
     calculate_masks_centroids,
     contains_holes,
     contains_multiple_segments,
@@ -116,27 +123,18 @@ from supervision.detection.utils.masks import (
     mask_to_roi,
     move_masks,
 )
-from supervision.detection.utils.matching import match_detections
-from supervision.detection.utils.nms import (
-    FusionBoxWeights,
-    box_non_max_merge,
-    box_non_max_suppression,
-    box_soft_non_max_suppression,
-    box_weighted_box_fusion,
-    mask_non_max_merge,
-    mask_non_max_suppression,
-    mask_soft_non_max_suppression,
-    oriented_box_non_max_merge,
-    oriented_box_non_max_suppression,
-    oriented_box_soft_non_max_suppression,
-)
-from supervision.detection.utils.polygons import (
+from supervision.detection.shapes.polygons import (
     approximate_polygon,
     filter_polygons_by_area,
     merge_multi_segment,
 )
-from supervision.detection.utils.vlms import edit_distance, fuzzy_match_index
-from supervision.detection.vlm import VLM
+from supervision.detection.smoother import DetectionsSmoother
+from supervision.detection.zones.line_zone import (
+    LineZone,
+    LineZoneAnnotator,
+    LineZoneAnnotatorMulticlass,
+)
+from supervision.detection.zones.polygon_zone import PolygonZone, PolygonZoneAnnotator
 from supervision.draw.color import Color, ColorPalette
 from supervision.draw.utils import (
     calculate_optimal_line_thickness,
@@ -151,6 +149,8 @@ from supervision.draw.utils import (
 )
 from supervision.geometry.core import CoordinatesTransformation, Point, Position, Rect
 from supervision.geometry.utils import get_polygon_center
+from supervision.io.csv_sink import CSVSink
+from supervision.io.json_sink import JSONSink
 from supervision.key_points.angles import joint_angles
 from supervision.key_points.annotators import (
     EdgeAnnotator,

@@ -10,8 +10,8 @@ from supervision.config import (
     ISCROWD_DATA_FIELD,
     ORIENTED_BOX_COORDINATES,
 )
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.metrics import MeanAverageRecall, MetricTarget
 from supervision.metrics.utils.object_size import get_detection_areas
 from supervision.utils.internal import SupervisionWarnings
@@ -85,35 +85,30 @@ class TestMeanAverageRecallResultParity:
         assert result.large_objects.iou_thresholds[0] == 0.5
 
 
-class TestMeanAverageRecallScalarMetadata:
-    """Size buckets preserve data shared by every target."""
+@pytest.mark.parametrize("value", ["camera-a", 7, True])
+def test_shared_target_data_does_not_change_recall(value: str | int | bool) -> None:
+    """A shared scalar does not stop recall for small and large objects."""
+    boxes = np.array([[0, 0, 10, 10], [0, 0, 100, 100]], dtype=np.float32)
+    predictions = Detections(
+        xyxy=boxes.copy(),
+        confidence=np.array([0.9, 0.8]),
+        class_id=np.array([0, 0]),
+    )
+    targets = Detections(
+        xyxy=boxes.copy(),
+        class_id=np.array([0, 0]),
+        data={"source": np.array(value)},
+    )
 
-    @pytest.mark.parametrize("value", ["camera-a", 7, True])
-    def test_shared_target_data_does_not_change_recall(
-        self, value: str | int | bool
-    ) -> None:
-        """A shared scalar does not stop recall for small and large objects."""
-        boxes = np.array([[0, 0, 10, 10], [0, 0, 100, 100]], dtype=np.float32)
-        predictions = Detections(
-            xyxy=boxes.copy(),
-            confidence=np.array([0.9, 0.8]),
-            class_id=np.array([0, 0]),
-        )
-        targets = Detections(
-            xyxy=boxes.copy(),
-            class_id=np.array([0, 0]),
-            data={"source": np.array(value)},
-        )
+    result = MeanAverageRecall().update(predictions, targets).compute()
 
-        result = MeanAverageRecall().update(predictions, targets).compute()
-
-        assert result.small_objects is not None
-        assert result.large_objects is not None
-        np.testing.assert_allclose(result.recall_scores, [0.5, 1, 1])
-        np.testing.assert_allclose(result.small_objects.recall_scores, 1)
-        np.testing.assert_allclose(result.large_objects.recall_scores, [0, 1, 1])
-        np.testing.assert_array_equal(targets.data["source"], np.array(value))
-        np.testing.assert_array_equal(targets.xyxy, boxes)
+    assert result.small_objects is not None
+    assert result.large_objects is not None
+    np.testing.assert_allclose(result.recall_scores, [0.5, 1, 1])
+    np.testing.assert_allclose(result.small_objects.recall_scores, 1)
+    np.testing.assert_allclose(result.large_objects.recall_scores, [0, 1, 1])
+    np.testing.assert_array_equal(targets.data["source"], np.array(value))
+    np.testing.assert_array_equal(targets.xyxy, boxes)
 
 
 class TestMeanAverageRecallTargetSelection:
@@ -1267,7 +1262,7 @@ class TestMeanAverageRecallCocoSizeBuckets:
     ) -> None:
         """Caching per-image IoU avoids recomputing IoU per COCO size bucket."""
         import supervision.metrics.mean_average_recall as mar_mod
-        from supervision.detection.utils.iou import box_iou_batch as original_box_iou
+        from supervision.detection.overlap.iou import box_iou_batch as original_box_iou
 
         calls = 0
 

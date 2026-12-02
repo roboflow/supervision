@@ -793,12 +793,6 @@ def _paint_thin_segments(
     return img
 
 
-def _truncating_divide(numerator: int, denominator: int) -> int:
-    """Divide integers rounding toward zero, as C's `/` does."""
-    quotient = abs(numerator) // abs(denominator)
-    return quotient if (numerator < 0) == (denominator < 0) else -quotient
-
-
 def _clip_line(
     width: int, height: int, first: _Point, second: _Point
 ) -> tuple[bool, _Point, _Point]:
@@ -875,14 +869,14 @@ def _fixed_point_line_pixels(
     if abs(dx) > abs(dy):
         if dx < 0:
             (x1, y1), (x2, y2), dy = (x2, y2), (x1, y1), -dy
-        y_step = _truncating_divide(dy * _XY_ONE, abs(dx) | 1)
+        y_step = _trunc_div(dy * _XY_ONE, abs(dx) | 1)
         steps = np.arange(((x2 - x1) >> _XY_SHIFT) + 1, dtype=np.int64)
         xs = ((x1 + _XY_HALF) >> _XY_SHIFT) + steps
         ys = (y1 + _XY_HALF + steps * y_step) >> _XY_SHIFT
     else:
         if dy < 0:
             (x1, y1), (x2, y2), dx = (x2, y2), (x1, y1), -dx
-        x_step = _truncating_divide(dx * _XY_ONE, abs(dy) | 1)
+        x_step = _trunc_div(dx * _XY_ONE, abs(dy) | 1)
         steps = np.arange(((y2 - y1) >> _XY_SHIFT) + 1, dtype=np.int64)
         xs = (x1 + _XY_HALF + steps * x_step) >> _XY_SHIFT
         ys = ((y1 + _XY_HALF) >> _XY_SHIFT) + steps
@@ -942,9 +936,7 @@ def _fill_convex_fixed_point(
                     start_x, end_x = vertices[start][0], vertices[end][0]
                     rows = end_y - y
                     edge_end[side] = end_y
-                    edge_dx[side] = _truncating_divide(
-                        (end_x - start_x) * 2 + rows, 2 * rows
-                    )
+                    edge_dx[side] = _trunc_div((end_x - start_x) * 2 + rows, 2 * rows)
                     edge_x[side] = start_x
                     edge_index[side] = end
                     break

@@ -129,7 +129,7 @@ The Supervision library provides convenient functions to load datasets in variou
     # 800, 100, 100
     ```
 
-    For segmentation datasets, pass `compact_masks=True` to keep masks as [`sv.CompactMask`](https://supervision.roboflow.com/latest/detection/compact_mask/#supervision.detection.compact_mask.CompactMask) instead of dense NumPy arrays:
+    For segmentation datasets, pass `compact_masks=True` to keep masks as [`sv.CompactMask`](https://supervision.roboflow.com/latest/detection/compact_mask/#supervision.detection.shapes.compact_mask.CompactMask) instead of dense NumPy arrays:
 
     ```python
     ds_train = sv.DetectionDataset.from_yolo(

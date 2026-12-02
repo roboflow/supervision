@@ -331,6 +331,68 @@ def _inherit_yolo_mapping(
     )
 
 
+def _copy_yolo_mapping(
+    source: DetectionDataset | KeyPointsDataset,
+    targets: Sequence[DetectionDataset | KeyPointsDataset],
+) -> None:
+    """Carry the source's YOLO mapping, paths, and ambiguity to each split subset.
+
+    Args:
+        source: Dataset being split.
+        targets: Subsets that receive the source metadata.
+
+    Example:
+        ```pycon
+        >>> source = DetectionDataset(classes=[], images=[], annotations={})
+        >>> target = DetectionDataset(classes=[], images=[], annotations={})
+        >>> source._yolo_mapping_ambiguous = True
+        >>> _copy_yolo_mapping(source, (target,))
+        >>> target._yolo_mapping_ambiguous
+        True
+
+        ```
+    """
+    for subset in targets:
+        subset._yolo_source_mapping = source._yolo_source_mapping
+        subset._yolo_source_paths = source._yolo_source_paths
+        subset._yolo_mapping_ambiguous = source._yolo_mapping_ambiguous
+
+
+def _unique_image_paths(
+    dataset_list: Sequence[DetectionDataset | KeyPointsDataset],
+) -> list[str]:
+    """Collect image paths in dataset order and reject repeated paths before merging.
+
+    Args:
+        dataset_list: Datasets to check for repeated image paths.
+
+    Returns:
+        The combined paths in their original order.
+
+    Raises:
+        ValueError:
+            - If an image path occurs more than once in the combined paths.
+
+    Example:
+        ```pycon
+        >>> dataset = DetectionDataset(
+        ...     classes=[], images=["a.png"], annotations={"a.png": Detections.empty()}
+        ... )
+        >>> _unique_image_paths([dataset])
+        ['a.png']
+
+        ```
+    """
+    image_paths = list(
+        chain.from_iterable(dataset.image_paths for dataset in dataset_list)
+    )
+    image_paths_unique = list(dict.fromkeys(image_paths))
+    if len(image_paths) != len(image_paths_unique):
+        duplicates = find_duplicates(image_paths)
+        raise ValueError(f"Image paths {duplicates} are not unique across datasets.")
+    return image_paths_unique
+
+
 def _save_source_yolo_yaml(
     dataset: DetectionDataset | KeyPointsDataset, data_yaml_path: str
 ) -> None:
@@ -527,10 +589,7 @@ class DetectionDataset(BaseDataset):
             images=test_paths,
             annotations=test_annotations,
         )
-        for subset in (train_dataset, test_dataset):
-            subset._yolo_source_mapping = self._yolo_source_mapping
-            subset._yolo_source_paths = self._yolo_source_paths
-            subset._yolo_mapping_ambiguous = self._yolo_mapping_ambiguous
+        _copy_yolo_mapping(self, (train_dataset, test_dataset))
         if self._images_in_memory:
             train_dataset._images_in_memory = {
                 path: self._images_in_memory[path] for path in train_paths
@@ -606,16 +665,7 @@ class DetectionDataset(BaseDataset):
         for dataset in dataset_list:
             images_in_memory.update(dataset._images_in_memory)
 
-        image_paths = list(
-            chain.from_iterable(dataset.image_paths for dataset in dataset_list)
-        )
-        image_paths_unique = list(dict.fromkeys(image_paths))
-        if len(image_paths) != len(image_paths_unique):
-            duplicates = find_duplicates(image_paths)
-            raise ValueError(
-                f"Image paths {duplicates} are not unique across datasets."
-            )
-        image_paths = image_paths_unique
+        image_paths = _unique_image_paths(dataset_list)
 
         classes = merge_class_lists(
             class_lists=[dataset.classes for dataset in dataset_list]
@@ -935,7 +985,7 @@ class DetectionDataset(BaseDataset):
                 where pairs of [x, y] are box corners.
             show_progress: If True, display a progress bar during loading.
             compact_masks: If True, store segmentation masks as
-                :class:`~supervision.detection.compact_mask.CompactMask` instead
+                :class:`~supervision.detection.shapes.compact_mask.CompactMask` instead
                 of dense NumPy arrays. Each mask is rasterized full-frame and
                 immediately encoded within its rounded polygon bounds without
                 changing pixels. This usually reduces retained memory, but
@@ -1813,10 +1863,7 @@ class KeyPointsDataset(BaseDataset):
                 flip_idx=self.flip_idx,
             ),
         )
-        for subset in (train_dataset, test_dataset):
-            subset._yolo_source_mapping = self._yolo_source_mapping
-            subset._yolo_source_paths = self._yolo_source_paths
-            subset._yolo_mapping_ambiguous = self._yolo_mapping_ambiguous
+        _copy_yolo_mapping(self, (train_dataset, test_dataset))
         return train_dataset, test_dataset
 
     @classmethod
@@ -1866,15 +1913,7 @@ class KeyPointsDataset(BaseDataset):
                 f"{sorted(map(str, flip_indices))}."
             )
 
-        image_paths = list(
-            chain.from_iterable(dataset.image_paths for dataset in dataset_list)
-        )
-        image_paths_unique = list(dict.fromkeys(image_paths))
-        if len(image_paths) != len(image_paths_unique):
-            duplicates = find_duplicates(image_paths)
-            raise ValueError(
-                f"Image paths {duplicates} are not unique across datasets."
-            )
+        image_paths = _unique_image_paths(dataset_list)
 
         classes = merge_class_lists(
             class_lists=[dataset.classes for dataset in dataset_list]
@@ -1898,7 +1937,7 @@ class KeyPointsDataset(BaseDataset):
 
         merged_dataset = cls(
             classes=classes,
-            images=image_paths_unique,
+            images=image_paths,
             annotations=annotations,
             keypoint_count=keypoint_counts.pop(),
             value_dim=value_dims.pop(),

@@ -723,34 +723,29 @@ class _FakeDetectron2Instances:
         self.pred_classes = _FakeTensor(np.array(class_id))
 
 
-class TestFromDetectron2:
-    """KeyPoints.from_detectron2 for keypoint R-CNN results."""
+def test_instance_scores_become_detection_confidence() -> None:
+    """Each instance's score is kept as its `detection_confidence`."""
+    instances = _FakeDetectron2Instances(
+        keypoints=np.array(
+            [
+                [[10.0, 20.0, 0.9], [30.0, 40.0, 0.2]],
+                [[50.0, 60.0, 0.3], [70.0, 80.0, 0.4]],
+            ],
+            dtype=np.float32,
+        ),
+        scores=[0.95, 0.6],
+        class_id=[0, 0],
+    )
 
-    def test_instance_scores_become_detection_confidence(self) -> None:
-        """Each instance's score is kept as its `detection_confidence`."""
-        instances = _FakeDetectron2Instances(
-            keypoints=np.array(
-                [
-                    [[10.0, 20.0, 0.9], [30.0, 40.0, 0.2]],
-                    [[50.0, 60.0, 0.3], [70.0, 80.0, 0.4]],
-                ],
-                dtype=np.float32,
-            ),
-            scores=[0.95, 0.6],
-            class_id=[0, 0],
-        )
+    key_points = KeyPoints.from_detectron2({"instances": instances})
 
-        key_points = KeyPoints.from_detectron2({"instances": instances})
-
-        np.testing.assert_array_equal(
-            key_points.xy, [[[10.0, 20.0], [30.0, 40.0]], [[50.0, 60.0], [70.0, 80.0]]]
-        )
-        assert key_points.keypoint_confidence is not None
-        np.testing.assert_allclose(
-            key_points.keypoint_confidence, [[0.9, 0.2], [0.3, 0.4]]
-        )
-        assert key_points.detection_confidence is not None
-        np.testing.assert_allclose(key_points.detection_confidence, [0.95, 0.6])
+    np.testing.assert_array_equal(
+        key_points.xy, [[[10.0, 20.0], [30.0, 40.0]], [[50.0, 60.0], [70.0, 80.0]]]
+    )
+    assert key_points.keypoint_confidence is not None
+    np.testing.assert_allclose(key_points.keypoint_confidence, [[0.9, 0.2], [0.3, 0.4]])
+    assert key_points.detection_confidence is not None
+    np.testing.assert_allclose(key_points.detection_confidence, [0.95, 0.6])
 
 
 @pytest.mark.parametrize(

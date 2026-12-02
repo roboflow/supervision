@@ -277,46 +277,34 @@ def test_approx_poly_dp_rejects_invalid_epsilon(epsilon: float) -> None:
         _approx_poly_dp(contour, epsilon, closed=False)
 
 
-class TestFarthestFromSegment:
-    """Scaled farthest-point search used by the Douglas-Peucker traversal."""
+@pytest.mark.parametrize(
+    ("xs", "ys", "start", "end", "expected"),
+    [
+        pytest.param(
+            [0, 2, 4], [0, 3, 0], 0, 2, (144, 1, 16), id="projects-inside-segment"
+        ),
+        pytest.param([0, -3, 4], [0, 4, 0], 0, 2, (400, 1, 16), id="nearest-to-start"),
+        pytest.param([0, 7, 4], [0, 4, 0], 0, 2, (400, 1, 16), id="nearest-to-end"),
+        pytest.param([0, 0, 4], [0, 0, 0], 0, 2, (0, 0, 16), id="coincides-with-start"),
+        pytest.param([0, 4, 4], [0, 0, 0], 0, 2, (0, 0, 16), id="coincides-with-end"),
+        pytest.param([0, 4], [0, 0], 0, 1, (0, 0, 16), id="no-point-between-ends"),
+        pytest.param(
+            [0, 2, 4, 2], [0, 0, 0, -3], 2, 0, (144, 3, 16), id="wraps-at-count"
+        ),
+        pytest.param([1, 3, 1], [1, 5, 1], 0, 2, (20, 1, 1), id="zero-length-segment"),
+    ],
+)
+def test_returns_scaled_maximum_split_and_scale(
+    xs: list[float],
+    ys: list[float],
+    start: int,
+    end: int,
+    expected: tuple[float, int, float],
+) -> None:
+    """Return the scaled maximum, its index and the squared segment length."""
+    actual = _farthest_from_segment(xs, ys, start, end, len(xs))
 
-    @pytest.mark.parametrize(
-        ("xs", "ys", "start", "end", "expected"),
-        [
-            pytest.param(
-                [0, 2, 4], [0, 3, 0], 0, 2, (144, 1, 16), id="projects-inside-segment"
-            ),
-            pytest.param(
-                [0, -3, 4], [0, 4, 0], 0, 2, (400, 1, 16), id="nearest-to-start"
-            ),
-            pytest.param([0, 7, 4], [0, 4, 0], 0, 2, (400, 1, 16), id="nearest-to-end"),
-            pytest.param(
-                [0, 0, 4], [0, 0, 0], 0, 2, (0, 0, 16), id="coincides-with-start"
-            ),
-            pytest.param(
-                [0, 4, 4], [0, 0, 0], 0, 2, (0, 0, 16), id="coincides-with-end"
-            ),
-            pytest.param([0, 4], [0, 0], 0, 1, (0, 0, 16), id="no-point-between-ends"),
-            pytest.param(
-                [0, 2, 4, 2], [0, 0, 0, -3], 2, 0, (144, 3, 16), id="wraps-at-count"
-            ),
-            pytest.param(
-                [1, 3, 1], [1, 5, 1], 0, 2, (20, 1, 1), id="zero-length-segment"
-            ),
-        ],
-    )
-    def test_returns_scaled_maximum_split_and_scale(
-        self,
-        xs: list[float],
-        ys: list[float],
-        start: int,
-        end: int,
-        expected: tuple[float, int, float],
-    ) -> None:
-        """Return the scaled maximum, its index and the squared segment length."""
-        actual = _farthest_from_segment(xs, ys, start, end, len(xs))
-
-        assert actual == expected
+    assert actual == expected
 
 
 def _random_integer_contours(dtype: type) -> tuple[list[np.ndarray], list[float]]:
