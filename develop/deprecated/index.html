@@ -3316,6 +3316,31 @@ APIs described here may change or may never ship in a release, so use the <a hre
         
       
       
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deprecated
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--deprecated"></span>
+  
+
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
       <a href="./" class="md-nav__link md-nav__link--active">
         
   
@@ -3339,6 +3364,36 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 
       </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#moved-detection-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Moved detection modules
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
       
     </li>
   
@@ -3372,6 +3427,25 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
   
   
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#moved-detection-modules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Moved detection modules
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
 </nav>
                   </div>
                 </div>
@@ -3401,13 +3475,98 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>These features are phased out due to better alternatives or potential issues in future versions. Deprecated functionalities are typically supported for multiple subsequent releases, providing time for users to transition to updated methods.</p>
 <ul>
 <li><code>sv.box_non_max_suppression</code>, <code>sv.mask_non_max_suppression</code>, <code>sv.oriented_box_non_max_suppression</code>, <code>sv.box_soft_non_max_suppression</code>, <code>sv.mask_soft_non_max_suppression</code>, <code>sv.oriented_box_soft_non_max_suppression</code> and <code>sv.box_weighted_box_fusion</code> are deprecated in <code>supervision-0.33.0</code> and will be removed in <code>supervision-0.36.0</code>. Use <code>sv.Detections.with_nms</code>, <code>with_soft_nms</code> or <code>with_fusion</code>. For five-column predictions, omit <code>class_id</code> and pass <code>class_agnostic=True</code>. Pass the original <code>overlap_metric</code> explicitly. Use <code>overlap_on="mask"</code> for mask suppression or <code>overlap_on="box"</code> for box or oriented-box suppression. Fusion supports axis-aligned boxes, oriented boxes and masks. Use <code>overlap_on="mask"</code> (the default for detections with masks) to fuse by mask overlap, or <code>overlap_on="box"</code> to fuse axis-aligned detections by their boxes and unite their masks. Detections carrying both masks and oriented boxes are unsupported by fusion. To fuse the predictions of several models, use <code>sv.Detections.fuse(model_a, model_b)</code>, or pass <code>sources</code> and <code>num_models</code> to <code>with_fusion</code> so that each model contributes at most one detection to a cluster; <code>source_weights</code> weights the models. Pass <code>box_weights="uniform"</code> to average the members equally when no source weights are set. Changing weights can change which detections join a cluster. To retain the surviving row indices, set <code>detections.data["index"] = np.arange(len(detections))</code> before <code>with_nms</code> and read <code>data["index"]</code> afterwards. To retrieve all decayed Soft-NMS scores, pass <code>score_threshold=None</code> and read the returned <code>confidence</code>. <code>sv.box_non_max_merge</code>, <code>sv.mask_non_max_merge</code> and <code>sv.oriented_box_non_max_merge</code> stay: they are the public way to get merge groups.</li>
-<li>Importing from <code>supervision.detection.utils.iou_and_nms</code> is deprecated in <code>supervision-0.33.0</code> and will be removed in <code>supervision-0.36.0</code>. Import the IoU functions and overlap enums from <code>supervision.detection.utils.iou</code>, and the suppression, merge and fusion functions from <code>supervision.detection.utils.nms</code>. Names exported from the top-level <code>supervision</code> package are not affected.</li>
-<li>Passing <code>overlap_metric</code> or <code>mask_dimension</code> positionally to <a href="https://supervision.roboflow.com/latest/detection/utils/iou_and_nms/#supervision.detection.utils.nms.mask_non_max_merge"><code>sv.mask_non_max_merge</code></a> is deprecated in <code>supervision-0.30.0</code> and will be removed in <code>supervision-0.33.0</code>. Pass both by keyword instead.</li>
+<li>Importing from <code>supervision.detection.utils.iou_and_nms</code> is deprecated in <code>supervision-0.33.0</code> and will be removed in <code>supervision-0.36.0</code>. Import the IoU functions and overlap enums from <code>supervision.detection.overlap.iou</code>, and the suppression, merge and fusion functions from <code>supervision.detection.overlap.nms</code>. Names exported from the top-level <code>supervision</code> package are not affected.</li>
+<li>The detection modules moved into theme packages. Importing from the old paths is deprecated in <code>supervision-0.33.0</code> and will be removed in <code>supervision-0.36.0</code>; <a href="#moved-detection-modules">Moved detection modules</a> shows where each one went. Legacy modules warn when a name is read from them and return the same objects as their new paths. Names exported from the top-level <code>supervision</code> package are not affected.</li>
+<li>Passing <code>overlap_metric</code> or <code>mask_dimension</code> positionally to <a href="https://supervision.roboflow.com/latest/detection/utils/iou_and_nms/#supervision.detection.overlap.nms.mask_non_max_merge"><code>sv.mask_non_max_merge</code></a> is deprecated in <code>supervision-0.30.0</code> and will be removed in <code>supervision-0.33.0</code>. Pass both by keyword instead.</li>
 <li>Passing a <code>list[sv.Color]</code> as <code>color</code> or <code>text_color</code> to <code>sv.VertexLabelAnnotator</code> is deprecated in <code>supervision-0.32.0</code> and will be removed in <code>supervision-0.35.0</code>. Pass a single <code>sv.Color</code>, or a <code>sv.ColorPalette</code> together with <code>color_lookup=sv.ColorLookup.KEYPOINT</code>.</li>
 <li><code>resolve_color</code>, <code>resolve_color_idx</code>, and <code>get_color_by_index</code> in <code>supervision.annotators.utils</code> are deprecated in <code>supervision-0.32.0</code> and will be removed in <code>supervision-0.35.0</code>. <code>resolve_color</code> is also still importable from <code>supervision.annotators.core</code>; that copy is deprecated in <code>supervision-0.32.0</code> too and will be removed in <code>supervision-0.35.0</code>. Pass a <code>sv.ColorPalette</code> with <code>color_lookup</code> to the annotators instead.</li>
 <li><code>load_coco_annotations</code> imported from <code>supervision.dataset.core</code> and <code>get_detection_size_category</code> imported from <code>supervision.metrics.mean_average_recall</code> are deprecated in <code>supervision-0.32.0</code> and will be removed in <code>supervision-0.35.0</code>. Import them from <code>supervision.dataset.formats.coco</code> and <code>supervision.metrics.utils.object_size</code>.</li>
 <li>Omitting <code>mask_rasterizer</code> in <code>sv.DetectionDataset.from_coco</code> for files with polygon segmentation is deprecated in <code>supervision-0.32.0</code>. The default changes from <code>"supervision"</code> to <code>"pycocotools"</code> no earlier than <code>supervision-0.35.0</code>. Pass <code>mask_rasterizer</code> explicitly.</li>
 </ul>
+<h3 id="moved-detection-modules">Moved detection modules<a class="headerlink" href="#moved-detection-modules" title="Permanent link">&para;</a></h3>
+<p>Deprecated in <code>supervision-0.33.0</code>, removed in <code>supervision-0.36.0</code>. Module paths are relative to <code>supervision</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Old module</th>
+<th>New module</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>detection.utils.boxes</code></td>
+<td><code>detection.shapes.boxes</code></td>
+</tr>
+<tr>
+<td><code>detection.utils.converters</code></td>
+<td><code>detection.shapes.converters</code></td>
+</tr>
+<tr>
+<td><code>detection.utils.masks</code></td>
+<td><code>detection.shapes.masks</code></td>
+</tr>
+<tr>
+<td><code>detection.utils.polygons</code></td>
+<td><code>detection.shapes.polygons</code></td>
+</tr>
+<tr>
+<td><code>detection.compact_mask</code></td>
+<td><code>detection.shapes.compact_mask</code></td>
+</tr>
+<tr>
+<td><code>detection.utils.iou</code></td>
+<td><code>detection.overlap.iou</code></td>
+</tr>
+<tr>
+<td><code>detection.utils.nms</code></td>
+<td><code>detection.overlap.nms</code></td>
+</tr>
+<tr>
+<td><code>detection.utils.matching</code></td>
+<td><code>detection.overlap.matching</code></td>
+</tr>
+<tr>
+<td><code>detection.line_zone</code></td>
+<td><code>detection.zones.line_zone</code></td>
+</tr>
+<tr>
+<td><code>detection.tools.polygon_zone</code></td>
+<td><code>detection.zones.polygon_zone</code></td>
+</tr>
+<tr>
+<td><code>detection.vlm</code></td>
+<td><code>detection.inference.vlm</code></td>
+</tr>
+<tr>
+<td><code>detection.utils.vlms</code></td>
+<td><code>detection.inference.vlms</code></td>
+</tr>
+<tr>
+<td><code>detection.tools.inference_slicer</code></td>
+<td><code>detection.inference.inference_slicer</code></td>
+</tr>
+<tr>
+<td><code>detection.tools.transformers</code></td>
+<td><code>detection.inference.transformers</code></td>
+</tr>
+<tr>
+<td><code>detection.tools.smoother</code></td>
+<td><code>detection.smoother</code></td>
+</tr>
+<tr>
+<td><code>detection.tools.csv_sink</code></td>
+<td><code>io.csv_sink</code></td>
+</tr>
+<tr>
+<td><code>detection.tools.json_sink</code></td>
+<td><code>io.json_sink</code></td>
+</tr>
+<tr>
+<td><code>detection.utils.internal</code></td>
+<td>split: connector helpers in <code>detection.inference.adapters</code>, merge and data helpers in <code>detection._data</code>, <code>cross_product</code> in <code>detection.zones.line_zone</code></td>
+</tr>
+</tbody>
+</table>
 <h1 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h1>
 <h3 id="0320">0.32.0<a class="headerlink" href="#0320" title="Permanent link">&para;</a></h3>
 <ul>
@@ -3423,7 +3582,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li><code>overlay_image</code> in <code>supervision.utils.image</code> was removed as of <code>supervision-0.31.0</code>.</li>
 <li><code>ensure_cv2_image_for_annotation</code>, <code>ensure_pil_image_for_annotation</code>, and <code>ensure_cv2_image_for_processing</code> in <code>supervision.utils.conversion</code> were removed as of <code>supervision-0.31.0</code>.</li>
 <li>The keypoint validation utilities <code>validate_keypoint_confidence</code> and <code>validate_keypoints_fields</code> in <code>supervision.validators</code> were removed as of <code>supervision-0.31.0</code>.</li>
-<li>The <code>normalized_xyxy</code> argument of <a href="https://supervision.roboflow.com/latest/detection/utils/boxes/#supervision.detection.utils.boxes.denormalize_boxes"><code>sv.denormalize_boxes</code></a> was removed as of <code>supervision-0.31.0</code>. Use <code>xyxy</code> instead.</li>
+<li>The <code>normalized_xyxy</code> argument of <a href="https://supervision.roboflow.com/latest/detection/utils/boxes/#supervision.detection.shapes.boxes.denormalize_boxes"><code>sv.denormalize_boxes</code></a> was removed as of <code>supervision-0.31.0</code>. Use <code>xyxy</code> instead.</li>
 <li>The <code>supervision.dataset.utils</code> import path for <code>sv.rle_to_mask</code> and <code>sv.mask_to_rle</code> was removed as of <code>supervision-0.31.0</code>. Import from <code>supervision.detection.utils.converters</code> (or top-level <code>sv.rle_to_mask</code>/<code>sv.mask_to_rle</code>) instead.</li>
 <li><code>sv.LMM</code> was removed as of <code>supervision-0.31.0</code>. Use <code>sv.VLM</code> instead.</li>
 <li><a href="https://supervision.roboflow.com/latest/detection/core/#supervision.detection.core.Detections.from_vlm"><code>sv.Detections.from_lmm</code></a> was removed as of <code>supervision-0.31.0</code>. Use <code>sv.Detections.from_vlm</code> instead.</li>
@@ -3441,13 +3600,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 <h3 id="0240">0.24.0<a class="headerlink" href="#0240" title="Permanent link">&para;</a></h3>
 <ul>
-<li>The <code>frame_resolution_wh</code> parameter in <a href="../detection/tools/polygon_zone/#supervision.detection.tools.polygon_zone.PolygonZone"><code>sv.PolygonZone</code></a> has been removed.</li>
+<li>The <code>frame_resolution_wh</code> parameter in <a href="../detection/tools/polygon_zone/#supervision.detection.zones.polygon_zone.PolygonZone"><code>sv.PolygonZone</code></a> has been removed.</li>
 <li>Supervision installation methods <code>"headless"</code> and <code>"desktop"</code> were removed, as they are no longer needed. <code>pip install supervision[headless]</code> will install the base library and harmlessly warn of non-existent extras.</li>
 </ul>
 <h3 id="0230">0.23.0<a class="headerlink" href="#0230" title="Permanent link">&para;</a></h3>
 <ul>
 <li>The <code>track_buffer</code>, <code>track_thresh</code>, and <code>match_thresh</code> parameters in <code>ByteTrack</code> are deprecated and were removed as of <code>supervision-0.23.0</code>. Use <code>lost_track_buffer,</code> <code>track_activation_threshold</code>, and <code>minimum_matching_threshold</code> instead.</li>
-<li>The <code>triggering_position</code> parameter in <a href="../detection/tools/polygon_zone/#supervision.detection.tools.polygon_zone.PolygonZone"><code>sv.PolygonZone</code></a> was removed as of <code>supervision-0.23.0</code>. Use <code>triggering_anchors</code> instead.</li>
+<li>The <code>triggering_position</code> parameter in <a href="../detection/tools/polygon_zone/#supervision.detection.zones.polygon_zone.PolygonZone"><code>sv.PolygonZone</code></a> was removed as of <code>supervision-0.23.0</code>. Use <code>triggering_anchors</code> instead.</li>
 </ul>
 <h3 id="0220">0.22.0<a class="headerlink" href="#0220" title="Permanent link">&para;</a></h3>
 <ul>
@@ -3483,7 +3642,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 28, 2026 20:44:38 UTC">November 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 12:12:35 UTC">December 2, 2026</span>
   </span>
 
     

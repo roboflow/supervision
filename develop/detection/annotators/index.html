@@ -22841,7 +22841,7 @@ than 1,048,576 values from smallest to largest.</p>
 </span><span id="__span-0-898"><a id="__codelineno-0-898" name="__codelineno-0-898"></a>
 </span><span id="__span-0-899"><a id="__codelineno-0-899" name="__codelineno-0-899"></a><span class="sd">        Note:</span>
 </span><span id="__span-0-900"><a id="__codelineno-0-900" name="__codelineno-0-900"></a><span class="sd">            When `detections.mask` is a</span>
-</span><span id="__span-0-901"><a id="__codelineno-0-901" name="__codelineno-0-901"></a><span class="sd">            :class:`~supervision.detection.compact_mask.CompactMask`, each</span>
+</span><span id="__span-0-901"><a id="__codelineno-0-901" name="__codelineno-0-901"></a><span class="sd">            :class:`~supervision.detection.shapes.compact_mask.CompactMask`, each</span>
 </span><span id="__span-0-902"><a id="__codelineno-0-902" name="__codelineno-0-902"></a><span class="sd">            detection&#39;s polygon is decoded from a bbox-sized crop (O(crop_area))</span>
 </span><span id="__span-0-903"><a id="__codelineno-0-903" name="__codelineno-0-903"></a><span class="sd">            rather than a full-frame ``(H, W)`` allocation (O(H·W)). Polygon</span>
 </span><span id="__span-0-904"><a id="__codelineno-0-904" name="__codelineno-0-904"></a><span class="sd">            coordinates are</span>
@@ -23150,7 +23150,7 @@ or <code>PIL.Image.Image</code>)</p>
 <details class="note" open>
   <summary>Note</summary>
   <p>When <code>detections.mask</code> is a
-:class:<code>~supervision.detection.compact_mask.CompactMask</code>, each
+:class:<code>~supervision.detection.shapes.compact_mask.CompactMask</code>, each
 detection's polygon is decoded from a bbox-sized crop (O(crop_area))
 rather than a full-frame <code>(H, W)</code> allocation (O(H·W)). Polygon
 coordinates are
@@ -23278,7 +23278,7 @@ supervision-annotator-examples/polygon-annotator-example-purple.png" /></p>
 </span><span id="__span-0-898"><a id="__codelineno-0-898" name="__codelineno-0-898"></a>
 </span><span id="__span-0-899"><a id="__codelineno-0-899" name="__codelineno-0-899"></a><span class="sd">    Note:</span>
 </span><span id="__span-0-900"><a id="__codelineno-0-900" name="__codelineno-0-900"></a><span class="sd">        When `detections.mask` is a</span>
-</span><span id="__span-0-901"><a id="__codelineno-0-901" name="__codelineno-0-901"></a><span class="sd">        :class:`~supervision.detection.compact_mask.CompactMask`, each</span>
+</span><span id="__span-0-901"><a id="__codelineno-0-901" name="__codelineno-0-901"></a><span class="sd">        :class:`~supervision.detection.shapes.compact_mask.CompactMask`, each</span>
 </span><span id="__span-0-902"><a id="__codelineno-0-902" name="__codelineno-0-902"></a><span class="sd">        detection&#39;s polygon is decoded from a bbox-sized crop (O(crop_area))</span>
 </span><span id="__span-0-903"><a id="__codelineno-0-903" name="__codelineno-0-903"></a><span class="sd">        rather than a full-frame ``(H, W)`` allocation (O(H·W)). Polygon</span>
 </span><span id="__span-0-904"><a id="__codelineno-0-904" name="__codelineno-0-904"></a><span class="sd">        coordinates are</span>

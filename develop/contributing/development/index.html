@@ -3810,7 +3810,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="deprecation-policy">Deprecation policy<a class="headerlink" href="#deprecation-policy" title="Permanent link">&para;</a></h3>
 <p>Deprecated APIs must stay for at least <strong>3 minor releases</strong> before removal. For example, an API deprecated in <code>0.29.0</code> can be removed in <code>0.32.0</code>. Always state both the deprecation version and the planned removal version.</p>
 <ul>
-<li><strong>Module-level alias</strong>: <code>supervision.utils.internal.warn_deprecated</code> in the deprecated module's <code>__init__.py</code>.</li>
+<li><strong>Moved or renamed module</strong>: a file at the old path that imports the public names from the new modules, lists them in <code>__all__</code> and calls <code>deprecate.deprecated_module</code> from <code>pydeprecate</code>, so the old path exports the same objects and warns when a name is read from it.</li>
+<li><strong>Module with no new home</strong>: <code>supervision.utils.internal.warn_deprecated</code> in the deprecated module's <code>__init__.py</code>.</li>
 <li><strong>Renamed parameter</strong>: the <code>supervision.utils.internal.deprecated_parameter</code> decorator.</li>
 <li><strong>Public function, method, or class</strong>: <code>@deprecated</code> from <code>pydeprecate</code>.</li>
 </ul>

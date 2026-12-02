@@ -6380,7 +6380,7 @@ array([[ nan, 10. ],
 </span><span id="__span-0-1125"><a id="__codelineno-0-1125" name="__codelineno-0-1125"></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the detections with the median depth under each object in `data`.</span>
 </span><span id="__span-0-1126"><a id="__codelineno-0-1126" name="__codelineno-0-1126"></a>
 </span><span id="__span-0-1127"><a id="__codelineno-0-1127" name="__codelineno-0-1127"></a><span class="sd">        For each detection, the median of the valid depth pixels inside its mask</span>
-</span><span id="__span-0-1128"><a id="__codelineno-0-1128" name="__codelineno-0-1128"></a><span class="sd">        (dense or :class:`~supervision.detection.compact_mask.CompactMask`) or,</span>
+</span><span id="__span-0-1128"><a id="__codelineno-0-1128" name="__codelineno-0-1128"></a><span class="sd">        (dense or :class:`~supervision.detection.shapes.compact_mask.CompactMask`) or,</span>
 </span><span id="__span-0-1129"><a id="__codelineno-0-1129" name="__codelineno-0-1129"></a><span class="sd">        without masks, inside its box (rounded and clipped as in</span>
 </span><span id="__span-0-1130"><a id="__codelineno-0-1130" name="__codelineno-0-1130"></a><span class="sd">        :func:`~supervision.utils.image.crop_image`) is stored in a new `data`</span>
 </span><span id="__span-0-1131"><a id="__codelineno-0-1131" name="__codelineno-0-1131"></a><span class="sd">        column. The depth is</span>
@@ -8316,7 +8316,7 @@ not copied.</p>
 
         <p>Return the detections with the median depth under each object in <code>data</code>.</p>
 <p>For each detection, the median of the valid depth pixels inside its mask
-(dense or :class:<code>~supervision.detection.compact_mask.CompactMask</code>) or,
+(dense or :class:<code>~supervision.detection.shapes.compact_mask.CompactMask</code>) or,
 without masks, inside its box (rounded and clipped as in
 :func:<code>~supervision.utils.image.crop_image</code>) is stored in a new <code>data</code>
 column. The depth is
@@ -8629,7 +8629,7 @@ array([ 4., 20.], dtype=float32)
 </span><span id="__span-0-1125"><a id="__codelineno-0-1125" name="__codelineno-0-1125"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Return the detections with the median depth under each object in `data`.</span>
 </span><span id="__span-0-1126"><a id="__codelineno-0-1126" name="__codelineno-0-1126"></a>
 </span><span id="__span-0-1127"><a id="__codelineno-0-1127" name="__codelineno-0-1127"></a><span class="sd">    For each detection, the median of the valid depth pixels inside its mask</span>
-</span><span id="__span-0-1128"><a id="__codelineno-0-1128" name="__codelineno-0-1128"></a><span class="sd">    (dense or :class:`~supervision.detection.compact_mask.CompactMask`) or,</span>
+</span><span id="__span-0-1128"><a id="__codelineno-0-1128" name="__codelineno-0-1128"></a><span class="sd">    (dense or :class:`~supervision.detection.shapes.compact_mask.CompactMask`) or,</span>
 </span><span id="__span-0-1129"><a id="__codelineno-0-1129" name="__codelineno-0-1129"></a><span class="sd">    without masks, inside its box (rounded and clipped as in</span>
 </span><span id="__span-0-1130"><a id="__codelineno-0-1130" name="__codelineno-0-1130"></a><span class="sd">    :func:`~supervision.utils.image.crop_image`) is stored in a new `data`</span>
 </span><span id="__span-0-1131"><a id="__codelineno-0-1131" name="__codelineno-0-1131"></a><span class="sd">    column. The depth is</span>

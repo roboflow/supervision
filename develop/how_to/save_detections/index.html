@@ -3732,7 +3732,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="save-detections">Save Detections<a class="headerlink" href="#save-detections" title="Permanent link">&para;</a></h1>
-<p>Supervision enables an easy way to save detections in .CSV and .JSON files for offline processing. This guide demonstrates how to perform video inference using <a href="https://github.com/roboflow/rf-detr">RF-DETR</a>, <a href="https://github.com/roboflow/inference">Inference</a>, <a href="https://github.com/ultralytics/ultralytics">Ultralytics</a> or <a href="https://github.com/huggingface/transformers">Transformers</a> and save their results with <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.detection.tools.csv_sink.CSVSink"><code>sv.CSVSink</code></a> and <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.detection.tools.json_sink.JSONSink"><code>sv.JSONSink</code></a>.</p>
+<p>Supervision enables an easy way to save detections in .CSV and .JSON files for offline processing. This guide demonstrates how to perform video inference using <a href="https://github.com/roboflow/rf-detr">RF-DETR</a>, <a href="https://github.com/roboflow/inference">Inference</a>, <a href="https://github.com/ultralytics/ultralytics">Ultralytics</a> or <a href="https://github.com/huggingface/transformers">Transformers</a> and save their results with <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.io.csv_sink.CSVSink"><code>sv.CSVSink</code></a> and <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.io.json_sink.JSONSink"><code>sv.JSONSink</code></a>.</p>
 <h2 id="run-detection">Run Detection<a class="headerlink" href="#run-detection" title="Permanent link">&para;</a></h2>
 <p>First, you'll need to obtain predictions from your object detection or segmentation model. You can learn more on this topic in our <a href="https://supervision.roboflow.com/latest/how_to/detect_and_annotate/">How to Detect and Annotate</a> guide.</p>
 <p>To generate predictions for saving, initialize your model and iterate over video frames using <code>sv.get_video_frames_generator</code>. Each frame is passed to the model, and the raw output is converted into a <code>sv.Detections</code> object -- RF-DETR's <code>predict</code> method returns one directly. This detection loop forms the foundation for both CSV and JSON export workflows shown below.</p>
@@ -3800,7 +3800,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 </div>
 <h2 id="save-detections-as-csv">Save Detections as CSV<a class="headerlink" href="#save-detections-as-csv" title="Permanent link">&para;</a></h2>
-<p>To save detections to a <code>.CSV</code> file, open our <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.detection.tools.csv_sink.CSVSink"><code>sv.CSVSink</code></a> and then pass the <a href="https://supervision.roboflow.com/latest/detection/core/#supervision.detection.core.Detections"><code>sv.Detections</code></a> object resulting from the inference to it. Its fields are parsed and saved on disk.</p>
+<p>To save detections to a <code>.CSV</code> file, open our <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.io.csv_sink.CSVSink"><code>sv.CSVSink</code></a> and then pass the <a href="https://supervision.roboflow.com/latest/detection/core/#supervision.detection.core.Detections"><code>sv.Detections</code></a> object resulting from the inference to it. Its fields are parsed and saved on disk.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="2:4"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><input id="__tabbed_2_2" name="__tabbed_2" type="radio" /><input id="__tabbed_2_3" name="__tabbed_2" type="radio" /><input id="__tabbed_2_4" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">RF-DETR</label><label for="__tabbed_2_2">Inference</label><label for="__tabbed_2_3">Ultralytics</label><label for="__tabbed_2_4">Transformers</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -3922,7 +3922,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tbody>
 </table>
 <h2 id="custom-fields">Custom Fields<a class="headerlink" href="#custom-fields" title="Permanent link">&para;</a></h2>
-<p>Besides regular fields in <a href="https://supervision.roboflow.com/latest/detection/core/#supervision.detection.core.Detections"><code>sv.Detections</code></a>, <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.detection.tools.csv_sink.CSVSink"><code>sv.CSVSink</code></a> also allows you to add custom information to each row, which can be passed via the <code>custom_data</code> dictionary. Let's utilize this feature to save information about the frame index from which the detections originate.</p>
+<p>Besides regular fields in <a href="https://supervision.roboflow.com/latest/detection/core/#supervision.detection.core.Detections"><code>sv.Detections</code></a>, <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.io.csv_sink.CSVSink"><code>sv.CSVSink</code></a> also allows you to add custom information to each row, which can be passed via the <code>custom_data</code> dictionary. Let's utilize this feature to save information about the frame index from which the detections originate.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="3:4"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio" /><input id="__tabbed_3_2" name="__tabbed_3" type="radio" /><input id="__tabbed_3_3" name="__tabbed_3" type="radio" /><input id="__tabbed_3_4" name="__tabbed_3" type="radio" /><div class="tabbed-labels"><label for="__tabbed_3_1">RF-DETR</label><label for="__tabbed_3_2">Inference</label><label for="__tabbed_3_3">Ultralytics</label><label for="__tabbed_3_4">Transformers</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -4048,7 +4048,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tbody>
 </table>
 <h2 id="save-detections-as-json">Save Detections as JSON<a class="headerlink" href="#save-detections-as-json" title="Permanent link">&para;</a></h2>
-<p>If you prefer to save the result in a <code>.JSON</code> file instead of a <code>.CSV</code> file, all you need to do is replace <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.detection.tools.csv_sink.CSVSink"><code>sv.CSVSink</code></a> with <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.detection.tools.json_sink.JSONSink"><code>sv.JSONSink</code></a>.</p>
+<p>If you prefer to save the result in a <code>.JSON</code> file instead of a <code>.CSV</code> file, all you need to do is replace <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.io.csv_sink.CSVSink"><code>sv.CSVSink</code></a> with <a href="https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.io.json_sink.JSONSink"><code>sv.JSONSink</code></a>.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="4:4"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio" /><input id="__tabbed_4_2" name="__tabbed_4" type="radio" /><input id="__tabbed_4_3" name="__tabbed_4" type="radio" /><input id="__tabbed_4_4" name="__tabbed_4" type="radio" /><div class="tabbed-labels"><label for="__tabbed_4_1">RF-DETR</label><label for="__tabbed_4_2">Inference</label><label for="__tabbed_4_3">Ultralytics</label><label for="__tabbed_4_4">Transformers</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -4158,7 +4158,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 07:06:55 UTC">November 26, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 12:12:35 UTC">December 2, 2026</span>
   </span>
 
     
@@ -4186,9 +4186,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/tandede" class="md-author" title="@tandede">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/127607634?v=4&size=72" alt="tandede">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4196,9 +4196,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/tandede" class="md-author" title="@tandede">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/127607634?v=4&size=72" alt="tandede">
         </a>
       
         <a href="https://github.com/dominikWin" class="md-author" title="@dominikWin">

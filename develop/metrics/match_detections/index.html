@@ -2664,7 +2664,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#supervision.detection.utils.matching.match_detections" class="md-nav__link">
+  <a href="#supervision.detection.overlap.matching.match_detections" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;match_detections
@@ -2676,7 +2676,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#supervision.detection.utils.matching.match_detections(detections_a)" class="md-nav__link">
+  <a href="#supervision.detection.overlap.matching.match_detections(detections_a)" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;detections_a
@@ -2687,7 +2687,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
-  <a href="#supervision.detection.utils.matching.match_detections(detections_b)" class="md-nav__link">
+  <a href="#supervision.detection.overlap.matching.match_detections(detections_b)" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;detections_b
@@ -2698,7 +2698,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
-  <a href="#supervision.detection.utils.matching.match_detections(iou_threshold)" class="md-nav__link">
+  <a href="#supervision.detection.overlap.matching.match_detections(iou_threshold)" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;iou_threshold
@@ -2709,7 +2709,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
-  <a href="#supervision.detection.utils.matching.match_detections(class_agnostic)" class="md-nav__link">
+  <a href="#supervision.detection.overlap.matching.match_detections(class_agnostic)" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;class_agnostic
@@ -3507,7 +3507,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#supervision.detection.utils.matching.match_detections" class="md-nav__link">
+  <a href="#supervision.detection.overlap.matching.match_detections" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;match_detections
@@ -3519,7 +3519,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#supervision.detection.utils.matching.match_detections(detections_a)" class="md-nav__link">
+  <a href="#supervision.detection.overlap.matching.match_detections(detections_a)" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;detections_a
@@ -3530,7 +3530,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
-  <a href="#supervision.detection.utils.matching.match_detections(detections_b)" class="md-nav__link">
+  <a href="#supervision.detection.overlap.matching.match_detections(detections_b)" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;detections_b
@@ -3541,7 +3541,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
-  <a href="#supervision.detection.utils.matching.match_detections(iou_threshold)" class="md-nav__link">
+  <a href="#supervision.detection.overlap.matching.match_detections(iou_threshold)" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;iou_threshold
@@ -3552,7 +3552,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
-  <a href="#supervision.detection.utils.matching.match_detections(class_agnostic)" class="md-nav__link">
+  <a href="#supervision.detection.overlap.matching.match_detections(class_agnostic)" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;class_agnostic
@@ -3608,7 +3608,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>matched_pairs</code> has shape <code>(M, 2)</code>: column 0 indexes <code>detections_a</code>, column 1 indexes <code>detections_b</code>. <code>unmatched_a</code> and <code>unmatched_b</code> hold the indices of the remaining detections on each side.</p>
 <p>Matching is greedy, highest-IoU-first, and one-to-one; it is not a globally optimal assignment. With <code>class_agnostic=False</code> (the default), both inputs must provide <code>class_id</code>. Set <code>class_agnostic=True</code> to match on geometry only.</p>
 <div class="md-typeset">
-    <h2><a href="#supervision.detection.utils.matching.match_detections">match_detections</a></h2>
+    <h2><a href="#supervision.detection.overlap.matching.match_detections">match_detections</a></h2>
 </div>
 
 
@@ -3616,10 +3616,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="doc doc-object doc-function">
 
 
-<h2 id="supervision.detection.utils.matching.match_detections" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <code class="highlight language-python"><span class="n">supervision</span><span class="o">.</span><span class="n">detection</span><span class="o">.</span><span class="n">utils</span><span class="o">.</span><span class="n">matching</span><span class="o">.</span><span class="n">match_detections</span><span class="p">(</span><span class="n">detections_a</span><span class="p">:</span> <span class="n">Detections</span><span class="p">,</span> <span class="n">detections_b</span><span class="p">:</span> <span class="n">Detections</span><span class="p">,</span> <span class="n">iou_threshold</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span> <span class="n">class_agnostic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">],</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">],</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">]]</span></code>
+<h2 id="supervision.detection.overlap.matching.match_detections" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <code class="highlight language-python"><span class="n">supervision</span><span class="o">.</span><span class="n">detection</span><span class="o">.</span><span class="n">overlap</span><span class="o">.</span><span class="n">matching</span><span class="o">.</span><span class="n">match_detections</span><span class="p">(</span><span class="n">detections_a</span><span class="p">:</span> <span class="n">Detections</span><span class="p">,</span> <span class="n">detections_b</span><span class="p">:</span> <span class="n">Detections</span><span class="p">,</span> <span class="n">iou_threshold</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span> <span class="n">class_agnostic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">],</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">],</span> <span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">]]</span></code>
 
-<a href="#supervision.detection.utils.matching.match_detections" class="headerlink" title="Permanent link">&para;</a></h2>
+<a href="#supervision.detection.overlap.matching.match_detections" class="headerlink" title="Permanent link">&para;</a></h2>
 
 
     <div class="doc doc-contents first">
@@ -3649,8 +3649,8 @@ ordering should sort their detections first.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-<h3 id="supervision.detection.utils.matching.match_detections(detections_a)" class="doc doc-heading doc-heading-parameter">                  <code>detections_a</code>
-<a href="#supervision.detection.utils.matching.match_detections(detections_a)" class="headerlink" title="Permanent link">&para;</a></h3>            </td>
+<h3 id="supervision.detection.overlap.matching.match_detections(detections_a)" class="doc doc-heading doc-heading-parameter">                  <code>detections_a</code>
+<a href="#supervision.detection.overlap.matching.match_detections(detections_a)" class="headerlink" title="Permanent link">&para;</a></h3>            </td>
             <td>
                   <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.core.Detections&lt;/code&gt;
 
@@ -3670,8 +3670,8 @@ ordering should sort their detections first.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-<h3 id="supervision.detection.utils.matching.match_detections(detections_b)" class="doc doc-heading doc-heading-parameter">                  <code>detections_b</code>
-<a href="#supervision.detection.utils.matching.match_detections(detections_b)" class="headerlink" title="Permanent link">&para;</a></h3>            </td>
+<h3 id="supervision.detection.overlap.matching.match_detections(detections_b)" class="doc doc-heading doc-heading-parameter">                  <code>detections_b</code>
+<a href="#supervision.detection.overlap.matching.match_detections(detections_b)" class="headerlink" title="Permanent link">&para;</a></h3>            </td>
             <td>
                   <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.core.Detections&lt;/code&gt;
 
@@ -3691,8 +3691,8 @@ ordering should sort their detections first.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-<h3 id="supervision.detection.utils.matching.match_detections(iou_threshold)" class="doc doc-heading doc-heading-parameter">                  <code>iou_threshold</code>
-<a href="#supervision.detection.utils.matching.match_detections(iou_threshold)" class="headerlink" title="Permanent link">&para;</a></h3>            </td>
+<h3 id="supervision.detection.overlap.matching.match_detections(iou_threshold)" class="doc doc-heading doc-heading-parameter">                  <code>iou_threshold</code>
+<a href="#supervision.detection.overlap.matching.match_detections(iou_threshold)" class="headerlink" title="Permanent link">&para;</a></h3>            </td>
             <td>
                   <code><span title="float">float</span></code>
             </td>
@@ -3708,8 +3708,8 @@ Defaults to 0.5.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-<h3 id="supervision.detection.utils.matching.match_detections(class_agnostic)" class="doc doc-heading doc-heading-parameter">                  <code>class_agnostic</code>
-<a href="#supervision.detection.utils.matching.match_detections(class_agnostic)" class="headerlink" title="Permanent link">&para;</a></h3>            </td>
+<h3 id="supervision.detection.overlap.matching.match_detections(class_agnostic)" class="doc doc-heading doc-heading-parameter">                  <code>class_agnostic</code>
+<a href="#supervision.detection.overlap.matching.match_detections(class_agnostic)" class="headerlink" title="Permanent link">&para;</a></h3>            </td>
             <td>
                   <code><span title="bool">bool</span></code>
             </td>
@@ -3846,7 +3846,7 @@ inputs.</p>
 
 
             <details class="mkdocstrings-source">
-              <summary>Source code in <code>src/supervision/detection/utils/matching.py</code></summary>
+              <summary>Source code in <code>src/supervision/detection/overlap/matching.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-164">164</a></span>
 <span class="normal"><a href="#__codelineno-0-165">165</a></span>
 <span class="normal"><a href="#__codelineno-0-166">166</a></span>
@@ -4069,7 +4069,7 @@ inputs.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="September 10, 2026 09:25:07 UTC">September 10, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 2, 2026 12:12:35 UTC">December 2, 2026</span>
   </span>
 
     
@@ -4097,9 +4097,9 @@ inputs.</p>
     
     <nav>
       
-        <a href="https://github.com/jabrailkhalil" class="md-author" title="@jabrailkhalil">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/78273416?v=4&size=72" alt="jabrailkhalil">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4107,21 +4107,21 @@ inputs.</p>
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/pre-commit-ci%5Bbot%5D" class="md-author" title="@pre-commit-ci[bot]">
+        <a href="https://github.com/jabrailkhalil" class="md-author" title="@jabrailkhalil">
           
-          <img src="https://avatars.githubusercontent.com/in/68672?v=4&size=72" alt="GitHub user">
+          <img src="https://avatars.githubusercontent.com/u/78273416?v=4&size=72" alt="jabrailkhalil">
         </a>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/claude%5Bbot%5D" class="md-author" title="@claude[bot]">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?u=7c22640672aa21785bef224ee8cee1a52e5fc1c1&v=4&size=72" alt="Jirka Borovec">
+          <img src="https://avatars.githubusercontent.com/in/1236702?v=4&size=72" alt="GitHub user">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/metrics/match_detections.md" class="md-author md-author--more">
-            +1
+            +2
           </a>
         
       
