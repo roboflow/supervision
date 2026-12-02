@@ -49,8 +49,8 @@ SHIMS: dict[str, tuple[str, ...]] = {
         "supervision.image.sink",
         "supervision.image.url",
     ),
-    "supervision.utils.image_window": ("supervision.draw.window",),
-    "supervision.utils.notebook": ("supervision.draw.notebook",),
+    "supervision.utils.image_window": ("supervision.image.window",),
+    "supervision.utils.notebook": ("supervision.image.notebook",),
     "supervision.utils.video": ("supervision.io.video",),
 }
 

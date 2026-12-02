@@ -21,8 +21,8 @@ supervision/
 ├── src/
 │   └── supervision/     # Main library code
 │       ├── detection/   # Detection utilities
-│       ├── image/       # Image types, conversion, pixel operations and image sink/loader
-│       ├── draw/        # Colors, drawing primitives, notebook and window display
+│       ├── image/       # Image types, conversion, pixel ops, sink/loader, window, notebook
+│       ├── draw/        # Colors and drawing primitives
 │       ├── io/          # CSV/JSON sinks, file and video helpers
 │       ├── tracker/     # Object tracking
 │       ├── dataset/     # Dataset management

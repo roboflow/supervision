@@ -53,8 +53,8 @@ Deprecated in `supervision-0.33.0`, removed in `supervision-0.36.0`. Module path
 | `utils.conversion`   | `image.conversion`                                                                                        |
 | `utils.file`         | `io.file`                                                                                                 |
 | `utils.image`        | split: pixel operations in `image.ops`, `ImageSink` in `image.sink`, `load_image_from_url` in `image.url` |
-| `utils.image_window` | `draw.window`                                                                                             |
-| `utils.notebook`     | `draw.notebook`                                                                                           |
+| `utils.image_window` | `image.window`                                                                                            |
+| `utils.notebook`     | `image.notebook`                                                                                          |
 | `utils.video`        | `io.video`                                                                                                |
 
 # Removed

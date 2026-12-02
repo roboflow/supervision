@@ -2,7 +2,7 @@
 
 from deprecate import deprecated_module
 
-from supervision.draw.window import (
+from supervision.image.window import (
     ImageWindow,
     MouseCallback,
 )

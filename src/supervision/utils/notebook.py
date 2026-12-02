@@ -2,7 +2,7 @@
 
 from deprecate import deprecated_module
 
-from supervision.draw.notebook import (
+from supervision.image.notebook import (
     plot_image,
     plot_images_grid,
 )
