@@ -579,38 +579,6 @@ def _two_boxes(**fields: Any) -> sv.Detections:
     reason="the NumPy backend draws into views directly, as it did before",
 )
 class TestAnnotateViewLateFailure:
-    @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV rejects empty images")
-    @pytest.mark.parametrize("shape", [(0, 10, 3), (10, 0, 3), (0, 0, 3)])
-    @pytest.mark.parametrize(
-        "x_min",
-        [
-            pytest.param(1.0, id="near"),
-            pytest.param(2e6, id="beyond-coordinate-range"),
-        ],
-    )
-    @pytest.mark.parametrize(
-        "annotator",
-        [
-            pytest.param(sv.BoxAnnotator(), id="box"),
-            pytest.param(sv.DotAnnotator(), id="dot"),
-            pytest.param(sv.TriangleAnnotator(), id="triangle"),
-            pytest.param(sv.LabelAnnotator(), id="label"),
-        ],
-    )
-    def test_empty_scene_raises_opencv_error(
-        self, annotator: BaseAnnotator, x_min: float, shape: tuple[int, int, int]
-    ) -> None:
-        """Empty scenes raise OpenCV's error instead of recursing or doing nothing."""
-        # given
-        scene = np.zeros(shape, dtype=np.uint8)[..., ::-1]
-        detections = sv.Detections(
-            xyxy=np.array([[x_min, 0.0, x_min + 10, 10.0]]), class_id=np.array([0])
-        )
-
-        # when / then
-        with pytest.raises(Exception, match="img"):
-            annotator.annotate(scene, detections)
-
     @pytest.mark.skipif(
         not cv2._IS_CV2_AVAILABLE, reason="OpenCV validates drawing arguments"
     )
@@ -801,3 +769,67 @@ class TestOpencvCanDrawInto:
 
         # then
         assert result is expected
+
+
+@pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV checks empty images")
+@pytest.mark.parametrize(
+    "x_min",
+    [
+        pytest.param(1.0, id="near"),
+        pytest.param(2e6, id="beyond-coordinate-range"),
+    ],
+)
+@pytest.mark.parametrize(
+    "make_annotator",
+    [
+        pytest.param(sv.BoxAnnotator, id="box"),
+        pytest.param(sv.DotAnnotator, id="dot"),
+        pytest.param(sv.TriangleAnnotator, id="triangle"),
+        pytest.param(sv.LabelAnnotator, id="label"),
+    ],
+)
+class TestAnnotateEmptyScene:
+    """Empty scenes get OpenCV's verdict on a copy, without recursion."""
+
+    @pytest.mark.parametrize(
+        "scene",
+        [
+            pytest.param(np.zeros((0, 10, 3), np.uint8), id="no-rows"),
+            pytest.param(np.zeros((10, 0, 3), np.uint8), id="no-columns"),
+            pytest.param(np.zeros((10, 10, 0), np.uint8), id="no-channels"),
+            pytest.param(np.zeros((0, 10, 3), np.uint8)[..., ::-1], id="flip"),
+            pytest.param(np.zeros((9, 9, 3), np.uint8)[::-1][5:5], id="flip-crop"),
+        ],
+    )
+    def test_rejected_scene_raises_opencv_error(
+        self,
+        make_annotator: Callable[[], BaseAnnotator],
+        x_min: float,
+        scene: npt.NDArray[np.uint8],
+    ) -> None:
+        """A scene whose copy OpenCV rejects raises OpenCV's error."""
+        # given
+        detections = sv.Detections(
+            xyxy=np.array([[x_min, 0.0, x_min + 10, 10.0]]), class_id=np.array([0])
+        )
+
+        # when / then
+        # OpenCV names the rejected "img"; a RecursionError would not match.
+        with pytest.raises(Exception, match="img"):
+            make_annotator().annotate(scene, detections)
+
+    def test_accepted_scene_is_returned(
+        self, make_annotator: Callable[[], BaseAnnotator], x_min: float
+    ) -> None:
+        """An empty crop whose copy OpenCV accepts is returned without an error."""
+        # given
+        scene = np.zeros((40, 40), dtype=np.uint8)[::-1][:, 5:5]
+        detections = sv.Detections(
+            xyxy=np.array([[x_min, 0.0, x_min + 10, 10.0]]), class_id=np.array([0])
+        )
+
+        # when
+        result = make_annotator().annotate(scene, detections)
+
+        # then
+        assert result is scene

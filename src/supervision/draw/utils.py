@@ -349,13 +349,13 @@ def _draw_shapes(
     ``(x, y)`` offset of its top-left pixel in the scene, and shifts its coordinates by
     it. The regions :func:`~supervision.draw.utils._shape_regions` builds from `extent`
     hold every pixel `draw` can change; None means the whole scene. Scenes OpenCV can
-    draw into get each shape as it is yielded. On other views, every shape is yielded
-    and its regions are checked before anything is written. If a region is unknown or
-    the regions cover half of the scene, `shapes()` is called again and drawn on a copy
-    of the whole scene as before; the annotators' generators have no side effects.
-    Otherwise each shape is drawn on a copy of its region that is written back, and if a
-    draw raises, the regions already written are restored, so an error leaves the view
-    unchanged.
+    draw into get each shape as it is yielded, and empty views are drawn on a copy. On
+    other views, every shape is yielded and its regions are checked before anything is
+    written. If a region is unknown or the regions cover half of the scene, `shapes()`
+    is called again and drawn on a copy of the whole scene as before; the annotators'
+    generators have no side effects. Otherwise each shape is drawn on a copy of its
+    region that is written back, and if a draw raises, the regions already written are
+    restored, so an error leaves the view unchanged.
 
     Raises:
         ValueError: If `scene` is a view whose pixels may share memory.
@@ -377,15 +377,19 @@ def _draw_shapes(
 
         ```
     """
-    # A copy of an empty scene still needs a copy, so planning regions would recurse.
-    if (
-        not isinstance(scene, np.ndarray)
-        or scene.size == 0
-        or not _needs_contiguous_copy(scene)
-    ):
+
+    def draw_all(image: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Draw every shape on `image` directly."""
         for _, draw in shapes():
-            draw(scene, (0, 0))
-        return scene
+            draw(image, (0, 0))
+        return image
+
+    if not isinstance(scene, np.ndarray) or not _needs_contiguous_copy(scene):
+        return draw_all(scene)
+    if scene.size == 0:
+        # Every shape is outside an empty scene, so planning would skip them all
+        # instead of letting OpenCV accept or reject the scene.
+        return cast(npt.NDArray[np.uint8], _draw_into_scene(draw_all, scene))
     _reject_overlapping_pixels(scene)
     height, width = scene.shape[:2]
     patches: list[tuple[_Region, Callable[[_UInt8Image, tuple[int, int]], object]]]
@@ -425,7 +429,7 @@ def _draw_shapes(
         # the same error, in the same order, as drawing on a contiguous copy.
         return cast(
             npt.NDArray[np.uint8],
-            _draw_into_scene(lambda copy: _draw_shapes(copy, shapes), scene),
+            _draw_into_scene(draw_all, scene),
         )
     written: list[tuple[_UInt8Image, _UInt8Image]] = []
     try:
