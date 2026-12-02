@@ -7,12 +7,12 @@ import pytest
 
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection import core
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import (
     Detections,
 )
-from supervision.detection.utils import nms
-from supervision.detection.utils.iou import OverlapMetric, OverlapOn
+from supervision.detection.overlap import nms
+from supervision.detection.overlap.iou import OverlapMetric, OverlapOn
+from supervision.detection.shapes.compact_mask import CompactMask
 from tests.detection.helpers import _make_obb_detections, _rotated_rect
 
 

@@ -2164,7 +2164,7 @@ class TestConfusionMatrixMasks:
     )
     def test_compact_masks_match_dense(self, compact: tuple[bool, bool]) -> None:
         """``CompactMask`` on either side scores exactly like dense masks."""
-        from supervision.detection.compact_mask import CompactMask
+        from supervision.detection.shapes.compact_mask import CompactMask
 
         predictions, targets = self._shared_box_pair()
         dense = ConfusionMatrix.from_detections(

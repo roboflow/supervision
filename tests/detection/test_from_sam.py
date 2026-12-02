@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import mask_to_rle
+from supervision.detection.shapes.converters import mask_to_rle
 
 SERVERLESS_SAM3_DICT = {
     "prompt_results": [

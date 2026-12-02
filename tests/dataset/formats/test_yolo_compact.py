@@ -18,9 +18,9 @@ from supervision._cv2._drawing import _fill_poly
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.dataset.core import DetectionDataset
 from supervision.dataset.formats.yolo import yolo_annotations_to_detections
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import polygon_to_mask
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import polygon_to_mask
 
 
 @pytest.fixture(
@@ -256,7 +256,7 @@ class TestYoloCompactMasks:
         autospec=True,
         side_effect=AssertionError("dense batch allocation"),
     )
-    @patch("supervision.detection.compact_mask.polygon_to_mask", autospec=True)
+    @patch("supervision.detection.shapes.compact_mask.polygon_to_mask", autospec=True)
     def test_encodes_each_polygon_before_rasterizing_the_next(
         self,
         mock_rasterize: MagicMock,

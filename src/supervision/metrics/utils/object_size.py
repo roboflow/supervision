@@ -7,8 +7,8 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.config import AREA_DATA_FIELD, ORIENTED_BOX_COORDINATES
-from supervision.detection.compact_mask import CompactMask
-from supervision.detection.utils.masks import count_mask_pixels
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.masks import count_mask_pixels
 from supervision.metrics.core import MetricTarget
 
 if TYPE_CHECKING:
@@ -176,7 +176,7 @@ def get_mask_size_category(
 
     Args:
         mask: The mask array shaped (N, H, W), or a
-            :class:`~supervision.detection.compact_mask.CompactMask`.
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
 
     Returns:
         The size category of each mask, matching

@@ -540,7 +540,7 @@ def snap_boxes(
     A box that fits the frame ends up fully contained within the given resolution.
     A box wider or taller than the frame stops at the left or top edge and overflows
     on the right or bottom. Unlike
-    :func:`~supervision.detection.utils.boxes.clip_boxes`, this function does not crop
+    :func:`~supervision.detection.shapes.boxes.clip_boxes`, this function does not crop
     boxes. It moves them entirely if they exceed the frame boundaries.
 
     Args:

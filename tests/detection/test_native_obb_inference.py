@@ -14,7 +14,7 @@ from supervision.config import (
     ORIENTED_BOX_COORDINATES,
     SOURCE_IMAGE_METADATA_FIELD,
 )
-from supervision.detection.utils.iou_and_nms import OverlapFilter
+from supervision.detection.overlap.iou import OverlapFilter
 from supervision.utils.internal import SupervisionWarnings
 
 

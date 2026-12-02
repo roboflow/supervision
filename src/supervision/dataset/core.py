@@ -935,7 +935,7 @@ class DetectionDataset(BaseDataset):
                 where pairs of [x, y] are box corners.
             show_progress: If True, display a progress bar during loading.
             compact_masks: If True, store segmentation masks as
-                :class:`~supervision.detection.compact_mask.CompactMask` instead
+                :class:`~supervision.detection.shapes.compact_mask.CompactMask` instead
                 of dense NumPy arrays. Each mask is rasterized full-frame and
                 immediately encoded within its rounded polygon bounds without
                 changing pixels. This usually reduces retained memory, but

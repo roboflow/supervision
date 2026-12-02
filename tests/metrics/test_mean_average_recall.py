@@ -10,8 +10,8 @@ from supervision.config import (
     ISCROWD_DATA_FIELD,
     ORIENTED_BOX_COORDINATES,
 )
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.metrics import MeanAverageRecall, MetricTarget
 from supervision.metrics.utils.object_size import get_detection_areas
 from supervision.utils.internal import SupervisionWarnings
@@ -1267,7 +1267,7 @@ class TestMeanAverageRecallCocoSizeBuckets:
     ) -> None:
         """Caching per-image IoU avoids recomputing IoU per COCO size bucket."""
         import supervision.metrics.mean_average_recall as mar_mod
-        from supervision.detection.utils.iou import box_iou_batch as original_box_iou
+        from supervision.detection.overlap.iou import box_iou_batch as original_box_iou
 
         calls = 0
 

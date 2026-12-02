@@ -2,7 +2,7 @@ from typing import Any
 
 import numpy as np
 
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.utils.internal import warn_deprecated
 
 

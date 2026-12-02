@@ -161,12 +161,12 @@ return np.array([np.sum(mask) for mask in self.mask])
 Compact delegates to `_rle_area`, which sums only the odd-indexed run lengths (the True-pixel runs) in each RLE:
 
 ```python
-# detection/compact_mask.py — _rle_area
+# detection/shapes/compact_mask.py — _rle_area
 return int(np.sum(rle[1::2]))
 ```
 
 ```python
-# detection/compact_mask.py — CompactMask.area
+# detection/shapes/compact_mask.py — CompactMask.area
 return np.array([_rle_area(r) for r in self._rles], dtype=np.int64)
 ```
 
@@ -194,7 +194,7 @@ mask = (self.mask[index] if self.mask is not None else None,)
 Compact `CompactMask.__getitem__` converts the boolean index to integer positions and builds a new `CompactMask` from Python list indexing and NumPy fancy indexing on small `(N, 2)` arrays:
 
 ```python
-# detection/compact_mask.py — CompactMask.__getitem__
+# detection/shapes/compact_mask.py — CompactMask.__getitem__
 if isinstance(index, np.ndarray) and index.dtype == bool:
     idx_arr = np.where(index)[0]
 # ...
@@ -253,7 +253,7 @@ ______________________________________________________________________
 Dense `mask_iou_batch` on N=200, FHD:
 
 ```python
-# detection/utils/iou.py — _mask_iou_batch_split
+# detection/overlap/iou.py — _mask_iou_batch_split
 intersection_area = np.logical_and(masks_true[:, None], masks_detection).sum(
     axis=(2, 3)
 )
@@ -322,7 +322,7 @@ ______________________________________________________________________
 Both dense and compact paths now call `mask_iou_batch(masks, masks)` directly, computing exact mask IoU on the original (unresized) masks. There is no intermediate resize step.
 
 ```python
-# detection/utils/nms.py — NMS (both paths)
+# detection/overlap/nms.py — NMS (both paths)
 ious = mask_iou_batch(masks, masks, overlap_metric)
 ```
 
@@ -354,7 +354,7 @@ return np.vstack([np.asarray(m) for m in masks])
 Compact: `CompactMask.merge` extends a Python list and concatenates two small int32 arrays:
 
 ```python
-# detection/compact_mask.py — CompactMask.merge
+# detection/shapes/compact_mask.py — CompactMask.merge
 new_rles: list[npt.NDArray[np.int32]] = []
 for m in masks_list:
     new_rles.extend(m._rles)
@@ -394,7 +394,7 @@ ______________________________________________________________________
 Dense `move_masks`: allocates a new `(N, new_H, new_W)` array and copies each mask with shifted slice coordinates — O(N x H x W):
 
 ```python
-# detection/utils/masks.py — move_masks
+# detection/shapes/masks.py — move_masks
 mask_array = np.full((masks.shape[0], resolution_wh[1], resolution_wh[0]), False)
 # ... source/destination slicing logic ...
 mask_array[:, dst_y1:dst_y2, dst_x1:dst_x2] = masks[:, src_y1:src_y2, src_x1:src_x2]
@@ -403,7 +403,7 @@ mask_array[:, dst_y1:dst_y2, dst_x1:dst_x2] = masks[:, src_y1:src_y2, src_x1:src
 Compact `with_offset(dx, dy)`: vectorised bounds check first. All new bounding-box positions are computed in a single numpy op. When none overflow the new canvas — the common case in `InferenceSlicer` — the RLE data is not touched at all:
 
 ```python
-# detection/compact_mask.py — CompactMask.with_offset (fast path)
+# detection/shapes/compact_mask.py — CompactMask.with_offset (fast path)
 new_offsets = self._offsets + np.array([dx, dy], dtype=np.int32)  # O(N) numpy
 needs_clip = (x1s < 0) | (y1s < 0) | (x2s >= new_w) | (y2s >= new_h)
 if not needs_clip.any():
@@ -432,7 +432,7 @@ ______________________________________________________________________
 Dense: `np.tensordot` reads every pixel of every mask to compute weighted coordinate sums:
 
 ```python
-# detection/utils/masks.py — dense centroid path
+# detection/shapes/masks.py — dense centroid path
 vertical_indices, horizontal_indices = np.indices((height, width)) + 0.5
 # np.tensordot(masks, indices, axes=([1, 2], [0, 1]))
 # reads all N x H x W values
@@ -441,7 +441,7 @@ vertical_indices, horizontal_indices = np.indices((height, width)) + 0.5
 Compact: per-crop loop decodes only the bounding-box region and computes centroids within that crop:
 
 ```python
-# detection/utils/masks.py — compact centroid path
+# detection/shapes/masks.py — compact centroid path
 crop = masks.crop(i)
 crop_h, crop_w = crop.shape
 x1 = int(masks.offsets[i, 0])
@@ -490,7 +490,7 @@ ______________________________________________________________________
 
 ```python
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 # Build from an existing dense (N, H, W) bool array:
 compact = CompactMask.from_dense(masks_dense, xyxy, image_shape=(H, W))

@@ -22,8 +22,8 @@ from supervision import _cv2 as cv2
 from supervision._cv2._image import _EXIF_ORIENTATION_TAG
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import mask_to_polygons
-from supervision.detection.utils.polygons import (
+from supervision.detection.shapes.converters import mask_to_polygons
+from supervision.detection.shapes.polygons import (
     approximate_polygon,
     filter_polygons_by_area,
 )
