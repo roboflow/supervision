@@ -5,7 +5,7 @@ import base64
 import io
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from enum import Enum
 from typing import Any, cast
 
@@ -175,6 +175,60 @@ def _validate_vlm_parameters(
     return vlm
 
 
+def _class_ids_by_sorted_name(
+    class_name: npt.NDArray[Any], *, source_names: list[str] | None = None
+) -> npt.NDArray[np.int_]:
+    """Assign integer class IDs in sorted label order.
+
+    Args:
+        class_name: Detection labels in output order.
+        source_names: Original phrases for Kosmos-2, which builds its lookup
+            from the labels before NumPy conversion. Defaults to `class_name`.
+
+    Returns:
+        Class IDs in detection order, with integer dtype even when empty.
+
+    Raises:
+        KeyError: If a detection label is absent from the source names.
+        TypeError:
+            - If a label is unhashable.
+            - If the lookup names cannot be sorted together.
+
+    Example:
+        ```pycon
+        >>> _class_ids_by_sorted_name(np.array(["dog", "cat", "dog"])).tolist()
+        [1, 0, 1]
+
+        ```
+    """
+    names = class_name if source_names is None else source_names
+    unique_names = sorted(set(names))
+    name_to_id = {name: index for index, name in enumerate(unique_names)}
+    return np.array([name_to_id[name] for name in class_name], dtype=int)
+
+
+def _class_keep_mask(
+    class_name: npt.NDArray[Any], classes: list[str]
+) -> npt.NDArray[np.bool_]:
+    """Mark detections whose labels belong to the requested classes.
+
+    Args:
+        class_name: Detection labels in output order.
+        classes: Class names to keep.
+
+    Returns:
+        A boolean mask aligned with `class_name`.
+
+    Example:
+        ```pycon
+        >>> _class_keep_mask(np.array(["dog", "cat"]), ["cat"]).tolist()
+        [False, True]
+
+        ```
+    """
+    return np.array([name in classes for name in class_name], dtype=bool)
+
+
 def _filter_by_classes(
     xyxy: npt.NDArray[Any],
     class_name: npt.NDArray[Any],
@@ -186,11 +240,9 @@ def _filter_by_classes(
     :func:`~supervision.detection.inference.vlm.from_paligemma`,
     :func:`~supervision.detection.inference.vlm.from_qwen_2_5_vl`,
     :func:`~supervision.detection.inference.vlm.from_deepseek_vl_2`,
-    :func:`~supervision.detection.inference.vlm.from_google_gemini_2_0`) that all filter
-    detections with
-    an identical `name in classes` mask and then derive `class_id` from
-    `classes.index(name)` - extracting it once keeps that mask/index pairing from
-    drifting between callers.
+    :func:`~supervision.detection.inference.vlm.from_google_gemini_2_0`, and
+    :func:`~supervision.detection.inference.vlm.from_kosmos_2`). These parsers
+    derive `class_id` from `classes.index(name)` for each kept label.
 
     Args:
         xyxy: Array of shape `(n, 4)` with box coordinates, aligned with
@@ -204,7 +256,7 @@ def _filter_by_classes(
             whose class name is in `classes`, where `class_id` is an array of
             shape `(n,)` with indices into `classes`.
     """
-    mask = np.array([name in classes for name in class_name], dtype=bool)
+    mask = _class_keep_mask(class_name, classes)
     xyxy = xyxy[mask]
     class_name = class_name[mask]
     # `dtype=int` matters only when every detection is filtered out: an empty list
@@ -370,6 +422,31 @@ def _find_qwen_detection_array(text: str) -> int:
     return first_array.start() if first_array else 0
 
 
+def _as_finite_box(value: Any) -> npt.NDArray[np.float64] | None:
+    """Convert four finite, float-convertible coordinates to a float64 box.
+
+    Args:
+        value: Raw box coordinates from a model response.
+
+    Returns:
+        An array of shape `(4,)`, or `None` when conversion or validation fails.
+
+    Example:
+        ```pycon
+        >>> _as_finite_box([0, 0, 10, 20]).tolist()
+        [0.0, 0.0, 10.0, 20.0]
+
+        ```
+    """
+    try:
+        box = np.asarray(value, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if box.shape != (4,) or not np.isfinite(box).all():
+        return None
+    return box
+
+
 def from_qwen_2_5_vl(
     result: str,
     input_wh: tuple[int, int],
@@ -447,11 +524,8 @@ def from_qwen_2_5_vl(
     for item in data:
         if not isinstance(item, dict) or "bbox_2d" not in item or "label" not in item:
             continue
-        try:
-            box = np.asarray(item["bbox_2d"], dtype=float)
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if box.shape != (4,) or not np.isfinite(box).all():
+        box = _as_finite_box(item["bbox_2d"])
+        if box is None:
             continue
         boxes_list.append(box)
         labels_list.append(item["label"])
@@ -567,11 +641,7 @@ def from_deepseek_vl_2(
     if classes is not None:
         xyxy, class_name, class_id = _filter_by_classes(xyxy, class_name, classes)
     else:
-        unique_classes = sorted(list(set(class_name)))
-        class_to_id = {name: i for i, name in enumerate(unique_classes)}
-        # `dtype=int` matters only when there are no detections: an empty list would
-        # otherwise make NumPy pick `float64` for an array of class indices.
-        class_id = np.array([class_to_id[name] for name in class_name], dtype=int)
+        class_id = _class_ids_by_sorted_name(class_name)
 
     return xyxy, class_id, class_name
 
@@ -710,17 +780,44 @@ def _is_valid_gemini_box(box: Any, resolution_wh: tuple[int, int]) -> bool:
     Returns:
         `True` when four float-convertible coordinates remain finite after scaling.
     """
-    try:
-        coordinates = np.asarray(box, dtype=float)
-    except (TypeError, ValueError, OverflowError):
-        return False
-    if coordinates.shape != (4,) or not np.isfinite(coordinates).all():
+    coordinates = _as_finite_box(box)
+    if coordinates is None:
         return False
     width, height = resolution_wh
     # Match denormalization so an overflowing item is filtered before assembly.
     with np.errstate(over="ignore", invalid="ignore"):
         scaled = coordinates * (np.array([height, width, height, width]) / 1000)
     return bool(np.isfinite(scaled).all())
+
+
+def _valid_gemini_items(
+    data: Iterable[Any], resolution_wh: tuple[int, int]
+) -> Iterator[dict[str, Any]]:
+    """Yield labeled Gemini items with valid boxes in response order.
+
+    Args:
+        data: Decoded Gemini response items.
+        resolution_wh: Output image width and height for overflow validation.
+
+    Yields:
+        The original dict for each item whose box stays finite after scaling.
+
+    Example:
+        ```pycon
+        >>> item = {"box_2d": [0, 0, 100, 100], "label": "cat"}
+        >>> [entry["label"] for entry in _valid_gemini_items([{}, item], (640, 480))]
+        ['cat']
+
+        ```
+    """
+    for item in data:
+        if (
+            isinstance(item, dict)
+            and "box_2d" in item
+            and "label" in item
+            and _is_valid_gemini_box(item["box_2d"], resolution_wh)
+        ):
+            yield item
 
 
 def _strip_gemini_json_fence(result: str) -> str:
@@ -901,7 +998,7 @@ def _parse_gemini_boxes(
     keep_mask: npt.NDArray[np.bool_]
 
     if classes is not None:
-        keep_mask = np.array([name in classes for name in class_name], dtype=bool)
+        keep_mask = _class_keep_mask(class_name, classes)
         xyxy = xyxy[keep_mask]
         class_name = class_name[keep_mask]
         # `dtype=int` matters only when every item is filtered out: an empty list
@@ -909,9 +1006,7 @@ def _parse_gemini_boxes(
         class_id = np.array([classes.index(name) for name in class_name], dtype=int)
     else:
         keep_mask = np.ones(len(items), dtype=bool)
-        unique_labels = sorted(set(class_name))
-        label_to_id = {label: index for index, label in enumerate(unique_labels)}
-        class_id = np.array([label_to_id[name] for name in class_name])
+        class_id = _class_ids_by_sorted_name(class_name)
 
     # Confidence is all-or-nothing like the masks, and over the same population: an
     # item dropped by `classes` must not null the scores of the items that were kept.
@@ -972,11 +1067,7 @@ def from_google_gemini_2_0(
     labels = []
     xyxy_list = []
 
-    for item in data:
-        if not isinstance(item, dict) or "box_2d" not in item or "label" not in item:
-            continue
-        if not _is_valid_gemini_box(item["box_2d"], (w, h)):
-            continue
+    for item in _valid_gemini_items(data, (w, h)):
         labels.append(item["label"])
         box = item["box_2d"]
         # Gemini bbox order is [y_min, x_min, y_max, x_max]
@@ -1058,14 +1149,7 @@ def from_google_gemini_2_5(
     if not isinstance(data, list):
         return empty_result
 
-    items = [
-        item
-        for item in data
-        if isinstance(item, dict)
-        and "box_2d" in item
-        and "label" in item
-        and _is_valid_gemini_box(item["box_2d"], (w, h))
-    ]
+    items = list(_valid_gemini_items(data, (w, h)))
     if not items:
         return empty_result
 
@@ -1245,14 +1329,7 @@ def from_google_gemini_3_6(
             None,
         )
 
-    items = [
-        item
-        for item in payload["boxes"]
-        if isinstance(item, dict)
-        and "box_2d" in item
-        and "label" in item
-        and _is_valid_gemini_box(item["box_2d"], (w, h))
-    ]
+    items = list(_valid_gemini_items(payload["boxes"], (w, h)))
     xyxy, class_id, class_name, confidence, keep_mask = _parse_gemini_boxes(
         items, resolution_wh, classes
     )
@@ -1460,10 +1537,6 @@ def from_kosmos_2(
     if classes is not None:
         xyxy, class_name, class_id = _filter_by_classes(xyxy, class_name, classes)
     else:
-        unique_classes = sorted(set(class_name_list))
-        class_to_id = {name: i for i, name in enumerate(unique_classes)}
-        # `dtype=int` matters only when there are no detections: an empty list would
-        # otherwise make NumPy pick `float64` for an array of class indices.
-        class_id = np.array([class_to_id[name] for name in class_name], dtype=int)
+        class_id = _class_ids_by_sorted_name(class_name, source_names=class_name_list)
 
     return xyxy, class_id, class_name
