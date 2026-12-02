@@ -27,13 +27,16 @@ src/supervision/
 │   ├── overlap/         — IoU, NMS, NMM, fusion, matching
 │   ├── zones/           — LineZone, PolygonZone
 │   └── inference/       — VLM connectors (Florence-2, Gemini, Qwen, PaliGemma), InferenceSlicer, framework adapters
-├── io/                  — CSVSink, JSONSink
+├── image/               — image types, cv2/PIL conversion, pixel ops (crop, resize, letterbox, tint)
+├── visual/              — Color, ColorPalette, drawing primitives, notebook plots, ImageWindow
+├── io/                  — CSVSink, JSONSink, ImageSink, VideoSink, file and video helpers
 ├── annotators/core.py   — BoxAnnotator, MaskAnnotator, LabelAnnotator, … each: .annotate(scene, detections)
 ├── key_points/          — KeyPoints, EdgeAnnotator, VertexAnnotator (use this, NOT keypoint/ — see §4)
 ├── tracker/             — DEPRECATED
 ├── dataset/core.py      — DetectionDataset / ClassificationDataset (YOLO / COCO / Pascal VOC)
 ├── geometry/core.py     — Point, Rect, Vector, Position
 ├── metrics/             — mAP, confusion matrix (requires --extra metrics)
+├── draw/                — DEPRECATED shims (moved to image/, visual/)
 ├── utils/internal.py    — warn_deprecated, deprecated_parameter, internal helpers
 └── config.py            — string constants; always import from here, never use literals
 ```
