@@ -1086,3 +1086,131 @@ def test_filter_segments_by_distance_sweep(
         )
         assert expected_result is not None
         assert np.array_equal(result, expected_result)
+
+
+def _mask_with_main_block_and_pixel(
+    offset_xy: tuple[int, int],
+) -> npt.NDArray[np.bool_]:
+    """Return a 10x10 main block and one pixel offset from its bottom-right pixel."""
+    offset_x, offset_y = offset_xy
+    mask = np.zeros((10 + offset_y + 1, 10 + offset_x + 1), dtype=bool)
+    mask[0:10, 0:10] = True
+    mask[9 + offset_y, 9 + offset_x] = True
+    return mask
+
+
+def _filter_segments_by_nearest_pixel_distance(
+    mask: npt.NDArray[np.bool_], threshold: float
+) -> npt.NDArray[np.bool_]:
+    """Reference edge filter: compare every pixel pair of two components."""
+    points = np.argwhere(mask)
+    # Group pixels into 8-connected components with a small union-find.
+    parent = np.arange(len(points))
+
+    def find(index: int) -> int:
+        """Return the root of a pixel's component."""
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = int(parent[index])
+        return index
+
+    touching = np.abs(points[:, None, :] - points[None, :, :]).max(axis=2) <= 1
+    for first, second in np.argwhere(np.triu(touching, k=1)):
+        parent[find(int(first))] = find(int(second))
+    roots = np.array([find(index) for index in range(len(points))])
+    components = [points[roots == root] for root in np.unique(roots)]
+    # Largest first; equal areas fall back to the leftmost, then topmost box.
+    main = min(
+        components,
+        key=lambda pixels: (-len(pixels), pixels[:, 1].min(), pixels[:, 0].min()),
+    )
+    result = np.zeros_like(mask)
+    for pixels in components:
+        gaps = np.sqrt(((pixels[:, None, :] - main[None, :, :]) ** 2).sum(axis=2))
+        if gaps.min() <= threshold:
+            result[pixels[:, 0], pixels[:, 1]] = True
+    return result
+
+
+class TestFilterSegmentsByDistanceEdgeMode:
+    """Edge mode measures the Euclidean distance between the nearest pixels."""
+
+    @pytest.mark.parametrize(
+        ("offset_xy", "absolute_distance", "expected_kept"),
+        [
+            pytest.param((104, 0), 100.0, False, id="horizontal-104-beyond-100"),
+            pytest.param((0, 104), 100.0, False, id="vertical-104-beyond-100"),
+            pytest.param((100, 0), 100.0, True, id="horizontal-100-at-100"),
+            pytest.param((88, 44), 100.0, True, id="oblique-98.39-within-100"),
+            pytest.param((72, 72), 100.0, False, id="diagonal-101.82-beyond-100"),
+            pytest.param((70, 70), 100.0, True, id="diagonal-98.99-within-100"),
+            pytest.param((3, 4), 5.0, True, id="three-four-five-at-5"),
+            pytest.param((3, 4), 4.99, False, id="three-four-five-beyond-4.99"),
+            pytest.param((23, 0), 22.0, False, id="horizontal-23-beyond-22"),
+            pytest.param((30, 20), 1e300, True, id="huge-finite-threshold"),
+            pytest.param((30, 20), 0.0, False, id="zero-threshold"),
+            pytest.param((30, 20), 0.5, False, id="fraction-below-one-pixel"),
+        ],
+    )
+    def test_segment_is_kept_only_within_euclidean_distance(
+        self,
+        offset_xy: tuple[int, int],
+        absolute_distance: float,
+        expected_kept: bool,
+    ) -> None:
+        """A segment is kept exactly when its nearest pixel is within the threshold."""
+        mask = _mask_with_main_block_and_pixel(offset_xy)
+        offset_x, offset_y = offset_xy
+
+        result = filter_segments_by_distance(
+            mask=mask, absolute_distance=absolute_distance, mode="edge"
+        )
+
+        assert bool(result[9 + offset_y, 9 + offset_x]) is expected_kept
+        assert result[0:10, 0:10].all()
+
+    def test_keeps_nearer_segment_and_removes_farther_one(self) -> None:
+        """Of two segments, the one closer to the main component survives."""
+        mask = np.zeros((60, 130), dtype=bool)
+        mask[0:10, 0:10] = True
+        mask[5, 113] = True  # 104 px right of the main block
+        mask[53, 97] = True  # 88 px right and 44 px down: 98.39 px away
+        expected = mask.copy()
+        expected[5, 113] = False
+
+        result = filter_segments_by_distance(mask, absolute_distance=100, mode="edge")
+
+        np.testing.assert_array_equal(result, expected)
+
+    def test_relative_distance_uses_same_euclidean_measure(self) -> None:
+        """A relative threshold is compared with the exact pixel distance too."""
+        mask = _mask_with_main_block_and_pixel((104, 0))
+        diagonal = float(np.hypot(*mask.shape))
+
+        result = filter_segments_by_distance(
+            mask=mask, relative_distance=100.0 / diagonal, mode="edge"
+        )
+
+        assert not result[9, 113]
+
+    def test_matches_nearest_pixel_reference_on_seeded_masks(self) -> None:
+        """Agree with a brute-force nearest-pixel filter on random block masks."""
+        rng = np.random.default_rng(20261127)
+        thresholds = [0.0, 1.0, 1.5, 2.0, 2.83, 3.0, 5.0, 7.08, 10.0, 14.2]
+
+        for _ in range(200):
+            height, width = (int(side) for side in rng.integers(4, 30, size=2))
+            mask = np.zeros((height, width), dtype=bool)
+            for _ in range(int(rng.integers(1, 6))):
+                top, left = int(rng.integers(0, height)), int(rng.integers(0, width))
+                block_height, block_width = (int(s) for s in rng.integers(1, 5, size=2))
+                mask[top : top + block_height, left : left + block_width] = True
+            threshold = float(rng.choice(thresholds))
+
+            result = filter_segments_by_distance(
+                mask=mask, absolute_distance=threshold, mode="edge"
+            )
+
+            np.testing.assert_array_equal(
+                result, _filter_segments_by_nearest_pixel_distance(mask, threshold)
+            )
