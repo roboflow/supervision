@@ -6,8 +6,8 @@ import numpy.typing as npt
 import pytest
 from PIL import Image, ImageChops
 
-from supervision.draw.color import Color
-from supervision.utils.conversion import (
+from supervision.visual.color import Color
+from supervision.image.conversion import (
     _palette_index_patch,
     cv2_to_pillow,
     ensure_cv2_image_for_standalone_function,

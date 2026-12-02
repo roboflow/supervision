@@ -14,7 +14,7 @@ import numpy.typing as npt
 import pytest
 
 from supervision import _cv2 as cv2
-from supervision.utils.video import (
+from supervision.io.video import (
     FPSMonitor,
     VideoInfo,
     VideoSink,
@@ -84,7 +84,7 @@ class TestVideoGeneratorSetupCleanup:
         getattr(capture, operation).side_effect = setup_error
         if release_fails:
             capture.release.side_effect = cleanup_error
-        monkeypatch.setattr("supervision.utils.video.logger.handlers", [caplog.handler])
+        monkeypatch.setattr("supervision.io.video.logger.handlers", [caplog.handler])
         frames = get_video_frames_generator(
             dummy_video_path,
             start=1,
@@ -359,9 +359,9 @@ class TestProcessVideoReaderCancellation:
             return frame
 
         monkeypatch.setattr(
-            "supervision.utils.video.get_video_frames_generator", CloseFailingGenerator
+            "supervision.io.video.get_video_frames_generator", CloseFailingGenerator
         )
-        monkeypatch.setattr("supervision.utils.video.logger.handlers", [caplog.handler])
+        monkeypatch.setattr("supervision.io.video.logger.handlers", [caplog.handler])
         expected_error = {
             "cleanup": RuntimeError,
             "callback": ValueError,
@@ -438,7 +438,7 @@ class TestProcessVideoReaderCancellation:
                     raise cleanup_error
 
         monkeypatch.setattr(cv2, "VideoCapture", FailingCapture)
-        monkeypatch.setattr("supervision.utils.video.logger.handlers", [caplog.handler])
+        monkeypatch.setattr("supervision.io.video.logger.handlers", [caplog.handler])
 
         with pytest.raises(RuntimeError) as exc_info:
             _run_process_video_with_deadline(
@@ -526,9 +526,9 @@ class TestProcessVideoReaderCancellation:
 
         monkeypatch.setattr(cv2, "VideoWriter", ReleaseFailingWriter)
         monkeypatch.setattr(
-            "supervision.utils.video.get_video_frames_generator", frames
+            "supervision.io.video.get_video_frames_generator", frames
         )
-        monkeypatch.setattr("supervision.utils.video.logger.handlers", [caplog.handler])
+        monkeypatch.setattr("supervision.io.video.logger.handlers", [caplog.handler])
         expected_error = {
             "callback": ValueError,
             "interrupt": KeyboardInterrupt,
@@ -653,10 +653,10 @@ class TestProcessVideoReaderCancellation:
 
         queues = iter([ReadQueue(maxsize=1), WriteQueue()])
         monkeypatch.setattr(
-            "supervision.utils.video.Queue", lambda maxsize: next(queues)
+            "supervision.io.video.Queue", lambda maxsize: next(queues)
         )
         monkeypatch.setattr(
-            "supervision.utils.video.get_video_frames_generator", frames
+            "supervision.io.video.get_video_frames_generator", frames
         )
         monkeypatch.setattr(VideoSink, "write_frame", fail_write)
         expected_error = RuntimeError if failure_path == "writer" else ValueError
@@ -751,13 +751,13 @@ def test_process_video_enqueues_writer_sentinel_and_waits_for_writer(
     queue_factory_calls = iter([read_queue, write_queue])
 
     monkeypatch.setattr(
-        "supervision.utils.video.Queue",
+        "supervision.io.video.Queue",
         lambda *args, **kwargs: next(queue_factory_calls),
     )
-    monkeypatch.setattr("supervision.utils.video.threading.Thread", FakeThread)
-    monkeypatch.setattr("supervision.utils.video.VideoSink", FakeVideoSink)
+    monkeypatch.setattr("supervision.io.video.threading.Thread", FakeThread)
+    monkeypatch.setattr("supervision.io.video.VideoSink", FakeVideoSink)
     monkeypatch.setattr(
-        "supervision.utils.video.VideoInfo.from_video_path",
+        "supervision.io.video.VideoInfo.from_video_path",
         lambda video_path: SimpleNamespace(total_frames=2),
     )
 
@@ -842,9 +842,9 @@ def test_process_video_retries_full_queue_sentinel_after_writer_recovers(
         finally:
             process_finished.set()
 
-    monkeypatch.setattr("supervision.utils.video.Queue", recording_queue)
+    monkeypatch.setattr("supervision.io.video.Queue", recording_queue)
     monkeypatch.setattr(
-        "supervision.utils.video.VideoSink.write_frame", blocked_write_frame
+        "supervision.io.video.VideoSink.write_frame", blocked_write_frame
     )
     recovery_thread = threading.Thread(target=recover_backend, daemon=True)
     recovery_thread.start()
@@ -956,13 +956,13 @@ def test_process_video_does_not_drain_reader_queue_after_callback_failure(
     queue_factory_calls = iter([read_queue, write_queue])
 
     monkeypatch.setattr(
-        "supervision.utils.video.Queue",
+        "supervision.io.video.Queue",
         lambda *args, **kwargs: next(queue_factory_calls),
     )
-    monkeypatch.setattr("supervision.utils.video.threading.Thread", FakeThread)
-    monkeypatch.setattr("supervision.utils.video.VideoSink", FakeVideoSink)
+    monkeypatch.setattr("supervision.io.video.threading.Thread", FakeThread)
+    monkeypatch.setattr("supervision.io.video.VideoSink", FakeVideoSink)
     monkeypatch.setattr(
-        "supervision.utils.video.VideoInfo.from_video_path",
+        "supervision.io.video.VideoInfo.from_video_path",
         lambda video_path: SimpleNamespace(total_frames=1),
     )
 
@@ -1081,7 +1081,7 @@ def test_process_video_max_frames_caps_read_when_frame_count_is_unknown(
 ) -> None:
     """A non-positive frame count leaves max_frames as the only cap on the read."""
     monkeypatch.setattr(
-        "supervision.utils.video.VideoInfo.from_video_path",
+        "supervision.io.video.VideoInfo.from_video_path",
         lambda video_path: VideoInfo(width=640, height=480, fps=25, total_frames=-1),
     )
     processed_indices: list[int] = []
@@ -1112,7 +1112,7 @@ def test_process_video_propagates_reader_thread_errors(
         raise OSError("decode failed")
 
     monkeypatch.setattr(
-        "supervision.utils.video.get_video_frames_generator", failing_generator
+        "supervision.io.video.get_video_frames_generator", failing_generator
     )
 
     with pytest.raises(RuntimeError, match="Reader thread raised") as exc_info:
@@ -1137,7 +1137,7 @@ def test_process_video_propagates_writer_thread_errors(
         raise OSError("write failed")
 
     monkeypatch.setattr(
-        "supervision.utils.video.VideoSink.write_frame", failing_write_frame
+        "supervision.io.video.VideoSink.write_frame", failing_write_frame
     )
 
     with pytest.raises(RuntimeError, match="Writer thread raised") as exc_info:
@@ -1201,9 +1201,9 @@ def test_process_video_waits_for_delayed_writer_failure_before_releasing_sink(
             process_finished.set()
 
     monkeypatch.setattr(
-        "supervision.utils.video.VideoSink.write_frame", delayed_write_frame
+        "supervision.io.video.VideoSink.write_frame", delayed_write_frame
     )
-    monkeypatch.setattr("supervision.utils.video.VideoSink.__exit__", recording_exit)
+    monkeypatch.setattr("supervision.io.video.VideoSink.__exit__", recording_exit)
     process_thread = threading.Thread(target=run_process_video, daemon=True)
     process_thread.start()
 
@@ -1423,7 +1423,7 @@ class TestVideoInfoFrameRate:
         self, dummy_video_path: str
     ) -> None:
         """A 25 fps video is read from metadata alone, without sampling frames."""
-        with patch("supervision.utils.video._measure_fps") as measure_fps:
+        with patch("supervision.io.video._measure_fps") as measure_fps:
             VideoInfo.from_video_path(dummy_video_path)
 
         measure_fps.assert_not_called()
@@ -1593,7 +1593,7 @@ def test_get_video_frames_generator_releases_on_early_break(
 
     fake_capture = FakeCapture()
     monkeypatch.setattr(
-        "supervision.utils.video._validate_and_setup_video",
+        "supervision.io.video._validate_and_setup_video",
         lambda *args, **kwargs: (fake_capture, 0, 100),
     )
 
@@ -1715,7 +1715,7 @@ def test_get_video_frames_generator_prefetch_reader_outlives_join(
 
     slow_capture = SlowCapture()
     monkeypatch.setattr(
-        "supervision.utils.video._validate_and_setup_video",
+        "supervision.io.video._validate_and_setup_video",
         lambda *args, **kwargs: (slow_capture, 0, 100),
     )
 
@@ -1769,7 +1769,7 @@ def test_get_video_frames_generator_prefetch_yields_buffered_frames_before_error
 
     fake_capture = FailAfterNCapture(good_reads=3)
     monkeypatch.setattr(
-        "supervision.utils.video._validate_and_setup_video",
+        "supervision.io.video._validate_and_setup_video",
         lambda *args, **kwargs: (fake_capture, 0, 100),
     )
 
@@ -1813,7 +1813,7 @@ def test_get_video_frames_generator_prefetch_zero_frame_video(
             pass
 
     monkeypatch.setattr(
-        "supervision.utils.video._validate_and_setup_video",
+        "supervision.io.video._validate_and_setup_video",
         lambda *args, **kwargs: (EmptyCapture(), 0, 100),
     )
 
@@ -1838,7 +1838,7 @@ def test_fps_monitor_uses_frame_intervals(monkeypatch: pytest.MonkeyPatch) -> No
     """FPSMonitor must divide elapsed time by intervals, not sample count."""
     timestamps = iter([0.0, 0.5, 1.0])
     monkeypatch.setattr(
-        "supervision.utils.video.time.monotonic", lambda: next(timestamps)
+        "supervision.io.video.time.monotonic", lambda: next(timestamps)
     )
 
     fps_monitor = FPSMonitor()
@@ -1860,7 +1860,7 @@ def test_process_video_preserve_audio_calls_mux(
     """
     target_path = str(tmp_path / "target_audio.mp4")
 
-    with patch("supervision.utils.video._mux_audio") as mock_mux:
+    with patch("supervision.io.video._mux_audio") as mock_mux:
         process_video(
             source_path=dummy_video_path,
             target_path=target_path,
@@ -1883,7 +1883,7 @@ def test_process_video_no_audio_by_default(
     """
     target_path = str(tmp_path / "target_no_audio.mp4")
 
-    with patch("supervision.utils.video._mux_audio") as mock_mux:
+    with patch("supervision.io.video._mux_audio") as mock_mux:
         process_video(
             source_path=dummy_video_path,
             target_path=target_path,
@@ -2009,7 +2009,7 @@ def test_get_video_frames_generator_reads_past_unreliable_frame_count(
 ) -> None:
     """Frames are read until the stream ends, not until the estimated frame count."""
     monkeypatch.setattr(
-        "supervision.utils.video.cv2.VideoCapture",
+        "supervision.io.video.cv2.VideoCapture",
         lambda source_path: _UnreliableCountCapture(
             frame_count=5, reported_count=reported_count
         ),
@@ -2025,7 +2025,7 @@ def test_get_video_frames_generator_rejects_end_past_positive_frame_count(
 ) -> None:
     """An `end` past a positive reported frame count raises on first iteration."""
     monkeypatch.setattr(
-        "supervision.utils.video.cv2.VideoCapture",
+        "supervision.io.video.cv2.VideoCapture",
         lambda source_path: _UnreliableCountCapture(frame_count=5, reported_count=5),
     )
     frames = get_video_frames_generator("recording.webm", end=6)
@@ -2054,7 +2054,7 @@ def test_get_video_frames_generator_seeks_to_start_past_unreliable_frame_count(
 ) -> None:
     """The first frame yielded is `start` even when the count cannot bound it."""
     monkeypatch.setattr(
-        "supervision.utils.video.cv2.VideoCapture",
+        "supervision.io.video.cv2.VideoCapture",
         lambda source_path: _UnreliableCountCapture(
             frame_count=5, reported_count=reported_count
         ),
@@ -2094,7 +2094,7 @@ def test_video_range_does_not_decode_past_end(
             return super().read()
 
     monkeypatch.setattr(
-        "supervision.utils.video.cv2.VideoCapture",
+        "supervision.io.video.cv2.VideoCapture",
         lambda source_path: Capture(frame_count=5, reported_count=5),
     )
 
@@ -2128,7 +2128,7 @@ def test_empty_video_frame_range_does_not_seek_or_decode(
             raise OSError("unexpected seek")
 
     monkeypatch.setattr(
-        "supervision.utils.video.cv2.VideoCapture",
+        "supervision.io.video.cv2.VideoCapture",
         lambda source_path: Capture(frame_count=5, reported_count=reported_count),
     )
 

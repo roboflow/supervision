@@ -7,7 +7,7 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.detection.core import Detections
-from supervision.draw.color import LEGACY_COLOR_PALETTE
+from supervision.visual.color import LEGACY_COLOR_PALETTE
 from supervision.metrics._confusion_matrix import (
     _ConfusionMatrixMetric,
     _format_result,

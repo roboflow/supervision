@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from supervision.draw.color import LEGACY_COLOR_PALETTE
+from supervision.visual.color import LEGACY_COLOR_PALETTE
 from supervision.metrics.core import MetricResult, _score_bar_label
 from supervision.metrics.keypoint_mean_average_precision import (
     KeyPointMeanAveragePrecisionResult,

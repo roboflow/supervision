@@ -32,7 +32,7 @@ from supervision.dataset.utils import (
 from supervision.detection.shapes._typing import _DetectionDataType
 from supervision.detection.shapes.boxes import _sort_box_corners, denormalize_boxes
 from supervision.key_points.core import KeyPoints
-from supervision.utils.file import (
+from supervision.io.file import (
     list_files_with_extensions,
     read_txt_file,
     save_text_file,

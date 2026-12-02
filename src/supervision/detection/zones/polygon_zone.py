@@ -18,7 +18,7 @@ from supervision.detection.shapes.converters import (
     polygon_to_mask,
     xyxy_to_polygons,
 )
-from supervision.draw.color import Color
+from supervision.visual.color import Color
 from supervision.draw.utils import (
     _map_to_drawing_coordinates,
     draw_filled_polygon,

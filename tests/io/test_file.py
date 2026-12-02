@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import requests
 
-from supervision.utils.file import (
+from supervision.io.file import (
     _download_to_file,
     _normalize_http_url,
     list_files_with_extensions,
@@ -79,7 +79,7 @@ class TestDownloadToFile:
         response.raise_for_status.return_value = None
 
         # when
-        with patch("supervision.utils.file.requests.get", return_value=response) as get:
+        with patch("supervision.io.file.requests.get", return_value=response) as get:
             _download_to_file("https://example.com/file.bin", target)
 
         # then
@@ -102,7 +102,7 @@ class TestDownloadToFile:
 
         # when / then
         with (
-            patch("supervision.utils.file.requests.get", return_value=response),
+            patch("supervision.io.file.requests.get", return_value=response),
             pytest.raises(requests.HTTPError, match="404"),
         ):
             _download_to_file("https://example.com/file.bin", target)

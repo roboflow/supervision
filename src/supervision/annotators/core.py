@@ -41,8 +41,8 @@ from supervision.detection.shapes.converters import (
     xyxy_to_polygons,
 )
 from supervision.detection.shapes.masks import _masks_to_roi
-from supervision.draw.base import ImageType
-from supervision.draw.color import Color, ColorPalette
+from supervision.image.types import ImageType
+from supervision.visual.color import Color, ColorPalette
 from supervision.draw.utils import (
     _color_for_canvas,
     _composite_coverage_over_bgra,
@@ -55,7 +55,7 @@ from supervision.draw.utils import (
     draw_text,
 )
 from supervision.geometry.core import Point, Position, Rect
-from supervision.utils.conversion import (
+from supervision.image.conversion import (
     _ensure_cv2_image_for_numpy_writes,
     ensure_cv2_image_for_class_method,
     ensure_pil_image_for_class_method,
@@ -159,10 +159,10 @@ def _load_icon_from_path(
 def _normalize_color_input(color: Color | ColorPalette | str) -> Color | ColorPalette:
     """Normalize accepted color inputs to internal color objects.
 
-    Accepts :class:`~supervision.draw.color.Color`,
-    :class:`~supervision.draw.color.ColorPalette`, or hex string input. Hex strings are
+    Accepts :class:`~supervision.visual.color.Color`,
+    :class:`~supervision.visual.color.ColorPalette`, or hex string input. Hex strings are
     parsed via :func:`~supervision.annotators.utils.hex_to_rgba` and converted to
-    :class:`~supervision.draw.color.Color` (alpha channel is ignored because annotator
+    :class:`~supervision.visual.color.Color` (alpha channel is ignored because annotator
     drawing uses RGB/BGR colors).
     """
     if isinstance(color, str):
@@ -590,7 +590,7 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
     channel, as :func:`~supervision.draw.utils._color_for_canvas` does, so rich
     labels match what the other annotators draw on the same scene. Integer modes
     deeper than 8 bits scale it by 257, the mapping of 0-255 onto 0-65535 that
-    :func:`~supervision.utils.conversion.ensure_cv2_image_for_class_method` applies.
+    :func:`~supervision.image.conversion.ensure_cv2_image_for_class_method` applies.
 
     Args:
         color: Color to draw.

@@ -6,9 +6,9 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
-from supervision.draw.base import ImageType
-from supervision.draw.color import ColorPalette
-from supervision.utils.conversion import ensure_cv2_image_for_class_method
+from supervision.image.types import ImageType
+from supervision.visual.color import ColorPalette
+from supervision.image.conversion import ensure_cv2_image_for_class_method
 from supervision.utils.internal import _to_numpy
 
 #: Widest range of class ids, from the smallest to the largest in one map, that the

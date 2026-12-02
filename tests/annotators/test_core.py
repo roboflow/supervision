@@ -33,7 +33,7 @@ from supervision.annotators.core import (
 )
 from supervision.annotators.utils import ColorLookup
 from supervision.detection.core import Detections
-from supervision.draw.color import Color, ColorPalette
+from supervision.visual.color import Color, ColorPalette
 from supervision.geometry.core import Position
 from tests.helpers import _create_detections, assert_image_mostly_same
 

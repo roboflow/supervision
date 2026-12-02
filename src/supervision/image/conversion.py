@@ -8,7 +8,7 @@ import numpy.typing as npt
 from PIL import Image
 
 from supervision import _cv2 as cv2
-from supervision.draw.base import ImageType
+from supervision.image.types import ImageType
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -38,7 +38,7 @@ def ensure_cv2_image_for_class_method(
 def _ensure_cv2_image_for_numpy_writes(annotate_func: F) -> F:
     """Decorates annotators that handle NumPy views of the scene themselves.
 
-    Like :func:`~supervision.utils.conversion.ensure_cv2_image_for_class_method`, but a
+    Like :func:`~supervision.image.conversion.ensure_cv2_image_for_class_method`, but a
     NumPy view is passed through without a frame copy, because these annotators write
     into the scene only through NumPy, call OpenCV only to read the scene or to draw
     into their own scratch arrays, or draw through
@@ -139,7 +139,7 @@ def _draw_into_region(
     of its top-left pixel in the scene, and draws with coordinates shifted by it.
     When OpenCV cannot draw into the layout of `scene`, only the region is copied
     and written back, instead of the whole frame as in
-    :func:`~supervision.utils.conversion._draw_into_scene`. Otherwise `draw` gets the
+    :func:`~supervision.image.conversion._draw_into_scene`. Otherwise `draw` gets the
     whole scene, unless `crop` asks for the region, and a callable `region` is only
     evaluated when the region is used.
     """
@@ -238,7 +238,7 @@ def _paste_annotated_pixels(
     """Write the pixels an annotator changed back into the Pillow scene in place.
 
     Annotators draw on the 8-bit BGR or grayscale copy
-    :func:`~supervision.utils.conversion.pillow_to_cv2` makes of the scene. Pasting
+    :func:`~supervision.image.conversion.pillow_to_cv2` makes of the scene. Pasting
     that whole copy back would replace every pixel with its 8-bit round trip, so a
     transparent RGBA or LA background turned opaque and a 16-bit image lost its low
     byte. Only the changed pixels are pasted; the rest keep their original values.
@@ -488,7 +488,7 @@ def pillow_to_cv2(image: Image.Image) -> npt.NDArray[np.uint8]:
     Examples:
         ```pycon
         >>> from PIL import Image
-        >>> from supervision.utils.conversion import pillow_to_cv2
+        >>> from supervision.image.conversion import pillow_to_cv2
         >>> image = Image.new("RGB", (10, 10), color=(255, 0, 0))
         >>> scene = pillow_to_cv2(image)
         >>> scene.shape
@@ -547,7 +547,7 @@ def cv2_to_pillow(image: npt.NDArray[np.uint8]) -> Image.Image:
     Examples:
         ```pycon
         >>> import numpy as np
-        >>> from supervision.utils.conversion import cv2_to_pillow
+        >>> from supervision.image.conversion import cv2_to_pillow
         >>> scene = np.zeros((10, 10, 3), dtype=np.uint8)
         >>> scene[:, :, 2] = 255
         >>> image = cv2_to_pillow(scene)

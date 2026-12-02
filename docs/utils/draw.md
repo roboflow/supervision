@@ -59,16 +59,16 @@ comments: true
 :::supervision.draw.utils.calculate_optimal_line_thickness
 
 <div class="md-typeset">
-    <h2><a href="#supervision.draw.color.Color">Color</a></h2>
+    <h2><a href="#supervision.visual.color.Color">Color</a></h2>
 </div>
 
-:::supervision.draw.color.Color
+:::supervision.visual.color.Color
 
 <div class="md-typeset">
-    <h2><a href="#supervision.draw.color.ColorPalette">ColorPalette</a></h2>
+    <h2><a href="#supervision.visual.color.ColorPalette">ColorPalette</a></h2>
 </div>
 
-:::supervision.draw.color.ColorPalette
+:::supervision.visual.color.ColorPalette
 
 <div class="md-typeset">
     <h2><a href="#supervision.annotators.utils.hex_to_rgba">hex_to_rgba</a></h2>

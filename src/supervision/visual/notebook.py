@@ -3,8 +3,8 @@ import numpy.typing as npt
 from PIL import Image
 
 from supervision import _cv2 as cv2
-from supervision.draw.base import ImageType
-from supervision.utils.conversion import pillow_to_cv2
+from supervision.image.types import ImageType
+from supervision.image.conversion import pillow_to_cv2
 from supervision.utils.image import _is_single_channel
 
 

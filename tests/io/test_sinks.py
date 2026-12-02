@@ -9,7 +9,7 @@ from PIL import Image
 
 import supervision as sv
 from supervision import _cv2 as cv2
-from supervision.utils.video import VideoInfo
+from supervision.io.video import VideoInfo
 
 
 def _can_create_symlink() -> bool:

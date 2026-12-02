@@ -64,7 +64,7 @@ from supervision.dataset.utils import (
 )
 from supervision.detection.core import Detections
 from supervision.key_points.core import KeyPoints
-from supervision.utils.file import save_yaml_file
+from supervision.io.file import save_yaml_file
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,

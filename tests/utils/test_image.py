@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 
 from supervision import _cv2 as cv2
 from supervision._cv2._image import _imdecode, _resize
-from supervision.draw.color import Color
+from supervision.visual.color import Color
 from supervision.utils.image import (
     ImageSink,
     _overlay_image,
@@ -40,7 +40,7 @@ class TestLoadImageFromUrl:
         response.raise_for_status.return_value = None
 
         with (
-            patch("supervision.utils.file.requests.get", return_value=response),
+            patch("supervision.io.file.requests.get", return_value=response),
             patch("supervision.utils.image.cv2.imdecode", side_effect=_imdecode),
         ):
             result = load_image_from_url(
@@ -63,7 +63,7 @@ class TestLoadImageFromUrl:
         response.raise_for_status.return_value = None
 
         # when
-        with patch("supervision.utils.file.requests.get", return_value=response) as get:
+        with patch("supervision.io.file.requests.get", return_value=response) as get:
             result = load_image_from_url(
                 "https://media.roboflow.com/quickstart/dog.jpeg",
                 cache_dir=tmp_path,
@@ -90,7 +90,7 @@ class TestLoadImageFromUrl:
         response.raise_for_status.return_value = None
 
         # when
-        with patch("supervision.utils.file.requests.get", return_value=response) as get:
+        with patch("supervision.io.file.requests.get", return_value=response) as get:
             first_result = load_image_from_url(
                 "https://media.roboflow.com/quickstart/dog.jpeg",
                 cache_dir=tmp_path,
@@ -119,7 +119,7 @@ class TestLoadImageFromUrl:
 
         # when
         with patch(
-            "supervision.utils.file.requests.get",
+            "supervision.io.file.requests.get",
             side_effect=[first_response, second_response],
         ) as get:
             first_result = load_image_from_url(
@@ -153,7 +153,7 @@ class TestLoadImageFromUrl:
 
         # when
         with patch(
-            "supervision.utils.file.requests.get",
+            "supervision.io.file.requests.get",
             side_effect=[first_response, second_response],
         ) as get:
             cached_result = load_image_from_url(
@@ -184,7 +184,7 @@ class TestLoadImageFromUrl:
 
         # when
         with patch(
-            "supervision.utils.file.requests.get",
+            "supervision.io.file.requests.get",
             side_effect=[first_response, second_response],
         ) as get:
             load_image_from_url(
@@ -211,7 +211,7 @@ class TestLoadImageFromUrl:
 
         # when / then
         with (
-            patch("supervision.utils.file.requests.get", return_value=response),
+            patch("supervision.io.file.requests.get", return_value=response),
             pytest.raises(ValueError, match="could not be decoded into image"),
         ):
             load_image_from_url(
@@ -227,7 +227,7 @@ class TestLoadImageFromUrl:
 
         # when / then
         with (
-            patch("supervision.utils.file.requests.get", side_effect=request_error),
+            patch("supervision.io.file.requests.get", side_effect=request_error),
             pytest.raises(requests.RequestException, match="boom"),
         ):
             load_image_from_url(
@@ -238,7 +238,7 @@ class TestLoadImageFromUrl:
     def test_rejects_non_http_url(self) -> None:
         """Non-HTTP URLs are rejected before making a request."""
         # given
-        with patch("supervision.utils.file.requests.get") as get:
+        with patch("supervision.io.file.requests.get") as get:
             # when / then
             with pytest.raises(ValueError, match="HTTP"):
                 load_image_from_url("file:///tmp/image.jpg")

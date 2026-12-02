@@ -17,7 +17,7 @@ from supervision import (
     _cv2,
 )
 from supervision.detection.zones.line_zone import cross_product
-from supervision.draw.color import Color
+from supervision.visual.color import Color
 from supervision.geometry.core import Point, Position, Vector
 from supervision.utils.internal import SupervisionWarnings
 from tests.helpers import (

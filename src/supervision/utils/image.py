@@ -15,13 +15,13 @@ import numpy.typing as npt
 from PIL import Image
 
 from supervision import _cv2 as cv2
-from supervision.draw.base import ImageType
-from supervision.draw.color import Color, unify_to_bgr
+from supervision.image.types import ImageType
+from supervision.visual.color import Color, unify_to_bgr
 from supervision.draw.utils import _composite_over_bgra
-from supervision.utils.conversion import (
+from supervision.image.conversion import (
     ensure_cv2_image_for_standalone_function,
 )
-from supervision.utils.file import (
+from supervision.io.file import (
     SUPERVISION_CACHE_DIR,
     _download_to_file,
     _normalize_http_url,
@@ -453,7 +453,7 @@ def letterbox_image(
             arrays of shape ``(H, W)`` or ``(H, W, 1)``, or a PIL ``Image``.
         resolution_wh: Target resolution as `(width, height)`.
         color: Padding color. If tuple, should be in BGR format.
-            Defaults to :attr:`~supervision.draw.color.Color.BLACK`.
+            Defaults to :attr:`~supervision.visual.color.Color.BLACK`.
 
     Returns:
         Letterboxed image matching input type.
@@ -629,7 +629,7 @@ def tint_image(
         image: The image to tint. Accepts BGR arrays of shape ``(H, W, 3)``,
             uint8 BGRA arrays of shape ``(H, W, 4)``, grayscale arrays of shape
             ``(H, W)`` or ``(H, W, 1)``, or a PIL ``Image``.
-        color: Overlay tint color. Defaults to :attr:`~supervision.draw.color.Color.BLACK`.
+        color: Overlay tint color. Defaults to :attr:`~supervision.visual.color.Color.BLACK`.
         opacity: Blend ratio between overlay and image (0.0-1.0).
             Defaults to `0.5`. For BGRA arrays, this is the tint's alpha;
             the alpha component of `color` is ignored.

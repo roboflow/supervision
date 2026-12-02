@@ -135,7 +135,7 @@ from supervision.detection.zones.line_zone import (
     LineZoneAnnotatorMulticlass,
 )
 from supervision.detection.zones.polygon_zone import PolygonZone, PolygonZoneAnnotator
-from supervision.draw.color import Color, ColorPalette
+from supervision.visual.color import Color, ColorPalette
 from supervision.draw.utils import (
     calculate_optimal_line_thickness,
     calculate_optimal_text_scale,
@@ -164,8 +164,8 @@ from supervision.key_points.annotators import (
 )
 from supervision.key_points.core import KeyPoints
 from supervision.metrics.detection import ConfusionMatrix
-from supervision.utils.conversion import cv2_to_pillow, pillow_to_cv2
-from supervision.utils.file import list_files_with_extensions
+from supervision.image.conversion import cv2_to_pillow, pillow_to_cv2
+from supervision.io.file import list_files_with_extensions
 from supervision.utils.image import (
     ImageSink,
     crop_image,
@@ -177,9 +177,9 @@ from supervision.utils.image import (
     scale_image,
     tint_image,
 )
-from supervision.utils.image_window import ImageWindow
-from supervision.utils.notebook import plot_image, plot_images_grid
-from supervision.utils.video import (
+from supervision.visual.window import ImageWindow
+from supervision.visual.notebook import plot_image, plot_images_grid
+from supervision.io.video import (
     FPSMonitor,
     VideoInfo,
     VideoSink,

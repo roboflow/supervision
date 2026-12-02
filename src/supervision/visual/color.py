@@ -571,7 +571,7 @@ def unify_to_bgr(color: tuple[int, int, int] | Color) -> tuple[int, int, int]:
 
     Example:
         ```pycon
-        >>> from supervision.draw.color import unify_to_bgr, Color
+        >>> from supervision.visual.color import unify_to_bgr, Color
         >>> unify_to_bgr(Color.WHITE)
         (255, 255, 255)
         >>> unify_to_bgr((0, 255, 255))

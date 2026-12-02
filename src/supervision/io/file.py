@@ -202,7 +202,7 @@ def read_txt_file(file_path: str | Path, skip_empty: bool = False) -> list[str]:
         ```pycon
         >>> import tempfile
         >>> from pathlib import Path
-        >>> from supervision.utils.file import read_txt_file, save_text_file
+        >>> from supervision.io.file import read_txt_file, save_text_file
         >>> with tempfile.TemporaryDirectory() as tmpdir:
         ...     file_path = Path(tmpdir) / "test.txt"
         ...     save_text_file(["line1", " ", "line3"], file_path)
@@ -226,7 +226,7 @@ def save_text_file(lines: list[str], file_path: str | Path) -> None:
     """Write a list of strings to a text file, each string on a new line.
 
     The file is written as UTF-8, the encoding
-    :func:`~supervision.utils.file.read_txt_file` reads.
+    :func:`~supervision.io.file.read_txt_file` reads.
 
     Args:
         lines: The list of strings to be written to the file.
@@ -253,7 +253,7 @@ def read_json_file(file_path: str | Path) -> dict[str, Any]:
         ```pycon
         >>> import tempfile
         >>> from pathlib import Path
-        >>> from supervision.utils.file import read_json_file, save_json_file
+        >>> from supervision.io.file import read_json_file, save_json_file
         >>> data = {"key": "value", "list": [1, 2, 3]}
         >>> with tempfile.TemporaryDirectory() as tmpdir:
         ...     file_path = Path(tmpdir) / "test.json"

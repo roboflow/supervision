@@ -38,7 +38,7 @@ from supervision.detection.overlap.matching import (
 )
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import xyxy_to_xywh
-from supervision.draw.color import LEGACY_COLOR_PALETTE
+from supervision.visual.color import LEGACY_COLOR_PALETTE
 from supervision.metrics.core import AveragingMethod, Metric, MetricTarget
 from supervision.metrics.mean_average_precision import (
     _mask_iou_with_jaccard,

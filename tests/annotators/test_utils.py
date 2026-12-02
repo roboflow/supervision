@@ -22,7 +22,7 @@ from supervision.annotators.utils import (
     wrap_text,
 )
 from supervision.detection.core import Detections
-from supervision.draw.color import Color, ColorPalette
+from supervision.visual.color import Color, ColorPalette
 from supervision.geometry.core import Position
 from tests.helpers import _create_detections
 
@@ -255,7 +255,7 @@ def test_resolve_color_accepts_palette_from_src_namespace() -> None:
     """Palette instances imported through src.supervision still resolve by index."""
     from importlib import import_module
 
-    SrcColorPalette = import_module("src.supervision.draw.color").ColorPalette
+    SrcColorPalette = import_module("src.supervision.visual.color").ColorPalette
 
     detections = _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[0])
 

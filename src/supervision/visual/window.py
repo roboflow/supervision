@@ -8,7 +8,7 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image
 
-from supervision.utils.conversion import cv2_to_pillow
+from supervision.image.conversion import cv2_to_pillow
 
 MouseCallback = Callable[[int, int, str], None]
 

@@ -7,14 +7,14 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
-from supervision.draw.color import Color
+from supervision.visual.color import Color
 from supervision.geometry.core import (
     CoordinatesTransformation,
     Point,
     Rect,
     _transform_points,
 )
-from supervision.utils.conversion import (
+from supervision.image.conversion import (
     _draw_into_region,
     _draw_into_scene,
     _needs_contiguous_copy,
@@ -463,7 +463,7 @@ def draw_line(
         ```pycon
         >>> import numpy as np
         >>> from supervision.draw.utils import draw_line
-        >>> from supervision.draw.color import Color
+        >>> from supervision.visual.color import Color
         >>> from supervision.geometry.core import Point
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
         >>> scene = draw_line(
@@ -516,7 +516,7 @@ def draw_rectangle(
         ```pycon
         >>> import numpy as np
         >>> from supervision.draw.utils import draw_rectangle
-        >>> from supervision.draw.color import Color
+        >>> from supervision.visual.color import Color
         >>> from supervision.geometry.core import Rect
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
         >>> rect = Rect(x=10, y=10, width=50, height=30)
@@ -577,7 +577,7 @@ def draw_filled_rectangle(
         ```pycon
         >>> import numpy as np
         >>> from supervision.draw.utils import draw_filled_rectangle
-        >>> from supervision.draw.color import Color
+        >>> from supervision.visual.color import Color
         >>> from supervision.geometry.core import Rect
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
         >>> rect = Rect(x=10, y=10, width=50, height=30)
@@ -652,7 +652,7 @@ def draw_rounded_rectangle(
         ```pycon
         >>> import numpy as np
         >>> from supervision.draw.utils import draw_rounded_rectangle
-        >>> from supervision.draw.color import Color
+        >>> from supervision.visual.color import Color
         >>> from supervision.geometry.core import Rect
         >>> scene = np.zeros((200, 300, 3), dtype=np.uint8)
         >>> rect = Rect(x=20, y=30, width=120, height=80)
@@ -735,7 +735,7 @@ def draw_polygon(
         ```pycon
         >>> import numpy as np
         >>> from supervision.draw.utils import draw_polygon
-        >>> from supervision.draw.color import Color
+        >>> from supervision.visual.color import Color
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
         >>> polygon = np.array([[10, 10], [90, 10], [90, 90], [10, 90]])
         >>> scene = draw_polygon(scene, polygon, color=Color.RED)
@@ -786,7 +786,7 @@ def draw_filled_polygon(
         ```pycon
         >>> import numpy as np
         >>> from supervision.draw.utils import draw_filled_polygon
-        >>> from supervision.draw.color import Color
+        >>> from supervision.visual.color import Color
         >>> scene = np.zeros((100, 100, 3), dtype=np.uint8)
         >>> polygon = np.array([[10, 10], [90, 10], [90, 90], [10, 90]])
         >>> scene = draw_filled_polygon(scene, polygon, color=Color.RED, opacity=0.5)

@@ -8,7 +8,7 @@ import numpy.typing as npt
 import pytest
 
 from supervision import _cv2 as cv2
-from supervision.draw.color import Color
+from supervision.visual.color import Color
 from supervision.draw.utils import (
     _color_for_canvas,
     _map_to_drawing_coordinates,

@@ -10,7 +10,7 @@ from deprecate import deprecated, void
 
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
-from supervision.draw.color import Color, ColorPalette
+from supervision.visual.color import Color, ColorPalette
 from supervision.geometry.core import Position
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
@@ -28,7 +28,7 @@ _DETECTION_COLOR_HELPER_DEPRECATION = (
     "`color_lookup` to the annotators instead."
 )
 #: Warning text for the deprecated palette lookup helper, whose direct public
-#: replacement is :meth:`~supervision.draw.color.ColorPalette.by_idx`.
+#: replacement is :meth:`~supervision.visual.color.ColorPalette.by_idx`.
 _PALETTE_COLOR_HELPER_DEPRECATION = (
     "`%(source_name)s` is deprecated in `%(deprecated_in)s` and will be removed in "
     "`%(remove_in)s`. Use `sv.ColorPalette.by_idx` instead, or pass a "
@@ -80,7 +80,7 @@ def _resolve_color_idx(
 
     Returns:
         An integer index suitable for
-        :meth:`~supervision.draw.color.ColorPalette.by_idx`.
+        :meth:`~supervision.visual.color.ColorPalette.by_idx`.
 
     Raises:
         ValueError: If ``instance_idx`` is out of bounds for the given ``count``.
@@ -136,7 +136,7 @@ def _resolve_detection_color_idx(
 
     Returns:
         An integer index suitable for
-        :meth:`~supervision.draw.color.ColorPalette.by_idx`.
+        :meth:`~supervision.visual.color.ColorPalette.by_idx`.
 
     Raises:
         ValueError: If class colors are requested without detection class IDs.
@@ -264,7 +264,7 @@ def resolve_text_background_xyxy(
 
 
 def _get_color_by_index(color: Color | ColorPalette, idx: int) -> Color:
-    """Resolve a color-like object to a concrete :class:`~supervision.draw.color.Color`
+    """Resolve a color-like object to a concrete :class:`~supervision.visual.color.Color`
     for an index."""
     color_like = cast(Any, color)
     # Accept ColorPalette-like objects without depending on their exact concrete class.
@@ -309,7 +309,7 @@ def _resolve_detection_color(
             ``np.ndarray`` of integer indices.
 
     Returns:
-        The resolved :class:`~supervision.draw.color.Color`.
+        The resolved :class:`~supervision.visual.color.Color`.
     """
     idx = _resolve_detection_color_idx(
         detections=detections,

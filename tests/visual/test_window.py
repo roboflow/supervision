@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from supervision.utils.image_window import ImageWindow, _bgr_to_pil, _fit_image
+from supervision.visual.window import ImageWindow, _bgr_to_pil, _fit_image
 
 
 def _fake_tkinter() -> MagicMock:
@@ -143,7 +143,7 @@ class TestImageWindowShow:
         fake_imagetk.PhotoImage.return_value = mock_photo
 
         with (
-            patch("supervision.utils.image_window.ImageWindow._ensure_window"),
+            patch("supervision.visual.window.ImageWindow._ensure_window"),
             patch.dict("sys.modules", {"PIL.ImageTk": fake_imagetk}),
         ):
             window._root = mock_root

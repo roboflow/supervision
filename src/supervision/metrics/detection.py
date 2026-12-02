@@ -686,7 +686,7 @@ def _annotate_detection_panel(
         MaskAnnotator,
     )
     from supervision.annotators.utils import ColorLookup
-    from supervision.draw.color import ColorPalette
+    from supervision.visual.color import ColorPalette
 
     panel = scene.copy()
 

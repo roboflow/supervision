@@ -33,7 +33,7 @@ from supervision.detection.shapes.converters import (
     polygon_to_xyxy,
 )
 from supervision.detection.shapes.polygons import merge_multi_segment
-from supervision.utils.file import (
+from supervision.io.file import (
     list_files_with_extensions,
     read_txt_file,
     save_text_file,
@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 
 #: Image file extensions the YOLO detection and pose loaders list from the images
 #: directory; matched case-insensitively by
-#: :func:`~supervision.utils.file.list_files_with_extensions`.
+#: :func:`~supervision.io.file.list_files_with_extensions`.
 _YOLO_IMAGE_EXTENSIONS: tuple[str, ...] = (
     "bmp",
     "dng",

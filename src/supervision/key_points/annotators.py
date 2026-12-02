@@ -13,8 +13,8 @@ from supervision.annotators.utils import (
 )
 from supervision.config import KEYPOINT_COVARIANCE_DATA_FIELD
 from supervision.detection.shapes.boxes import pad_boxes, spread_out_boxes
-from supervision.draw.base import ImageType
-from supervision.draw.color import Color, ColorPalette
+from supervision.image.types import ImageType
+from supervision.visual.color import Color, ColorPalette
 from supervision.draw.utils import (
     _color_for_canvas,
     _composite_coverage_over_bgra,
@@ -26,7 +26,7 @@ from supervision.geometry.core import Point, Rect
 from supervision.key_points.angles import JointAngle, joint_angles
 from supervision.key_points.core import KeyPoints
 from supervision.key_points.skeletons import SKELETONS_BY_VERTEX_COUNT
-from supervision.utils.conversion import ensure_cv2_image_for_class_method
+from supervision.image.conversion import ensure_cv2_image_for_class_method
 from supervision.utils.internal import warn_deprecated
 from supervision.utils.logger import _get_logger
 
@@ -42,8 +42,8 @@ def _validate_keypoint_color_lookup(color_lookup: ColorLookup) -> ColorLookup:
     """Reject color lookups that keypoint annotators can never resolve.
 
     Runs at construction for every color type, so a plain
-    :class:`~supervision.draw.color.Color` fails the same way as a
-    :class:`~supervision.draw.color.ColorPalette`. Data-dependent checks, such
+    :class:`~supervision.visual.color.Color` fails the same way as a
+    :class:`~supervision.visual.color.ColorPalette`. Data-dependent checks, such
     as ``CLASS`` without ``class_id``, stay at annotate time.
 
     Args:
@@ -137,8 +137,8 @@ class VertexAnnotator(BaseKeyPointAnnotator):
     ) -> None:
         """
         Args:
-            color: The :class:`~supervision.draw.color.Color` or
-                :class:`~supervision.draw.color.ColorPalette` to use for
+            color: The :class:`~supervision.visual.color.Color` or
+                :class:`~supervision.visual.color.ColorPalette` to use for
                 annotating key points.
             radius: Radius of the drawn key point circles.
             color_lookup: :class:`~supervision.annotators.utils.ColorLookup`
@@ -264,8 +264,8 @@ class EdgeAnnotator(BaseKeyPointAnnotator):
     ) -> None:
         """
         Args:
-            color: The :class:`~supervision.draw.color.Color` or
-                :class:`~supervision.draw.color.ColorPalette` to use for
+            color: The :class:`~supervision.visual.color.Color` or
+                :class:`~supervision.visual.color.ColorPalette` to use for
                 annotating edges.
             thickness: Thickness of the edge lines.
             edges: The edges to draw. If set to ``None``, will attempt to
@@ -578,7 +578,7 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                 innermost.  Accepts a single float or a sequence of floats.
                 Defaults to ``(1.0, 2.0, 3.0)``.
             color: The color for each sigma level.  Accepts a single
-                :class:`~supervision.draw.color.Color` or a sequence of colors
+                :class:`~supervision.visual.color.Color` or a sequence of colors
                 (one per sigma level).
                 Defaults to ``(Color.GREEN, Color.YELLOW, Color.RED)``.
             opacity: Opacity of the overlay mask. Must be between ``0`` and
@@ -732,7 +732,7 @@ class VertexEllipseOutlineAnnotator(_BaseVertexEllipseAnnotator):
                 innermost.  Accepts a single float or a sequence of floats.
                 Defaults to ``(1.0, 2.0, 3.0)``.
             color: The color for each sigma level.  Accepts a single
-                :class:`~supervision.draw.color.Color` or a sequence of colors
+                :class:`~supervision.visual.color.Color` or a sequence of colors
                 (one per sigma level).
                 Defaults to ``(Color.GREEN, Color.YELLOW, Color.RED)``.
             thickness: Line thickness of the ellipse outlines.
@@ -840,7 +840,7 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
                 innermost.  Accepts a single float or a sequence of floats.
                 Defaults to ``(1.0, 2.0, 3.0)``.
             color: The color for each sigma level.  Accepts a single
-                :class:`~supervision.draw.color.Color` or a sequence of colors
+                :class:`~supervision.visual.color.Color` or a sequence of colors
                 (one per sigma level).
                 Defaults to ``(Color.GREEN, Color.YELLOW, Color.RED)``.
             opacity: Peak opacity at the ellipse center. Must be between ``0``
@@ -979,11 +979,11 @@ class VertexLabelAnnotator:
         """
         Args:
             color: The color to use for each keypoint label. A single
-                :class:`~supervision.draw.color.Color` applies uniformly. A
-                :class:`~supervision.draw.color.ColorPalette` selects colors
+                :class:`~supervision.visual.color.Color` applies uniformly. A
+                :class:`~supervision.visual.color.ColorPalette` selects colors
                 via the ``color_lookup`` strategy. Passing a ``list[Color]``
                 is **deprecated in** ``0.32.0`` (removed in ``0.35.0``); use a
-                :class:`~supervision.draw.color.ColorPalette` with
+                :class:`~supervision.visual.color.ColorPalette` with
                 ``ColorLookup.KEYPOINT`` instead.
             text_color: The color to use for the label text. Accepts the
                 same types as ``color``. Passing a ``list[Color]`` is
@@ -1311,8 +1311,8 @@ class VertexLabelAnnotator:
         """Backward-compatibility shim for resolving a label color.
 
         Handles the deprecated ``list[Color]`` input type by indexing
-        directly into the list. For :class:`~supervision.draw.color.Color`
-        and :class:`~supervision.draw.color.ColorPalette` inputs, delegates to
+        directly into the list. For :class:`~supervision.visual.color.Color`
+        and :class:`~supervision.visual.color.ColorPalette` inputs, delegates to
         :func:`~supervision.key_points.annotators._resolve_keypoint_color`.
 
         .. deprecated:: 0.32.0
@@ -1375,16 +1375,16 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
         Args:
             angles: The joints to draw, see
                 :class:`~supervision.key_points.angles.JointAngle`.
-            color: The :class:`~supervision.draw.color.Color` or
-                :class:`~supervision.draw.color.ColorPalette` of the arcs and of the
+            color: The :class:`~supervision.visual.color.Color` or
+                :class:`~supervision.visual.color.ColorPalette` of the arcs and of the
                 label backgrounds.
             thickness: The line thickness of the arcs.
             radius: The radius of the arcs, in pixels.
             show_value: Whether to label each arc with its angle in whole degrees,
                 such as ``90°``. The label carries the degree sign, so a bare number
                 is never read as radians.
-            text_color: The :class:`~supervision.draw.color.Color` or
-                :class:`~supervision.draw.color.ColorPalette` of the label text.
+            text_color: The :class:`~supervision.visual.color.Color` or
+                :class:`~supervision.visual.color.ColorPalette` of the label text.
             text_scale: The font scale of the label text.
             text_thickness: The thickness of the label text.
             text_padding: The padding between the label text and its background.

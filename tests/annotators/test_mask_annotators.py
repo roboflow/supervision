@@ -34,7 +34,7 @@ from supervision.annotators.utils import ColorLookup
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
-from supervision.draw.color import Color
+from supervision.visual.color import Color
 from tests.helpers import _create_detections, assert_image_mostly_same
 
 
