@@ -86,6 +86,7 @@ from supervision.detection.shapes._obb_frame import (
 from supervision.detection.shapes._typing import (
     _DetectionDataType,
     _DetectionDataValueType,
+    _is_scalar_row_index,
     _MetadataType,
 )
 from supervision.detection.shapes.boxes import (
@@ -2857,11 +2858,7 @@ class Detections:
             )
         # A 0-d integer array is a scalar index in NumPy, so it must keep the row
         # axis like an int; indexing with it directly would drop that axis.
-        if isinstance(index, (int, np.integer)) or (
-            isinstance(index, np.ndarray)
-            and index.ndim == 0
-            and np.issubdtype(index.dtype, np.integer)
-        ):
+        if _is_scalar_row_index(index):
             index = [int(index)]
         array_index = cast(
             slice | list[int] | npt.NDArray[np.integer | np.bool_], index

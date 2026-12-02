@@ -12,6 +12,7 @@ import numpy.typing as npt
 from supervision import _cv2 as cv2
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
+from supervision.detection.zones._track_ids import _first_confirmed_rows
 from supervision.draw.color import Color
 from supervision.draw.utils import (
     _draw_antialiased,
@@ -331,10 +332,11 @@ class LineZone:
         # sources, is one observation, as in PolygonZone; counting each copy would
         # let a single frame satisfy minimum_crossing_threshold. The first copy is
         # kept.
-        confirmed = np.flatnonzero(~unconfirmed)
-        _, first_copies = np.unique(detections.tracker_id[confirmed], return_index=True)
+        first_rows, _ = _first_confirmed_rows(
+            detections.tracker_id, unconfirmed=unconfirmed
+        )
         is_first_copy = np.zeros(len(detections), dtype=bool)
-        is_first_copy[confirmed[first_copies]] = True
+        is_first_copy[first_rows] = True
 
         in_limits, has_any_left_trigger, has_any_right_trigger = (
             self._compute_anchor_sides(detections, coord_transform)
