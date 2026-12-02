@@ -1,12 +1,11 @@
 from pathlib import Path
 
 import numpy as np
-from natsort import natsorted
 
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.utils.file import (
-    list_files_with_extensions_recursively,
+    find_valid_images_and_annotations,
     read_txt_file,
     save_text_file,
 )
@@ -141,36 +140,6 @@ def dota_annotation_to_detections(
     return Detections(xyxy=xyxys, class_id=class_ids, data=data)
 
 
-def find_valid_images_and_annotations(
-    images_directory_path: Path, annotation_path: Path
-) -> tuple[list[Path], list[Path]]:
-    """
-    Find valid images and dotav2 annotations in the given directories.
-    """
-    image_candidate_paths = list_files_with_extensions_recursively(
-        directory=images_directory_path,
-        extensions=["jpg", "jpeg", "png", "tiff", "tif"],
-    )
-    image_candidate_stems = [path.stem for path in image_candidate_paths]
-    assert len(image_candidate_stems) == len(set(image_candidate_stems)), (
-        "Image filenames must be unique"
-    )
-
-    annotation_paths = list_files_with_extensions_recursively(
-        directory=annotation_path,
-        extensions=["txt"],
-    )
-    annotation_paths = natsorted(annotation_paths)
-
-    image_paths = []
-    for ann_path in annotation_paths:
-        # find the corresponding image path
-        image_stem = ann_path.stem
-        image_path = image_candidate_paths[image_candidate_stems.index(image_stem)]
-        image_paths.append(image_path)
-    return image_paths, annotation_paths
-
-
 def load_dotav2_annotations(
     image_directory_path: Path,
     annotations_directory_path: Path,
@@ -179,6 +148,7 @@ def load_dotav2_annotations(
     image_paths, annotation_paths = find_valid_images_and_annotations(
         images_directory_path=image_directory_path,
         annotation_path=annotations_directory_path,
+        annotation_extentions=["txt"],
     )
     images = []
     annotations = {}
