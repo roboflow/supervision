@@ -830,6 +830,7 @@ class TestArea:
 
 
 def test_crop_returns_crop_shape() -> None:
+    """Cropping a compact mask returns only its bounding-box pixels."""
     img_h, img_w = 50, 60
     masks = np.zeros((1, img_h, img_w), dtype=bool)
     masks[0, 10:30, 5:25] = True  # 20 x 20 region

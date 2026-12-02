@@ -173,6 +173,7 @@ class TestFiltering:
 
 
 def test_iteration_iter_yields_2d_dense() -> None:
+    """Iterating compact detections yields the corresponding dense 2-D masks."""
     h, w = 20, 20
     det, masks = _make_compact_detections(3, h, w)
     for i, (_, mask_2d, *_) in enumerate(det):
@@ -184,6 +185,7 @@ def test_iteration_iter_yields_2d_dense() -> None:
 
 
 def test_equality_compact_vs_dense() -> None:
+    """Equivalent compact and dense detections compare equal."""
     h, w = 20, 20
     det_compact, masks = _make_compact_detections(2, h, w)
     xyxy = det_compact.xyxy.copy()
@@ -197,6 +199,7 @@ def test_equality_compact_vs_dense() -> None:
 
 
 def test_area_compact_matches_dense() -> None:
+    """Compact detection areas match dense foreground-pixel counts."""
     det_compact, masks = _make_compact_detections(3)
     expected_area = np.array([m.sum() for m in masks])
     np.testing.assert_array_equal(det_compact.area, expected_area)
