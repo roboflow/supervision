@@ -250,11 +250,7 @@ python_version = "3.10"
 warn_unused_ignores = true
 strict = true
 overrides = [
-  { module = [
-    "examples.*",
-    # Test modules not yet type-checked: fix, then remove from this list.
-    "tests.detection.test_with_fusion",
-  ], ignore_errors = true },
+  { module = [ "examples.*" ], ignore_errors = true },
   { module = [ "supervision._cv2" ], warn_unused_ignores = false },
 ]
 
