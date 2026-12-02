@@ -41,6 +41,15 @@ from supervision.detection.shapes.converters import (
     xyxy_to_polygons,
 )
 from supervision.detection.shapes.masks import _masks_to_roi
+from supervision.draw.color import Color, ColorPalette
+from supervision.draw.utils import (
+    _draw_antialiased,
+    _draw_shapes,
+    _Shape,
+    draw_polygon,
+    draw_rounded_rectangle,
+    draw_text,
+)
 from supervision.geometry.core import Point, Position, Rect
 from supervision.image.conversion import (
     _ensure_cv2_image_for_numpy_writes,
@@ -63,15 +72,6 @@ from supervision.utils.internal import (
     _DEPRECATION_WARNING_STREAM,
 )
 from supervision.utils.logger import _get_logger
-from supervision.visual.color import Color, ColorPalette
-from supervision.visual.primitives import (
-    _draw_antialiased,
-    _draw_shapes,
-    _Shape,
-    draw_polygon,
-    draw_rounded_rectangle,
-    draw_text,
-)
 
 logger = _get_logger(__name__)
 
@@ -159,10 +159,10 @@ def _load_icon_from_path(
 def _normalize_color_input(color: Color | ColorPalette | str) -> Color | ColorPalette:
     """Normalize accepted color inputs to internal color objects.
 
-    Accepts :class:`~supervision.visual.color.Color`,
-    :class:`~supervision.visual.color.ColorPalette`, or hex string input. Hex strings
-    are parsed via :func:`~supervision.annotators.utils.hex_to_rgba` and converted to
-    :class:`~supervision.visual.color.Color` (alpha channel is ignored because annotator
+    Accepts :class:`~supervision.draw.color.Color`,
+    :class:`~supervision.draw.color.ColorPalette`, or hex string input. Hex strings are
+    parsed via :func:`~supervision.annotators.utils.hex_to_rgba` and converted to
+    :class:`~supervision.draw.color.Color` (alpha channel is ignored because annotator
     drawing uses RGB/BGR colors).
     """
     if isinstance(color, str):

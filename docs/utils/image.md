@@ -12,10 +12,10 @@ status: new
 :::supervision.image.ops.crop_image
 
 <div class="md-typeset">
-    <h2><a href="#supervision.io.image.load_image_from_url">load_image_from_url</a></h2>
+    <h2><a href="#supervision.io.image_url.load_image_from_url">load_image_from_url</a></h2>
 </div>
 
-:::supervision.io.image.load_image_from_url
+:::supervision.io.image_url.load_image_from_url
 
 <div class="md-typeset">
     <h2><a href="#supervision.image.ops.scale_image">scale_image</a></h2>
@@ -54,7 +54,7 @@ status: new
 :::supervision.image.ops.get_image_resolution_wh
 
 <div class="md-typeset">
-    <h2><a href="#supervision.io.image.ImageSink">ImageSink</a></h2>
+    <h2><a href="#supervision.io.image_sink.ImageSink">ImageSink</a></h2>
 </div>
 
-:::supervision.io.image.ImageSink
+:::supervision.io.image_sink.ImageSink

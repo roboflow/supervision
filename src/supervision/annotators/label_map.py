@@ -6,10 +6,10 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
+from supervision.draw.color import ColorPalette
 from supervision.image.conversion import ensure_cv2_image_for_class_method
 from supervision.image.types import ImageType
 from supervision.utils.internal import _to_numpy
-from supervision.visual.color import ColorPalette
 
 #: Widest range of class ids, from the smallest to the largest in one map, that the
 #: colour lookup table covers. A map spanning more ids is not a class-id map.

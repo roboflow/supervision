@@ -10,6 +10,7 @@ from deprecate import deprecated, void
 from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import box_iou_batch
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.draw.color import LEGACY_COLOR_PALETTE
 from supervision.metrics._confusion_matrix import (
     _confusion_matrix_by_class,
     _detections_content_for_target,
@@ -39,7 +40,6 @@ from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,
 )
-from supervision.visual.color import LEGACY_COLOR_PALETTE
 
 if TYPE_CHECKING:
     import pandas as pd

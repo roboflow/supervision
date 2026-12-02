@@ -41,13 +41,15 @@ SHIMS: dict[str, tuple[str, ...]] = {
     "supervision.detection.utils.polygons": ("supervision.detection.shapes.polygons",),
     "supervision.detection.utils.vlms": ("supervision.detection.inference.vlms",),
     "supervision.draw.base": ("supervision.image.types",),
-    "supervision.draw.color": ("supervision.visual.color",),
-    "supervision.draw.utils": ("supervision.visual.primitives",),
     "supervision.utils.conversion": ("supervision.image.conversion",),
     "supervision.utils.file": ("supervision.io.file",),
-    "supervision.utils.image": ("supervision.image.ops", "supervision.io.image"),
-    "supervision.utils.image_window": ("supervision.visual.window",),
-    "supervision.utils.notebook": ("supervision.visual.notebook",),
+    "supervision.utils.image": (
+        "supervision.image.ops",
+        "supervision.io.image_sink",
+        "supervision.io.image_url",
+    ),
+    "supervision.utils.image_window": ("supervision.draw.window",),
+    "supervision.utils.notebook": ("supervision.draw.notebook",),
     "supervision.utils.video": ("supervision.io.video",),
 }
 

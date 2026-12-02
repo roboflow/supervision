@@ -9,6 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
+from supervision.draw.color import LEGACY_COLOR_PALETTE
 from supervision.metrics.core import AveragingMethod, MetricResult, MetricTarget
 from supervision.metrics.f1_score import F1ScoreResult
 from supervision.metrics.keypoint_mean_average_precision import (
@@ -22,7 +23,6 @@ from supervision.metrics.utils.aggregate import (
     aggregate_metric_results,
     plot_aggregate_metric_results,
 )
-from supervision.visual.color import LEGACY_COLOR_PALETTE
 
 
 def _make_f1_result(

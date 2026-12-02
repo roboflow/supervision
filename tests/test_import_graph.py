@@ -6,8 +6,8 @@ from pathlib import Path
 import supervision
 
 PACKAGE_ROOT = Path(supervision.__file__).parent
-THEME_PACKAGES = ("image", "io", "visual")
-LEAF_MODULES = ("supervision.visual.color", "supervision.image.types")
+THEME_PACKAGES = ("image", "io", "draw")
+LEAF_MODULES = ("supervision.draw.color", "supervision.image.types")
 
 
 def _module_name(path: Path) -> str:
@@ -100,10 +100,10 @@ def _find_cycle(graph: dict[str, set[str]]) -> list[str]:
 
 
 class TestThemePackageImportGraph:
-    """The `image`, `visual` and `io` packages must not import each other in a ring."""
+    """The `image`, `draw` and `io` packages must not import each other in a ring."""
 
     def test_module_level_imports_have_no_cycle(self) -> None:
-        """Module-level imports among `image`, `visual` and `io` form no cycle."""
+        """Module-level imports among `image`, `draw` and `io` form no cycle."""
         graph = _import_graph()
 
         cycle = _find_cycle(graph)
@@ -111,7 +111,7 @@ class TestThemePackageImportGraph:
         assert not cycle, " -> ".join(cycle)
 
     def test_leaf_modules_import_no_other_theme_module(self) -> None:
-        """`visual/color.py` and `image/types.py` import no other theme module."""
+        """`draw/color.py` and `image/types.py` import no other theme module."""
         graph = _import_graph()
 
         imports = {module: graph[module] for module in LEAF_MODULES}

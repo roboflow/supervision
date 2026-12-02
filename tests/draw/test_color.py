@@ -5,7 +5,7 @@ from contextlib import ExitStack as DoesNotRaise
 
 import pytest
 
-from supervision.visual.color import Color, ColorPalette, unify_to_bgr
+from supervision.draw.color import Color, ColorPalette, unify_to_bgr
 
 
 @pytest.mark.parametrize(
@@ -407,9 +407,9 @@ def test_from_matplotlib_matches_matplotlib_hex(
 
 def test_draw_color_import_does_not_import_matplotlib_pyplot() -> None:
     """Importing draw.color keeps pyplot lazy until from_matplotlib is called."""
-    sys.modules.pop("supervision.visual.color", None)
+    sys.modules.pop("supervision.draw.color", None)
     sys.modules.pop("matplotlib.pyplot", None)
 
-    importlib.import_module("supervision.visual.color")
+    importlib.import_module("supervision.draw.color")
 
     assert "matplotlib.pyplot" not in sys.modules

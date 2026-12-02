@@ -8,9 +8,8 @@ import numpy.typing as npt
 import pytest
 
 from supervision import _cv2 as cv2
-from supervision.geometry.core import Point, Rect
-from supervision.visual.color import Color
-from supervision.visual.primitives import (
+from supervision.draw.color import Color
+from supervision.draw.utils import (
     _map_to_drawing_coordinates,
     draw_filled_polygon,
     draw_filled_rectangle,
@@ -21,6 +20,7 @@ from supervision.visual.primitives import (
     draw_rounded_rectangle,
     draw_text,
 )
+from supervision.geometry.core import Point, Rect
 from tests.helpers import _MoveBeyondX, _WrongShapeTransform
 
 DRAWING_LIMIT = 2**20

@@ -12,6 +12,7 @@ from supervision.detection.overlap.iou import (
     _resolve_keypoint_sigmas,
     _validate_keypoint_sigmas,
 )
+from supervision.draw.color import LEGACY_COLOR_PALETTE
 from supervision.key_points.core import KeyPoints
 from supervision.metrics.core import (
     Metric,
@@ -29,7 +30,6 @@ from supervision.metrics.mean_average_precision import (
     ObjectSize,
     _TypeCocoDict,
 )
-from supervision.visual.color import LEGACY_COLOR_PALETTE
 
 if TYPE_CHECKING:
     import pandas as pd

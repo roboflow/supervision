@@ -9,7 +9,7 @@ import requests
 
 from supervision import _cv2 as cv2
 from supervision._cv2._image import _imdecode
-from supervision.io.image import ImageSink, load_image_from_url
+from supervision.io.image_url import load_image_from_url
 
 
 class TestLoadImageFromUrl:
@@ -25,7 +25,7 @@ class TestLoadImageFromUrl:
 
         with (
             patch("supervision.io.file.requests.get", return_value=response),
-            patch("supervision.io.image.cv2.imdecode", side_effect=_imdecode),
+            patch("supervision.io.image_url.cv2.imdecode", side_effect=_imdecode),
         ):
             result = load_image_from_url(
                 "https://example.test/image.png",
@@ -228,16 +228,3 @@ class TestLoadImageFromUrl:
                 load_image_from_url("file:///tmp/image.jpg")
 
         get.assert_not_called()
-
-
-def test_image_sink_raises_when_cv2_write_fails(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """ImageSink.save_image raises and keeps count stable when OpenCV write fails."""
-    monkeypatch.setattr(cv2, "imwrite", lambda *_: False)
-
-    with ImageSink(str(tmp_path)) as sink:
-        with pytest.raises(OSError, match="Failed to save image"):
-            sink.save_image(np.zeros((2, 2, 3), dtype=np.uint8))
-
-        assert sink.image_count == 0

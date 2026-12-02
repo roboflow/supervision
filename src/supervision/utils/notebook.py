@@ -2,11 +2,11 @@
 
 from deprecate import deprecated_module
 
-from supervision.utils.internal import _DEPRECATION_WARNING_STREAM
-from supervision.visual.notebook import (
+from supervision.draw.notebook import (
     plot_image,
     plot_images_grid,
 )
+from supervision.utils.internal import _DEPRECATION_WARNING_STREAM
 
 __all__ = [
     "plot_image",

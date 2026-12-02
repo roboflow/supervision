@@ -22,7 +22,7 @@ supervision/
 │   └── supervision/     # Main library code
 │       ├── detection/   # Detection utilities
 │       ├── image/       # Image types, conversion and pixel operations
-│       ├── visual/      # Colors, drawing primitives, notebook and window display
+│       ├── draw/        # Colors, drawing functions, notebook and window display
 │       ├── io/          # Sinks, file, video and image loading
 │       ├── tracker/     # Object tracking
 │       ├── dataset/     # Dataset management

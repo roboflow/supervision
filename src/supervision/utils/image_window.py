@@ -2,11 +2,11 @@
 
 from deprecate import deprecated_module
 
-from supervision.utils.internal import _DEPRECATION_WARNING_STREAM
-from supervision.visual.window import (
+from supervision.draw.window import (
     ImageWindow,
     MouseCallback,
 )
+from supervision.utils.internal import _DEPRECATION_WARNING_STREAM
 
 __all__ = [
     "ImageWindow",

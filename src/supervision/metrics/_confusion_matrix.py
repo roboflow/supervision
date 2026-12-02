@@ -38,6 +38,7 @@ from supervision.detection.overlap.matching import (
 )
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import xyxy_to_xywh
+from supervision.draw.color import LEGACY_COLOR_PALETTE
 from supervision.metrics.core import AveragingMethod, Metric, MetricTarget
 from supervision.metrics.mean_average_precision import (
     _mask_iou_with_jaccard,
@@ -49,7 +50,6 @@ from supervision.metrics.utils.object_size import (
     get_detection_size_category,
 )
 from supervision.metrics.utils.utils import ensure_pandas_installed
-from supervision.visual.color import LEGACY_COLOR_PALETTE
 
 if TYPE_CHECKING:
     import pandas as pd

@@ -18,6 +18,13 @@ from supervision.detection.shapes.converters import (
     polygon_to_mask,
     xyxy_to_polygons,
 )
+from supervision.draw.color import Color
+from supervision.draw.utils import (
+    _map_to_drawing_coordinates,
+    draw_filled_polygon,
+    draw_polygon,
+    draw_text,
+)
 from supervision.geometry.core import (
     CoordinatesTransformation,
     Point,
@@ -25,13 +32,6 @@ from supervision.geometry.core import (
     _transform_points,
 )
 from supervision.geometry.utils import get_polygon_center
-from supervision.visual.color import Color
-from supervision.visual.primitives import (
-    _map_to_drawing_coordinates,
-    draw_filled_polygon,
-    draw_polygon,
-    draw_text,
-)
 
 #: Largest timestamp magnitude ``PolygonZone.trigger`` accepts: the difference of
 #: any two timestamps within it, and so any dwell time, is a finite float.

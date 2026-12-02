@@ -16,8 +16,8 @@ from supervision.annotators.core import (
 from supervision.annotators.utils import ColorLookup
 from supervision.detection.core import Detections
 from supervision.detection.shapes.boxes import spread_out_boxes
+from supervision.draw.color import Color
 from supervision.geometry.core import Position
-from supervision.visual.color import Color
 from tests.helpers import _create_detections, assert_image_mostly_same
 
 

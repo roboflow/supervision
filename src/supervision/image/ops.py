@@ -21,9 +21,9 @@ import numpy.typing as npt
 from PIL import Image
 
 from supervision import _cv2 as cv2
+from supervision.draw.color import Color, unify_to_bgr
 from supervision.image.conversion import ensure_cv2_image_for_standalone_function
 from supervision.image.types import ImageType
-from supervision.visual.color import Color, unify_to_bgr
 
 
 def _color_for_canvas(
@@ -447,7 +447,7 @@ def letterbox_image(
             arrays of shape ``(H, W)`` or ``(H, W, 1)``, or a PIL ``Image``.
         resolution_wh: Target resolution as `(width, height)`.
         color: Padding color. If tuple, should be in BGR format.
-            Defaults to :attr:`~supervision.visual.color.Color.BLACK`.
+            Defaults to :attr:`~supervision.draw.color.Color.BLACK`.
 
     Returns:
         Letterboxed image matching input type.
@@ -518,8 +518,8 @@ def _match_overlay_to_scene_channels(
     an icon, as its gray luminance. A grayscale overlay is reshaped to the scene's
     layout, because ``cv2.resize`` drops the channel axis of a crop taken from an ``(H,
     W, 1)`` scene. A BGRA scene, shaped ``(H, W, 4)``, takes a BGR overlay with an
-    opaque alpha, as :func:`~supervision.visual.primitives.draw_image` does, and a
-    grayscale overlay as opaque gray.
+    opaque alpha, as :func:`~supervision.draw.utils.draw_image` does, and a grayscale
+    overlay as opaque gray.
     """
     if roi.ndim == 3 and roi.shape[2] == 4:
         if _is_single_channel(overlay):
@@ -623,7 +623,7 @@ def tint_image(
         image: The image to tint. Accepts BGR arrays of shape ``(H, W, 3)``,
             uint8 BGRA arrays of shape ``(H, W, 4)``, grayscale arrays of shape
             ``(H, W)`` or ``(H, W, 1)``, or a PIL ``Image``.
-        color: Overlay tint color. Defaults to :attr:`~supervision.visual.color.Color.BLACK`.
+        color: Overlay tint color. Defaults to :attr:`~supervision.draw.color.Color.BLACK`.
         opacity: Blend ratio between overlay and image (0.0-1.0).
             Defaults to `0.5`. For BGRA arrays, this is the tint's alpha;
             the alpha component of `color` is ignored.

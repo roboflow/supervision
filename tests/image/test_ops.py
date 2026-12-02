@@ -10,6 +10,7 @@ from PIL import Image, ImageChops
 
 from supervision import _cv2 as cv2
 from supervision._cv2._image import _resize
+from supervision.draw.color import Color
 from supervision.image.ops import (
     _color_for_canvas,
     _overlay_image,
@@ -21,7 +22,6 @@ from supervision.image.ops import (
     scale_image,
     tint_image,
 )
-from supervision.visual.color import Color
 
 
 def test_resize_image_for_opencv_image() -> None:

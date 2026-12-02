@@ -255,8 +255,8 @@ sys.meta_path.insert(0, BlockCv2())
 
 import numpy as np
 
-from supervision.visual.color import Color
-from supervision.visual.primitives import draw_text
+from supervision.draw.color import Color
+from supervision.draw.utils import draw_text
 from supervision.geometry.core import Point
 
 image = np.zeros((96, 256, 3), dtype=np.uint8)

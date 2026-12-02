@@ -135,6 +135,20 @@ from supervision.detection.zones.line_zone import (
     LineZoneAnnotatorMulticlass,
 )
 from supervision.detection.zones.polygon_zone import PolygonZone, PolygonZoneAnnotator
+from supervision.draw.color import Color, ColorPalette
+from supervision.draw.notebook import plot_image, plot_images_grid
+from supervision.draw.utils import (
+    calculate_optimal_line_thickness,
+    calculate_optimal_text_scale,
+    draw_filled_polygon,
+    draw_filled_rectangle,
+    draw_image,
+    draw_line,
+    draw_polygon,
+    draw_rectangle,
+    draw_text,
+)
+from supervision.draw.window import ImageWindow
 from supervision.geometry.core import CoordinatesTransformation, Point, Position, Rect
 from supervision.geometry.utils import get_polygon_center
 from supervision.image.conversion import cv2_to_pillow, pillow_to_cv2
@@ -149,7 +163,8 @@ from supervision.image.ops import (
 )
 from supervision.io.csv_sink import CSVSink
 from supervision.io.file import list_files_with_extensions
-from supervision.io.image import ImageSink, load_image_from_url
+from supervision.io.image_sink import ImageSink
+from supervision.io.image_url import load_image_from_url
 from supervision.io.json_sink import JSONSink
 from supervision.io.video import (
     FPSMonitor,
@@ -171,20 +186,6 @@ from supervision.key_points.annotators import (
 )
 from supervision.key_points.core import KeyPoints
 from supervision.metrics.detection import ConfusionMatrix
-from supervision.visual.color import Color, ColorPalette
-from supervision.visual.notebook import plot_image, plot_images_grid
-from supervision.visual.primitives import (
-    calculate_optimal_line_thickness,
-    calculate_optimal_text_scale,
-    draw_filled_polygon,
-    draw_filled_rectangle,
-    draw_image,
-    draw_line,
-    draw_polygon,
-    draw_rectangle,
-    draw_text,
-)
-from supervision.visual.window import ImageWindow
 
 __all__ = [
     "VLM",
