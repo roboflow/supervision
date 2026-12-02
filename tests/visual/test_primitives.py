@@ -8,9 +8,9 @@ import numpy.typing as npt
 import pytest
 
 from supervision import _cv2 as cv2
+from supervision.geometry.core import Point, Rect
 from supervision.visual.color import Color
-from supervision.draw.utils import (
-    _color_for_canvas,
+from supervision.visual.primitives import (
     _map_to_drawing_coordinates,
     draw_filled_polygon,
     draw_filled_rectangle,
@@ -21,8 +21,6 @@ from supervision.draw.utils import (
     draw_rounded_rectangle,
     draw_text,
 )
-from supervision.geometry.core import Point, Rect
-from supervision.utils.image import grayscale_image
 from tests.helpers import _MoveBeyondX, _WrongShapeTransform
 
 DRAWING_LIMIT = 2**20
@@ -309,34 +307,6 @@ def test_draw_text_preserves_shape() -> None:
     assert result.shape == (100, 200, 3)
 
 
-# ---------------------------------------------------------------------------
-# grayscale_image
-# ---------------------------------------------------------------------------
-
-
-def test_grayscale_image_preserves_shape() -> None:
-    """grayscale_image returns a 3-channel image with the same HxW."""
-    image = np.random.default_rng(0).integers(0, 256, (60, 80, 3), dtype=np.uint8)
-    result = grayscale_image(image=image)
-    assert result.shape == (60, 80, 3)
-    assert result.dtype == np.uint8
-
-
-def test_grayscale_image_channels_are_equal() -> None:
-    """All three output channels contain identical luminance values."""
-    image = np.random.default_rng(1).integers(0, 256, (40, 40, 3), dtype=np.uint8)
-    result = grayscale_image(image=image)
-    np.testing.assert_array_equal(result[:, :, 0], result[:, :, 1])
-    np.testing.assert_array_equal(result[:, :, 0], result[:, :, 2])
-
-
-def test_grayscale_image_uniform_color_stays_gray() -> None:
-    """A uniform-colour input maps to a single uniform gray value."""
-    image = np.full((20, 20, 3), fill_value=[100, 150, 200], dtype=np.uint8)
-    result = grayscale_image(image=image)
-    assert result[:, :, 0].min() == result[:, :, 0].max()
-
-
 class TestMapToDrawingCoordinates:
     """`_map_to_drawing_coordinates` maps points or rejects undrawable ones."""
 
@@ -457,26 +427,6 @@ class TestDrawImageSceneLayouts:
         assert result.shape == (4, 4, 4)
         np.testing.assert_array_equal(result[..., :3], np.full((4, 4, 3), expected_bgr))
         np.testing.assert_array_equal(result[..., 3], np.full((4, 4), expected_alpha))
-
-
-@pytest.mark.parametrize(
-    ("canvas_shape", "expected"),
-    [
-        pytest.param((4, 4), (10,), id="grayscale-2d"),
-        pytest.param((4, 4, 1), (10,), id="grayscale-3d"),
-        pytest.param((4, 4, 3), (10, 20, 30), id="bgr"),
-        pytest.param((4, 4, 4), (10, 20, 30, 255), id="bgra"),
-    ],
-)
-def test_color_for_canvas_matches_canvas_channels(
-    canvas_shape: tuple[int, ...], expected: tuple[int, ...]
-) -> None:
-    """The pixel value has one entry per canvas channel; BGRA gets opaque alpha."""
-    canvas = np.zeros(canvas_shape, dtype=np.uint8)
-
-    result = _color_for_canvas((10, 20, 30), canvas)
-
-    assert result == expected
 
 
 _POLYGON = np.array([[5, 5], [40, 8], [35, 40], [8, 30]])
