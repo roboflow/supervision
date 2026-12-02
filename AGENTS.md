@@ -36,7 +36,6 @@ src/supervision/
 ├── dataset/core.py      — DetectionDataset / ClassificationDataset (YOLO / COCO / Pascal VOC)
 ├── geometry/core.py     — Point, Rect, Vector, Position
 ├── metrics/             — mAP, confusion matrix (requires --extra metrics)
-├── draw/                — DEPRECATED shims (moved to image/, visual/)
 ├── utils/internal.py    — warn_deprecated, deprecated_parameter, internal helpers
 └── config.py            — string constants; always import from here, never use literals
 ```
