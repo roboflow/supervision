@@ -57,16 +57,40 @@ if TYPE_CHECKING:
 _ResultT = TypeVar("_ResultT")
 
 
-def _validate_confusion_matrix(confusion_matrix: npt.NDArray[np.float64]) -> None:
-    """Raise when the last axis does not hold `(TP, FP, FN)` triplets.
+def _split_confusion_matrix(
+    confusion_matrix: npt.NDArray[np.float64],
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Return true-positive, false-positive, and false-negative views.
 
-    Guards every metric formula, which indexes that axis positionally and would
-    otherwise silently score whatever the caller passed in.
+    Args:
+        confusion_matrix: Counts with shape `(..., 3)` in TP, FP, FN order.
+
+    Returns:
+        Three views, each with the last axis removed.
+
+    Raises:
+        ValueError:
+            - The last axis does not have length three.
+        IndexError:
+            - The input is zero-dimensional.
+
+    Example:
+        ```pycon
+        >>> tp, fp, fn = _split_confusion_matrix(np.array([2.0, 1.0, 3.0]))
+        >>> tp.item(), fp.item(), fn.item()
+        (2.0, 1.0, 3.0)
+
+        ```
     """
     if not confusion_matrix.shape[-1] == 3:
         raise ValueError(
             f"Confusion matrix must have shape (..., 3), got {confusion_matrix.shape}"
         )
+    return (
+        confusion_matrix[..., 0],
+        confusion_matrix[..., 1],
+        confusion_matrix[..., 2],
+    )
 
 
 def _ignore_region_masks(

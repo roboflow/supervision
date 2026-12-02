@@ -16,7 +16,7 @@ from supervision.metrics._confusion_matrix_metric import (
     _result_to_pandas,
     _ResultLabels,
     _ResultView,
-    _validate_confusion_matrix,
+    _split_confusion_matrix,
 )
 from supervision.metrics.core import (
     AveragingMethod,
@@ -192,9 +192,7 @@ class Precision(_ConfusionMatrixMetric["PrecisionResult"]):
         Returns:
             shape (N, ...), containing the precision for each element.
         """
-        _validate_confusion_matrix(confusion_matrix)
-        true_positives = confusion_matrix[..., 0]
-        false_positives = confusion_matrix[..., 1]
+        true_positives, false_positives, _ = _split_confusion_matrix(confusion_matrix)
 
         denominator = true_positives + false_positives
         precision = np.divide(

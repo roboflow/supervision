@@ -18,6 +18,7 @@ from supervision.detection.overlap.iou import (
 )
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.draw.color import LEGACY_COLOR_PALETTE
+from supervision.metrics._confusion_matrix_metric import _split_confusion_matrix
 from supervision.metrics.core import (
     Metric,
     MetricResult,
@@ -925,13 +926,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         Returns:
             shape (N, ...), containing the recall for each element.
         """
-        if not confusion_matrix.shape[-1] == 3:
-            raise ValueError(
-                f"Confusion matrix must have shape (..., 3), got "
-                f"{confusion_matrix.shape}"
-            )
-        true_positives = confusion_matrix[..., 0]
-        false_negatives = confusion_matrix[..., 2]
+        true_positives, _, false_negatives = _split_confusion_matrix(confusion_matrix)
 
         denominator = true_positives + false_negatives
         recall = np.divide(

@@ -16,7 +16,7 @@ from supervision.metrics._confusion_matrix_metric import (
     _result_to_pandas,
     _ResultLabels,
     _ResultView,
-    _validate_confusion_matrix,
+    _split_confusion_matrix,
 )
 from supervision.metrics.core import (
     AveragingMethod,
@@ -217,9 +217,7 @@ class Recall(_ConfusionMatrixMetric["RecallResult"]):
         Returns:
             shape (N, ...), containing the recall for each element.
         """
-        _validate_confusion_matrix(confusion_matrix)
-        true_positives = confusion_matrix[..., 0]
-        false_negatives = confusion_matrix[..., 2]
+        true_positives, _, false_negatives = _split_confusion_matrix(confusion_matrix)
 
         denominator = true_positives + false_negatives
         recall = np.divide(
