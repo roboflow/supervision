@@ -377,7 +377,12 @@ def _draw_shapes(
 
         ```
     """
-    if not isinstance(scene, np.ndarray) or not _needs_contiguous_copy(scene):
+    # A copy of an empty scene still needs a copy, so planning regions would recurse.
+    if (
+        not isinstance(scene, np.ndarray)
+        or scene.size == 0
+        or not _needs_contiguous_copy(scene)
+    ):
         for _, draw in shapes():
             draw(scene, (0, 0))
         return scene
