@@ -161,12 +161,12 @@ return np.array([np.sum(mask) for mask in self.mask])
 Compact delegates to `_rle_area`, which sums only the odd-indexed run lengths (the True-pixel runs) in each RLE:
 
 ```python
-# detection/compact_mask.py — _rle_area
+# detection/shapes/compact_mask.py — _rle_area
 return int(np.sum(rle[1::2]))
 ```
 
 ```python
-# detection/compact_mask.py — CompactMask.area
+# detection/shapes/compact_mask.py — CompactMask.area
 return np.array([_rle_area(r) for r in self._rles], dtype=np.int64)
 ```
 
@@ -194,7 +194,7 @@ mask = (self.mask[index] if self.mask is not None else None,)
 Compact `CompactMask.__getitem__` converts the boolean index to integer positions and builds a new `CompactMask` from Python list indexing and NumPy fancy indexing on small `(N, 2)` arrays:
 
 ```python
-# detection/compact_mask.py — CompactMask.__getitem__
+# detection/shapes/compact_mask.py — CompactMask.__getitem__
 if isinstance(index, np.ndarray) and index.dtype == bool:
     idx_arr = np.where(index)[0]
 # ...
@@ -253,7 +253,7 @@ ______________________________________________________________________
 Dense `mask_iou_batch` on N=200, FHD:
 
 ```python
-# detection/utils/iou.py — _mask_iou_batch_split
+# detection/overlap/iou.py — _mask_iou_batch_split
 intersection_area = np.logical_and(masks_true[:, None], masks_detection).sum(
     axis=(2, 3)
 )
@@ -322,7 +322,7 @@ ______________________________________________________________________
 Both dense and compact paths now call `mask_iou_batch(masks, masks)` directly, computing exact mask IoU on the original (unresized) masks. There is no intermediate resize step.
 
 ```python
-# detection/utils/nms.py — NMS (both paths)
+# detection/overlap/nms.py — NMS (both paths)
 ious = mask_iou_batch(masks, masks, overlap_metric)
 ```
 
@@ -354,7 +354,7 @@ return np.vstack([np.asarray(m) for m in masks])
 Compact: `CompactMask.merge` extends a Python list and concatenates two small int32 arrays:
 
 ```python
-# detection/compact_mask.py — CompactMask.merge
+# detection/shapes/compact_mask.py — CompactMask.merge
 new_rles: list[npt.NDArray[np.int32]] = []
 for m in masks_list:
     new_rles.extend(m._rles)
@@ -394,7 +394,7 @@ ______________________________________________________________________
 Dense `move_masks`: allocates a new `(N, new_H, new_W)` array and copies each mask with shifted slice coordinates — O(N x H x W):
 
 ```python
-# detection/utils/masks.py — move_masks
+# detection/shapes/masks.py — move_masks
 mask_array = np.full((masks.shape[0], resolution_wh[1], resolution_wh[0]), False)
 # ... source/destination slicing logic ...
 mask_array[:, dst_y1:dst_y2, dst_x1:dst_x2] = masks[:, src_y1:src_y2, src_x1:src_x2]
@@ -403,7 +403,7 @@ mask_array[:, dst_y1:dst_y2, dst_x1:dst_x2] = masks[:, src_y1:src_y2, src_x1:src
 Compact `with_offset(dx, dy)`: vectorised bounds check first. All new bounding-box positions are computed in a single numpy op. When none overflow the new canvas — the common case in `InferenceSlicer` — the RLE data is not touched at all:
 
 ```python
-# detection/compact_mask.py — CompactMask.with_offset (fast path)
+# detection/shapes/compact_mask.py — CompactMask.with_offset (fast path)
 new_offsets = self._offsets + np.array([dx, dy], dtype=np.int32)  # O(N) numpy
 needs_clip = (x1s < 0) | (y1s < 0) | (x2s >= new_w) | (y2s >= new_h)
 if not needs_clip.any():
@@ -432,7 +432,7 @@ ______________________________________________________________________
 Dense: `np.tensordot` reads every pixel of every mask to compute weighted coordinate sums:
 
 ```python
-# detection/utils/masks.py — dense centroid path
+# detection/shapes/masks.py — dense centroid path
 vertical_indices, horizontal_indices = np.indices((height, width)) + 0.5
 # np.tensordot(masks, indices, axes=([1, 2], [0, 1]))
 # reads all N x H x W values
@@ -441,7 +441,7 @@ vertical_indices, horizontal_indices = np.indices((height, width)) + 0.5
 Compact: per-crop loop decodes only the bounding-box region and computes centroids within that crop:
 
 ```python
-# detection/utils/masks.py — compact centroid path
+# detection/shapes/masks.py — compact centroid path
 crop = masks.crop(i)
 crop_h, crop_w = crop.shape
 x1 = int(masks.offsets[i, 0])
@@ -463,6 +463,8 @@ At FHD-200-50%-v600, dense centroids takes 335.90 ms; compact takes 33.39 ms —
 ______________________________________________________________________
 
 ### Summary
+
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Headline results" table (FHD-200-50%-v600 values) and "Performance Notes" ranges. When this table or the matrix below changes, update both. -->
 
 Measured speedups at the **FHD-200-50%-v600** operating point (dense fill, complex polygons — a realistic hard case). Dense baseline = 1x.
 
@@ -488,7 +490,7 @@ ______________________________________________________________________
 
 ```python
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 # Build from an existing dense (N, H, W) bool array:
 compact = CompactMask.from_dense(masks_dense, xyxy, image_shape=(H, W))
@@ -565,7 +567,7 @@ The default run includes a `synthetic-dense-64` row (64×64 image, 4 fully-fille
 
 ### Sample results — inference API
 
-<!-- keep in sync: docs/how_to/use_compact_masks.md, "Performance Notes" table (`from_inference` row: speedup range and median). When this table changes, update that row. -->
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Real models, real frames" table (frames, timings, peak memory) and "Performance Notes" table (`from_inference` row: speedup range and median). When this table changes, update both. -->
 
 Measured on macOS Apple M4 Max, 50 reps after 3 warmups, using `rfdetr-seg-large` via Roboflow Inference.
 
@@ -607,6 +609,8 @@ Dense timing is skipped automatically when the dense IoU/NMS array would exceed 
 
 ### Sample results (macOS, Apple M4 Max, REPS=4)
 
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Headline results" paragraph (54-scenario min/max ranges and the 8192×8192 figures) and "Performance Notes" ranges. When this table or `results_<timestamp>.csv` changes, update both. -->
+
 | Scenario         | Dense mem | Compact theor. | Mem x   | Area x | Filter x | Annot x | IoU x | NMS x | Merge x  | Offset x | Centroids x | Resize x |
 | ---------------- | --------- | -------------- | ------- | ------ | -------- | ------- | ----- | ----- | -------- | -------- | ----------- | -------- |
 | FHD-100-5%-v8    | 207 MB    | 29 KB          | 7 281x  | 179x   | 57x      | 2.6x    | 220x  | 369x  | 201x     | 1 599x   | 51x         | 2.7x     |
@@ -628,6 +632,8 @@ Dense timing is skipped automatically when the dense IoU/NMS array would exceed 
 Ten representative scenarios out of the 54 in the matrix; the full per-scenario tables are printed by the benchmark script and saved to `results_<timestamp>.csv` / `.jsonl` next to it. Every executed check passes in all 54 scenarios: pixel-perfect annotation, exact area, lossless `to_dense()` roundtrip, and matching IoU, merge, offset, centroids and resize results. Dense NMS does not run in the 18 † scenarios (4K-200 and SAT-200), so NMS outputs are compared only in the other 36; IoU is compared on a small subset where its dense timing is skipped.
 
 ### Sample results — YOLO loading
+
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Real models, real frames" (YOLO loading figures) and "Performance Notes" (`from_yolo` row). When this table changes, update both. -->
 
 Measured on macOS Apple M4 Max with `uv run --with vision-synth python examples/compact_mask/benchmark.py --section yolo`: 16 generated images with 8 small polygons each, median of 3 fresh processes per mode.
 

@@ -8,11 +8,13 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.dataset.utils import (
+    _check_class_index,
+    _index_class_names,
     approximate_mask_with_polygons,
     check_no_basename_collisions,
 )
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes.converters import (
     polygon_to_mask,
     polygon_to_xyxy,
 )
@@ -243,16 +245,13 @@ def load_labelme_annotations(
         for annotation_path in annotation_paths
     ]
 
-    classes = sorted(
-        {
-            shape.get("label")
-            for entry in entries
-            for shape in entry.get("shapes", [])
-            if shape.get("shape_type") in SUPPORTED_SHAPE_TYPES
-        }
-        - {None}
-    )
-    class_to_index = {class_name: index for index, class_name in enumerate(classes)}
+    class_names = {
+        shape.get("label")
+        for entry in entries
+        for shape in entry.get("shapes", [])
+        if shape.get("shape_type") in SUPPORTED_SHAPE_TYPES
+    } - {None}
+    classes, class_to_index = _index_class_names(class_names)
 
     image_paths: list[str] = []
     annotations: dict[str, Detections] = {}
@@ -359,11 +358,7 @@ def detections_to_labelme_shapes(
     shapes: list[LabelMeDict] = []
     for index in range(len(detections)):
         class_index = int(class_ids[index])
-        if class_index < 0 or class_index >= len(classes):
-            raise ValueError(
-                f"class_id {class_index} at detection index {index} is out of "
-                f"range for classes list of length {len(classes)}."
-            )
+        _check_class_index(class_index, index, len(classes))
         label = classes[class_index]
         if masks is not None:
             mask_arr = np.asarray(masks[index], dtype=np.bool_)

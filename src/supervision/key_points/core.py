@@ -14,18 +14,20 @@ from supervision.config import (
     KEYPOINT_ALIGNED_DATA_FIELDS,
     KEYPOINT_COVARIANCE_DATA_FIELD,
 )
-from supervision.detection.core import Detections
-from supervision.detection.utils._typing import (
-    _DetectionDataType,
-    _DetectionDataValueType,
-)
-from supervision.detection.utils.internal import (
+from supervision.detection._data import (
     get_data_item,
     is_data_equal,
     merge_data,
 )
-from supervision.detection.utils.iou import OverlapMetric
-from supervision.detection.utils.nms import _box_non_max_suppression
+from supervision.detection.core import Detections
+from supervision.detection.overlap.iou import OverlapMetric
+from supervision.detection.overlap.nms import _box_non_max_suppression
+from supervision.detection.shapes._typing import (
+    _DetectionDataType,
+    _DetectionDataValueType,
+    _is_bool_list,
+    _is_scalar_row_index,
+)
 from supervision.utils.internal import _to_numpy
 from supervision.validators import _validate_data, _validate_keypoints_fields
 
@@ -143,15 +145,19 @@ def _normalize_row_index(
     - list of bool                     -> np.flatnonzero(np.array(i))
     - slice, list of ints, 1-D ndarray -> returned as-is
     """
-    if isinstance(i, (int, np.integer)):
-        return cast(_NormalizedRowIndex, np.array([int(i)]))
-    if isinstance(i, np.ndarray) and i.dtype == bool:
-        return cast(_NormalizedRowIndex, np.flatnonzero(i.ravel()))
-    if isinstance(i, np.ndarray) and i.ndim == 0:
-        return cast(_NormalizedRowIndex, i.reshape(1))
-    if isinstance(i, list) and i and all(isinstance(x, bool) for x in i):
-        return cast(_NormalizedRowIndex, np.flatnonzero(np.array(i)))
-    return i
+    if isinstance(i, np.ndarray):
+        if i.dtype == bool:
+            return np.flatnonzero(i.ravel())
+        if i.ndim == 0:
+            return i.reshape(1)
+        return i
+    if isinstance(i, list):
+        if i and all(isinstance(x, bool) for x in i):
+            return np.flatnonzero(np.array(i))
+        return i
+    if _is_scalar_row_index(i):
+        return np.array([int(i)])
+    return cast(_NormalizedRowIndex, i)
 
 
 @dataclass(init=False)
@@ -1268,9 +1274,12 @@ class KeyPoints:
             containing the selected rows or anchors.
 
         Raises:
-            IndexError: If a nonempty one-dimensional boolean mask does not
-                match the selected axis. Anchor selection on
-                :meth:`~supervision.key_points.core.KeyPoints.empty` stays empty.
+            IndexError:
+                - A nonempty one-dimensional boolean row mask has a different
+                  length from the object count.
+                - A nonempty one-dimensional boolean anchor mask has a different
+                  length from the keypoint count. Anchor selection on
+                  :meth:`~supervision.key_points.core.KeyPoints.empty` stays empty.
 
         Example:
             ```pycon
@@ -1299,24 +1308,12 @@ class KeyPoints:
 
         if isinstance(i, int):
             i = [i]
-        elif (
-            isinstance(i, np.ndarray)
-            and i.ndim == 0
-            and np.issubdtype(i.dtype, np.integer)
-        ):
-            i = i.reshape(1)
+        elif isinstance(i, np.ndarray) and _is_scalar_row_index(i):
+            i = cast(npt.NDArray[Any], i).reshape(1)
 
-        if (
-            isinstance(i, list)
-            and i
-            and all(isinstance(x, (bool, np.bool_)) for x in i)
-        ):
+        if _is_bool_list(i):
             i = np.array(i)
-        if (
-            isinstance(j, list)
-            and j
-            and all(isinstance(x, (bool, np.bool_)) for x in j)
-        ):
+        if _is_bool_list(j):
             j = np.array(j)
 
         if isinstance(i, np.ndarray) and i.dtype == bool:

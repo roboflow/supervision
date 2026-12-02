@@ -1782,39 +1782,35 @@ class TestJointAngleAnnotatorColorPalette:
             sv.JointAngleAnnotator(angles=[JOINT], color_lookup=sv.ColorLookup.TRACK)
 
 
-class TestAnnotatorInputValidation:
-    """Verify that all keypoint annotators reject invalid scene types."""
-
-    @pytest.mark.parametrize(
-        ("annotator_class", "kwargs"),
-        [
-            pytest.param(sv.VertexAnnotator, {}, id="VertexAnnotator"),
-            pytest.param(sv.EdgeAnnotator, {}, id="EdgeAnnotator"),
-            pytest.param(sv.VertexEllipseAnnotator, {}, id="VertexEllipseAnnotator"),
-            pytest.param(
-                sv.VertexEllipseOutlineAnnotator, {}, id="VertexEllipseOutlineAnnotator"
-            ),
-            pytest.param(
-                sv.VertexEllipseHaloAnnotator, {}, id="VertexEllipseHaloAnnotator"
-            ),
-            pytest.param(sv.VertexLabelAnnotator, {}, id="VertexLabelAnnotator"),
-            pytest.param(
-                sv.JointAngleAnnotator,
-                {"angles": [JointAngle(name="joint", start=0, joint=1, end=2)]},
-                id="JointAngleAnnotator",
-            ),
-        ],
-    )
-    def test_annotate_wrong_scene_type_raises(
-        self,
-        annotator_class: type[BaseKeyPointAnnotator],
-        kwargs: dict[str, Any],
-        sample_key_points: sv.KeyPoints,
-    ) -> None:
-        """Wrong scene type raises TypeError."""
-        annotator = annotator_class(**kwargs)
-        with pytest.raises(TypeError, match="Unsupported image type"):
-            annotator.annotate(scene="not_an_image", key_points=sample_key_points)
+@pytest.mark.parametrize(
+    ("annotator_class", "kwargs"),
+    [
+        pytest.param(sv.VertexAnnotator, {}, id="VertexAnnotator"),
+        pytest.param(sv.EdgeAnnotator, {}, id="EdgeAnnotator"),
+        pytest.param(sv.VertexEllipseAnnotator, {}, id="VertexEllipseAnnotator"),
+        pytest.param(
+            sv.VertexEllipseOutlineAnnotator, {}, id="VertexEllipseOutlineAnnotator"
+        ),
+        pytest.param(
+            sv.VertexEllipseHaloAnnotator, {}, id="VertexEllipseHaloAnnotator"
+        ),
+        pytest.param(sv.VertexLabelAnnotator, {}, id="VertexLabelAnnotator"),
+        pytest.param(
+            sv.JointAngleAnnotator,
+            {"angles": [JointAngle(name="joint", start=0, joint=1, end=2)]},
+            id="JointAngleAnnotator",
+        ),
+    ],
+)
+def test_annotate_wrong_scene_type_raises(
+    annotator_class: type[BaseKeyPointAnnotator],
+    kwargs: dict[str, Any],
+    sample_key_points: sv.KeyPoints,
+) -> None:
+    """Wrong scene type raises TypeError."""
+    annotator = annotator_class(**kwargs)
+    with pytest.raises(TypeError, match="Unsupported image type"):
+        annotator.annotate(scene="not_an_image", key_points=sample_key_points)
 
 
 class TestBgraSceneKeyPointAnnotators:

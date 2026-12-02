@@ -182,6 +182,18 @@ All new functions and classes need docstrings in the [Google Python docstring st
 
 When a docstring refers to a local class, function, or method, use the Sphinx cross-reference role (`:class:`, `:func:`, or `:meth:`) with a fully qualified target rooted at `supervision.` instead of a plain code literal or relative name. Prefix the target with `~` to display only its short name, for example, \`\`:class:\`~supervision.detection.core.Detections\`\`\`.
 
+### Naming
+
+Keep names short: the module path already supplies context, so a name does not repeat it.
+
+- Drop only general-purpose words (such as `helper`, `utils`, or a suffix that restates the package's own noun) that the module or package path already states.
+- Never drop a domain word that tells the reader what the code acts on.
+- A function or class that other modules or tests import keeps an explicit name: the importing line has no module context to lean on.
+- Private functions and classes, and everything inside a private module, may be renamed freely when these rules apply. Public names follow the [deprecation policy](#deprecation-policy), so propose a rename in the pull request instead of making it.
+- One helper per behavior: before adding a private helper, search the package for an existing one.
+- A name that deliberately mirrors an external API keeps that API's spelling.
+- Do not alias a module-level function inside a class (`_helper = staticmethod(_helper)`); call the function directly.
+
 ### Type checking
 
 Type hints are required on all new code. mypy runs in the pre-commit hooks, so your pull request fails CI if mypy reports errors.
@@ -200,7 +212,8 @@ Avoid multi-branch conditional expressions inside function or constructor argume
 
 Deprecated APIs must stay for at least **3 minor releases** before removal. For example, an API deprecated in `0.29.0` can be removed in `0.32.0`. Always state both the deprecation version and the planned removal version.
 
-- **Module-level alias**: `supervision.utils.internal.warn_deprecated` in the deprecated module's `__init__.py`.
+- **Moved or renamed module**: a file at the old path that imports the public names from the new modules, lists them in `__all__` and calls `deprecate.deprecated_module` from `pydeprecate`, so the old path exports the same objects and warns when a name is read from it.
+- **Module with no new home**: `supervision.utils.internal.warn_deprecated` in the deprecated module's `__init__.py`.
 - **Renamed parameter**: the `supervision.utils.internal.deprecated_parameter` decorator.
 - **Public function, method, or class**: `@deprecated` from `pydeprecate`.
 
@@ -249,7 +262,7 @@ uv run pytest --cov=supervision  # with coverage
 
 Follow **Arrange-Act-Assert (AAA)**: one setup block, one action, one assertion group per test. Never put two independent actions in the same test.
 
-**Class grouping:** Group related tests into a class. The class name carries the unit under test; method names describe the expected outcome only, not the mechanism.
+**Class grouping:** Group two or more related tests into a class. The class name carries the unit under test; method names describe the expected outcome only, not the mechanism. A class holding a single test, with no setup and no further tests expected, is written as a plain test function instead, with the unit under test in the function name.
 
 ```python
 class TestDetectionsWithNms:

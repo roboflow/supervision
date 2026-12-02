@@ -6,7 +6,7 @@ from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import (
     Detections,
 )
-from supervision.detection.utils.boxes import xyxyxyxy_to_xyxy
+from supervision.detection.shapes.boxes import xyxyxyxy_to_xyxy
 
 # Merge test
 TEST_MASK = np.zeros((1000, 1000), dtype=bool)

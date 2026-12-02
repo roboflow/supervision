@@ -29,8 +29,8 @@ from supervision.dataset.utils import (
     _validate_flip_idx,
     check_no_basename_collisions,
 )
-from supervision.detection.utils._typing import _DetectionDataType
-from supervision.detection.utils.boxes import _sort_box_corners, denormalize_boxes
+from supervision.detection.shapes._typing import _DetectionDataType
+from supervision.detection.shapes.boxes import _sort_box_corners, denormalize_boxes
 from supervision.key_points.core import KeyPoints
 from supervision.utils.file import (
     list_files_with_extensions,

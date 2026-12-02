@@ -11,13 +11,13 @@ import numpy.typing as npt
 
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.dataset.core import DetectionDataset
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
-from supervision.detection.utils.iou import (
+from supervision.detection.overlap.iou import (
     box_iou_batch,
     mask_iou_batch,
     oriented_box_iou_batch,
 )
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.metrics.core import MetricTarget
 
 if TYPE_CHECKING:
@@ -212,7 +212,7 @@ def _evaluate_mask_batch(
     :meth:`~supervision.metrics.detection.ConfusionMatrix.evaluate_detection_batch` for
     `MetricTarget.MASKS`: masks cannot be laid out as tensor rows, so the
     matching reads `Detections.mask` directly. Dense `(N, H, W)` arrays and
-    :class:`~supervision.detection.compact_mask.CompactMask` are both accepted.
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask` are both accepted.
 
     Args:
         predictions: Predicted detections for a single image. Must carry
@@ -944,7 +944,7 @@ class ConfusionMatrix:
                 :class:`~supervision.detection.core.Detections`
                 object must carry `mask`, either a dense `(N, H, W)` boolean
                 array or a
-                :class:`~supervision.detection.compact_mask.CompactMask`, and
+                :class:`~supervision.detection.shapes.compact_mask.CompactMask`, and
                 predictions and targets of one image must share the mask
                 resolution. IoU is then computed on
                 the masks, so two instances that share a box but not a shape
@@ -1206,9 +1206,9 @@ class ConfusionMatrix:
                 Detections with lower iou will be classified as `FP`.
             metric_target: The type of detection data to use.
                 Determines IoU function
-                (:func:`~supervision.detection.utils.iou.box_iou_batch`
+                (:func:`~supervision.detection.overlap.iou.box_iou_batch`
                 vs
-                :func:`~supervision.detection.utils.iou.oriented_box_iou_batch`)
+                :func:`~supervision.detection.overlap.iou.oriented_box_iou_batch`)
                 and coordinate column count. Masks
                 have no tensor row layout, so `MetricTarget.MASKS` is rejected
                 here; use

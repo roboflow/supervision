@@ -267,17 +267,16 @@ def test_supervision_warning_env_var_controls_deprecation_warnings(
     assert len(messages) == expected_count
 
 
-class TestDeprecationTemplate:
-    def test_import_raises_no_future_warning(self) -> None:
-        """Importing supervision succeeds with ``FutureWarning`` as an error."""
-        command = [
-            sys.executable,
-            "-W",
-            "error::FutureWarning",
-            "-c",
-            "import supervision",
-        ]
+def test_deprecation_template_import_raises_no_future_warning() -> None:
+    """Importing supervision succeeds with ``FutureWarning`` as an error."""
+    command = [
+        sys.executable,
+        "-W",
+        "error::FutureWarning",
+        "-c",
+        "import supervision",
+    ]
 
-        completed = subprocess.run(command, capture_output=True, text=True, check=False)
+    completed = subprocess.run(command, capture_output=True, text=True, check=False)
 
-        assert completed.returncode == 0, completed.stderr
+    assert completed.returncode == 0, completed.stderr

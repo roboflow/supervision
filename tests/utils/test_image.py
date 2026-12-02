@@ -951,29 +951,28 @@ def test_overlay_image_on_opaque_bgra_scene_matches_bgr_scene() -> None:
     np.testing.assert_array_equal(result[..., 3], 255)
 
 
-class TestOverlayImageOnBgraScene:
-    @pytest.mark.parametrize(
-        "overlay_shape",
-        [
-            pytest.param((2, 2), id="2d-overlay"),
-            pytest.param((2, 2, 1), id="channel-overlay"),
-        ],
-    )
-    def test_pastes_grayscale_overlay_as_opaque_gray(
-        self, overlay_shape: tuple[int, ...]
-    ) -> None:
-        """A grayscale overlay is pasted into a BGRA scene as opaque gray."""
-        # given
-        image = np.zeros((3, 3, 4), dtype=np.uint8)
-        overlay = np.full(overlay_shape, 9, dtype=np.uint8)
-        expected = np.zeros((3, 3, 4), dtype=np.uint8)
-        expected[1:, 1:] = (9, 9, 9, 255)
+@pytest.mark.parametrize(
+    "overlay_shape",
+    [
+        pytest.param((2, 2), id="2d-overlay"),
+        pytest.param((2, 2, 1), id="channel-overlay"),
+    ],
+)
+def test_pastes_grayscale_overlay_as_opaque_gray(
+    overlay_shape: tuple[int, ...],
+) -> None:
+    """A grayscale overlay is pasted into a BGRA scene as opaque gray."""
+    # given
+    image = np.zeros((3, 3, 4), dtype=np.uint8)
+    overlay = np.full(overlay_shape, 9, dtype=np.uint8)
+    expected = np.zeros((3, 3, 4), dtype=np.uint8)
+    expected[1:, 1:] = (9, 9, 9, 255)
 
-        # when
-        result = _overlay_image(image=image, overlay=overlay, anchor=(1, 1))
+    # when
+    result = _overlay_image(image=image, overlay=overlay, anchor=(1, 1))
 
-        # then
-        np.testing.assert_array_equal(result, expected)
+    # then
+    np.testing.assert_array_equal(result, expected)
 
 
 @pytest.mark.parametrize(
@@ -1086,29 +1085,28 @@ class TestCropImageEmptyResult:
         assert cropped.shape == (0, 0, 3)
 
 
-class TestCropImageLargeCoordinates:
-    @pytest.mark.parametrize("as_pillow", [False, True])
-    @pytest.mark.parametrize(
-        "xyxy",
-        [
-            pytest.param((-(2**31) - 1, 0, 2**31 + 1, 3), id="past-int32"),
-            pytest.param((-(2**32), 0, 2**32, 3), id="int32-wraparound"),
-            pytest.param((-1e100, 0, 1e100, 3), id="large-float"),
-        ],
-    )
-    def test_clips_before_converting_to_integer(
-        self, as_pillow: bool, xyxy: tuple[int | float, ...]
-    ) -> None:
-        """Finite crop bounds outside int32 retain the image pixels."""
-        pixels = np.arange(12, dtype=np.uint8).reshape(3, 4)
-        box = np.array(xyxy)
+@pytest.mark.parametrize("as_pillow", [False, True])
+@pytest.mark.parametrize(
+    "xyxy",
+    [
+        pytest.param((-(2**31) - 1, 0, 2**31 + 1, 3), id="past-int32"),
+        pytest.param((-(2**32), 0, 2**32, 3), id="int32-wraparound"),
+        pytest.param((-1e100, 0, 1e100, 3), id="large-float"),
+    ],
+)
+def test_clips_before_converting_to_integer(
+    as_pillow: bool, xyxy: tuple[int | float, ...]
+) -> None:
+    """Finite crop bounds outside int32 retain the image pixels."""
+    pixels = np.arange(12, dtype=np.uint8).reshape(3, 4)
+    box = np.array(xyxy)
 
-        if as_pillow:
-            cropped = np.asarray(crop_image(image=Image.fromarray(pixels), xyxy=box))
-        else:
-            cropped = crop_image(image=pixels, xyxy=box)
+    if as_pillow:
+        cropped = np.asarray(crop_image(image=Image.fromarray(pixels), xyxy=box))
+    else:
+        cropped = crop_image(image=pixels, xyxy=box)
 
-        np.testing.assert_array_equal(cropped, pixels)
+    np.testing.assert_array_equal(cropped, pixels)
 
 
 @pytest.mark.parametrize(

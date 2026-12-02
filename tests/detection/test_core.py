@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import (
     Detections,
 )
-from supervision.detection.utils.masks import calculate_masks_centroids
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.masks import calculate_masks_centroids
 from supervision.geometry.core import Position
 from supervision.utils.internal import SupervisionWarnings
 from tests.detection.helpers import (
@@ -277,48 +277,44 @@ def test_select_returns_detection_subset() -> None:
     )
 
 
-class TestDetectionsScalarData:
-    def test_select_preserves_scalar_data(self) -> None:
-        """Selecting detections preserves scalar data shared across rows."""
-        detections = Detections(
-            xyxy=np.array(
-                [[0, 0, 1, 1], [2, 2, 3, 3]],
-                dtype=np.float32,
-            ),
-            data={"class_name": np.array("person")},
-        )
-
-        selected = detections.select([1])
-
-        class_name = selected.data["class_name"]
-        assert isinstance(class_name, np.ndarray)
-        assert class_name.shape == ()
-        assert class_name.item() == "person"
-
-
-class TestDetectionsSelectBooleanList:
-    @pytest.mark.parametrize(
-        ("index", "expected_rows"),
-        [
-            pytest.param([True, False, True], [0, 2], id="mixed"),
-            pytest.param([True, True, True], [0, 1, 2], id="all-true"),
-            pytest.param([False, False, False], [], id="all-false"),
-            pytest.param(
-                [np.True_, np.False_, np.True_], [0, 2], id="numpy-bool-elements"
-            ),
-        ],
+def test_detections_scalar_data_select_preserves_scalar_data() -> None:
+    """Selecting detections preserves scalar data shared across rows."""
+    detections = Detections(
+        xyxy=np.array(
+            [[0, 0, 1, 1], [2, 2, 3, 3]],
+            dtype=np.float32,
+        ),
+        data={"class_name": np.array("person")},
     )
-    def test_list_data_follows_the_mask(
-        self, index: list[bool], expected_rows: list[int]
-    ) -> None:
-        """A list of booleans selects the same rows from list data as from arrays."""
-        # Detections.__getitem__ accepts boolean lists at runtime; its annotation
-        # only lists integer lists.
-        result = TEST_DET_1[index]  # type: ignore[index]
 
-        assert isinstance(result, Detections)
-        assert result == TEST_DET_1[np.array(index, dtype=bool)]
-        assert result.data["some_key"] == [[1, 2, 3][i] for i in expected_rows]
+    selected = detections.select([1])
+
+    class_name = selected.data["class_name"]
+    assert isinstance(class_name, np.ndarray)
+    assert class_name.shape == ()
+    assert class_name.item() == "person"
+
+
+@pytest.mark.parametrize(
+    ("index", "expected_rows"),
+    [
+        pytest.param([True, False, True], [0, 2], id="mixed"),
+        pytest.param([True, True, True], [0, 1, 2], id="all-true"),
+        pytest.param([False, False, False], [], id="all-false"),
+        pytest.param([np.True_, np.False_, np.True_], [0, 2], id="numpy-bool-elements"),
+    ],
+)
+def test_detections_select_boolean_list_data_follows_the_mask(
+    index: list[bool], expected_rows: list[int]
+) -> None:
+    """A list of booleans selects the same rows from list data as from arrays."""
+    # Detections.__getitem__ accepts boolean lists at runtime; its annotation
+    # only lists integer lists.
+    result = TEST_DET_1[index]  # type: ignore[index]
+
+    assert isinstance(result, Detections)
+    assert result == TEST_DET_1[np.array(index, dtype=bool)]
+    assert result.data["some_key"] == [[1, 2, 3][i] for i in expected_rows]
 
 
 class TestDetectionsZeroDimensionalIndex:
@@ -1705,20 +1701,17 @@ class TestDetectionsXyxyValidation:
             Detections(xyxy=xyxy)
 
 
-class TestCoreModuleBoxFunctionImports:
-    """The box suppression and merge functions stay importable from the core module."""
+@pytest.mark.parametrize(
+    "name",
+    [
+        "box_non_max_suppression",
+        "box_soft_non_max_suppression",
+        "box_non_max_merge",
+    ],
+)
+def test_name_is_the_public_function(name: str) -> None:
+    """Importing the name from the core module returns the public function."""
+    import supervision as sv
+    from supervision.detection import core
 
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "box_non_max_suppression",
-            "box_soft_non_max_suppression",
-            "box_non_max_merge",
-        ],
-    )
-    def test_name_is_the_public_function(self, name: str) -> None:
-        """Importing the name from the core module returns the public function."""
-        import supervision as sv
-        from supervision.detection import core
-
-        assert getattr(core, name) is getattr(sv, name)
+    assert getattr(core, name) is getattr(sv, name)
