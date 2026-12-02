@@ -6,7 +6,6 @@ import numpy.typing as npt
 import pytest
 from PIL import Image, ImageChops
 
-from supervision.visual.color import Color
 from supervision.image.conversion import (
     _palette_index_patch,
     cv2_to_pillow,
@@ -14,6 +13,7 @@ from supervision.image.conversion import (
     images_to_cv2,
     pillow_to_cv2,
 )
+from supervision.visual.color import Color
 
 
 def test_ensure_cv2_image_for_processing_when_pillow_image_submitted(

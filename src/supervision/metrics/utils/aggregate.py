@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from supervision.visual.color import LEGACY_COLOR_PALETTE
 from supervision.metrics.core import MetricResult, _score_bar_label
 from supervision.metrics.keypoint_mean_average_precision import (
     KeyPointMeanAveragePrecisionResult,
@@ -12,6 +11,7 @@ from supervision.metrics.keypoint_mean_average_precision import (
 from supervision.metrics.mean_average_precision import MeanAveragePrecisionResult
 from supervision.metrics.mean_average_recall import MeanAverageRecallResult
 from supervision.metrics.utils.utils import ensure_pandas_installed
+from supervision.visual.color import LEGACY_COLOR_PALETTE
 
 if TYPE_CHECKING:
     import pandas as pd

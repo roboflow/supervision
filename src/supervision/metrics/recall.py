@@ -7,7 +7,6 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.detection.core import Detections
-from supervision.visual.color import LEGACY_COLOR_PALETTE
 from supervision.metrics._confusion_matrix import (
     _ConfusionMatrixMetric,
     _format_result,
@@ -25,6 +24,7 @@ from supervision.metrics.core import (
     PlotDetails,
     _append_object_size_plot_details,
 )
+from supervision.visual.color import LEGACY_COLOR_PALETTE
 
 if TYPE_CHECKING:
     import pandas as pd

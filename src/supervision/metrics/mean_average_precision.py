@@ -28,7 +28,6 @@ from supervision.detection.overlap.iou import (
 )
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import mask_to_xyxy
-from supervision.visual.color import LEGACY_COLOR_PALETTE
 from supervision.metrics.core import (
     Metric,
     MetricResult,
@@ -40,6 +39,7 @@ from supervision.metrics.core import (
     _show_bar_plot,
 )
 from supervision.utils.logger import _get_logger
+from supervision.visual.color import LEGACY_COLOR_PALETTE
 
 logger = _get_logger(__name__)
 

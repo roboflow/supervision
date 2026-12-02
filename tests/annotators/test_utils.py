@@ -22,8 +22,8 @@ from supervision.annotators.utils import (
     wrap_text,
 )
 from supervision.detection.core import Detections
-from supervision.visual.color import Color, ColorPalette
 from supervision.geometry.core import Position
+from supervision.visual.color import Color, ColorPalette
 from tests.helpers import _create_detections
 
 

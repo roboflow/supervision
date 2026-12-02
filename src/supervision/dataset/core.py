@@ -63,8 +63,8 @@ from supervision.dataset.utils import (
     train_test_split,
 )
 from supervision.detection.core import Detections
-from supervision.key_points.core import KeyPoints
 from supervision.io.file import save_yaml_file
+from supervision.key_points.core import KeyPoints
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,

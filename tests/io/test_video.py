@@ -525,9 +525,7 @@ class TestProcessVideoReaderCancellation:
             return frame
 
         monkeypatch.setattr(cv2, "VideoWriter", ReleaseFailingWriter)
-        monkeypatch.setattr(
-            "supervision.io.video.get_video_frames_generator", frames
-        )
+        monkeypatch.setattr("supervision.io.video.get_video_frames_generator", frames)
         monkeypatch.setattr("supervision.io.video.logger.handlers", [caplog.handler])
         expected_error = {
             "callback": ValueError,
@@ -652,12 +650,8 @@ class TestProcessVideoReaderCancellation:
             return frame
 
         queues = iter([ReadQueue(maxsize=1), WriteQueue()])
-        monkeypatch.setattr(
-            "supervision.io.video.Queue", lambda maxsize: next(queues)
-        )
-        monkeypatch.setattr(
-            "supervision.io.video.get_video_frames_generator", frames
-        )
+        monkeypatch.setattr("supervision.io.video.Queue", lambda maxsize: next(queues))
+        monkeypatch.setattr("supervision.io.video.get_video_frames_generator", frames)
         monkeypatch.setattr(VideoSink, "write_frame", fail_write)
         expected_error = RuntimeError if failure_path == "writer" else ValueError
 
@@ -1837,9 +1831,7 @@ def test_get_video_frames_generator_with_stride(dummy_video_path: str) -> None:
 def test_fps_monitor_uses_frame_intervals(monkeypatch: pytest.MonkeyPatch) -> None:
     """FPSMonitor must divide elapsed time by intervals, not sample count."""
     timestamps = iter([0.0, 0.5, 1.0])
-    monkeypatch.setattr(
-        "supervision.io.video.time.monotonic", lambda: next(timestamps)
-    )
+    monkeypatch.setattr("supervision.io.video.time.monotonic", lambda: next(timestamps))
 
     fps_monitor = FPSMonitor()
     fps_monitor.tick()

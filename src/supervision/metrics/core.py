@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 import numpy as np
 import numpy.typing as npt
 
-from supervision.visual.color import LEGACY_COLOR_PALETTE
 from supervision.metrics.utils.utils import ensure_pandas_installed
+from supervision.visual.color import LEGACY_COLOR_PALETTE
 
 if TYPE_CHECKING:
     import pandas as pd

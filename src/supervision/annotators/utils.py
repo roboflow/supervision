@@ -10,12 +10,12 @@ from deprecate import deprecated, void
 
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
-from supervision.visual.color import Color, ColorPalette
 from supervision.geometry.core import Position
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,
 )
+from supervision.visual.color import Color, ColorPalette
 
 PENDING_TRACK_COLOR = Color.GREY
 PENDING_TRACK_ID = -1
@@ -264,8 +264,8 @@ def resolve_text_background_xyxy(
 
 
 def _get_color_by_index(color: Color | ColorPalette, idx: int) -> Color:
-    """Resolve a color-like object to a concrete :class:`~supervision.visual.color.Color`
-    for an index."""
+    """Resolve a color-like object to a concrete
+    :class:`~supervision.visual.color.Color` for an index."""
     color_like = cast(Any, color)
     # Accept ColorPalette-like objects without depending on their exact concrete class.
     if callable(getattr(color_like, "by_idx", None)):
