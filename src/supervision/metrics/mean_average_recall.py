@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from copy import copy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -8,22 +7,25 @@ import numpy as np
 import numpy.typing as npt
 from deprecate import deprecated, void
 
-from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
-from supervision.detection._data import get_data_item
 from supervision.detection.core import Detections
-from supervision.detection.overlap.iou import (
-    box_iou_batch,
-    mask_iou_batch,
-    oriented_box_iou_batch,
-)
+from supervision.detection.overlap.iou import box_iou_batch
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.draw.color import LEGACY_COLOR_PALETTE
+from supervision.metrics._confusion_matrix_metric import (
+    _confusion_matrix_by_class,
+    _detections_content_for_target,
+    _empty_content_for_target,
+    _ignore_region_masks,
+    _iou_matrix_for_target,
+    _split_confusion_matrix,
+)
 from supervision.metrics.core import (
     Metric,
     MetricResult,
     MetricTarget,
     PlotDetails,
     _append_object_size_plot_details,
+    _show_bar_plot,
 )
 from supervision.metrics.utils.object_size import (
     SIZE_THRESHOLDS,
@@ -268,38 +270,7 @@ class MeanAverageRecallResult(MetricResult):
         https://media.roboflow.com/supervision-docs/metrics/mAR_plot_example.png\
         ){ align=center width="800" }
         """
-        from matplotlib import pyplot as plt
-        from matplotlib import rc_context
-
-        details = self._get_plot_details()
-
-        with rc_context({"font.family": "monospace"}):
-            _, ax = plt.subplots(figsize=(10, 6))
-            ax.set_ylim(0, 1)
-            ax.set_ylabel("Value", fontweight="bold")
-            ax.set_title(details.title, fontweight="bold")
-
-            x_positions = range(len(details.labels))
-            bars = ax.bar(
-                x_positions, details.values, color=details.colors, align="center"
-            )
-
-            ax.set_xticks(x_positions)
-            ax.set_xticklabels(details.labels, rotation=45, ha="right")
-
-            for bar in bars:
-                y_value = bar.get_height()
-                label = "N/A" if y_value == -1 else f"{y_value:.2f}"
-                ax.text(
-                    bar.get_x() + bar.get_width() / 2,
-                    max(y_value, 0) + 0.02,
-                    label,
-                    ha="center",
-                    va="bottom",
-                )
-
-        plt.tight_layout()
-        plt.show()
+        _show_bar_plot(self._get_plot_details())
 
 
 class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
@@ -403,27 +374,12 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         prediction_contents: npt.NDArray[Any] | CompactMask,
     ) -> npt.NDArray[np.float32]:
         """Compute the pairwise target-by-prediction IoU matrix for one image."""
-        if self._metric_target == MetricTarget.BOXES:
-            # BOXES target never yields CompactMask; narrow for mypy.
-            return box_iou_batch(
-                cast(npt.NDArray[np.number], target_contents),
-                cast(npt.NDArray[np.number], prediction_contents),
-            )
-        if self._metric_target == MetricTarget.MASKS:
-            return cast(
-                npt.NDArray[np.float32],
-                mask_iou_batch(target_contents, prediction_contents),
-            )
-        if self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-            # OBB target never yields CompactMask; narrow for mypy.
-            # The float32 cast matches `box_iou_batch`: the thresholds
-            # are float32, which rounds 0.55, 0.6, 0.8 and 0.85 up, so
-            # a float64 IoU exactly on one of them would fall below it.
-            return oriented_box_iou_batch(
-                cast(npt.NDArray[np.number], target_contents),
-                cast(npt.NDArray[np.number], prediction_contents),
-            ).astype(np.float32)
-        raise ValueError("Unsupported metric target for IoU calculation")
+        return _iou_matrix_for_target(
+            self._metric_target,
+            target_contents,
+            prediction_contents,
+            box_iou=box_iou_batch,
+        )
 
     def _collect_image_stats(
         self,
@@ -854,63 +810,14 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         unique_classes: npt.NDArray[np.integer],
         class_counts: npt.NDArray[np.integer],
     ) -> npt.NDArray[np.float64]:
-        """Compute the confusion matrix for each class and IoU threshold.
-
-        Assumes the matches and prediction_class_ids are sorted by confidence
-        in descending order.
-
-        Args:
-            sorted_matches: shape (P, Th), that is True
-                if the prediction is a true positive at the given IoU threshold.
-            sorted_ignored_matches: shape (P, Th), that is True
-                if the prediction should not affect the given IoU threshold.
-            sorted_prediction_class_ids: shape (P,), containing
-                the class id for each prediction.
-            unique_classes: shape (C,), containing the unique
-                class ids.
-            class_counts: shape (C,), containing the number
-                of true instances for each class.
-            max_detections: The maximum number of detections to
-                consider for each class. Extra detections are considered false
-                positives. By default, all detections are considered.
-
-        Returns:
-            shape (C, Th, 3), containing the true positives, false
-                positives, and false negatives for each class and IoU threshold.
-        """
-        num_thresholds = sorted_matches.shape[1]
-        num_classes = unique_classes.shape[0]
-
-        confusion_matrix: npt.NDArray[np.float64] = np.zeros(
-            (num_classes, num_thresholds, 3), dtype=np.float64
+        """Compute the confusion matrix for each class and IoU threshold."""
+        return _confusion_matrix_by_class(
+            sorted_matches,
+            sorted_ignored_matches,
+            sorted_prediction_class_ids,
+            unique_classes,
+            class_counts,
         )
-        for class_idx, class_id in enumerate(unique_classes):
-            is_class = sorted_prediction_class_ids == class_id
-            num_true = class_counts[class_idx]
-            num_predictions = is_class.sum()
-
-            if num_predictions == 0:
-                true_positives = np.zeros(num_thresholds)
-                false_positives = np.zeros(num_thresholds)
-                false_negatives = np.full(num_thresholds, num_true)
-            elif num_true == 0:
-                true_positives = np.zeros(num_thresholds)
-                false_positives = (~sorted_ignored_matches[is_class]).sum(0)
-                false_negatives = np.zeros(num_thresholds)
-            else:
-                limited_matches = sorted_matches[is_class]
-                limited_ignored_matches = sorted_ignored_matches[is_class]
-                true_positives = limited_matches.sum(0)
-
-                false_positives = (~limited_matches & ~limited_ignored_matches).sum(0)
-                false_negatives = num_true - true_positives
-
-            confusion_matrix[class_idx] = np.stack(
-                [true_positives, false_positives, false_negatives], axis=1
-            )
-
-        result_confusion_matrix: npt.NDArray[np.float64] = confusion_matrix
-        return result_confusion_matrix
 
     @staticmethod
     def _compute_recall(
@@ -925,13 +832,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         Returns:
             shape (N, ...), containing the recall for each element.
         """
-        if not confusion_matrix.shape[-1] == 3:
-            raise ValueError(
-                f"Confusion matrix must have shape (..., 3), got "
-                f"{confusion_matrix.shape}"
-            )
-        true_positives = confusion_matrix[..., 0]
-        false_negatives = confusion_matrix[..., 2]
+        true_positives, _, false_negatives = _split_confusion_matrix(confusion_matrix)
 
         denominator = true_positives + false_negatives
         recall = np.divide(
@@ -947,50 +848,14 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
     def _detections_content(
         self, detections: Detections
     ) -> npt.NDArray[Any] | CompactMask:
-        """Return boxes, masks or oriented bounding boxes from detections.
-
-        For the mask target this may return a
-        :class:`~supervision.detection.shapes.compact_mask.CompactMask` rather than a
-        dense boolean array when the detections carry compact masks. Oriented
-        corners retain their precision until IoU translates them into a local frame;
-        float16 corners are promoted before subtracting potentially large extents.
-        """
-        if self._metric_target == MetricTarget.BOXES:
-            return cast(npt.NDArray[Any], detections.xyxy)
-        if self._metric_target == MetricTarget.MASKS:
-            if detections.mask is not None:
-                # detections.mask is NDArray[bool] | CompactMask; return as-is.
-                return detections.mask
-            if len(detections) > 0:
-                raise ValueError(
-                    "MeanAverageRecall with `MetricTarget.MASKS` requires "
-                    "detections to include masks."
-                )
-            return self._make_empty_content()
-        if self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-            obb = detections.data.get(ORIENTED_BOX_COORDINATES)
-            if obb is not None and len(obb) > 0:
-                result_obb: npt.NDArray[Any] = np.array(obb)
-                if np.issubdtype(result_obb.dtype, np.float16):
-                    result_obb = result_obb.astype(np.float32)
-                return result_obb
-            return self._make_empty_content()
-        raise ValueError(f"Invalid metric target: {self._metric_target}")
+        """Return the geometry selected by the configured metric target."""
+        return _detections_content_for_target(
+            detections, self._metric_target, "MeanAverageRecall"
+        )
 
     def _make_empty_content(self) -> npt.NDArray[Any]:
-        if self._metric_target == MetricTarget.BOXES:
-            empty_boxes: npt.NDArray[np.float32] = np.empty((0, 4), dtype=np.float32)
-            return empty_boxes
-
-        if self._metric_target == MetricTarget.MASKS:
-            empty_masks: npt.NDArray[np.bool_] = np.empty((0, 0, 0), dtype=bool)
-            return empty_masks
-
-        if self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-            empty_obb: npt.NDArray[np.float32] = np.empty((0, 4, 2), dtype=np.float32)
-            return empty_obb
-
-        raise ValueError(f"Invalid metric target: {self._metric_target}")
+        """Return the empty content array matching the configured metric target."""
+        return _empty_content_for_target(self._metric_target)
 
     @staticmethod
     def _drop_ignored_targets(targets: Detections) -> Detections:
@@ -1001,62 +866,8 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`
         applies.
         """
-        data = targets.data or {}
-        ignored = np.zeros(len(targets), dtype=bool)
-        for field in (ISCROWD_DATA_FIELD, "ignore"):
-            if field in data:
-                ignored |= np.asarray(data[field]).astype(bool)
+        _, ignored = _ignore_region_masks(targets)
         if not ignored.any():
             return targets
         # A boolean mask always selects a `Detections`; narrow for mypy.
         return cast(Detections, targets[~ignored])
-
-    def _size_bucket_mask(
-        self, detections: Detections, size_category: ObjectSizeCategory
-    ) -> npt.NDArray[np.bool_]:
-        """Return a boolean mask for rows in the inclusive COCO size range."""
-        if detections.is_empty() or size_category == ObjectSizeCategory.ANY:
-            return np.ones(len(detections), dtype=bool)
-        areas = get_detection_areas(detections, self._metric_target)
-        small_area, medium_area = SIZE_THRESHOLDS
-        max_all_area = 1e5**2
-        if size_category == ObjectSizeCategory.SMALL:
-            return (areas >= 0) & (areas <= small_area)
-        if size_category == ObjectSizeCategory.MEDIUM:
-            return (areas >= small_area) & (areas <= medium_area)
-        if size_category == ObjectSizeCategory.LARGE:
-            return (areas >= medium_area) & (areas <= max_all_area)
-        raise ValueError(f"Invalid size category: {size_category}")
-
-    def _filter_detections_by_size(
-        self, detections: Detections, size_category: ObjectSizeCategory
-    ) -> Detections:
-        """Select a copy of the rows in the inclusive COCO size range.
-
-        Slice the selected rows on a shallow copy to avoid copying unused
-        masks and metadata. The targets were validated at construction, so
-        do not revalidate accepted non-bool masks during each size filter.
-
-        Matches
-        :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`
-        and pycocotools: small is ``[0, 32²]``, medium ``[32², 96²]``, large
-        ``[96², 1e5²]``. Boundary areas therefore belong to both neighbouring
-        buckets. The half-open bins in
-        :class:`~supervision.metrics.utils.object_size.ObjectSizeCategory` stay
-        for general filtering; mAR needs the inclusive COCO semantics.
-        """
-        size_mask = self._size_bucket_mask(detections, size_category)
-
-        selected = copy(detections)
-        selected.xyxy = detections.xyxy[size_mask]
-        if detections.mask is not None:
-            selected.mask = detections.mask[size_mask]
-        if detections.class_id is not None:
-            selected.class_id = detections.class_id[size_mask]
-        if detections.confidence is not None:
-            selected.confidence = detections.confidence[size_mask]
-        if detections.tracker_id is not None:
-            selected.tracker_id = detections.tracker_id[size_mask]
-        if detections.data is not None:
-            selected.data = get_data_item(detections.data, size_mask)
-        return selected

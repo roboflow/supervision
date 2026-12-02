@@ -121,3 +121,25 @@ class TestMetricResultPlot:
         plt.close("all")
 
         assert font_family == ["serif"]
+
+    def test_mean_average_recall_plot_displays_scores_and_sentinel(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mAR plot displays scores and labels absent size categories as N/A."""
+        monkeypatch.setattr(plt, "show", lambda: None)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([0]),
+            confidence=np.array([0.9]),
+        )
+        result = MeanAverageRecall().update(detections, detections).compute()
+
+        result.plot()
+        axes = plt.gcf().axes[0]
+        heights = [bar.get_height() for bar in axes.patches]
+        labels = [text.get_text() for text in axes.texts]
+        plt.close("all")
+
+        assert heights[:3] == [1.0, 1.0, 1.0]
+        assert labels[:3] == ["1.00", "1.00", "1.00"]
+        assert (-1.0, "N/A") in list(zip(heights, labels, strict=True))

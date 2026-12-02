@@ -18,6 +18,7 @@ import numpy.typing as npt
 
 from supervision.detection.overlap.iou import (
     OverlapMetric,
+    _is_suppressing_overlap,
     _validate_iou_threshold,
     oriented_box_iou_batch,
 )
@@ -363,7 +364,7 @@ def _pick_cluster(
     if eligible is not None:
         overlaps = np.where(eligible, overlaps, -np.inf)
     best_cluster = int(overlaps.argmax())
-    if overlaps[best_cluster] > iou_threshold:
+    if _is_suppressing_overlap(overlaps[best_cluster], iou_threshold):
         return best_cluster
     return -1
 

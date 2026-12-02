@@ -175,22 +175,21 @@ def xyxy_to_xywh(xyxy: npt.NDArray[np.number]) -> npt.NDArray[np.number]:
 
         ```
     """
+    # Import at call time: boxes imports converters through compact_mask.
+    from supervision.detection.shapes.boxes import (
+        _exact_integers_to_array,
+        _widen_integer_coordinates,
+    )
+
     integer_input = np.issubdtype(xyxy.dtype, np.integer)
+    xywh: npt.NDArray[Any]
     if integer_input:
-        safe_limit = np.iinfo(np.int64).max // 2
-        is_safe_to_cast = np.all(
-            xyxy <= safe_limit
-            if np.issubdtype(xyxy.dtype, np.unsignedinteger)
-            else (xyxy >= -safe_limit) & (xyxy <= safe_limit)
-        )
-        xywh = xyxy.astype(np.int64 if is_safe_to_cast else object)
+        xywh = _widen_integer_coordinates(cast(npt.NDArray[np.integer], xyxy))
     else:
         xywh = xyxy.copy()
     xywh[:, 2:] = xywh[:, 2:] - xywh[:, :2]
     if integer_input and xywh.dtype == object:
-        limits = np.iinfo(np.int64)
-        fits_int64 = np.all((xywh >= limits.min) & (xywh <= limits.max))
-        xywh = np.asarray(xywh, dtype=np.int64 if fits_int64 else np.float64)
+        return _exact_integers_to_array(xywh)
     return cast(npt.NDArray[np.number], np.asarray(xywh))
 
 
