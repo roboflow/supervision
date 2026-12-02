@@ -1,0 +1,92 @@
+"""Verify first-copy tracker row selection and negative-ID masks."""
+
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+
+from supervision.detection.zones._track_ids import _first_confirmed_rows
+
+
+class TestFirstConfirmedRows:
+    """Check selection in frame order across numeric tracker ID arrays."""
+
+    @pytest.mark.parametrize(
+        ("tracker_id", "expected_rows", "expected_unconfirmed"),
+        [
+            pytest.param(
+                np.array([8, 0, 5]), [0, 1, 2], [False, False, False], id="all-unique"
+            ),
+            pytest.param(
+                np.array([8, 3, 8, 3]),
+                [0, 1],
+                [False, False, False, False],
+                id="repeated-confirmed",
+            ),
+            pytest.param(
+                np.array([-1, 8, 8, -2, 0]),
+                [1, 4],
+                [True, False, False, True, False],
+                id="repeated-with-unconfirmed",
+            ),
+            pytest.param(
+                np.array([-1, -2, -1]), [], [True, True, True], id="no-confirmed"
+            ),
+            pytest.param(np.array([], dtype=int), [], [], id="empty"),
+            pytest.param(
+                np.array([3.0, -1.0, 3.0]),
+                [0],
+                [False, True, False],
+                id="integral-float-repeat",
+            ),
+            pytest.param(
+                np.array([255, 0, 255], dtype=np.uint8),
+                [0, 1],
+                [False, False, False],
+                id="uint8-repeat",
+            ),
+            pytest.param(
+                np.array([3.7, 3.2, 3.7]),
+                [0, 1],
+                [False, False, False],
+                id="distinct-fractions-with-repeat",
+            ),
+        ],
+    )
+    def test_selects_first_rows_in_frame_order(
+        self,
+        tracker_id: npt.NDArray[np.number[Any]],
+        expected_rows: list[int],
+        expected_unconfirmed: list[bool],
+    ) -> None:
+        """Select first raw IDs in frame order and flag every negative ID."""
+        row_indices = np.array(expected_rows, dtype=np.intp)
+        unconfirmed_mask = np.array(expected_unconfirmed, dtype=bool)
+
+        rows, unconfirmed = _first_confirmed_rows(tracker_id)
+
+        np.testing.assert_array_equal(rows, row_indices)
+        np.testing.assert_array_equal(unconfirmed, unconfirmed_mask)
+        assert rows.dtype == row_indices.dtype
+        assert unconfirmed.dtype == unconfirmed_mask.dtype
+
+    @pytest.mark.parametrize(
+        "tracker_id",
+        [
+            pytest.param(
+                np.array([1.0, np.nan, -1.0]), id="contract-pending-nan-unmasked"
+            )
+        ],
+    )
+    def test_nan_remains_outside_the_negative_id_mask(
+        self, tracker_id: npt.NDArray[np.float64]
+    ) -> None:
+        """Pin the current selection of a NaN row by the negative-ID mask."""
+        row_indices = np.array([0, 1], dtype=np.intp)
+        unconfirmed_mask = np.array([False, False, True])
+
+        rows, unconfirmed = _first_confirmed_rows(tracker_id)
+
+        np.testing.assert_array_equal(rows, row_indices)
+        np.testing.assert_array_equal(unconfirmed, unconfirmed_mask)
