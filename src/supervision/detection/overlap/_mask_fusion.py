@@ -416,8 +416,9 @@ def _fuse_single_class_masks(
     count = len(row_ids)
     visit_order = np.argsort(-scores_float, kind="stable")
     if iou_threshold == 1.0:
-        # Strict overlap cannot beat one. Preserve the usual singleton order
-        # and skip materializing masks, including full-frame compact crops.
+        # _is_suppressing_overlap rejects even perfect overlap at this threshold.
+        # Preserve the usual singleton order and skip materializing masks,
+        # including full-frame compact crops.
         labels = np.empty(count, dtype=np.int64)
         labels[visit_order] = np.arange(count)
         fused_masks.extend([None] * count)

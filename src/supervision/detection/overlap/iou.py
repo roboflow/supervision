@@ -5,7 +5,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Iterator, Sequence
 from enum import Enum
-from typing import Any, cast
+from typing import Any, cast, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -197,13 +197,11 @@ def _validate_iou_threshold(iou_threshold: float) -> None:
 def _is_mergeable_overlap(
     overlaps: npt.NDArray[np.floating], iou_threshold: float
 ) -> npt.NDArray[np.bool_]:
-    """Flag pairs whose overlap is high enough to be grouped by non-max merging.
+    """Flag positive overlaps that reach the threshold for merging or matching.
 
-    A pair qualifies when its overlap reaches `iou_threshold` and is strictly
-    positive. The positivity guard only matters at `iou_threshold=0`, where a
-    plain `>=` would group disjoint pairs, whereas non-max suppression, which
-    compares with a strict `>`, never suppresses them. For any positive
-    threshold the result equals `overlaps >= iou_threshold`.
+    IoU 0 never passes at any threshold in [0, 1].
+    See :func:`~supervision.detection.overlap.iou._is_suppressing_overlap`
+    for the strict threshold used by suppression and fusion.
 
     Args:
         overlaps: Overlap values (IoU or IoS) of candidates against one
@@ -212,9 +210,57 @@ def _is_mergeable_overlap(
 
     Returns:
         Boolean `np.ndarray` with the shape of `overlaps`.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _is_mergeable_overlap(np.array([0.0, 0.5, 1.0]), 0.5).tolist()
+        [False, True, True]
+
+        ```
     """
     mergeable: npt.NDArray[np.bool_] = (overlaps >= iou_threshold) & (overlaps > 0)
     return mergeable
+
+
+@overload
+def _is_suppressing_overlap(
+    overlaps: npt.NDArray[np.floating], iou_threshold: float
+) -> npt.NDArray[np.bool_]: ...
+
+
+@overload
+def _is_suppressing_overlap(
+    overlaps: np.floating, iou_threshold: float
+) -> np.bool_: ...
+
+
+def _is_suppressing_overlap(
+    overlaps: npt.NDArray[np.floating] | np.floating, iou_threshold: float
+) -> npt.NDArray[np.bool_] | np.bool_:
+    """Flag overlaps that strictly exceed the threshold for suppression or fusion.
+
+    IoU 0 never passes at any threshold in [0, 1].
+    See :func:`~supervision.detection.overlap.iou._is_mergeable_overlap`
+    for the inclusive threshold used by merging and matching.
+
+    Args:
+        overlaps: Overlap values (IoU or IoS) as a NumPy array or scalar.
+        iou_threshold: Cutoff in the closed range from 0 to 1.
+
+    Returns:
+        Boolean array for an overlap array, or a NumPy boolean for a scalar.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _is_suppressing_overlap(np.array([0.0, 0.5, 1.0]), 0.5).tolist()
+        [False, False, True]
+
+        ```
+    """
+    suppressing: npt.NDArray[np.bool_] | np.bool_ = overlaps > iou_threshold
+    return suppressing
 
 
 def _coordinate_difference(upper: np.number, lower: np.number) -> float:

@@ -16,6 +16,7 @@ from supervision.detection.overlap.iou import (
     _count_dtype,
     _count_pixels,
     _is_mergeable_overlap,
+    _is_suppressing_overlap,
     _overlap_from_areas,
     _pack_masks,
     _use_packed,
@@ -169,7 +170,7 @@ def _mask_non_max_suppression(
     keep = np.ones(rows, dtype=bool)
     for row_idx in range(rows):
         if keep[row_idx]:
-            condition = (ious[row_idx] > iou_threshold) & (
+            condition = _is_suppressing_overlap(ious[row_idx], iou_threshold) & (
                 categories[row_idx] == categories
             )
             keep[row_idx + 1 :] = np.where(
@@ -318,7 +319,9 @@ def _nms_loop_from_iou_matrix(
     for index, (iou, category) in enumerate(zip(ious, categories)):
         if not keep[index]:
             continue
-        condition = (iou > iou_threshold) & (categories == category)
+        condition = _is_suppressing_overlap(iou, iou_threshold) & (
+            categories == category
+        )
         keep = keep & ~condition
     return keep
 
