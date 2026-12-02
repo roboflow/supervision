@@ -8,7 +8,7 @@ import numpy.typing as npt
 
 from supervision.detection.core import Detections
 from supervision.draw.color import LEGACY_COLOR_PALETTE
-from supervision.metrics._confusion_matrix_metric import (
+from supervision.metrics._confusion_matrix import (
     _ConfusionMatrixMetric,
     _format_result,
     _optional_result_view,
@@ -16,7 +16,7 @@ from supervision.metrics._confusion_matrix_metric import (
     _result_to_pandas,
     _ResultLabels,
     _ResultView,
-    _validate_confusion_matrix,
+    _split_confusion_matrix,
 )
 from supervision.metrics.core import (
     AveragingMethod,
@@ -189,10 +189,9 @@ class F1Score(_ConfusionMatrixMetric["F1ScoreResult"]):
         Returns:
             shape (N, ...), containing the F1 score for each element.
         """
-        _validate_confusion_matrix(confusion_matrix)
-        true_positives = confusion_matrix[..., 0]
-        false_positives = confusion_matrix[..., 1]
-        false_negatives = confusion_matrix[..., 2]
+        true_positives, false_positives, false_negatives = _split_confusion_matrix(
+            confusion_matrix
+        )
 
         # Alternate formula, avoids multiple zero division checks
         denominator = 2 * true_positives + false_positives + false_negatives

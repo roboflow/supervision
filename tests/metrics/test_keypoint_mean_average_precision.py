@@ -9,7 +9,7 @@ import pytest
 from faster_coco_eval import COCO, COCOeval_faster
 from pycocotools.cocoeval import Params
 
-from supervision.detection.utils.iou import _COCO_KEYPOINT_SIGMAS, _keypoint_oks_batch
+from supervision.detection.overlap.iou import _COCO_KEYPOINT_SIGMAS, _keypoint_oks_batch
 from supervision.key_points.core import KeyPoints
 from supervision.metrics.keypoint_mean_average_precision import (
     KeyPointMeanAveragePrecision,
@@ -1159,18 +1159,15 @@ class TestKeyPointMeanAveragePrecisionCategories:
         assert result.map50_95 == pytest.approx(1.0)
 
 
-class TestKeyPointMeanAveragePrecisionReset:
-    """`reset` discards everything stored by earlier updates."""
+def test_reset_clears_stored_data() -> None:
+    """After `reset`, earlier updates no longer contribute to the score."""
+    metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
+    metric.update(_triangle_key_points(confidence=0.9), _triangle_key_points())
 
-    def test_reset_clears_stored_data(self) -> None:
-        """After `reset`, earlier updates no longer contribute to the score."""
-        metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
-        metric.update(_triangle_key_points(confidence=0.9), _triangle_key_points())
+    metric.reset()
+    result = metric.update(KeyPoints.empty(), _triangle_key_points()).compute()
 
-        metric.reset()
-        result = metric.update(KeyPoints.empty(), _triangle_key_points()).compute()
-
-        assert result.map50_95 == pytest.approx(0.0)
+    assert result.map50_95 == pytest.approx(0.0)
 
 
 class TestKeyPointMeanAveragePrecisionResult:

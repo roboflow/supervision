@@ -137,41 +137,33 @@ def test_from_timm_softmaxes_logits() -> None:
     assert np.isclose(np.sum(result.confidence), 1.0)
 
 
-class TestClassificationTensorPrecision:
-    """Framework adapters preserve representable probabilities across precisions."""
-
-    @pytest.mark.parametrize("adapter", ["from_clip", "from_timm"])
-    @pytest.mark.parametrize(
-        "dtype_name", ["bfloat16", "float16", "float32", "float64"]
+@pytest.mark.parametrize("adapter", ["from_clip", "from_timm"])
+@pytest.mark.parametrize("dtype_name", ["bfloat16", "float16", "float32", "float64"])
+@pytest.mark.parametrize("class_count", [0, 3])
+@pytest.mark.parametrize("requires_grad", [False, True])
+def test_preserves_probabilities_in_a_numpy_supported_dtype(
+    adapter: str,
+    dtype_name: str,
+    class_count: int,
+    requires_grad: bool,
+) -> None:
+    """Convert framework probabilities without losing their values or precision."""
+    torch = pytest.importorskip("torch")
+    logits = torch.arange(class_count, dtype=getattr(torch, dtype_name)).reshape(1, -1)
+    logits.requires_grad_(requires_grad)
+    expected_dtype = np.float32 if dtype_name == "bfloat16" else dtype_name
+    if class_count == 0:
+        expected_dtype = np.float32
+    expected = np.array(
+        logits.softmax(dim=-1).detach().tolist()[0], dtype=expected_dtype
     )
-    @pytest.mark.parametrize("class_count", [0, 3])
-    @pytest.mark.parametrize("requires_grad", [False, True])
-    def test_preserves_probabilities_in_a_numpy_supported_dtype(
-        self,
-        adapter: str,
-        dtype_name: str,
-        class_count: int,
-        requires_grad: bool,
-    ) -> None:
-        """Convert framework probabilities without losing their values or precision."""
-        torch = pytest.importorskip("torch")
-        logits = torch.arange(class_count, dtype=getattr(torch, dtype_name)).reshape(
-            1, -1
-        )
-        logits.requires_grad_(requires_grad)
-        expected_dtype = np.float32 if dtype_name == "bfloat16" else dtype_name
-        if class_count == 0:
-            expected_dtype = np.float32
-        expected = np.array(
-            logits.softmax(dim=-1).detach().tolist()[0], dtype=expected_dtype
-        )
 
-        result = getattr(Classifications, adapter)(logits)
+    result = getattr(Classifications, adapter)(logits)
 
-        np.testing.assert_array_equal(result.class_id, np.arange(class_count))
-        np.testing.assert_array_equal(result.confidence, expected)
-        assert result.confidence is not None
-        assert result.confidence.dtype == expected.dtype
+    np.testing.assert_array_equal(result.class_id, np.arange(class_count))
+    np.testing.assert_array_equal(result.confidence, expected)
+    assert result.confidence is not None
+    assert result.confidence.dtype == expected.dtype
 
 
 def test_classifications_compare_numpy_fields_by_value() -> None:

@@ -672,41 +672,38 @@ class TestTraceEmptyFrames:
             trace.put(detections)
 
 
-class TestSnapBoxes:
-    """Tests for `snap_boxes`, which moves label boxes into the frame."""
+@pytest.mark.parametrize(
+    ("xyxy", "expected"),
+    [
+        pytest.param(
+            [-10, 10, 30, 50], [0, 10, 40, 50], id="off-left-edge-shifts-right"
+        ),
+        pytest.param(
+            [310, 200, 350, 250],
+            [280, 190, 320, 240],
+            id="off-right-and-bottom-edges-shift-in",
+        ),
+        pytest.param(
+            [-20, 10, 350, 50],
+            [0, 10, 370, 50],
+            id="wider-than-frame-from-outside-keeps-left-edge",
+        ),
+        pytest.param(
+            [10, 10, 400, 50],
+            [0, 10, 390, 50],
+            id="wider-than-frame-from-inside-keeps-left-edge",
+        ),
+        pytest.param(
+            [10, 10, 40, 300],
+            [10, 0, 40, 290],
+            id="taller-than-frame-from-inside-keeps-top-edge",
+        ),
+    ],
+)
+def test_snap_boxes_snaps_box_into_frame_prioritizing_top_left(
+    xyxy: list[float], expected: list[float]
+) -> None:
+    """A box moves into the frame; one too large for it keeps its top-left."""
+    snapped = snap_boxes(np.array([xyxy], dtype=np.float32), (320, 240))
 
-    @pytest.mark.parametrize(
-        ("xyxy", "expected"),
-        [
-            pytest.param(
-                [-10, 10, 30, 50], [0, 10, 40, 50], id="off-left-edge-shifts-right"
-            ),
-            pytest.param(
-                [310, 200, 350, 250],
-                [280, 190, 320, 240],
-                id="off-right-and-bottom-edges-shift-in",
-            ),
-            pytest.param(
-                [-20, 10, 350, 50],
-                [0, 10, 370, 50],
-                id="wider-than-frame-from-outside-keeps-left-edge",
-            ),
-            pytest.param(
-                [10, 10, 400, 50],
-                [0, 10, 390, 50],
-                id="wider-than-frame-from-inside-keeps-left-edge",
-            ),
-            pytest.param(
-                [10, 10, 40, 300],
-                [10, 0, 40, 290],
-                id="taller-than-frame-from-inside-keeps-top-edge",
-            ),
-        ],
-    )
-    def test_snaps_box_into_frame_prioritizing_top_left(
-        self, xyxy: list[float], expected: list[float]
-    ) -> None:
-        """A box moves into the frame; one too large for it keeps its top-left."""
-        snapped = snap_boxes(np.array([xyxy], dtype=np.float32), (320, 240))
-
-        assert np.array_equal(snapped, np.array([expected], dtype=np.float32))
+    assert np.array_equal(snapped, np.array([expected], dtype=np.float32))

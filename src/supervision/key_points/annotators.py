@@ -12,7 +12,7 @@ from supervision.annotators.utils import (
     _resolve_color_idx,
 )
 from supervision.config import KEYPOINT_COVARIANCE_DATA_FIELD
-from supervision.detection.utils.boxes import pad_boxes, spread_out_boxes
+from supervision.detection.shapes.boxes import pad_boxes, spread_out_boxes
 from supervision.draw.base import ImageType
 from supervision.draw.color import Color, ColorPalette
 from supervision.draw.utils import (

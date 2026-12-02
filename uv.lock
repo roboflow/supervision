@@ -3561,11 +3561,11 @@ wheels = [
 
 [[package]]
 name = "pydeprecate"
-version = "0.9.0"
+version = "0.15.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d4/1e/b069ea704e42fefeb523835ba3d712347ff672743e5fa9428f4201525328/pydeprecate-0.9.0.tar.gz", hash = "sha256:ed49a36506f63a8d4ae84ffedff1e2879733d536c7a6aaafdf8bfcd39520059b", size = 151667, upload-time = "2026-06-05T19:51:17.43Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/51/6e/2ebd81aa4cc6358b2b7ddaafc406ea3e40cb813e75081011f58432721466/pydeprecate-0.15.0.tar.gz", hash = "sha256:17d23b766cf458320ad3ca6fb21511bbb868d79cc7090cd1a39ec9c99bba5f30", size = 379859, upload-time = "2026-11-09T11:03:42.615Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/47/87/a155f16c1c17adccaa2ed2256484fe1c6ad37b925e8e39695ed8860bc0b5/pydeprecate-0.9.0-py3-none-any.whl", hash = "sha256:c9501dae1a2567a3c7f7b04221ad5a97d1ad972a02ddb729a04299b435fedd7c", size = 102725, upload-time = "2026-06-05T19:51:16.235Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/c0/f3179f85317f94bee6f8d8262db1c22ec1d943c2c68703d83d55176087e7/pydeprecate-0.15.0-py3-none-any.whl", hash = "sha256:bb828bae7fb4245038742a925751250169d3b2b6dedc3a708acb076169407079", size = 299267, upload-time = "2026-11-09T11:03:40.739Z" },
 ]
 
 [[package]]
@@ -4731,7 +4731,7 @@ requires-dist = [
     { name = "pandas", marker = "extra == 'metrics'", specifier = ">=2" },
     { name = "pillow", specifier = ">=10.4" },
     { name = "pycocotools", marker = "extra == 'coco'", specifier = ">=2.0.11" },
-    { name = "pydeprecate", specifier = ">=0.9,<0.16" },
+    { name = "pydeprecate", specifier = ">=0.14,<0.16" },
     { name = "pyyaml", specifier = ">=5.3" },
     { name = "rasterio", marker = "extra == 'geotiff'", specifier = ">=1.3" },
     { name = "requests", specifier = ">=2.26" },
@@ -4773,8 +4773,8 @@ docs = [
     { name = "mkdocstrings-python", specifier = ">=2,<3" },
 ]
 mediapipe-reference = [{ name = "mediapipe", marker = "python_full_version < '3.13'", specifier = ">=0.10.35,<0.11" }]
-opencv-python = [{ name = "opencv-python", specifier = ">=5,<5.1" }]
-opencv-python-headless = [{ name = "opencv-python-headless", specifier = ">=5,<5.1" }]
+opencv-python = [{ name = "opencv-python", specifier = ">=5,<5.2" }]
+opencv-python-headless = [{ name = "opencv-python-headless", specifier = ">=5,<5.2" }]
 test = [
     { name = "pytest", specifier = ">=7.2.2,<10" },
     { name = "pytest-cov", specifier = ">=4,<8" },

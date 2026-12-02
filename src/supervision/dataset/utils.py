@@ -7,10 +7,10 @@ import copy
 import os
 import random
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from fractions import Fraction
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -22,8 +22,8 @@ from supervision import _cv2 as cv2
 from supervision._cv2._image import _EXIF_ORIENTATION_TAG
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import mask_to_polygons
-from supervision.detection.utils.polygons import (
+from supervision.detection.shapes.converters import mask_to_polygons
+from supervision.detection.shapes.polygons import (
     approximate_polygon,
     filter_polygons_by_area,
 )
@@ -430,6 +430,54 @@ def approximate_mask_with_polygons(
         approximate_polygon(polygon=polygon, percentage=approximation_percentage)
         for polygon in polygons
     ]
+
+
+def _index_class_names(names: Iterable[str]) -> tuple[list[str], dict[str, int]]:
+    """Assign zero-based IDs in sorted, unique class-name order.
+
+    Args:
+        names: Labels collected from the annotations.
+
+    Returns:
+        The ordered class list and the index of each class name in it.
+
+    Example:
+        ```pycon
+        >>> _index_class_names(["dog", "cat", "dog"])[0]
+        ['cat', 'dog']
+
+        ```
+    """
+    classes = sorted(set(names))
+    return classes, {name: index for index, name in enumerate(classes)}
+
+
+def _check_class_index(
+    class_index: int | np.integer[Any], detection_index: int, class_count: int
+) -> None:
+    """Reject indices that cannot identify a class in the export list.
+
+    Args:
+        class_index: Class ID used as a zero-based list index.
+        detection_index: Position of the detection in the export batch.
+        class_count: Number of classes in the export list.
+
+    Raises:
+        ValueError:
+            - If the class ID is outside the export list's bounds.
+
+    Example:
+        ```pycon
+        >>> _check_class_index(class_index=1, detection_index=0, class_count=2)
+
+        ```
+    """
+    if class_index < 0 or class_index >= class_count:
+        class_id = int(class_index)
+        raise ValueError(
+            f"class_id {class_id} at detection index {detection_index} is out of "
+            f"range for classes list of length {class_count}."
+        )
 
 
 def merge_class_lists(class_lists: list[list[str]]) -> list[str]:
