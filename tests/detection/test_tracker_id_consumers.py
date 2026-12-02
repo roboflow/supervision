@@ -1,5 +1,7 @@
 """Characterize how zones and smoothing consume tracker IDs within a frame."""
 
+from __future__ import annotations
+
 from typing import Any, cast
 
 import numpy as np

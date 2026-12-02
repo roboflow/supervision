@@ -1,5 +1,7 @@
 """Verify first-copy tracker row selection and negative-ID masks."""
 
+from __future__ import annotations
+
 from typing import Any
 
 import numpy as np

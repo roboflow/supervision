@@ -13,6 +13,8 @@ Used by: :meth:`~supervision.detection.zones.line_zone.LineZone.trigger` when
     marking the first copy of each raw ID before checking anchor geometry.
 """
 
+from __future__ import annotations
+
 from typing import Any
 
 import numpy as np
