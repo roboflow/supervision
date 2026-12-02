@@ -8,10 +8,10 @@ comments: true
   <h2>CSV Sink</h2>
 </div>
 
-:::supervision.detection.tools.csv_sink.CSVSink
+:::supervision.io.csv_sink.CSVSink
 
 <div class="md-typeset">
   <h2>JSON Sink</h2>
 </div>
 
-:::supervision.detection.tools.json_sink.JSONSink
+:::supervision.io.json_sink.JSONSink
