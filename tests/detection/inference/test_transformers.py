@@ -1,4 +1,4 @@
-"""Tests for src/supervision/detection/tools/transformers.py processing functions."""
+"""Tests for supervision.detection.inference.transformers processing functions."""
 
 from __future__ import annotations
 
