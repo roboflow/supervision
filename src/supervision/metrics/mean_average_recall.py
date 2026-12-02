@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from copy import copy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -8,8 +7,6 @@ import numpy as np
 import numpy.typing as npt
 from deprecate import deprecated, void
 
-from supervision.config import ISCROWD_DATA_FIELD
-from supervision.detection._data import get_data_item
 from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import box_iou_batch
 from supervision.detection.shapes.compact_mask import CompactMask
@@ -18,6 +15,7 @@ from supervision.metrics._confusion_matrix_metric import (
     _confusion_matrix_by_class,
     _detections_content_for_target,
     _empty_content_for_target,
+    _ignore_region_masks,
     _iou_matrix_for_target,
     _split_confusion_matrix,
 )
@@ -27,6 +25,7 @@ from supervision.metrics.core import (
     MetricTarget,
     PlotDetails,
     _append_object_size_plot_details,
+    _show_bar_plot,
 )
 from supervision.metrics.utils.object_size import (
     SIZE_THRESHOLDS,
@@ -271,38 +270,7 @@ class MeanAverageRecallResult(MetricResult):
         https://media.roboflow.com/supervision-docs/metrics/mAR_plot_example.png\
         ){ align=center width="800" }
         """
-        from matplotlib import pyplot as plt
-        from matplotlib import rc_context
-
-        details = self._get_plot_details()
-
-        with rc_context({"font.family": "monospace"}):
-            _, ax = plt.subplots(figsize=(10, 6))
-            ax.set_ylim(0, 1)
-            ax.set_ylabel("Value", fontweight="bold")
-            ax.set_title(details.title, fontweight="bold")
-
-            x_positions = range(len(details.labels))
-            bars = ax.bar(
-                x_positions, details.values, color=details.colors, align="center"
-            )
-
-            ax.set_xticks(x_positions)
-            ax.set_xticklabels(details.labels, rotation=45, ha="right")
-
-            for bar in bars:
-                y_value = bar.get_height()
-                label = "N/A" if y_value == -1 else f"{y_value:.2f}"
-                ax.text(
-                    bar.get_x() + bar.get_width() / 2,
-                    max(y_value, 0) + 0.02,
-                    label,
-                    ha="center",
-                    va="bottom",
-                )
-
-        plt.tight_layout()
-        plt.show()
+        _show_bar_plot(self._get_plot_details())
 
 
 class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
@@ -898,62 +866,8 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`
         applies.
         """
-        data = targets.data or {}
-        ignored = np.zeros(len(targets), dtype=bool)
-        for field in (ISCROWD_DATA_FIELD, "ignore"):
-            if field in data:
-                ignored |= np.asarray(data[field]).astype(bool)
+        _, ignored = _ignore_region_masks(targets)
         if not ignored.any():
             return targets
         # A boolean mask always selects a `Detections`; narrow for mypy.
         return cast(Detections, targets[~ignored])
-
-    def _size_bucket_mask(
-        self, detections: Detections, size_category: ObjectSizeCategory
-    ) -> npt.NDArray[np.bool_]:
-        """Return a boolean mask for rows in the inclusive COCO size range."""
-        if detections.is_empty() or size_category == ObjectSizeCategory.ANY:
-            return np.ones(len(detections), dtype=bool)
-        areas = get_detection_areas(detections, self._metric_target)
-        small_area, medium_area = SIZE_THRESHOLDS
-        max_all_area = 1e5**2
-        if size_category == ObjectSizeCategory.SMALL:
-            return (areas >= 0) & (areas <= small_area)
-        if size_category == ObjectSizeCategory.MEDIUM:
-            return (areas >= small_area) & (areas <= medium_area)
-        if size_category == ObjectSizeCategory.LARGE:
-            return (areas >= medium_area) & (areas <= max_all_area)
-        raise ValueError(f"Invalid size category: {size_category}")
-
-    def _filter_detections_by_size(
-        self, detections: Detections, size_category: ObjectSizeCategory
-    ) -> Detections:
-        """Select a copy of the rows in the inclusive COCO size range.
-
-        Slice the selected rows on a shallow copy to avoid copying unused
-        masks and metadata. The targets were validated at construction, so
-        do not revalidate accepted non-bool masks during each size filter.
-
-        Matches
-        :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`
-        and pycocotools: small is ``[0, 32²]``, medium ``[32², 96²]``, large
-        ``[96², 1e5²]``. Boundary areas therefore belong to both neighbouring
-        buckets. The half-open bins in
-        :class:`~supervision.metrics.utils.object_size.ObjectSizeCategory` stay
-        for general filtering; mAR needs the inclusive COCO semantics.
-        """
-        size_mask = self._size_bucket_mask(detections, size_category)
-
-        selected = copy(detections)
-        selected.xyxy = detections.xyxy[size_mask]
-        if detections.mask is not None:
-            selected.mask = detections.mask[size_mask]
-        if detections.class_id is not None:
-            selected.class_id = detections.class_id[size_mask]
-        if detections.confidence is not None:
-            selected.confidence = detections.confidence[size_mask]
-        if detections.tracker_id is not None:
-            selected.tracker_id = detections.tracker_id[size_mask]
-        if detections.data is not None:
-            selected.data = get_data_item(detections.data, size_mask)
-        return selected
