@@ -1,7 +1,7 @@
 import importlib
 import re
 from collections.abc import Iterator
-from functools import lru_cache
+from functools import lru_cache, partial
 from math import sqrt
 from types import ModuleType
 from typing import Any, ClassVar, Literal, cast
@@ -48,6 +48,8 @@ from supervision.draw.utils import (
     _composite_coverage_over_bgra,
     _composite_over_bgra,
     _draw_antialiased,
+    _draw_shapes,
+    _Shape,
     draw_polygon,
     draw_rounded_rectangle,
     draw_text,
@@ -170,6 +172,34 @@ def _normalize_color_input(color: Color | ColorPalette | str) -> Color | ColorPa
 
 
 CV2_FONT = cv2.FONT_HERSHEY_SIMPLEX
+
+
+def _draw_circle(
+    center: tuple[int, int],
+    radius: int,
+    color: Color,
+    thickness: int,
+    image: npt.NDArray[np.uint8],
+    offset: tuple[int, int],
+) -> None:
+    """Draw a circle on `image`, whose top-left pixel is at `offset`.
+
+    Example:
+        ```pycon
+        >>> image = np.zeros((8, 8, 3), dtype=np.uint8)
+        >>> _draw_circle((3, 3), 1, Color.RED, -1, image, (0, 0))
+        >>> image[3, 3].tolist()
+        [0, 0, 255]
+
+        ```
+    """
+    cv2.circle(
+        image,
+        (center[0] - offset[0], center[1] - offset[1]),
+        radius,
+        _color_for_canvas(color.as_bgr(), image),
+        thickness,
+    )
 
 
 class _BaseLabelAnnotator(BaseAnnotator):
@@ -301,7 +331,7 @@ class BoxAnnotator(BaseAnnotator):
         self.thickness: int = thickness
         self.color_lookup: ColorLookup = color_lookup
 
-    @ensure_cv2_image_for_class_method
+    @_ensure_cv2_image_for_numpy_writes
     def annotate(
         self,
         scene: ImageType,
@@ -345,18 +375,65 @@ class BoxAnnotator(BaseAnnotator):
         """
         if not isinstance(scene, np.ndarray):
             return scene
+        return _draw_shapes(
+            scene, partial(self._shapes, detections, custom_color_lookup)
+        )
+
+    def _shapes(
+        self,
+        detections: Detections,
+        custom_color_lookup: npt.NDArray[np.int_] | None,
+    ) -> Iterator[_Shape]:
+        """Yield the regions each box touches, with how to draw it.
+
+        Example:
+            ```pycon
+            >>> detections = Detections(
+            ...     xyxy=np.array([[8, 8, 16, 16]]), class_id=np.array([0])
+            ... )
+            >>> annotator = BoxAnnotator(color=Color.RED)
+            >>> extent, draw = next(annotator._shapes(detections, None))
+            >>> image = np.zeros((32, 32, 3), dtype=np.uint8)
+            >>> draw(image, (0, 0))
+            >>> extent is not None and bool(image.any())
+            True
+
+            ```
+        """
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
         ):
             x1, y1, x2, y2 = detections.xyxy[detection_idx].astype(int)
-            cv2.rectangle(
-                img=scene,
-                pt1=(x1, y1),
-                pt2=(x2, y2),
-                color=_color_for_canvas(color.as_bgr(), scene),
-                thickness=self.thickness,
-            )
-        return scene
+            margin = abs(self.thickness) + 2
+            region = ((x1, x2), (y1, y2), margin, self.thickness > 0)
+            yield region, partial(self._draw, (x1, y1, x2, y2), color)
+
+    def _draw(
+        self,
+        xyxy: tuple[int, int, int, int],
+        color: Color,
+        image: npt.NDArray[np.uint8],
+        offset: tuple[int, int],
+    ) -> None:
+        """Draw one box on `image`, whose top-left pixel is at `offset`.
+
+        Example:
+            ```pycon
+            >>> image = np.zeros((8, 8, 3), dtype=np.uint8)
+            >>> BoxAnnotator()._draw((1, 1, 5, 5), Color.RED, image, (0, 0))
+            >>> image[1, 1].tolist()
+            [0, 0, 255]
+
+            ```
+        """
+        (x1, y1, x2, y2), (dx, dy) = xyxy, offset
+        cv2.rectangle(
+            img=image,
+            pt1=(x1 - dx, y1 - dy),
+            pt2=(x2 - dx, y2 - dy),
+            color=_color_for_canvas(color.as_bgr(), image),
+            thickness=self.thickness,
+        )
 
 
 class OrientedBoxAnnotator(BaseAnnotator):
@@ -1431,7 +1508,7 @@ class DotAnnotator(BaseAnnotator):
         self.outline_thickness = outline_thickness
         self.outline_color: Color | ColorPalette = _normalize_color_input(outline_color)
 
-    @ensure_cv2_image_for_class_method
+    @_ensure_cv2_image_for_numpy_writes
     def annotate(
         self,
         scene: ImageType,
@@ -1474,15 +1551,39 @@ class DotAnnotator(BaseAnnotator):
         """
         if not isinstance(scene, np.ndarray):
             return scene
+        return _draw_shapes(
+            scene, partial(self._shapes, detections, custom_color_lookup)
+        )
+
+    def _shapes(
+        self,
+        detections: Detections,
+        custom_color_lookup: npt.NDArray[np.int_] | None,
+    ) -> Iterator[_Shape]:
+        """Yield the regions each dot touches, with how to draw it.
+
+        Example:
+            ```pycon
+            >>> detections = Detections(
+            ...     xyxy=np.array([[8, 8, 16, 16]]), class_id=np.array([0])
+            ... )
+            >>> annotator = DotAnnotator(color=Color.RED)
+            >>> extent, draw = next(annotator._shapes(detections, None))
+            >>> image = np.zeros((32, 32, 3), dtype=np.uint8)
+            >>> draw(image, (0, 0))
+            >>> extent is not None and bool(image.any())
+            True
+
+            ```
+        """
         xy = detections.get_anchors_coordinates(anchor=self.position)
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
         ):
             center = (int(xy[detection_idx, 0]), int(xy[detection_idx, 1]))
-
-            cv2.circle(
-                scene, center, self.radius, _color_for_canvas(color.as_bgr(), scene), -1
-            )
+            margin = abs(self.radius) + abs(self.outline_thickness) + 2
+            region = ((center[0],), (center[1],), margin, False)
+            yield region, partial(_draw_circle, center, self.radius, color, -1)
             if self.outline_thickness:
                 outline_color = _resolve_annotator_color(
                     color=self.outline_color,
@@ -1491,14 +1592,16 @@ class DotAnnotator(BaseAnnotator):
                     color_lookup=self.color_lookup,
                     custom_color_lookup=custom_color_lookup,
                 )
-                cv2.circle(
-                    scene,
-                    center,
-                    self.radius,
-                    _color_for_canvas(outline_color.as_bgr(), scene),
-                    self.outline_thickness,
+                yield (
+                    region,
+                    partial(
+                        _draw_circle,
+                        center,
+                        self.radius,
+                        outline_color,
+                        self.outline_thickness,
+                    ),
                 )
-        return scene
 
 
 class LabelAnnotator(_BaseLabelAnnotator):
@@ -1554,7 +1657,7 @@ class LabelAnnotator(_BaseLabelAnnotator):
             max_line_length=max_line_length,
         )
 
-    @ensure_cv2_image_for_class_method
+    @_ensure_cv2_image_for_numpy_writes
     def annotate(
         self,
         scene: ImageType,
@@ -1712,7 +1815,46 @@ class LabelAnnotator(_BaseLabelAnnotator):
             if custom_color_lookup is not None
             else self.color_lookup
         )
+        # `scene` is always drawn in place, including on the fallback copy, which is
+        # written back, so the returned scene is not needed here.
+        _draw_shapes(
+            scene,
+            partial(
+                self._label_shapes, labels, label_properties, detections, color_lookup
+            ),
+        )
 
+    def _label_shapes(
+        self,
+        labels: list[str],
+        label_properties: npt.NDArray[np.float32],
+        detections: Detections,
+        color_lookup: ColorLookup | npt.NDArray[np.int_],
+    ) -> Iterator[_Shape]:
+        """Yield the region each label background and text line touches, with how to
+        draw it.
+
+        Example:
+            ```pycon
+            >>> detections = Detections(
+            ...     xyxy=np.array([[8, 8, 16, 16]]), class_id=np.array([0])
+            ... )
+            >>> properties = np.array([[1, 1, 16, 16]], dtype=np.float32)
+            >>> extent, draw = next(LabelAnnotator(color=Color.RED)._label_shapes(
+            ...     ["A"], properties, detections, ColorLookup.INDEX
+            ... ))
+            >>> image = np.zeros((32, 32, 3), dtype=np.uint8)
+            >>> draw(image, (0, 0))
+            >>> extent is not None and bool(image.any())
+            True
+
+            ```
+        """
+        # A subclass may draw anything as background; a negative scale mirrors
+        # glyphs around their origin. Both are drawn on the whole scene.
+        known = (
+            type(self).draw_rounded_rectangle is LabelAnnotator.draw_rounded_rectangle
+        )
         for idx, label_property in enumerate(label_properties):
             background_color = _resolve_detection_color(
                 color=self.color,
@@ -1728,12 +1870,10 @@ class LabelAnnotator(_BaseLabelAnnotator):
             )
 
             box_xyxy = label_property[:4].astype(int)
-
-            self.draw_rounded_rectangle(
-                scene=scene,
-                xyxy=box_xyxy,
-                color=_color_for_canvas(background_color.as_bgr(), scene),
-                border_radius=self.border_radius,
+            x1, y1, x2, y2 = box_xyxy
+            yield (
+                ((x1, x2), (y1, y2), 2, False) if known else None,
+                partial(self._draw_background, box_xyxy, background_color),
             )
 
             # Handle multiline text
@@ -1752,32 +1892,91 @@ class LabelAnnotator(_BaseLabelAnnotator):
                     current_y += text_h + self.text_padding
                     continue
 
-                (_, text_h) = cv2.getTextSize(
+                (text_w, text_h), baseline = cv2.getTextSize(
                     text=line,
                     fontFace=CV2_FONT,
                     fontScale=self.text_scale,
                     thickness=self.text_thickness,
-                )[0]
+                )
 
                 text_x = box_xyxy[0] + self.text_padding
                 text_y = current_y + text_h  # Add height to get to text baseline
-
-                _draw_antialiased(
-                    scene,
-                    text_color.as_bgr(),
-                    lambda image, color: cv2.putText(
-                        image,
-                        line,
-                        (text_x, text_y),
-                        CV2_FONT,
-                        self.text_scale,
-                        color,
-                        self.text_thickness,
-                        lineType=cv2.LINE_AA,
-                    ),
+                # Glyphs reach their height and baseline past the origin, plus the
+                # stroke and anti-aliasing.
+                margin = text_h + baseline + abs(self.text_thickness) + 2
+                region = ((text_x, text_x + text_w), (text_y - text_h, text_y))
+                # OpenCV 5.1 draws non-ASCII text, such as stacked combining marks,
+                # beyond its reported size, so like mirrored text it is not bounded.
+                bounded = self.text_scale >= 0 and line.isascii()
+                yield (
+                    (*region, margin, False) if bounded else None,
+                    partial(self._draw_text_line, line, (text_x, text_y), text_color),
                 )
 
                 current_y += text_h + self.text_padding  # Move to next line position
+
+    def _draw_background(
+        self,
+        xyxy: npt.NDArray[np.int_],
+        color: Color,
+        image: npt.NDArray[np.uint8],
+        offset: tuple[int, int],
+    ) -> None:
+        """Draw one label background on `image`, whose top-left is at `offset`.
+
+        Example:
+            ```pycon
+            >>> image = np.zeros((8, 8, 3), dtype=np.uint8)
+            >>> LabelAnnotator()._draw_background(
+            ...     np.array([1, 1, 5, 5]), Color.RED, image, (0, 0)
+            ... )
+            >>> image[2, 2].tolist()
+            [0, 0, 255]
+
+            ```
+        """
+        x1, y1, x2, y2 = (int(value) for value in xyxy)
+        x_offset, y_offset = offset
+        self.draw_rounded_rectangle(
+            scene=image,
+            xyxy=(x1 - x_offset, y1 - y_offset, x2 - x_offset, y2 - y_offset),
+            color=_color_for_canvas(color.as_bgr(), image),
+            border_radius=self.border_radius,
+        )
+
+    def _draw_text_line(
+        self,
+        line: str,
+        origin: tuple[int, int],
+        color: Color,
+        image: npt.NDArray[np.uint8],
+        offset: tuple[int, int],
+    ) -> None:
+        """Draw one text line on `image`, whose top-left pixel is at `offset`.
+
+        Example:
+            ```pycon
+            >>> image = np.zeros((32, 32, 3), dtype=np.uint8)
+            >>> LabelAnnotator()._draw_text_line("A", (1, 20), Color.RED, image, (0, 0))
+            >>> bool(image.any())
+            True
+
+            ```
+        """
+        _draw_antialiased(
+            image,
+            color.as_bgr(),
+            lambda canvas, bgr: cv2.putText(
+                canvas,
+                line,
+                (origin[0] - offset[0], origin[1] - offset[1]),
+                CV2_FONT,
+                self.text_scale,
+                bgr,
+                self.text_thickness,
+                lineType=cv2.LINE_AA,
+            ),
+        )
 
     @staticmethod
     def draw_rounded_rectangle(
@@ -3062,7 +3261,7 @@ class TriangleAnnotator(BaseAnnotator):
         self.outline_thickness: int = outline_thickness
         self.outline_color: Color | ColorPalette = _normalize_color_input(outline_color)
 
-    @ensure_cv2_image_for_class_method
+    @_ensure_cv2_image_for_numpy_writes
     def annotate(
         self,
         scene: ImageType,
@@ -3105,6 +3304,31 @@ class TriangleAnnotator(BaseAnnotator):
         """
         if not isinstance(scene, np.ndarray):
             return scene
+        return _draw_shapes(
+            scene, partial(self._shapes, detections, custom_color_lookup)
+        )
+
+    def _shapes(
+        self,
+        detections: Detections,
+        custom_color_lookup: npt.NDArray[np.int_] | None,
+    ) -> Iterator[_Shape]:
+        """Yield the regions each triangle touches, with how to draw it.
+
+        Example:
+            ```pycon
+            >>> detections = Detections(
+            ...     xyxy=np.array([[8, 8, 16, 16]]), class_id=np.array([0])
+            ... )
+            >>> annotator = TriangleAnnotator(color=Color.RED)
+            >>> extent, draw = next(annotator._shapes(detections, None))
+            >>> image = np.zeros((32, 32, 3), dtype=np.uint8)
+            >>> draw(image, (0, 0))
+            >>> extent is not None and bool(image.any())
+            True
+
+            ```
+        """
         xy = detections.get_anchors_coordinates(anchor=self.position)
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
@@ -3119,7 +3343,10 @@ class TriangleAnnotator(BaseAnnotator):
                 np.int32,
             )
 
-            cv2.fillPoly(scene, [vertices], _color_for_canvas(color.as_bgr(), scene))
+            margin = abs(self.outline_thickness) + 2
+            xs, ys = (tip_x - self.base // 2, tip_x + self.base // 2), (tip_y,)
+            region = (xs, (*ys, tip_y - self.height), margin, False)
+            yield region, partial(self._draw, vertices, color, None)
             if self.outline_thickness:
                 outline_color = _resolve_annotator_color(
                     color=self.outline_color,
@@ -3128,14 +3355,42 @@ class TriangleAnnotator(BaseAnnotator):
                     color_lookup=self.color_lookup,
                     custom_color_lookup=custom_color_lookup,
                 )
-                cv2.polylines(
-                    scene,
-                    [vertices],
-                    True,
-                    _color_for_canvas(outline_color.as_bgr(), scene),
-                    thickness=self.outline_thickness,
+                yield (
+                    region,
+                    partial(
+                        self._draw, vertices, outline_color, self.outline_thickness
+                    ),
                 )
-        return scene
+
+    @staticmethod
+    def _draw(
+        vertices: npt.NDArray[np.int32],
+        color: Color,
+        thickness: int | None,
+        image: npt.NDArray[np.uint8],
+        offset: tuple[int, int],
+    ) -> None:
+        """Fill one triangle, or outline it with `thickness`, on `image`.
+
+        Example:
+            ```pycon
+            >>> image = np.zeros((8, 8, 3), dtype=np.uint8)
+            >>> vertices = np.array([[1, 1], [5, 1], [3, 5]], dtype=np.int32)
+            >>> TriangleAnnotator._draw(vertices, Color.RED, None, image, (0, 0))
+            >>> image[2, 3].tolist()
+            [0, 0, 255]
+
+            ```
+        """
+        # OpenCV needs int32 points, so the shift keeps the vertices' dtype.
+        shifted = vertices
+        if offset != (0, 0):
+            shifted = vertices - np.asarray(offset, dtype=vertices.dtype)
+        bgr = _color_for_canvas(color.as_bgr(), image)
+        if thickness is None:
+            cv2.fillPoly(image, [shifted], bgr)
+        else:
+            cv2.polylines(image, [shifted], True, bgr, thickness=thickness)
 
 
 class RoundBoxAnnotator(BaseAnnotator):
