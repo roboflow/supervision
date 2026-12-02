@@ -200,7 +200,7 @@ Avoid multi-branch conditional expressions inside function or constructor argume
 
 Deprecated APIs must stay for at least **3 minor releases** before removal. For example, an API deprecated in `0.29.0` can be removed in `0.32.0`. Always state both the deprecation version and the planned removal version.
 
-- **Moved or renamed module**: a file at the old path that imports the public names from the new modules, lists them in `__all__` and calls `deprecate.deprecated_module` from `pydeprecate` with the new module as `target`, so the old path exports the same objects and warns when a name is read from it.
+- **Moved or renamed module**: a file at the old path that imports the public names from the new modules, lists them in `__all__` and calls `deprecate.deprecated_module` from `pydeprecate`, so the old path exports the same objects and warns when a name is read from it.
 - **Module with no new home**: `supervision.utils.internal.warn_deprecated` in the deprecated module's `__init__.py`.
 - **Renamed parameter**: the `supervision.utils.internal.deprecated_parameter` decorator.
 - **Public function, method, or class**: `@deprecated` from `pydeprecate`.

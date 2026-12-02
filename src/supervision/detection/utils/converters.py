@@ -2,7 +2,6 @@
 
 from deprecate import deprecated_module
 
-import supervision.detection.shapes.converters as _target
 from supervision.detection.shapes.converters import (
     MIN_POLYGON_POINT_COUNT,
     CoordinateConvention,
@@ -44,7 +43,6 @@ deprecated_module(
     __name__,
     deprecated_in="0.33.0",
     remove_in="0.36.0",
-    target=_target,
     stream=_DEPRECATION_WARNING_STREAM,
     num_warns=1,
 )
