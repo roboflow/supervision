@@ -882,71 +882,67 @@ def test_box_iou_rejects_complex_coordinates() -> None:
         box_iou(box, box)
 
 
-class TestIouThresholdValidation:
-    """Invalid IoU thresholds must raise `ValueError` on public overlap filters."""
-
-    @pytest.mark.parametrize(
-        ("fn_function", "kwargs"),
-        [
-            pytest.param(
-                _box_non_max_suppression,
-                {"predictions": np.empty((0, 5), dtype=np.float32)},
-                id="box-nms",
-            ),
-            pytest.param(
-                box_non_max_merge,
-                {"predictions": np.empty((0, 5), dtype=np.float32)},
-                id="box-nmm",
-            ),
-            pytest.param(
-                _box_weighted_box_fusion,
-                {"predictions": np.empty((0, 5), dtype=np.float32)},
-                id="box-weighted-box-fusion",
-            ),
-            pytest.param(
-                _mask_non_max_suppression,
-                {
-                    "predictions": np.empty((0, 5), dtype=np.float32),
-                    "masks": np.empty((0, 1, 1), dtype=bool),
-                },
-                id="mask-nms",
-            ),
-            pytest.param(
-                mask_non_max_merge,
-                {
-                    "predictions": np.empty((0, 5), dtype=np.float32),
-                    "masks": np.empty((0, 1, 1), dtype=bool),
-                },
-                id="mask-nmm",
-            ),
-            pytest.param(
-                _oriented_box_non_max_suppression,
-                {
-                    "predictions": np.empty((0, 5), dtype=np.float32),
-                    "oriented_boxes": np.empty((0, 4, 2), dtype=np.float32),
-                },
-                id="obb-nms",
-            ),
-            pytest.param(
-                oriented_box_non_max_merge,
-                {
-                    "predictions": np.empty((0, 5), dtype=np.float32),
-                    "oriented_boxes": np.empty((0, 4, 2), dtype=np.float32),
-                },
-                id="obb-nmm",
-            ),
-        ],
-    )
-    @pytest.mark.parametrize("iou_threshold", [-0.1, 1.1])
-    def test_rejects_thresholds_outside_closed_unit_interval(
-        self,
-        fn_function: Callable[..., object],
-        kwargs: dict[str, object],
-        iou_threshold: float,
-    ) -> None:
-        """Each public overlap filter rejects thresholds outside [0, 1]."""
-        with pytest.raises(ValueError, match="closed range from 0 to 1"):
-            fn_function(iou_threshold=iou_threshold, **kwargs)
+@pytest.mark.parametrize(
+    ("fn_function", "kwargs"),
+    [
+        pytest.param(
+            _box_non_max_suppression,
+            {"predictions": np.empty((0, 5), dtype=np.float32)},
+            id="box-nms",
+        ),
+        pytest.param(
+            box_non_max_merge,
+            {"predictions": np.empty((0, 5), dtype=np.float32)},
+            id="box-nmm",
+        ),
+        pytest.param(
+            _box_weighted_box_fusion,
+            {"predictions": np.empty((0, 5), dtype=np.float32)},
+            id="box-weighted-box-fusion",
+        ),
+        pytest.param(
+            _mask_non_max_suppression,
+            {
+                "predictions": np.empty((0, 5), dtype=np.float32),
+                "masks": np.empty((0, 1, 1), dtype=bool),
+            },
+            id="mask-nms",
+        ),
+        pytest.param(
+            mask_non_max_merge,
+            {
+                "predictions": np.empty((0, 5), dtype=np.float32),
+                "masks": np.empty((0, 1, 1), dtype=bool),
+            },
+            id="mask-nmm",
+        ),
+        pytest.param(
+            _oriented_box_non_max_suppression,
+            {
+                "predictions": np.empty((0, 5), dtype=np.float32),
+                "oriented_boxes": np.empty((0, 4, 2), dtype=np.float32),
+            },
+            id="obb-nms",
+        ),
+        pytest.param(
+            oriented_box_non_max_merge,
+            {
+                "predictions": np.empty((0, 5), dtype=np.float32),
+                "oriented_boxes": np.empty((0, 4, 2), dtype=np.float32),
+            },
+            id="obb-nmm",
+        ),
+    ],
+)
+@pytest.mark.parametrize("iou_threshold", [-0.1, 1.1])
+def test_rejects_thresholds_outside_closed_unit_interval(
+    fn_function: Callable[..., object],
+    kwargs: dict[str, object],
+    iou_threshold: float,
+) -> None:
+    """Each public overlap filter rejects thresholds outside [0, 1]."""
+    with pytest.raises(ValueError, match="closed range from 0 to 1"):
+        fn_function(iou_threshold=iou_threshold, **kwargs)
 
 
 def _naive_mask_iou(

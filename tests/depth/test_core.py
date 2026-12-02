@@ -264,30 +264,29 @@ class TestDepthCamera:
             camera.fx_px = 1.0  # type: ignore[misc]
 
 
-class TestDepthMapValidMask:
-    @pytest.mark.parametrize(
-        ("kind", "expected"),
-        [
-            pytest.param(
-                "disparity_px", [False, False, False, False, True], id="disparity"
-            ),
-            pytest.param("depth_m", [False, False, False, False, True], id="depth"),
-            pytest.param(
-                "relative_inverse",
-                [False, False, False, True, True],
-                id="relative-keeps-zero",
-            ),
-        ],
-    )
-    def test_float_no_depth_rules_per_kind(
-        self, kind: str, expected: list[bool]
-    ) -> None:
-        """Non-finite values never hold depth; zero is depth only for relative maps."""
-        values = np.array([[np.nan, np.inf, -1.0, 0.0, 2.0]], dtype=np.float32)
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        pytest.param(
+            "disparity_px", [False, False, False, False, True], id="disparity"
+        ),
+        pytest.param("depth_m", [False, False, False, False, True], id="depth"),
+        pytest.param(
+            "relative_inverse",
+            [False, False, False, True, True],
+            id="relative-keeps-zero",
+        ),
+    ],
+)
+def test_depth_map_valid_mask_float_no_depth_rules_per_kind(
+    kind: str, expected: list[bool]
+) -> None:
+    """Non-finite values never hold depth; zero is depth only for relative maps."""
+    values = np.array([[np.nan, np.inf, -1.0, 0.0, 2.0]], dtype=np.float32)
 
-        valid = sv.DepthMap(values, kind=kind).valid_mask
+    valid = sv.DepthMap(values, kind=kind).valid_mask
 
-        assert valid.tolist() == [expected]
+    assert valid.tolist() == [expected]
 
 
 class TestDepthMapToFloat:
@@ -1462,16 +1461,15 @@ class TestDepthMapEquality:
         assert (depth_map == other) is False
 
 
-class TestDepthMapRepr:
-    def test_names_kind_and_resolution_without_the_values(self) -> None:
-        """The repr summarises a map by kind and (width, height), not by its pixels."""
-        depth_map = sv.DepthMap(np.full((2, 3), 1234.5, np.float32), kind="depth_m")
+def test_names_kind_and_resolution_without_the_values() -> None:
+    """The repr summarises a map by kind and (width, height), not by its pixels."""
+    depth_map = sv.DepthMap(np.full((2, 3), 1234.5, np.float32), kind="depth_m")
 
-        text = repr(depth_map)
+    text = repr(depth_map)
 
-        assert "depth_m" in text
-        assert "(3, 2)" in text
-        assert "1234" not in text
+    assert "depth_m" in text
+    assert "(3, 2)" in text
+    assert "1234" not in text
 
 
 class TestDepthKind:
@@ -1546,17 +1544,16 @@ class TestDepthScale:
             sv.DepthScale.from_value(value)
 
 
-class TestConversionApply:
-    def test_reciprocal_overflow_is_silent_and_infinite(self) -> None:
-        """A float32 depth near zero inverts to infinity without a warning.
+def test_reciprocal_overflow_is_silent_and_infinite() -> None:
+    """A float32 depth near zero inverts to infinity without a warning.
 
-        1e-45 m is the smallest float32 above zero; its inverse does not fit, and the
-        annotator clamps an infinite coordinate to the near end rather than failing.
-        """
-        values = np.array([1e-45, 2.0], dtype=np.float32)
+    1e-45 m is the smallest float32 above zero; its inverse does not fit, and the
+    annotator clamps an infinite coordinate to the near end rather than failing.
+    """
+    values = np.array([1e-45, 2.0], dtype=np.float32)
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            converted = _Conversion(reciprocal=True).apply(values)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        converted = _Conversion(reciprocal=True).apply(values)
 
-        assert converted.tolist() == [np.inf, 0.5]
+    assert converted.tolist() == [np.inf, 0.5]

@@ -182,6 +182,18 @@ All new functions and classes need docstrings in the [Google Python docstring st
 
 When a docstring refers to a local class, function, or method, use the Sphinx cross-reference role (`:class:`, `:func:`, or `:meth:`) with a fully qualified target rooted at `supervision.` instead of a plain code literal or relative name. Prefix the target with `~` to display only its short name, for example, \`\`:class:\`~supervision.detection.core.Detections\`\`\`.
 
+### Naming
+
+Keep names short: the module path already supplies context, so a name does not repeat it.
+
+- Drop only general-purpose words that the module or package name already states, such as `metric` in `supervision.metrics` or `helper` and `utils` in a private module. Rename `metrics/_confusion_matrix_metric.py` to `metrics/_confusion_matrix.py`.
+- Never drop a domain word (`color`, `image`, `detection`, `yolo_pose`, `mask`) that tells the reader what the function acts on.
+- A function or class that other modules or tests import keeps an explicit name: the importing line has no module context to lean on.
+- Private functions and classes, and everything inside a private module, may be renamed freely when these rules apply. Public names follow the [deprecation policy](#deprecation-policy), so propose a rename in the pull request instead of making it.
+- One helper per behavior: before adding a private helper, search the package for an existing one (for example a second integer-truncating divide).
+- Names that deliberately mirror an OpenCV function (`_find_contours`, `_put_text` in `supervision._cv2`) keep the OpenCV spelling.
+- Do not alias a module-level function inside a class (`_helper = staticmethod(_helper)`); call the function directly.
+
 ### Type checking
 
 Type hints are required on all new code. mypy runs in the pre-commit hooks, so your pull request fails CI if mypy reports errors.
@@ -250,7 +262,7 @@ uv run pytest --cov=supervision  # with coverage
 
 Follow **Arrange-Act-Assert (AAA)**: one setup block, one action, one assertion group per test. Never put two independent actions in the same test.
 
-**Class grouping:** Group related tests into a class. The class name carries the unit under test; method names describe the expected outcome only, not the mechanism.
+**Class grouping:** Group two or more related tests into a class. The class name carries the unit under test; method names describe the expected outcome only, not the mechanism. A class holding a single test, with no setup and no further tests expected, is written as a plain test function instead, with the unit under test in the function name (`test_polygon_zone_reset_clears_counts`, not `TestPolygonZoneReset.test_clears_counts`).
 
 ```python
 class TestDetectionsWithNms:

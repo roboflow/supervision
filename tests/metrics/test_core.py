@@ -62,38 +62,30 @@ class TestMetricAbc:
         assert metric.compute() == 0
 
 
-class TestMetricTarget:
-    """Verify the MetricTarget enum members and values."""
-
-    @pytest.mark.parametrize(
-        ("member", "value"),
-        [
-            pytest.param(MetricTarget.BOXES, "boxes", id="boxes"),
-            pytest.param(MetricTarget.MASKS, "masks", id="masks"),
-            pytest.param(
-                MetricTarget.ORIENTED_BOUNDING_BOXES, "obb", id="oriented-boxes"
-            ),
-        ],
-    )
-    def test_member_value(self, member: MetricTarget, value: str) -> None:
-        """Each MetricTarget member has the documented string value."""
-        assert member.value == value
+@pytest.mark.parametrize(
+    ("member", "value"),
+    [
+        pytest.param(MetricTarget.BOXES, "boxes", id="boxes"),
+        pytest.param(MetricTarget.MASKS, "masks", id="masks"),
+        pytest.param(MetricTarget.ORIENTED_BOUNDING_BOXES, "obb", id="oriented-boxes"),
+    ],
+)
+def test_metric_target_member_value(member: MetricTarget, value: str) -> None:
+    """Each MetricTarget member has the documented string value."""
+    assert member.value == value
 
 
-class TestAveragingMethod:
-    """Verify the AveragingMethod enum members and values."""
-
-    @pytest.mark.parametrize(
-        ("member", "value"),
-        [
-            pytest.param(AveragingMethod.MACRO, "macro", id="macro"),
-            pytest.param(AveragingMethod.MICRO, "micro", id="micro"),
-            pytest.param(AveragingMethod.WEIGHTED, "weighted", id="weighted"),
-        ],
-    )
-    def test_member_value(self, member: AveragingMethod, value: str) -> None:
-        """Each AveragingMethod member has the documented string value."""
-        assert member.value == value
+@pytest.mark.parametrize(
+    ("member", "value"),
+    [
+        pytest.param(AveragingMethod.MACRO, "macro", id="macro"),
+        pytest.param(AveragingMethod.MICRO, "micro", id="micro"),
+        pytest.param(AveragingMethod.WEIGHTED, "weighted", id="weighted"),
+    ],
+)
+def test_averaging_method_member_value(member: AveragingMethod, value: str) -> None:
+    """Each AveragingMethod member has the documented string value."""
+    assert member.value == value
 
 
 class TestMetricResultPlot:

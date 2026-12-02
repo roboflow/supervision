@@ -678,27 +678,22 @@ class TestDetectionsToLabelmeShapes:
         assert shapes[0]["label"] == "dog"
 
 
-class TestFromLabelme:
-    """Integration tests for ``DetectionDataset.from_labelme``."""
+def test_from_labelme_returns_detection_dataset(tmp_path: Path) -> None:
+    """from_labelme returns DetectionDataset with classes and annotations."""
+    _write_labelme(tmp_path / "a.json", "a.jpg", [_rectangle("dog", 10, 20, 30, 40)])
 
-    def test_returns_detection_dataset(self, tmp_path: Path) -> None:
-        """from_labelme returns DetectionDataset with classes and annotations."""
-        _write_labelme(
-            tmp_path / "a.json", "a.jpg", [_rectangle("dog", 10, 20, 30, 40)]
-        )
+    dataset = DetectionDataset.from_labelme(
+        images_directory_path=str(tmp_path),
+        annotations_directory_path=str(tmp_path),
+    )
 
-        dataset = DetectionDataset.from_labelme(
-            images_directory_path=str(tmp_path),
-            annotations_directory_path=str(tmp_path),
-        )
-
-        assert isinstance(dataset, DetectionDataset)
-        assert dataset.classes == ["dog"]
-        assert len(dataset.image_paths) == 1
-        detections = dataset.annotations[str(tmp_path / "a.jpg")]
-        np.testing.assert_array_almost_equal(
-            detections.xyxy, np.array([[10, 20, 30, 40]], dtype=np.float32)
-        )
+    assert isinstance(dataset, DetectionDataset)
+    assert dataset.classes == ["dog"]
+    assert len(dataset.image_paths) == 1
+    detections = dataset.annotations[str(tmp_path / "a.jpg")]
+    np.testing.assert_array_almost_equal(
+        detections.xyxy, np.array([[10, 20, 30, 40]], dtype=np.float32)
+    )
 
 
 class TestAsLabelmeRoundTrip:
@@ -983,67 +978,61 @@ class TestAsLabelmeRoundTrip:
         assert iou >= 0.95, f"mask round-trip IoU {iou:.4f} below threshold"
 
 
-class TestSaveLabelmeAnnotations:
-    """LabelMe export must reject same-stem images before writing."""
-
-    def test_raises_on_duplicate_image_stems(self, tmp_path: Path) -> None:
-        """Images sharing a stem would overwrite each other's .json and are rejected."""
-        image_paths = ["dir_a/img.jpg", "dir_b/img.jpg"]
-        dataset = DetectionDataset(
-            classes=["object"],
-            images=image_paths,
-            annotations={path: Detections.empty() for path in image_paths},
-        )
-
-        with pytest.raises(ValueError, match="LabelMe annotation file"):
-            save_labelme_annotations(
-                dataset=dataset,
-                annotations_directory_path=str(tmp_path / "annotations"),
-            )
-
-
-class TestDetectionDatasetLabelmeImageShapes:
-    """LabelMe exports preserve dimensions and geometry for each image shape."""
-
-    @pytest.mark.parametrize(
-        "image_shape",
-        [
-            pytest.param((16, 24), id="grayscale"),
-            pytest.param((16, 24, 3), id="color"),
-        ],
+def test_raises_on_duplicate_image_stems(tmp_path: Path) -> None:
+    """Images sharing a stem would overwrite each other's .json and are rejected."""
+    image_paths = ["dir_a/img.jpg", "dir_b/img.jpg"]
+    dataset = DetectionDataset(
+        classes=["object"],
+        images=image_paths,
+        annotations={path: Detections.empty() for path in image_paths},
     )
-    @pytest.mark.parametrize("with_mask", [False, True])
-    def test_preserves_dimensions_geometry_and_source_image(
-        self, tmp_path: Path, image_shape: tuple[int, ...], with_mask: bool
-    ) -> None:
-        """Grayscale and color images export boxes and masks without pixel changes."""
-        image = np.arange(np.prod(image_shape), dtype=np.uint8).reshape(image_shape)
-        original_image = image.copy()
-        mask = np.zeros((1, 16, 24), dtype=bool)
-        mask[0, 2:11, 3:16] = True
-        detections = Detections(
-            xyxy=np.array([[3, 2, 15, 10]], dtype=np.float32),
-            class_id=np.array([0]),
-            mask=mask if with_mask else None,
-        )
-        dataset = DetectionDataset(
-            classes=["object"],
-            images={"image.png": image},
-            annotations={"image.png": detections},
+
+    with pytest.raises(ValueError, match="LabelMe annotation file"):
+        save_labelme_annotations(
+            dataset=dataset,
+            annotations_directory_path=str(tmp_path / "annotations"),
         )
 
-        dataset.as_labelme(annotations_directory_path=str(tmp_path))
 
-        output = json.loads((tmp_path / "image.json").read_text())
-        assert output["imageWidth"] == 24
-        assert output["imageHeight"] == 16
-        assert len(output["shapes"]) == 1
-        shape = output["shapes"][0]
-        assert shape["label"] == "object"
-        if with_mask:
-            assert shape["shape_type"] == "polygon"
-            assert sorted(shape["points"]) == [[3, 2], [3, 10], [15, 2], [15, 10]]
-        else:
-            assert shape["shape_type"] == "rectangle"
-            assert shape["points"] == [[3, 2], [15, 10]]
-        np.testing.assert_array_equal(image, original_image)
+@pytest.mark.parametrize(
+    "image_shape",
+    [
+        pytest.param((16, 24), id="grayscale"),
+        pytest.param((16, 24, 3), id="color"),
+    ],
+)
+@pytest.mark.parametrize("with_mask", [False, True])
+def test_preserves_dimensions_geometry_and_source_image(
+    tmp_path: Path, image_shape: tuple[int, ...], with_mask: bool
+) -> None:
+    """Grayscale and color images export boxes and masks without pixel changes."""
+    image = np.arange(np.prod(image_shape), dtype=np.uint8).reshape(image_shape)
+    original_image = image.copy()
+    mask = np.zeros((1, 16, 24), dtype=bool)
+    mask[0, 2:11, 3:16] = True
+    detections = Detections(
+        xyxy=np.array([[3, 2, 15, 10]], dtype=np.float32),
+        class_id=np.array([0]),
+        mask=mask if with_mask else None,
+    )
+    dataset = DetectionDataset(
+        classes=["object"],
+        images={"image.png": image},
+        annotations={"image.png": detections},
+    )
+
+    dataset.as_labelme(annotations_directory_path=str(tmp_path))
+
+    output = json.loads((tmp_path / "image.json").read_text())
+    assert output["imageWidth"] == 24
+    assert output["imageHeight"] == 16
+    assert len(output["shapes"]) == 1
+    shape = output["shapes"][0]
+    assert shape["label"] == "object"
+    if with_mask:
+        assert shape["shape_type"] == "polygon"
+        assert sorted(shape["points"]) == [[3, 2], [3, 10], [15, 2], [15, 10]]
+    else:
+        assert shape["shape_type"] == "rectangle"
+        assert shape["points"] == [[3, 2], [15, 10]]
+    np.testing.assert_array_equal(image, original_image)
