@@ -379,11 +379,10 @@ class TestSaveYamlFile:
         assert read_yaml_file(file_path) == {"names": {0: "cat", 1: "dog"}}
 
 
-class TestNumpyYamlDumper:
-    def test_dumps_numpy_values_a_safe_loader_reads(self) -> None:
-        """NumPy strings and integers dumped with the dumper load with a safe loader."""
-        data = {"names": np.array(["cat", "dog"]), "nc": np.int64(2)}
+def test_numpy_yaml_dumper_writes_values_a_safe_loader_reads() -> None:
+    """NumPy strings and integers dumped with the dumper load with a safe loader."""
+    data = {"names": np.array(["cat", "dog"]), "nc": np.int64(2)}
 
-        text = yaml.dump(data, Dumper=_NumpyYamlDumper)
+    text = yaml.dump(data, Dumper=_NumpyYamlDumper)
 
-        assert yaml.safe_load(text) == {"names": ["cat", "dog"], "nc": 2}
+    assert yaml.safe_load(text) == {"names": ["cat", "dog"], "nc": 2}
