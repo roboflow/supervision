@@ -11,6 +11,7 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision._cv2._geometry import _intersect_convex_convex
+from supervision.detection.shapes._obb_frame import _offsets_from_origin
 from supervision.detection.shapes.compact_mask import CompactMask
 
 #: ``np.bitwise_count`` (popcount) was added in NumPy 2.0; the packed mask
@@ -674,17 +675,10 @@ def _polygon_areas(polygons: npt.NDArray[np.number]) -> npt.NDArray[np.float64]:
     Returns:
         ``(N,)`` array of polygon areas.
     """
-    origin = polygons[:, 0:1, :]
-    if np.issubdtype(polygons.dtype, np.integer):
-        translated = np.asarray(
-            polygons.astype(object) - origin.astype(object), dtype=np.float64
-        )
-    else:
-        polygons_float = polygons.astype(np.float64, copy=False)
-        translated = polygons_float - origin.astype(np.float64, copy=False)
+    translated = _offsets_from_origin(polygons, polygons[:, 0:1, :])
     x = translated[:, :, 0]
     y = translated[:, :, 1]
-    cross = x * np.roll(y, -1, axis=1) - np.roll(x, -1, axis=1) * y
+    cross = x * np.roll(y, -1, axis=1) - y * np.roll(x, -1, axis=1)
     return cast(npt.NDArray[np.float64], 0.5 * np.abs(cross.sum(axis=1)))
 
 
