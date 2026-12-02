@@ -464,6 +464,8 @@ ______________________________________________________________________
 
 ### Summary
 
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Headline results" table (FHD-200-50%-v600 values) and "Performance Notes" ranges. When this table or the matrix below changes, update both. -->
+
 Measured speedups at the **FHD-200-50%-v600** operating point (dense fill, complex polygons — a realistic hard case). Dense baseline = 1x.
 
 | Operation        | Dense cost | Compact cost | Speedup |
@@ -565,7 +567,7 @@ The default run includes a `synthetic-dense-64` row (64×64 image, 4 fully-fille
 
 ### Sample results — inference API
 
-<!-- keep in sync: docs/how_to/use_compact_masks.md, "Performance Notes" table (`from_inference` row: speedup range and median). When this table changes, update that row. -->
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Real models, real frames" table (frames, timings, peak memory) and "Performance Notes" table (`from_inference` row: speedup range and median). When this table changes, update both. -->
 
 Measured on macOS Apple M4 Max, 50 reps after 3 warmups, using `rfdetr-seg-large` via Roboflow Inference.
 
@@ -607,6 +609,8 @@ Dense timing is skipped automatically when the dense IoU/NMS array would exceed 
 
 ### Sample results (macOS, Apple M4 Max, REPS=4)
 
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Headline results" paragraph (54-scenario min/max ranges and the 8192×8192 figures) and "Performance Notes" ranges. When this table or `results_<timestamp>.csv` changes, update both. -->
+
 | Scenario         | Dense mem | Compact theor. | Mem x   | Area x | Filter x | Annot x | IoU x | NMS x | Merge x  | Offset x | Centroids x | Resize x |
 | ---------------- | --------- | -------------- | ------- | ------ | -------- | ------- | ----- | ----- | -------- | -------- | ----------- | -------- |
 | FHD-100-5%-v8    | 207 MB    | 29 KB          | 7 281x  | 179x   | 57x      | 2.6x    | 220x  | 369x  | 201x     | 1 599x   | 51x         | 2.7x     |
@@ -628,6 +632,8 @@ Dense timing is skipped automatically when the dense IoU/NMS array would exceed 
 Ten representative scenarios out of the 54 in the matrix; the full per-scenario tables are printed by the benchmark script and saved to `results_<timestamp>.csv` / `.jsonl` next to it. Every executed check passes in all 54 scenarios: pixel-perfect annotation, exact area, lossless `to_dense()` roundtrip, and matching IoU, merge, offset, centroids and resize results. Dense NMS does not run in the 18 † scenarios (4K-200 and SAT-200), so NMS outputs are compared only in the other 36; IoU is compared on a small subset where its dense timing is skipped.
 
 ### Sample results — YOLO loading
+
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Real models, real frames" (YOLO loading figures) and "Performance Notes" (`from_yolo` row). When this table changes, update both. -->
 
 Measured on macOS Apple M4 Max with `uv run --with vision-synth python examples/compact_mask/benchmark.py --section yolo`: 16 generated images with 8 small polygons each, median of 3 fresh processes per mode.
 
