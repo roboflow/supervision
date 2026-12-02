@@ -172,56 +172,37 @@ class TestFiltering:
         assert source_tag.item() == "orig"
 
 
-class TestIteration:
-    """Tests for iterating over Detections with a CompactMask.
-
-    Verifies that each iteration step yields a 2-D boolean (H, W) array identical to the
-    corresponding dense mask, so downstream code that iterates over detections needs no
-    changes.
-    """
-
-    def test_iter_yields_2d_dense(self) -> None:
-        h, w = 20, 20
-        det, masks = _make_compact_detections(3, h, w)
-        for i, (_, mask_2d, *_) in enumerate(det):
-            assert mask_2d is not None
-            assert isinstance(mask_2d, np.ndarray)
-            assert mask_2d.shape == (h, w)
-            assert mask_2d.dtype == bool
-            np.testing.assert_array_equal(mask_2d, masks[i])
+def test_iteration_iter_yields_2d_dense() -> None:
+    """Iterating compact detections yields the corresponding dense 2-D masks."""
+    h, w = 20, 20
+    det, masks = _make_compact_detections(3, h, w)
+    for i, (_, mask_2d, *_) in enumerate(det):
+        assert mask_2d is not None
+        assert isinstance(mask_2d, np.ndarray)
+        assert mask_2d.shape == (h, w)
+        assert mask_2d.dtype == bool
+        np.testing.assert_array_equal(mask_2d, masks[i])
 
 
-class TestEquality:
-    """Tests for Detections.__eq__ mixing CompactMask and dense arrays.
-
-    Verifies that a Detections object backed by a CompactMask compares equal to an
-    otherwise identical Detections object backed by a dense ndarray.
-    """
-
-    def test_compact_vs_dense(self) -> None:
-        h, w = 20, 20
-        det_compact, masks = _make_compact_detections(2, h, w)
-        xyxy = det_compact.xyxy.copy()
-        det_dense = Detections(
-            xyxy=xyxy,
-            mask=masks,
-            confidence=np.ones(2, dtype=np.float32) * 0.9,
-            class_id=np.arange(2),
-        )
-        assert det_compact == det_dense
+def test_equality_compact_vs_dense() -> None:
+    """Equivalent compact and dense detections compare equal."""
+    h, w = 20, 20
+    det_compact, masks = _make_compact_detections(2, h, w)
+    xyxy = det_compact.xyxy.copy()
+    det_dense = Detections(
+        xyxy=xyxy,
+        mask=masks,
+        confidence=np.ones(2, dtype=np.float32) * 0.9,
+        class_id=np.arange(2),
+    )
+    assert det_compact == det_dense
 
 
-class TestArea:
-    """Tests for the Detections.area property with a CompactMask.
-
-    Verifies that the fast CompactMask path in Detections.area returns the same per-
-    detection pixel counts as summing the equivalent dense array.
-    """
-
-    def test_compact_matches_dense(self) -> None:
-        det_compact, masks = _make_compact_detections(3)
-        expected_area = np.array([m.sum() for m in masks])
-        np.testing.assert_array_equal(det_compact.area, expected_area)
+def test_area_compact_matches_dense() -> None:
+    """Compact detection areas match dense foreground-pixel counts."""
+    det_compact, masks = _make_compact_detections(3)
+    expected_area = np.array([m.sum() for m in masks])
+    np.testing.assert_array_equal(det_compact.area, expected_area)
 
 
 class TestMerge:

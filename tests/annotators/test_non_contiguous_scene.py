@@ -737,35 +737,36 @@ class TestAnnotateViewLateFailure:
         assert not parent.any()
 
 
-class TestOpencvCanDrawInto:
-    @pytest.mark.parametrize(
-        ("image", "expected"),
-        [
-            pytest.param(np.zeros((8, 8, 3), np.uint8), True, id="contiguous"),
-            pytest.param(np.zeros((8, 8, 3), np.uint8)[2:6, 1:5], True, id="crop"),
-            pytest.param(np.zeros((8, 8, 3), np.uint8)[::2], True, id="row-step"),
-            pytest.param(np.zeros((8, 8), np.uint8)[1:5, 2:6], True, id="gray-crop"),
-            pytest.param(np.zeros((8, 8, 3), np.uint8)[:, ::2], False, id="col-step"),
-            pytest.param(np.zeros((8, 8, 3), np.uint8)[::-1], False, id="row-flip"),
-            pytest.param(np.zeros((8, 8, 3), np.uint8)[..., ::-1], False, id="bgr-rgb"),
-            pytest.param(np.zeros((8, 8, 4), np.uint8)[..., :3], False, id="subset"),
-            pytest.param(np.zeros((2, 8, 8, 3), np.uint8), False, id="four-dims"),
-            pytest.param(
-                np.ndarray(
-                    (8, 8, 3),
-                    np.float32,
-                    buffer=np.zeros(8 * 97 + 96, np.uint8),
-                    strides=(97, 12, 4),
-                ),
-                False,
-                id="padded-float-rows",
+@pytest.mark.parametrize(
+    ("image", "expected"),
+    [
+        pytest.param(np.zeros((8, 8, 3), np.uint8), True, id="contiguous"),
+        pytest.param(np.zeros((8, 8, 3), np.uint8)[2:6, 1:5], True, id="crop"),
+        pytest.param(np.zeros((8, 8, 3), np.uint8)[::2], True, id="row-step"),
+        pytest.param(np.zeros((8, 8), np.uint8)[1:5, 2:6], True, id="gray-crop"),
+        pytest.param(np.zeros((8, 8, 3), np.uint8)[:, ::2], False, id="col-step"),
+        pytest.param(np.zeros((8, 8, 3), np.uint8)[::-1], False, id="row-flip"),
+        pytest.param(np.zeros((8, 8, 3), np.uint8)[..., ::-1], False, id="bgr-rgb"),
+        pytest.param(np.zeros((8, 8, 4), np.uint8)[..., :3], False, id="subset"),
+        pytest.param(np.zeros((2, 8, 8, 3), np.uint8), False, id="four-dims"),
+        pytest.param(
+            np.ndarray(
+                (8, 8, 3),
+                np.float32,
+                buffer=np.zeros(8 * 97 + 96, np.uint8),
+                strides=(97, 12, 4),
             ),
-        ],
-    )
-    def test_layout(self, image: npt.NDArray[np.generic], expected: bool) -> None:
-        """Only layouts OpenCV can draw into directly are accepted."""
-        # when
-        result = _opencv_can_draw_into(image)
+            False,
+            id="padded-float-rows",
+        ),
+    ],
+)
+def test_opencv_can_draw_into_layout(
+    image: npt.NDArray[np.generic], expected: bool
+) -> None:
+    """Only layouts OpenCV can draw into directly are accepted."""
+    # when
+    result = _opencv_can_draw_into(image)
 
-        # then
-        assert result is expected
+    # then
+    assert result is expected

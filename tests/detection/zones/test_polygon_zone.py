@@ -967,48 +967,44 @@ class TestPolygonZoneEntryExit:
         assert (zone.current_count, zone.in_count) == (1, 0)
 
 
-class TestPolygonZoneUnmappedAnchors:
-    @pytest.mark.parametrize(
-        ("sequence", "zone_kwargs", "expected_in_out", "expected_dwell"),
-        [
-            pytest.param(["in", "unmapped", "in"], {}, (0, 0), 2.0, id="stay-survives"),
-            pytest.param(
-                ["out", "in", "unmapped"], {}, (1, 0), 1.0, id="no-exit-recorded"
-            ),
-            pytest.param(
-                ["unmapped", "in"], {}, (0, 0), 0.0, id="first-frame-seeds-nothing"
-            ),
-            pytest.param(
-                ["out", "in", "unmapped", "in"],
-                {"minimum_crossing_threshold": 2},
-                (1, 0),
-                2.0,
-                id="crossing-run-not-reset",
-            ),
-            pytest.param(
-                ["in", "unmapped", "unmapped", "in"],
-                {"max_absent_frames": 2},
-                (0, 0),
-                3.0,
-                id="track-stays-present",
-            ),
-        ],
-    )
-    def test_failed_mapping_is_not_a_crossing(
-        self,
-        sequence: list[str],
-        zone_kwargs: dict[str, Any],
-        expected_in_out: tuple[int, int],
-        expected_dwell: float,
-    ) -> None:
-        """A frame whose camera mapping returns NaN neither crosses nor resets dwell."""
-        zone = sv.PolygonZone(POLYGON, **zone_kwargs)
+@pytest.mark.parametrize(
+    ("sequence", "zone_kwargs", "expected_in_out", "expected_dwell"),
+    [
+        pytest.param(["in", "unmapped", "in"], {}, (0, 0), 2.0, id="stay-survives"),
+        pytest.param(["out", "in", "unmapped"], {}, (1, 0), 1.0, id="no-exit-recorded"),
+        pytest.param(
+            ["unmapped", "in"], {}, (0, 0), 0.0, id="first-frame-seeds-nothing"
+        ),
+        pytest.param(
+            ["out", "in", "unmapped", "in"],
+            {"minimum_crossing_threshold": 2},
+            (1, 0),
+            2.0,
+            id="crossing-run-not-reset",
+        ),
+        pytest.param(
+            ["in", "unmapped", "unmapped", "in"],
+            {"max_absent_frames": 2},
+            (0, 0),
+            3.0,
+            id="track-stays-present",
+        ),
+    ],
+)
+def test_failed_mapping_is_not_a_crossing(
+    sequence: list[str],
+    zone_kwargs: dict[str, Any],
+    expected_in_out: tuple[int, int],
+    expected_dwell: float,
+) -> None:
+    """A frame whose camera mapping returns NaN neither crosses nor resets dwell."""
+    zone = sv.PolygonZone(POLYGON, **zone_kwargs)
 
-        _run_mapped_sequence(zone, sequence)
-        dwell = zone.time_in_zone(_tracked_frame(["in"], [0]))
+    _run_mapped_sequence(zone, sequence)
+    dwell = zone.time_in_zone(_tracked_frame(["in"], [0]))
 
-        assert (zone.in_count, zone.out_count) == expected_in_out
-        np.testing.assert_array_equal(dwell, [expected_dwell])
+    assert (zone.in_count, zone.out_count) == expected_in_out
+    np.testing.assert_array_equal(dwell, [expected_dwell])
 
 
 #: Zone to the right of the vertical line `x = 100`, used to compare with LineZone.
@@ -1291,18 +1287,17 @@ class TestPolygonZoneUnusableIds:
         np.testing.assert_array_equal(dwell, [np.nan])
 
 
-class TestPolygonZoneReset:
-    def test_clears_counts_and_track_state(self) -> None:
-        """After reset, a track already inside is re-seeded rather than counted."""
-        zone = sv.PolygonZone(POLYGON)
-        zone.trigger(_tracked_frame(["out"], [0]))
-        zone.trigger(_tracked_frame(["in"], [0]))
+def test_polygon_zone_reset_clears_counts_and_track_state() -> None:
+    """After reset, a track already inside is re-seeded rather than counted."""
+    zone = sv.PolygonZone(POLYGON)
+    zone.trigger(_tracked_frame(["out"], [0]))
+    zone.trigger(_tracked_frame(["in"], [0]))
 
-        zone.reset()
-        zone.trigger(_tracked_frame(["out"], [0]))
+    zone.reset()
+    zone.trigger(_tracked_frame(["out"], [0]))
 
-        assert (zone.in_count, zone.out_count, zone.current_count) == (0, 0, 0)
-        assert zone.in_count_per_class == {}
+    assert (zone.in_count, zone.out_count, zone.current_count) == (0, 0, 0)
+    assert zone.in_count_per_class == {}
 
 
 class TestPolygonZoneTimeInZone:
@@ -1618,23 +1613,22 @@ class TestBoxesUnionMask:
         np.testing.assert_array_equal(union, expected)
 
 
-class TestPolygonsUnionMask:
-    @requires_cv2
-    def test_far_above_polygons_match_opencv(self) -> None:
-        """Quads rising over a canvas height above it cover the pixels OpenCV fills."""
-        rng = np.random.default_rng(2026)
+@requires_cv2
+def test_polygons_union_mask_far_above_polygons_match_opencv() -> None:
+    """Quads rising over a canvas height above it cover the pixels OpenCV fills."""
+    rng = np.random.default_rng(2026)
 
-        for _ in range(100):
-            height, width = (int(value) for value in rng.integers(1, 60, size=2))
-            quad = 30 + rng.uniform(-100_000, 100_000, size=(4, 2))
-            quad[0, 1] = -rng.uniform(height + 1, 100_000)
-            polygon = np.trunc(quad).astype(np.int32)
-            expected = np.zeros((height, width), dtype=np.uint8)
-            cv2.fillPoly(expected, [polygon], color=(1,))
+    for _ in range(100):
+        height, width = (int(value) for value in rng.integers(1, 60, size=2))
+        quad = 30 + rng.uniform(-100_000, 100_000, size=(4, 2))
+        quad[0, 1] = -rng.uniform(height + 1, 100_000)
+        polygon = np.trunc(quad).astype(np.int32)
+        expected = np.zeros((height, width), dtype=np.uint8)
+        cv2.fillPoly(expected, [polygon], color=(1,))
 
-            union = _polygons_union_mask(polygon[np.newaxis], (width, height))
+        union = _polygons_union_mask(polygon[np.newaxis], (width, height))
 
-            np.testing.assert_array_equal(union, expected.astype(bool))
+        np.testing.assert_array_equal(union, expected.astype(bool))
 
 
 class TestPolygonZoneOccupancyRatio:

@@ -147,8 +147,6 @@ class CSVSink:
         finally:
             self.file.close()
 
-    _slice_value = staticmethod(_slice_value)
-
     @staticmethod
     def _format_cell(value: Any) -> Any:
         """Return a CSV cell value, writing NumPy arrays as parseable JSON lists.
@@ -228,11 +226,11 @@ class CSVSink:
 
             if hasattr(detections, "data"):
                 for key, value in detections.data.items():
-                    row[key] = CSVSink._slice_value(value, i, n)
+                    row[key] = _slice_value(value, i, n)
 
             if custom_data:
                 for key, value in custom_data.items():
-                    row[key] = CSVSink._slice_value(value, i, n)
+                    row[key] = _slice_value(value, i, n)
 
             parsed_rows.append(row)
         return parsed_rows

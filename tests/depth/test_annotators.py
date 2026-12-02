@@ -640,28 +640,23 @@ class TestPercentileRange:
         assert value_range == pytest.approx((1.0, 10.0))
 
 
-class TestInverseScaleOfMetricMap:
-    @pytest.mark.parametrize("doffs_px", [-5.0, 0.0, 5.0])
-    def test_inverse_of_depth_is_the_disparity_it_came_from(
-        self, doffs_px: float
-    ) -> None:
-        """Colouring metres on the inverse scale gives disparity, `doffs_px` included.
+@pytest.mark.parametrize("doffs_px", [-5.0, 0.0, 5.0])
+def test_inverse_of_depth_is_the_disparity_it_came_from(doffs_px: float) -> None:
+    """Colouring metres on the inverse scale gives disparity, `doffs_px` included.
 
-        Disparity is fx * B / Z - doffs_px, the inverse of what `to_depth` applies, so
-        a map converted to metres and back keeps its disparities.
-        """
-        camera = sv.DepthCamera(fx_px=1000.0, baseline_m=0.1, doffs_px=doffs_px)
-        disparity = np.array([[20.0, 50.0, 100.0]], np.float32)
-        depth_map = sv.DepthMap(
-            disparity, kind="disparity_px", camera=camera
-        ).to_depth()
-        conversion = _resolve_conversion(
-            sv.DepthKind.DEPTH_M, camera, sv.DepthScale.INVERSE
-        )
+    Disparity is fx * B / Z - doffs_px, the inverse of what `to_depth` applies, so
+    a map converted to metres and back keeps its disparities.
+    """
+    camera = sv.DepthCamera(fx_px=1000.0, baseline_m=0.1, doffs_px=doffs_px)
+    disparity = np.array([[20.0, 50.0, 100.0]], np.float32)
+    depth_map = sv.DepthMap(disparity, kind="disparity_px", camera=camera).to_depth()
+    conversion = _resolve_conversion(
+        sv.DepthKind.DEPTH_M, camera, sv.DepthScale.INVERSE
+    )
 
-        converted = conversion.apply(depth_map.values)
+    converted = conversion.apply(depth_map.values)
 
-        np.testing.assert_allclose(converted, disparity, rtol=1e-5)
+    np.testing.assert_allclose(converted, disparity, rtol=1e-5)
 
 
 class TestDepthClipRange:

@@ -169,57 +169,53 @@ class TestMetricContent:
             metric._detections_content(detections)
 
 
-class TestConfusionMatrixByClass:
-    """Compare per-class counts for sorted prediction matches."""
+@pytest.mark.parametrize(
+    ("prediction_limit", "counts", "expected_counts"),
+    [
+        pytest.param(
+            4,
+            [2, 0, 1],
+            [
+                [[1, 0, 1], [0, 2, 2]],
+                [[0, 1, 0], [0, 0, 0]],
+                [[0, 0, 1], [0, 0, 1]],
+            ],
+            id="matches-and-ignored-predictions",
+        ),
+        pytest.param(
+            4,
+            [0, 0],
+            [[[0, 1, 0], [0, 2, 0]], [[0, 1, 0], [0, 0, 0]]],
+            id="empty-targets",
+        ),
+        pytest.param(
+            0,
+            [2, 1],
+            [[[0, 0, 2], [0, 0, 2]], [[0, 0, 1], [0, 0, 1]]],
+            id="empty-predictions",
+        ),
+    ],
+)
+def test_counts_true_positives_false_positives_and_false_negatives(
+    prediction_limit: int,
+    counts: list[int],
+    expected_counts: list[list[list[int]]],
+) -> None:
+    """TP, FP, and FN counts respect classes, thresholds, and ignored matches."""
+    classes = np.arange(len(counts), dtype=np.int32)
+    class_counts = np.array(counts, dtype=np.int64)
+    prediction_classes = np.array([0, 0, 1, 1], dtype=np.int32)[:prediction_limit]
+    matches = np.zeros((prediction_limit, 2), dtype=bool)
+    matches[:1, 0] = class_counts[0] > 0
+    ignored = np.array([[False, False], [True, False], [False, True], [True, True]])[
+        :prediction_limit
+    ]
+    inputs = (matches, ignored, prediction_classes, classes, class_counts)
+    expected = Recall._compute_confusion_matrix(*inputs)
+    values: npt.NDArray[np.float64] = np.array(expected_counts, dtype=np.float64)
 
-    @pytest.mark.parametrize(
-        ("prediction_limit", "counts", "expected_counts"),
-        [
-            pytest.param(
-                4,
-                [2, 0, 1],
-                [
-                    [[1, 0, 1], [0, 2, 2]],
-                    [[0, 1, 0], [0, 0, 0]],
-                    [[0, 0, 1], [0, 0, 1]],
-                ],
-                id="matches-and-ignored-predictions",
-            ),
-            pytest.param(
-                4,
-                [0, 0],
-                [[[0, 1, 0], [0, 2, 0]], [[0, 1, 0], [0, 0, 0]]],
-                id="empty-targets",
-            ),
-            pytest.param(
-                0,
-                [2, 1],
-                [[[0, 0, 2], [0, 0, 2]], [[0, 0, 1], [0, 0, 1]]],
-                id="empty-predictions",
-            ),
-        ],
-    )
-    def test_counts_true_positives_false_positives_and_false_negatives(
-        self,
-        prediction_limit: int,
-        counts: list[int],
-        expected_counts: list[list[list[int]]],
-    ) -> None:
-        """TP, FP, and FN counts respect classes, thresholds, and ignored matches."""
-        classes = np.arange(len(counts), dtype=np.int32)
-        class_counts = np.array(counts, dtype=np.int64)
-        prediction_classes = np.array([0, 0, 1, 1], dtype=np.int32)[:prediction_limit]
-        matches = np.zeros((prediction_limit, 2), dtype=bool)
-        matches[:1, 0] = class_counts[0] > 0
-        ignored = np.array(
-            [[False, False], [True, False], [False, True], [True, True]]
-        )[:prediction_limit]
-        inputs = (matches, ignored, prediction_classes, classes, class_counts)
-        expected = Recall._compute_confusion_matrix(*inputs)
-        values: npt.NDArray[np.float64] = np.array(expected_counts, dtype=np.float64)
+    confusion_matrix = MeanAverageRecall._compute_confusion_matrix(*inputs)
 
-        confusion_matrix = MeanAverageRecall._compute_confusion_matrix(*inputs)
-
-        assert confusion_matrix.dtype == values.dtype
-        np.testing.assert_array_equal(confusion_matrix, expected)
-        np.testing.assert_array_equal(confusion_matrix, values)
+    assert confusion_matrix.dtype == values.dtype
+    np.testing.assert_array_equal(confusion_matrix, expected)
+    np.testing.assert_array_equal(confusion_matrix, values)

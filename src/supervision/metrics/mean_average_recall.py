@@ -11,7 +11,7 @@ from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import box_iou_batch
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.draw.color import LEGACY_COLOR_PALETTE
-from supervision.metrics._confusion_matrix_metric import (
+from supervision.metrics._confusion_matrix import (
     _confusion_matrix_by_class,
     _detections_content_for_target,
     _empty_content_for_target,

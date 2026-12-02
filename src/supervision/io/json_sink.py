@@ -316,8 +316,6 @@ class JSONSink:
         finally:
             self.file.close()
 
-    _slice_value = staticmethod(_slice_value)
-
     @staticmethod
     def parse_detection_data(
         detections: Detections, custom_data: dict[str, Any] | None = None
@@ -370,11 +368,11 @@ class JSONSink:
 
             if hasattr(detections, "data"):
                 for key, value in detections.data.items():
-                    row[key] = JSONSink._slice_value(value, i, n)
+                    row[key] = _slice_value(value, i, n)
 
             if custom_data:
                 for key, value in custom_data.items():
-                    row[key] = JSONSink._slice_value(value, i, n)
+                    row[key] = _slice_value(value, i, n)
 
             parsed_rows.append(row)
         return parsed_rows

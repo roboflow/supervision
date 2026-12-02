@@ -193,26 +193,23 @@ class TestDetectionsSoftNmsThresholds:
             detections.with_soft_nms(sigma=0.0)
 
 
-class TestDetectionsInvalidOverlapThreshold:
-    """Pin argument validation for nonempty detections."""
+@pytest.mark.parametrize("geometry", ["box", "dense-mask", "compact-mask", "obb"])
+@pytest.mark.parametrize(
+    "operation",
+    [
+        pytest.param(Detections.with_nms, id="nms"),
+        pytest.param(Detections.with_nmm, id="nmm"),
+        pytest.param(Detections.with_fusion, id="fusion"),
+    ],
+)
+def test_rejects_negative_iou_cutoff(
+    geometry: str, operation: Callable[[Detections, float], Detections]
+) -> None:
+    """Negative IoU cutoffs raise for populated inputs."""
+    detections = _detection_pair(geometry, (0.0, 3.0))
 
-    @pytest.mark.parametrize("geometry", ["box", "dense-mask", "compact-mask", "obb"])
-    @pytest.mark.parametrize(
-        "operation",
-        [
-            pytest.param(Detections.with_nms, id="nms"),
-            pytest.param(Detections.with_nmm, id="nmm"),
-            pytest.param(Detections.with_fusion, id="fusion"),
-        ],
-    )
-    def test_rejects_negative_iou_cutoff(
-        self, geometry: str, operation: Callable[[Detections, float], Detections]
-    ) -> None:
-        """Negative IoU cutoffs raise for populated inputs."""
-        detections = _detection_pair(geometry, (0.0, 3.0))
-
-        with pytest.raises(ValueError, match="must be in the closed range from 0 to 1"):
-            operation(detections, -0.1)
+    with pytest.raises(ValueError, match="must be in the closed range from 0 to 1"):
+        operation(detections, -0.1)
 
 
 class TestMatchDetectionsOverlapThresholds:

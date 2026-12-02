@@ -372,36 +372,30 @@ class TestHaloAnnotator:
         assert np.array_equal(result, scene)
 
 
-class TestCenterOfMassPosition:
-    """Tests for annotators anchored at `Position.CENTER_OF_MASS`."""
+@pytest.mark.parametrize(
+    ("annotator_class", "position_argument"),
+    [
+        pytest.param(CropAnnotator, "position", id="crop"),
+        pytest.param(DotAnnotator, "position", id="dot"),
+        pytest.param(HeatMapAnnotator, "position", id="heat-map"),
+        pytest.param(IconAnnotator, "icon_position", id="icon"),
+        pytest.param(LabelAnnotator, "text_position", id="label"),
+        pytest.param(PercentageBarAnnotator, "position", id="percentage-bar"),
+        pytest.param(RichLabelAnnotator, "text_position", id="rich-label"),
+        pytest.param(TriangleAnnotator, "position", id="triangle"),
+    ],
+)
+def test_empty_detections_leave_scene_unchanged(
+    annotator_class: Callable[..., Any],
+    position_argument: str,
+    test_image: np.ndarray,
+) -> None:
+    """A frame with no detections has no anchors, so it must not demand a mask."""
+    annotator = annotator_class(**{position_argument: Position.CENTER_OF_MASS})
 
-    @pytest.mark.parametrize(
-        ("annotator_class", "position_argument"),
-        [
-            pytest.param(CropAnnotator, "position", id="crop"),
-            pytest.param(DotAnnotator, "position", id="dot"),
-            pytest.param(HeatMapAnnotator, "position", id="heat-map"),
-            pytest.param(IconAnnotator, "icon_position", id="icon"),
-            pytest.param(LabelAnnotator, "text_position", id="label"),
-            pytest.param(PercentageBarAnnotator, "position", id="percentage-bar"),
-            pytest.param(RichLabelAnnotator, "text_position", id="rich-label"),
-            pytest.param(TriangleAnnotator, "position", id="triangle"),
-        ],
-    )
-    def test_empty_detections_leave_scene_unchanged(
-        self,
-        annotator_class: Callable[..., Any],
-        position_argument: str,
-        test_image: np.ndarray,
-    ) -> None:
-        """A frame with no detections has no anchors, so it must not demand a mask."""
-        annotator = annotator_class(**{position_argument: Position.CENTER_OF_MASS})
+    result = annotator.annotate(scene=test_image.copy(), detections=Detections.empty())
 
-        result = annotator.annotate(
-            scene=test_image.copy(), detections=Detections.empty()
-        )
-
-        assert np.array_equal(result, test_image)
+    assert np.array_equal(result, test_image)
 
 
 class TestEllipseAnnotator:
@@ -604,30 +598,27 @@ class TestPercentageBarAnnotator:
         assert_image_mostly_same(test_image, result, similarity_threshold=0.93)
 
 
-class TestPositionHelpers:
-    """Tests for helper methods that map `Position` to coordinates."""
-
-    @pytest.mark.parametrize(
-        ("helper", "args"),
-        [
-            pytest.param(
-                PercentageBarAnnotator.calculate_border_coordinates,
-                ((10, 10), (4, 4), cast(Position, "invalid")),
-                id="percentage-bar",
-            ),
-            pytest.param(
-                CropAnnotator.calculate_crop_coordinates,
-                ((10, 10), (4, 4), cast(Position, "invalid")),
-                id="crop",
-            ),
-        ],
-    )
-    def test_unknown_position_raises(
-        self, helper: Any, args: tuple[Any, Any, Any]
-    ) -> None:
-        """Unsupported positions must raise instead of returning None."""
-        with pytest.raises(ValueError, match="Unsupported position"):
-            helper(*args)
+@pytest.mark.parametrize(
+    ("helper", "args"),
+    [
+        pytest.param(
+            PercentageBarAnnotator.calculate_border_coordinates,
+            ((10, 10), (4, 4), cast(Position, "invalid")),
+            id="percentage-bar",
+        ),
+        pytest.param(
+            CropAnnotator.calculate_crop_coordinates,
+            ((10, 10), (4, 4), cast(Position, "invalid")),
+            id="crop",
+        ),
+    ],
+)
+def test_position_helpers_unknown_position_raises(
+    helper: Any, args: tuple[Any, Any, Any]
+) -> None:
+    """Unsupported positions must raise instead of returning None."""
+    with pytest.raises(ValueError, match="Unsupported position"):
+        helper(*args)
 
 
 class TestTraceAnnotatorReset:

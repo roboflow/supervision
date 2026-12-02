@@ -181,69 +181,63 @@ def _extent_boxes(value: _Value, dtype: _Dtype) -> list[_Box]:
     return [(value, value, value, value), (low, low, high, high)]
 
 
-class TestXyxyToXywhNumerics:
-    """Characterize top-left anchors and extents from NumPy box arrays."""
-
-    @pytest.mark.parametrize(
-        ("dtype", "values", "pins"),
-        _cases(
-            "xyxy_to_xywh",
-            _float_pins(
-                {
-                    "max": ((1, 2, inf), (1, 3, inf)),
-                    **dict.fromkeys(_NONFINITE_PROBES, ((0, 2, nan),)),
-                }
-            ),
+@pytest.mark.parametrize(
+    ("dtype", "values", "pins"),
+    _cases(
+        "xyxy_to_xywh",
+        _float_pins(
+            {
+                "max": ((1, 2, inf), (1, 3, inf)),
+                **dict.fromkeys(_NONFINITE_PROBES, ((0, 2, nan),)),
+            }
         ),
-    )
-    def test_extreme_coordinates(
-        self, dtype: _Dtype, values: tuple[_Value, ...], pins: tuple[_Pin, ...]
-    ) -> None:
-        """Check exact extents and pin current outputs for pending contracts."""
-        boxes = [box for value in values for box in _extent_boxes(value, dtype)]
-        rows = [
-            [x, y, right - x, bottom - y]
-            for x, y, right, bottom in (tuple(map(_exact, box)) for box in boxes)
-        ]
-        expected = _expected(rows, _result_dtype(dtype, rows), pins)
+    ),
+)
+def test_xyxy_to_xywh_numerics_extreme_coordinates(
+    dtype: _Dtype, values: tuple[_Value, ...], pins: tuple[_Pin, ...]
+) -> None:
+    """Check exact extents and pin current outputs for pending contracts."""
+    boxes = [box for value in values for box in _extent_boxes(value, dtype)]
+    rows = [
+        [x, y, right - x, bottom - y]
+        for x, y, right, bottom in (tuple(map(_exact, box)) for box in boxes)
+    ]
+    expected = _expected(rows, _result_dtype(dtype, rows), pins)
 
-        actual = _call(xyxy_to_xywh, np.asarray(boxes, dtype=dtype))
+    actual = _call(xyxy_to_xywh, np.asarray(boxes, dtype=dtype))
 
-        _assert_result(actual, expected)
+    _assert_result(actual, expected)
 
 
-class TestXywhToXyxyNumerics:
-    """Characterize translated corners from NumPy box arrays."""
-
-    @pytest.mark.parametrize(
-        ("dtype", "values", "pins"),
-        _cases(
-            "xywh_to_xyxy",
-            _float_pins(
-                {
-                    "max": ((0, 2, inf), (0, 3, inf)),
-                    "inf": ((0, 2, inf),),
-                    "neg-inf": ((0, 2, -inf),),
-                    "nan": ((0, 2, nan),),
-                }
-            ),
+@pytest.mark.parametrize(
+    ("dtype", "values", "pins"),
+    _cases(
+        "xywh_to_xyxy",
+        _float_pins(
+            {
+                "max": ((0, 2, inf), (0, 3, inf)),
+                "inf": ((0, 2, inf),),
+                "neg-inf": ((0, 2, -inf),),
+                "nan": ((0, 2, nan),),
+            }
         ),
-    )
-    def test_extreme_coordinates(
-        self, dtype: _Dtype, values: tuple[_Value, ...], pins: tuple[_Pin, ...]
-    ) -> None:
-        """Check exact corner sums and pin current outputs for pending contracts."""
-        offset = 1 if np.issubdtype(dtype, np.integer) else 0
-        boxes = [box for v in values for box in ((v, v, v, v), (v, 0, offset, 2))]
-        rows = [
-            [x, y, x + width, y + height]
-            for x, y, width, height in (tuple(map(_exact, box)) for box in boxes)
-        ]
-        expected = _expected(rows, _result_dtype(dtype, rows), pins)
+    ),
+)
+def test_xywh_to_xyxy_numerics_extreme_coordinates(
+    dtype: _Dtype, values: tuple[_Value, ...], pins: tuple[_Pin, ...]
+) -> None:
+    """Check exact corner sums and pin current outputs for pending contracts."""
+    offset = 1 if np.issubdtype(dtype, np.integer) else 0
+    boxes = [box for v in values for box in ((v, v, v, v), (v, 0, offset, 2))]
+    rows = [
+        [x, y, x + width, y + height]
+        for x, y, width, height in (tuple(map(_exact, box)) for box in boxes)
+    ]
+    expected = _expected(rows, _result_dtype(dtype, rows), pins)
 
-        actual = _call(xywh_to_xyxy, np.asarray(boxes, dtype=dtype))
+    actual = _call(xywh_to_xyxy, np.asarray(boxes, dtype=dtype))
 
-        _assert_result(actual, expected)
+    _assert_result(actual, expected)
 
 
 def _centered_corners(box: _Box) -> list[_Exact]:
@@ -253,39 +247,36 @@ def _centered_corners(box: _Box) -> list[_Exact]:
     return [x - half_width, y - half_height, x + half_width, y + half_height]
 
 
-class TestXcycwhToXyxyNumerics:
-    """Characterize centered corners from NumPy box arrays."""
-
-    @pytest.mark.parametrize(
-        ("dtype", "values", "pins"),
-        _cases(
-            "xcycwh_to_xyxy",
-            _float_pins(
-                {
-                    "max": ((0, 2, inf), (0, 3, inf)),
-                    **dict.fromkeys(_NONFINITE_PROBES, ((0, 0, nan),)),
-                }
-            )
-            | dict.fromkeys(
-                (("int64", "exact-limit-plus-one"), ("uint64", "exact-limit-plus-one")),
-                ((0, 2, 3 * 2**52), (0, 3, 3 * 2**52), (1, 0, 2**53 - 2)),
-            ),
+@pytest.mark.parametrize(
+    ("dtype", "values", "pins"),
+    _cases(
+        "xcycwh_to_xyxy",
+        _float_pins(
+            {
+                "max": ((0, 2, inf), (0, 3, inf)),
+                **dict.fromkeys(_NONFINITE_PROBES, ((0, 0, nan),)),
+            }
+        )
+        | dict.fromkeys(
+            (("int64", "exact-limit-plus-one"), ("uint64", "exact-limit-plus-one")),
+            ((0, 2, 3 * 2**52), (0, 3, 3 * 2**52), (1, 0, 2**53 - 2)),
         ),
-    )
-    def test_extreme_coordinates(
-        self, dtype: _Dtype, values: tuple[_Value, ...], pins: tuple[_Pin, ...]
-    ) -> None:
-        """Check exact half-extents and pin current outputs for pending contracts."""
-        integer_input = np.issubdtype(dtype, np.integer)
-        width = 3 if integer_input else 0
-        boxes = [box for v in values for box in ((v, v, v, v), (v, 0, width, 1))]
-        rows = [_centered_corners(box) for box in boxes]
-        output_dtype = np.dtype(np.float64) if integer_input else dtype
-        expected = _expected(rows, output_dtype, pins)
+    ),
+)
+def test_xcycwh_to_xyxy_numerics_extreme_coordinates(
+    dtype: _Dtype, values: tuple[_Value, ...], pins: tuple[_Pin, ...]
+) -> None:
+    """Check exact half-extents and pin current outputs for pending contracts."""
+    integer_input = np.issubdtype(dtype, np.integer)
+    width = 3 if integer_input else 0
+    boxes = [box for v in values for box in ((v, v, v, v), (v, 0, width, 1))]
+    rows = [_centered_corners(box) for box in boxes]
+    output_dtype = np.dtype(np.float64) if integer_input else dtype
+    expected = _expected(rows, output_dtype, pins)
 
-        actual = _call(xcycwh_to_xyxy, np.asarray(boxes, dtype=dtype))
+    actual = _call(xcycwh_to_xyxy, np.asarray(boxes, dtype=dtype))
 
-        _assert_result(actual, expected)
+    _assert_result(actual, expected)
 
 
 def _measurement_boxes(value: _Value, dtype: _Dtype) -> list[_Box]:
@@ -307,39 +298,36 @@ def _measurement(box: _Box) -> list[_Exact]:
     return [_ratio(x + right, 2), _ratio(y + bottom, 2), aspect, height]
 
 
-class TestXyxyToXcycarhNumerics:
-    """Characterize measurement-space geometry from NumPy box arrays."""
+@pytest.mark.parametrize(
+    ("dtype", "values", "pins"),
+    _cases(
+        "xyxy_to_xcycarh",
+        _float_pins(
+            {
+                "max": ((1, 0, inf), (1, 1, inf), (1, 2, nan), (1, 3, inf)),
+                "inf": ((0, 0, nan), (0, 1, nan)),
+                "neg-inf": ((0, 0, nan), (0, 1, nan)),
+                "nan": ((0, 0, nan),),
+                "neg-zero": ((0, 0, 0.0), (0, 1, 0.0)),
+            }
+        )
+        | {
+            ("float16", "tiny"): ((2, 2, 0.428466796875),),
+            ("float32", "tiny"): ((2, 2, 0.4285714328289032),),
+        },
+    ),
+)
+def test_xyxy_to_xcycarh_numerics_extreme_coordinates(
+    dtype: _Dtype, values: tuple[_Value, ...], pins: tuple[_Pin, ...]
+) -> None:
+    """Check exact measurements and pin current outputs for pending contracts."""
+    boxes = [box for value in values for box in _measurement_boxes(value, dtype)]
+    rows = [_measurement(box) for box in boxes]
+    expected = _expected(rows, np.dtype(np.float64), pins)
 
-    @pytest.mark.parametrize(
-        ("dtype", "values", "pins"),
-        _cases(
-            "xyxy_to_xcycarh",
-            _float_pins(
-                {
-                    "max": ((1, 0, inf), (1, 1, inf), (1, 2, nan), (1, 3, inf)),
-                    "inf": ((0, 0, nan), (0, 1, nan)),
-                    "neg-inf": ((0, 0, nan), (0, 1, nan)),
-                    "nan": ((0, 0, nan),),
-                    "neg-zero": ((0, 0, 0.0), (0, 1, 0.0)),
-                }
-            )
-            | {
-                ("float16", "tiny"): ((2, 2, 0.428466796875),),
-                ("float32", "tiny"): ((2, 2, 0.4285714328289032),),
-            },
-        ),
-    )
-    def test_extreme_coordinates(
-        self, dtype: _Dtype, values: tuple[_Value, ...], pins: tuple[_Pin, ...]
-    ) -> None:
-        """Check exact measurements and pin current outputs for pending contracts."""
-        boxes = [box for value in values for box in _measurement_boxes(value, dtype)]
-        rows = [_measurement(box) for box in boxes]
-        expected = _expected(rows, np.dtype(np.float64), pins)
+    actual = _call(xyxy_to_xcycarh, np.asarray(boxes, dtype=dtype))
 
-        actual = _call(xyxy_to_xcycarh, np.asarray(boxes, dtype=dtype))
-
-        _assert_result(actual, expected)
+    _assert_result(actual, expected)
 
 
 def _rectangles(

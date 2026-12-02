@@ -12,7 +12,7 @@ import pytest
 
 import supervision as sv
 from supervision.io.csv_sink import BASE_HEADER, CSVSink
-from supervision.io.json_sink import _RESERVED_FIELDS, JSONSink
+from supervision.io.json_sink import _RESERVED_FIELDS, JSONSink, _slice_value
 
 
 class TestSinkReservedNames:
@@ -93,78 +93,67 @@ class TestSinkReservedNames:
         assert frozenset(BASE_HEADER) == _RESERVED_FIELDS
 
 
-class TestSinkValueSlicing:
-    """Cover per-row selection and broadcasting of extra data."""
+@pytest.mark.parametrize(
+    ("count", "value", "expected"),
+    [
+        pytest.param(1, np.array(7), np.array(7), id="singleton-zero-d-array"),
+        pytest.param(
+            1,
+            np.array([4], dtype=np.int64),
+            np.int64(4),
+            id="singleton-matching-array",
+        ),
+        pytest.param(
+            1, np.array([4, 5]), np.array([4, 5]), id="singleton-mismatched-array"
+        ),
+        pytest.param(1, ["a"], "a", id="singleton-matching-list"),
+        pytest.param(1, ["a", "b"], ["a", "b"], id="singleton-mismatched-list"),
+        pytest.param(1, ("a",), "a", id="singleton-matching-tuple"),
+        pytest.param(1, "a", "a", id="singleton-string"),
+        pytest.param(1, {"a": 1}, {"a": 1}, id="singleton-dict"),
+        pytest.param(1, 7, 7, id="singleton-scalar"),
+        pytest.param(1, None, None, id="singleton-none"),
+        pytest.param(3, np.array(7), np.array(7), id="batch-zero-d-array"),
+        pytest.param(
+            3,
+            np.array([[4, 5], [6, 7], [8, 9]]),
+            np.array([6, 7]),
+            id="batch-matching-array",
+        ),
+        pytest.param(
+            3,
+            np.array([4, 5, 6, 7]),
+            np.array([4, 5, 6, 7]),
+            id="batch-mismatched-array",
+        ),
+        pytest.param(
+            3, [["a"], ["b", "c"], ["d"]], ["b", "c"], id="batch-matching-list"
+        ),
+        pytest.param(
+            3,
+            ["a", "b", "c", "d"],
+            ["a", "b", "c", "d"],
+            id="batch-mismatched-list",
+        ),
+        pytest.param(3, ("a", "b", "c"), "b", id="batch-matching-tuple"),
+        pytest.param(3, "abc", "abc", id="batch-string"),
+        pytest.param(
+            3, {"a": 1, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}, id="batch-dict"
+        ),
+        pytest.param(3, 7, 7, id="batch-scalar"),
+        pytest.param(3, None, None, id="batch-none"),
+    ],
+)
+def test_sink_value_slicing_selects_per_row_values_or_broadcasts(
+    count: int, value: Any, expected: Any
+) -> None:
+    """Matching sequences yield one item and other values keep their shape."""
+    index = 0 if count == 1 else 1
 
-    @pytest.mark.parametrize(
-        "sink_type",
-        [pytest.param(CSVSink, id="csv"), pytest.param(JSONSink, id="json")],
-    )
-    @pytest.mark.parametrize(
-        ("count", "value", "expected"),
-        [
-            pytest.param(1, np.array(7), np.array(7), id="singleton-zero-d-array"),
-            pytest.param(
-                1,
-                np.array([4], dtype=np.int64),
-                np.int64(4),
-                id="singleton-matching-array",
-            ),
-            pytest.param(
-                1, np.array([4, 5]), np.array([4, 5]), id="singleton-mismatched-array"
-            ),
-            pytest.param(1, ["a"], "a", id="singleton-matching-list"),
-            pytest.param(1, ["a", "b"], ["a", "b"], id="singleton-mismatched-list"),
-            pytest.param(1, ("a",), "a", id="singleton-matching-tuple"),
-            pytest.param(1, "a", "a", id="singleton-string"),
-            pytest.param(1, {"a": 1}, {"a": 1}, id="singleton-dict"),
-            pytest.param(1, 7, 7, id="singleton-scalar"),
-            pytest.param(1, None, None, id="singleton-none"),
-            pytest.param(3, np.array(7), np.array(7), id="batch-zero-d-array"),
-            pytest.param(
-                3,
-                np.array([[4, 5], [6, 7], [8, 9]]),
-                np.array([6, 7]),
-                id="batch-matching-array",
-            ),
-            pytest.param(
-                3,
-                np.array([4, 5, 6, 7]),
-                np.array([4, 5, 6, 7]),
-                id="batch-mismatched-array",
-            ),
-            pytest.param(
-                3, [["a"], ["b", "c"], ["d"]], ["b", "c"], id="batch-matching-list"
-            ),
-            pytest.param(
-                3,
-                ["a", "b", "c", "d"],
-                ["a", "b", "c", "d"],
-                id="batch-mismatched-list",
-            ),
-            pytest.param(3, ("a", "b", "c"), "b", id="batch-matching-tuple"),
-            pytest.param(3, "abc", "abc", id="batch-string"),
-            pytest.param(
-                3, {"a": 1, "b": 2, "c": 3}, {"a": 1, "b": 2, "c": 3}, id="batch-dict"
-            ),
-            pytest.param(3, 7, 7, id="batch-scalar"),
-            pytest.param(3, None, None, id="batch-none"),
-        ],
-    )
-    def test_selects_per_row_values_or_broadcasts(
-        self,
-        sink_type: type[CSVSink] | type[JSONSink],
-        count: int,
-        value: Any,
-        expected: Any,
-    ) -> None:
-        """Matching sequences yield one item and other values keep their shape."""
-        index = 0 if count == 1 else 1
+    result = _slice_value(value, index, count)
 
-        result = sink_type._slice_value(value, index, count)
-
-        assert type(result) is type(expected)
-        np.testing.assert_equal(result, expected)
+    assert type(result) is type(expected)
+    np.testing.assert_equal(result, expected)
 
 
 class TestSinkNonFiniteArrayCells:

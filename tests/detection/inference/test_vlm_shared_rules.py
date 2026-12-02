@@ -149,47 +149,43 @@ class TestVlmFiniteBoxes:
         np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
 
-class TestVlmClassIds:
-    """Class IDs for repeated labels, explicit ordering, and empty results."""
+@pytest.mark.parametrize(
+    "vlm",
+    [
+        pytest.param(VLM.DEEPSEEK_VL_2, id="deepseek-vl-2"),
+        pytest.param(VLM.KOSMOS_2, id="kosmos-2"),
+        pytest.param(VLM.GOOGLE_GEMINI_2_5, id="gemini-2-5"),
+        pytest.param(VLM.GOOGLE_GEMINI_3_6, id="gemini-3-6"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("classes", "expected_ids", "expected_labels"),
+    [
+        pytest.param(None, [1, 0, 1], ["b", "a", "b"], id="sorted-label-ids"),
+        pytest.param(["b", "a"], [0, 1, 0], ["b", "a", "b"], id="given-order"),
+        pytest.param(["z"], [], [], id="all-labels-filtered-out"),
+    ],
+)
+def test_vlm_class_ids_class_ids_follow_the_selected_order(
+    vlm: VLM,
+    classes: list[str] | None,
+    expected_ids: list[int],
+    expected_labels: list[str],
+) -> None:
+    """IDs follow sorted or supplied class order and stay integer when empty."""
+    result = _labeled_response(vlm, ["b", "a", "b"])
 
-    @pytest.mark.parametrize(
-        "vlm",
-        [
-            pytest.param(VLM.DEEPSEEK_VL_2, id="deepseek-vl-2"),
-            pytest.param(VLM.KOSMOS_2, id="kosmos-2"),
-            pytest.param(VLM.GOOGLE_GEMINI_2_5, id="gemini-2-5"),
-            pytest.param(VLM.GOOGLE_GEMINI_3_6, id="gemini-3-6"),
-        ],
+    detections = Detections.from_vlm(
+        vlm, result, resolution_wh=(100, 100), classes=classes
     )
-    @pytest.mark.parametrize(
-        ("classes", "expected_ids", "expected_labels"),
-        [
-            pytest.param(None, [1, 0, 1], ["b", "a", "b"], id="sorted-label-ids"),
-            pytest.param(["b", "a"], [0, 1, 0], ["b", "a", "b"], id="given-order"),
-            pytest.param(["z"], [], [], id="all-labels-filtered-out"),
-        ],
+
+    assert detections.class_id is not None
+    assert np.issubdtype(detections.class_id.dtype, np.integer)
+    np.testing.assert_array_equal(detections.class_id, expected_ids)
+    np.testing.assert_array_equal(
+        detections.data[CLASS_NAME_DATA_FIELD],
+        np.asarray(expected_labels, dtype=str),
     )
-    def test_class_ids_follow_the_selected_order(
-        self,
-        vlm: VLM,
-        classes: list[str] | None,
-        expected_ids: list[int],
-        expected_labels: list[str],
-    ) -> None:
-        """IDs follow sorted or supplied class order and stay integer when empty."""
-        result = _labeled_response(vlm, ["b", "a", "b"])
-
-        detections = Detections.from_vlm(
-            vlm, result, resolution_wh=(100, 100), classes=classes
-        )
-
-        assert detections.class_id is not None
-        assert np.issubdtype(detections.class_id.dtype, np.integer)
-        np.testing.assert_array_equal(detections.class_id, expected_ids)
-        np.testing.assert_array_equal(
-            detections.data[CLASS_NAME_DATA_FIELD],
-            np.asarray(expected_labels, dtype=str),
-        )
 
 
 class TestVlmResolution:
