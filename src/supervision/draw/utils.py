@@ -300,6 +300,13 @@ class _RegionsUnusable(Exception):
     """Raised when :func:`~supervision.draw.utils._draw_shapes` must use a scene copy.
 
     Its shapes are then drawn on a copy of the whole scene, which is written back.
+
+    Example:
+        ```pycon
+        >>> isinstance(_RegionsUnusable("unknown region"), Exception)
+        True
+
+        ```
     """
 
 
@@ -310,6 +317,13 @@ def _shape_regions(
     box, its border strips reaching `margin` inside and outside each edge.
 
     Returns `None` when the box is unknown, such as for NaN coordinates.
+
+    Example:
+        ```pycon
+        >>> _shape_regions((1, 3), (2, 4), margin=1, outline=False)
+        [(0, 1, 5, 6)]
+
+        ```
     """
     box = _touched_region(xs, ys, margin)
     if box is None:
@@ -345,6 +359,23 @@ def _draw_shapes(
 
     Raises:
         ValueError: If `scene` is a view whose pixels may share memory.
+
+    Example:
+        ```pycon
+        >>> scene = np.zeros((32, 32, 3), dtype=np.uint8)[..., ::-1]
+        >>> offsets = []
+        >>> def draw(image, offset):
+        ...     offsets.append(offset)
+        ...     image[10 - offset[1], 10 - offset[0]] = 255
+        >>> def shapes():
+        ...     yield ((10,), (10,), 1, False), draw
+        >>> _ = _draw_shapes(scene, shapes)
+        >>> offsets == ([(9, 9)] if cv2._IS_CV2_AVAILABLE else [(0, 0)])
+        True
+        >>> scene[10, 10].tolist()
+        [255, 255, 255]
+
+        ```
     """
     if not isinstance(scene, np.ndarray) or not _needs_contiguous_copy(scene):
         for _, draw in shapes():

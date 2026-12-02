@@ -182,7 +182,17 @@ def _draw_circle(
     image: npt.NDArray[np.uint8],
     offset: tuple[int, int],
 ) -> None:
-    """Draw a circle on `image`, whose top-left pixel is at `offset`."""
+    """Draw a circle on `image`, whose top-left pixel is at `offset`.
+
+    Example:
+        ```pycon
+        >>> image = np.zeros((8, 8, 3), dtype=np.uint8)
+        >>> _draw_circle((3, 3), 1, Color.RED, -1, image, (0, 0))
+        >>> image[3, 3].tolist()
+        [0, 0, 255]
+
+        ```
+    """
     cv2.circle(
         image,
         (center[0] - offset[0], center[1] - offset[1]),
@@ -374,7 +384,22 @@ class BoxAnnotator(BaseAnnotator):
         detections: Detections,
         custom_color_lookup: npt.NDArray[np.int_] | None,
     ) -> Iterator[_Shape]:
-        """Yield the regions each box touches, with how to draw it."""
+        """Yield the regions each box touches, with how to draw it.
+
+        Example:
+            ```pycon
+            >>> detections = Detections(
+            ...     xyxy=np.array([[8, 8, 16, 16]]), class_id=np.array([0])
+            ... )
+            >>> annotator = BoxAnnotator(color=Color.RED)
+            >>> extent, draw = next(annotator._shapes(detections, None))
+            >>> image = np.zeros((32, 32, 3), dtype=np.uint8)
+            >>> draw(image, (0, 0))
+            >>> extent is not None and bool(image.any())
+            True
+
+            ```
+        """
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
         ):
@@ -390,7 +415,17 @@ class BoxAnnotator(BaseAnnotator):
         image: npt.NDArray[np.uint8],
         offset: tuple[int, int],
     ) -> None:
-        """Draw one box on `image`, whose top-left pixel is at `offset`."""
+        """Draw one box on `image`, whose top-left pixel is at `offset`.
+
+        Example:
+            ```pycon
+            >>> image = np.zeros((8, 8, 3), dtype=np.uint8)
+            >>> BoxAnnotator()._draw((1, 1, 5, 5), Color.RED, image, (0, 0))
+            >>> image[1, 1].tolist()
+            [0, 0, 255]
+
+            ```
+        """
         (x1, y1, x2, y2), (dx, dy) = xyxy, offset
         cv2.rectangle(
             img=image,
@@ -1525,7 +1560,22 @@ class DotAnnotator(BaseAnnotator):
         detections: Detections,
         custom_color_lookup: npt.NDArray[np.int_] | None,
     ) -> Iterator[_Shape]:
-        """Yield the regions each dot touches, with how to draw it."""
+        """Yield the regions each dot touches, with how to draw it.
+
+        Example:
+            ```pycon
+            >>> detections = Detections(
+            ...     xyxy=np.array([[8, 8, 16, 16]]), class_id=np.array([0])
+            ... )
+            >>> annotator = DotAnnotator(color=Color.RED)
+            >>> extent, draw = next(annotator._shapes(detections, None))
+            >>> image = np.zeros((32, 32, 3), dtype=np.uint8)
+            >>> draw(image, (0, 0))
+            >>> extent is not None and bool(image.any())
+            True
+
+            ```
+        """
         xy = detections.get_anchors_coordinates(anchor=self.position)
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
@@ -1782,7 +1832,24 @@ class LabelAnnotator(_BaseLabelAnnotator):
         color_lookup: ColorLookup | npt.NDArray[np.int_],
     ) -> Iterator[_Shape]:
         """Yield the region each label background and text line touches, with how to
-        draw it."""
+        draw it.
+
+        Example:
+            ```pycon
+            >>> detections = Detections(
+            ...     xyxy=np.array([[8, 8, 16, 16]]), class_id=np.array([0])
+            ... )
+            >>> properties = np.array([[1, 1, 16, 16]], dtype=np.float32)
+            >>> extent, draw = next(LabelAnnotator(color=Color.RED)._label_shapes(
+            ...     ["A"], properties, detections, ColorLookup.INDEX
+            ... ))
+            >>> image = np.zeros((32, 32, 3), dtype=np.uint8)
+            >>> draw(image, (0, 0))
+            >>> extent is not None and bool(image.any())
+            True
+
+            ```
+        """
         # A subclass may draw anything as background; a negative scale mirrors
         # glyphs around their origin. Both are drawn on the whole scene.
         known = (
@@ -1855,7 +1922,19 @@ class LabelAnnotator(_BaseLabelAnnotator):
         image: npt.NDArray[np.uint8],
         offset: tuple[int, int],
     ) -> None:
-        """Draw one label background on `image`, whose top-left is at `offset`."""
+        """Draw one label background on `image`, whose top-left is at `offset`.
+
+        Example:
+            ```pycon
+            >>> image = np.zeros((8, 8, 3), dtype=np.uint8)
+            >>> LabelAnnotator()._draw_background(
+            ...     np.array([1, 1, 5, 5]), Color.RED, image, (0, 0)
+            ... )
+            >>> image[2, 2].tolist()
+            [0, 0, 255]
+
+            ```
+        """
         x1, y1, x2, y2 = (int(value) for value in xyxy)
         x_offset, y_offset = offset
         self.draw_rounded_rectangle(
@@ -1873,7 +1952,17 @@ class LabelAnnotator(_BaseLabelAnnotator):
         image: npt.NDArray[np.uint8],
         offset: tuple[int, int],
     ) -> None:
-        """Draw one text line on `image`, whose top-left pixel is at `offset`."""
+        """Draw one text line on `image`, whose top-left pixel is at `offset`.
+
+        Example:
+            ```pycon
+            >>> image = np.zeros((32, 32, 3), dtype=np.uint8)
+            >>> LabelAnnotator()._draw_text_line("A", (1, 20), Color.RED, image, (0, 0))
+            >>> bool(image.any())
+            True
+
+            ```
+        """
         _draw_antialiased(
             image,
             color.as_bgr(),
@@ -3224,7 +3313,22 @@ class TriangleAnnotator(BaseAnnotator):
         detections: Detections,
         custom_color_lookup: npt.NDArray[np.int_] | None,
     ) -> Iterator[_Shape]:
-        """Yield the regions each triangle touches, with how to draw it."""
+        """Yield the regions each triangle touches, with how to draw it.
+
+        Example:
+            ```pycon
+            >>> detections = Detections(
+            ...     xyxy=np.array([[8, 8, 16, 16]]), class_id=np.array([0])
+            ... )
+            >>> annotator = TriangleAnnotator(color=Color.RED)
+            >>> extent, draw = next(annotator._shapes(detections, None))
+            >>> image = np.zeros((32, 32, 3), dtype=np.uint8)
+            >>> draw(image, (0, 0))
+            >>> extent is not None and bool(image.any())
+            True
+
+            ```
+        """
         xy = detections.get_anchors_coordinates(anchor=self.position)
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
@@ -3266,7 +3370,18 @@ class TriangleAnnotator(BaseAnnotator):
         image: npt.NDArray[np.uint8],
         offset: tuple[int, int],
     ) -> None:
-        """Fill one triangle, or outline it with `thickness`, on `image`."""
+        """Fill one triangle, or outline it with `thickness`, on `image`.
+
+        Example:
+            ```pycon
+            >>> image = np.zeros((8, 8, 3), dtype=np.uint8)
+            >>> vertices = np.array([[1, 1], [5, 1], [3, 5]], dtype=np.int32)
+            >>> TriangleAnnotator._draw(vertices, Color.RED, None, image, (0, 0))
+            >>> image[2, 3].tolist()
+            [0, 0, 255]
+
+            ```
+        """
         # OpenCV needs int32 points, so the shift keeps the vertices' dtype.
         shifted = vertices
         if offset != (0, 0):
