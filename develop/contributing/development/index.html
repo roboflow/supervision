@@ -3245,6 +3245,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#naming" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Naming
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#type-checking" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3629,6 +3640,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#naming" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Naming
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#type-checking" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3797,6 +3819,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="docstrings">Docstrings<a class="headerlink" href="#docstrings" title="Permanent link">&para;</a></h3>
 <p>All new functions and classes need docstrings in the <a href="https://google.github.io/styleguide/pyguide.html#383-functions-and-methods">Google Python docstring style</a>, with a usage example. See <a href="#doctests">Doctests</a> for how to write examples that the test suite verifies.</p>
 <p>When a docstring refers to a local class, function, or method, use the Sphinx cross-reference role (<code>:class:</code>, <code>:func:</code>, or <code>:meth:</code>) with a fully qualified target rooted at <code>supervision.</code> instead of a plain code literal or relative name. Prefix the target with <code>~</code> to display only its short name, for example, ``:class:`~supervision.detection.core.Detections```.</p>
+<h3 id="naming">Naming<a class="headerlink" href="#naming" title="Permanent link">&para;</a></h3>
+<p>Keep names short: the module path already supplies context, so a name does not repeat it.</p>
+<ul>
+<li>Drop only general-purpose words (such as <code>helper</code>, <code>utils</code>, or a suffix that restates the package's own noun) that the module or package path already states.</li>
+<li>Never drop a domain word that tells the reader what the code acts on.</li>
+<li>A function or class that other modules or tests import keeps an explicit name: the importing line has no module context to lean on.</li>
+<li>Private functions and classes, and everything inside a private module, may be renamed freely when these rules apply. Public names follow the <a href="#deprecation-policy">deprecation policy</a>, so propose a rename in the pull request instead of making it.</li>
+<li>One helper per behavior: before adding a private helper, search the package for an existing one.</li>
+<li>A name that deliberately mirrors an external API keeps that API's spelling.</li>
+<li>Do not alias a module-level function inside a class (<code>_helper = staticmethod(_helper)</code>); call the function directly.</li>
+</ul>
 <h3 id="type-checking">Type checking<a class="headerlink" href="#type-checking" title="Permanent link">&para;</a></h3>
 <p>Type hints are required on all new code. mypy runs in the pre-commit hooks, so your pull request fails CI if mypy reports errors.</p>
 <h3 id="readability">Readability<a class="headerlink" href="#readability" title="Permanent link">&para;</a></h3>
@@ -3841,7 +3874,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <h3 id="test-structure">Test structure<a class="headerlink" href="#test-structure" title="Permanent link">&para;</a></h3>
 <p>Follow <strong>Arrange-Act-Assert (AAA)</strong>: one setup block, one action, one assertion group per test. Never put two independent actions in the same test.</p>
-<p><strong>Class grouping:</strong> Group related tests into a class. The class name carries the unit under test; method names describe the expected outcome only, not the mechanism.</p>
+<p><strong>Class grouping:</strong> Group two or more related tests into a class. The class name carries the unit under test; method names describe the expected outcome only, not the mechanism. A class holding a single test, with no setup and no further tests expected, is written as a plain test function instead, with the unit under test in the function name.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">class</span><span class="w"> </span><span class="nc">TestDetectionsWithNms</span><span class="p">:</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">test_keeps_highest_confidence_detection</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span> <span class="o">...</span>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">test_suppresses_lower_score_when_overlap_exceeds_threshold</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span> <span class="o">...</span>
