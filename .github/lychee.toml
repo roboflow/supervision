@@ -30,9 +30,7 @@ exclude = [
     "https://trendshift.io",  # badge API times out in CI
     "https://universe.roboflow.com/",
     "https://universe.roboflow.com/model-examples/segmented-animals-basic",
-    # fixme: this page returns 401 Unauthorized when accessed and 404 Not Found when accessed with browser,
-    #  which is weird and should be investigated
-    "https://huggingface.co/spaces/Roboflow/Annotators",
     # todo: this page ghive 404 on GH
     "https://github.com/roboflow/supervision/pull/1625",
+    "https://doi.org/10.18419/darus-3376",  # DOI resolver intermittently fails in CI (false positive)
 ]
