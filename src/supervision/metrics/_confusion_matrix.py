@@ -15,7 +15,7 @@ disappear from the rendered documentation.
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar, cast
@@ -945,10 +945,11 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
     ) -> ConfidenceThresholdResult:
         """Score every cutoff in ``eval_thresholds`` over cached per-image overlaps.
 
-        Time complexity is ``O(sum_t T_t * P_t)`` for the single IoU pass plus
-        per-image greedy matching across distinct kept-prediction subsets (memoized
-        by kept mask per image) and ``O(K * C)`` score aggregation where ``K`` is
-        the number of candidate thresholds and ``C`` is ``len(matched_classes)``.
+        Time complexity is ``O(sum_t T_t * P_t)`` for the single IoU pass, plus
+        incremental per-image matching only when an image's kept prediction mask
+        changes along sorted cutoffs (at most ``1 + min(K - 1, P_t)`` matches per
+        image ``t``), plus ``O(K * C)`` incremental confusion-count aggregation
+        where ``K = len(eval_thresholds)`` and ``C = len(matched_classes)``.
 
         Args:
             cached_images: Non-empty list of per-image cached overlaps.
@@ -970,67 +971,87 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             ```
         """
         num_thresholds = eval_thresholds.size
-        per_image_memo: list[dict[bytes, tuple[Any, ...]]] = [{} for _ in cached_images]
-        all_true_parts = [
-            img.target_classes[~img.target_ignored]
-            for img in cached_images
-            if (~img.target_ignored).any()
-        ]
-        base_true = (
-            np.concatenate(all_true_parts)
-            if all_true_parts
-            else np.zeros((0,), dtype=np.int32)
+        observed_classes: set[int] = set()
+        for img in cached_images:
+            observed_classes.update(img.target_classes.tolist())
+            observed_classes.update(img.pred_classes.tolist())
+        matched_classes = np.array(sorted(observed_classes), dtype=np.int32)
+        class_to_index = {
+            int(cls_id): idx for idx, cls_id in enumerate(matched_classes.tolist())
+        }
+        num_classes = matched_classes.size
+
+        global_true = np.zeros(num_classes, dtype=np.int64)
+        for img in cached_images:
+            scored_targets = img.target_classes[~img.target_ignored]
+            if scored_targets.size > 0:
+                u_true, t_counts = np.unique(scored_targets, return_counts=True)
+                for cls_id, cnt in zip(u_true.tolist(), t_counts.tolist()):
+                    global_true[class_to_index[int(cls_id)]] += int(cnt)
+
+        sort_order = np.argsort(eval_thresholds, kind="stable")
+        sorted_thresholds = eval_thresholds[sort_order]
+        events = _build_threshold_drop_events(
+            cached_images=cached_images,
+            sorted_thresholds=sorted_thresholds,
         )
+
+        global_tp = np.zeros(num_classes, dtype=np.int64)
+        global_fp = np.zeros(num_classes, dtype=np.int64)
+        img_states: list[
+            tuple[
+                npt.NDArray[np.int32],
+                npt.NDArray[np.int64],
+                npt.NDArray[np.int64],
+            ]
+            | None
+        ] = [None] * len(cached_images)
 
         per_cutoff_scores = np.zeros(num_thresholds, dtype=np.float64)
-        per_cutoff_class_maps: list[dict[int, float]] = []
-        observed_classes: set[int] = set(base_true.tolist())
+        per_class_scores = np.zeros((num_classes, num_thresholds), dtype=np.float64)
 
-        for t_idx, cutoff in enumerate(eval_thresholds.tolist()):
-            stats: list[tuple[Any, ...]] = []
-            for img_idx, img in enumerate(cached_images):
+        for s_idx, cutoff in enumerate(sorted_thresholds.tolist()):
+            changed_indices: Iterable[int] = (
+                range(len(cached_images)) if s_idx == 0 else events[s_idx]
+            )
+            for img_idx in changed_indices:
+                prev = img_states[img_idx]
+                if prev is not None and prev[0].size > 0:
+                    global_tp[prev[0]] -= prev[1]
+                    global_fp[prev[0]] -= prev[2]
+                img = cached_images[img_idx]
                 keep = img.raw_confidence >= cutoff
-                key = keep.tobytes()
-                cached_entry = per_image_memo[img_idx].get(key)
-                if cached_entry is None:
-                    cached_entry = _match_cached_image_at_iou(
-                        img=img, keep=keep, iou_arr=iou_arr
-                    )
-                    per_image_memo[img_idx][key] = cached_entry
-                if cached_entry[3].size > 0 or cached_entry[4].size > 0:
-                    stats.append(cached_entry)
+                cls_idx, tp_cnt, fp_cnt = _image_prediction_class_counts(
+                    img=img,
+                    keep=keep,
+                    iou_arr=iou_arr,
+                    class_to_index=class_to_index,
+                )
+                if cls_idx.size > 0:
+                    global_tp[cls_idx] += tp_cnt
+                    global_fp[cls_idx] += fp_cnt
+                img_states[img_idx] = (cls_idx, tp_cnt, fp_cnt)
 
-            if not stats:
-                per_cutoff_class_maps.append({})
+            orig_idx = int(sort_order[s_idx])
+            active_mask = (global_true > 0) | ((global_tp + global_fp) > 0)
+            if not np.any(active_mask):
                 continue
 
-            matches, ignored_matches, pred_conf, pred_classes, true_classes = (
-                np.concatenate(items, 0) for items in zip(*stats)
+            active_tp = global_tp[active_mask].astype(np.float64)
+            active_fp = global_fp[active_mask].astype(np.float64)
+            active_fn = (global_true[active_mask] - global_tp[active_mask]).astype(
+                np.float64
             )
-            scores_t, per_class_t, classes_t = self._compute_scores_for_classes(
-                matches,
-                ignored_matches,
-                pred_conf,
-                pred_classes,
-                true_classes,
+            class_confusion = np.stack([active_tp, active_fp, active_fn], axis=1)
+            cls_scores = self._score_from_confusion_matrix(class_confusion)
+            per_class_scores[active_mask, orig_idx] = cls_scores
+            per_cutoff_scores[orig_idx] = _aggregate_active_class_scores(
+                averaging_method=self.averaging_method,
+                class_scores=cls_scores,
+                class_confusion=class_confusion,
+                true_counts=global_true[active_mask],
+                score_fn=self._score_from_confusion_matrix,
             )
-            per_cutoff_scores[t_idx] = float(scores_t[0])
-            class_map: dict[int, float] = {}
-            for cls_id, cls_score in zip(
-                classes_t.tolist(), per_class_t[:, 0].tolist()
-            ):
-                cls_int = int(cls_id)
-                class_map[cls_int] = float(cls_score)
-                observed_classes.add(cls_int)
-            per_cutoff_class_maps.append(class_map)
-
-        matched_classes = np.array(sorted(observed_classes), dtype=np.int32)
-        per_class_scores = np.zeros(
-            (matched_classes.size, num_thresholds), dtype=np.float64
-        )
-        for t_idx, class_map in enumerate(per_cutoff_class_maps):
-            for c_idx, cls_id in enumerate(matched_classes.tolist()):
-                per_class_scores[c_idx, t_idx] = class_map.get(cls_id, 0.0)
 
         best_threshold, best_score = _pick_best_threshold(
             eval_thresholds, per_cutoff_scores
@@ -1537,13 +1558,170 @@ def _match_cached_image_at_iou(
             matched_target_indices[valid_match]
         ]
     ignored_matches = valid_match & ~matched_scored
+    prediction_keep = ~ignored_matches[:, 0]
     return (
-        matches & matched_scored,
-        ignored_matches,
-        p_conf,
-        p_classes,
+        matches[prediction_keep] & matched_scored[prediction_keep],
+        ignored_matches[prediction_keep],
+        p_conf[prediction_keep],
+        p_classes[prediction_keep],
         img.target_classes[scored_targets],
     )
+
+
+def _build_threshold_drop_events(
+    *,
+    cached_images: list[_CachedImageOverlap],
+    sorted_thresholds: npt.NDArray[np.float64],
+) -> list[list[int]]:
+    """Map each sorted threshold index to images whose kept mask shrinks there.
+
+    Args:
+        cached_images: Per-image caches containing ``raw_confidence`` arrays.
+        sorted_thresholds: Non-decreasing 1-D ``float64`` cutoffs.
+
+    Returns:
+        List of length ``sorted_thresholds.size`` where element ``step`` lists
+        the image indices that drop at least one prediction at ``step``.
+
+    Example:
+        ```pycon
+        >>> cache = _CachedImageOverlap(
+        ...     raw_confidence=np.array([0.4]),
+        ...     pred_classes=np.array([0], dtype=np.int32),
+        ...     target_classes=np.array([], dtype=np.int32),
+        ...     target_crowd=np.array([], dtype=bool),
+        ...     target_ignored=np.array([], dtype=bool),
+        ...     iou=None,
+        ... )
+        >>> _build_threshold_drop_events(
+        ...     cached_images=[cache],
+        ...     sorted_thresholds=np.array([0.2, 0.6]),
+        ... )
+        [[], [0]]
+
+        ```
+    """
+    num_thresholds = sorted_thresholds.size
+    events: list[list[int]] = [[] for _ in range(num_thresholds)]
+    for img_idx, img in enumerate(cached_images):
+        finite_conf = img.raw_confidence[np.isfinite(img.raw_confidence)].astype(
+            np.float64, copy=False
+        )
+        if finite_conf.size == 0:
+            continue
+        drop_steps = np.searchsorted(sorted_thresholds, finite_conf, side="right")
+        for step in np.unique(drop_steps).tolist():
+            if 0 < step < num_thresholds:
+                events[step].append(img_idx)
+    return events
+
+
+def _image_prediction_class_counts(
+    *,
+    img: _CachedImageOverlap,
+    keep: npt.NDArray[np.bool_],
+    iou_arr: npt.NDArray[np.float32],
+    class_to_index: dict[int, int],
+) -> tuple[npt.NDArray[np.int32], npt.NDArray[np.int64], npt.NDArray[np.int64]]:
+    """Compute per-class TP and FP counts for one cached image at mask ``keep``.
+
+    Args:
+        img: Cached arrays and IoU matrix for one image.
+        keep: Boolean mask selecting kept predictions for the current cutoff.
+        iou_arr: Single-element ``(1,)`` float32 IoU threshold array.
+        class_to_index: Mapping from integer class ID to dense array index.
+
+    Returns:
+        Tuple ``(class_indices, tp_counts, fp_counts)`` for active prediction
+        classes in ``img``.
+
+    Example:
+        ```pycon
+        >>> cache = _CachedImageOverlap(
+        ...     raw_confidence=np.array([0.9]),
+        ...     pred_classes=np.array([0], dtype=np.int32),
+        ...     target_classes=np.array([0], dtype=np.int32),
+        ...     target_crowd=np.array([False]),
+        ...     target_ignored=np.array([False]),
+        ...     iou=np.array([[0.8]], dtype=np.float32),
+        ... )
+        >>> idx, tp, fp = _image_prediction_class_counts(
+        ...     img=cache,
+        ...     keep=np.array([True]),
+        ...     iou_arr=np.array([0.5], dtype=np.float32),
+        ...     class_to_index={0: 0},
+        ... )
+        >>> idx.tolist(), tp.tolist(), fp.tolist()
+        ([0], [1], [0])
+
+        ```
+    """
+    matches, _, _, pred_classes, _ = _match_cached_image_at_iou(
+        img=img, keep=keep, iou_arr=iou_arr
+    )
+    if pred_classes.size == 0:
+        return (
+            np.empty((0,), dtype=np.int32),
+            np.empty((0,), dtype=np.int64),
+            np.empty((0,), dtype=np.int64),
+        )
+    unique_p_classes, inverse = np.unique(pred_classes, return_inverse=True)
+    is_tp = matches[:, 0]
+    tp_by_cls = np.bincount(
+        inverse, weights=is_tp, minlength=unique_p_classes.size
+    ).astype(np.int64)
+    fp_by_cls = np.bincount(
+        inverse, weights=~is_tp, minlength=unique_p_classes.size
+    ).astype(np.int64)
+    cls_indices = np.array(
+        [class_to_index[int(c)] for c in unique_p_classes.tolist()],
+        dtype=np.int32,
+    )
+    return cls_indices, tp_by_cls, fp_by_cls
+
+
+def _aggregate_active_class_scores(
+    *,
+    averaging_method: AveragingMethod,
+    class_scores: npt.NDArray[np.float64],
+    class_confusion: npt.NDArray[np.float64],
+    true_counts: npt.NDArray[np.int64],
+    score_fn: Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]],
+) -> float:
+    """Aggregate active per-class metric scores using ``averaging_method``.
+
+    Args:
+        averaging_method: Class aggregation mode.
+        class_scores: 1-D array of active per-class scores, shape ``(C,)``.
+        class_confusion: Per-class ``(TP, FP, FN)`` counts, shape ``(C, 3)``.
+        true_counts: Ground-truth instance counts per active class, shape ``(C,)``.
+        score_fn: Metric scoring hook converting ``(..., 3)`` counts to scores.
+
+    Returns:
+        Aggregated scalar score for the active classes.
+
+    Example:
+        ```pycon
+        >>> _aggregate_active_class_scores(
+        ...     averaging_method=AveragingMethod.MACRO,
+        ...     class_scores=np.array([1.0, 0.5]),
+        ...     class_confusion=np.array([[1.0, 0.0, 0.0], [1.0, 1.0, 1.0]]),
+        ...     true_counts=np.array([1, 2], dtype=np.int64),
+        ...     score_fn=lambda cm: np.zeros(cm.shape[:-1], dtype=np.float64),
+        ... )
+        0.75
+
+        ```
+    """
+    if averaging_method == AveragingMethod.MACRO:
+        return float(np.mean(class_scores))
+    if averaging_method == AveragingMethod.MICRO:
+        merged = class_confusion.sum(axis=0, keepdims=True)
+        return float(score_fn(merged)[0])
+    weights = true_counts.astype(np.float32)
+    if weights.sum() == 0:
+        return 0.0
+    return float(np.average(class_scores, weights=weights))
 
 
 def _pick_best_threshold(

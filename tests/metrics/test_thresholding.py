@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Any, cast
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from numpy.testing import assert_allclose
 
@@ -539,6 +540,124 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
 
         with pytest.raises(ValueError, match="class_id"):
             metric._prepare_image_cache(preds, targets)
+
+    def test_crowd_absorbed_prediction_excluded_from_macro_score(self) -> None:
+        """Crowd-absorbed prediction does not distort MACRO score or cutoff."""
+        preds = Detections(
+            xyxy=np.array(
+                [[0, 0, 10, 10], [20, 20, 30, 30], [50, 50, 60, 60]], dtype=np.float32
+            ),
+            confidence=np.array([0.9, 0.6, 0.8], dtype=np.float32),
+            class_id=np.array([0, 0, 1]),
+        )
+        targets = Detections(
+            xyxy=np.array(
+                [[0, 0, 10, 10], [20, 20, 30, 30], [45, 45, 70, 70]], dtype=np.float32
+            ),
+            class_id=np.array([0, 0, 1]),
+            data={ISCROWD_DATA_FIELD: np.array([False, False, True])},
+        )
+
+        res = (
+            F1Score(averaging_method=AveragingMethod.MACRO)
+            .update(preds, targets)
+            .optimize_confidence_threshold()
+        )
+        expected = [
+            F1Score(averaging_method=AveragingMethod.MACRO)
+            .update(_filter_by_confidence([preds], float(t)), [targets])
+            .compute()
+            .f1_50
+            for t in res.thresholds
+        ]
+
+        assert_allclose(res.scores, expected, atol=1e-6)
+        assert res.threshold == pytest.approx(0.6)
+        assert res.score == pytest.approx(1.0)
+
+    def test_filtered_prediction_only_class_remains_in_matched_classes(self) -> None:
+        """Prediction-only class filtered out at all cutoffs remains in output."""
+        preds = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            confidence=np.array([0.3], dtype=np.float32),
+            class_id=np.array([7]),
+        )
+
+        res = (
+            F1Score()
+            .update(preds, Detections.empty())
+            .optimize_confidence_threshold(thresholds=[0.8])
+        )
+
+        assert res.matched_classes.tolist() == [7]
+        assert res.per_class_thresholds == {7: pytest.approx(0.8)}
+        assert_allclose(res.per_class_scores, [[0.0]], atol=1e-6)
+        assert res.score == pytest.approx(0.0)
+
+    def test_incremental_sweep_avoids_quadratic_matching_and_matches_unsorted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Incremental sweep matches images only when kept set shrinks."""
+        from supervision.metrics import _confusion_matrix as cm_mod
+
+        num_images = 20
+        preds_list = [
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                confidence=np.array([(i + 1) / (num_images + 1)], dtype=np.float32),
+                class_id=np.array([i % 3]),
+            )
+            for i in range(num_images)
+        ]
+        preds_list.append(
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                confidence=np.array([np.nan], dtype=np.float32),
+                class_id=np.array([0]),
+            )
+        )
+        targets_list = [
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                class_id=np.array([i % 3]),
+            )
+            for i in range(num_images)
+        ]
+        targets_list.append(Detections.empty())
+
+        match_calls = 0
+        original_match = cm_mod._match_cached_image_at_iou
+
+        def counted_match(
+            *,
+            img: cm_mod._CachedImageOverlap,
+            keep: npt.NDArray[np.bool_],
+            iou_arr: npt.NDArray[np.float32],
+        ) -> tuple[Any, ...]:
+            nonlocal match_calls
+            match_calls += 1
+            return original_match(img=img, keep=keep, iou_arr=iou_arr)
+
+        monkeypatch.setattr(cm_mod, "_match_cached_image_at_iou", counted_match)
+
+        metric = F1Score().update(preds_list, targets_list)
+        default_res = metric.optimize_confidence_threshold()
+        default_calls = match_calls
+        unsorted_res = metric.optimize_confidence_threshold(
+            thresholds=[0.9, 0.2, 0.5, 0.2]
+        )
+        expected_unsorted = [
+            F1Score()
+            .update(_filter_by_confidence(preds_list, float(t)), targets_list)
+            .compute()
+            .f1_50
+            for t in unsorted_res.thresholds
+        ]
+
+        assert default_calls == 2 * num_images
+        assert match_calls <= 4 * (num_images + 1)
+        assert len(default_res.thresholds) == num_images
+        assert_allclose(unsorted_res.scores, expected_unsorted, atol=1e-6)
 
     def test_result_to_pandas_returns_sweep_dataframe(self) -> None:
         """to_pandas returns one row per evaluated confidence threshold."""
