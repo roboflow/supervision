@@ -1260,7 +1260,8 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         num_thresholds = eval_thresholds.size
         observed_classes: set[int] = set()
         for img in cached_images:
-            observed_classes.update(img.target_classes.tolist())
+            # A class seen only on crowd or ignore targets has nothing to score.
+            observed_classes.update(img.target_classes[~img.target_ignored].tolist())
             observed_classes.update(img.pred_classes.tolist())
         matched_classes = np.array(sorted(observed_classes), dtype=np.int32)
         class_to_index = {

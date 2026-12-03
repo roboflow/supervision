@@ -252,8 +252,8 @@ class ConfidenceThresholdResult:
             to its own optimal confidence threshold.
         per_class_scores: Per-class metric scores of shape
             ``(len(matched_classes), K)``.
-        matched_classes: Sorted class IDs present in either predictions or
-            ground truth.
+        matched_classes: Sorted class IDs present in the predictions or in the
+            scored (neither crowd nor ignore) ground truth.
 
     Example:
         ```pycon

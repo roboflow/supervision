@@ -683,6 +683,42 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         with pytest.raises(ValueError, match="oriented bounding boxes are not"):
             metric.optimize_confidence_threshold()
 
+    @pytest.mark.parametrize(
+        ("flag_field", "first_target", "num_predictions", "expected_classes"),
+        [
+            pytest.param("ignore", 0, 1, [0], id="ignore-region-beside-scored-class"),
+            pytest.param(
+                ISCROWD_DATA_FIELD, 0, 1, [0], id="crowd-region-beside-scored-class"
+            ),
+            pytest.param("ignore", 1, 0, [], id="only-ignored-target-no-predictions"),
+        ],
+    )
+    def test_class_present_only_on_unscored_targets_is_not_swept(
+        self,
+        flag_field: str,
+        first_target: int,
+        num_predictions: int,
+        expected_classes: list[int],
+    ) -> None:
+        """A class seen only on crowd or ignore targets gets no curve or cutoff."""
+        boxes = np.array([[0, 0, 10, 10], [40, 40, 50, 50]], dtype=np.float32)
+        preds = Detections(
+            xyxy=boxes[:num_predictions],
+            confidence=np.full(num_predictions, 0.9),
+            class_id=np.zeros(num_predictions, dtype=int),
+        )
+        targets = Detections(
+            xyxy=boxes[first_target:],
+            class_id=np.array([0, 4])[first_target:],
+            data={flag_field: np.array([False, True])[first_target:]},
+        )
+
+        opt = F1Score().update(preds, targets).optimize_confidence_threshold()
+
+        assert opt.matched_classes.tolist() == expected_classes
+        assert list(opt.per_class_thresholds) == expected_classes
+        assert opt.per_class_scores.shape[0] == len(expected_classes)
+
     def test_handles_target_class_with_zero_predictions(self) -> None:
         """Targets whose class receives zero predictions count as false negatives."""
         preds = Detections(
