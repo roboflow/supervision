@@ -32,7 +32,7 @@ def _filter_by_confidence(
         if len(pred) == 0 or pred.confidence is None:
             filtered.append(pred)
         else:
-            keep = pred.confidence >= np.float32(threshold)
+            keep = pred.confidence >= threshold
             filtered.append(cast(Detections, pred[keep]))
     return filtered
 
@@ -106,7 +106,7 @@ class TestConfidenceThresholdOptimization:
         result_attr: str,
         averaging: AveragingMethod,
     ) -> None:
-        """Sweep scores must match calling .compute() on filtered predictions."""
+        """Sweep scores match :meth:`~supervision.metrics.core.Metric.compute`."""
         preds, targets = dataset_batches
         metric = metric_cls(averaging_method=averaging).update(preds, targets)
 
@@ -211,6 +211,87 @@ class TestConfidenceThresholdOptimization:
         assert opt.thresholds.tolist() == [0.9, 0.75, 0.3]
         assert opt.score == pytest.approx(expected_score)
         assert opt.threshold == pytest.approx(expected_threshold)
+
+    @pytest.mark.parametrize(
+        "metric_cls",
+        [
+            pytest.param(F1Score, id="f1-score"),
+            pytest.param(Precision, id="precision"),
+            pytest.param(Recall, id="recall"),
+        ],
+    )
+    def test_recomputes_matching_when_competing_predictions_change(
+        self, metric_cls: type[F1Score | Precision | Recall]
+    ) -> None:
+        """Highest-IoU assignment changes when lower-confidence competitor drops out."""
+        preds = Detections(
+            xyxy=np.array(
+                [
+                    [0, 0, 12, 10],  # IoU 0.833 with target (conf 0.9)
+                    [0, 0, 10, 10],  # IoU 1.000 exact competitor (conf 0.2)
+                ],
+                dtype=np.float32,
+            ),
+            confidence=np.array([0.9, 0.2], dtype=np.float32),
+            class_id=np.array([0, 0]),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([0]),
+        )
+
+        opt = metric_cls().update(preds, targets).optimize_confidence_threshold()
+
+        assert opt.threshold == pytest.approx(0.9)
+        assert opt.score == pytest.approx(1.0)
+
+    def test_crowd_absorbed_predictions_stay_in_default_candidates(self) -> None:
+        """Crowd-only detections retain their observed confidences in candidates."""
+        preds = Detections(
+            xyxy=np.array([[5, 5, 15, 15]], dtype=np.float32),
+            confidence=np.array([0.8], dtype=np.float32),
+            class_id=np.array([0]),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
+            class_id=np.array([0]),
+            data={ISCROWD_DATA_FIELD: np.array([True])},
+        )
+
+        opt = F1Score().update(preds, targets).optimize_confidence_threshold()
+
+        assert_allclose(opt.thresholds, [0.8], atol=1e-7)
+        assert opt.threshold == pytest.approx(0.8)
+        assert opt.score == 0.0
+
+    @pytest.mark.parametrize(
+        ("confidence_val", "expected_score"),
+        [
+            pytest.param(0.89999998, 0.0, id="below-float64-boundary"),
+            pytest.param(0.9, 1.0, id="exact-float64-boundary"),
+        ],
+    )
+    def test_preserves_float64_confidence_boundary(
+        self, confidence_val: float, expected_score: float
+    ) -> None:
+        """Float64 confidences are compared without float32 rounding."""
+        preds = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            confidence=np.array([confidence_val], dtype=np.float64),
+            class_id=np.array([0]),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([0]),
+        )
+
+        opt = (
+            F1Score()
+            .update(preds, targets)
+            .optimize_confidence_threshold(thresholds=[0.9])
+        )
+
+        assert opt.score == pytest.approx(expected_score)
 
 
 class TestConfidenceThresholdGeometriesAndEdgeCases:

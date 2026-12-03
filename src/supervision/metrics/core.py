@@ -290,7 +290,22 @@ class ConfidenceThresholdResult:
     matched_classes: npt.NDArray[np.int32]
 
     def __str__(self) -> str:
-        """Render a concise summary of the optimal confidence cutoff and score."""
+        """Render a concise summary of the optimal confidence cutoff and score.
+
+        Returns:
+            Multi-line summary of the optimal global threshold, best score,
+                and per-class thresholds.
+
+        Example:
+            ```pycon
+            >>> import numpy as np
+            >>> from supervision.metrics import F1Score
+            >>> res = F1Score().optimize_confidence_threshold()
+            >>> "No classes matched" in str(res)
+            True
+
+            ```
+        """
         lines = [
             f"{self.metric_name} Confidence Threshold Optimization:",
             f"Metric target:     {self.metric_target}",
@@ -313,6 +328,16 @@ class ConfidenceThresholdResult:
         Returns:
             DataFrame with ``confidence_threshold`` and metric score columns,
                 one row per evaluated candidate threshold.
+
+        Example:
+            ```pycon
+            >>> import numpy as np
+            >>> from supervision.metrics import F1Score
+            >>> res = F1Score().optimize_confidence_threshold(thresholds=[0.3, 0.7])
+            >>> list(res.to_pandas().columns), len(res.to_pandas())
+            (['confidence_threshold', 'score'], 2)
+
+            ```
         """
         ensure_pandas_installed()
         import pandas as pd
@@ -325,7 +350,21 @@ class ConfidenceThresholdResult:
         )
 
     def plot(self) -> None:
-        """Plot the metric score curve against evaluated confidence thresholds."""
+        """Plot the metric score curve against evaluated confidence thresholds.
+
+        Displays the Matplotlib figure with a dashed marker at ``threshold``
+        and returns ``None``.
+
+        Example:
+            ```pycon
+            >>> import matplotlib
+            >>> matplotlib.use("Agg")
+            >>> from supervision.metrics import F1Score
+            >>> res = F1Score().optimize_confidence_threshold(thresholds=[0.3, 0.7])
+            >>> res.plot()  # doctest: +SKIP
+
+            ```
+        """
         from matplotlib import pyplot as plt
         from matplotlib import rc_context
 
