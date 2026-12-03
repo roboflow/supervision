@@ -357,11 +357,11 @@ def _detections_content_for_target(
 def _require_oriented_corners(
     metric_target: MetricTarget, *batches: Detections
 ) -> None:
-    """Reject non-empty detections without corners when the target is oriented.
+    """Reject non-empty detections without usable corners for an oriented target.
 
     :meth:`~supervision.metrics.core.Metric.compute` rejects them while sizing the
-    boxes. The confidence sweep skips sizing, so without this check an empty
-    geometry would reach overlap and matching.
+    boxes. The confidence sweep skips sizing, so without this check missing or
+    misshaped corners would reach overlap and matching.
 
     Args:
         metric_target: The geometry the metric evaluates.
@@ -370,6 +370,8 @@ def _require_oriented_corners(
     Raises:
         ValueError:
             - The metric target is oriented and nonempty detections lack corners.
+            - The metric target is oriented and the corners of nonempty
+              detections are not shaped ``(N, 4, 2)``.
 
     Example:
         ```pycon
@@ -380,8 +382,13 @@ def _require_oriented_corners(
     if metric_target != MetricTarget.ORIENTED_BOUNDING_BOXES:
         return
     for detections in batches:
-        if len(detections) > 0 and ORIENTED_BOX_COORDINATES not in detections.data:
+        if len(detections) == 0:
+            continue
+        corners = detections.data.get(ORIENTED_BOX_COORDINATES)
+        if corners is None:
             raise ValueError("Detections oriented bounding boxes are not available")
+        if np.shape(corners)[1:] != (4, 2):
+            raise ValueError("Oriented bounding boxes must be shaped (N, 4, 2)")
 
 
 def _empty_content_for_target(metric_target: MetricTarget) -> npt.NDArray[Any]:
@@ -1053,7 +1060,8 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
                   :attr:`~supervision.metrics.core.MetricTarget.MASKS`, and
                   nonempty predictions or targets carry no masks.
                 - ``contents`` is ``None``, the metric target is oriented boxes,
-                  and nonempty predictions or targets carry no oriented corners.
+                  and nonempty predictions or targets carry no oriented corners
+                  shaped ``(N, 4, 2)``.
                 - Targets are empty and nonempty predictions lack ``class_id`` or
                   ``confidence``.
                 - Targets are nonempty and predictions or targets lack

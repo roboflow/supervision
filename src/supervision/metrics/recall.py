@@ -208,10 +208,14 @@ class Recall(_ConfusionMatrixMetric["RecallResult"]):
                 they or the predictions, even empty ones, lack ``class_id``; or if
                 non-empty predictions or targets lack masks under
                 :attr:`~supervision.metrics.core.MetricTarget.MASKS`, or oriented
-                corners under
+                corners shaped ``(N, 4, 2)`` under
                 :attr:`~supervision.metrics.core.MetricTarget.ORIENTED_BOUNDING_BOXES`.
 
         Note:
+            The sweep keeps one target-by-prediction IoU matrix per stored image
+            until it returns, so its memory grows with ``targets * predictions``
+            summed over all images.
+
             The score at a cutoff matches
             :meth:`~supervision.metrics.recall.Recall.compute`, run on the
             predictions with ``confidence >= cutoff``, at the same IoU level for

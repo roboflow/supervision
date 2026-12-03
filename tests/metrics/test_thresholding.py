@@ -69,6 +69,20 @@ def _recomputed_per_class_scores(
     return expected
 
 
+def _detections_with_all_geometries(
+    boxes: list[list[int]], **fields: Any
+) -> Detections:
+    """Build detections whose masks and oriented corners cover the given boxes."""
+    xyxy = np.array(boxes, dtype=np.float32)
+    masks = np.zeros((len(boxes), 64, 64), dtype=bool)
+    for mask, (x_min, y_min, x_max, y_max) in zip(masks, boxes):
+        mask[y_min:y_max, x_min:x_max] = True
+    corners = xyxy[:, [0, 1, 2, 1, 2, 3, 0, 3]].reshape(-1, 4, 2)
+    return Detections(
+        xyxy=xyxy, mask=masks, data={ORIENTED_BOX_COORDINATES: corners}, **fields
+    )
+
+
 def _highest_best_cutoff(thresholds: list[float], scores: list[float]) -> float:
     """Return the highest cutoff among those reaching the best score."""
     best_score = max(scores)
@@ -684,6 +698,114 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
             metric.optimize_confidence_threshold()
 
     @pytest.mark.parametrize(
+        ("prediction_shape", "target_shape"),
+        [
+            pytest.param((1, 8), (1, 4, 2), id="flattened-prediction-corners"),
+            pytest.param((1, 4, 2), (1, 8), id="flattened-target-corners"),
+            pytest.param((1, 4, 3), (1, 4, 2), id="three-coordinates-per-corner"),
+        ],
+    )
+    def test_rejects_misshaped_oriented_corners(
+        self, prediction_shape: tuple[int, ...], target_shape: tuple[int, ...]
+    ) -> None:
+        """An oriented sweep rejects corners not shaped ``(N, 4, 2)``."""
+        box = np.array([[0.0, 0.0, 20.0, 20.0]], dtype=np.float32)
+        preds = Detections(
+            xyxy=box,
+            confidence=np.array([0.8], dtype=np.float32),
+            class_id=np.array([0]),
+            data={ORIENTED_BOX_COORDINATES: np.ones(prediction_shape)},
+        )
+        targets = Detections(
+            xyxy=box,
+            class_id=np.array([0]),
+            data={ORIENTED_BOX_COORDINATES: np.ones(target_shape)},
+        )
+        metric = F1Score(metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES)
+        metric.update(preds, targets)
+
+        with pytest.raises(ValueError, match=r"must be shaped \(N, 4, 2\)"):
+            metric.optimize_confidence_threshold()
+
+    @pytest.mark.parametrize(
+        ("prediction_has_mask", "target_has_mask"),
+        [
+            pytest.param(False, True, id="prediction-without-mask"),
+            pytest.param(True, False, id="target-without-mask"),
+        ],
+    )
+    def test_rejects_detections_without_masks(
+        self, prediction_has_mask: bool, target_has_mask: bool
+    ) -> None:
+        """A mask sweep rejects non-empty detections lacking masks."""
+        box = np.array([[0.0, 0.0, 4.0, 4.0]], dtype=np.float32)
+        mask = np.ones((1, 4, 4), dtype=bool)
+        preds = Detections(
+            xyxy=box,
+            mask=mask if prediction_has_mask else None,
+            confidence=np.array([0.8], dtype=np.float32),
+            class_id=np.array([0]),
+        )
+        targets = Detections(
+            xyxy=box, mask=mask if target_has_mask else None, class_id=np.array([0])
+        )
+        metric = F1Score(metric_target=MetricTarget.MASKS).update(preds, targets)
+
+        with pytest.raises(ValueError, match="requires detections to include masks"):
+            metric.optimize_confidence_threshold()
+
+    @pytest.mark.parametrize(
+        "metric_target",
+        [
+            pytest.param(MetricTarget.MASKS, id="masks"),
+            pytest.param(MetricTarget.ORIENTED_BOUNDING_BOXES, id="oriented-boxes"),
+        ],
+    )
+    def test_crowd_target_sweep_matches_filtered_compute(
+        self, metric_target: MetricTarget
+    ) -> None:
+        """Mask and oriented sweeps absorb crowd matches as ``compute`` does."""
+        preds = _detections_with_all_geometries(
+            [[0, 0, 10, 10], [22, 22, 30, 30], [50, 50, 60, 60]],
+            confidence=np.array([0.9, 0.6, 0.3]),
+            class_id=np.array([0, 0, 0]),
+        )
+        targets = _detections_with_all_geometries(
+            [[0, 0, 10, 10], [20, 20, 40, 40]], class_id=np.array([0, 0])
+        )
+        targets.data[ISCROWD_DATA_FIELD] = np.array([False, True])
+        metric = F1Score(metric_target=metric_target).update(preds, targets)
+
+        opt = metric.optimize_confidence_threshold()
+
+        expected = [
+            F1Score(metric_target=metric_target)
+            .update(_filter_by_confidence([preds], cutoff), [targets])
+            .compute()
+            .f1_50
+            for cutoff in opt.thresholds.tolist()
+        ]
+        assert_allclose(opt.scores, expected, atol=1e-7)
+        assert_allclose(opt.scores, [2 / 3, 1.0, 1.0], atol=1e-7)
+
+    def test_infinite_confidences_follow_the_cutoff_comparison(self) -> None:
+        """A ``+inf`` prediction is kept at every cutoff and ``-inf`` at none."""
+        boxes = np.array(
+            [[0, 0, 10, 10], [20, 0, 30, 10], [40, 0, 50, 10]], dtype=np.float32
+        )
+        preds = Detections(
+            xyxy=boxes,
+            confidence=np.array([np.inf, 0.5, -np.inf]),
+            class_id=np.array([0, 0, 0]),
+        )
+        targets = Detections(xyxy=boxes[:1], class_id=np.array([0]))
+        metric = Precision().update(preds, targets)
+
+        opt = metric.optimize_confidence_threshold(thresholds=[0.5, 0.9])
+
+        assert_allclose(opt.scores, [0.5, 1.0])
+
+    @pytest.mark.parametrize(
         ("flag_field", "first_target", "num_predictions", "expected_classes"),
         [
             pytest.param("ignore", 0, 1, [0], id="ignore-region-beside-scored-class"),
@@ -857,6 +979,8 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
             pytest.param(1.1, None, id="iou-above-one"),
             pytest.param(float("nan"), None, id="iou-nan"),
             pytest.param(True, None, id="iou-bool"),
+            pytest.param("0.5", None, id="iou-string"),
+            pytest.param(0.5, [0.2, float("inf")], id="infinite-threshold"),
             pytest.param(0.5, [], id="empty-thresholds"),
             pytest.param(0.5, [0.2, float("nan")], id="nan-threshold"),
             pytest.param(0.5, [[0.5]], id="non-1d-thresholds"),
@@ -865,7 +989,7 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
     )
     def test_rejects_invalid_arguments(
         self,
-        iou_threshold: float,
+        iou_threshold: object,
         thresholds: object,
     ) -> None:
         """Invalid IoU or threshold candidate inputs fail with ValueError."""
@@ -873,7 +997,7 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
 
         with pytest.raises(ValueError, match=r"iou_threshold|thresholds"):
             metric.optimize_confidence_threshold(
-                iou_threshold=iou_threshold,
+                iou_threshold=iou_threshold,  # type: ignore[arg-type]
                 thresholds=thresholds,  # type: ignore[arg-type]
             )
 
