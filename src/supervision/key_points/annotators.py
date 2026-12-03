@@ -1,6 +1,5 @@
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
-from typing import Any as _Any
 from typing import cast
 
 import numpy as np
@@ -857,7 +856,7 @@ def _blend_ellipse_halo(
     color_canvas: npt.NDArray[np.uint8],
     composite: npt.NDArray[np.float32],
     bgra: npt.NDArray[np.uint8] | None,
-    region_alpha: tuple[tuple[slice, slice], npt.NDArray[np.floating[_Any]]],
+    region_alpha: tuple[tuple[slice, slice], npt.NDArray[np.float32]],
     color: Color,
 ) -> None:
     """Blend a halo's regional alpha into the color and optional BGRA canvases.
@@ -1039,7 +1038,7 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
         axis_lengths: tuple[int, int],
         angle: float,
         canvas_hw: tuple[int, int],
-    ) -> tuple[tuple[slice, slice], npt.NDArray[np.floating[_Any]]] | None:
+    ) -> tuple[tuple[slice, slice], npt.NDArray[np.float32]] | None:
         """Return the clipped region and radial alpha for a drawable ellipse.
 
         Example:
