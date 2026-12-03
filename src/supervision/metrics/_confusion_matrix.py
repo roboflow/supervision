@@ -15,7 +15,7 @@ disappear from the rendered documentation.
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar, cast
@@ -507,6 +507,81 @@ def _one_sided_image_stats(
     )
 
 
+def _assign_image_predictions(
+    image: _CachedImageOverlap,
+    iou_thresholds: npt.NDArray[np.float32],
+    target_scored: npt.NDArray[np.bool_],
+    *,
+    absorb_unscored: bool,
+) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.int32]]:
+    """Assign one image's predictions to targets at every IoU level.
+
+    Scored targets take predictions first, highest IoU first. With
+    ``absorb_unscored``, predictions left unmatched are then absorbed, in stable
+    float32 confidence order, by unscored targets of their class; a crowd target
+    absorbs any number of them, any other unscored target only one.
+
+    Args:
+        image: Cached arrays of one image with predictions, targets and IoU.
+        iou_thresholds: IoU levels to match at, shape ``(L,)``.
+        target_scored: Which targets are scored, shape ``(T,)``.
+        absorb_unscored: Whether unscored targets are held back to absorb the
+            leftovers; without it every target is matched as a scored one.
+
+    Returns:
+        ``(matches, matched_target_indices)`` of shape ``(P, L)``: whether each
+        prediction matched a scored target, and the index of the target it was
+        assigned to, or ``-1``.
+
+    Example:
+        ```pycon
+        >>> cache = _CachedImageOverlap(
+        ...     raw_confidence=np.array([0.9, 0.6]),
+        ...     pred_classes=np.array([0, 0], dtype=np.int32),
+        ...     target_classes=np.array([0, 0], dtype=np.int32),
+        ...     target_crowd=np.array([False, True]),
+        ...     target_ignored=np.array([False, True]),
+        ...     iou=np.array([[0.8, 0.0], [0.0, 0.9]], dtype=np.float32),
+        ... )
+        >>> matches, targets = _assign_image_predictions(
+        ...     cache,
+        ...     np.array([0.5], dtype=np.float32),
+        ...     np.array([True, False]),
+        ...     absorb_unscored=True,
+        ... )
+        >>> matches.tolist(), targets.tolist()
+        ([[True], [False]], [[0], [1]])
+
+        ```
+    """
+    assert image.iou is not None
+    scored_iou = (
+        np.where(target_scored[:, None], image.iou, -1.0)
+        if absorb_unscored
+        else image.iou
+    )
+    matches, matched_target_indices = _match_detection_batch_with_target_indices(
+        image.pred_classes,
+        image.target_classes,
+        scored_iou,
+        iou_thresholds,
+    )
+    if absorb_unscored:
+        # Scored matches are true positives. Unscored matches absorb predictions
+        # in stable confidence order without consuming reusable crowd regions.
+        _match_unscored_targets(
+            matched_target_indices,
+            image.pred_classes,
+            image.raw_confidence.astype(np.float32, copy=False),
+            image.target_classes,
+            image.iou,
+            iou_thresholds,
+            target_scored,
+            image.target_crowd,
+        )
+    return matches, matched_target_indices
+
+
 def _match_image_predictions(
     image: _CachedImageOverlap,
     iou_thresholds: npt.NDArray[np.float32],
@@ -565,20 +640,14 @@ def _match_image_predictions(
 
     pred_classes = image.pred_classes
     pred_confidence = image.raw_confidence.astype(np.float32, copy=False)
-    assert image.iou is not None
     has_unscored_targets = prediction_size_mask is not None or not bool(
         target_scored.all()
     )
-    scored_iou = (
-        np.where(target_scored[:, None], image.iou, -1.0)
-        if has_unscored_targets
-        else image.iou
-    )
-    matches, matched_target_indices = _match_detection_batch_with_target_indices(
-        pred_classes,
-        image.target_classes,
-        scored_iou,
+    matches, matched_target_indices = _assign_image_predictions(
+        image,
         iou_thresholds,
+        target_scored,
+        absorb_unscored=has_unscored_targets,
     )
     if not has_unscored_targets:
         return (
@@ -589,18 +658,6 @@ def _match_image_predictions(
             image.target_classes,
         )
 
-    # Scored matches are true positives. Unscored matches absorb predictions
-    # in stable confidence order without consuming reusable crowd regions.
-    _match_unscored_targets(
-        matched_target_indices,
-        pred_classes,
-        pred_confidence,
-        image.target_classes,
-        image.iou,
-        iou_thresholds,
-        target_scored,
-        image.target_crowd,
-    )
     valid_target_match = matched_target_indices >= 0
     matched_scored_target = np.zeros_like(matches, dtype=bool)
     if np.any(valid_target_match):
@@ -1016,8 +1073,9 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
     ) -> ConfidenceThresholdResult:
         """Compute IoU once per image and match kept detections across cutoffs.
 
-        Re-running highest-IoU-first matching on the cached IoU slice at each
-        cutoff, even when competing predictions overlap the same target, makes
+        Re-running highest-IoU-first matching on the cached IoU slice whenever a
+        cutoff drops a prediction that held a target, even when competing
+        predictions overlap the same target, makes
         ``WEIGHTED`` and ``MICRO`` scores match
         :meth:`~supervision.metrics.core.Metric.compute` at the same IoU level on
         predictions filtered to that cutoff. ``MACRO`` scores differ for a class
@@ -1103,10 +1161,12 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         """Score every cutoff in ``eval_thresholds`` over cached per-image overlaps.
 
         Time complexity is ``O(sum_t T_t * P_t)`` for the single IoU pass, plus
-        incremental per-image matching only when an image's kept prediction mask
-        changes along sorted cutoffs (at most ``1 + min(K - 1, P_t)`` matches per
-        image ``t``), plus ``O(K * C)`` incremental confusion-count aggregation
-        where ``K = len(eval_thresholds)`` and ``C = len(matched_classes)``.
+        per-image matching once at the lowest cutoff and again only at a cutoff
+        that drops one of the image's true positives or a prediction absorbed by
+        a non-crowd ignore region while other predictions stay kept (at most
+        ``1 + min(K - 1, P_t)`` matches per image ``t``), plus ``O(K * C)``
+        confusion-count scoring, where ``K = len(eval_thresholds)`` and
+        ``C = len(matched_classes)``.
 
         Args:
             cached_images: Non-empty list of per-image cached overlaps.
@@ -1148,52 +1208,20 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
 
         sort_order = np.argsort(eval_thresholds, kind="stable")
         sorted_thresholds = eval_thresholds[sort_order]
-        drop_steps = [
-            _prediction_drop_steps(img.raw_confidence, sorted_thresholds)
-            for img in cached_images
-        ]
-        events = _build_threshold_drop_events(
-            drop_steps=drop_steps,
-            num_thresholds=num_thresholds,
+        counts = _IncrementalSweepCounts.start(
+            images=cached_images,
+            iou_arr=iou_arr,
+            sorted_thresholds=sorted_thresholds,
+            matched_classes=matched_classes,
         )
-
-        global_tp = np.zeros(num_classes, dtype=np.int64)
-        global_fp = np.zeros(num_classes, dtype=np.int64)
-        img_states: list[
-            tuple[
-                npt.NDArray[np.int32],
-                npt.NDArray[np.int64],
-                npt.NDArray[np.int64],
-            ]
-            | None
-        ] = [None] * len(cached_images)
 
         per_cutoff_scores = np.zeros(num_thresholds, dtype=np.float64)
         per_class_scores = np.zeros((num_classes, num_thresholds), dtype=np.float64)
 
         for s_idx in range(num_thresholds):
-            changed_indices: Iterable[int] = (
-                range(len(cached_images)) if s_idx == 0 else events[s_idx]
-            )
-            for img_idx in changed_indices:
-                prev = img_states[img_idx]
-                if prev is not None and prev[0].size > 0:
-                    global_tp[prev[0]] -= prev[1]
-                    global_fp[prev[0]] -= prev[2]
-                img = cached_images[img_idx]
-                # The kept mask comes from the same drop steps as the events, so an
-                # image is re-matched exactly at the cutoffs where its mask shrinks.
-                keep = drop_steps[img_idx] > s_idx
-                cls_idx, tp_cnt, fp_cnt = _image_prediction_class_counts(
-                    img=img,
-                    keep=keep,
-                    iou_arr=iou_arr,
-                    class_to_index=class_to_index,
-                )
-                if cls_idx.size > 0:
-                    global_tp[cls_idx] += tp_cnt
-                    global_fp[cls_idx] += fp_cnt
-                img_states[img_idx] = (cls_idx, tp_cnt, fp_cnt)
+            if s_idx > 0:
+                counts.advance(s_idx)
+            global_tp, global_fp = counts.tp, counts.fp
 
             orig_idx = int(sort_order[s_idx])
             active_mask = (global_true > 0) | ((global_tp + global_fp) > 0)
@@ -1670,99 +1698,274 @@ def _prediction_drop_steps(
 
 def _build_threshold_drop_events(
     *,
-    drop_steps: list[npt.NDArray[np.intp]],
+    drop_steps: npt.NDArray[np.intp],
     num_thresholds: int,
-) -> list[list[int]]:
-    """Map each sorted threshold index to images whose kept mask shrinks there.
+) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.intp]]:
+    """Group predictions by the sorted cutoff index at which they are dropped.
 
     Args:
-        drop_steps: Per-image drop steps from
+        drop_steps: Drop step of every prediction, concatenated over images, from
             :func:`~supervision.metrics._confusion_matrix._prediction_drop_steps`.
         num_thresholds: Number of sorted candidate cutoffs.
 
     Returns:
-        List of length ``num_thresholds`` where element ``step`` lists the image
-        indices that drop at least one prediction at ``step``.
+        ``(step_starts, dropped)`` in compressed sparse row form: the predictions
+        first dropped at sorted cutoff index ``s`` are
+        ``dropped[step_starts[s]:step_starts[s + 1]]``, in ascending order.
+        ``step_starts`` has ``num_thresholds + 1`` entries; predictions never
+        dropped come after its last entry.
 
     Example:
         ```pycon
-        >>> _build_threshold_drop_events(
-        ...     drop_steps=[np.array([1]), np.array([0, 2])],
-        ...     num_thresholds=2,
+        >>> step_starts, dropped = _build_threshold_drop_events(
+        ...     drop_steps=np.array([1, 0, 2, 1]), num_thresholds=2
         ... )
-        [[], [0]]
+        >>> dropped[step_starts[1] : step_starts[2]].tolist()
+        [0, 3]
 
         ```
     """
-    events: list[list[int]] = [[] for _ in range(num_thresholds)]
-    for img_idx, image_drop_steps in enumerate(drop_steps):
-        for step in np.unique(image_drop_steps).tolist():
-            if 0 < step < num_thresholds:
-                events[step].append(img_idx)
-    return events
+    dropped = np.argsort(drop_steps, kind="stable")
+    step_starts = np.searchsorted(
+        drop_steps[dropped], np.arange(num_thresholds + 1), side="left"
+    )
+    return step_starts, dropped
 
 
-def _image_prediction_class_counts(
+def _image_prediction_outcomes(
     *,
     img: _CachedImageOverlap,
     keep: npt.NDArray[np.bool_],
     iou_arr: npt.NDArray[np.float32],
-    class_to_index: dict[int, int],
-) -> tuple[npt.NDArray[np.int32], npt.NDArray[np.int64], npt.NDArray[np.int64]]:
-    """Compute per-class TP and FP counts for one cached image at mask ``keep``.
+) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_], npt.NDArray[np.bool_]]:
+    """Match one image's kept predictions and classify each of them.
+
+    The assignment is the one
+    :func:`~supervision.metrics._confusion_matrix._match_image_predictions` makes
+    at a single IoU level with no size bucket.
 
     Args:
-        img: Cached arrays and IoU matrix for one image.
-        keep: Boolean mask selecting kept predictions for the current cutoff.
-        iou_arr: Single-element ``(1,)`` float32 IoU threshold array.
-        class_to_index: Mapping from integer class ID to dense array index.
+        img: Cached arrays and IoU matrix of one image.
+        keep: Which predictions the current cutoff keeps, shape ``(P,)``.
+        iou_arr: Single-element ``(1,)`` float32 IoU level.
 
     Returns:
-        Tuple ``(class_indices, tp_counts, fp_counts)`` for active prediction
-        classes in ``img``.
+        ``(is_tp, is_fp, consumes_region)``, each of shape ``(P,)`` and ``False``
+        outside ``keep``: true positives, false positives, and predictions
+        absorbed by a non-crowd ignore region, which no other prediction can
+        then claim. A kept prediction in none of them is absorbed by a crowd
+        region.
 
     Example:
         ```pycon
         >>> cache = _CachedImageOverlap(
-        ...     raw_confidence=np.array([0.9]),
-        ...     pred_classes=np.array([0], dtype=np.int32),
-        ...     target_classes=np.array([0], dtype=np.int32),
-        ...     target_crowd=np.array([False]),
-        ...     target_ignored=np.array([False]),
-        ...     iou=np.array([[0.8]], dtype=np.float32),
+        ...     raw_confidence=np.array([0.9, 0.6, 0.3]),
+        ...     pred_classes=np.array([0, 0, 0], dtype=np.int32),
+        ...     target_classes=np.array([0, 0], dtype=np.int32),
+        ...     target_crowd=np.array([False, False]),
+        ...     target_ignored=np.array([False, True]),
+        ...     iou=np.array([[0.8, 0.0, 0.0], [0.0, 0.9, 0.0]], dtype=np.float32),
         ... )
-        >>> idx, tp, fp = _image_prediction_class_counts(
+        >>> outcomes = _image_prediction_outcomes(
         ...     img=cache,
-        ...     keep=np.array([True]),
+        ...     keep=np.array([True, True, True]),
         ...     iou_arr=np.array([0.5], dtype=np.float32),
-        ...     class_to_index={0: 0},
         ... )
-        >>> idx.tolist(), tp.tolist(), fp.tolist()
-        ([0], [1], [0])
+        >>> [flags.tolist() for flags in outcomes]
+        [[True, False, False], [False, False, True], [False, True, False]]
 
         ```
     """
-    stats = _match_image_predictions(img.select_predictions(keep), iou_arr)
-    if stats is None or stats[3].size == 0:
-        return (
-            np.empty((0,), dtype=np.int32),
-            np.empty((0,), dtype=np.int64),
-            np.empty((0,), dtype=np.int64),
-        )
-    matches, _, _, pred_classes, _ = stats
-    unique_p_classes, inverse = np.unique(pred_classes, return_inverse=True)
-    is_tp = matches[:, 0]
-    tp_by_cls = np.bincount(
-        inverse, weights=is_tp, minlength=unique_p_classes.size
-    ).astype(np.int64)
-    fp_by_cls = np.bincount(
-        inverse, weights=~is_tp, minlength=unique_p_classes.size
-    ).astype(np.int64)
-    cls_indices = np.array(
-        [class_to_index[int(c)] for c in unique_p_classes.tolist()],
-        dtype=np.int32,
+    is_tp = np.zeros(keep.shape, dtype=bool)
+    is_fp = np.zeros(keep.shape, dtype=bool)
+    consumes_region = np.zeros(keep.shape, dtype=bool)
+    kept_indices = np.flatnonzero(keep)
+    if img.target_classes.size == 0 or kept_indices.size == 0:
+        is_fp[kept_indices] = True
+        return is_tp, is_fp, consumes_region
+
+    target_scored = ~img.target_ignored
+    matches, matched_target_indices = _assign_image_predictions(
+        img.select_predictions(keep),
+        iou_arr,
+        target_scored,
+        absorb_unscored=not bool(target_scored.all()),
     )
-    return cls_indices, tp_by_cls, fp_by_cls
+    matched_target = matched_target_indices[:, 0]
+    has_target = matched_target >= 0
+    absorbed = np.zeros(kept_indices.size, dtype=bool)
+    absorbed[has_target] = ~target_scored[matched_target[has_target]]
+    consumes = np.zeros(kept_indices.size, dtype=bool)
+    consumes[has_target] = (
+        absorbed[has_target] & ~img.target_crowd[matched_target[has_target]]
+    )
+    is_tp[kept_indices] = matches[:, 0]
+    is_fp[kept_indices] = ~matches[:, 0] & ~absorbed
+    consumes_region[kept_indices] = consumes
+    return is_tp, is_fp, consumes_region
+
+
+@dataclass
+class _IncrementalSweepCounts:
+    """Per-class TP and FP counts of a confidence sweep, kept current as cutoffs rise.
+
+    Every prediction of every image owns one slot of the flat per-prediction
+    arrays. A slot adds to ``tp`` or ``fp`` while its flag is set, so dropping a
+    prediction or matching an image again touches only that image's slots.
+
+    Attributes:
+        images: Cached arrays of every evaluated image.
+        iou_arr: Single-element ``(1,)`` float32 IoU level.
+        image_starts: First slot of each image, then the slot count, shape
+            ``(I + 1,)``.
+        drop_steps: Sorted cutoff index at which each slot is dropped, shape
+            ``(N,)``.
+        class_index: Position of each slot's class among the swept classes, shape
+            ``(N,)``.
+        step_starts: Offsets into ``dropped`` per sorted cutoff index, shape
+            ``(K + 1,)``.
+        dropped: Slots ordered by drop step, shape ``(N,)``.
+        tp: True positives per swept class, shape ``(C,)``.
+        fp: False positives per swept class, shape ``(C,)``.
+        is_tp: Slots counted in ``tp``, shape ``(N,)``.
+        is_fp: Slots counted in ``fp``, shape ``(N,)``.
+        consumes_region: Kept slots absorbed by a non-crowd ignore region, shape
+            ``(N,)``.
+
+    Example:
+        ```pycon
+        >>> cache = _CachedImageOverlap(
+        ...     raw_confidence=np.array([0.9, 0.4]),
+        ...     pred_classes=np.array([0, 0], dtype=np.int32),
+        ...     target_classes=np.array([0], dtype=np.int32),
+        ...     target_crowd=np.array([False]),
+        ...     target_ignored=np.array([False]),
+        ...     iou=np.array([[0.8, 0.0]], dtype=np.float32),
+        ... )
+        >>> counts = _IncrementalSweepCounts.start(
+        ...     images=[cache],
+        ...     iou_arr=np.array([0.5], dtype=np.float32),
+        ...     sorted_thresholds=np.array([0.4, 0.9]),
+        ...     matched_classes=np.array([0], dtype=np.int32),
+        ... )
+        >>> counts.tp.tolist(), counts.fp.tolist()
+        ([1], [1])
+        >>> counts.advance(1)
+        >>> counts.tp.tolist(), counts.fp.tolist()
+        ([1], [0])
+
+        ```
+    """
+
+    images: list[_CachedImageOverlap]
+    iou_arr: npt.NDArray[np.float32]
+    image_starts: npt.NDArray[np.intp]
+    drop_steps: npt.NDArray[np.intp]
+    class_index: npt.NDArray[np.intp]
+    step_starts: npt.NDArray[np.intp]
+    dropped: npt.NDArray[np.intp]
+    tp: npt.NDArray[np.int64]
+    fp: npt.NDArray[np.int64]
+    is_tp: npt.NDArray[np.bool_]
+    is_fp: npt.NDArray[np.bool_]
+    consumes_region: npt.NDArray[np.bool_]
+
+    @classmethod
+    def start(
+        cls,
+        *,
+        images: list[_CachedImageOverlap],
+        iou_arr: npt.NDArray[np.float32],
+        sorted_thresholds: npt.NDArray[np.float64],
+        matched_classes: npt.NDArray[np.int32],
+    ) -> _IncrementalSweepCounts:
+        """Match every image at the lowest cutoff and return the counts there.
+
+        Args:
+            images: Non-empty list of cached images.
+            iou_arr: Single-element ``(1,)`` float32 IoU level.
+            sorted_thresholds: Non-decreasing ``(K,)`` candidate cutoffs.
+            matched_classes: Sorted class IDs that include every prediction class.
+
+        Returns:
+            Counts at sorted cutoff index ``0``.
+        """
+        drop_steps = np.concatenate(
+            [
+                _prediction_drop_steps(image.raw_confidence, sorted_thresholds)
+                for image in images
+            ]
+        )
+        image_sizes = [image.pred_classes.size for image in images]
+        image_starts = np.concatenate([[0], np.cumsum(image_sizes)]).astype(np.intp)
+        prediction_classes = np.concatenate([image.pred_classes for image in images])
+        step_starts, dropped = _build_threshold_drop_events(
+            drop_steps=drop_steps, num_thresholds=sorted_thresholds.size
+        )
+        counts = cls(
+            images=images,
+            iou_arr=iou_arr,
+            image_starts=image_starts,
+            drop_steps=drop_steps,
+            class_index=np.searchsorted(matched_classes, prediction_classes),
+            step_starts=step_starts,
+            dropped=dropped,
+            tp=np.zeros(matched_classes.size, dtype=np.int64),
+            fp=np.zeros(matched_classes.size, dtype=np.int64),
+            is_tp=np.zeros(drop_steps.size, dtype=bool),
+            is_fp=np.zeros(drop_steps.size, dtype=bool),
+            consumes_region=np.zeros(drop_steps.size, dtype=bool),
+        )
+        for image_index in range(len(images)):
+            counts._rematch(image_index, 0)
+        return counts
+
+    def advance(self, step: int) -> None:
+        """Drop the predictions whose drop step is ``step`` and update the counts.
+
+        Dropping a false positive, or a prediction a crowd region absorbed, leaves
+        every other assignment unchanged: greedy matching rejected all of its
+        pairs, and absorbing it used up nothing. Dropping a true positive, or a
+        prediction that used up an ignore region, can hand that target to another
+        prediction, so its image is matched again.
+
+        Args:
+            step: Sorted cutoff index, from ``1`` to ``K - 1``.
+        """
+        slots = self.dropped[self.step_starts[step] : self.step_starts[step + 1]]
+        if slots.size == 0:
+            return
+        frees_target = slots[self.is_tp[slots] | self.consumes_region[slots]]
+        self._withdraw(slots)
+        image_indices = np.searchsorted(self.image_starts, frees_target, side="right")
+        for image_index in np.unique(image_indices - 1).tolist():
+            self._rematch(image_index, step)
+
+    def _withdraw(self, slots: npt.NDArray[np.intp]) -> None:
+        """Remove what the given slots add to the counts and clear their flags."""
+        np.subtract.at(self.tp, self.class_index[slots[self.is_tp[slots]]], 1)
+        np.subtract.at(self.fp, self.class_index[slots[self.is_fp[slots]]], 1)
+        self.is_tp[slots] = False
+        self.is_fp[slots] = False
+        self.consumes_region[slots] = False
+
+    def _rematch(self, image_index: int, step: int) -> None:
+        """Match the predictions one image keeps at ``step`` and recount its slots."""
+        slots = np.arange(
+            self.image_starts[image_index], self.image_starts[image_index + 1]
+        )
+        keep = self.drop_steps[slots] > step
+        if not keep.any():
+            return
+        self._withdraw(slots)
+        is_tp, is_fp, consumes_region = _image_prediction_outcomes(
+            img=self.images[image_index], keep=keep, iou_arr=self.iou_arr
+        )
+        self.is_tp[slots] = is_tp
+        self.is_fp[slots] = is_fp
+        self.consumes_region[slots] = consumes_region
+        np.add.at(self.tp, self.class_index[slots[is_tp]], 1)
+        np.add.at(self.fp, self.class_index[slots[is_fp]], 1)
 
 
 def _pick_best_threshold(

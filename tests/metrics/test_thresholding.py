@@ -1009,8 +1009,24 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert shown == [True]
 
 
+def _count_image_matches(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Count the sweep's per-image matches; each call appends one entry."""
+    from supervision.metrics import _confusion_matrix as cm_mod
+
+    calls: list[int] = []
+    original = cm_mod._image_prediction_outcomes
+
+    def counted(**kwargs: Any) -> tuple[Any, ...]:
+        """Record one per-image match, then delegate to the original."""
+        calls.append(1)
+        return original(**kwargs)
+
+    monkeypatch.setattr(cm_mod, "_image_prediction_outcomes", counted)
+    return calls
+
+
 class TestConfidenceThresholdIncrementalSweep:
-    """Tests for a sweep over many single-prediction images and one NaN image."""
+    """Tests for how often the sweep matches an image again as cutoffs rise."""
 
     @pytest.fixture
     def single_prediction_batches(
@@ -1042,31 +1058,88 @@ class TestConfidenceThresholdIncrementalSweep:
         targets_list.append(Detections.empty())
         return preds_list, targets_list
 
-    def test_default_grid_rematches_each_image_at_most_twice(
+    def test_default_grid_matches_each_finite_image_once(
         self,
         single_prediction_batches: tuple[list[Detections], list[Detections]],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Default cutoffs re-match each image at most twice, not once per cutoff."""
-        from supervision.metrics import _confusion_matrix as cm_mod
-
+        """Images are matched once; dropping an only prediction needs no new match."""
         preds_list, targets_list = single_prediction_batches
         metric = F1Score().update(preds_list, targets_list)
-        match_calls = 0
-        original_counts = cm_mod._image_prediction_class_counts
-
-        def counted_counts(**kwargs: Any) -> tuple[Any, ...]:
-            """Count per-image sweep re-matches while delegating to the original."""
-            nonlocal match_calls
-            match_calls += 1
-            return original_counts(**kwargs)
-
-        monkeypatch.setattr(cm_mod, "_image_prediction_class_counts", counted_counts)
+        calls = _count_image_matches(monkeypatch)
 
         opt = metric.optimize_confidence_threshold()
 
         assert len(opt.thresholds) == 20
-        assert 0 < match_calls <= 2 * len(preds_list)
+        assert len(calls) == len(preds_list) - 1
+
+    def test_dropping_unmatched_or_crowd_absorbed_predictions_keeps_match(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Dropping false positives or crowd-absorbed predictions reuses the match."""
+        preds = Detections(
+            xyxy=np.array(
+                [
+                    [0, 0, 10, 10],  # true positive (conf 0.9)
+                    [20, 0, 30, 10],  # false positive (conf 0.8)
+                    [40, 0, 50, 10],  # false positive of another class (conf 0.7)
+                    [60, 0, 70, 10],  # false positive (conf 0.6)
+                    [82, 2, 88, 8],  # inside the crowd region (conf 0.5)
+                ],
+                dtype=np.float32,
+            ),
+            confidence=np.array([0.9, 0.8, 0.7, 0.6, 0.5], dtype=np.float32),
+            class_id=np.array([0, 0, 1, 0, 0]),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [80, 0, 90, 10]], dtype=np.float32),
+            class_id=np.array([0, 0]),
+            data={ISCROWD_DATA_FIELD: np.array([False, True])},
+        )
+        metric = Precision().update(preds, targets)
+        calls = _count_image_matches(monkeypatch)
+
+        opt = metric.optimize_confidence_threshold()
+
+        expected_scores = [
+            Precision()
+            .update(_filter_by_confidence([preds], cutoff), [targets])
+            .compute()
+            .precision_at_50
+            for cutoff in opt.thresholds.tolist()
+        ]
+        assert len(calls) == 1
+        assert_allclose(opt.scores, expected_scores, atol=1e-6)
+
+    def test_dropping_ignore_absorbed_prediction_frees_region_for_near_tie(
+        self,
+    ) -> None:
+        """A freed ignore region absorbs a kept prediction tied with it in float32."""
+        preds = Detections(
+            xyxy=np.array(
+                [[0, 0, 10, 10], [40, 0, 50, 10], [40, 0, 50, 10]], dtype=np.float32
+            ),
+            confidence=np.array([0.9, 0.5, 0.5 + 1e-12], dtype=np.float64),
+            class_id=np.array([0, 0, 0]),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [40, 0, 50, 10]], dtype=np.float32),
+            class_id=np.array([0, 0]),
+            data={"ignore": np.array([False, True])},
+        )
+        metric = Precision().update(preds, targets)
+
+        opt = metric.optimize_confidence_threshold()
+
+        expected_scores = [
+            Precision()
+            .update(_filter_by_confidence([preds], cutoff), [targets])
+            .compute()
+            .precision_at_50
+            for cutoff in opt.thresholds.tolist()
+        ]
+        assert opt.thresholds.tolist() == [0.5, 0.5 + 1e-12, 0.9]
+        assert_allclose(opt.scores, expected_scores, atol=1e-6)
 
     def test_unsorted_grid_with_duplicates_matches_filtering(
         self,
