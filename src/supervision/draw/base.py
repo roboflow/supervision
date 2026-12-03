@@ -1,13 +1,20 @@
-from typing import TypeVar
+"""Deprecated import path; use the module that now holds these names."""
 
-import numpy as np
-import numpy.typing as npt
-from PIL import Image
+from deprecate import deprecated_module
 
-ImageType = TypeVar("ImageType", npt.NDArray[np.uint8], Image.Image)
-"""An image of type `np.ndarray` or `PIL.Image.Image`.
+from supervision.image.types import (
+    ImageType,
+)
+from supervision.utils.internal import _DEPRECATION_WARNING_STREAM
 
-Unlike a `Union`, ensures the type remains consistent. If a function takes an
-`ImageType` argument and returns an `ImageType`, when you pass an `np.ndarray`, you will
-get an `np.ndarray` back.
-"""
+__all__ = [
+    "ImageType",
+]
+
+deprecated_module(
+    __name__,
+    deprecated_in="0.33.0",
+    remove_in="0.36.0",
+    stream=_DEPRECATION_WARNING_STREAM,
+    num_warns=1,
+)

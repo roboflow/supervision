@@ -29,7 +29,7 @@ from supervision.detection.shapes.masks import (
     contains_holes,
     contains_multiple_segments,
 )
-from supervision.utils.file import read_json_file, save_json_file
+from supervision.io.file import read_json_file, save_json_file
 from supervision.utils.internal import SupervisionWarnings
 
 try:
