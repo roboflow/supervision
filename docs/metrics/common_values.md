@@ -23,3 +23,9 @@ pip install "supervision[metrics]"
 </div>
 
 :::supervision.metrics.core.AveragingMethod
+
+<div class="md-typeset">
+    <h2><a href="#supervision.metrics.core.ConfidenceThresholdResult">ConfidenceThresholdResult</a></h2>
+</div>
+
+:::supervision.metrics.core.ConfidenceThresholdResult

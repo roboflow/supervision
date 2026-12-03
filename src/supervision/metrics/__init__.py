@@ -1,5 +1,6 @@
 from supervision.metrics.core import (
     AveragingMethod,
+    ConfidenceThresholdResult,
     Metric,
     MetricResult,
     MetricTarget,
@@ -31,6 +32,7 @@ from supervision.metrics.utils.object_size import (
 
 __all__ = [
     "AveragingMethod",
+    "ConfidenceThresholdResult",
     "F1Score",
     "F1ScoreResult",
     "KeyPointMeanAveragePrecision",

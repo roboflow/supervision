@@ -15,7 +15,7 @@ disappear from the rendered documentation.
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar, cast
@@ -39,7 +39,12 @@ from supervision.detection.overlap.matching import (
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import xyxy_to_xywh
 from supervision.draw.color import LEGACY_COLOR_PALETTE
-from supervision.metrics.core import AveragingMethod, Metric, MetricTarget
+from supervision.metrics.core import (
+    AveragingMethod,
+    ConfidenceThresholdResult,
+    Metric,
+    MetricTarget,
+)
 from supervision.metrics.mean_average_precision import (
     _mask_iou_with_jaccard,
     _MaskRow,
@@ -759,6 +764,155 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
 
         return scores, per_class_scores, unique_classes
 
+    def _optimize_confidence_threshold(
+        self,
+        iou_threshold: float = 0.5,
+        thresholds: Sequence[float] | npt.NDArray[np.floating] | None = None,
+    ) -> ConfidenceThresholdResult:
+        """Sweep confidence thresholds once after IoU matching to optimize score."""
+        iou_value, candidate_thresholds = _validate_threshold_sweep_inputs(
+            iou_threshold=iou_threshold,
+            thresholds=thresholds,
+        )
+        iou_arr = np.array([iou_value], dtype=np.float32)
+        stats_by_size: dict[ObjectSizeCategory, list[Any]] = {
+            ObjectSizeCategory.ANY: []
+        }
+        for predictions, targets in zip(self._predictions_list, self._targets_list):
+            self._collect_image_stats(
+                predictions,
+                targets,
+                (ObjectSizeCategory.ANY,),
+                iou_arr,
+                stats_by_size,
+            )
+
+        stats = stats_by_size[ObjectSizeCategory.ANY]
+        if not stats:
+            eval_thresholds = (
+                candidate_thresholds.copy()
+                if candidate_thresholds is not None
+                else np.array([0.0], dtype=np.float64)
+            )
+            empty_scores = np.zeros(eval_thresholds.size, dtype=np.float64)
+            best_thresh = float(np.max(eval_thresholds))
+            return ConfidenceThresholdResult(
+                metric_name=self._metric_name,
+                metric_target=self._metric_target,
+                averaging_method=self.averaging_method,
+                iou_threshold=iou_value,
+                threshold=best_thresh,
+                score=0.0,
+                thresholds=eval_thresholds,
+                scores=empty_scores,
+                per_class_thresholds={},
+                per_class_scores=np.zeros((0, eval_thresholds.size), dtype=np.float64),
+                matched_classes=np.array([], dtype=np.int32),
+            )
+
+        matches, ignored_matches, pred_conf, pred_classes, true_classes = (
+            np.concatenate(items, 0) for items in zip(*stats)
+        )
+        return self._evaluate_confidence_sweep(
+            matches=matches[:, 0],
+            ignored_matches=ignored_matches[:, 0],
+            prediction_confidence=pred_conf,
+            prediction_class_ids=pred_classes,
+            true_class_ids=true_classes,
+            iou_threshold=iou_value,
+            candidate_thresholds=candidate_thresholds,
+        )
+
+    def _evaluate_confidence_sweep(
+        self,
+        *,
+        matches: npt.NDArray[np.bool_],
+        ignored_matches: npt.NDArray[np.bool_],
+        prediction_confidence: npt.NDArray[np.float32],
+        prediction_class_ids: npt.NDArray[np.int32],
+        true_class_ids: npt.NDArray[np.int32],
+        iou_threshold: float,
+        candidate_thresholds: npt.NDArray[np.float64] | None,
+    ) -> ConfidenceThresholdResult:
+        """Evaluate prefix `(TP, FP, FN)` across confidence cutoffs in O(P log P)."""
+        conf64 = np.asarray(prediction_confidence, dtype=np.float64)
+        finite_mask = np.isfinite(conf64)
+        true_classes, true_counts = np.unique(true_class_ids, return_counts=True)
+        unique_pred_classes = np.unique(prediction_class_ids[finite_mask])
+        unique_classes = np.union1d(true_classes, unique_pred_classes).astype(np.int32)
+        class_counts = np.zeros(unique_classes.shape[0], dtype=int)
+        class_counts[np.searchsorted(unique_classes, true_classes)] = true_counts
+
+        if not finite_mask.any():
+            eval_thresholds = (
+                candidate_thresholds.copy()
+                if candidate_thresholds is not None
+                else np.array([0.0], dtype=np.float64)
+            )
+            zero_cm = np.zeros(
+                (unique_classes.size, eval_thresholds.size, 3), dtype=np.float64
+            )
+            zero_cm[:, :, 2] = class_counts[:, None]
+            has_pred_mask = np.zeros(
+                (unique_classes.size, eval_thresholds.size), dtype=bool
+            )
+        else:
+            # Non-finite confidences (e.g. NaN) never satisfy `confidence >= tau`.
+            valid_conf = conf64[finite_mask]
+            valid_matches = matches[finite_mask]
+            valid_ignored = ignored_matches[finite_mask]
+            valid_classes = prediction_class_ids[finite_mask]
+
+            sorted_indices = np.argsort(-valid_conf, kind="stable")
+            sorted_conf = valid_conf[sorted_indices]
+            eval_thresholds = (
+                np.unique(sorted_conf)
+                if candidate_thresholds is None
+                else candidate_thresholds.copy()
+            )
+            # `-sorted_conf` is non-decreasing, so right-insertion counts rows >= tau.
+            cutoff_counts = np.searchsorted(
+                -sorted_conf, -eval_thresholds, side="right"
+            )
+            zero_cm, has_pred_mask = _threshold_confusion_matrix_by_class(
+                sorted_matches=valid_matches[sorted_indices],
+                sorted_ignored_matches=valid_ignored[sorted_indices],
+                sorted_prediction_class_ids=valid_classes[sorted_indices],
+                unique_classes=unique_classes,
+                class_counts=class_counts,
+                cutoff_counts=cutoff_counts,
+            )
+
+        per_class_scores = self._score_from_confusion_matrix(zero_cm)
+        scores = _aggregate_threshold_scores(
+            averaging_method=self.averaging_method,
+            score_fn=self._score_from_confusion_matrix,
+            confusion_matrix=zero_cm,
+            per_class_scores=per_class_scores,
+            class_counts=class_counts,
+            has_pred_mask=has_pred_mask,
+        )
+        best_threshold, best_score = _pick_best_threshold(eval_thresholds, scores)
+        per_class_thresholds = {
+            int(class_id): _pick_best_threshold(
+                eval_thresholds, per_class_scores[class_idx]
+            )[0]
+            for class_idx, class_id in enumerate(unique_classes)
+        }
+        return ConfidenceThresholdResult(
+            metric_name=self._metric_name,
+            metric_target=self._metric_target,
+            averaging_method=self.averaging_method,
+            iou_threshold=iou_threshold,
+            threshold=best_threshold,
+            score=best_score,
+            thresholds=eval_thresholds,
+            scores=scores,
+            per_class_thresholds=per_class_thresholds,
+            per_class_scores=per_class_scores,
+            matched_classes=unique_classes,
+        )
+
     @staticmethod
     def _compute_confusion_matrix(
         sorted_matches: npt.NDArray[np.bool_],
@@ -1046,3 +1200,120 @@ def _plot_result(view: _ResultView) -> None:
 
     plt.tight_layout()
     plt.show()
+
+
+def _validate_threshold_sweep_inputs(
+    iou_threshold: float,
+    thresholds: Sequence[float] | npt.NDArray[np.floating] | None,
+) -> tuple[float, npt.NDArray[np.float64] | None]:
+    """Validate `iou_threshold` and optional confidence threshold candidates."""
+    if (
+        isinstance(iou_threshold, bool)
+        or not isinstance(iou_threshold, (int, float, np.number))
+        or not np.isfinite(iou_threshold)
+        or not 0.0 < float(iou_threshold) <= 1.0
+    ):
+        raise ValueError(f"`iou_threshold` must be in (0, 1], got {iou_threshold!r}.")
+    candidate_thresholds: npt.NDArray[np.float64] | None = None
+    if thresholds is not None:
+        raw_thresholds = np.asarray(thresholds)
+        if (
+            raw_thresholds.dtype == bool
+            or raw_thresholds.ndim != 1
+            or raw_thresholds.size == 0
+        ):
+            raise ValueError(
+                "`thresholds` must be a non-empty 1-D sequence of confidence cutoffs."
+            )
+        candidate_thresholds = raw_thresholds.astype(np.float64, copy=False)
+        if not np.isfinite(candidate_thresholds).all():
+            raise ValueError("All candidate confidence thresholds must be finite.")
+    return float(iou_threshold), candidate_thresholds
+
+
+def _threshold_confusion_matrix_by_class(
+    sorted_matches: npt.NDArray[np.bool_],
+    sorted_ignored_matches: npt.NDArray[np.bool_],
+    sorted_prediction_class_ids: npt.NDArray[np.int32],
+    unique_classes: npt.NDArray[np.int32],
+    class_counts: npt.NDArray[np.int_],
+    cutoff_counts: npt.NDArray[np.intp],
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
+    """Build `(C, K, 3)` confusion counts across all `K` confidence cutoffs."""
+    num_classes = unique_classes.shape[0]
+    num_thresholds = cutoff_counts.shape[0]
+    confusion_matrix = np.zeros((num_classes, num_thresholds, 3), dtype=np.float64)
+    has_pred_mask = np.zeros((num_classes, num_thresholds), dtype=bool)
+    for class_idx, class_id in enumerate(unique_classes):
+        num_true = int(class_counts[class_idx])
+        pred_pos = np.flatnonzero(sorted_prediction_class_ids == class_id)
+        if pred_pos.size == 0:
+            confusion_matrix[class_idx, :, 2] = float(num_true)
+            continue
+        k_counts = np.searchsorted(pred_pos, cutoff_counts, side="left")
+        has_pred_mask[class_idx] = k_counts > 0
+        if num_true == 0:
+            fp_prefix = np.concatenate(
+                ([0], np.cumsum(~sorted_ignored_matches[pred_pos], dtype=np.int64))
+            )
+            confusion_matrix[class_idx, :, 1] = fp_prefix[k_counts].astype(np.float64)
+        else:
+            cls_match = sorted_matches[pred_pos]
+            tp_prefix = np.concatenate(([0], np.cumsum(cls_match, dtype=np.int64)))
+            fp_prefix = np.concatenate(
+                (
+                    [0],
+                    np.cumsum(
+                        (~cls_match) & (~sorted_ignored_matches[pred_pos]),
+                        dtype=np.int64,
+                    ),
+                )
+            )
+            tp = tp_prefix[k_counts].astype(np.float64)
+            confusion_matrix[class_idx, :, 0] = tp
+            confusion_matrix[class_idx, :, 1] = fp_prefix[k_counts].astype(np.float64)
+            confusion_matrix[class_idx, :, 2] = float(num_true) - tp
+    return confusion_matrix, has_pred_mask
+
+
+def _aggregate_threshold_scores(
+    *,
+    averaging_method: AveragingMethod,
+    score_fn: Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]],
+    confusion_matrix: npt.NDArray[np.float64],
+    per_class_scores: npt.NDArray[np.float64],
+    class_counts: npt.NDArray[np.int_],
+    has_pred_mask: npt.NDArray[np.bool_],
+) -> npt.NDArray[np.float64]:
+    """Aggregate per-class threshold scores identically to `.compute()`."""
+    num_thresholds = per_class_scores.shape[1]
+    if averaging_method == AveragingMethod.MICRO:
+        return score_fn(confusion_matrix.sum(axis=0))
+    if averaging_method == AveragingMethod.WEIGHTED:
+        if class_counts.sum() == 0:
+            return np.zeros(num_thresholds, dtype=np.float64)
+        return np.average(
+            per_class_scores, axis=0, weights=class_counts.astype(np.float64)
+        )
+    # MACRO includes prediction-only classes only at thresholds where they appear.
+    active_mask = (class_counts[:, None] > 0) | has_pred_mask
+    active_counts = active_mask.sum(axis=0)
+    active_sum = np.where(active_mask, per_class_scores, 0.0).sum(axis=0)
+    macro_scores: npt.NDArray[np.float64] = np.divide(
+        active_sum,
+        active_counts,
+        out=np.zeros(num_thresholds, dtype=np.float64),
+        where=active_counts > 0,
+    )
+    return macro_scores
+
+
+def _pick_best_threshold(
+    thresholds: npt.NDArray[np.float64],
+    scores: npt.NDArray[np.float64],
+) -> tuple[float, float]:
+    """Return `(best_threshold, best_score)`, breaking ties toward higher cutoffs."""
+    best_score = float(np.max(scores))
+    tied_indices = np.flatnonzero(scores == best_score)
+    best_idx = int(tied_indices[np.argmax(thresholds[tied_indices])])
+    return float(thresholds[best_idx]), best_score

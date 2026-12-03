@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -20,6 +21,7 @@ from supervision.metrics._confusion_matrix import (
 )
 from supervision.metrics.core import (
     AveragingMethod,
+    ConfidenceThresholdResult,
     MetricResult,
     MetricTarget,
     PlotDetails,
@@ -148,6 +150,56 @@ class F1Score(_ConfusionMatrixMetric["F1ScoreResult"]):
         result.large_objects = large
 
         return result
+
+    def optimize_confidence_threshold(
+        self,
+        iou_threshold: float = 0.5,
+        thresholds: Sequence[float] | npt.NDArray[np.floating] | None = None,
+    ) -> ConfidenceThresholdResult:
+        """Find the confidence cutoff maximizing accumulated F1 score.
+
+        Args:
+            iou_threshold: IoU matching threshold in ``(0, 1]``. Defaults to
+                ``0.5``.
+            thresholds: Optional candidate confidence cutoffs. When ``None``,
+                every distinct observed prediction confidence is evaluated.
+
+        Returns:
+            :class:`~supervision.metrics.core.ConfidenceThresholdResult` with
+            the optimal cutoff, score curve, and per-class thresholds.
+
+        Raises:
+            ValueError: If ``iou_threshold`` is outside ``(0, 1]`` or
+                ``thresholds`` is empty or non-finite.
+
+        Example:
+            ```pycon
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> from supervision.metrics import F1Score
+            >>> predictions = sv.Detections(
+            ...     xyxy=np.array([[0, 0, 10, 10], [50, 50, 60, 60]]),
+            ...     confidence=np.array([0.9, 0.3]),
+            ...     class_id=np.array([0, 0]),
+            ... )
+            >>> targets = sv.Detections(
+            ...     xyxy=np.array([[0, 0, 10, 10]]),
+            ...     class_id=np.array([0]),
+            ... )
+            >>> opt = (
+            ...     F1Score()
+            ...     .update(predictions, targets)
+            ...     .optimize_confidence_threshold()
+            ... )
+            >>> round(opt.threshold, 2), round(opt.score, 2)
+            (0.9, 1.0)
+
+            ```
+        """
+        return self._optimize_confidence_threshold(
+            iou_threshold=iou_threshold,
+            thresholds=thresholds,
+        )
 
     def _score_from_confusion_matrix(
         self, confusion_matrix: npt.NDArray[np.float64]
