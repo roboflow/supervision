@@ -780,9 +780,10 @@ class TestMixedAlphaBgra:
     def test_untouched_pixels_are_bit_identical(
         self, drawer: _Drawer, opacity: float
     ) -> None:
-        """Preserve all channels of pixels the BGR draw leaves untouched."""
+        """Preserve all channels outside both BGR changes and transparent coverage."""
         # given
-        untouched = ~_touched(drawer, opacity)
+        _, transparent = _run(drawer, "bgra-transparent", opacity)
+        untouched = ~_touched(drawer, opacity) & (transparent[..., 3] == 0)
         original = _layout("bgra-mixed-alpha")
 
         # when

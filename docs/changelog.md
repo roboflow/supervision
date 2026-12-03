@@ -11,7 +11,7 @@ date_modified: 2026-11-26
 
 - `sv.HaloAnnotator` on a grayscale scene now takes its coverage from the luminance of the BGR mask, as it does on a color scene, so a palette with several colors gives the same halo strength on both. The halo color stays the blue channel. ([#3147](https://github.com/roboflow/supervision/pull/3147))
 
-- When OpenCV is not installed, `sv.draw_image` and `sv.IconAnnotator` now read 16-bit color PNG files at full precision, so they round to 8 bits exactly as they do with OpenCV instead of dropping the low byte first. ([#3147](https://github.com/roboflow/supervision/pull/3147))
+- When OpenCV is not installed, `sv.draw_image` and `sv.IconAnnotator` now read non-interlaced 16-bit color PNG files at full precision, so they round to 8 bits exactly as they do with OpenCV instead of dropping the low byte first. ([#3147](https://github.com/roboflow/supervision/pull/3147))
 
 - The shared drawing helpers preserve background overlay blending for higher-rank single-channel NumPy scenes when the NumPy fallback is used. ([#3146](https://github.com/roboflow/supervision/pull/3146))
 

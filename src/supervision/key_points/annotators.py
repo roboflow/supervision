@@ -1013,7 +1013,10 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
             # Hidden RGB cannot decide whether a fully transparent pixel is drawn.
             changed = np.any(blended != color_canvas, axis=-1)
             transparent = canvas[..., 3] == 0
-            touched = ~opaque & np.where(transparent, bgra[..., 3] > 0, changed)
+            alpha_changed = bgra[..., 3] != canvas[..., 3]
+            touched = ~opaque & np.where(
+                transparent, bgra[..., 3] > 0, changed | alpha_changed
+            )
             np.copyto(canvas, bgra, where=touched[..., None])
         np.copyto(color_canvas, blended, where=opaque[..., None])
         return scene

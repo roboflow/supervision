@@ -872,7 +872,8 @@ def _decode_png_16bit_color(data: bytes) -> npt.NDArray[np.uint16] | None:
             decoded[y + 1, x + 1] = (pixels[y, x] + predictor).astype(np.uint8)
         pixels = decoded[1:, 1:]
 
-    values = pixels.view(">u2").astype(np.uint16)
+    # NumPy 1.21 requires the entire array to be contiguous for a dtype-size view.
+    values = np.ascontiguousarray(pixels).view(">u2").astype(np.uint16)
     if transparent is not None:
         alpha = np.where(np.all(values == transparent, axis=2), 0, 65535)
         values = np.dstack((values, alpha.astype(np.uint16)))
