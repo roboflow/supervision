@@ -2,22 +2,31 @@
 
 from __future__ import annotations
 
+import struct
+import zlib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
 import pytest
+from PIL import Image
 
 from supervision._cv2._color import _cvt_color, _merge, _split
 from supervision._cv2._drawing import _circle, _fill_poly, _line, _rectangle
 from supervision._cv2._image import (
+    _PNG_SIGNATURE,
     _add_weighted,
     _convert_scale_abs,
     _copy_make_border,
+    _decode_png_16bit_color,
+    _encode_png_16bit_color,
     _flip,
+    _imdecode,
+    _imread,
     _mean,
     _resize,
 )
@@ -29,6 +38,8 @@ from supervision._cv2.constants import (
     _COLOR_GRAY2BGR,
     _COLOR_HSV2BGR,
     _COLOR_RGB2BGR,
+    _IMREAD_COLOR,
+    _IMREAD_UNCHANGED,
     _INTER_LINEAR,
     _INTER_NEAREST,
 )
@@ -365,3 +376,185 @@ def test_fallback_matches_opencv(
     expected = reference(*reference_args, **reference_kwargs)
 
     _assert_matches(case, actual, expected)
+
+
+def _png_chunk(tag: bytes, payload: bytes) -> bytes:
+    """Frame fixture data as a PNG chunk with a valid CRC."""
+    return (
+        struct.pack(">I", len(payload))
+        + tag
+        + payload
+        + struct.pack(">I", zlib.crc32(tag + payload))
+    )
+
+
+@pytest.fixture
+def filtered_color_png(
+    tmp_path: Path, channels: int
+) -> tuple[Path, npt.NDArray[np.uint16]]:
+    """Write seeded color pixels with every PNG filter and two IDAT chunks."""
+    height, width = 10, 7
+    rgb = np.random.default_rng(42).integers(
+        0, 65536, size=(height, width, channels), dtype=np.uint16
+    )
+    pixel_size = 2 * channels
+    raw_rows = rgb.astype(">u2").tobytes()
+    row_size = width * pixel_size
+    scanlines = bytearray()
+    for row in range(height):
+        filter_kind = row % 5
+        scanlines.append(filter_kind)
+        for column in range(row_size):
+            index = row * row_size + column
+            left = raw_rows[index - pixel_size] if column >= pixel_size else 0
+            up = raw_rows[index - row_size] if row else 0
+            corner = 0
+            if row and column >= pixel_size:
+                corner = raw_rows[index - row_size - pixel_size]
+            estimate = left + up - corner
+            nearest = min((left, up, corner), key=lambda value: abs(value - estimate))
+            prediction = (0, left, up, (left + up) // 2, nearest)[filter_kind]
+            scanlines.append((raw_rows[index] - prediction) % 256)
+
+    color_type = 2 if channels == 3 else 6
+    header = struct.pack(">IIBBBBB", width, height, 16, color_type, 0, 0, 0)
+    compressed = zlib.compress(scanlines)
+    middle = len(compressed) // 2
+    path = tmp_path / "filtered-color.png"
+    path.write_bytes(
+        _PNG_SIGNATURE
+        + _png_chunk(b"IHDR", header)
+        + _png_chunk(b"IDAT", compressed[:middle])
+        + _png_chunk(b"IDAT", compressed[middle:])
+        + _png_chunk(b"IEND", b"")
+    )
+    channel_order = [2, 1, 0] if channels == 3 else [2, 1, 0, 3]
+    return path, rgb[..., channel_order]
+
+
+class TestFallbackColorPngRead:
+    @pytest.mark.parametrize("channels", [3, 4])
+    def test_round_trips_sixteen_bit_samples(
+        self, tmp_path: Path, channels: int
+    ) -> None:
+        """Preserve both bytes of RGB and RGBA samples in OpenCV channel order."""
+        samples = np.array(
+            [0, 127, 128, 129, 255, 256, 32767, 32768, 65280, 65535], dtype=np.uint16
+        )
+        rgb = np.resize(samples, (2, 5, channels))
+        path = tmp_path / "color16.png"
+        path.write_bytes(_encode_png_16bit_color(rgb))
+        channel_order = [2, 1, 0] if channels == 3 else [2, 1, 0, 3]
+        expected = rgb[..., channel_order]
+
+        actual = _imread(str(path), _IMREAD_UNCHANGED)
+
+        assert actual is not None
+        assert actual.dtype == np.uint16
+        np.testing.assert_array_equal(actual, expected)
+
+    @pytest.mark.parametrize("channels", [3, 4])
+    def test_reconstructs_all_scanline_filters(
+        self, filtered_color_png: tuple[Path, npt.NDArray[np.uint16]]
+    ) -> None:
+        """Restore the original samples from filtered, split-IDAT image bytes."""
+        path, expected = filtered_color_png
+        encoded = np.frombuffer(path.read_bytes(), np.uint8)
+
+        actual = _imdecode(encoded, _IMREAD_UNCHANGED)
+
+        assert actual is not None
+        assert actual.dtype == np.uint16
+        np.testing.assert_array_equal(actual, expected)
+
+    @pytest.mark.parametrize(
+        ("region", "replacement"),
+        [
+            pytest.param(slice(0, 1), b"!", id="wrong-signature"),
+            pytest.param(slice(-1, None), b"", id="truncated"),
+            pytest.param(slice(24, 25), b"\x08", id="eight-bit"),
+            pytest.param(slice(25, 26), b"\x00", id="grayscale"),
+            pytest.param(slice(28, 29), b"\x01", id="interlaced"),
+        ],
+    )
+    def test_declines_unsupported_or_malformed_png(
+        self, region: slice, replacement: bytes
+    ) -> None:
+        """Decline files outside the supported PNG encoding or missing chunk data."""
+        encoded = bytearray(_encode_png_16bit_color(np.zeros((1, 1, 3), np.uint16)))
+        encoded[region] = replacement
+
+        actual = _decode_png_16bit_color(bytes(encoded))
+
+        assert actual is None
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            pytest.param(b"invalid zlib stream", id="invalid-compression"),
+            pytest.param(zlib.compress(b"\0" * 6), id="short-scanline"),
+            pytest.param(zlib.compress(b"\0" * 8), id="long-scanline"),
+            pytest.param(zlib.compress(b"\x05" + b"\0" * 6), id="invalid-filter"),
+        ],
+    )
+    def test_declines_malformed_scanline_data(self, payload: bytes) -> None:
+        """Reject invalid compressed data, scanline lengths, and filter bytes."""
+        header = struct.pack(">IIBBBBB", 1, 1, 16, 2, 0, 0, 0)
+        encoded = (
+            _PNG_SIGNATURE
+            + _png_chunk(b"IHDR", header)
+            + _png_chunk(b"IDAT", payload)
+            + _png_chunk(b"IEND", b"")
+        )
+
+        actual = _decode_png_16bit_color(encoded)
+
+        assert actual is None
+
+    def test_compares_transparent_color_at_full_precision(self, tmp_path: Path) -> None:
+        """Make exact 16-bit matches to the PNG transparency key transparent."""
+        rgb = np.array([[[129, 255, 32767], [128, 255, 32767]]], dtype=np.uint16)
+        encoded = _encode_png_16bit_color(rgb)
+        transparency = _png_chunk(b"tRNS", struct.pack(">3H", 129, 255, 32767))
+        path = tmp_path / "keyed-color.png"
+        path.write_bytes(encoded[:33] + transparency + encoded[33:])
+        expected = np.array(
+            [[[32767, 255, 129, 0], [32767, 255, 128, 65535]]], dtype=np.uint16
+        )
+
+        actual = _imread(str(path), _IMREAD_UNCHANGED)
+
+        assert actual is not None
+        assert actual.dtype == np.uint16
+        np.testing.assert_array_equal(actual, expected)
+
+    def test_retains_pillow_image_size_check(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Reject a 16-bit color PNG exceeding Pillow's image size limit."""
+        path = tmp_path / "oversize.png"
+        path.write_bytes(_encode_png_16bit_color(np.zeros((2, 2, 3), np.uint16)))
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1)
+
+        with pytest.raises(Image.DecompressionBombError, match="exceeds limit"):
+            _imread(str(path), _IMREAD_UNCHANGED)
+
+    @requires_opencv
+    @pytest.mark.parametrize("channels", [3, 4])
+    @pytest.mark.parametrize("flags", [_IMREAD_UNCHANGED, _IMREAD_COLOR])
+    def test_matches_opencv_for_filtered_color_png(
+        self,
+        filtered_color_png: tuple[Path, npt.NDArray[np.uint16]],
+        reference_cv2: ModuleType,
+        flags: int,
+    ) -> None:
+        """Match OpenCV's unchanged and 8-bit reads of the same filtered PNG."""
+        path, _ = filtered_color_png
+        expected = reference_cv2.imread(str(path), flags)
+
+        actual = _imread(str(path), flags)
+
+        assert actual is not None
+        assert expected is not None
+        assert actual.dtype == expected.dtype
+        np.testing.assert_array_equal(actual, expected)
