@@ -639,6 +639,28 @@ def _halo_key_points() -> sv.KeyPoints:
 class TestVertexEllipseHaloAnnotator:
     """Tests for VertexEllipseHaloAnnotator (blurred glow effect)."""
 
+    def test_composites_halo_over_translucent_pixel(self) -> None:
+        """Blend the radial halo over a translucent pixel using straight alpha."""
+        background = np.array([30, 70, 110, 96], dtype=np.uint8)
+        scene = np.tile(background, (12, 12, 1))
+        key_points = sv.KeyPoints(
+            xy=np.array([[[5.0, 5.0]]]),
+            data={"covariance": np.array([[[[16.0, 0.0], [0.0, 16.0]]]])},
+        )
+        color = sv.Color(r=240, g=180, b=120)
+        annotator = sv.VertexEllipseHaloAnnotator(sigma=1.0, color=color, opacity=0.5)
+        source_alpha = 0.5 * (1 - (2 / 4) ** 2) ** 2
+        background_weight = (1 - source_alpha) * int(background[3]) / 255
+        output_alpha = source_alpha + background_weight
+        output_bgr = (
+            source_alpha * np.array(color.as_bgr()) + background_weight * background[:3]
+        ) / output_alpha
+        expected = np.rint([*output_bgr, output_alpha * 255]).astype(np.uint8)
+
+        result = annotator.annotate(scene=scene, key_points=key_points)
+
+        np.testing.assert_array_equal(result[5, 7], expected)
+
     def test_annotate_draws_halo(
         self, scene: np.ndarray, sample_key_points: sv.KeyPoints
     ) -> None:
