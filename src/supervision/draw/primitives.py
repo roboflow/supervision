@@ -38,8 +38,10 @@ from supervision.image.ops import (
     _color_for_canvas,
     _composite_coverage_over_bgra,
     _composite_over_bgra,
-    _overlay_in_scene_channels,
+    _match_overlay_to_scene_channels,
+    _uint16_to_uint8_rounded,
 )
+from supervision.image.types import _is_bgra
 
 #: Annotation for the nested drawing callbacks, built once: an inline
 #: `npt.NDArray[np.uint8]` would be evaluated on every call that defines them.
@@ -92,7 +94,7 @@ def _color_for_scene(color: Color, scene: npt.NDArray[np.uint8]) -> tuple[int, .
 
 def _has_transparency(scene: npt.NDArray[np.uint8]) -> bool:
     """Return whether `scene` is BGRA with at least one pixel that is not opaque."""
-    return scene.ndim == 3 and scene.shape[2] == 4 and bool(scene[..., 3].min() < 255)
+    return _is_bgra(scene) and bool(scene[..., 3].min() < 255)
 
 
 def _fill_over_bgra(
@@ -887,7 +889,7 @@ def draw_text(
     ).pad(text_padding)
 
     text_origin = (text_anchor_x - text_width // 2, text_anchor_y + text_height // 2)
-    if scene.ndim == 3 and scene.shape[2] == 4:
+    if _is_bgra(scene):
         if background_color is not None:
             draw_filled_rectangle(scene, text_rect, background_color)
         # OpenCV 5 writes glyph coverage into the alpha channel even for an opaque
@@ -1015,7 +1017,7 @@ def _draw_antialiased(
     draw: Callable[[npt.NDArray[np.uint8], tuple[int, ...]], object],
 ) -> None:
     """Draw antialiased coverage over a straight-alpha canvas."""
-    if scene.ndim != 3 or scene.shape[2] != 4:
+    if not _is_bgra(scene):
         draw(scene, _color_for_canvas(color, scene))
         return
 
@@ -1083,7 +1085,7 @@ def draw_image(
         if loaded_image.dtype == np.uint16:
             # IMREAD_UNCHANGED keeps a 16-bit PNG at 16 bits, which the blend into
             # the 8-bit scene saturates to 255; keep the high byte instead.
-            loaded_image = np.clip(np.rint(loaded_image / 256), 0, 255).astype(np.uint8)
+            loaded_image = _uint16_to_uint8_rounded(loaded_image)
         image_np = cast(npt.NDArray[np.uint8], loaded_image)
     else:
         image_np = image
@@ -1114,7 +1116,7 @@ def draw_image(
     )
     alpha_channel = (
         image_np[:, :, 3]
-        if image_np.shape[2] == 4
+        if _is_bgra(image_np)
         else np.ones((rect_height, rect_width), dtype=image_np.dtype) * 255
     )
     alpha_scaled = cv2.convertScaleAbs(alpha_channel * opacity)
@@ -1122,9 +1124,9 @@ def draw_image(
     # Perform blending
     scene_roi = scene[rect_y : rect_y + rect_height, rect_x : rect_x + rect_width]
     scene_channels = scene_roi.reshape(rect_height, rect_width, -1)
-    overlay = _overlay_in_scene_channels(image_np[:, :, :3], scene_channels.shape[2])
+    overlay = _match_overlay_to_scene_channels(image_np[:, :, :3], roi=scene_channels)
     alpha_float = alpha_scaled.astype(np.float32) / 255.0
-    if scene_channels.shape[2] == 4:
+    if _is_bgra(scene_channels):
         blended_roi = _composite_over_bgra(
             scene_channels, overlay[..., :3], alpha_float[..., np.newaxis]
         )

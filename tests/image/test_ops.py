@@ -16,8 +16,13 @@ from supervision import _cv2 as cv2
 from supervision._cv2._image import _resize
 from supervision.draw.color import Color
 from supervision.image.ops import (
+    _clip_xyxy_to_size,
     _color_for_canvas,
+    _match_overlay_to_scene_channels,
+    _opacity_alpha,
     _overlay_image,
+    _python_size_wh,
+    _uint16_to_uint8_rounded,
     crop_image,
     get_image_resolution_wh,
     grayscale_image,
@@ -26,6 +31,130 @@ from supervision.image.ops import (
     scale_image,
     tint_image,
 )
+from supervision.image.types import _is_bgra
+
+
+@pytest.mark.parametrize(
+    ("shape", "expected"),
+    [
+        pytest.param((2, 4), False, id="grayscale"),
+        pytest.param((2, 4, 1), False, id="grayscale-channel"),
+        pytest.param((2, 4, 3), False, id="bgr"),
+        pytest.param((2, 4, 4), True, id="bgra"),
+        pytest.param((2, 4, 4, 1), False, id="higher-rank"),
+    ],
+)
+def test_is_bgra_requires_three_axes_and_four_channels(
+    shape: tuple[int, ...], expected: bool
+) -> None:
+    """Only a three-dimensional four-channel array has BGRA layout."""
+    image = np.zeros(shape, dtype=np.uint8)
+
+    result = _is_bgra(image)
+
+    assert result is expected
+
+
+class TestOpacityAlpha:
+    @pytest.mark.parametrize("opacity", [0.0, -0.0, 0.1, 0.5, 1.0])
+    def test_constant_matches_float32_fill(self, opacity: float) -> None:
+        """Uniform coverage matches the original float32 fill bit for bit."""
+        expected = np.full((2, 3, 1), opacity, dtype=np.float32)
+
+        result = _opacity_alpha((2, 3), opacity)
+
+        assert result.shape == expected.shape
+        assert result.dtype == np.float32
+        np.testing.assert_array_equal(result.view(np.uint32), expected.view(np.uint32))
+
+    @pytest.mark.parametrize("opacity", [0.0, -0.0, 0.1, 0.5, 1.0])
+    def test_masked_matches_float32_multiply(self, opacity: float) -> None:
+        """Boolean coverage matches the original float32 multiply bit for bit."""
+        where = np.array([[True, False, True], [False, True, False]])
+        expected = where[..., None].astype(np.float32) * opacity
+
+        result = _opacity_alpha((2, 3), opacity, where=where)
+
+        assert result.shape == expected.shape
+        assert result.dtype == np.float32
+        np.testing.assert_array_equal(result.view(np.uint32), expected.view(np.uint32))
+
+    def test_masked_preserves_numpy_scalar_promotion(self) -> None:
+        """A NumPy scalar retains the original multiplication dtype and bits."""
+        where = np.array([[True, False]])
+        opacity = np.float64(0.1)
+        expected = where[..., None].astype(np.float32) * opacity
+
+        result = _opacity_alpha((1, 2), opacity, where=where)
+
+        assert result.dtype == expected.dtype
+        np.testing.assert_array_equal(result.view(np.uint8), expected.view(np.uint8))
+
+
+def test_python_size_wh_converts_numpy_integer_dimensions() -> None:
+    """Signed and unsigned NumPy dimensions become Python integers in width order."""
+    resolution_wh = cast(tuple[int, int], (np.int16(640), np.uint64(427)))
+
+    result = _python_size_wh(resolution_wh)
+
+    assert result == (640, 427)
+    assert type(result[0]) is type(result[1]) is int
+
+
+@pytest.mark.parametrize(
+    ("xyxy", "expected"),
+    [
+        pytest.param((1, 1, 4, 3), (1, 1, 4, 3), id="inside"),
+        pytest.param((-2, -1, 4, 3), (0, 0, 4, 3), id="negative"),
+        pytest.param((1, 1, 8, 6), (1, 1, 6, 4), id="beyond-edge"),
+        pytest.param((-0.9, 1.9, 6.9, 3.9), (0, 1, 6, 3), id="fractional"),
+        pytest.param((5, 3, 1, 0), (5, 3, 1, 0), id="reversed"),
+    ],
+)
+def test_clip_xyxy_to_size_clips_and_truncates_each_coordinate(
+    xyxy: tuple[float, float, float, float], expected: tuple[int, int, int, int]
+) -> None:
+    """Clipping preserves coordinate order and truncates after bounds checks."""
+    resolution_wh = (6, 4)
+
+    result = _clip_xyxy_to_size(xyxy, resolution_wh)
+
+    assert result == expected
+
+
+def test_uint16_to_uint8_rounded_preserves_ties_and_saturates() -> None:
+    """PNG values round to even at half steps and saturate at 255."""
+    values = np.array(
+        [0, 127, 128, 129, 255, 256, 32767, 32768, 65280, 65535], dtype=np.uint16
+    )
+    expected = np.array([0, 0, 0, 1, 1, 1, 128, 128, 255, 255], dtype=np.uint8)
+
+    result = _uint16_to_uint8_rounded(values)
+
+    assert result.dtype == np.uint8
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize(
+    ("channels", "expected"),
+    [
+        pytest.param(1, (22,), id="gray-luminance"),
+        pytest.param(3, (10, 20, 30), id="bgr-identity"),
+        pytest.param(4, (10, 20, 30, 255), id="bgra-opaque"),
+    ],
+)
+def test_match_overlay_to_scene_channels_with_draw_image_layouts(
+    channels: int, expected: tuple[int, ...]
+) -> None:
+    """A BGR view from a BGRA overlay retains pixels in each drawing layout."""
+    image = np.full((2, 3, 4), (10, 20, 30, 0), dtype=np.uint8)
+    roi = np.empty((2, 3, channels), dtype=np.uint8)
+    expected_pixels = np.full(roi.shape, expected, dtype=np.uint8)
+
+    result = _match_overlay_to_scene_channels(image[..., :3], roi)
+
+    assert result.dtype == np.uint8
+    np.testing.assert_array_equal(result, expected_pixels)
 
 
 def test_resize_image_for_opencv_image() -> None:
