@@ -15,16 +15,18 @@ from tqdm.auto import tqdm
 
 from supervision import _cv2 as cv2
 from supervision.dataset.utils import (
+    _check_class_index,
+    _index_class_names,
     approximate_mask_with_polygons,
     check_no_basename_collisions,
 )
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes.converters import (
     mask_to_polygons,
     polygon_to_mask,
     polygon_to_xyxy,
 )
-from supervision.utils.file import list_files_with_extensions
+from supervision.io.file import list_files_with_extensions
 
 
 def object_to_pascal_voc(
@@ -198,12 +200,7 @@ def detections_to_pascal_voc(
                 f"Detections class_id must be an integer for Pascal VOC export, "
                 f"got {type(class_id)!r}."
             )
-        # A negative index would silently pick a class from the end of the list.
-        if class_id < 0 or class_id >= len(classes):
-            raise ValueError(
-                f"class_id {int(class_id)} at detection index {index} is out of "
-                f"range for classes list of length {len(classes)}."
-            )
+        _check_class_index(class_id, index, len(classes))
         name = classes[class_id]
         # An empty mask (e.g. a box-only COCO annotation) has no polygon to
         # write, so fall back to the bounding box instead of dropping it.
@@ -310,10 +307,10 @@ def load_pascal_voc_annotations(
     # which file each one is in. VOC has no class list, so give ids in sorted
     # name order instead: train and valid splits that hold the same classes
     # then get the same class ids.
-    sorted_classes = sorted(classes)
+    sorted_classes, class_to_index = _index_class_names(classes)
     if sorted_classes != classes:
         new_class_ids = np.array(
-            [sorted_classes.index(class_name) for class_name in classes], dtype=int
+            [class_to_index[class_name] for class_name in classes], dtype=int
         )
         for detections in annotations.values():
             detections.class_id = new_class_ids[detections.class_id]

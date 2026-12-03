@@ -22,11 +22,15 @@ ______________________________________________________________________
 src/supervision/
 ├── detection/
 │   ├── core.py          — Detections dataclass; all model connectors as classmethods
-│   ├── compact_mask.py  — compact mask representation
-│   ├── vlm.py           — VLM connectors (Florence-2, Gemini, Qwen, PaliGemma)
-│   ├── utils/           — pure NumPy helpers: boxes, converters, iou, masks, nms, polygons
-│   ├── line_zone.py     — LineZone
-│   └── tools/           — InferenceSlicer, PolygonZone, CSVSink, JSONSink, DetectionsSmoother
+│   ├── smoother.py      — DetectionsSmoother
+│   ├── shapes/          — pure NumPy helpers: boxes, converters, masks, polygons; CompactMask
+│   ├── overlap/         — IoU, NMS, NMM, fusion, matching
+│   ├── zones/           — LineZone, PolygonZone
+│   └── inference/       — VLM connectors (Florence-2, Gemini, Qwen, PaliGemma), InferenceSlicer, framework adapters
+├── image/               — image types, cv2/PIL conversion, pixel ops (crop, resize, letterbox, tint), ImageSink, load_image_from_url, ImageWindow, notebook plots
+├── draw/                — Color, ColorPalette, drawing primitives
+├── video/               — VideoInfo, VideoSink, get_video_frames_generator, process_video, FPSMonitor
+├── io/                  — CSVSink, JSONSink, file helpers (JSON, YAML, text, download)
 ├── annotators/core.py   — BoxAnnotator, MaskAnnotator, LabelAnnotator, … each: .annotate(scene, detections)
 ├── key_points/          — KeyPoints, EdgeAnnotator, VertexAnnotator (use this, NOT keypoint/ — see §4)
 ├── tracker/             — DEPRECATED
@@ -63,6 +67,8 @@ These supplement [CONTRIBUTING.md](.github/CONTRIBUTING.md) — covering gaps or
 
 **Inline comments**: write code so the intent is clear from names, small helpers, and straightforward control flow. For non-trivial logic inside a function that still needs context, add concise inline comments explaining why the code exists, what invariant it protects, and how the tricky part works. Do not put comments before functions; use the function docstring instead. Do not comment obvious assignments, mechanical plumbing, lint-only changes, typing-only changes, or pure docs edits.
 
+**Naming**: follow [CONTRIBUTING.md §Naming](.github/CONTRIBUTING.md#naming). Drop only general-purpose words the module path already states; keep domain words and any name imported by another module explicit; never alias a module function inside a class; merge duplicate helpers.
+
 **Doctest determinism** — output must be reproducible across platforms:
 
 - Use `# doctest: +ELLIPSIS` for floats that vary by platform.
@@ -70,7 +76,7 @@ These supplement [CONTRIBUTING.md](.github/CONTRIBUTING.md) — covering gaps or
 - Never assert `dict` or `set` iteration order.
 - No network or filesystem access outside `supervision/assets/`.
 
-**⚠ Test structure** — agents frequently fail here; read [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#tests) carefully: AAA structure, class grouping, bare simple parametrized values, `pytest.param(..., id="semantic-slug")` for compound or unclear cases (never parallel `ids`), one-line docstring per test.
+**⚠ Test structure** — agents frequently fail here; read [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#tests) carefully: AAA structure, class grouping (a class needs two or more tests; a lone test is a plain function), bare simple parametrized values, `pytest.param(..., id="semantic-slug")` for compound or unclear cases (never parallel `ids`), one-line docstring per test.
 
 **Reference parity tests** — follow [CONTRIBUTING.md §Reference parity tests](.github/CONTRIBUTING.md#reference-parity-tests): evaluate the live reference package on the same inputs, and keep it in development dependencies only.
 
@@ -88,7 +94,8 @@ ______________________________________________________________________
 
 **Minimum window**: deprecated APIs must remain for at least **3 minor releases** before removal. Example: deprecated in `0.29.0` → removed in `0.32.0`.
 
-- Module-level: `supervision.utils.internal.warn_deprecated` in the deprecated module's own `__init__.py`
+- Moved or renamed module: leave a file at the old path that imports the public names from the new modules, lists them in `__all__` and calls `deprecate.deprecated_module` with `stream=_DEPRECATION_WARNING_STREAM` (a module that splits across several new modules also passes a `message_template` naming them); the plain imports and `__all__` keep the names typed
+- Module with no new home: `supervision.utils.internal.warn_deprecated` in the deprecated module's own `__init__.py`
 - Parameter renamed (old→new): `supervision.utils.internal.deprecated_parameter` decorator
 - Public function, method, or class: `@deprecated` from `pydeprecate`
 
@@ -143,7 +150,7 @@ def from_myframework(cls, result) -> "Detections":
     )
 ```
 
-VLM connectors go in `detection/vlm.py`, not `core.py`.
+VLM connectors go in `detection/inference/vlm.py`, not `core.py`.
 
 ______________________________________________________________________
 

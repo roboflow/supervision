@@ -205,45 +205,44 @@ def test_dataset_merge(
         assert result == expected_result
 
 
-class TestMergeUnlabeledDetections:
-    def test_preserves_unlabeled_and_remaps_labeled_annotations(self) -> None:
-        """Merge datasets even when an annotation has no class IDs."""
-        unlabeled = Detections(
-            xyxy=np.array([[0, 0, 10, 10]]),
-            confidence=np.array([0.75]),
-            data={"source": np.array(["camera"])},
-        )
-        first = DetectionDataset(
-            classes=["cat"],
-            images=["unlabeled.png"],
-            annotations={"unlabeled.png": unlabeled},
-        )
-        second = DetectionDataset(
-            classes=["dog"],
-            images=["labeled.png"],
-            annotations={
-                "labeled.png": _create_detections(xyxy=[[1, 1, 2, 2]], class_id=[0])
-            },
-        )
+def test_preserves_unlabeled_and_remaps_labeled_annotations() -> None:
+    """Merge datasets even when an annotation has no class IDs."""
+    unlabeled = Detections(
+        xyxy=np.array([[0, 0, 10, 10]]),
+        confidence=np.array([0.75]),
+        data={"source": np.array(["camera"])},
+    )
+    first = DetectionDataset(
+        classes=["cat"],
+        images=["unlabeled.png"],
+        annotations={"unlabeled.png": unlabeled},
+    )
+    second = DetectionDataset(
+        classes=["dog"],
+        images=["labeled.png"],
+        annotations={
+            "labeled.png": _create_detections(xyxy=[[1, 1, 2, 2]], class_id=[0])
+        },
+    )
 
-        merged = DetectionDataset.merge([first, second])
+    merged = DetectionDataset.merge([first, second])
 
-        assert merged.classes == ["cat", "dog"]
-        assert merged.annotations["unlabeled.png"].class_id is None
-        np.testing.assert_array_equal(
-            merged.annotations["unlabeled.png"].xyxy, unlabeled.xyxy
-        )
-        np.testing.assert_array_equal(
-            merged.annotations["unlabeled.png"].confidence, [0.75]
-        )
-        np.testing.assert_array_equal(
-            merged.annotations["unlabeled.png"].data["source"], ["camera"]
-        )
-        assert not np.shares_memory(
-            merged.annotations["unlabeled.png"].xyxy,
-            first.annotations["unlabeled.png"].xyxy,
-        )
-        np.testing.assert_array_equal(merged.annotations["labeled.png"].class_id, [1])
+    assert merged.classes == ["cat", "dog"]
+    assert merged.annotations["unlabeled.png"].class_id is None
+    np.testing.assert_array_equal(
+        merged.annotations["unlabeled.png"].xyxy, unlabeled.xyxy
+    )
+    np.testing.assert_array_equal(
+        merged.annotations["unlabeled.png"].confidence, [0.75]
+    )
+    np.testing.assert_array_equal(
+        merged.annotations["unlabeled.png"].data["source"], ["camera"]
+    )
+    assert not np.shares_memory(
+        merged.annotations["unlabeled.png"].xyxy,
+        first.annotations["unlabeled.png"].xyxy,
+    )
+    np.testing.assert_array_equal(merged.annotations["labeled.png"].class_id, [1])
 
 
 def _write_one_image_yolo_dataset(
@@ -984,51 +983,46 @@ class TestDetectionDatasetInMemoryImages:
         assert ds_a != ds_b
 
 
-class TestDetectionDatasetExportIntoSourceFolder:
-    """Exporting into the folder the images were loaded from keeps them intact."""
-
-    @pytest.mark.parametrize(
-        ("export_format", "annotation_file"),
-        [
-            pytest.param("yolo", "labels/photo.txt", id="yolo"),
-            pytest.param("pascal_voc", "photo.xml", id="pascal-voc"),
-            pytest.param("coco", "_annotations.coco.json", id="coco"),
-            pytest.param("createml", "_annotations.createml.json", id="createml"),
-            pytest.param("labelme", "photo.json", id="labelme"),
-        ],
+@pytest.mark.parametrize(
+    ("export_format", "annotation_file"),
+    [
+        pytest.param("yolo", "labels/photo.txt", id="yolo"),
+        pytest.param("pascal_voc", "photo.xml", id="pascal-voc"),
+        pytest.param("coco", "_annotations.coco.json", id="coco"),
+        pytest.param("createml", "_annotations.createml.json", id="createml"),
+        pytest.param("labelme", "photo.json", id="labelme"),
+    ],
+)
+def test_export_into_image_folder_keeps_image_files(
+    tmp_path: Path, export_format: str, annotation_file: str
+) -> None:
+    """Each exporter writes its annotations next to the unchanged image file."""
+    image_path = tmp_path / "photo.jpg"
+    rng = np.random.default_rng(0)
+    pixels = rng.integers(0, 255, (8, 8, 3), dtype=np.uint8)
+    Image.fromarray(pixels).save(image_path)
+    original_bytes = image_path.read_bytes()
+    dataset = DetectionDataset(
+        classes=["cat"],
+        images=[str(image_path)],
+        annotations={
+            str(image_path): _create_detections(xyxy=[[1, 1, 6, 6]], class_id=[0])
+        },
     )
-    def test_export_into_image_folder_keeps_image_files(
-        self, tmp_path: Path, export_format: str, annotation_file: str
-    ) -> None:
-        """Each exporter writes its annotations next to the unchanged image file."""
-        image_path = tmp_path / "photo.jpg"
-        rng = np.random.default_rng(0)
-        pixels = rng.integers(0, 255, (8, 8, 3), dtype=np.uint8)
-        Image.fromarray(pixels).save(image_path)
-        original_bytes = image_path.read_bytes()
-        dataset = DetectionDataset(
-            classes=["cat"],
-            images=[str(image_path)],
-            annotations={
-                str(image_path): _create_detections(xyxy=[[1, 1, 6, 6]], class_id=[0])
-            },
-        )
-        export_kwargs = {
-            "yolo": {"annotations_directory_path": str(tmp_path / "labels")},
-            "pascal_voc": {"annotations_directory_path": str(tmp_path)},
-            "coco": {"annotations_path": str(tmp_path / "_annotations.coco.json")},
-            "createml": {
-                "annotations_path": str(tmp_path / "_annotations.createml.json")
-            },
-            "labelme": {"annotations_directory_path": str(tmp_path)},
-        }[export_format]
+    export_kwargs = {
+        "yolo": {"annotations_directory_path": str(tmp_path / "labels")},
+        "pascal_voc": {"annotations_directory_path": str(tmp_path)},
+        "coco": {"annotations_path": str(tmp_path / "_annotations.coco.json")},
+        "createml": {"annotations_path": str(tmp_path / "_annotations.createml.json")},
+        "labelme": {"annotations_directory_path": str(tmp_path)},
+    }[export_format]
 
-        getattr(dataset, f"as_{export_format}")(
-            images_directory_path=str(tmp_path), **export_kwargs
-        )
+    getattr(dataset, f"as_{export_format}")(
+        images_directory_path=str(tmp_path), **export_kwargs
+    )
 
-        assert image_path.read_bytes() == original_bytes
-        assert (tmp_path / annotation_file).is_file()
+    assert image_path.read_bytes() == original_bytes
+    assert (tmp_path / annotation_file).is_file()
 
 
 class TestDatasetEqualityContracts:

@@ -184,23 +184,20 @@ class TestFallbackThickLine:
         assert not image[:12].any()
 
 
-class TestClipLine:
-    """Clipping against bounds that cannot contain a pixel."""
+@pytest.mark.parametrize(
+    ("width", "height"),
+    [
+        pytest.param(0, 8, id="zero-width"),
+        pytest.param(8, 0, id="zero-height"),
+    ],
+)
+def test_clip_line_empty_bounds_reject_segment(width: int, height: int) -> None:
+    """Reject an empty clipping rectangle without changing either endpoint."""
+    first, second = (1, 2), (5, 6)
 
-    @pytest.mark.parametrize(
-        ("width", "height"),
-        [
-            pytest.param(0, 8, id="zero-width"),
-            pytest.param(8, 0, id="zero-height"),
-        ],
-    )
-    def test_empty_bounds_reject_segment(self, width: int, height: int) -> None:
-        """Reject an empty clipping rectangle without changing either endpoint."""
-        first, second = (1, 2), (5, 6)
+    result = _clip_line(width, height, first, second)
 
-        result = _clip_line(width, height, first, second)
-
-        assert result == (False, first, second)
+    assert result == (False, first, second)
 
 
 def test_fallback_rectangle_fills_the_requested_region() -> None:
@@ -1039,7 +1036,7 @@ class BlockCv2:
 sys.meta_path.insert(0, BlockCv2())
 
 from supervision.draw.color import Color
-from supervision.draw.utils import draw_line
+from supervision.draw.primitives import draw_line
 from supervision.geometry.core import Point
 
 image = np.zeros((12, 12, 3), dtype=np.uint8)

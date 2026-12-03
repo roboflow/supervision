@@ -22,8 +22,8 @@ from supervision.dataset.formats.yolo import (
     save_yolo_annotations,
     yolo_annotations_to_detections,
 )
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
 from tests.dataset.formats.helpers import (
     interleaved_paths,
     list_files_in_order,
@@ -2166,7 +2166,7 @@ class TestAsYoloCrowdAnnotations:
 
 def test_save_data_yaml(tmp_path: Path) -> None:
     """Verify save_data_yaml writes classes and class count and creates parents."""
-    from supervision.utils.file import read_yaml_file
+    from supervision.io.file import read_yaml_file
 
     yaml_path = tmp_path / "nested" / "dir" / "data.yaml"
     classes = ["dog", "cat", "horse"]

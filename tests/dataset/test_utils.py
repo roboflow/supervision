@@ -24,7 +24,7 @@ from supervision.dataset.utils import (
     merge_class_lists,
     train_test_split,
 )
-from supervision.detection.utils.converters import mask_to_polygons, polygon_to_mask
+from supervision.detection.shapes.converters import mask_to_polygons, polygon_to_mask
 from supervision.key_points.core import KeyPoints
 from tests.helpers import _create_detections
 

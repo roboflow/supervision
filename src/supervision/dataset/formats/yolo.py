@@ -20,17 +20,20 @@ from supervision.dataset.utils import (
     approximate_mask_with_polygons,
     check_no_basename_collisions,
 )
-from supervision.detection.compact_mask import CompactMask, _polygon_to_compact_mask
 from supervision.detection.core import Detections
-from supervision.detection.utils._typing import _DetectionDataType
-from supervision.detection.utils.boxes import _sort_box_corners
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes._typing import _DetectionDataType
+from supervision.detection.shapes.boxes import _sort_box_corners
+from supervision.detection.shapes.compact_mask import (
+    CompactMask,
+    _polygon_to_compact_mask,
+)
+from supervision.detection.shapes.converters import (
     mask_to_polygons,
     polygon_to_mask,
     polygon_to_xyxy,
 )
-from supervision.detection.utils.polygons import merge_multi_segment
-from supervision.utils.file import (
+from supervision.detection.shapes.polygons import merge_multi_segment
+from supervision.io.file import (
     list_files_with_extensions,
     read_txt_file,
     save_text_file,
@@ -43,7 +46,7 @@ if TYPE_CHECKING:
 
 #: Image file extensions the YOLO detection and pose loaders list from the images
 #: directory; matched case-insensitively by
-#: :func:`~supervision.utils.file.list_files_with_extensions`.
+#: :func:`~supervision.io.file.list_files_with_extensions`.
 _YOLO_IMAGE_EXTENSIONS: tuple[str, ...] = (
     "bmp",
     "dng",
@@ -83,7 +86,7 @@ def _parse_relative_xyxy(values: list[str]) -> tuple[float, float, float, float]
     ``nan`` would pass the extent check below unnoticed. A negative width or
     height would place ``x_min`` past ``x_max``, breaking the ordering every
     consumer of ``xyxy`` assumes:
-    :func:`~supervision.detection.utils.iou.box_iou_batch` reports no
+    :func:`~supervision.detection.overlap.iou.box_iou_batch` reports no
     overlap between identical regions,
     :meth:`~supervision.detection.core.Detections.with_nms` stops suppressing,
     and the :class:`~supervision.detection.core.Detections` ``area`` property
@@ -145,8 +148,8 @@ def _polygons_to_compact_masks(
     The result is lossless: it decodes to the pixels of
     :func:`~supervision.dataset.formats.yolo._polygons_to_masks`. Each polygon is
     rasterized full-frame and encoded by
-    :func:`~supervision.detection.compact_mask._polygon_to_compact_mask` before the
-    next one is drawn, so the temporary memory stays bounded by a few frame-sized
+    :func:`~supervision.detection.shapes.compact_mask._polygon_to_compact_mask` before
+    the next one is drawn, so the temporary memory stays bounded by a few frame-sized
     buffers whatever the number of polygons, and a dense ``(N, H, W)`` stack is never
     constructed.
     """
@@ -587,7 +590,7 @@ def yolo_annotations_to_detections(
         with_masks: Whether to rasterize polygons and boxes into masks.
         is_obb: Whether to parse oriented bounding boxes.
         compact_masks: When `True` and `with_masks=True`, encode each mask as
-            :class:`~supervision.detection.compact_mask.CompactMask` instead of
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask` instead of
             retaining a dense NumPy stack. Has no effect when masks are disabled.
 
     Returns:
@@ -716,7 +719,7 @@ def load_yolo_annotations(
             where pairs of [x, y] are box corners.
         show_progress: If True, display a progress bar during loading.
         compact_masks: If True, store generated masks as
-            :class:`~supervision.detection.compact_mask.CompactMask` instead of
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask` instead of
             dense NumPy arrays. Does not enable mask generation for box-only or
             OBB annotations. Each mask is rasterized full-frame before encoding.
 
@@ -920,8 +923,9 @@ def detections_to_yolo_annotations(
             detections are included.
         merge_segments: When ``True`` (default), multiple disconnected polygon
             contours belonging to a single detection mask are joined using zero-width
-            seams via :func:`~supervision.detection.utils.polygons.merge_multi_segment`,
-            emitting exactly one YOLO polygon line per detection. When ``False``, each
+            seams via
+            :func:`~supervision.detection.shapes.polygons.merge_multi_segment`, emitting
+            exactly one YOLO polygon line per detection. When ``False``, each
             disconnected contour is exported on its own separate line.
 
     Returns:

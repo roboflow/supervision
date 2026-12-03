@@ -12,10 +12,10 @@ from PIL import Image
 
 import supervision.detection.core as detection_core
 from supervision.config import CLASS_NAME_DATA_FIELD, ORIENTED_BOX_COORDINATES
-from supervision.detection.compact_mask import CompactMask
 from supervision.detection.core import (
     Detections,
 )
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.utils.internal import SupervisionWarnings
 from tests.helpers import (
     _FakeDeepSparseResults,

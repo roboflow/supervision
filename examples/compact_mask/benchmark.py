@@ -64,8 +64,8 @@ from rich.progress import (
 from rich.table import Table
 
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask, _nearest_source_index
-from supervision.detection.utils.nms import _mask_non_max_suppression
+from supervision.detection.overlap.nms import _mask_non_max_suppression
+from supervision.detection.shapes.compact_mask import CompactMask, _nearest_source_index
 
 try:
     import resource

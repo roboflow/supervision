@@ -1,0 +1,503 @@
+"""Characterize row selection across detections, compact masks, and keypoints."""
+
+from typing import Any, Literal, cast
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+
+from supervision import Detections, KeyPoints
+from supervision.config import KEYPOINT_VISIBILITY_DATA_FIELD
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.key_points.core import Index1D
+
+#: Scalar selectors retain the row axis except when decoding a single compact mask.
+_SCALAR_INDICES = [
+    1,
+    -1,
+    pytest.param(np.int64(1), id="int64-scalar"),
+    pytest.param(np.uint8(1), id="uint8-scalar"),
+    pytest.param(np.array(1), id="zero-dimensional-int"),
+]
+
+#: Selectors with the same row positions as NumPy in all four containers.
+_ROW_INDICES = [
+    *_SCALAR_INDICES,
+    pytest.param(np.array([True, False, True]), id="bool-mask"),
+    pytest.param([True, False, True], id="bool-list"),
+    pytest.param([np.True_, np.False_, np.True_], id="numpy-bool-list"),
+    pytest.param([2, 0, 2], id="int-list-reordered-with-repeat"),
+    pytest.param(np.array([2, 0, 2]), id="int-array-reordered-with-repeat"),
+    pytest.param(np.array([2, 0, 2], dtype=np.uint8), id="uint8-array"),
+    pytest.param(slice(1, None), id="slice"),
+    pytest.param(slice(None, None, -1), id="negative-step-slice"),
+    pytest.param([], id="empty-list"),
+    pytest.param(np.array([], dtype=int), id="empty-int-array"),
+    pytest.param(np.zeros(3, dtype=bool), id="all-false-mask"),
+]
+
+#: Use the public mask representation as a separate axis for detections.
+_MaskKind = Literal["dense", "compact"]
+
+#: NumPy changed the handling of zero-dimensional masks and nested indices.
+_NUMPY_VERSION = np.lib.NumpyVersion(np.__version__)
+
+
+def _mask_inputs() -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.int_]]:
+    """Build distinguishable masks with different positions and crop sizes."""
+    masks = np.zeros((3, 5, 6), dtype=bool)
+    masks[0, 0, 1:3] = True
+    masks[1, 1:3, 3] = True
+    masks[2, 3:5, 4:6] = True
+    boxes = np.array([[1, 0, 2, 0], [3, 1, 3, 2], [4, 3, 5, 4]], dtype=int)
+    return masks, boxes
+
+
+def _detections(mask_kind: _MaskKind) -> Detections:
+    """Build detections with all row fields and the requested mask storage."""
+    masks, boxes = _mask_inputs()
+    mask: npt.NDArray[np.bool_] | CompactMask = masks
+    if mask_kind == "compact":
+        mask = CompactMask.from_dense(masks, boxes, image_shape=(5, 6))
+    return Detections(
+        xyxy=boxes,
+        mask=mask,
+        confidence=np.array([0.6, 0.8, 0.9]),
+        class_id=np.array([3, 5, 7]),
+        tracker_id=np.array([71, 91, 21]),
+        data={"names": ["first", "second", "third"], "scores": boxes[:, :2].copy()},
+    )
+
+
+def _compact_masks() -> CompactMask:
+    """Build compact masks with distinguishable pixels and crop metadata."""
+    masks, boxes = _mask_inputs()
+    return CompactMask.from_dense(masks, boxes, image_shape=(5, 6))
+
+
+def _keypoints() -> KeyPoints:
+    """Build three skeletons with distinct row and anchor data."""
+    return KeyPoints(
+        xy=np.arange(24, dtype=np.float32).reshape(3, 4, 2),
+        class_id=np.array([3, 5, 7], dtype=int),
+        keypoint_confidence=(np.arange(12).reshape(3, 4) / 16).astype(np.float32),
+        detection_confidence=np.array([0.6, 0.8, 0.9], dtype=np.float32),
+        visible=np.array(
+            [[True, False, False, True], [False, True, True, False], [True] * 4]
+        ),
+        data={
+            "names": ["first", "second", "third"],
+            "scores": np.arange(6).reshape(3, 2),
+            KEYPOINT_VISIBILITY_DATA_FIELD: np.arange(12).reshape(3, 4),
+        },
+    )
+
+
+def _assert_array_selection(
+    actual: npt.NDArray[np.generic] | None,
+    original: npt.NDArray[np.generic] | None,
+    rows: npt.NDArray[np.int_],
+    anchors: npt.NDArray[np.int_] | slice = slice(None),
+) -> None:
+    """Check that the result retains the selected array values and axes."""
+    assert original is not None
+    assert actual is not None
+    np.testing.assert_array_equal(actual, original[rows][:, anchors])
+
+
+def _assert_row_data(
+    result: Detections | KeyPoints,
+    original: Detections | KeyPoints,
+    rows: npt.NDArray[np.int_],
+) -> None:
+    """Check values and storage types for list- and array-valued row data."""
+    names = original.data["names"]
+    assert result.data.keys() == original.data.keys()
+    assert isinstance(names, list)
+    assert isinstance(result.data["names"], list)
+    assert result.data["names"] == [names[row] for row in rows]
+    assert isinstance(result.data["scores"], np.ndarray)
+    np.testing.assert_array_equal(
+        result.data["scores"], np.asarray(original.data["scores"])[rows]
+    )
+
+
+def _assert_compact_rows(
+    result: CompactMask, original: CompactMask, rows: npt.NDArray[np.int_]
+) -> None:
+    """Check that pixels, crop metadata, and the image shape follow selection."""
+    np.testing.assert_array_equal(result.to_dense(), original.to_dense()[rows])
+    np.testing.assert_array_equal(result.offsets, original.offsets[rows])
+    np.testing.assert_array_equal(result.bbox_xyxy, original.bbox_xyxy[rows])
+    assert result.image_shape == original.image_shape
+
+
+def _assert_mask_selection(
+    result: CompactMask | npt.NDArray[np.bool_],
+    original: CompactMask,
+    rows: npt.NDArray[np.int_],
+) -> None:
+    """Check the return type and row values for scalar and grouped masks."""
+    if rows.ndim == 0:
+        assert isinstance(result, np.ndarray)
+        np.testing.assert_array_equal(result, original.to_dense()[rows])
+    else:
+        assert isinstance(result, CompactMask)
+        _assert_compact_rows(result, original, rows)
+
+
+def _assert_mask_copy(result: Detections, original: Detections) -> None:
+    """Check dense storage or compact offsets for memory sharing."""
+    if isinstance(original.mask, CompactMask):
+        assert isinstance(result.mask, CompactMask)
+        assert not np.shares_memory(result.mask.offsets, original.mask.offsets)
+    else:
+        assert isinstance(original.mask, np.ndarray)
+        assert isinstance(result.mask, np.ndarray)
+        assert not np.shares_memory(result.mask, original.mask)
+
+
+def _assert_detection_rows(
+    result: object, original: Detections, rows: npt.NDArray[np.int_]
+) -> None:
+    """Check that every detection field follows the chosen rows."""
+    assert isinstance(result, Detections)
+    np.testing.assert_array_equal(result.xyxy, original.xyxy[rows])
+    np.testing.assert_array_equal(result.class_id, np.asarray(original.class_id)[rows])
+    np.testing.assert_array_equal(
+        result.confidence, np.asarray(original.confidence)[rows]
+    )
+    np.testing.assert_array_equal(
+        result.tracker_id, np.asarray(original.tracker_id)[rows]
+    )
+    _assert_row_data(result, original, rows)
+    if isinstance(original.mask, CompactMask):
+        assert isinstance(result.mask, CompactMask)
+        _assert_compact_rows(result.mask, original.mask, rows)
+    else:
+        assert isinstance(result.mask, np.ndarray)
+        np.testing.assert_array_equal(result.mask, np.asarray(original.mask)[rows])
+
+
+def _assert_keypoint_rows(
+    result: object,
+    original: KeyPoints,
+    rows: npt.NDArray[np.int_],
+    anchors: npt.NDArray[np.int_] | slice = slice(None),
+) -> None:
+    """Check that object fields follow rows and joint fields also follow anchors."""
+    assert isinstance(result, KeyPoints)
+    _assert_array_selection(result.xy, original.xy, rows, anchors)
+    _assert_array_selection(
+        result.keypoint_confidence, original.keypoint_confidence, rows, anchors
+    )
+    _assert_array_selection(result.visible, original.visible, rows, anchors)
+    np.testing.assert_array_equal(result.class_id, np.asarray(original.class_id)[rows])
+    np.testing.assert_array_equal(
+        result.detection_confidence, np.asarray(original.detection_confidence)[rows]
+    )
+    _assert_row_data(result, original, rows)
+    assert isinstance(result.data[KEYPOINT_VISIBILITY_DATA_FIELD], np.ndarray)
+    np.testing.assert_array_equal(
+        result.data[KEYPOINT_VISIBILITY_DATA_FIELD],
+        np.asarray(original.data[KEYPOINT_VISIBILITY_DATA_FIELD])[rows][:, anchors],
+    )
+
+
+@pytest.mark.parametrize("mask_kind", ["dense", "compact"])
+class TestDetectionsRowSelection:
+    """Characterize selection with both mask representations."""
+
+    @pytest.mark.parametrize("index", _ROW_INDICES)
+    def test_selects_numpy_rows(self, mask_kind: _MaskKind, index: Index1D) -> None:
+        """NumPy row positions apply to every detection field."""
+        original = _detections(mask_kind)
+        rows = np.atleast_1d(np.arange(len(original))[index])
+
+        result = original[cast(Any, index)]
+
+        _assert_detection_rows(result, original, rows)
+
+    @pytest.mark.parametrize("index", [pytest.param(True, id="python-bool-row-one")])
+    def test_selects_second_row_for_python_true(
+        self, mask_kind: _MaskKind, index: bool
+    ) -> None:
+        """A Python boolean currently selects its integer row."""
+        original = _detections(mask_kind)
+        rows = np.array([1])
+
+        result = original.select(index)
+
+        _assert_detection_rows(result, original, rows)
+
+    @pytest.mark.parametrize(
+        ("index", "error", "match"),
+        [
+            pytest.param(
+                np.True_,
+                TypeError,
+                "Unsupported index type",
+                id="numpy-bool-type-error",
+            ),
+            pytest.param(
+                np.array(True),
+                TypeError,
+                "iteration over a 0-d array",
+                id="zero-dimensional-bool-type-error",
+            ),
+            pytest.param(
+                np.array([True, False]),
+                IndexError,
+                "boolean index did not match indexed array",
+                id="short-mask-index-error",
+            ),
+            pytest.param(
+                np.array([[0], [2]]),
+                TypeError,
+                "only integer scalar arrays",
+                id="two-dimensional-int-type-error",
+            ),
+            pytest.param(
+                5, IndexError, "list index out of range", id="row-out-of-range"
+            ),
+        ],
+    )
+    def test_rejects_current_unsupported_indices(
+        self, mask_kind: _MaskKind, index: object, error: type[Exception], match: str
+    ) -> None:
+        """Unsupported indices currently raise with the recorded error."""
+        original = _detections(mask_kind)
+
+        with pytest.raises(error, match=match):
+            original[cast(Any, index)]
+
+    def test_slice_copies_array_fields(self, mask_kind: _MaskKind) -> None:
+        """A detection slice owns its array data and mask storage."""
+        original = _detections(mask_kind)
+        index = slice(0, 2)
+
+        result = original.select(index)
+
+        assert not np.shares_memory(result.xyxy, original.xyxy)
+        assert not np.shares_memory(result.confidence, original.confidence)
+        assert not np.shares_memory(result.class_id, original.class_id)
+        assert not np.shares_memory(result.tracker_id, original.tracker_id)
+        assert not np.shares_memory(result.data["scores"], original.data["scores"])
+        _assert_mask_copy(result, original)
+
+
+class TestCompactMaskRowSelection:
+    """Characterize indexing directly on encoded masks."""
+
+    @pytest.mark.parametrize("index", _ROW_INDICES)
+    def test_selects_numpy_rows(self, index: Index1D) -> None:
+        """Scalar rows decode densely and other selections retain compact masks."""
+        original = _compact_masks()
+        rows = np.asarray(np.arange(len(original))[index])
+
+        result = original[index]
+
+        _assert_mask_selection(result, original, rows)
+
+    @pytest.mark.parametrize(
+        ("index", "rows"),
+        [
+            pytest.param(True, 1, id="python-bool-selects-dense-row-one"),
+            pytest.param(
+                np.array([False, True]), [1], id="short-mask-silently-selects-row-one"
+            ),
+        ],
+    )
+    def test_retains_current_rows(self, index: Index1D, rows: int | list[int]) -> None:
+        """Python booleans and short masks currently select the recorded rows."""
+        original = _compact_masks()
+
+        result = original[index]
+
+        _assert_mask_selection(result, original, np.array(rows))
+
+    @pytest.mark.parametrize(
+        ("index", "error", "match"),
+        [
+            pytest.param(
+                np.True_,
+                TypeError,
+                "object is not iterable",
+                id="numpy-bool-type-error",
+            ),
+            pytest.param(
+                np.array(True),
+                DeprecationWarning,
+                "Calling nonzero on 0d arrays",
+                id="zero-dimensional-bool-numpy-deprecation",
+                marks=pytest.mark.skipif(
+                    _NUMPY_VERSION >= "2.1.0", reason="NumPy raises a ValueError"
+                ),
+            ),
+            pytest.param(
+                np.array(True),
+                ValueError,
+                "nonzero on 0d arrays",
+                id="zero-dimensional-bool-value-error",
+                marks=pytest.mark.skipif(
+                    _NUMPY_VERSION < "2.1.0", reason="NumPy emits a deprecation warning"
+                ),
+            ),
+            pytest.param(
+                np.array([[0], [2]]),
+                DeprecationWarning,
+                "Conversion of an array with ndim > 0 to a scalar",
+                id="two-dimensional-int-numpy-deprecation",
+                marks=pytest.mark.skipif(
+                    not "1.25.0" <= _NUMPY_VERSION < "2.4.0",
+                    reason="NumPy deprecated this conversion from 1.25 through 2.3",
+                ),
+            ),
+            pytest.param(
+                np.array([[0], [2]]),
+                TypeError,
+                "only 0-dimensional arrays",
+                id="two-dimensional-int-type-error",
+                marks=pytest.mark.skipif(
+                    _NUMPY_VERSION < "2.4.0",
+                    reason="NumPy permits this scalar conversion before 2.4",
+                ),
+            ),
+            pytest.param(
+                5, IndexError, "index 5 is out of bounds", id="row-out-of-range"
+            ),
+        ],
+    )
+    def test_rejects_current_unsupported_indices(
+        self, index: object, error: type[Exception], match: str
+    ) -> None:
+        """Unsupported indices currently raise with the recorded error."""
+        original = _compact_masks()
+
+        with pytest.raises(error, match=match):
+            original[cast(Index1D, index)]
+
+    @pytest.mark.skipif(
+        _NUMPY_VERSION >= "1.25.0", reason="NumPy deprecated this scalar conversion"
+    )
+    def test_column_indices_select_rows_with_nested_offsets(self) -> None:
+        """A two-dimensional integer index currently keeps an extra offset axis."""
+        original = _compact_masks()
+        index = np.array([[0], [2]])
+        expected_offsets = np.array([[[1, 0]], [[4, 3]]])
+
+        result = original[index]
+
+        assert isinstance(result, CompactMask)
+        assert len(result) == 2
+        np.testing.assert_array_equal(result.offsets, expected_offsets)
+
+
+class TestKeyPointsRowSelection:
+    """Characterize object and combined object/anchor selection."""
+
+    @pytest.mark.parametrize("index", _ROW_INDICES)
+    def test_selects_numpy_rows(self, index: Index1D) -> None:
+        """NumPy row positions apply to every keypoint field."""
+        original = _keypoints()
+        rows = np.atleast_1d(np.arange(len(original))[index])
+
+        result = original[index]
+
+        _assert_keypoint_rows(result, original, rows)
+
+    @pytest.mark.parametrize(
+        "index", [pytest.param(np.array(True), id="0d-bool-selects-row-zero")]
+    )
+    def test_selects_first_row_for_zero_dimensional_true(self, index: Index1D) -> None:
+        """A zero-dimensional true array currently selects the first object."""
+        original = _keypoints()
+        rows = np.array([0])
+
+        result = original.select(index)
+
+        _assert_keypoint_rows(result, original, rows)
+
+    @pytest.mark.parametrize(
+        ("index", "error", "match"),
+        [
+            pytest.param(
+                True,
+                IndexError,
+                "boolean index has length 1, but object count is 3",
+                id="python-bool-length-one-mask-index-error",
+            ),
+            pytest.param(
+                np.True_,
+                TypeError,
+                "Unsupported index type",
+                id="numpy-bool-type-error",
+            ),
+            pytest.param(
+                np.array([True, False]),
+                IndexError,
+                "boolean index has length 2, but object count is 3",
+                id="short-mask-index-error",
+            ),
+            pytest.param(
+                np.array([[0], [2]]),
+                TypeError,
+                "only integer scalar arrays",
+                id="two-dimensional-int-type-error",
+            ),
+            pytest.param(
+                5, IndexError, "index 5 is out of bounds", id="row-out-of-range"
+            ),
+        ],
+    )
+    def test_rejects_current_unsupported_indices(
+        self, index: object, error: type[Exception], match: str
+    ) -> None:
+        """Unsupported indices currently raise with the recorded error."""
+        original = _keypoints()
+
+        with pytest.raises(error, match=match):
+            original[cast(Index1D, index)]
+
+    @pytest.mark.parametrize("row", _SCALAR_INDICES)
+    @pytest.mark.parametrize(
+        "anchor",
+        [
+            pytest.param([3, 0], id="anchor-list"),
+            pytest.param(slice(1, None, 2), id="anchor-slice"),
+            pytest.param(np.array([False, True, True, False]), id="anchor-bool-mask"),
+        ],
+    )
+    def test_selects_one_row_and_numpy_anchors(
+        self, row: Index1D, anchor: Index1D
+    ) -> None:
+        """Scalar rows keep the object axis while joint fields follow the anchors."""
+        original = _keypoints()
+        rows = np.atleast_1d(np.arange(len(original))[row])
+        anchors = np.arange(original.xy.shape[1])[anchor]
+
+        result = original.select((row, anchor))
+
+        _assert_keypoint_rows(result, original, rows, anchors)
+
+    def test_slice_shares_array_fields(self) -> None:
+        """A keypoint slice shares memory for its coordinates and array data."""
+        original = _keypoints()
+        index = slice(0, 2)
+
+        result = original.select(index)
+
+        assert np.shares_memory(result.xy, original.xy)
+        assert np.shares_memory(result.class_id, original.class_id)
+        assert np.shares_memory(
+            result.keypoint_confidence, original.keypoint_confidence
+        )
+        assert np.shares_memory(
+            result.detection_confidence, original.detection_confidence
+        )
+        assert np.shares_memory(result.visible, original.visible)
+        assert np.shares_memory(result.data["scores"], original.data["scores"])
+        assert np.shares_memory(
+            result.data[KEYPOINT_VISIBILITY_DATA_FIELD],
+            original.data[KEYPOINT_VISIBILITY_DATA_FIELD],
+        )

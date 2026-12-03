@@ -7,7 +7,6 @@ from typing import Any, Generic, TypeVar
 
 import numpy as np
 import numpy.typing as npt
-from deprecate import deprecated
 
 
 def _to_numpy(value: Any) -> npt.NDArray[Any]:
@@ -78,15 +77,9 @@ _DEPRECATION_WARNING_STREAM = functools.partial(
 )
 
 #: Keyword pydeprecate's ``deprecated`` decorator reads a custom warning template
-#: from. pydeprecate 0.12 renamed ``template_mgs`` to ``message_template`` and warns
-#: with ``FutureWarning`` whenever a decorator uses the old name, which happens while
-#: supervision is imported; 0.9 to 0.11, still in the supported range, accept only
-#: ``template_mgs``.
-_DEPRECATION_TEMPLATE_KEYWORD = (
-    "message_template"
-    if "message_template" in inspect.signature(deprecated).parameters
-    else "template_mgs"
-)
+#: from. pydeprecate 0.12 renamed its old keyword to ``message_template`` and warns
+#: with ``FutureWarning`` whenever a decorator uses the old name.
+_DEPRECATION_TEMPLATE_KEYWORD = "message_template"
 
 
 def deprecated_parameter(

@@ -921,39 +921,34 @@ class TestYoloPoseKeyPointValidation:
         assert result == [line]
 
 
-class TestYoloPoseOccludedKeyPointScoring:
-    """Tests that occluded keypoints read from YOLO pose labels are scored."""
+def test_occluded_keypoint_counts_towards_key_point_map(tmp_path: Path) -> None:
+    """A joint flagged 1 is a labelled target, so a matching prediction scores 1.
 
-    def test_occluded_keypoint_counts_towards_key_point_map(
-        self, tmp_path: Path
-    ) -> None:
-        """A joint flagged 1 is a labelled target, so a matching prediction scores 1.
+    The only labelled joint of the skeleton is occluded (flag 1) and the others are
+    unlabelled (flag 0). Reading flag 1 as not visible would leave the target without a
+    keypoint for OKS to measure, so the prediction would not count.
+    """
+    images, annotations, data_yaml = _write_dataset(
+        root=tmp_path,
+        label_lines={"a": ["0 0.5 0.5 0.4 0.6 0.25 0.3 1 0.5 0.5 0 0.75 0.7 0"]},
+        data_yaml="nc: 1\nnames: ['person']\nkpt_shape: [3, 3]\n",
+    )
+    dataset = KeyPointsDataset.from_yolo(
+        images_directory_path=images,
+        annotations_directory_path=annotations,
+        data_yaml_path=data_yaml,
+    )
+    targets = dataset.annotations[str(Path(images) / "a.png")]
+    predictions = KeyPoints(
+        xy=targets.xy.copy(),
+        class_id=np.array([0]),
+        detection_confidence=np.array([0.9]),
+    )
+    metric = KeyPointMeanAveragePrecision(sigmas=[0.25, 0.25, 0.25])
 
-        The only labelled joint of the skeleton is occluded (flag 1) and the others are
-        unlabelled (flag 0). Reading flag 1 as not visible would leave the target
-        without a keypoint for OKS to measure, so the prediction would not count.
-        """
-        images, annotations, data_yaml = _write_dataset(
-            root=tmp_path,
-            label_lines={"a": ["0 0.5 0.5 0.4 0.6 0.25 0.3 1 0.5 0.5 0 0.75 0.7 0"]},
-            data_yaml="nc: 1\nnames: ['person']\nkpt_shape: [3, 3]\n",
-        )
-        dataset = KeyPointsDataset.from_yolo(
-            images_directory_path=images,
-            annotations_directory_path=annotations,
-            data_yaml_path=data_yaml,
-        )
-        targets = dataset.annotations[str(Path(images) / "a.png")]
-        predictions = KeyPoints(
-            xy=targets.xy.copy(),
-            class_id=np.array([0]),
-            detection_confidence=np.array([0.9]),
-        )
-        metric = KeyPointMeanAveragePrecision(sigmas=[0.25, 0.25, 0.25])
+    result = metric.update(predictions, targets).compute()
 
-        result = metric.update(predictions, targets).compute()
-
-        assert result.map50_95 == pytest.approx(1.0)
+    assert result.map50_95 == pytest.approx(1.0)
 
 
 class TestYoloPoseBoxValidation:
@@ -1208,39 +1203,34 @@ class TestKeyPointsToYoloPoseBoxHandling:
             )
 
 
-class TestSaveYoloPoseAnnotations:
-    """Tests for writing the label files of a keypoint dataset."""
+def test_writes_no_label_when_a_later_annotation_is_malformed(tmp_path: Path) -> None:
+    """Every annotation is checked before the first label file is written."""
+    image_paths = []
+    for name in ("a.png", "b.png"):
+        Image.new("RGB", (200, 100)).save(tmp_path / name)
+        image_paths.append(str(tmp_path / name))
+    good = KeyPoints(
+        xy=np.array([[[50.0, 30.0]]], dtype=np.float32), class_id=np.array([0])
+    )
+    malformed = KeyPoints(
+        xy=np.array([[[50.0, 30.0]]], dtype=np.float32),
+        class_id=np.array([0]),
+        data={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([2.0])},
+    )
+    dataset = KeyPointsDataset(
+        classes=["person"],
+        images=image_paths,
+        annotations={image_paths[0]: good, image_paths[1]: malformed},
+        keypoint_count=1,
+    )
+    labels = tmp_path / "labels"
 
-    def test_writes_no_label_when_a_later_annotation_is_malformed(
-        self, tmp_path: Path
-    ) -> None:
-        """Every annotation is checked before the first label file is written."""
-        image_paths = []
-        for name in ("a.png", "b.png"):
-            Image.new("RGB", (200, 100)).save(tmp_path / name)
-            image_paths.append(str(tmp_path / name))
-        good = KeyPoints(
-            xy=np.array([[[50.0, 30.0]]], dtype=np.float32), class_id=np.array([0])
+    with pytest.raises(ValueError, match=re.escape("b.png")):
+        save_yolo_pose_annotations(
+            dataset=dataset, annotations_directory_path=str(labels)
         )
-        malformed = KeyPoints(
-            xy=np.array([[[50.0, 30.0]]], dtype=np.float32),
-            class_id=np.array([0]),
-            data={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([2.0])},
-        )
-        dataset = KeyPointsDataset(
-            classes=["person"],
-            images=image_paths,
-            annotations={image_paths[0]: good, image_paths[1]: malformed},
-            keypoint_count=1,
-        )
-        labels = tmp_path / "labels"
 
-        with pytest.raises(ValueError, match=re.escape("b.png")):
-            save_yolo_pose_annotations(
-                dataset=dataset, annotations_directory_path=str(labels)
-            )
-
-        assert not labels.exists()
+    assert not labels.exists()
 
 
 class TestFlipIdx:
@@ -1328,7 +1318,7 @@ class TestFlipIdx:
 def test_save_pose_data_yaml_creates_parents_and_content(tmp_path: Path) -> None:
     """Verify save_pose_data_yaml creates directories and writes metadata."""
     from supervision.dataset.formats.yolo_pose import save_pose_data_yaml
-    from supervision.utils.file import read_yaml_file
+    from supervision.io.file import read_yaml_file
 
     yaml_path = tmp_path / "deeply" / "nested" / "pose_data.yaml"
     classes = ["athlete"]

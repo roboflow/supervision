@@ -33,7 +33,7 @@ from rich.console import Console
 from rich.table import Table
 
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 # Width of the results table; the table and console share it so they line up.
 REPORT_WIDTH = 110

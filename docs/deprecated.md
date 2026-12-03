@@ -8,12 +8,54 @@ status: deprecated
 These features are phased out due to better alternatives or potential issues in future versions. Deprecated functionalities are typically supported for multiple subsequent releases, providing time for users to transition to updated methods.
 
 - `sv.box_non_max_suppression`, `sv.mask_non_max_suppression`, `sv.oriented_box_non_max_suppression`, `sv.box_soft_non_max_suppression`, `sv.mask_soft_non_max_suppression`, `sv.oriented_box_soft_non_max_suppression` and `sv.box_weighted_box_fusion` are deprecated in `supervision-0.33.0` and will be removed in `supervision-0.36.0`. Use `sv.Detections.with_nms`, `with_soft_nms` or `with_fusion`. For five-column predictions, omit `class_id` and pass `class_agnostic=True`. Pass the original `overlap_metric` explicitly. Use `overlap_on="mask"` for mask suppression or `overlap_on="box"` for box or oriented-box suppression. Fusion supports axis-aligned boxes, oriented boxes and masks. Use `overlap_on="mask"` (the default for detections with masks) to fuse by mask overlap, or `overlap_on="box"` to fuse axis-aligned detections by their boxes and unite their masks. Detections carrying both masks and oriented boxes are unsupported by fusion. To fuse the predictions of several models, use `sv.Detections.fuse(model_a, model_b)`, or pass `sources` and `num_models` to `with_fusion` so that each model contributes at most one detection to a cluster; `source_weights` weights the models. Pass `box_weights="uniform"` to average the members equally when no source weights are set. Changing weights can change which detections join a cluster. To retain the surviving row indices, set `detections.data["index"] = np.arange(len(detections))` before `with_nms` and read `data["index"]` afterwards. To retrieve all decayed Soft-NMS scores, pass `score_threshold=None` and read the returned `confidence`. `sv.box_non_max_merge`, `sv.mask_non_max_merge` and `sv.oriented_box_non_max_merge` stay: they are the public way to get merge groups.
-- Importing from `supervision.detection.utils.iou_and_nms` is deprecated in `supervision-0.33.0` and will be removed in `supervision-0.36.0`. Import the IoU functions and overlap enums from `supervision.detection.utils.iou`, and the suppression, merge and fusion functions from `supervision.detection.utils.nms`. Names exported from the top-level `supervision` package are not affected.
-- Passing `overlap_metric` or `mask_dimension` positionally to [`sv.mask_non_max_merge`](https://supervision.roboflow.com/latest/detection/utils/iou_and_nms/#supervision.detection.utils.nms.mask_non_max_merge) is deprecated in `supervision-0.30.0` and will be removed in `supervision-0.33.0`. Pass both by keyword instead.
+- Importing from `supervision.detection.utils.iou_and_nms` is deprecated in `supervision-0.33.0` and will be removed in `supervision-0.36.0`. Import the IoU functions and overlap enums from `supervision.detection.overlap.iou`, and the suppression, merge and fusion functions from `supervision.detection.overlap.nms`. Names exported from the top-level `supervision` package are not affected.
+- The detection modules moved into theme packages. Importing from the old paths is deprecated in `supervision-0.33.0` and will be removed in `supervision-0.36.0`; [Moved detection modules](#moved-detection-modules) shows where each one went. Legacy modules warn when a name is read from them and return the same objects as their new paths. Names exported from the top-level `supervision` package are not affected.
+- The `supervision.draw.base` and `supervision.draw.utils` modules and the image, video, file, conversion, notebook and window modules of `supervision.utils` moved into the `supervision.image`, `supervision.video`, `supervision.draw` and `supervision.io` packages. Importing from the old paths is deprecated in `supervision-0.33.0` and will be removed in `supervision-0.36.0`; [Moved image, video, drawing and io modules](#moved-image-video-drawing-and-io-modules) shows where each one went. Legacy modules warn when a name is read from them and return the same objects as their new paths. Names exported from the top-level `supervision` package are not affected.
+- Passing `overlap_metric` or `mask_dimension` positionally to [`sv.mask_non_max_merge`](https://supervision.roboflow.com/latest/detection/utils/iou_and_nms/#supervision.detection.overlap.nms.mask_non_max_merge) is deprecated in `supervision-0.30.0` and will be removed in `supervision-0.33.0`. Pass both by keyword instead.
 - Passing a `list[sv.Color]` as `color` or `text_color` to `sv.VertexLabelAnnotator` is deprecated in `supervision-0.32.0` and will be removed in `supervision-0.35.0`. Pass a single `sv.Color`, or a `sv.ColorPalette` together with `color_lookup=sv.ColorLookup.KEYPOINT`.
 - `resolve_color`, `resolve_color_idx`, and `get_color_by_index` in `supervision.annotators.utils` are deprecated in `supervision-0.32.0` and will be removed in `supervision-0.35.0`. `resolve_color` is also still importable from `supervision.annotators.core`; that copy is deprecated in `supervision-0.32.0` too and will be removed in `supervision-0.35.0`. Pass a `sv.ColorPalette` with `color_lookup` to the annotators instead.
 - `load_coco_annotations` imported from `supervision.dataset.core` and `get_detection_size_category` imported from `supervision.metrics.mean_average_recall` are deprecated in `supervision-0.32.0` and will be removed in `supervision-0.35.0`. Import them from `supervision.dataset.formats.coco` and `supervision.metrics.utils.object_size`.
 - Omitting `mask_rasterizer` in `sv.DetectionDataset.from_coco` for files with polygon segmentation is deprecated in `supervision-0.32.0`. The default changes from `"supervision"` to `"pycocotools"` no earlier than `supervision-0.35.0`. Pass `mask_rasterizer` explicitly.
+
+### Moved detection modules
+
+Deprecated in `supervision-0.33.0`, removed in `supervision-0.36.0`. Module paths are relative to `supervision`.
+
+| Old module                         | New module                                                                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `detection.utils.boxes`            | `detection.shapes.boxes`                                                                                                                                |
+| `detection.utils.converters`       | `detection.shapes.converters`                                                                                                                           |
+| `detection.utils.masks`            | `detection.shapes.masks`                                                                                                                                |
+| `detection.utils.polygons`         | `detection.shapes.polygons`                                                                                                                             |
+| `detection.compact_mask`           | `detection.shapes.compact_mask`                                                                                                                         |
+| `detection.utils.iou`              | `detection.overlap.iou`                                                                                                                                 |
+| `detection.utils.nms`              | `detection.overlap.nms`                                                                                                                                 |
+| `detection.utils.matching`         | `detection.overlap.matching`                                                                                                                            |
+| `detection.line_zone`              | `detection.zones.line_zone`                                                                                                                             |
+| `detection.tools.polygon_zone`     | `detection.zones.polygon_zone`                                                                                                                          |
+| `detection.vlm`                    | `detection.inference.vlm`                                                                                                                               |
+| `detection.utils.vlms`             | `detection.inference.vlms`                                                                                                                              |
+| `detection.tools.inference_slicer` | `detection.inference.inference_slicer`                                                                                                                  |
+| `detection.tools.transformers`     | `detection.inference.transformers`                                                                                                                      |
+| `detection.tools.smoother`         | `detection.smoother`                                                                                                                                    |
+| `detection.tools.csv_sink`         | `io.csv_sink`                                                                                                                                           |
+| `detection.tools.json_sink`        | `io.json_sink`                                                                                                                                          |
+| `detection.utils.internal`         | split: connector helpers in `detection.inference.adapters`, merge and data helpers in `detection._data`, `cross_product` in `detection.zones.line_zone` |
+
+### Moved image, video, drawing and io modules
+
+Deprecated in `supervision-0.33.0`, removed in `supervision-0.36.0`. Module paths are relative to `supervision`. `draw.color` stays where it is.
+
+| Old module           | New module                                                                                                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `draw.base`          | `image.types`                                                                                                                                                                    |
+| `draw.utils`         | `draw.primitives`                                                                                                                                                                |
+| `utils.conversion`   | `image.conversion`                                                                                                                                                               |
+| `utils.file`         | `io.file`                                                                                                                                                                        |
+| `utils.image`        | split: pixel operations in `image.ops`, `ImageSink` in `image.sink`, `load_image_from_url` in `image.url`                                                                        |
+| `utils.image_window` | `image.window`                                                                                                                                                                   |
+| `utils.notebook`     | `image.notebook`                                                                                                                                                                 |
+| `utils.video`        | split: `VideoInfo` in `video.info`, `VideoSink` in `video.sink`, `get_video_frames_generator` in `video.frames`, `process_video` in `video.process`, `FPSMonitor` in `video.fps` |
 
 # Removed
 
@@ -31,8 +73,8 @@ These features are phased out due to better alternatives or potential issues in 
 - `overlay_image` in `supervision.utils.image` was removed as of `supervision-0.31.0`.
 - `ensure_cv2_image_for_annotation`, `ensure_pil_image_for_annotation`, and `ensure_cv2_image_for_processing` in `supervision.utils.conversion` were removed as of `supervision-0.31.0`.
 - The keypoint validation utilities `validate_keypoint_confidence` and `validate_keypoints_fields` in `supervision.validators` were removed as of `supervision-0.31.0`.
-- The `normalized_xyxy` argument of [`sv.denormalize_boxes`](https://supervision.roboflow.com/latest/detection/utils/boxes/#supervision.detection.utils.boxes.denormalize_boxes) was removed as of `supervision-0.31.0`. Use `xyxy` instead.
-- The `supervision.dataset.utils` import path for `sv.rle_to_mask` and `sv.mask_to_rle` was removed as of `supervision-0.31.0`. Import from `supervision.detection.utils.converters` (or top-level `sv.rle_to_mask`/`sv.mask_to_rle`) instead.
+- The `normalized_xyxy` argument of [`sv.denormalize_boxes`](https://supervision.roboflow.com/latest/detection/utils/boxes/#supervision.detection.shapes.boxes.denormalize_boxes) was removed as of `supervision-0.31.0`. Use `xyxy` instead.
+- The `supervision.dataset.utils` import path for `sv.rle_to_mask` and `sv.mask_to_rle` was removed as of `supervision-0.31.0`. Import from `supervision.detection.shapes.converters` (or top-level `sv.rle_to_mask`/`sv.mask_to_rle`) instead.
 - `sv.LMM` was removed as of `supervision-0.31.0`. Use `sv.VLM` instead.
 - [`sv.Detections.from_lmm`](https://supervision.roboflow.com/latest/detection/core/#supervision.detection.core.Detections.from_vlm) was removed as of `supervision-0.31.0`. Use `sv.Detections.from_vlm` instead.
 - The legacy `MeanAveragePrecision` class in `supervision.metrics.detection` was removed as of `supervision-0.31.0`. Use `supervision.metrics.mean_average_precision.MeanAveragePrecision` (`sv.metrics.MeanAveragePrecision`) instead, which matches `pycocotools`.
@@ -49,13 +91,13 @@ These features are phased out due to better alternatives or potential issues in 
 
 ### 0.24.0
 
-- The `frame_resolution_wh ` parameter in [`sv.PolygonZone`](detection/tools/polygon_zone.md/#supervision.detection.tools.polygon_zone.PolygonZone) has been removed.
+- The `frame_resolution_wh ` parameter in [`sv.PolygonZone`](detection/tools/polygon_zone.md/#supervision.detection.zones.polygon_zone.PolygonZone) has been removed.
 - Supervision installation methods `"headless"` and `"desktop"` were removed, as they are no longer needed. `pip install supervision[headless]` will install the base library and harmlessly warn of non-existent extras.
 
 ### 0.23.0
 
 - The `track_buffer`, `track_thresh`, and `match_thresh` parameters in `ByteTrack` are deprecated and were removed as of `supervision-0.23.0`. Use `lost_track_buffer,` `track_activation_threshold`, and `minimum_matching_threshold` instead.
-- The `triggering_position ` parameter in [`sv.PolygonZone`](detection/tools/polygon_zone.md/#supervision.detection.tools.polygon_zone.PolygonZone) was removed as of `supervision-0.23.0`. Use `triggering_anchors` instead.
+- The `triggering_position ` parameter in [`sv.PolygonZone`](detection/tools/polygon_zone.md/#supervision.detection.zones.polygon_zone.PolygonZone) was removed as of `supervision-0.23.0`. Use `triggering_anchors` instead.
 
 ### 0.22.0
 
@@ -67,4 +109,4 @@ These features are phased out due to better alternatives or potential issues in 
 - The method `sv.Color.blue()` was removed as of `supervision-0.22.0`. Use the constant `sv.Color.BLUE` instead.
 - The method `sv.ColorPalette.default()` was removed as of `supervision-0.22.0`. Use the constant [`ColorPalette.DEFAULT`](utils/draw.md/#supervision.draw.color.ColorPalette.DEFAULT) instead.
 - `sv.BoxAnnotator` was removed as of `supervision-0.22.0`, however `sv.BoundingBoxAnnotator` was immediately renamed to `sv.BoxAnnotator`. Use [`BoxAnnotator`](detection/annotators.md/#supervision.annotators.core.BoxAnnotator) and [`LabelAnnotator`](detection/annotators.md/#supervision.annotators.core.LabelAnnotator) instead of the old `sv.BoxAnnotator`.
-- The method `sv.FPSMonitor.__call__` was removed as of `supervision-0.22.0`. Use the attribute [`sv.FPSMonitor.fps`](utils/video.md/#supervision.utils.video.FPSMonitor.fps) instead.
+- The method `sv.FPSMonitor.__call__` was removed as of `supervision-0.22.0`. Use the attribute [`sv.FPSMonitor.fps`](utils/video.md/#supervision.video.fps.FPSMonitor.fps) instead.
