@@ -1,8 +1,9 @@
 """Measure frames per second while processing.
 
-Purpose: Provide `FPSMonitor`. Scope: Record tick times and report the rolling rate.
-Usage: Call `tick` per frame and read `fps`. Outputs: A float rate. Failure: None. Used
-by: The package-level video API.
+Purpose: Provide :class:`~supervision.video.fps.FPSMonitor`. Scope: Record tick times
+and report the rolling rate. Usage: Call :meth:`~supervision.video.fps.FPSMonitor.tick`
+per frame and read the `fps` property. Outputs: A float rate. Failure: The sample size
+must be between zero and `sys.maxsize` inclusive. Used by: The package-level video API.
 """
 
 from __future__ import annotations
@@ -15,10 +16,15 @@ class FPSMonitor:
     """A class for monitoring frames per second (FPS) to benchmark latency."""
 
     def __init__(self, sample_size: int = 30) -> None:
-        """
+        """Create a rolling frame-rate monitor with a bounded sample window.
+
         Args:
             sample_size: The maximum number of observations for latency
-                benchmarking.
+                benchmarking, from zero to `sys.maxsize` inclusive.
+
+        Raises:
+            ValueError: If the sample size is negative and fits in a Python index.
+            OverflowError: If the sample size is outside the Python index range.
 
         Examples:
             ```python

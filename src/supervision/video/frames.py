@@ -1,9 +1,10 @@
 """Iterate over the frames of a video file.
 
-Purpose: Provide `get_video_frames_generator`. Scope: Validate the requested range,
-seek, decode frames and optionally prefetch them on a reader thread. Usage: Iterate over
-the generator. Outputs: BGR frames as NumPy arrays. Failure: Invalid ranges and
-unreadable files raise errors. Used by: The package-level video API and `process_video`.
+Purpose: Provide :func:`~supervision.video.frames.get_video_frames_generator`.
+Scope: Validate the requested range, seek, decode frames and optionally prefetch
+them on a reader thread. Usage: Iterate over the generator. Outputs: BGR frames as
+NumPy arrays. Failure: Invalid ranges and unreadable files raise errors. Used by:
+The package-level video API and :func:`~supervision.video.process.process_video`.
 """
 
 from __future__ import annotations

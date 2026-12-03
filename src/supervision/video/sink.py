@@ -1,9 +1,11 @@
 """Write video frames to a file through a context manager.
 
-Purpose: Provide `VideoSink`. Scope: Open a writer for a target path from a `VideoInfo`
-and append frames. Usage: Open a `VideoSink` and call `write_frame`. Outputs: A video
-file. Failure: Writer errors raise at the OpenCV boundary. Used by: The package-level
-video API and `process_video`.
+Purpose: Provide :class:`~supervision.video.sink.VideoSink`.
+Scope: Open a writer for a target path from :class:`~supervision.video.info.VideoInfo`
+and append frames. Usage: Open a sink and call
+:meth:`~supervision.video.sink.VideoSink.write_frame`. Outputs: A video file.
+Failure: An unopened writer raises an error. Used by: The package-level video API
+and :func:`~supervision.video.process.process_video`.
 """
 
 from __future__ import annotations

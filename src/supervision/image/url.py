@@ -1,8 +1,8 @@
 """Load images from URLs with a local download cache.
 
-Purpose: Provide the network and cache operations behind `load_image_from_url`. Scope:
+Purpose: Provide :func:`~supervision.image.url.load_image_from_url`. Scope:
 Normalize HTTP(S) URLs, manage cached download bytes and decode them through the image
-backend. Usage: Call `load_image_from_url` with an HTTP(S) URL. Outputs: A NumPy image.
+backend. Usage: Pass an HTTP(S) URL. Outputs: A NumPy image.
 Failure: Invalid URLs and undecodable data raise errors; downloads can also fail at the
 underlying network or filesystem boundary. Used by: The package-level image loader API.
 """

@@ -1,7 +1,12 @@
+"""Verify the import graph of the theme modules."""
+
 from __future__ import annotations
 
 import ast
+from importlib.util import resolve_name
 from pathlib import Path
+
+import pytest
 
 import supervision
 
@@ -10,9 +15,9 @@ THEME_PACKAGES = ("image", "io", "draw", "video")
 LEAF_MODULES = ("supervision.draw.color", "supervision.image.types")
 
 
-def _module_name(path: Path) -> str:
+def _module_name(path: Path, package_root: Path) -> str:
     """Return the dotted module name of a source file under the package root."""
-    relative = path.relative_to(PACKAGE_ROOT.parent).with_suffix("")
+    relative = path.relative_to(package_root.parent).with_suffix("")
     return ".".join(relative.parts)
 
 
@@ -46,29 +51,34 @@ def _module_level_statements(body: list[ast.stmt]) -> list[ast.stmt]:
     return statements
 
 
-def _imported_modules(path: Path, known: set[str]) -> set[str]:
+def _imported_modules(path: Path, package: str, known: set[str]) -> set[str]:
     """Return the known modules that a file imports at module level."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     imported: set[str] = set()
     for node in _module_level_statements(tree.body):
         if isinstance(node, ast.Import):
             imported.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            imported.add(node.module)
-            imported.update(f"{node.module}.{alias.name}" for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            module = resolve_name("." * node.level + (node.module or ""), package)
+            imported.add(module)
+            imported.update(f"{module}.{alias.name}" for alias in node.names)
     return imported & known
 
 
-def _import_graph() -> dict[str, set[str]]:
-    """Map each module of the theme packages to the theme modules it imports."""
+def _import_graph(package_root: Path = PACKAGE_ROOT) -> dict[str, set[str]]:
+    """Map direct imports between theme modules, excluding package initializers."""
     files = sorted(
         path
         for package in THEME_PACKAGES
-        for path in (PACKAGE_ROOT / package).glob("*.py")
+        for path in (package_root / package).glob("*.py")
         if path.name != "__init__.py"
     )
-    known = {_module_name(path) for path in files}
-    return {_module_name(path): _imported_modules(path, known) for path in files}
+    modules = {_module_name(path, package_root): path for path in files}
+    known = set(modules)
+    return {
+        module: _imported_modules(path, module.rpartition(".")[0], known)
+        for module, path in modules.items()
+    }
 
 
 def _find_cycle(graph: dict[str, set[str]]) -> list[str]:
@@ -100,8 +110,7 @@ def _find_cycle(graph: dict[str, set[str]]) -> list[str]:
 
 
 class TestThemePackageImportGraph:
-    """The `image`, `draw`, `io` and `video` packages must not import each other in a
-    ring."""
+    """Check direct imports among the theme modules for cycles and leaf edges."""
 
     def test_module_level_imports_have_no_cycle(self) -> None:
         """Module-level imports among `image`, `draw`, `io` and `video` form no
@@ -119,3 +128,33 @@ class TestThemePackageImportGraph:
         imports = {module: graph[module] for module in LEAF_MODULES}
 
         assert imports == {module: set() for module in LEAF_MODULES}
+
+    @pytest.mark.parametrize(
+        "back_edge",
+        [
+            pytest.param("from supervision.image import ops", id="absolute"),
+            pytest.param("from ..image import ops", id="relative-package"),
+            pytest.param("from ..image.ops import crop_image", id="relative-module"),
+        ],
+    )
+    def test_detects_cycles_with_absolute_and_relative_imports(
+        self, tmp_path: Path, back_edge: str
+    ) -> None:
+        """Report a module cycle even when its back edge uses a relative import."""
+        package_root = tmp_path / "supervision"
+        image = package_root / "image"
+        draw = package_root / "draw"
+        image.mkdir(parents=True)
+        draw.mkdir()
+        (image / "ops.py").write_text(
+            "from supervision.draw import color\n", encoding="utf-8"
+        )
+        (draw / "color.py").write_text(back_edge + "\n", encoding="utf-8")
+
+        cycle = _find_cycle(_import_graph(package_root))
+
+        assert cycle == [
+            "supervision.draw.color",
+            "supervision.image.ops",
+            "supervision.draw.color",
+        ]

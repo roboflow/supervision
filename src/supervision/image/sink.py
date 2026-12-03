@@ -1,10 +1,11 @@
 """Save sequential images to a directory through a context manager.
 
-Purpose: Provide `ImageSink`, the file-writing half of image workflows. Scope: Create
-the target directory and write each frame with the supplied filename or its configured
-name pattern. Usage: Open an `ImageSink` for a target directory and call `save_image`
-for each frame. Outputs: Image files on disk. Failure: Writes can fail at the filesystem
-boundary and raise errors. Used by: The package-level image sink API.
+Purpose: Provide :class:`~supervision.image.sink.ImageSink`. Scope: Create the
+target directory and write each frame with the supplied filename or its configured
+name pattern. Usage: Open a sink for a target directory and call
+:meth:`~supervision.image.sink.ImageSink.save_image` for each frame. Outputs: Image
+files on disk. Failure: Filesystem write failures can raise errors. Used by: The
+package-level image sink API.
 """
 
 from __future__ import annotations

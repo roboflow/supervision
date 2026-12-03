@@ -1,10 +1,12 @@
-"""Run a callback over every frame of a video and write the result.
+"""Run a callback over video frames and write the result.
 
-Purpose: Provide `process_video`. Scope: Read frames, call the callback, write frames
-and mux the source audio, optionally with reader and writer threads. Usage: Call
-`process_video` with source, target and callback. Outputs: A video file. Failure:
-Callback and I/O errors propagate after the workers stop. Used by: The package-level
-video API.
+Purpose: Provide :func:`~supervision.video.process.process_video`. Scope: Read and write
+frames on worker threads and apply the callback up to the requested frame limit. Usage:
+Call with a source path, target path and callback. Outputs: A processed video with best-
+effort audio remuxing when requested. Failure: Setup errors propagate before processing.
+After worker shutdown, a callback error takes precedence over reader and writer errors,
+which are reported as `RuntimeError` when raised. Failed audio remuxing logs a warning
+and leaves the processed video without audio. Used by: The package-level video API.
 """
 
 from __future__ import annotations

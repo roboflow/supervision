@@ -1,9 +1,11 @@
 """Read video metadata and measure frame rates.
 
-Purpose: Provide `VideoInfo` and the timing probes behind it. Scope: Open a video, read
-its size, frame count and a plausible frame rate. Usage: Call
-`VideoInfo.from_video_path`. Outputs: A `VideoInfo` dataclass. Failure: Unreadable files
-raise errors. Used by: The package-level video API, `VideoSink` and `process_video`.
+Purpose: Provide :class:`~supervision.video.info.VideoInfo` and its timing probes.
+Scope: Open a video and read its size, frame count and a plausible frame rate.
+Usage: Call :meth:`~supervision.video.info.VideoInfo.from_video_path`.
+Outputs: Video metadata. Failure: Unreadable files raise errors.
+Used by: The package-level video API, :class:`~supervision.video.sink.VideoSink` and
+:func:`~supervision.video.process.process_video`.
 """
 
 from __future__ import annotations

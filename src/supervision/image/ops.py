@@ -106,8 +106,9 @@ def _composite_coverage_over_bgra(
     """Composite drawn colors over a BGRA scene in place, by coverage times opacity.
 
     Only the bounding box of the covered pixels is composited, so pixels outside the
-    drawn shapes are left untouched. Unlike `_fill_over_bgra`, colors may vary per
-    pixel and coverage may be fractional (anti-aliased edges).
+    drawn shapes are left untouched. Colors may vary per pixel and coverage may
+    be fractional (anti-aliased edges). For a uniform fill, use
+    :func:`~supervision.draw.primitives._fill_over_bgra`.
 
     Args:
         scene: BGRA scene of shape `(H, W, 4)`, modified in place.
