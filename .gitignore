@@ -176,6 +176,7 @@ examples/compact_mask/results_*
 .claude/logs/
 .claude/state/
 .claude/worktrees/
+.opencode-rig/
 .developments/
 .plans/
 .notes/
