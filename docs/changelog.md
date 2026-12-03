@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.DetectionDataset.from_coco` now loads a COCO file in which two categories have the same name, giving each category its own class as `sv.DetectionDataset.from_yolo` already does. Loading raised `ValueError: Detections class_id must be a subset of source_to_target_mapping keys` when an annotation used the one listed first, and `sv.get_coco_class_index_mapping` returned a mapping with a class index missing. ([#3123](https://github.com/roboflow/supervision/pull/3123))
+
 - Fixed importing `supervision` and collecting tracker-ID tests with NumPy 1.21.2. ([#3137](https://github.com/roboflow/supervision/pull/3137))
 
 - The detection modules moved into theme packages: `supervision.detection.shapes` (`boxes`, `converters`, `masks`, `polygons`, `compact_mask`), `supervision.detection.overlap` (`iou`, `nms`, `matching`), `supervision.detection.zones` (`line_zone`, `polygon_zone`), `supervision.detection.inference` (`vlm`, `vlms`, `inference_slicer`, `transformers`), `supervision.detection.smoother` and `supervision.io` (`csv_sink`, `json_sink`). The legacy modules re-export the same objects and warn when a name is read from them. The old paths are deprecated in `supervision-0.33.0` and removed in `supervision-0.36.0`. Names exported from the top-level `supervision` package are unchanged. See [deprecated](deprecated.md). ([#3128](https://github.com/roboflow/supervision/pull/3128))

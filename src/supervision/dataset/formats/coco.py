@@ -93,6 +93,12 @@ def build_coco_class_index_mapping(
     omitted from the resulting mapping. Every name in ``target_classes`` must exist in
     ``coco_categories``; otherwise, a ``KeyError`` is raised.
 
+    Categories that share a name are matched in ascending id order: the n-th
+    occurrence of the name in ``target_classes`` takes the n-th category with it.
+    When ``target_classes`` repeats a name more often than ``coco_categories`` has
+    categories with it, the surplus occurrences reuse the last of those categories,
+    so its id maps to the index of the last occurrence.
+
     Args:
         coco_categories: List of COCO category dictionaries, each containing
             ``id`` and ``name`` keys.
@@ -120,13 +126,21 @@ def build_coco_class_index_mapping(
 
         ```
     """
-    source_class_to_index = {
-        category["name"]: category["id"] for category in coco_categories
-    }
-    return {
-        source_class_to_index[target_class_name]: target_class_index
-        for target_class_index, target_class_name in enumerate(target_classes)
-    }
+    category_ids_by_name: dict[str, list[int]] = {}
+    for category in sorted(coco_categories, key=lambda category: category["id"]):
+        category_ids_by_name.setdefault(category["name"], []).append(category["id"])
+
+    class_index_mapping: dict[int, int] = {}
+    for target_class_index, target_class_name in enumerate(target_classes):
+        category_ids = category_ids_by_name[target_class_name]
+        # Categories may share a name. Hand their ids out in ascending order so each
+        # one gets its own class index, and keep the last id for any further repeats
+        # of the name in `target_classes`.
+        category_id = category_ids[0]
+        if len(category_ids) > 1:
+            category_ids.pop(0)
+        class_index_mapping[category_id] = target_class_index
+    return class_index_mapping
 
 
 def classes_to_coco_categories(classes: list[str]) -> list[CocoDict]:

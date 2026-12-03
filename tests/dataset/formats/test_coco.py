@@ -16,6 +16,7 @@ from supervision.dataset.formats.coco import (
     coco_annotations_to_detections,
     coco_annotations_to_masks,
     coco_categories_to_classes,
+    get_coco_class_index_mapping,
     group_coco_annotations_by_image_id,
     load_coco_annotations,
 )
@@ -1082,6 +1083,24 @@ def test_coco_annotations_to_detections(
             {3: 1, 1: 0},
             DoesNotRaise(),
         ),  # two coco categories with missing category
+        pytest.param(
+            [
+                {"id": 2, "name": "car"},
+                {"id": 1, "name": "car"},
+                {"id": 3, "name": "person"},
+            ],
+            ["car", "car", "person"],
+            {1: 0, 2: 1, 3: 2},
+            DoesNotRaise(),
+            id="categories-sharing-a-name-keep-their-own-index",
+        ),
+        pytest.param(
+            [{"id": 1, "name": "car"}, {"id": 2, "name": "car"}],
+            ["car", "car", "car"],
+            {1: 0, 2: 2},
+            DoesNotRaise(),
+            id="surplus-target-names-reuse-the-last-category",
+        ),
     ],
 )
 def test_build_coco_class_index_mapping(
@@ -1095,6 +1114,52 @@ def test_build_coco_class_index_mapping(
             coco_categories=coco_categories, target_classes=target_classes
         )
         assert result == expected_result
+
+
+class TestCocoCategoriesSharingAName:
+    @staticmethod
+    def _write_annotations(tmp_path: Path) -> Path:
+        """Write a COCO file whose categories 1 and 2 are both named `car`."""
+        annotations_path = tmp_path / "annotations.json"
+        coco_data = {
+            "categories": [
+                {"id": 1, "name": "car"},
+                {"id": 2, "name": "car"},
+                {"id": 3, "name": "person"},
+            ],
+            "images": [{"id": 1, "file_name": "image.jpg", "width": 40, "height": 40}],
+            "annotations": [
+                {"id": 1, "image_id": 1, "category_id": 1, "bbox": [0, 0, 8, 8]},
+                {"id": 2, "image_id": 1, "category_id": 2, "bbox": [20, 0, 8, 8]},
+                {"id": 3, "image_id": 1, "category_id": 3, "bbox": [10, 20, 8, 8]},
+            ],
+        }
+        annotations_path.write_text(json.dumps(coco_data), encoding="utf-8")
+        return annotations_path
+
+    def test_loads_each_category_as_its_own_class(self, tmp_path: Path) -> None:
+        """Annotations of both same-named categories load, as they do from YOLO."""
+        images_directory = tmp_path / "images"
+        images_directory.mkdir()
+        annotations_path = self._write_annotations(tmp_path)
+
+        classes, _, annotations = load_coco_annotations(
+            images_directory_path=str(images_directory),
+            annotations_path=str(annotations_path),
+        )
+
+        detections = annotations[str(images_directory / "image.jpg")]
+        assert classes == ["car", "car", "person"]
+        assert detections.class_id is not None
+        assert detections.class_id.tolist() == [0, 1, 2]
+
+    def test_class_index_mapping_keeps_every_category(self, tmp_path: Path) -> None:
+        """No class index is dropped for a category that repeats a name."""
+        annotations_path = self._write_annotations(tmp_path)
+
+        result = get_coco_class_index_mapping(str(annotations_path))
+
+        assert result == {0: 1, 1: 2, 2: 3}
 
 
 def test_load_coco_annotations_infers_masks_from_segmentation_field(
