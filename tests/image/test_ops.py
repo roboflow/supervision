@@ -1112,6 +1112,29 @@ class TestCropImageEmptyResult:
         # then
         assert np.asarray(cropped).shape == (2, 0)
 
+    @pytest.mark.parametrize(
+        "xyxy",
+        [
+            pytest.param((5, 1, 2, 3), id="reversed-x"),
+            pytest.param((2, 3, 5, 1), id="reversed-y"),
+            pytest.param((5, 3, 2, 1), id="reversed-both"),
+        ],
+    )
+    def test_undecorated_pillow_crop_matches_numpy_for_reversed_box(
+        self, xyxy: tuple[int, int, int, int]
+    ) -> None:
+        """A reversed Pillow crop preserves the NumPy slice dimensions."""
+        crop = crop_image.__wrapped__  # type: ignore[attr-defined]
+        pixels = np.arange(24, dtype=np.uint8).reshape(4, 6)
+        image = Image.fromarray(pixels)
+        left, top, right, bottom = xyxy
+        expected_size = pixels[top:bottom, left:right].shape[::-1]
+
+        cropped = crop(image, xyxy)
+
+        assert isinstance(cropped, Image.Image)
+        assert cropped.size == expected_size
+
 
 @pytest.mark.parametrize("as_pillow", [False, True])
 @pytest.mark.parametrize(

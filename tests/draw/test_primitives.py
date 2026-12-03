@@ -97,14 +97,11 @@ def bgr16_samples() -> tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]]:
     return image, expected
 
 
-@pytest.mark.skipif(
-    cv2.BACKEND_NAME != "opencv", reason="Native 16-bit color PNG decode"
-)
-def test_draw_image_rounds_native_16_bit_color_png(
+def test_draw_image_rounds_16_bit_color_png(
     tmp_path: Path,
     bgr16_samples: tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]],
 ) -> None:
-    """Native OpenCV decodes a 16-bit color PNG before drawing rounds its samples."""
+    """Round the full samples of a 16-bit color PNG before drawing."""
     image, expected = bgr16_samples
     image_path = tmp_path / "rounding.png"
     assert cv2.imwrite(str(image_path), image)

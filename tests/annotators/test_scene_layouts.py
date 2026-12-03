@@ -1,6 +1,6 @@
 """Characterize contiguous NumPy scene layouts across drawing operations."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -12,6 +12,7 @@ import pytest
 from PIL import Image
 
 import supervision as sv
+from supervision import _cv2 as cv2
 from supervision.annotators.base import BaseAnnotator
 from supervision.config import KEYPOINT_COVARIANCE_DATA_FIELD, ORIENTED_BOX_COORDINATES
 from supervision.draw.primitives import (
@@ -331,14 +332,12 @@ DRAWERS = [
         ),
         id="edge",
     ),
-    # At half opacity the antialiased edge can differ by one unit.
     pytest.param(
         _Drawer(
             lambda opacity=1.0: _keypoint_draw(
                 sv.VertexEllipseAreaAnnotator(color=COLOR, sigma=2.0, opacity=opacity)
             ),
             opacities=OPACITIES,
-            opaque_atol=1,
         ),
         id="vertex-ellipse-area",
     ),
@@ -356,8 +355,6 @@ DRAWERS = [
                 sv.VertexEllipseHaloAnnotator(color=COLOR, sigma=2.0, opacity=opacity)
             ),
             opacities=OPACITIES,
-            # Float32 blending can leave opaque alpha just below 255 before truncation.
-            opaque_alpha_atol=1,
         ),
         id="vertex-ellipse-halo",
     ),
@@ -505,14 +502,11 @@ DRAWERS = [
     ),
 ]
 
-# These cases violate the indicated invariant on the current OpenCV backend.
-# Each drawer still runs every applicable invariant that passes.
-OMITTED = {
-    # Halo derives its coverage from luminance. Heat map and image pastes
-    # convert the overlay to luminance for gray destinations.
+# These cells have dedicated tests for behavior that differs from the indicated
+# general invariant.
+DEDICATED_CONTRACTS = {
+    # Heat map, icon, and image pastes draw in luminance (TestGrayUsesLuminance).
     "gray": {
-        ("halo", 1.0),
-        ("halo", 0.5),
         ("heat-map", 1.0),
         ("heat-map", 0.5),
         ("icon", 1.0),
@@ -520,39 +514,45 @@ OMITTED = {
         ("draw-image", 0.5),
         ("overlay-image", 1.0),
     },
-    # Native antialiasing differs from the BGRA blend by more than one unit.
-    "opaque-color": {
-        ("vertex-ellipse-area", 1.0),
-        ("vertex-ellipse-outline", 1.0),
-        ("joint-angle", 1.0),
-    },
-    # Filtering zero alpha leaves it zero. Crop borders paint while the crop
-    # interiors inherit the transparency of their source pixels.
+    # Filtering preserves zero alpha (TestFilterAlpha). Crop interiors inherit
+    # source alpha while borders paint (TestCropAlpha).
     "transparent-gain": {("blur", 1.0), ("pixelate", 1.0), ("crop", 1.0)},
-    # Faint halo coverage can change transparency where the BGR run rounds away
-    # the color change. Its visible colors also depend on the hidden input BGR.
+    # Equal faint coverage rounds to different BGR changes depending on the
+    # backdrop, so the halo is checked against two backdrops (TestHaloCoverage).
     "transparent-untouched": {("vertex-ellipse-halo", 1.0)},
-    "transparent-hidden": {("vertex-ellipse-halo", 1.0), ("vertex-ellipse-halo", 0.5)},
-    # These filters resample the existing alpha, which can lower it.
+    # Filtering can lower alpha by averaging nearby pixels (TestFilterAlpha).
     "mixed-gain": {("blur", 1.0), ("pixelate", 1.0)},
 }
 
 
 def _cases(
-    invariant: str = "", *, resized: bool | None = None, allocated: bool = False
+    invariant: str = "",
+    *,
+    resized: bool | None = None,
+    allocated: bool = False,
+    only: Iterable[str] | None = None,
 ) -> list[object]:
-    """Expand each drawer's opacity cases and select the passing cells."""
+    """Expand each drawer's opacity cases for a general invariant.
+
+    With ``only`` set, select the listed drawers' cells with a dedicated contract for
+    ``invariant``.
+    """
     cases: list[object] = []
-    omitted = OMITTED.get(invariant, set())
+    dedicated = DEDICATED_CONTRACTS.get(invariant, set())
     for parameter in DRAWERS:
         (drawer,) = parameter.values
         assert isinstance(drawer, _Drawer)
+        if only is not None and str(parameter.id) not in only:
+            continue
         if resized is not None and (drawer.output_hw != (SIZE, SIZE)) != resized:
             continue
         if allocated and drawer.returns_same_object:
             continue
         for opacity in drawer.opacities:
-            if (parameter.id, opacity) in omitted:
+            if only is not None:
+                if (parameter.id, opacity) not in dedicated:
+                    continue
+            elif (parameter.id, opacity) in dedicated:
                 continue
             case_id = parameter.id
             if len(drawer.opacities) > 1:
@@ -780,9 +780,10 @@ class TestMixedAlphaBgra:
     def test_untouched_pixels_are_bit_identical(
         self, drawer: _Drawer, opacity: float
     ) -> None:
-        """Preserve all channels of pixels the BGR draw leaves untouched."""
+        """Preserve all channels outside both BGR changes and transparent coverage."""
         # given
-        untouched = ~_touched(drawer, opacity)
+        _, transparent = _run(drawer, "bgra-transparent", opacity)
+        untouched = ~_touched(drawer, opacity) & (transparent[..., 3] == 0)
         original = _layout("bgra-mixed-alpha")
 
         # when
@@ -824,3 +825,108 @@ class TestMixedAlphaBgra:
         # then
         # Half-integer means can round either way after float32 normalization.
         np.testing.assert_allclose(result[..., 3], expected, atol=0.5, rtol=0)
+
+
+class TestGrayUsesLuminance:
+    @pytest.mark.parametrize("layout", ["gray-2d", "gray-3d"])
+    @pytest.mark.parametrize(
+        ("drawer_case", "opacity"),
+        _cases("gray", only=("heat-map", "icon", "draw-image", "overlay-image")),
+    )
+    def test_matches_luminance_of_bgr_run(
+        self, drawer: _Drawer, opacity: float, layout: str
+    ) -> None:
+        """Match the luminance of a BGR run on a scene whose channels equal the gray."""
+        # given
+        gray = _layout(layout)
+        replicated = np.repeat(gray.reshape(SIZE, SIZE, 1), 3, axis=2)
+        expected = cv2.cvtColor(drawer.factory(opacity)(replicated), cv2.COLOR_BGR2GRAY)
+
+        # when
+        _, result = _run(drawer, layout, opacity)
+
+        # then
+        np.testing.assert_allclose(
+            result.reshape(SIZE, SIZE), expected, rtol=0, atol=max(drawer.gray_atol, 1)
+        )
+
+
+class TestFilterAlpha:
+    @pytest.mark.parametrize(
+        ("drawer_case", "opacity"),
+        _cases("transparent-gain", only=("blur", "pixelate")),
+    )
+    def test_transparent_scene_stays_transparent(
+        self, drawer: _Drawer, opacity: float
+    ) -> None:
+        """Keep alpha at zero, because filtering never makes a pixel visible."""
+        # given
+        scene = _layout("bgra-transparent")
+
+        # when
+        result = drawer.factory(opacity)(scene)
+
+        # then
+        np.testing.assert_array_equal(result[..., 3], 0)
+
+    @pytest.mark.parametrize(
+        ("drawer_case", "opacity"), _cases("mixed-gain", only=("blur", "pixelate"))
+    )
+    def test_alpha_stays_within_input_range(
+        self, drawer: _Drawer, opacity: float
+    ) -> None:
+        """Average alpha inside the filtered region, never leaving its input range."""
+        # given
+        touched = _touched(drawer, opacity)
+        original = _layout("bgra-mixed-alpha")[..., 3][touched]
+
+        # when
+        _, result = _run(drawer, "bgra-mixed-alpha", opacity)
+
+        # then
+        filtered = result[..., 3][touched]
+        assert original.min() <= filtered.min()
+        assert filtered.max() <= original.max()
+
+
+class TestCropAlpha:
+    @pytest.mark.parametrize(
+        ("drawer_case", "opacity"), _cases("transparent-gain", only=("crop",))
+    )
+    def test_transparent_scene_keeps_copied_pixels_transparent(
+        self, drawer: _Drawer, opacity: float
+    ) -> None:
+        """Paint only the border visible; copied pixels keep their source alpha."""
+        # given
+        touched = _touched(drawer, opacity)
+
+        # when
+        _, result = _run(drawer, "bgra-transparent", opacity)
+
+        # then
+        alpha = result[..., 3]
+        assert np.all(alpha[~touched] == 0)
+        assert 0 < np.count_nonzero(alpha[touched]) < np.count_nonzero(touched)
+
+
+class TestHaloCoverage:
+    @pytest.mark.parametrize(
+        ("drawer_case", "opacity"),
+        _cases("transparent-untouched", only=("vertex-ellipse-halo",)),
+    )
+    def test_pixels_outside_every_bgr_draw_are_untouched(
+        self, drawer: _Drawer, opacity: float
+    ) -> None:
+        """Keep pixels that the BGR draw leaves alone on two different backdrops."""
+        # given
+        inverted = 249 - _layout("bgr")
+        touched = _touched(drawer, opacity) | np.any(
+            drawer.factory(opacity)(inverted.copy()) != inverted, axis=-1
+        )
+        original = _layout("bgra-transparent")
+
+        # when
+        _, result = _run(drawer, "bgra-transparent", opacity)
+
+        # then
+        np.testing.assert_array_equal(result[~touched], original[~touched])
