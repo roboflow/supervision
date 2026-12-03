@@ -260,6 +260,7 @@ def crop_image(
 
     if isinstance(image, Image.Image):
         left, top, right, bottom = _clip_xyxy_to_size(rounded_xyxy, image.size)
+        right, bottom = max(left, right), max(top, bottom)
         return image.crop((float(left), float(top), float(right), float(bottom)))
 
     raise TypeError(

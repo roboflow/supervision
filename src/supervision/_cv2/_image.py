@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import math
 import os
+import struct
+import zlib
 from collections.abc import Sequence
 from functools import lru_cache
 from typing import Any, cast
@@ -674,21 +677,40 @@ def _read_grayscale_pil_image(image: Any) -> npt.NDArray[np.uint8]:
 
 
 def _read_pil_source(source: Any, flags: int) -> npt.NDArray[Any] | None:
-    """Decode any Pillow source into grayscale, BGR or BGRA arrays."""
+    """Decode grayscale, BGR or BGRA arrays, preserving 16-bit PNG color samples."""
     from PIL import Image
 
+    values: npt.NDArray[Any] | None
     try:
+        data = b""
+        if flags == _IMREAD_UNCHANGED:
+            if isinstance(source, (str, bytes, os.PathLike)):
+                with open(source, "rb") as file:
+                    data = file.read()
+            else:
+                try:
+                    source.seek(0)
+                except (AttributeError, io.UnsupportedOperation):
+                    pass
+                data = source.read()
+            source = io.BytesIO(data)
+
+        # Pillow checks image dimensions on open, before decoding pixel data.
         with Image.open(source) as image:
             if flags == _IMREAD_GRAYSCALE:
                 values = _read_grayscale_pil_image(image)
             elif flags == _IMREAD_UNCHANGED:
-                unchanged_mode = _opencv_unchanged_mode(image)
-                if unchanged_mode is not None:
-                    converted = image.convert(unchanged_mode)
-                    values = np.asarray(converted)
-                    converted.close()
-                else:
-                    values = np.asarray(image)
+                values = (
+                    _decode_png_16bit_color(data) if image.format == "PNG" else None
+                )
+                if values is None:
+                    unchanged_mode = _opencv_unchanged_mode(image)
+                    if unchanged_mode is not None:
+                        converted = image.convert(unchanged_mode)
+                        values = np.asarray(converted)
+                        converted.close()
+                    else:
+                        values = np.asarray(image)
             elif image.mode in {"I", "I;16", "I;16B", "I;16L"}:
                 values = np.asarray(_exif_oriented(image)).astype(np.float64)
                 # OpenCV discards the low byte of 16-bit samples. Rounding would
@@ -709,7 +731,7 @@ def _read_pil_source(source: Any, flags: int) -> npt.NDArray[Any] | None:
 
 
 def _imread(filename: str, flags: int = _IMREAD_COLOR) -> npt.NDArray[Any] | None:
-    """Read an image with Pillow as grayscale, BGR or BGRA arrays."""
+    """Read an image file as a grayscale, BGR or BGRA array."""
     return _read_pil_source(filename, flags)
 
 
@@ -717,8 +739,6 @@ def _imdecode(
     buf: npt.NDArray[Any], flags: int = _IMREAD_COLOR
 ) -> npt.NDArray[Any] | None:
     """Decode encoded image bytes as grayscale, BGR or BGRA arrays."""
-    import io
-
     data = np.asarray(buf, dtype=np.uint8).tobytes()
     return _read_pil_source(io.BytesIO(data), flags)
 
@@ -767,6 +787,99 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_COLOR_TYPES = {3: 2, 4: 6}
 
 
+def _decode_png_16bit_color(data: bytes) -> npt.NDArray[np.uint16] | None:
+    """Decode non-interlaced RGB(A) PNG samples that Pillow reduces to 8 bits.
+
+    Return native-endian RGB(A) uint16 samples, or None for unsupported or structurally
+    invalid input. Chunk CRCs are left unchecked.
+    """
+    if len(data) < 45 or not data.startswith(_PNG_SIGNATURE):
+        return None
+    length, tag, width, height, depth, color, compression, filtering, interlace = (
+        struct.unpack_from(">I4sIIBBBBB", data, len(_PNG_SIGNATURE))
+    )
+    header = (13, b"IHDR", 16, 0, 0, 0)
+    if (length, tag, depth, compression, filtering, interlace) != header:
+        return None
+    if not (0 < width < 2**31 and 0 < height < 2**31 and color in (2, 6)):
+        return None
+    channels = 3 if color == 2 else 4
+    pixel_size = 2 * channels
+    row_size = 1 + width * pixel_size
+
+    payloads: list[memoryview] = []
+    idat_end = None
+    transparent = None
+    offset, data_end = 33, len(data) - 12  # Skip the fixed IHDR and IEND framing.
+    if data[data_end:-4] != b"\0\0\0\0IEND":
+        return None
+    while offset + 12 <= data_end:
+        length, tag = struct.unpack_from(">I4s", data, offset)
+        end = offset + length + 12
+        if end > data_end:
+            return None
+        if tag == b"IDAT":
+            if idat_end is not None and offset != idat_end:
+                return None
+            payloads.append(memoryview(data)[offset + 8 : end - 4])
+            idat_end = end
+        elif tag == b"tRNS":
+            if channels != 3 or length != 6 or transparent is not None or payloads:
+                return None
+            transparent = struct.unpack_from(">3H", data, offset + 8)
+        elif tag != b"PLTE" and tag[:1].isupper():
+            return None
+        offset = end
+    if offset != data_end:
+        return None
+
+    size = height * row_size
+    stream = zlib.decompressobj()
+    try:
+        raw = stream.decompress(b"".join(payloads), size + 1)
+    except (zlib.error, OverflowError):
+        return None
+    if len(raw) != size or not stream.eof or stream.unused_data:
+        return None
+    rows = np.frombuffer(raw, dtype=np.uint8).reshape(height, row_size)
+    filters = rows[:, 0]
+    if np.any(filters > 4):
+        return None
+    pixels = rows[:, 1:].reshape(height, width, pixel_size)
+
+    if np.any(filters):
+        # A diagonal's left, up and upper-left neighbors are on earlier diagonals.
+        # Zero padding supplies missing neighbors. Reconstruct the whole diagonal
+        # at once so the filters can use the bytes of already reconstructed pixels.
+        decoded = np.zeros((height + 1, width + 1, pixel_size), dtype=np.uint8)
+        for diagonal in range(height + width - 1):
+            y = np.arange(max(0, diagonal - width + 1), min(height, diagonal + 1))
+            x = diagonal - y
+            left = decoded[y + 1, x].astype(np.int16)
+            up = decoded[y, x + 1].astype(np.int16)
+            corner = decoded[y, x].astype(np.int16)
+            dl = np.abs(up - corner)
+            du = np.abs(left - corner)
+            dc = np.abs(left + up - 2 * corner)
+            # The closest predictor breaks ties in left, up, then corner order.
+            nearest = np.where(du <= dc, up, corner)
+            nearest = np.where(dl <= np.minimum(du, dc), left, nearest)
+            kind = filters[y, np.newaxis]
+            predictor = np.select(
+                [kind == 1, kind == 2, kind == 3, kind == 4],
+                [left, up, (left + up) // 2, nearest],
+            )
+            decoded[y + 1, x + 1] = (pixels[y, x] + predictor).astype(np.uint8)
+        pixels = decoded[1:, 1:]
+
+    # NumPy 1.21 requires the entire array to be contiguous for a dtype-size view.
+    values = np.ascontiguousarray(pixels).view(">u2").astype(np.uint16)
+    if transparent is not None:
+        alpha = np.where(np.all(values == transparent, axis=2), 0, 65535)
+        values = np.dstack((values, alpha.astype(np.uint16)))
+    return values
+
+
 def _opencv_encoder_values(
     image: npt.NDArray[Any], image_format: str | None
 ) -> npt.NDArray[Any]:
@@ -802,9 +915,6 @@ def _encode_png_16bit_color(values: npt.NDArray[np.uint16]) -> bytes:
     Pillow has no 16-bit color modes, so the PNG is assembled here: a header, one zlib
     stream of unfiltered big-endian scanlines, and the end marker.
     """
-    import struct
-    import zlib
-
     height, width, channels = values.shape
     if height == 0 or width == 0:
         raise ValueError("PNG dimensions must be nonzero")

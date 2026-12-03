@@ -1114,8 +1114,8 @@ class HaloAnnotator(BaseAnnotator):
             scene: The image where the halo effect will be applied.
                 `ImageType` is a flexible type, accepting either `numpy.ndarray`
                 or `PIL.Image.Image`. Grayscale arrays may have shape `(H, W)`
-                or `(H, W, 1)`; halos are drawn in the first (blue) channel of
-                their color, as OpenCV draws boxes and polygons.
+                or `(H, W, 1)`; halos use the BGR mask's luminance for coverage
+                and its blue channel for color.
             detections: Object detections to annotate.
             custom_color_lookup: Custom color lookup array.
                 Allows to override the default color mapping strategy.
@@ -1149,7 +1149,9 @@ class HaloAnnotator(BaseAnnotator):
             return scene
         if detections.mask is None:
             return scene
-        colored_mask = np.zeros_like(scene, dtype=np.uint8)
+        is_gray = _is_single_channel(scene)
+        mask_shape = (*scene.shape[:2], 3) if is_gray else scene.shape
+        colored_mask = np.zeros(mask_shape, dtype=np.uint8)
         fmask = _paint_masks_by_area(
             colored_mask,
             detections,
@@ -1159,15 +1161,11 @@ class HaloAnnotator(BaseAnnotator):
         )
         assert fmask is not None  # collect_union=True always returns an array
 
-        # OpenCV drops a singleton channel axis; restore the scene's layout.
-        colored_mask = cv2.blur(
-            colored_mask, (self.kernel_size, self.kernel_size)
-        ).reshape(scene.shape)
+        colored_mask = cv2.blur(colored_mask, (self.kernel_size, self.kernel_size))
         colored_mask[fmask] = 0
-        if _is_single_channel(colored_mask):
-            gray = colored_mask.reshape(scene.shape[:2])
-        else:
-            gray = cv2.cvtColor(colored_mask, cv2.COLOR_BGR2GRAY)
+        gray = cv2.cvtColor(colored_mask, cv2.COLOR_BGR2GRAY)
+        if is_gray:
+            colored_mask = colored_mask[..., :1].reshape(scene.shape)
         gray_max = gray.max()
         if gray_max == 0:
             # no halo to draw (e.g. empty masks); leave the scene untouched
