@@ -19,7 +19,7 @@ from supervision._cv2._video import (
     _VideoCapture,
     _VideoWriter,
 )
-from supervision.utils.video import _video_timing
+from supervision.video.info import _video_timing
 from tests.helpers import write_browser_recorded_webm
 
 
@@ -125,7 +125,8 @@ def test_public_video_reader_handles_audio_before_video(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefetch: int
 ) -> None:
     """Read an audio-first file through the public APIs using the fallback backend."""
-    from supervision.utils.video import VideoInfo, get_video_frames_generator
+    from supervision.video.frames import get_video_frames_generator
+    from supervision.video.info import VideoInfo
 
     source_path = tmp_path / "audio_first.mp4"
     _write_video_with_audio(source_path, audio_first=True)
@@ -556,7 +557,9 @@ class BlockCv2:
 
 sys.meta_path.insert(0, BlockCv2())
 from supervision import _cv2
-from supervision.utils.video import VideoInfo, VideoSink, get_video_frames_generator
+from supervision.video.frames import get_video_frames_generator
+from supervision.video.info import VideoInfo
+from supervision.video.sink import VideoSink
 
 assert _cv2._IS_CV2_AVAILABLE is False
 info = VideoInfo.from_video_path({str(source_path)!r})

@@ -184,7 +184,7 @@ class TestDownloadAssets:
         cached_path = str(cache_directory / filename)
         expected_result = cached_path if custom_directory else filename
 
-        with patch("supervision.utils.file.requests.get") as network:
+        with patch("supervision.io.file.requests.get") as network:
             result = download_assets(VideoAssets.VEHICLES, directory=directory)
 
         assert result == expected_result
@@ -311,7 +311,7 @@ class TestDownloadAssets:
         target_directory = tmp_path / "nested" / "assets"
         response = _mock_streaming_response(b"asset-bytes")
 
-        with patch("supervision.utils.file.requests.get", return_value=response):
+        with patch("supervision.io.file.requests.get", return_value=response):
             result = download_assets(filename, directory=target_directory)
 
         assert result == str(target_directory / filename)
@@ -332,7 +332,7 @@ class TestDownloadAssets:
         mock_replace.side_effect = OSError("boom")
 
         with (
-            patch("supervision.utils.file.requests.get", return_value=response),
+            patch("supervision.io.file.requests.get", return_value=response),
             pytest.raises(OSError, match="boom"),
         ):
             _download_asset(filename, destination)

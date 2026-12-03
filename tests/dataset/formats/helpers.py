@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from supervision.utils.file import list_files_with_extensions
+from supervision.io.file import list_files_with_extensions
 
 
 def mock_coco_annotation(

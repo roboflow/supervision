@@ -3,7 +3,7 @@ from hashlib import md5
 from pathlib import Path
 
 from supervision.assets.list import MEDIA_ASSETS, Assets
-from supervision.utils.file import _download_to_file
+from supervision.io.file import _download_to_file
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)

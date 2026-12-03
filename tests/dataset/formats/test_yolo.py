@@ -2117,7 +2117,7 @@ class TestAsYoloCrowdAnnotations:
 
 def test_save_data_yaml(tmp_path: Path) -> None:
     """Verify save_data_yaml writes classes and class count and creates parents."""
-    from supervision.utils.file import read_yaml_file
+    from supervision.io.file import read_yaml_file
 
     yaml_path = tmp_path / "nested" / "dir" / "data.yaml"
     classes = ["dog", "cat", "horse"]
