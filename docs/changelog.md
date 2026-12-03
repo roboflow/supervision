@@ -7,7 +7,7 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- Added confidence threshold optimization via `optimize_confidence_threshold()` on `sv.metrics.F1Score`, `sv.metrics.Precision`, and `sv.metrics.Recall`, returning a `sv.metrics.ConfidenceThresholdResult` with the optimal global cutoff, per-class optimal cutoffs, threshold sweep curve, `.to_pandas()`, and `.plot()`. Supports boxes, masks (including `CompactMask`), and oriented bounding boxes across all averaging methods.
+- Added confidence threshold optimization via `optimize_confidence_threshold()` on `sv.metrics.F1Score`, `sv.metrics.Precision`, and `sv.metrics.Recall`, returning a `sv.metrics.ConfidenceThresholdResult` with the optimal global cutoff, per-class optimal cutoffs, threshold sweep curve, `.to_pandas()`, and `.plot()`. Supports boxes, masks (including `CompactMask`), and oriented bounding boxes across all averaging methods. ([#3143](https://github.com/roboflow/supervision/pull/3143))
 
 - Fixed importing `supervision` and collecting tracker-ID tests with NumPy 1.21.2. ([#3137](https://github.com/roboflow/supervision/pull/3137))
 
