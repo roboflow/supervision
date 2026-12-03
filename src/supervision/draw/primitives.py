@@ -829,7 +829,16 @@ def draw_filled_polygon(
 def _text_placement(
     text_anchor: Point, text_size: tuple[int, int], text_padding: int
 ) -> tuple[Rect, tuple[int, int]]:
-    """Center the padded text box on the anchor and find its glyph origin."""
+    """Center the padded text box on the anchor and find its glyph origin.
+
+    Example:
+        ```pycon
+        >>> rect, origin = _text_placement(Point(5, 5), (4, 2), 1)
+        >>> (rect.x, rect.y, rect.width, rect.height), origin
+        ((2, 3, 6, 4), (3, 6))
+
+        ```
+    """
     text_width, text_height = text_size
     text_anchor_x, text_anchor_y = text_anchor.as_xy_int_tuple()
     text_rect = Rect(
@@ -849,7 +858,18 @@ def _mirrored_text_bounds(
     text_scale: float,
     text_thickness: int,
 ) -> _Region:
-    """Bound glyphs drawn at a negative scale using their positive-scale size."""
+    """Bound glyphs drawn at a negative scale using their positive-scale size.
+
+    Example:
+        ```pycon
+        >>> bounds = _mirrored_text_bounds(
+        ...     "A", (50, 50), cv2.FONT_HERSHEY_SIMPLEX, -1.0, 1
+        ... )
+        >>> bounds[0] < 50 < bounds[2] and bounds[1] < 50 < bounds[3]
+        True
+
+        ```
+    """
     # Negative scales mirror the glyphs around the origin, but OpenCV's
     # size for a negative scale can lose the text height. Bound the mirror
     # image of the positive-scale box on both sides of the origin instead.
@@ -874,7 +894,27 @@ def _draw_text_over_bgra(
     text_color: Color,
     put_glyphs: Callable[[_UInt8Image, tuple[int, int], tuple[int, ...]], None],
 ) -> None:
-    """Rasterize and composite antialiased glyphs inside the clipped BGRA bounds."""
+    """Rasterize and composite antialiased glyphs inside the clipped BGRA bounds.
+
+    Example:
+        ```pycon
+        >>> def put_pixel(
+        ...     destination: _UInt8Image,
+        ...     origin: tuple[int, int],
+        ...     color: tuple[int, ...],
+        ... ) -> None:
+        ...     '''Paint one pixel at the supplied glyph origin.'''
+        ...     x, y = origin
+        ...     destination[y : y + 1, x : x + 1] = color
+        >>> scene = np.zeros((1, 1, 4), dtype=np.uint8)
+        >>> _draw_text_over_bgra(
+        ...     scene, (0, 0, 1, 1), (0, 0), Color.RED, put_pixel
+        ... )
+        >>> scene.tolist()
+        [[[0, 0, 255, 255]]]
+
+        ```
+    """
     x_start, y_start, x_end, y_end = bounds
     x_min = max(x_start, 0)
     y_min = max(y_start, 0)
@@ -920,6 +960,13 @@ def _text_region(
     height when the text has a newline, so the margin covers the height, the baseline
     and the stroke. Both ends of each dimension are used because the height can be
     signed.
+
+    Example:
+        ```pycon
+        >>> _text_region(Rect(0, 0, 4, 2), (0, 2), (4, 2), 1, 1)
+        (-6, -6, 11, 9)
+
+        ```
     """
     text_width, text_height = text_size
     glyph_margin = abs(text_height) + abs(text_baseline) + text_thickness + 2
@@ -1087,7 +1134,21 @@ def _draw_antialiased(
 
 
 def _load_overlay(image: str | _UInt8Image) -> _UInt8Image:
-    """Resolve and validate a BGR or BGRA overlay for the 8-bit scene."""
+    """Resolve and validate a BGR or BGRA overlay for the 8-bit scene.
+
+    Raises:
+        FileNotFoundError: If the image path does not exist.
+        OSError: If the image path cannot be decoded.
+        ValueError: If the image is not 3-D with 3 or 4 channels.
+
+    Example:
+        ```pycon
+        >>> image = np.zeros((1, 1, 3), dtype=np.uint8)
+        >>> _load_overlay(image) is image
+        True
+
+        ```
+    """
     # Validate and load image
     if isinstance(image, str):
         if not os.path.exists(image):
@@ -1111,7 +1172,17 @@ def _load_overlay(image: str | _UInt8Image) -> _UInt8Image:
 def _resize_overlay(
     image: _UInt8Image, rect_width: int, rect_height: int, opacity: float
 ) -> tuple[_UInt8Image, _UInt8Image]:
-    """Fit the overlay to the destination and quantize its opacity-scaled alpha."""
+    """Fit the overlay to the destination and quantize its opacity-scaled alpha.
+
+    Example:
+        ```pycon
+        >>> image = np.full((1, 1, 3), 255, dtype=np.uint8)
+        >>> resized, alpha = _resize_overlay(image, 1, 1, opacity=0.0)
+        >>> resized.shape, alpha.tolist()
+        ((1, 1, 3), [[0]])
+
+        ```
+    """
     # Resize and isolate alpha channel
     image_np = cast(npt.NDArray[np.uint8], cv2.resize(image, (rect_width, rect_height)))
     alpha_channel = (
@@ -1130,7 +1201,18 @@ def _blend_overlay(
     rect_width: int,
     rect_height: int,
 ) -> _UInt8Image:
-    """Blend the resized overlay into the destination region's channel layout."""
+    """Blend the resized overlay into the destination region's channel layout.
+
+    Example:
+        ```pycon
+        >>> scene = np.zeros((1, 1, 3), dtype=np.uint8)
+        >>> image = np.full((1, 1, 3), 255, dtype=np.uint8)
+        >>> alpha = np.full((1, 1), 255, dtype=np.uint8)
+        >>> _blend_overlay(scene, image, alpha, 1, 1).tolist()
+        [[[255, 255, 255]]]
+
+        ```
+    """
     scene_channels = scene_roi.reshape(rect_height, rect_width, -1)
     overlay = _match_overlay_to_scene_channels(image[:, :, :3], roi=scene_channels)
     alpha_float = alpha_scaled.astype(np.float32) / 255.0

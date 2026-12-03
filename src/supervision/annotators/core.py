@@ -1186,7 +1186,19 @@ class HaloAnnotator(BaseAnnotator):
         colored_mask: npt.NDArray[np.uint8],
         gray: npt.NDArray[np.uint8],
     ) -> None:
-        """Blend the halo in place using luminance for coverage in each strip."""
+        """Blend the halo in place using luminance for coverage in each strip.
+
+        Example:
+            ```pycon
+            >>> scene = np.full((1, 1, 3), 12, dtype=np.uint8)
+            >>> colored_mask = np.zeros_like(scene)
+            >>> gray = np.zeros((1, 1), dtype=np.uint8)
+            >>> HaloAnnotator()._blend_strips(scene, colored_mask, gray)
+            >>> scene.tolist()
+            [[[12, 12, 12]]]
+
+            ```
+        """
         gray_max = gray.max()
         if gray_max == 0:
             # no halo to draw (e.g. empty masks); leave the scene untouched
