@@ -45,8 +45,8 @@ def _recomputed_per_class_scores(
 ) -> npt.NDArray[np.float64]:
     """Recompute the sweep's per-class curves at IoU 0.5 from filtered predictions.
 
-    A class that a cutoff filters out of the recomputed result scores ``0.0``, the
-    value the sweep reports for it.
+    A class that a cutoff filters out of the recomputed result scores ``0.0``, the value
+    the sweep reports for it.
     """
     per_class_attr = {
         F1Score: "f1_per_class",
@@ -272,8 +272,8 @@ class TestConfidenceThresholdOptimization:
     def test_treats_scores_within_rounding_noise_as_tied(self) -> None:
         """Averaged scores equal in exact arithmetic resolve to the higher cutoff.
 
-        Weighted F1 is exactly 7/10 at both cutoffs, but the two floating-point
-        sums differ in the last digit.
+        Weighted F1 is exactly 7/10 at both cutoffs, but the two floating-point sums
+        differ in the last digit.
         """
         target_classes = np.array([0, 0, 0, 0, 1, 1, 2, 2])
         hit_confidences = np.array([0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.4, 0.4])
