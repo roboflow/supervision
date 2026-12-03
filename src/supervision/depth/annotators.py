@@ -19,8 +19,8 @@ from supervision.depth.core import (
     _index_map,
     _resolve_conversion,
 )
-from supervision.draw.base import ImageType
-from supervision.utils.conversion import ensure_cv2_image_for_class_method
+from supervision.image.conversion import ensure_cv2_image_for_class_method
+from supervision.image.types import ImageType
 
 #: Colour range, in the coloured scale's unit, for a map that holds no depth.
 _FALLBACK_RANGE = (0.0, 1.0)

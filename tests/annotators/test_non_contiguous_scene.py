@@ -11,7 +11,7 @@ from PIL import Image
 import supervision as sv
 from supervision import _cv2 as cv2
 from supervision.annotators.base import BaseAnnotator
-from supervision.utils.conversion import _opencv_can_draw_into
+from supervision.image.conversion import _opencv_can_draw_into
 
 LAYOUTS = [
     pytest.param(3, lambda image: image[:, ::2], id="column-step"),
