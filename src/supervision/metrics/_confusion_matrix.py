@@ -350,7 +350,9 @@ def _detections_content_for_target(
     raise ValueError(f"Invalid metric target: {metric_target}")
 
 
-def _require_oriented_corners(metric_target: MetricTarget, *batches: Detections) -> None:
+def _require_oriented_corners(
+    metric_target: MetricTarget, *batches: Detections
+) -> None:
     """Reject non-empty detections without corners when the target is oriented.
 
     :meth:`~supervision.metrics.core.Metric.compute` rejects them while sizing the
