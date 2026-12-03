@@ -393,6 +393,238 @@ class _CachedImageOverlap:
     target_ignored: npt.NDArray[np.bool_]
     iou: npt.NDArray[np.float32] | None
 
+    def select_predictions(self, keep: npt.NDArray[np.bool_]) -> _CachedImageOverlap:
+        """Return the same image restricted to the predictions selected by ``keep``.
+
+        Args:
+            keep: Boolean mask over the cached predictions, shape ``(P,)``.
+
+        Returns:
+            A new cache sharing the target arrays, with the selected prediction
+            confidences, classes and IoU columns.
+
+        Example:
+            ```pycon
+            >>> cache = _CachedImageOverlap(
+            ...     raw_confidence=np.array([0.9, 0.2]),
+            ...     pred_classes=np.array([0, 1], dtype=np.int32),
+            ...     target_classes=np.array([0], dtype=np.int32),
+            ...     target_crowd=np.array([False]),
+            ...     target_ignored=np.array([False]),
+            ...     iou=np.array([[0.8, 0.1]], dtype=np.float32),
+            ... )
+            >>> cache.select_predictions(np.array([True, False])).iou.tolist()
+            [[0.800000011920929]]
+
+            ```
+        """
+        kept_iou = None if self.iou is None else self.iou[:, keep]
+        return _CachedImageOverlap(
+            raw_confidence=self.raw_confidence[keep],
+            pred_classes=self.pred_classes[keep],
+            target_classes=self.target_classes,
+            target_crowd=self.target_crowd,
+            target_ignored=self.target_ignored,
+            iou=kept_iou,
+        )
+
+
+#: Per-image ``(matches, ignored_matches, confidence, prediction_classes,
+#: target_classes)`` arrays; concatenated over images, they feed the per-class
+#: confusion matrix.
+_ImageMatchStats = tuple[
+    npt.NDArray[np.bool_],
+    npt.NDArray[np.bool_],
+    npt.NDArray[np.float32],
+    npt.NDArray[np.integer],
+    npt.NDArray[np.int32],
+]
+
+
+def _one_sided_image_stats(
+    image: _CachedImageOverlap,
+    num_levels: int,
+    prediction_size_mask: npt.NDArray[np.bool_] | None,
+    target_scored: npt.NDArray[np.bool_],
+) -> _ImageMatchStats | None:
+    """Return the stats of an image that has no targets or no predictions.
+
+    Args:
+        image: Cached arrays of one image whose targets or predictions are empty.
+        num_levels: Number of IoU levels, the column count of the match arrays.
+        prediction_size_mask: Which predictions fall in the evaluated size bucket,
+            shape ``(P,)``; ``None`` evaluates every prediction.
+        target_scored: Which targets are scored in the evaluated size bucket,
+            shape ``(T,)``.
+
+    Returns:
+        Stats in the layout of
+        :func:`~supervision.metrics._confusion_matrix._match_image_predictions`,
+        or ``None`` when no prediction or scored target remains.
+
+    Example:
+        ```pycon
+        >>> cache = _CachedImageOverlap(
+        ...     raw_confidence=np.array([0.9]),
+        ...     pred_classes=np.array([3], dtype=np.int32),
+        ...     target_classes=np.array([], dtype=np.int32),
+        ...     target_crowd=np.array([], dtype=bool),
+        ...     target_ignored=np.array([], dtype=bool),
+        ...     iou=None,
+        ... )
+        >>> _one_sided_image_stats(cache, 2, None, np.array([], dtype=bool))[0]
+        array([[False, False]])
+
+        ```
+    """
+    if image.target_classes.size == 0:
+        # Only predictions are present (e.g. a background image); every
+        # prediction is a false positive. Their classes are still tracked so
+        # that `matched_classes` agrees across the three metrics.
+        pred_classes = image.pred_classes
+        pred_confidence = image.raw_confidence.astype(np.float32, copy=False)
+        if prediction_size_mask is not None:
+            pred_classes = pred_classes[prediction_size_mask]
+            pred_confidence = pred_confidence[prediction_size_mask]
+        if pred_classes.size == 0:
+            return None
+        return (
+            np.zeros((pred_classes.size, num_levels), dtype=np.bool_),
+            np.zeros((pred_classes.size, num_levels), dtype=np.bool_),
+            pred_confidence,
+            pred_classes,
+            np.zeros((0,), dtype=np.int32),
+        )
+    scored_target_classes = image.target_classes[target_scored]
+    if scored_target_classes.size == 0:
+        return None
+    return (
+        np.zeros((0, num_levels), dtype=bool),
+        np.zeros((0, num_levels), dtype=bool),
+        np.zeros((0,), dtype=np.float32),
+        np.zeros((0,), dtype=int),
+        scored_target_classes,
+    )
+
+
+def _match_image_predictions(
+    image: _CachedImageOverlap,
+    iou_thresholds: npt.NDArray[np.float32],
+    *,
+    prediction_size_mask: npt.NDArray[np.bool_] | None = None,
+    target_size_mask: npt.NDArray[np.bool_] | None = None,
+) -> _ImageMatchStats | None:
+    """Match one image's predictions to its targets and absorb ignored matches.
+
+    Scored targets, those neither crowd nor ignore regions and inside the size
+    bucket, are matched first at every IoU level. Predictions left unmatched are
+    then absorbed, in confidence order, by unscored targets of their class; an
+    absorbed match is neither a true nor a false positive. A prediction outside the
+    size bucket counts only where it matches a scored target. A prediction is
+    dropped only when it counts at none of the IoU levels.
+
+    Args:
+        image: Cached arrays and IoU matrix of one image.
+        iou_thresholds: IoU levels to match at, shape ``(L,)``.
+        prediction_size_mask: Which predictions fall in the evaluated size bucket,
+            shape ``(P,)``; ``None`` evaluates every prediction.
+        target_size_mask: Which targets fall in the evaluated size bucket, shape
+            ``(T,)``; ``None`` evaluates every target.
+
+    Returns:
+        ``(matches, ignored_matches, confidence, prediction_classes,
+        target_classes)``, with one row per kept prediction and one column per
+        IoU level, or ``None`` when the image contributes neither a prediction nor
+        a scored target.
+
+    Example:
+        ```pycon
+        >>> cache = _CachedImageOverlap(
+        ...     raw_confidence=np.array([0.9]),
+        ...     pred_classes=np.array([0], dtype=np.int32),
+        ...     target_classes=np.array([0], dtype=np.int32),
+        ...     target_crowd=np.array([False]),
+        ...     target_ignored=np.array([False]),
+        ...     iou=np.array([[0.6]], dtype=np.float32),
+        ... )
+        >>> matches = _match_image_predictions(
+        ...     cache, np.array([0.5, 0.75], dtype=np.float32)
+        ... )[0]
+        >>> matches.tolist()
+        [[True, False]]
+
+        ```
+    """
+    target_scored = ~image.target_ignored
+    if target_size_mask is not None:
+        target_scored = target_scored & target_size_mask
+    if image.target_classes.size == 0 or image.pred_classes.size == 0:
+        return _one_sided_image_stats(
+            image, iou_thresholds.size, prediction_size_mask, target_scored
+        )
+
+    pred_classes = image.pred_classes
+    pred_confidence = image.raw_confidence.astype(np.float32, copy=False)
+    assert image.iou is not None
+    has_unscored_targets = prediction_size_mask is not None or not bool(
+        target_scored.all()
+    )
+    scored_iou = (
+        np.where(target_scored[:, None], image.iou, -1.0)
+        if has_unscored_targets
+        else image.iou
+    )
+    matches, matched_target_indices = _match_detection_batch_with_target_indices(
+        pred_classes,
+        image.target_classes,
+        scored_iou,
+        iou_thresholds,
+    )
+    if not has_unscored_targets:
+        return (
+            matches,
+            np.zeros_like(matches, dtype=bool),
+            pred_confidence,
+            pred_classes,
+            image.target_classes,
+        )
+
+    # Scored matches are true positives. Unscored matches absorb predictions
+    # in stable confidence order without consuming reusable crowd regions.
+    _match_unscored_targets(
+        matched_target_indices,
+        pred_classes,
+        pred_confidence,
+        image.target_classes,
+        image.iou,
+        iou_thresholds,
+        target_scored,
+        image.target_crowd,
+    )
+    valid_target_match = matched_target_indices >= 0
+    matched_scored_target = np.zeros_like(matches, dtype=bool)
+    if np.any(valid_target_match):
+        matched_scored_target[valid_target_match] = target_scored[
+            matched_target_indices[valid_target_match]
+        ]
+    ignored_matches = valid_target_match & ~matched_scored_target
+    if prediction_size_mask is not None:
+        ignored_matches |= ~(prediction_size_mask[:, None] | matched_scored_target)
+    # Keep a prediction while it counts at any level, so every level sees the
+    # same prediction set.
+    prediction_keep = np.any(~ignored_matches, axis=1)
+    kept_pred_classes = pred_classes[prediction_keep]
+    scored_target_classes = image.target_classes[target_scored]
+    if kept_pred_classes.size == 0 and scored_target_classes.size == 0:
+        return None
+    return (
+        matches[prediction_keep] & matched_scored_target[prediction_keep],
+        ignored_matches[prediction_keep],
+        pred_confidence[prediction_keep],
+        kept_pred_classes,
+        scored_target_classes,
+    )
+
 
 class _ConfusionMatrixMetric(Metric[_ResultT]):
     """Shared machinery for metrics derived from a `(TP, FP, FN)` confusion matrix.
@@ -475,171 +707,27 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             else None
         )
 
-        if len(targets) == 0 and len(predictions) > 0:
-            # Only predictions are present (e.g. a background image); every
-            # prediction is a false positive. Their classes are still tracked so
-            # that `matched_classes` agrees across the three metrics.
-            if predictions.class_id is None or predictions.confidence is None:
-                raise ValueError(
-                    f"{self._metric_name} metric requires `class_id` and "
-                    "`confidence` on predictions."
-                )
-            base_pred_classes = np.asarray(predictions.class_id, dtype=np.int32)
-            base_pred_conf = np.asarray(predictions.confidence, dtype=np.float32)
-            for size_category in size_categories:
-                if size_category == ObjectSizeCategory.ANY:
-                    pred_classes = base_pred_classes
-                    pred_conf = base_pred_conf
-                else:
-                    assert pred_categories is not None
-                    mask = pred_categories == size_category.value
-                    pred_classes = base_pred_classes[mask]
-                    pred_conf = base_pred_conf[mask]
-                if len(pred_classes) == 0:
-                    continue
-                stats_by_size[size_category].append(
-                    (
-                        np.zeros(
-                            (len(pred_classes), iou_thresholds.size), dtype=np.bool_
-                        ),
-                        np.zeros(
-                            (len(pred_classes), iou_thresholds.size), dtype=np.bool_
-                        ),
-                        pred_conf,
-                        pred_classes,
-                        np.zeros((0,), dtype=np.int32),
-                    )
-                )
+        image = self._prepare_image_cache(
+            predictions, targets, contents=(prediction_contents, target_contents)
+        )
+        if image is None:
             return
-
-        if len(targets) == 0:
-            return
-
-        if predictions.class_id is None or targets.class_id is None:
-            raise ValueError(
-                f"{self._metric_name} metric requires `class_id` on both "
-                "predictions and targets."
-            )
-        base_target_classes = np.asarray(targets.class_id, dtype=np.int32)
-        target_crowd, target_ignored = _ignore_region_masks(targets)
-        scored_targets = ~target_ignored
-        has_ignored_targets = bool(target_ignored.any())
-        if len(predictions) == 0:
-            for size_category in size_categories:
-                target_scored = scored_targets
-                if size_category != ObjectSizeCategory.ANY:
-                    assert target_categories is not None
-                    target_scored = scored_targets & (
-                        target_categories == size_category.value
-                    )
-                target_classes = base_target_classes[target_scored]
-                if len(target_classes) == 0:
-                    continue
-                stats_by_size[size_category].append(
-                    (
-                        np.zeros((0, iou_thresholds.size), dtype=bool),
-                        np.zeros((0, iou_thresholds.size), dtype=bool),
-                        np.zeros((0,), dtype=np.float32),
-                        np.zeros((0,), dtype=int),
-                        target_classes,
-                    )
-                )
-            return
-
-        if predictions.confidence is None:
-            raise ValueError(
-                f"{self._metric_name} metric requires `confidence` on predictions."
-            )
-        base_pred_classes = np.asarray(predictions.class_id, dtype=np.int32)
-        base_pred_conf = np.asarray(predictions.confidence, dtype=np.float32)
-        iou = self._compute_iou_matrix(target_contents, prediction_contents)
-        if target_crowd.any():
-            # Crowd overlap uses prediction area as the denominator. Round it like
-            # the float32 thresholds so exact boundary matches survive assignment.
-            iou[target_crowd] = self._crowd_overlaps(
-                target_contents, prediction_contents, target_crowd
-            ).astype(np.float32)
-
         for size_category in size_categories:
-            all_sizes = size_category == ObjectSizeCategory.ANY
-            target_scored = scored_targets
-            if not all_sizes:
-                assert target_categories is not None
-                target_scored = scored_targets & (
-                    target_categories == size_category.value
-                )
-
-            has_unscored_targets = not all_sizes or has_ignored_targets
-            scored_iou = (
-                np.where(target_scored[:, None], iou, -1.0)
-                if has_unscored_targets
-                else iou
-            )
-            matches, matched_target_indices = (
-                _match_detection_batch_with_target_indices(
-                    base_pred_classes,
-                    base_target_classes,
-                    scored_iou,
-                    iou_thresholds,
-                )
-            )
-            if not has_unscored_targets:
-                stats_by_size[size_category].append(
-                    (
-                        matches,
-                        np.zeros_like(matches, dtype=bool),
-                        base_pred_conf,
-                        base_pred_classes,
-                        base_target_classes,
-                    )
-                )
-                continue
-
-            # Scored matches are true positives. Unscored matches absorb predictions
-            # in stable confidence order without consuming reusable crowd regions.
-            _match_unscored_targets(
-                matched_target_indices,
-                base_pred_classes,
-                base_pred_conf,
-                base_target_classes,
-                iou,
+            prediction_size_mask = None
+            target_size_mask = None
+            if size_category != ObjectSizeCategory.ANY:
+                if pred_categories is not None:
+                    prediction_size_mask = pred_categories == size_category.value
+                if target_categories is not None:
+                    target_size_mask = target_categories == size_category.value
+            stats = _match_image_predictions(
+                image,
                 iou_thresholds,
-                target_scored,
-                target_crowd,
+                prediction_size_mask=prediction_size_mask,
+                target_size_mask=target_size_mask,
             )
-            prediction_size_mask = np.ones(len(predictions), dtype=bool)
-            if not all_sizes:
-                assert pred_categories is not None
-                prediction_size_mask = pred_categories == size_category.value
-            valid_target_match = matched_target_indices >= 0
-            matched_scored_target = np.zeros_like(matches, dtype=bool)
-            if np.any(valid_target_match):
-                matched_scored_target[valid_target_match] = target_scored[
-                    matched_target_indices[valid_target_match]
-                ]
-            prediction_scored = prediction_size_mask[:, None] | matched_scored_target
-            ignored_matches = ~prediction_scored | (
-                valid_target_match & ~matched_scored_target
-            )
-            prediction_keep = np.any(~ignored_matches, axis=1)
-            filtered_matches = (
-                matches[prediction_keep] & matched_scored_target[prediction_keep]
-            )
-            filtered_ignored = ignored_matches[prediction_keep]
-            filtered_conf = base_pred_conf[prediction_keep]
-            filtered_pred_classes = base_pred_classes[prediction_keep]
-            filtered_target_classes = base_target_classes[target_scored]
-            if len(filtered_pred_classes) == 0 and len(filtered_target_classes) == 0:
-                continue
-            stats_by_size[size_category].append(
-                (
-                    filtered_matches,
-                    filtered_ignored,
-                    filtered_conf,
-                    filtered_pred_classes,
-                    filtered_target_classes,
-                )
-            )
+            if stats is not None:
+                stats_by_size[size_category].append(stats)
 
     def _finalize_result(
         self,
@@ -759,41 +847,93 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         per_class_scores = self._score_from_confusion_matrix(confusion_matrix)
 
         # Shape: CxTh -> Th
-        if self.averaging_method == AveragingMethod.MACRO:
-            scores = np.mean(per_class_scores, axis=0)
-        elif self.averaging_method == AveragingMethod.MICRO:
-            confusion_matrix_merged = confusion_matrix.sum(0)
-            scores = self._score_from_confusion_matrix(confusion_matrix_merged)
-        elif self.averaging_method == AveragingMethod.WEIGHTED:
-            class_counts = class_counts.astype(np.float32)
-            if class_counts.sum() == 0:
-                # No ground-truth support (e.g. only false-positive classes, or a
-                # size bucket with predictions but no targets): weighting is
-                # undefined, so report 0 as the empty case did before.
-                scores = np.zeros(per_class_scores.shape[1])
-            else:
-                scores = np.average(per_class_scores, axis=0, weights=class_counts)
+        scores = self._average_class_scores(
+            per_class_scores, confusion_matrix, class_counts
+        )
 
         return scores, per_class_scores, unique_classes
 
+    def _average_class_scores(
+        self,
+        per_class_scores: npt.NDArray[np.float64],
+        confusion_matrix: npt.NDArray[np.float64],
+        class_counts: npt.NDArray[np.integer],
+    ) -> npt.NDArray[np.float64]:
+        """Combine per-class scores over the leading class axis.
+
+        The caller chooses which classes to pass; the configured averaging method
+        decides how they combine.
+
+        Args:
+            per_class_scores: Per-class scores, shape ``(C, ...)``.
+            confusion_matrix: Matching ``(TP, FP, FN)`` counts, shape
+                ``(C, ..., 3)``.
+            class_counts: Ground-truth instances of each class, shape ``(C,)``.
+
+        Returns:
+            Averaged scores of shape ``per_class_scores.shape[1:]``.
+
+        Example:
+            ```pycon
+            >>> from supervision.metrics import F1Score
+            >>> metric = F1Score(averaging_method=AveragingMethod.MACRO)
+            >>> metric._average_class_scores(
+            ...     np.array([1.0, 0.5]), np.zeros((2, 3)), np.array([1, 2])
+            ... ).item()
+            0.75
+
+            ```
+        """
+        if self.averaging_method == AveragingMethod.MACRO:
+            macro: npt.NDArray[np.float64] = np.mean(per_class_scores, axis=0)
+            return macro
+        if self.averaging_method == AveragingMethod.MICRO:
+            return self._score_from_confusion_matrix(confusion_matrix.sum(axis=0))
+        weights = class_counts.astype(np.float32)
+        if weights.sum() == 0:
+            # No ground-truth support (e.g. only false-positive classes, or a
+            # size bucket with predictions but no targets): weighting is
+            # undefined, so report 0 as the empty case did before.
+            return np.zeros(per_class_scores.shape[1:])
+        weighted: npt.NDArray[np.float64] = np.average(
+            per_class_scores, axis=0, weights=weights
+        )
+        return weighted
+
     def _prepare_image_cache(
-        self, predictions: Detections, targets: Detections
+        self,
+        predictions: Detections,
+        targets: Detections,
+        contents: tuple[npt.NDArray[Any] | CompactMask, npt.NDArray[Any] | CompactMask]
+        | None = None,
     ) -> _CachedImageOverlap | None:
         """Validate one image and compute its pairwise IoU matrix once.
 
         Preserves original confidence dtype so downstream cutoff comparisons
-        match caller filtering without float32 rounding.
+        match caller filtering without float32 rounding. Crowd rows of the IoU
+        matrix hold the COCO crowd overlap instead.
 
         Args:
             predictions: Predicted detections for a single image.
             targets: Ground-truth detections for the same image.
+            contents: ``(prediction, target)`` geometry already selected by
+                :meth:`~supervision.metrics._confusion_matrix._ConfusionMatrixMetric._detections_content`;
+                selected here when ``None``.
 
         Returns:
             Cached arrays and IoU matrix, or ``None`` if both sides are empty.
 
         Raises:
-            ValueError: If geometry contents, ``class_id``, or ``confidence``
-                are missing or invalid.
+            ValueError:
+                - ``contents`` is ``None``, the metric target is
+                  :attr:`~supervision.metrics.core.MetricTarget.MASKS`, and
+                  nonempty predictions or targets carry no masks.
+                - Targets are empty and nonempty predictions lack ``class_id`` or
+                  ``confidence``.
+                - Targets are nonempty and predictions or targets lack
+                  ``class_id``, even when predictions are empty.
+                - Targets and predictions are nonempty and predictions lack
+                  ``confidence``.
 
         Example:
             ```pycon
@@ -807,55 +947,62 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
 
             ```
         """
-        prediction_contents = self._detections_content(predictions)
-        target_contents = self._detections_content(targets)
+        if contents is None:
+            contents = (
+                self._detections_content(predictions),
+                self._detections_content(targets),
+            )
+        prediction_contents, target_contents = contents
 
-        if len(targets) == 0 and len(predictions) == 0:
-            return None
-
-        if len(predictions) > 0:
+        if len(targets) == 0:
+            if len(predictions) == 0:
+                return None
             if predictions.class_id is None or predictions.confidence is None:
                 raise ValueError(
                     f"{self._metric_name} metric requires `class_id` and "
                     "`confidence` on predictions."
                 )
-            raw_conf = cast(
-                npt.NDArray[np.floating], np.asarray(predictions.confidence)
-            )
-            pred_classes = np.asarray(predictions.class_id, dtype=np.int32)
-        else:
-            raw_conf = np.zeros((0,), dtype=np.float64)
-            pred_classes = np.zeros((0,), dtype=np.int32)
-
-        if len(targets) == 0:
             return _CachedImageOverlap(
-                raw_confidence=raw_conf,
-                pred_classes=pred_classes,
+                raw_confidence=np.asarray(predictions.confidence),
+                pred_classes=np.asarray(predictions.class_id, dtype=np.int32),
                 target_classes=np.zeros((0,), dtype=np.int32),
                 target_crowd=np.zeros((0,), dtype=bool),
                 target_ignored=np.zeros((0,), dtype=bool),
                 iou=None,
             )
 
-        if targets.class_id is None:
+        if predictions.class_id is None or targets.class_id is None:
             raise ValueError(
                 f"{self._metric_name} metric requires `class_id` on both "
                 "predictions and targets."
             )
         target_classes = np.asarray(targets.class_id, dtype=np.int32)
         target_crowd, target_ignored = _ignore_region_masks(targets)
+        if len(predictions) == 0:
+            return _CachedImageOverlap(
+                raw_confidence=np.zeros((0,), dtype=np.float64),
+                pred_classes=np.zeros((0,), dtype=np.int32),
+                target_classes=target_classes,
+                target_crowd=target_crowd,
+                target_ignored=target_ignored,
+                iou=None,
+            )
 
-        iou: npt.NDArray[np.float32] | None = None
-        if len(predictions) > 0:
-            iou = self._compute_iou_matrix(target_contents, prediction_contents)
-            if target_crowd.any():
-                iou[target_crowd] = self._crowd_overlaps(
-                    target_contents, prediction_contents, target_crowd
-                ).astype(np.float32)
+        if predictions.confidence is None:
+            raise ValueError(
+                f"{self._metric_name} metric requires `confidence` on predictions."
+            )
+        iou = self._compute_iou_matrix(target_contents, prediction_contents)
+        if target_crowd.any():
+            # Crowd overlap uses prediction area as the denominator. Round it like
+            # the float32 thresholds so exact boundary matches survive assignment.
+            iou[target_crowd] = self._crowd_overlaps(
+                target_contents, prediction_contents, target_crowd
+            ).astype(np.float32)
 
         return _CachedImageOverlap(
-            raw_confidence=raw_conf,
-            pred_classes=pred_classes,
+            raw_confidence=np.asarray(predictions.confidence),
+            pred_classes=np.asarray(predictions.class_id, dtype=np.int32),
             target_classes=target_classes,
             target_crowd=target_crowd,
             target_ignored=target_ignored,
@@ -870,9 +1017,15 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         """Compute IoU once per image and match kept detections across cutoffs.
 
         Re-running highest-IoU-first matching on the cached IoU slice at each
-        cutoff guarantees parity with
-        :meth:`~supervision.metrics.core.Metric.compute` when competing
-        predictions overlap the same target.
+        cutoff, even when competing predictions overlap the same target, makes
+        ``WEIGHTED`` and ``MICRO`` scores match
+        :meth:`~supervision.metrics.core.Metric.compute` at the same IoU level on
+        predictions filtered to that cutoff. ``MACRO`` scores differ for a class
+        with no scored targets whose kept predictions are all absorbed by crowd or
+        ignore regions at ``iou_threshold``: the sweep leaves that class out of
+        the mean, while :meth:`~supervision.metrics.core.Metric.compute` averages
+        it in as ``0.0`` unless those predictions are absorbed at every one of its
+        IoU levels.
 
         Args:
             iou_threshold: IoU matching threshold in ``(0, 1]``.
@@ -885,8 +1038,12 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             the optimal cutoff, score curve, and per-class thresholds.
 
         Raises:
-            ValueError: If ``iou_threshold``, ``thresholds``, or detection
-                inputs fail validation.
+            ValueError:
+                - ``iou_threshold`` is a boolean, or not a real number in
+                  ``(0, 1]`` that stays positive in float32.
+                - ``thresholds`` is empty, boolean, non-1-D, or non-finite.
+                - A stored image fails a detection check listed under
+                  :meth:`~supervision.metrics._confusion_matrix._ConfusionMatrixMetric._prepare_image_cache`.
 
         Example:
             ```pycon
@@ -991,9 +1148,13 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
 
         sort_order = np.argsort(eval_thresholds, kind="stable")
         sorted_thresholds = eval_thresholds[sort_order]
+        drop_steps = [
+            _prediction_drop_steps(img.raw_confidence, sorted_thresholds)
+            for img in cached_images
+        ]
         events = _build_threshold_drop_events(
-            cached_images=cached_images,
-            sorted_thresholds=sorted_thresholds,
+            drop_steps=drop_steps,
+            num_thresholds=num_thresholds,
         )
 
         global_tp = np.zeros(num_classes, dtype=np.int64)
@@ -1010,7 +1171,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         per_cutoff_scores = np.zeros(num_thresholds, dtype=np.float64)
         per_class_scores = np.zeros((num_classes, num_thresholds), dtype=np.float64)
 
-        for s_idx, cutoff in enumerate(sorted_thresholds.tolist()):
+        for s_idx in range(num_thresholds):
             changed_indices: Iterable[int] = (
                 range(len(cached_images)) if s_idx == 0 else events[s_idx]
             )
@@ -1020,7 +1181,9 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
                     global_tp[prev[0]] -= prev[1]
                     global_fp[prev[0]] -= prev[2]
                 img = cached_images[img_idx]
-                keep = img.raw_confidence >= cutoff
+                # The kept mask comes from the same drop steps as the events, so an
+                # image is re-matched exactly at the cutoffs where its mask shrinks.
+                keep = drop_steps[img_idx] > s_idx
                 cls_idx, tp_cnt, fp_cnt = _image_prediction_class_counts(
                     img=img,
                     keep=keep,
@@ -1045,12 +1208,12 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             class_confusion = np.stack([active_tp, active_fp, active_fn], axis=1)
             cls_scores = self._score_from_confusion_matrix(class_confusion)
             per_class_scores[active_mask, orig_idx] = cls_scores
-            per_cutoff_scores[orig_idx] = _aggregate_active_class_scores(
-                averaging_method=self.averaging_method,
-                class_scores=cls_scores,
-                class_confusion=class_confusion,
-                true_counts=global_true[active_mask],
-                score_fn=self._score_from_confusion_matrix,
+            # Averaging only the active classes keeps classes without targets or
+            # kept predictions at this cutoff out of the mean.
+            per_cutoff_scores[orig_idx] = float(
+                self._average_class_scores(
+                    cls_scores, class_confusion, global_true[active_mask]
+                )
             )
 
         best_threshold, best_score = _pick_best_threshold(
@@ -1379,8 +1542,12 @@ def _validate_threshold_sweep_inputs(
         Normalized ``(iou_threshold, candidate_thresholds)`` pair.
 
     Raises:
-        ValueError: If ``iou_threshold`` is outside ``(0, 1]`` or a boolean,
-            or if ``thresholds`` is empty, boolean, non-1-D, or non-finite.
+        ValueError:
+            - ``iou_threshold`` is a boolean, not a real number, or outside
+              ``(0, 1]``.
+            - ``iou_threshold`` rounds to zero in float32, the dtype the matcher
+              compares IoU in.
+            - ``thresholds`` is empty, boolean, non-1-D, or non-finite.
 
     Example:
         ```pycon
@@ -1396,6 +1563,12 @@ def _validate_threshold_sweep_inputs(
         or not 0.0 < float(iou_threshold) <= 1.0
     ):
         raise ValueError(f"`iou_threshold` must be in (0, 1], got {iou_threshold!r}.")
+    if np.float32(iou_threshold) <= 0:
+        # A zero float32 level would let disjoint same-class boxes (IoU 0) match.
+        raise ValueError(
+            f"`iou_threshold` must stay positive in float32, got {iou_threshold!r}, "
+            "which rounds to zero."
+        )
     candidate_thresholds: npt.NDArray[np.float64] | None = None
     if thresholds is not None:
         raw_thresholds = np.asarray(thresholds)
@@ -1451,166 +1624,79 @@ def _resolve_candidate_thresholds(
     return unique_values
 
 
-def _match_cached_image_at_iou(
-    *,
-    img: _CachedImageOverlap,
-    keep: npt.NDArray[np.bool_],
-    iou_arr: npt.NDArray[np.float32],
-) -> tuple[
-    npt.NDArray[np.bool_],
-    npt.NDArray[np.bool_],
-    npt.NDArray[np.float32],
-    npt.NDArray[np.int32],
-    npt.NDArray[np.int32],
-]:
-    """Match kept predictions against targets on a cached image IoU matrix.
+def _prediction_drop_steps(
+    confidence: npt.NDArray[Any],
+    sorted_thresholds: npt.NDArray[np.float64],
+) -> npt.NDArray[np.intp]:
+    """Return the first sorted cutoff index at which each prediction is dropped.
+
+    A prediction is kept at sorted cutoff index ``s`` exactly when ``s`` is below
+    its drop step, so a single array drives both the kept mask and the drop events.
+    Each comparison runs in the dtype that ``confidence >= cutoff`` uses for a
+    Python float cutoff: the confidence's own floating dtype, or ``float64`` for
+    non-floating confidences.
 
     Args:
-        img: Cached arrays and precomputed IoU matrix for one image.
-        keep: Boolean mask of kept predictions for the current confidence cutoff.
-        iou_arr: Single-element ``(1,)`` float32 IoU threshold array.
+        confidence: Raw confidences of one image's predictions, shape ``(P,)``.
+        sorted_thresholds: Non-decreasing 1-D ``float64`` cutoffs.
 
     Returns:
-        Five arrays ``(matches, ignored_matches, pred_conf, pred_classes,
-        true_classes)`` in the format consumed by
-        :meth:`~supervision.metrics._confusion_matrix._ConfusionMatrixMetric._compute_scores_for_classes`.
+        Integer drop steps of shape ``(P,)`` in ``[0, len(sorted_thresholds)]``.
+        ``NaN`` confidences are never kept, so their drop step is ``0``.
 
     Example:
         ```pycon
-        >>> cache = _CachedImageOverlap(
-        ...     raw_confidence=np.array([0.9]),
-        ...     pred_classes=np.array([0], dtype=np.int32),
-        ...     target_classes=np.array([], dtype=np.int32),
-        ...     target_crowd=np.array([], dtype=bool),
-        ...     target_ignored=np.array([], dtype=bool),
-        ...     iou=None,
-        ... )
-        >>> out = _match_cached_image_at_iou(
-        ...     img=cache,
-        ...     keep=np.array([True]),
-        ...     iou_arr=np.array([0.5], dtype=np.float32),
-        ... )
-        >>> out[0].tolist()
-        [[False]]
+        >>> _prediction_drop_steps(
+        ...     np.array([0.7, 0.1, np.nan], dtype=np.float32),
+        ...     np.array([0.2, 0.7, 0.9]),
+        ... ).tolist()
+        [2, 0, 0]
 
         ```
     """
-    p_classes = img.pred_classes[keep]
-    p_conf = img.raw_confidence[keep].astype(np.float32)
-
-    if img.target_classes.size == 0:
-        num_p = p_classes.size
-        return (
-            np.zeros((num_p, 1), dtype=bool),
-            np.zeros((num_p, 1), dtype=bool),
-            p_conf,
-            p_classes,
-            np.zeros((0,), dtype=np.int32),
-        )
-
-    scored_targets = ~img.target_ignored
-    if p_classes.size == 0:
-        return (
-            np.zeros((0, 1), dtype=bool),
-            np.zeros((0, 1), dtype=bool),
-            np.zeros((0,), dtype=np.float32),
-            np.zeros((0,), dtype=np.int32),
-            img.target_classes[scored_targets],
-        )
-
-    assert img.iou is not None
-    kept_iou = img.iou[:, keep]
-    has_ignored = bool(img.target_ignored.any())
-    scored_iou = (
-        np.where(scored_targets[:, None], kept_iou, np.float32(-1.0))
-        if has_ignored
-        else kept_iou
-    )
-    matches, matched_target_indices = _match_detection_batch_with_target_indices(
-        p_classes,
-        img.target_classes,
-        scored_iou,
-        iou_arr,
-    )
-    if not has_ignored:
-        return (
-            matches,
-            np.zeros_like(matches, dtype=bool),
-            p_conf,
-            p_classes,
-            img.target_classes,
-        )
-
-    _match_unscored_targets(
-        matched_target_indices,
-        p_classes,
-        p_conf,
-        img.target_classes,
-        kept_iou,
-        iou_arr,
-        scored_targets,
-        img.target_crowd,
-    )
-    valid_match = matched_target_indices >= 0
-    matched_scored = np.zeros_like(matches, dtype=bool)
-    if np.any(valid_match):
-        matched_scored[valid_match] = scored_targets[
-            matched_target_indices[valid_match]
-        ]
-    ignored_matches = valid_match & ~matched_scored
-    prediction_keep = ~ignored_matches[:, 0]
-    return (
-        matches[prediction_keep] & matched_scored[prediction_keep],
-        ignored_matches[prediction_keep],
-        p_conf[prediction_keep],
-        p_classes[prediction_keep],
-        img.target_classes[scored_targets],
-    )
+    comparison_dtype = np.dtype(np.float64)
+    if np.issubdtype(confidence.dtype, np.floating):
+        comparison_dtype = confidence.dtype
+    # Casting the cutoffs, instead of comparing against NumPy float64 scalars,
+    # keeps the result identical on NumPy 1.x and 2.x. Rounding is monotonic, so
+    # the cast cutoffs stay sorted; a cutoff beyond the dtype's range becomes inf.
+    with np.errstate(over="ignore"):
+        cutoffs = sorted_thresholds.astype(comparison_dtype)
+    values = confidence.astype(comparison_dtype, copy=False)
+    drop_steps = np.searchsorted(cutoffs, values, side="right")
+    drop_steps[np.isnan(values)] = 0
+    return drop_steps
 
 
 def _build_threshold_drop_events(
     *,
-    cached_images: list[_CachedImageOverlap],
-    sorted_thresholds: npt.NDArray[np.float64],
+    drop_steps: list[npt.NDArray[np.intp]],
+    num_thresholds: int,
 ) -> list[list[int]]:
     """Map each sorted threshold index to images whose kept mask shrinks there.
 
     Args:
-        cached_images: Per-image caches containing ``raw_confidence`` arrays.
-        sorted_thresholds: Non-decreasing 1-D ``float64`` cutoffs.
+        drop_steps: Per-image drop steps from
+            :func:`~supervision.metrics._confusion_matrix._prediction_drop_steps`.
+        num_thresholds: Number of sorted candidate cutoffs.
 
     Returns:
-        List of length ``sorted_thresholds.size`` where element ``step`` lists
-        the image indices that drop at least one prediction at ``step``.
+        List of length ``num_thresholds`` where element ``step`` lists the image
+        indices that drop at least one prediction at ``step``.
 
     Example:
         ```pycon
-        >>> cache = _CachedImageOverlap(
-        ...     raw_confidence=np.array([0.4]),
-        ...     pred_classes=np.array([0], dtype=np.int32),
-        ...     target_classes=np.array([], dtype=np.int32),
-        ...     target_crowd=np.array([], dtype=bool),
-        ...     target_ignored=np.array([], dtype=bool),
-        ...     iou=None,
-        ... )
         >>> _build_threshold_drop_events(
-        ...     cached_images=[cache],
-        ...     sorted_thresholds=np.array([0.2, 0.6]),
+        ...     drop_steps=[np.array([1]), np.array([0, 2])],
+        ...     num_thresholds=2,
         ... )
         [[], [0]]
 
         ```
     """
-    num_thresholds = sorted_thresholds.size
     events: list[list[int]] = [[] for _ in range(num_thresholds)]
-    for img_idx, img in enumerate(cached_images):
-        finite_conf = img.raw_confidence[np.isfinite(img.raw_confidence)].astype(
-            np.float64, copy=False
-        )
-        if finite_conf.size == 0:
-            continue
-        drop_steps = np.searchsorted(sorted_thresholds, finite_conf, side="right")
-        for step in np.unique(drop_steps).tolist():
+    for img_idx, image_drop_steps in enumerate(drop_steps):
+        for step in np.unique(image_drop_steps).tolist():
             if 0 < step < num_thresholds:
                 events[step].append(img_idx)
     return events
@@ -1656,15 +1742,14 @@ def _image_prediction_class_counts(
 
         ```
     """
-    matches, _, _, pred_classes, _ = _match_cached_image_at_iou(
-        img=img, keep=keep, iou_arr=iou_arr
-    )
-    if pred_classes.size == 0:
+    stats = _match_image_predictions(img.select_predictions(keep), iou_arr)
+    if stats is None or stats[3].size == 0:
         return (
             np.empty((0,), dtype=np.int32),
             np.empty((0,), dtype=np.int64),
             np.empty((0,), dtype=np.int64),
         )
+    matches, _, _, pred_classes, _ = stats
     unique_p_classes, inverse = np.unique(pred_classes, return_inverse=True)
     is_tp = matches[:, 0]
     tp_by_cls = np.bincount(
@@ -1678,50 +1763,6 @@ def _image_prediction_class_counts(
         dtype=np.int32,
     )
     return cls_indices, tp_by_cls, fp_by_cls
-
-
-def _aggregate_active_class_scores(
-    *,
-    averaging_method: AveragingMethod,
-    class_scores: npt.NDArray[np.float64],
-    class_confusion: npt.NDArray[np.float64],
-    true_counts: npt.NDArray[np.int64],
-    score_fn: Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]],
-) -> float:
-    """Aggregate active per-class metric scores using ``averaging_method``.
-
-    Args:
-        averaging_method: Class aggregation mode.
-        class_scores: 1-D array of active per-class scores, shape ``(C,)``.
-        class_confusion: Per-class ``(TP, FP, FN)`` counts, shape ``(C, 3)``.
-        true_counts: Ground-truth instance counts per active class, shape ``(C,)``.
-        score_fn: Metric scoring hook converting ``(..., 3)`` counts to scores.
-
-    Returns:
-        Aggregated scalar score for the active classes.
-
-    Example:
-        ```pycon
-        >>> _aggregate_active_class_scores(
-        ...     averaging_method=AveragingMethod.MACRO,
-        ...     class_scores=np.array([1.0, 0.5]),
-        ...     class_confusion=np.array([[1.0, 0.0, 0.0], [1.0, 1.0, 1.0]]),
-        ...     true_counts=np.array([1, 2], dtype=np.int64),
-        ...     score_fn=lambda cm: np.zeros(cm.shape[:-1], dtype=np.float64),
-        ... )
-        0.75
-
-        ```
-    """
-    if averaging_method == AveragingMethod.MACRO:
-        return float(np.mean(class_scores))
-    if averaging_method == AveragingMethod.MICRO:
-        merged = class_confusion.sum(axis=0, keepdims=True)
-        return float(score_fn(merged)[0])
-    weights = true_counts.astype(np.float32)
-    if weights.sum() == 0:
-        return 0.0
-    return float(np.average(class_scores, weights=weights))
 
 
 def _pick_best_threshold(

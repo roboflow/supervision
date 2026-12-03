@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any, cast
 
 import numpy as np
-import numpy.typing as npt
 import pytest
 from numpy.testing import assert_allclose
 
@@ -292,6 +291,163 @@ class TestConfidenceThresholdOptimization:
 
         assert opt.score == pytest.approx(expected_score)
 
+    @pytest.mark.parametrize(
+        ("dtype", "confidence", "thresholds"),
+        [
+            pytest.param(np.float32, 0.7, [0.7, 0.9], id="float32-at-lowest-cutoff"),
+        ],
+    )
+    def test_explicit_grid_matches_filtering_at_cutoff_equal_to_confidence(
+        self,
+        dtype: type[np.floating],
+        confidence: float,
+        thresholds: list[float],
+    ) -> None:
+        """A confidence equal to a cutoff is kept there and dropped above it."""
+        preds = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            confidence=np.array([confidence], dtype=dtype),
+            class_id=np.array([0]),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([0]),
+        )
+        metric = F1Score().update(preds, targets)
+
+        opt = metric.optimize_confidence_threshold(thresholds=thresholds)
+
+        expected_scores = [
+            F1Score()
+            .update(_filter_by_confidence([preds], cutoff), [targets])
+            .compute()
+            .f1_50
+            for cutoff in thresholds
+        ]
+        assert_allclose(opt.scores, expected_scores, atol=1e-6)
+
+    def test_mixed_dtype_default_grid_matches_filtering(self) -> None:
+        """Default cutoffs over float32 and float64 images match filtered recompute."""
+        targets = [
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                class_id=np.array([0]),
+            ),
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10], [20, 0, 30, 10]], dtype=np.float32),
+                class_id=np.array([0, 0]),
+            ),
+        ]
+        preds = [
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                confidence=np.array([0.7], dtype=np.float32),
+                class_id=np.array([0]),
+            ),
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10], [20, 0, 30, 10]], dtype=np.float32),
+                confidence=np.array([0.7, 0.8], dtype=np.float64),
+                class_id=np.array([0, 0]),
+            ),
+        ]
+        metric = F1Score().update(preds, targets)
+
+        opt = metric.optimize_confidence_threshold()
+
+        expected_scores = [
+            F1Score()
+            .update(_filter_by_confidence(preds, cutoff), targets)
+            .compute()
+            .f1_50
+            for cutoff in opt.thresholds.tolist()
+        ]
+        assert opt.thresholds.tolist() == [float(np.float32(0.7)), 0.7, 0.8]
+        assert_allclose(opt.scores, expected_scores, atol=1e-6)
+
+
+class TestConfidenceThresholdPartialCrowdOverlap:
+    """Tests for a class whose only prediction lies 60% inside a crowd region."""
+
+    @pytest.fixture
+    def partial_crowd_batch(self) -> tuple[Detections, Detections]:
+        """Class 0 has a match and a false positive; class 1 has only a crowd target."""
+        preds = Detections(
+            xyxy=np.array(
+                [[0, 0, 10, 10], [20, 0, 30, 10], [40, 0, 50, 10]], dtype=np.float32
+            ),
+            confidence=np.array([0.9, 0.5, 0.8], dtype=np.float32),
+            class_id=np.array([0, 0, 1]),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [40, 0, 46, 10]], dtype=np.float32),
+            class_id=np.array([0, 1]),
+            data={ISCROWD_DATA_FIELD: np.array([False, True])},
+        )
+        return preds, targets
+
+    @pytest.mark.parametrize(
+        ("metric_cls", "expected_scores"),
+        [
+            pytest.param(F1Score, [2 / 3, 1.0, 1.0], id="f1-score"),
+            pytest.param(Precision, [0.5, 1.0, 1.0], id="precision"),
+            pytest.param(Recall, [1.0, 1.0, 1.0], id="recall"),
+        ],
+    )
+    def test_macro_leaves_out_class_absorbed_at_sweep_iou(
+        self,
+        partial_crowd_batch: tuple[Detections, Detections],
+        metric_cls: type[F1Score | Precision | Recall],
+        expected_scores: list[float],
+    ) -> None:
+        """MACRO sweep averages only class 0 while class 1 is crowd-absorbed."""
+        preds, targets = partial_crowd_batch
+        metric = metric_cls(averaging_method=AveragingMethod.MACRO)
+        metric.update(preds, targets)
+
+        opt = metric.optimize_confidence_threshold(iou_threshold=0.5)
+
+        assert_allclose(opt.thresholds, [0.5, 0.8, 0.9], atol=1e-7)
+        assert_allclose(opt.scores, expected_scores, atol=1e-6)
+
+    @pytest.mark.parametrize(
+        ("metric_cls", "result_attr"),
+        [
+            pytest.param(F1Score, "f1_50", id="f1-score"),
+            pytest.param(Precision, "precision_at_50", id="precision"),
+            pytest.param(Recall, "recall_at_50", id="recall"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "averaging",
+        [
+            pytest.param(AveragingMethod.WEIGHTED, id="weighted"),
+            pytest.param(AveragingMethod.MICRO, id="micro"),
+        ],
+    )
+    def test_weighted_and_micro_match_filtered_compute(
+        self,
+        partial_crowd_batch: tuple[Detections, Detections],
+        metric_cls: type[F1Score | Precision | Recall],
+        result_attr: str,
+        averaging: AveragingMethod,
+    ) -> None:
+        """WEIGHTED and MICRO sweeps match recomputing on filtered predictions."""
+        preds, targets = partial_crowd_batch
+        metric = metric_cls(averaging_method=averaging).update(preds, targets)
+
+        opt = metric.optimize_confidence_threshold(iou_threshold=0.5)
+
+        expected_scores = [
+            getattr(
+                metric_cls(averaging_method=averaging)
+                .update(_filter_by_confidence([preds], cutoff), [targets])
+                .compute(),
+                result_attr,
+            )
+            for cutoff in opt.thresholds.tolist()
+        ]
+        assert_allclose(opt.scores, expected_scores, atol=1e-6)
+
 
 class TestConfidenceThresholdGeometriesAndEdgeCases:
     """Tests for masks, OBBs, empty inputs, NaNs, validation, and rendering."""
@@ -481,6 +637,7 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         ("iou_threshold", "thresholds"),
         [
             pytest.param(0.0, None, id="iou-zero"),
+            pytest.param(1e-50, None, id="iou-rounds-to-zero-in-float32"),
             pytest.param(1.1, None, id="iou-above-one"),
             pytest.param(float("nan"), None, id="iou-nan"),
             pytest.param(True, None, id="iou-bool"),
@@ -626,19 +783,15 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         targets_list.append(Detections.empty())
 
         match_calls = 0
-        original_match = cm_mod._match_cached_image_at_iou
+        original_counts = cm_mod._image_prediction_class_counts
 
-        def counted_match(
-            *,
-            img: cm_mod._CachedImageOverlap,
-            keep: npt.NDArray[np.bool_],
-            iou_arr: npt.NDArray[np.float32],
-        ) -> tuple[Any, ...]:
+        def counted_counts(**kwargs: Any) -> tuple[Any, ...]:
+            """Count per-image sweep re-matches while delegating to the original."""
             nonlocal match_calls
             match_calls += 1
-            return original_match(img=img, keep=keep, iou_arr=iou_arr)
+            return original_counts(**kwargs)
 
-        monkeypatch.setattr(cm_mod, "_match_cached_image_at_iou", counted_match)
+        monkeypatch.setattr(cm_mod, "_image_prediction_class_counts", counted_counts)
 
         metric = F1Score().update(preds_list, targets_list)
         default_res = metric.optimize_confidence_threshold()
