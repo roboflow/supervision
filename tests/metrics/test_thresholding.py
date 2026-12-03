@@ -400,7 +400,7 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert "0.8000" in summary
 
     def test_result_plot_renders_curve(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """plot renders threshold vs score chart and invokes plt.show()."""
+        """Plot renders threshold vs score chart and invokes plt.show()."""
         matplotlib.use("Agg")
         shown = False
 
