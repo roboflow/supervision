@@ -26,7 +26,7 @@ from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import xyxy_to_mask, xyxy_to_polygons
 from supervision.draw.color import Color
 from supervision.geometry.core import Position
-from tests.helpers import _create_detections
+from tests.helpers import _create_detections, run_without_opencv
 
 
 @pytest.fixture
@@ -750,19 +750,29 @@ class TestIconAnnotator:
         np.testing.assert_array_equal(result, expected)
 
     def test_draws_16_bit_grayscale_icon(self, tmp_path: Path) -> None:
-        """A 16-bit grayscale PNG icon is scaled down to 8 bits, not wrapped."""
+        """Draw a 16-bit grayscale PNG icon with rounded and clipped 8-bit values."""
+        # given
+        values = np.array(
+            [0, 127, 128, 129, 255, 256, 32767, 32768, 65280, 65535], dtype=np.uint16
+        )
+        icon = np.full((16, 16), 60000, dtype=np.uint16)
+        icon[0, : values.size] = values
         icon_path = tmp_path / "gray16.png"
-        Image.fromarray(np.full((16, 16), 60000, dtype=np.uint16)).save(icon_path)
+        Image.fromarray(icon).save(icon_path)
         detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
         expected = np.zeros((48, 48, 3), dtype=np.uint8)
         expected[8:24, 16:32] = 234
+        rounded = np.clip(np.rint(values / 256), 0, 255).astype(np.uint8)
+        expected[8, 16 : 16 + values.size] = rounded[:, np.newaxis]
 
+        # when
         result = IconAnnotator(icon_resolution_wh=(16, 16)).annotate(
             scene=np.zeros((48, 48, 3), dtype=np.uint8),
             detections=detections,
             icon_path=str(icon_path),
         )
 
+        # then
         np.testing.assert_array_equal(result, expected)
 
     def test_draws_16_bit_color_icon(
@@ -970,6 +980,25 @@ class TestSingleChannelOverlayAnnotators:
 
 class TestBackgroundOverlayAnnotator:
     """Tests for BackgroundOverlayAnnotator class."""
+
+    def test_blends_higher_rank_single_channel_scene_without_opencv(self) -> None:
+        """Preserve the fallback's blue-channel blend for higher-rank scenes."""
+        completed = run_without_opencv(
+            """
+import numpy as np
+import supervision as sv
+
+scene = np.full((2, 2, 1, 1), 20, dtype=np.uint8)
+annotator = sv.BackgroundOverlayAnnotator(color=sv.Color(r=5, g=30, b=100), opacity=0.5)
+
+result = annotator.annotate(scene, sv.Detections.empty())
+
+assert result is scene
+np.testing.assert_array_equal(result, np.full((2, 2, 1, 1), 60, dtype=np.uint8))
+"""
+        )
+
+        assert completed.returncode == 0, completed.stderr
 
     def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
         """Test that annotate method returns unmodified image when no detections."""

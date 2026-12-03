@@ -25,7 +25,7 @@ from supervision.image.ops import (
     _color_for_canvas,
     _composite_coverage_over_bgra,
 )
-from supervision.image.types import ImageType
+from supervision.image.types import ImageType, _is_bgra
 from supervision.key_points.angles import JointAngle, joint_angles
 from supervision.key_points.core import KeyPoints
 from supervision.key_points.skeletons import SKELETONS_BY_VERTEX_COUNT
@@ -639,7 +639,7 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
         """
         if len(key_points) == 0:
             return scene
-        if scene.ndim == 3 and scene.shape[2] == 4:
+        if _is_bgra(scene):
             return self._annotate_bgra(scene, key_points)
 
         overlay = scene.copy()

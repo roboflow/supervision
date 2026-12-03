@@ -60,13 +60,17 @@ from supervision.image.ops import (
     _color_for_canvas,
     _composite_coverage_over_bgra,
     _composite_over_bgra,
+    _is_single_channel,
+    _keep_single_channel_axis,
     _match_overlay_to_scene_channels,
+    _opacity_alpha,
     _overlay_image,
+    _uint16_to_uint8_rounded,
     crop_image,
     letterbox_image,
     scale_image,
 )
-from supervision.image.types import ImageType
+from supervision.image.types import ImageType, _is_bgra
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,
@@ -140,7 +144,7 @@ def _load_icon_from_path(
     elif icon.dtype == np.uint16:
         # The overlay writes the icon into an 8-bit scene, where a 16-bit value wraps
         # modulo 256 and redraws a bright icon as a dark one; keep the high byte.
-        icon_array = np.clip(np.rint(icon / 256), 0, 255).astype(np.uint8)
+        icon_array = _uint16_to_uint8_rounded(icon)
     else:
         raise ValueError(
             f"Icon image ('{icon_path}') has an unsupported pixel type "
@@ -807,7 +811,7 @@ class MaskAnnotator(BaseAnnotator):
         x1, y1, x2, y2 = roi
         scene_roi = scene[y1:y2, x1:x2]
         colored_mask = np.array(scene_roi, copy=True, dtype=np.uint8)
-        is_bgra = scene.ndim == 3 and scene.shape[2] == 4
+        is_bgra = _is_bgra(scene)
         mask_union = _paint_masks_by_area(
             colored_mask,
             detections,
@@ -818,14 +822,13 @@ class MaskAnnotator(BaseAnnotator):
         )
         if is_bgra:
             assert mask_union is not None
-            alpha = mask_union[..., np.newaxis].astype(np.float32) * self.opacity
+            alpha = _opacity_alpha(scene_roi.shape[:2], self.opacity, where=mask_union)
             tmp = _composite_over_bgra(scene_roi, colored_mask[..., :3], alpha)
         else:
             tmp = cv2.addWeighted(
                 colored_mask, self.opacity, scene_roi, 1 - self.opacity, 0
             )
-        # OpenCV drops a singleton channel axis; restore it before assignment.
-        scene_roi[:] = tmp.reshape(scene_roi.shape)
+        scene_roi[:] = _keep_single_channel_axis(tmp, scene_roi)
         return scene
 
 
@@ -1000,7 +1003,7 @@ class ColorAnnotator(BaseAnnotator):
         """
         if not isinstance(scene, np.ndarray):
             return scene
-        if scene.ndim == 3 and scene.shape[2] == 4:
+        if _is_bgra(scene):
             # Boxes are drawn on a separate color layer and coverage mask so the
             # scene's hidden colors under transparent pixels cannot tint them.
             box_colors = np.zeros((*scene.shape[:2], 3), dtype=np.uint8)
@@ -1061,7 +1064,7 @@ class ColorAnnotator(BaseAnnotator):
         blended_roi = cv2.addWeighted(
             roi_with_boxes, self.opacity, scene_roi, 1 - self.opacity, gamma=0
         )
-        scene_roi[:] = blended_roi.reshape(scene_roi.shape)
+        scene_roi[:] = _keep_single_channel_axis(blended_roi, scene_roi)
         return scene
 
 
@@ -1161,7 +1164,7 @@ class HaloAnnotator(BaseAnnotator):
             colored_mask, (self.kernel_size, self.kernel_size)
         ).reshape(scene.shape)
         colored_mask[fmask] = 0
-        if colored_mask.ndim == 2 or colored_mask.shape[2] == 1:
+        if _is_single_channel(colored_mask):
             gray = colored_mask.reshape(scene.shape[:2])
         else:
             gray = cv2.cvtColor(colored_mask, cv2.COLOR_BGR2GRAY)
@@ -1172,7 +1175,7 @@ class HaloAnnotator(BaseAnnotator):
         # Blend in horizontal row strips to avoid allocating full-frame float64
         # 3-channel temporaries while preserving exact arithmetic and skipping
         # rows with zero halo intensity.
-        is_bgra = scene.ndim == 3 and scene.shape[2] == 4
+        is_bgra = _is_bgra(scene)
         strip_rows = 64
         height = scene.shape[0]
         for start in range(0, height, strip_rows):
@@ -2579,8 +2582,7 @@ class BlurAnnotator(BaseAnnotator):
             blurred_roi = cast(
                 npt.NDArray[np.uint8], cv2.blur(roi, (kernel_size, kernel_size))
             )
-            # OpenCV drops a singleton channel axis; restore it before assignment.
-            scene[y1:y2, x1:x2] = blurred_roi.reshape(roi.shape)
+            scene[y1:y2, x1:x2] = _keep_single_channel_axis(blurred_roi, roi)
 
         return scene
 
@@ -3106,8 +3108,8 @@ class HeatMapAnnotator(BaseAnnotator):
         scene_roi: npt.NDArray[np.uint8] = scene[hy1:hy2, hx1:hx2]
         mask2d_roi = mask2d[hy1:hy2, hx1:hx2]
 
-        if scene.ndim == 3 and scene.shape[2] == 4:
-            alpha = np.full((*scene_roi.shape[:2], 1), self.opacity, dtype=np.float32)
+        if _is_bgra(scene):
+            alpha = _opacity_alpha(scene_roi.shape[:2], self.opacity)
             blended_roi = _composite_over_bgra(scene_roi, heat_bgr_roi, alpha)
             scene_roi[mask2d_roi] = blended_roi[mask2d_roi]
             return scene
@@ -3203,7 +3205,7 @@ class PixelateAnnotator(BaseAnnotator):
                 else calculate_dynamic_pixel_size(x1, y1, x2, y2)
             )
             if min(y2 - y1, x2 - x1) < pixel_size:
-                if roi.ndim == 2 or (roi.ndim == 3 and roi.shape[2] == 1):
+                if _is_single_channel(roi):
                     scene[y1:y2, x1:x2] = cv2.mean(roi)[0]
                 else:
                     num_channels = scene.shape[2]
@@ -3219,8 +3221,7 @@ class PixelateAnnotator(BaseAnnotator):
                 interpolation=cv2.INTER_NEAREST,
             )
 
-            # OpenCV drops a singleton channel axis; restore it before assignment.
-            scene[y1:y2, x1:x2] = scaled_down_roi.reshape(roi.shape)
+            scene[y1:y2, x1:x2] = _keep_single_channel_axis(scaled_down_roi, roi)
 
         return scene
 
@@ -3825,7 +3826,7 @@ class CropAnnotator(BaseAnnotator):
                 custom_color_lookup=custom_color_lookup,
             )
             border_color: tuple[int, ...] = color.as_bgr()
-            if scene.ndim == 3 and scene.shape[2] == 4:
+            if _is_bgra(scene):
                 border_color = (*border_color, 255)
             cv2.rectangle(
                 img=scene,
@@ -3961,8 +3962,8 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
             order=mask_order,
         )
 
-        if scene.ndim == 3 and scene.shape[2] == 4:
-            alpha = np.full((*scene.shape[:2], 1), self.opacity, dtype=np.float32)
+        if _is_bgra(scene):
+            alpha = _opacity_alpha(scene.shape[:2], self.opacity)
             colored_mask = _composite_over_bgra(scene, colored_mask[..., :3], alpha)
         else:
             cv2.addWeighted(
@@ -4110,9 +4111,9 @@ class ComparisonAnnotator:
         color_layer[mask_1] = _color_for_canvas(self.color_1.as_bgr(), scene)
         color_layer[mask_2] = _color_for_canvas(self.color_2.as_bgr(), scene)
 
-        if scene.ndim == 3 and scene.shape[2] == 4:
+        if _is_bgra(scene):
             union = mask_overlap | mask_1 | mask_2
-            alpha = union[..., np.newaxis].astype(np.float32) * self.opacity
+            alpha = _opacity_alpha(scene.shape[:2], self.opacity, where=union)
             blended = _composite_over_bgra(scene, color_layer[..., :3], alpha)
             # Match the original integer truncation for fully opaque scenes.
             opaque = union & (scene[..., 3] == 255)

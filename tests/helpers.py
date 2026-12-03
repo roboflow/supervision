@@ -7,17 +7,77 @@ synthetic test data and performing custom assertions.
 
 from __future__ import annotations
 
+import importlib
 import io
+import os
+import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from supervision.detection.core import Detections
 from supervision.key_points.core import KeyPoints
+
+_reference_cv2: ModuleType | None
+try:
+    _reference_cv2 = importlib.import_module("cv2")
+except (ImportError, OSError):
+    _reference_cv2 = None
+
+requires_opencv = pytest.mark.skipif(
+    _reference_cv2 is None, reason="OpenCV is required as the reference implementation"
+)
+
+_BLOCK_OPENCV = """\
+import sys
+
+
+class BlockCv2:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "cv2":
+            raise ModuleNotFoundError("blocked for test")
+        return None
+
+
+sys.modules.pop("cv2", None)
+sys.meta_path.insert(0, BlockCv2())
+"""
+
+
+def run_python_source(
+    source: str, *, env: dict[str, str] | None = None, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run Python source in a child that imports the current checkout first."""
+    environment = os.environ.copy()
+    if env is not None:
+        environment.update(env)
+    source_path = str(Path(__file__).resolve().parents[1] / "src")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        filter(None, (source_path, environment.get("PYTHONPATH")))
+    )
+    return subprocess.run(
+        [sys.executable, "-c", source],
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=timeout,
+    )
+
+
+def run_without_opencv(
+    source: str, *, env: dict[str, str] | None = None, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run Python source with OpenCV blocked and return captured text output."""
+    return run_python_source(
+        f"{_BLOCK_OPENCV}\nexec({source!r})", env=env, timeout=timeout
+    )
 
 
 def make_panoptic_png(segment_map: np.ndarray) -> bytes:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -20,7 +19,11 @@ from supervision._cv2._video import (
     _VideoWriter,
 )
 from supervision.video.info import _video_timing
-from tests.helpers import write_browser_recorded_webm
+from tests.helpers import (
+    run_python_source,
+    run_without_opencv,
+    write_browser_recorded_webm,
+)
 
 
 def _write_video(path: Path, values: list[int], fps: int = 5) -> None:
@@ -193,24 +196,6 @@ def _mean_psnr(path: Path, frames: list[np.ndarray]) -> float:
         psnr_values.append(10 * np.log10(255**2 / mse))
     capture.release()
     return float(np.mean(psnr_values))
-
-
-def _run_without_opencv(source: str) -> None:
-    """Run a Python snippet with cv2 imports blocked."""
-    env = os.environ.copy()
-    source_path = str(Path(__file__).resolve().parents[2] / "src")
-    env["PYTHONPATH"] = os.pathsep.join(
-        filter(None, (source_path, env.get("PYTHONPATH")))
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", source],
-        check=False,
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stderr
 
 
 def test_importing_supervision_does_not_eagerly_import_pyav() -> None:
@@ -502,7 +487,9 @@ else:
     raise AssertionError("write() must fail on a closed writer")
 writer.release()
 """
-    _run_without_opencv(source)
+    completed = run_python_source(source, timeout=60)
+
+    assert completed.returncode == 0, completed.stderr
 
 
 @pytest.mark.parametrize(
@@ -545,17 +532,6 @@ def test_fallback_video_works_when_opencv_is_blocked(tmp_path: Path) -> None:
     target_path = tmp_path / "target.mp4"
     _write_video(source_path, [0, 40, 80])
     source = f"""
-import sys
-
-
-class BlockCv2:
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "cv2":
-            raise ModuleNotFoundError("blocked for test")
-        return None
-
-
-sys.meta_path.insert(0, BlockCv2())
 from supervision import _cv2
 from supervision.video.frames import get_video_frames_generator
 from supervision.video.info import VideoInfo
@@ -571,7 +547,9 @@ with VideoSink({str(target_path)!r}, info) as sink:
         sink.write_frame(frame)
 assert _cv2.VideoCapture({str(target_path)!r}).isOpened()
 """
-    _run_without_opencv(source)
+    completed = run_without_opencv(source, timeout=60)
+
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_mux_audio_remuxes_first_audio_stream_and_truncates_to_video(

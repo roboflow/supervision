@@ -1,3 +1,5 @@
+"""Tests for drawing primitives and image overlays."""
+
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -62,10 +64,10 @@ def test_draw_image_valid_image(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("channels", [3, 4])
-def test_draw_image_16_bit_file_draws_its_colors(
+def test_draw_image_scales_decoded_16_bit_colors(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, channels: int
 ) -> None:
-    """A 16-bit image file is scaled down to 8 bits, not saturated to white."""
+    """Scale decoded uint16 BGR and BGRA values before drawing."""
     image_path = tmp_path / "image16.png"
     image_path.touch()
     image = np.zeros((10, 10, channels), dtype=np.uint16)
@@ -82,6 +84,65 @@ def test_draw_image_16_bit_file_draws_its_colors(
         rect=Rect(x=5, y=5, width=10, height=10),
     )
 
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.fixture
+def bgr16_samples() -> tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]]:
+    """Provide distinct BGR samples at rounding ties and saturation boundaries."""
+    image = np.array(
+        [[[0, 127, 128], [129, 255, 256], [383, 384, 65535]]], dtype=np.uint16
+    )
+    expected = np.array([[[0, 0, 0], [1, 1, 1], [1, 2, 255]]], dtype=np.uint8)
+    return image, expected
+
+
+@pytest.mark.skipif(
+    cv2.BACKEND_NAME != "opencv", reason="Native 16-bit color PNG decode"
+)
+def test_draw_image_rounds_native_16_bit_color_png(
+    tmp_path: Path,
+    bgr16_samples: tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]],
+) -> None:
+    """Native OpenCV decodes a 16-bit color PNG before drawing rounds its samples."""
+    image, expected = bgr16_samples
+    image_path = tmp_path / "rounding.png"
+    assert cv2.imwrite(str(image_path), image)
+    height, width = image.shape[:2]
+    scene = np.full(expected.shape, 73, dtype=np.uint8)
+
+    result = draw_image(
+        scene=scene,
+        image=str(image_path),
+        opacity=1.0,
+        rect=Rect(x=0, y=0, width=width, height=height),
+    )
+
+    assert result.dtype == expected.dtype
+    np.testing.assert_array_equal(result, expected)
+
+
+def test_draw_image_rounds_and_clips_decoded_uint16_bgr(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bgr16_samples: tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]],
+) -> None:
+    """Round and saturate the uint16 BGR array supplied at the decoder boundary."""
+    image, expected = bgr16_samples
+    image_path = tmp_path / "decoded-samples"
+    image_path.touch()
+    monkeypatch.setattr(cv2, "imread", lambda path, flags: image)
+    height, width = image.shape[:2]
+    scene = np.full(expected.shape, 73, dtype=np.uint8)
+
+    result = draw_image(
+        scene=scene,
+        image=str(image_path),
+        opacity=1.0,
+        rect=Rect(x=0, y=0, width=width, height=height),
+    )
+
+    assert result.dtype == expected.dtype
     np.testing.assert_array_equal(result, expected)
 
 
