@@ -1,6 +1,10 @@
+"""Tests for image resizing, cropping, and pixel operations."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
+from inspect import unwrap
 from typing import Any, cast
 
 import numpy as np
@@ -12,8 +16,14 @@ from supervision import _cv2 as cv2
 from supervision._cv2._image import _resize
 from supervision.draw.color import Color
 from supervision.image.ops import (
+    _clip_xyxy_to_size,
     _color_for_canvas,
+    _keep_single_channel_axis,
+    _match_overlay_to_scene_channels,
+    _opacity_alpha,
     _overlay_image,
+    _python_size_wh,
+    _uint16_to_uint8_rounded,
     crop_image,
     get_image_resolution_wh,
     grayscale_image,
@@ -22,6 +32,155 @@ from supervision.image.ops import (
     scale_image,
     tint_image,
 )
+from supervision.image.types import _is_bgra
+
+
+@pytest.mark.parametrize(
+    ("input_shape", "result_shape", "expected_shape"),
+    [
+        pytest.param((2, 4, 1), (2, 4), (2, 4, 1), id="restore-singleton"),
+        pytest.param((2, 4, 1), (2, 4, 1), (2, 4, 1), id="already-present"),
+        pytest.param((2, 4), (2, 4), (2, 4), id="two-dimensional"),
+        pytest.param((2, 4, 3), (2, 4, 3), (2, 4, 3), id="bgr"),
+    ],
+)
+def test_keep_single_channel_axis_preserves_layout(
+    input_shape: tuple[int, ...],
+    result_shape: tuple[int, ...],
+    expected_shape: tuple[int, ...],
+) -> None:
+    """Restore a dropped singleton channel while preserving values and storage."""
+    image = np.zeros(input_shape, dtype=np.uint8)
+    result = np.arange(np.prod(result_shape), dtype=np.uint8).reshape(result_shape)
+
+    restored = _keep_single_channel_axis(result, image)
+
+    assert restored.shape == expected_shape
+    assert np.shares_memory(restored, result)
+    np.testing.assert_array_equal(restored, result.reshape(expected_shape))
+
+
+@pytest.mark.parametrize(
+    ("shape", "expected"),
+    [
+        pytest.param((2, 4), False, id="grayscale"),
+        pytest.param((2, 4, 1), False, id="grayscale-channel"),
+        pytest.param((2, 4, 3), False, id="bgr"),
+        pytest.param((2, 4, 4), True, id="bgra"),
+        pytest.param((2, 4, 4, 1), False, id="higher-rank"),
+    ],
+)
+def test_is_bgra_requires_three_axes_and_four_channels(
+    shape: tuple[int, ...], expected: bool
+) -> None:
+    """Only a three-dimensional four-channel array has BGRA layout."""
+    image = np.zeros(shape, dtype=np.uint8)
+
+    result = _is_bgra(image)
+
+    assert result is expected
+
+
+class TestOpacityAlpha:
+    @pytest.mark.parametrize("opacity", [0.0, -0.0, 0.1, 0.5, 1.0])
+    def test_constant_matches_float32_fill(self, opacity: float) -> None:
+        """Uniform coverage matches the original float32 fill bit for bit."""
+        expected = np.full((2, 3, 1), opacity, dtype=np.float32)
+
+        result = _opacity_alpha((2, 3), opacity)
+
+        assert result.shape == expected.shape
+        assert result.dtype == np.float32
+        np.testing.assert_array_equal(result.view(np.uint32), expected.view(np.uint32))
+
+    @pytest.mark.parametrize("opacity", [0.0, -0.0, 0.1, 0.5, 1.0])
+    def test_masked_matches_float32_multiply(self, opacity: float) -> None:
+        """Boolean coverage matches the original float32 multiply bit for bit."""
+        where = np.array([[True, False, True], [False, True, False]])
+        expected = where[..., None].astype(np.float32) * opacity
+
+        result = _opacity_alpha((2, 3), opacity, where=where)
+
+        assert result.shape == expected.shape
+        assert result.dtype == np.float32
+        np.testing.assert_array_equal(result.view(np.uint32), expected.view(np.uint32))
+
+    def test_masked_preserves_numpy_scalar_promotion(self) -> None:
+        """A NumPy scalar retains the original multiplication dtype and bits."""
+        where = np.array([[True, False]])
+        opacity = np.float64(0.1)
+        expected = where[..., None].astype(np.float32) * opacity
+
+        result = _opacity_alpha((1, 2), opacity, where=where)
+
+        assert result.dtype == expected.dtype
+        np.testing.assert_array_equal(result.view(np.uint8), expected.view(np.uint8))
+
+
+def test_python_size_wh_converts_numpy_integer_dimensions() -> None:
+    """Signed and unsigned NumPy dimensions become Python integers in width order."""
+    resolution_wh = cast(tuple[int, int], (np.int16(640), np.uint64(427)))
+
+    result = _python_size_wh(resolution_wh)
+
+    assert result == (640, 427)
+    assert type(result[0]) is type(result[1]) is int
+
+
+@pytest.mark.parametrize(
+    ("xyxy", "expected"),
+    [
+        pytest.param((1, 1, 4, 3), (1, 1, 4, 3), id="inside"),
+        pytest.param((-2, -1, 4, 3), (0, 0, 4, 3), id="negative"),
+        pytest.param((1, 1, 8, 6), (1, 1, 6, 4), id="beyond-edge"),
+        pytest.param((-0.9, 1.9, 6.9, 3.9), (0, 1, 6, 3), id="fractional"),
+        pytest.param((5, 3, 1, 0), (5, 3, 1, 0), id="reversed"),
+    ],
+)
+def test_clip_xyxy_to_size_clips_and_truncates_each_coordinate(
+    xyxy: tuple[float, float, float, float], expected: tuple[int, int, int, int]
+) -> None:
+    """Clipping preserves coordinate order and truncates after bounds checks."""
+    resolution_wh = (6, 4)
+
+    result = _clip_xyxy_to_size(xyxy, resolution_wh)
+
+    assert result == expected
+
+
+def test_uint16_to_uint8_rounded_preserves_ties_and_saturates() -> None:
+    """PNG values round to even at half steps and saturate at 255."""
+    values = np.array(
+        [0, 127, 128, 129, 255, 256, 32767, 32768, 65280, 65535], dtype=np.uint16
+    )
+    expected = np.array([0, 0, 0, 1, 1, 1, 128, 128, 255, 255], dtype=np.uint8)
+
+    result = _uint16_to_uint8_rounded(values)
+
+    assert result.dtype == np.uint8
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize(
+    ("channels", "expected"),
+    [
+        pytest.param(1, (22,), id="gray-luminance"),
+        pytest.param(3, (10, 20, 30), id="bgr-identity"),
+        pytest.param(4, (10, 20, 30, 255), id="bgra-opaque"),
+    ],
+)
+def test_match_overlay_to_scene_channels_with_draw_image_layouts(
+    channels: int, expected: tuple[int, ...]
+) -> None:
+    """A BGR view from a BGRA overlay retains pixels in each drawing layout."""
+    image = np.full((2, 3, 4), (10, 20, 30, 0), dtype=np.uint8)
+    roi = np.empty((2, 3, channels), dtype=np.uint8)
+    expected_pixels = np.full(roi.shape, expected, dtype=np.uint8)
+
+    result = _match_overlay_to_scene_channels(image[..., :3], roi)
+
+    assert result.dtype == np.uint8
+    np.testing.assert_array_equal(result, expected_pixels)
 
 
 def test_resize_image_for_opencv_image() -> None:
@@ -391,6 +550,55 @@ class TestLetterboxImage:
 
         # then
         assert padding_types == [int] * 4
+
+
+@pytest.mark.parametrize(
+    "resize",
+    [
+        pytest.param(partial(resize_image, keep_aspect_ratio=True), id="resize-fit"),
+        pytest.param(partial(resize_image, keep_aspect_ratio=False), id="resize-exact"),
+        pytest.param(letterbox_image, id="letterbox"),
+    ],
+)
+@pytest.mark.parametrize(
+    "size_type",
+    [
+        pytest.param(int, id="python-int"),
+        pytest.param(np.int16, id="int16"),
+        pytest.param(np.int32, id="int32"),
+        pytest.param(np.int64, id="int64"),
+        pytest.param(np.uint64, id="uint64"),
+    ],
+)
+@pytest.mark.parametrize(
+    "image_shape",
+    [
+        pytest.param((20, 30), id="gray-2d"),
+        pytest.param((20, 30, 1), id="gray-3d"),
+        pytest.param((20, 30, 3), id="bgr"),
+        pytest.param((20, 30, 4), id="bgra"),
+    ],
+)
+def test_resize_and_letterbox_match_python_integer_sizes(
+    resize: Callable[[npt.NDArray[np.uint8], tuple[int, int]], npt.NDArray[np.uint8]],
+    size_type: Callable[[int], Any],
+    image_shape: tuple[int, ...],
+) -> None:
+    """Integer size pairs produce identical pixels, shape, and dtype."""
+    # given
+    image = np.random.default_rng(42).integers(0, 256, size=image_shape, dtype=np.uint8)
+    width, height = 40, 30
+    expected = resize(image, (width, height))
+    resolution_wh = (size_type(width), size_type(height))
+
+    # when
+    result = resize(image, resolution_wh)
+
+    # then
+    assert result.shape == expected.shape
+    assert tuple(map(type, result.shape)) == tuple(map(type, expected.shape))
+    assert result.dtype == expected.dtype
+    np.testing.assert_array_equal(result, expected)
 
 
 class TestResizeTranslucentBgraImage:
@@ -799,17 +1007,46 @@ def test_crop_image(
         assert cropped_image.size == expected_size
 
 
-def test_crop_image_clips_out_of_bounds_coordinates() -> None:
-    """Out-of-bounds crops must clip consistently for NumPy and Pillow inputs."""
-    image_np = np.arange(16, dtype=np.uint8).reshape(4, 4)
-    image_pil = Image.fromarray(image_np)
-    xyxy = (-2, -1, 3, 3)
-    expected = image_np[0:3, 0:3]
+@pytest.mark.parametrize(
+    ("xyxy", "expected_yx"),
+    [
+        pytest.param((1, 1, 3, 2), (slice(1, 2), slice(1, 3)), id="inside"),
+        pytest.param((-2, -1, 3, 3), (slice(0, 3), slice(0, 3)), id="negative"),
+        pytest.param((2, 1, 9, 7), (slice(1, 4), slice(2, 6)), id="beyond-edge"),
+        pytest.param(
+            (1.5, 0.5, 3.5, 2.5), (slice(0, 2), slice(2, 4)), id="half-integer"
+        ),
+        pytest.param((7, 1, 9, 3), (slice(1, 3), slice(6, 6)), id="outside-empty"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("make_image", "crop"),
+    [
+        pytest.param(np.asarray, crop_image, id="numpy"),
+        pytest.param(Image.fromarray, crop_image, id="public-pillow"),
+        pytest.param(Image.fromarray, unwrap(crop_image), id="direct-pillow"),
+    ],
+)
+def test_crop_image_clips_coordinates(
+    xyxy: tuple[int | float, ...],
+    expected_yx: tuple[slice, slice],
+    make_image: Callable[[npt.NDArray[np.uint8]], Image.Image | npt.NDArray[np.uint8]],
+    crop: Callable[..., Image.Image | npt.NDArray[np.uint8]],
+) -> None:
+    """Match the pixels and shape of the clipped coordinate slice."""
+    # given
+    image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
+    image = make_image(image_np)
+    box = np.array(xyxy)
+    expected = image_np[expected_yx]
 
-    np.testing.assert_array_equal(crop_image(image=image_np, xyxy=xyxy), expected)
-    np.testing.assert_array_equal(
-        np.asarray(crop_image(image=image_pil, xyxy=xyxy)), expected
-    )
+    # when
+    cropped = crop(image, box)
+
+    # then
+    actual = np.asarray(cropped)
+    assert actual.shape == expected.shape
+    np.testing.assert_array_equal(actual, expected)
 
 
 class TestCropImageEmptyResult:
@@ -861,6 +1098,19 @@ class TestCropImageEmptyResult:
         cropped = crop_image(image=image, xyxy=(-30, -30, -5, -5))
 
         assert cropped.shape == (0, 0, 3)
+
+    @pytest.mark.parametrize("as_pillow", [False, True])
+    def test_reversed_box_returns_zero_width(self, as_pillow: bool) -> None:
+        """A reversed horizontal interval returns a zero-width crop."""
+        # given
+        image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
+        xyxy = (5, 1, 2, 3)
+
+        # when
+        cropped = crop_image(Image.fromarray(image_np) if as_pillow else image_np, xyxy)
+
+        # then
+        assert np.asarray(cropped).shape == (2, 0)
 
 
 @pytest.mark.parametrize("as_pillow", [False, True])
