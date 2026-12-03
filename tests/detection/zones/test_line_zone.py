@@ -1415,41 +1415,39 @@ def test_line_zone_annotator_multiclass_supports_none_class_id() -> None:
     assert not np.array_equal(annotated_frame, frame)
 
 
-class TestLineZoneInit:
-    @pytest.mark.parametrize(
-        ("triggering_anchors", "exception"),
-        [
-            pytest.param([Position.CENTER], DoesNotRaise(), id="non-empty-list"),
-            pytest.param(
-                [],
-                pytest.raises(ValueError, match="Triggering anchors cannot be empty"),
-                id="empty-list",
-            ),
-            pytest.param(
-                (anchor for anchor in list[Position]()),
-                pytest.raises(ValueError, match="Triggering anchors cannot be empty"),
-                id="empty-generator",
-            ),
-        ],
-    )
-    def test_empty_anchors_raises(
-        self,
-        triggering_anchors: Iterable[Position],
-        exception: AbstractContextManager[object],
-    ) -> None:
-        """LineZone rejects an anchors iterable that is empty, generator included.
+@pytest.mark.parametrize(
+    ("triggering_anchors", "exception"),
+    [
+        pytest.param([Position.CENTER], DoesNotRaise(), id="non-empty-list"),
+        pytest.param(
+            [],
+            pytest.raises(ValueError, match="Triggering anchors cannot be empty"),
+            id="empty-list",
+        ),
+        pytest.param(
+            (anchor for anchor in list[Position]()),
+            pytest.raises(ValueError, match="Triggering anchors cannot be empty"),
+            id="empty-generator",
+        ),
+    ],
+)
+def test_line_zone_init_empty_anchors_raises(
+    triggering_anchors: Iterable[Position],
+    exception: AbstractContextManager[object],
+) -> None:
+    """LineZone rejects an anchors iterable that is empty, generator included.
 
-        Mirrors `TestPolygonZoneInit::test_empty_anchors_raises`. The empty-generator
-        case is the regression guard for #2561: the constructor must materialize a
-        single-pass iterable before checking it, or an empty generator would reach
-        the check unconsumed and slip past it.
-        """
-        with exception:
-            LineZone(
-                start=Point(0, 0),
-                end=Point(10, 0),
-                triggering_anchors=triggering_anchors,
-            )
+    Mirrors `TestPolygonZoneInit::test_empty_anchors_raises`. The empty-generator
+    case is the regression guard for #2561: the constructor must materialize a
+    single-pass iterable before checking it, or an empty generator would reach
+    the check unconsumed and slip past it.
+    """
+    with exception:
+        LineZone(
+            start=Point(0, 0),
+            end=Point(10, 0),
+            triggering_anchors=triggering_anchors,
+        )
 
 
 def test_line_zone_label_rotation_uses_pillow_canvas() -> None:
@@ -2251,34 +2249,29 @@ class TestLineZoneAnnotatorsOnBgraScene:
         assert result[0, 0, 3] == 0
 
 
-class TestLineZoneCenterOfMassEmptyMask:
-    """`LineZone` with `Position.CENTER_OF_MASS` and detections with empty masks."""
-
-    @pytest.mark.parametrize("compact", [False, True])
-    def test_stationary_object_with_empty_mask_is_not_counted(
-        self, compact: bool
-    ) -> None:
-        """An object that never moves is not counted when one frame's mask is empty."""
-        line_zone = LineZone(
-            Point(0, 50), Point(160, 50), triggering_anchors=[Position.CENTER_OF_MASS]
+@pytest.mark.parametrize("compact", [False, True])
+def test_stationary_object_with_empty_mask_is_not_counted(compact: bool) -> None:
+    """An object that never moves is not counted when one frame's mask is empty."""
+    line_zone = LineZone(
+        Point(0, 50), Point(160, 50), triggering_anchors=[Position.CENTER_OF_MASS]
+    )
+    xyxy = np.array([[90.0, 80.0, 110.0, 100.0]], dtype=np.float32)
+    full_mask = np.zeros((1, 120, 160), dtype=bool)
+    full_mask[0, 80:100, 90:110] = True
+    empty_mask = np.zeros((1, 120, 160), dtype=bool)
+    frames = []
+    for dense_mask in (full_mask, full_mask, empty_mask, full_mask, full_mask):
+        mask = (
+            CompactMask.from_dense(dense_mask, xyxy, (120, 160))
+            if compact
+            else dense_mask
         )
-        xyxy = np.array([[90.0, 80.0, 110.0, 100.0]], dtype=np.float32)
-        full_mask = np.zeros((1, 120, 160), dtype=bool)
-        full_mask[0, 80:100, 90:110] = True
-        empty_mask = np.zeros((1, 120, 160), dtype=bool)
-        frames = []
-        for dense_mask in (full_mask, full_mask, empty_mask, full_mask, full_mask):
-            mask = (
-                CompactMask.from_dense(dense_mask, xyxy, (120, 160))
-                if compact
-                else dense_mask
-            )
-            frames.append(Detections(xyxy=xyxy, mask=mask, tracker_id=np.array([7])))
+        frames.append(Detections(xyxy=xyxy, mask=mask, tracker_id=np.array([7])))
 
-        for frame in frames:
-            line_zone.trigger(frame)
+    for frame in frames:
+        line_zone.trigger(frame)
 
-        assert (line_zone.in_count, line_zone.out_count) == (0, 0)
+    assert (line_zone.in_count, line_zone.out_count) == (0, 0)
 
 
 def test_cross_product_no_deprecation_warning() -> None:

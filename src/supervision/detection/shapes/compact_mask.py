@@ -18,12 +18,14 @@ with many sparse masks.
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from itertools import pairwise
 from typing import Any, cast, overload
 
 import numpy as np
 import numpy.typing as npt
+
+from supervision.detection.shapes._typing import _is_bool_list, _is_scalar_row_index
 
 # _base48_decode and _delta_decode are private to the COCO RLE codec. They
 # live in converters.py and are shared by public conversion helpers here and
@@ -1609,11 +1611,7 @@ class CompactMask:
 
             ```
         """
-        if isinstance(index, (int, np.integer)) or (
-            isinstance(index, np.ndarray)
-            and index.ndim == 0
-            and np.issubdtype(index.dtype, np.integer)
-        ):
+        if _is_scalar_row_index(index):
             idx = int(index)
             img_h, img_w = self._image_shape
             result: npt.NDArray[np.bool_] = np.zeros((img_h, img_w), dtype=bool)
@@ -1637,12 +1635,10 @@ class CompactMask:
         # Boolean selectors and fancy index → convert to integer positions first.
         if isinstance(index, np.ndarray) and index.dtype == bool:
             idx_arr = np.where(index)[0]
-        elif isinstance(index, list) and all(
-            isinstance(item, (bool, np.bool_)) for item in index
-        ):
+        elif _is_bool_list(index):
             idx_arr = np.flatnonzero(np.asarray(index, dtype=bool))
         else:
-            idx_arr = np.asarray(list(index), dtype=np.intp)
+            idx_arr = np.asarray(list(cast(Iterable[object], index)), dtype=np.intp)
 
         new_rles = [self._rles[int(mask_idx)].copy() for mask_idx in idx_arr]
         new_crop_shapes: npt.NDArray[np.int32] = self._crop_shapes[idx_arr].copy()

@@ -3,11 +3,71 @@ from typing import Any, cast
 import numpy as np
 import numpy.typing as npt
 
-from supervision.detection.overlap.iou import box_iou_batch
+from supervision.detection.overlap.iou import _polygon_areas, box_iou_batch
 from supervision.geometry.core import Position
+
+#: Largest operand magnitude that leaves room for one int64 sum or difference.
+_INT64_HALF_LIMIT = np.iinfo(np.int64).max // 2
 
 # Built once: subscripting `npt.NDArray[...]` inside `cast` costs ~1.5 µs per call.
 _IntegerArray = npt.NDArray[np.integer]
+
+
+def _widen_integer_coordinates(
+    values: npt.NDArray[np.integer], *scalars: int
+) -> npt.NDArray[np.int64] | npt.NDArray[np.object_]:
+    """Copy coordinates into a dtype with headroom for one exact sum or difference.
+
+    Args:
+        values: Integer coordinates to copy.
+        *scalars: Additional operands that must also fit within half the int64 range.
+
+    Returns:
+        An int64 array if all operands fit, otherwise an array of Python integers.
+
+    Example:
+        ```pycon
+        >>> values = np.array([3, 5], dtype=np.uint8)
+        >>> _widen_integer_coordinates(values, 2).dtype.name
+        'int64'
+
+        ```
+    """
+    scalars_fit = all(
+        -_INT64_HALF_LIMIT <= scalar <= _INT64_HALF_LIMIT for scalar in scalars
+    )
+    if scalars_fit and np.all(
+        values <= _INT64_HALF_LIMIT
+        if np.issubdtype(values.dtype, np.unsignedinteger)
+        else (values >= -_INT64_HALF_LIMIT) & (values <= _INT64_HALF_LIMIT)
+    ):
+        return values.astype(np.int64)
+    return values.astype(object)
+
+
+def _exact_integers_to_array(
+    values: npt.NDArray[np.object_] | npt.NDArray[np.int64] | int,
+) -> npt.NDArray[np.int64] | npt.NDArray[np.float64]:
+    """Return exact integer results as int64 or fall back to float64 on overflow.
+
+    Args:
+        values: The results of exact arithmetic, including a scalar if zero-dimensional.
+
+    Returns:
+        An int64 array when every value fits, otherwise a float64 array that may round.
+
+    Example:
+        ```pycon
+        >>> values = np.array([2**63], dtype=object)
+        >>> _exact_integers_to_array(values).dtype.name
+        'float64'
+
+        ```
+    """
+    limits = np.iinfo(np.int64)
+    if np.all((values >= limits.min) & (values <= limits.max)):
+        return np.asarray(values, dtype=np.int64)
+    return np.asarray(values, dtype=np.float64)
 
 
 def clip_boxes(
@@ -94,29 +154,18 @@ def pad_boxes(
 
     integer_input = np.issubdtype(xyxy.dtype, np.integer)
     padding: list[int] | npt.NDArray[Any] = [px, py]
+    result: npt.NDArray[Any]
     if integer_input:
         px, py = int(px), int(py)
-        exact_integer_limit = np.iinfo(np.int64).max // 2
-        is_safe_to_cast = max(abs(px), abs(py)) <= exact_integer_limit and np.all(
-            xyxy <= exact_integer_limit
-            if np.issubdtype(xyxy.dtype, np.unsignedinteger)
-            else (xyxy >= -exact_integer_limit) & (xyxy <= exact_integer_limit)
-        )
-        # Use exact Python integers only when int64 intermediates could overflow.
-        result = xyxy.astype(np.int64 if is_safe_to_cast else object)
+        result = _widen_integer_coordinates(cast(_IntegerArray, xyxy), px, py)
         padding = np.asarray([px, py], dtype=result.dtype)
     else:
-        result = cast(npt.NDArray[Any], xyxy.copy())
+        result = xyxy.copy()
     result[:, [0, 1]] -= padding
     result[:, [2, 3]] += padding
 
     if integer_input and result.dtype == object:
-        limits = np.iinfo(np.int64)
-        fits_int64 = np.all((result >= limits.min) & (result <= limits.max))
-        return cast(
-            npt.NDArray[np.number],
-            np.asarray(result, dtype=np.int64 if fits_int64 else np.float64),
-        )
+        return _exact_integers_to_array(result)
     return cast(npt.NDArray[np.number], result)
 
 
@@ -275,13 +324,7 @@ def _add_integer_offset(
             return cast(npt.NDArray[np.number], translated)
 
     exact_translation = coordinates.astype(object) + offset.astype(object)
-    fits_int64 = np.all(
-        (exact_translation >= limits.min) & (exact_translation <= limits.max)
-    )
-    output_dtype = np.int64 if fits_int64 else np.float64
-    return cast(
-        npt.NDArray[np.number], np.asarray(exact_translation, dtype=output_dtype)
-    )
+    return _exact_integers_to_array(exact_translation)
 
 
 def move_boxes(
@@ -381,7 +424,8 @@ def obb_polygon_area(corners: npt.NDArray[np.number]) -> npt.NDArray[np.float64]
         Area of each box as a 1-D float64 array of shape `(N,)`.
 
     Raises:
-        ValueError: If `corners` does not have shape `(N, 4, 2)`.
+        ValueError:
+            - If `corners` does not have shape `(N, 4, 2)`.
 
     Examples:
         ```pycon
@@ -396,25 +440,7 @@ def obb_polygon_area(corners: npt.NDArray[np.number]) -> npt.NDArray[np.float64]
     corners = cast(npt.NDArray[np.number], np.asarray(corners))
     if corners.ndim != 3 or corners.shape[-2:] != (4, 2):
         raise ValueError(f"corners must have shape (N, 4, 2); got {corners.shape}")
-    # Translate each box before the shoelace products so representable integer
-    # coordinates with large origins (e.g. geospatial or stitched frames) are
-    # reduced to local extents before conversion to float64. Float inputs that
-    # were already quantized retain their input precision.
-    origin = corners[:, 0:1, :]
-    if np.issubdtype(corners.dtype, np.integer):
-        # Object arithmetic avoids unsigned underflow and signed overflow before
-        # the exact integer differences are converted to float64.
-        translated = np.asarray(
-            corners.astype(object) - origin.astype(object), dtype=np.float64
-        )
-    else:
-        translated = corners.astype(np.float64, copy=False) - origin.astype(
-            np.float64, copy=False
-        )
-    x = translated[..., 0]
-    y = translated[..., 1]
-    cross = x * np.roll(y, -1, axis=-1) - y * np.roll(x, -1, axis=-1)
-    return cast(npt.NDArray[np.float64], 0.5 * np.abs(np.sum(cross, axis=-1)))
+    return _polygon_areas(corners)
 
 
 def xyxyxyxy_to_xyxy(

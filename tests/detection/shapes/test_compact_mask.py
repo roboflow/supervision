@@ -829,23 +829,17 @@ class TestArea:
         assert area.tolist() == [0, foreground]
 
 
-class TestCrop:
-    """Tests for CompactMask.crop.
+def test_crop_returns_crop_shape() -> None:
+    """Cropping a compact mask returns only its bounding-box pixels."""
+    img_h, img_w = 50, 60
+    masks = np.zeros((1, img_h, img_w), dtype=bool)
+    masks[0, 10:30, 5:25] = True  # 20 x 20 region
+    xyxy = np.array([[5, 10, 24, 29]], dtype=np.float32)
+    cm = CompactMask.from_dense(masks, xyxy, image_shape=(img_h, img_w))
 
-    Verifies that crop(index) returns an array shaped (crop_h, crop_w) containing only
-    the pixels within the bounding box, without allocating the full (H, W) image.
-    """
-
-    def test_returns_crop_shape(self) -> None:
-        img_h, img_w = 50, 60
-        masks = np.zeros((1, img_h, img_w), dtype=bool)
-        masks[0, 10:30, 5:25] = True  # 20 x 20 region
-        xyxy = np.array([[5, 10, 24, 29]], dtype=np.float32)
-        cm = CompactMask.from_dense(masks, xyxy, image_shape=(img_h, img_w))
-
-        crop = cm.crop(0)
-        assert crop.shape == (20, 20)
-        assert crop.all()  # the entire crop should be True
+    crop = cm.crop(0)
+    assert crop.shape == (20, 20)
+    assert crop.all()  # the entire crop should be True
 
 
 class TestArrayProtocol:
@@ -1262,105 +1256,88 @@ class TestCalculateMasksCentroidsCompact:
         assert result.shape == (0, 2)
 
 
-class TestContainsHolesCompact:
-    """Verify contains_holes result is unchanged after CompactMask roundtrip.
-
-    contains_holes works on a 2D boolean mask.  Encoding then decoding via CompactMask
-    must preserve pixel topology so that the function returns the same result as on the
-    original array.
-    """
-
-    @pytest.mark.parametrize(
-        ("mask_2d", "expected"),
-        [
-            # simple foreground blob — no holes
-            (
-                np.array(
-                    [[0, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 1], [0, 1, 1, 0]],
-                    dtype=bool,
-                ),
-                False,
+@pytest.mark.parametrize(
+    ("mask_2d", "expected"),
+    [
+        # simple foreground blob — no holes
+        (
+            np.array(
+                [[0, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 1], [0, 1, 1, 0]],
+                dtype=bool,
             ),
-            # ring shape — has one hole
-            (
-                np.array(
-                    [[1, 1, 1, 0], [1, 0, 1, 0], [1, 1, 1, 0], [0, 0, 0, 0]],
-                    dtype=bool,
-                ),
-                True,
+            False,
+        ),
+        # ring shape — has one hole
+        (
+            np.array(
+                [[1, 1, 1, 0], [1, 0, 1, 0], [1, 1, 1, 0], [0, 0, 0, 0]],
+                dtype=bool,
             ),
-            # all-False — no holes
-            (np.zeros((6, 6), dtype=bool), False),
-            # all-True — no holes
-            (np.ones((6, 6), dtype=bool), False),
-        ],
-    )
-    def test_contains_holes_compact_roundtrip(
-        self, mask_2d: np.ndarray, expected: bool
-    ) -> None:
-        """contains_holes must agree after CompactMask encode→decode."""
-        img_h, img_w = mask_2d.shape
-        masks = mask_2d[np.newaxis]  # (1, H, W)
-        cm = _make_cm(masks, (img_h, img_w))
+            True,
+        ),
+        # all-False — no holes
+        (np.zeros((6, 6), dtype=bool), False),
+        # all-True — no holes
+        (np.ones((6, 6), dtype=bool), False),
+    ],
+)
+def test_contains_holes_compact_roundtrip(mask_2d: np.ndarray, expected: bool) -> None:
+    """contains_holes must agree after CompactMask encode→decode."""
+    img_h, img_w = mask_2d.shape
+    masks = mask_2d[np.newaxis]  # (1, H, W)
+    cm = _make_cm(masks, (img_h, img_w))
 
-        decoded = cm.to_dense()[0]
-        assert contains_holes(decoded) == expected
-        assert contains_holes(decoded) == contains_holes(mask_2d)
+    decoded = cm.to_dense()[0]
+    assert contains_holes(decoded) == expected
+    assert contains_holes(decoded) == contains_holes(mask_2d)
 
 
-class TestContainsMultipleSegmentsCompact:
-    """Verify contains_multiple_segments result survives CompactMask roundtrip.
-
-    Encoding and decoding must preserve connected-component topology so that the multi-
-    segment predicate returns the same value.
-    """
-
-    @pytest.mark.parametrize(
-        ("mask_2d", "connectivity", "expected"),
-        [
-            # single contiguous blob — not multi-segment
-            (
-                np.array(
-                    [[0, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 1], [0, 1, 1, 0]],
-                    dtype=bool,
-                ),
-                4,
-                False,
+@pytest.mark.parametrize(
+    ("mask_2d", "connectivity", "expected"),
+    [
+        # single contiguous blob — not multi-segment
+        (
+            np.array(
+                [[0, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 1], [0, 1, 1, 0]],
+                dtype=bool,
             ),
-            # two separate blobs — multi-segment
-            (
-                np.array(
-                    [[1, 1, 0, 0], [1, 1, 0, 0], [0, 0, 1, 1], [0, 0, 1, 1]],
-                    dtype=bool,
-                ),
-                4,
-                True,
+            4,
+            False,
+        ),
+        # two separate blobs — multi-segment
+        (
+            np.array(
+                [[1, 1, 0, 0], [1, 1, 0, 0], [0, 0, 1, 1], [0, 0, 1, 1]],
+                dtype=bool,
             ),
-            # diagonal touch — single segment under 8-connectivity
-            (
-                np.array(
-                    [[1, 1, 0, 0], [1, 1, 0, 1], [1, 0, 1, 1], [0, 0, 1, 1]],
-                    dtype=bool,
-                ),
-                8,
-                False,
+            4,
+            True,
+        ),
+        # diagonal touch — single segment under 8-connectivity
+        (
+            np.array(
+                [[1, 1, 0, 0], [1, 1, 0, 1], [1, 0, 1, 1], [0, 0, 1, 1]],
+                dtype=bool,
             ),
-            # all-False — not multi-segment
-            (np.zeros((6, 6), dtype=bool), 4, False),
-        ],
-    )
-    def test_contains_multiple_segments_compact_roundtrip(
-        self, mask_2d: np.ndarray, connectivity: int, expected: bool
-    ) -> None:
-        """contains_multiple_segments must agree after CompactMask encode→decode."""
-        img_h, img_w = mask_2d.shape
-        masks = mask_2d[np.newaxis]  # (1, H, W)
-        cm = _make_cm(masks, (img_h, img_w))
+            8,
+            False,
+        ),
+        # all-False — not multi-segment
+        (np.zeros((6, 6), dtype=bool), 4, False),
+    ],
+)
+def test_contains_multiple_segments_compact_roundtrip(
+    mask_2d: np.ndarray, connectivity: int, expected: bool
+) -> None:
+    """contains_multiple_segments must agree after CompactMask encode→decode."""
+    img_h, img_w = mask_2d.shape
+    masks = mask_2d[np.newaxis]  # (1, H, W)
+    cm = _make_cm(masks, (img_h, img_w))
 
-        decoded = cm.to_dense()[0]
-        result = contains_multiple_segments(decoded, connectivity=connectivity)
-        assert result == expected
-        assert result == contains_multiple_segments(mask_2d, connectivity=connectivity)
+    decoded = cm.to_dense()[0]
+    result = contains_multiple_segments(decoded, connectivity=connectivity)
+    assert result == expected
+    assert result == contains_multiple_segments(mask_2d, connectivity=connectivity)
 
 
 # ---------------------------------------------------------------------------

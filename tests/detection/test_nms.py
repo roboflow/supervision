@@ -16,27 +16,24 @@ from supervision.detection.shapes.compact_mask import CompactMask
 from tests.detection.helpers import _make_obb_detections, _rotated_rect
 
 
-class TestDetectionCoreCompatibility:
-    """Legacy utility imports resolve to the original overlap kernels."""
+@pytest.mark.parametrize(
+    "name",
+    [
+        "mask_non_max_merge",
+        "mask_non_max_suppression",
+        "mask_soft_non_max_suppression",
+        "oriented_box_non_max_merge",
+        "oriented_box_non_max_suppression",
+        "oriented_box_soft_non_max_suppression",
+    ],
+)
+def test_legacy_overlap_kernel_is_a_direct_alias(name: str) -> None:
+    """An existing import from detection.core resolves to the original kernel."""
+    expected = getattr(nms, name)
 
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "mask_non_max_merge",
-            "mask_non_max_suppression",
-            "mask_soft_non_max_suppression",
-            "oriented_box_non_max_merge",
-            "oriented_box_non_max_suppression",
-            "oriented_box_soft_non_max_suppression",
-        ],
-    )
-    def test_legacy_overlap_kernel_is_a_direct_alias(self, name: str) -> None:
-        """An existing import from detection.core resolves to the original kernel."""
-        expected = getattr(nms, name)
+    actual = getattr(core, name)
 
-        actual = getattr(core, name)
-
-        assert actual is expected
+    assert actual is expected
 
 
 class TestDetectionsOverlapValidation:
@@ -354,38 +351,35 @@ class TestDetectionsWithSoftNms:
         np.testing.assert_allclose(result.confidence, [0.90, 0.75], rtol=1e-6)
 
 
-class TestDetectionsWithNMS:
-    """NMS behaviour tests for 64-bit integer coordinates."""
-
-    @pytest.mark.parametrize(
-        ("dtype", "origin"),
+@pytest.mark.parametrize(
+    ("dtype", "origin"),
+    [
+        pytest.param(np.int64, 2**60, id="int64-2pow60"),
+        pytest.param(np.uint64, 2**60, id="uint64-2pow60"),
+    ],
+)
+def test_narrow_boxes_at_large_64bit_integer_origin(
+    dtype: type[np.integer], origin: int
+) -> None:
+    """NMS suppresses overlapping narrow 64-bit boxes and keeps exact xyxy."""
+    boxes = np.array(
         [
-            pytest.param(np.int64, 2**60, id="int64-2pow60"),
-            pytest.param(np.uint64, 2**60, id="uint64-2pow60"),
+            [origin, origin, origin + 10, origin + 10],
+            [origin + 1, origin + 1, origin + 11, origin + 11],
         ],
+        dtype=dtype,
     )
-    def test_narrow_boxes_at_large_64bit_integer_origin(
-        self, dtype: type[np.integer], origin: int
-    ) -> None:
-        """NMS suppresses overlapping narrow 64-bit boxes and keeps exact xyxy."""
-        boxes = np.array(
-            [
-                [origin, origin, origin + 10, origin + 10],
-                [origin + 1, origin + 1, origin + 11, origin + 11],
-            ],
-            dtype=dtype,
-        )
-        detections = Detections(
-            xyxy=boxes,
-            confidence=np.array([0.9, 0.7], dtype=np.float32),
-            class_id=np.array([0, 0], dtype=int),
-        )
+    detections = Detections(
+        xyxy=boxes,
+        confidence=np.array([0.9, 0.7], dtype=np.float32),
+        class_id=np.array([0, 0], dtype=int),
+    )
 
-        result = detections.with_nms(threshold=0.5)
+    result = detections.with_nms(threshold=0.5)
 
-        assert len(result) == 1
-        assert result.xyxy.dtype == dtype
-        np.testing.assert_array_equal(result.xyxy, boxes[:1])
+    assert len(result) == 1
+    assert result.xyxy.dtype == dtype
+    np.testing.assert_array_equal(result.xyxy, boxes[:1])
 
 
 def _make_rectangle_detections(kind: str, rectangles: list[list[int]]) -> Detections:
@@ -1405,23 +1399,18 @@ class TestSoftNmsOverlapMetric:
         )
 
 
-class TestStringOverlapMetric:
-    """`overlap_metric` accepts a string on every geometry."""
+@pytest.mark.parametrize("method", ["with_nms", "with_nmm"])
+@pytest.mark.parametrize("kind", ["box", "mask", "obb"])
+@pytest.mark.parametrize(
+    ("overlap_metric", "expected_len"),
+    [("iou", 2), ("IOU", 2), ("ios", 1), ("IOS", 1)],
+)
+def test_string_metric_selects_overlap_measure(
+    method: str, kind: str, overlap_metric: str, expected_len: int
+) -> None:
+    """A box inside a larger one survives IoU 0.25 but not IoS 1.0."""
+    detections = _nested_detections(kind)
 
-    @pytest.mark.parametrize("method", ["with_nms", "with_nmm"])
-    @pytest.mark.parametrize("kind", ["box", "mask", "obb"])
-    @pytest.mark.parametrize(
-        ("overlap_metric", "expected_len"),
-        [("iou", 2), ("IOU", 2), ("ios", 1), ("IOS", 1)],
-    )
-    def test_string_metric_selects_overlap_measure(
-        self, method: str, kind: str, overlap_metric: str, expected_len: int
-    ) -> None:
-        """A box inside a larger one survives IoU 0.25 but not IoS 1.0."""
-        detections = _nested_detections(kind)
+    result = getattr(detections, method)(threshold=0.5, overlap_metric=overlap_metric)
 
-        result = getattr(detections, method)(
-            threshold=0.5, overlap_metric=overlap_metric
-        )
-
-        assert len(result) == expected_len
+    assert len(result) == expected_len

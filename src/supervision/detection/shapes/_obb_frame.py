@@ -19,7 +19,7 @@ def _offsets_from_origin(
 
     Args:
         points: Points of any shape ending in `(2,)`.
-        origin: The point to measure from, shape `(2,)`.
+        origin: The point or per-box points to measure from, broadcastable to `points`.
 
     Returns:
         The offsets from `origin`, float64, same shape as `points`.

@@ -11,6 +11,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from supervision.detection.core import Detections
+from supervision.io.json_sink import _extra_field_names, _slice_value
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
@@ -147,31 +148,6 @@ class CSVSink:
             self.file.close()
 
     @staticmethod
-    def _slice_value(value: Any, i: int, n: int) -> Any:
-        """Return the i-th element when the value stores per-detection data.
-
-        Dispatch rules:
-            - np.ndarray with ndim == 0: return as-is for broadcasting
-            - np.ndarray with len equal to n: return value[i]
-            - list or tuple with len equal to n: return value[i]
-            - any other type: return as-is for broadcasting
-
-        Args:
-            value: Custom-data field value.
-            i: Zero-based detection index.
-            n: Total number of detections.
-
-        Returns:
-            Element at position i if value is a per-detection sequence,
-            otherwise value unchanged.
-        """
-        if isinstance(value, np.ndarray):
-            return value[i] if value.ndim > 0 and len(value) == n else value
-        if isinstance(value, (list, tuple)) and len(value) == n:
-            return value[i]
-        return value
-
-    @staticmethod
     def _format_cell(value: Any) -> Any:
         """Return a CSV cell value, writing NumPy arrays as parseable JSON lists.
 
@@ -223,7 +199,12 @@ class CSVSink:
         Raises:
             ValueError: If additional data uses a built-in column name.
         """
-        CSVSink._extra_column_names(detections, custom_data)
+        _extra_field_names(
+            detections,
+            custom_data,
+            reserved_label="CSV column",
+            reserved_fields=BASE_HEADER,
+        )
         parsed_rows = []
         n = len(detections.xyxy)
         for i in range(n):
@@ -245,11 +226,11 @@ class CSVSink:
 
             if hasattr(detections, "data"):
                 for key, value in detections.data.items():
-                    row[key] = CSVSink._slice_value(value, i, n)
+                    row[key] = _slice_value(value, i, n)
 
             if custom_data:
                 for key, value in custom_data.items():
-                    row[key] = CSVSink._slice_value(value, i, n)
+                    row[key] = _slice_value(value, i, n)
 
             parsed_rows.append(row)
         return parsed_rows
@@ -332,19 +313,10 @@ class CSVSink:
             ValueError: If additional data uses a built-in column name.
         """
         return BASE_HEADER + sorted(
-            CSVSink._extra_column_names(detections, custom_data)
+            _extra_field_names(
+                detections,
+                custom_data,
+                reserved_label="CSV column",
+                reserved_fields=BASE_HEADER,
+            )
         )
-
-    @staticmethod
-    def _extra_column_names(
-        detections: Detections, custom_data: dict[str, Any] | None
-    ) -> set[str]:
-        """Collect extra names and reject collisions with built-in columns."""
-        extra_fields = set(getattr(detections, "data", {}))
-        if custom_data is not None:
-            extra_fields.update(custom_data)
-        conflicts = extra_fields.intersection(BASE_HEADER)
-        if conflicts:
-            names = ", ".join(sorted(conflicts))
-            raise ValueError(f"Additional data uses reserved CSV column names {names}.")
-        return extra_fields

@@ -6,7 +6,11 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 from tqdm.auto import tqdm
 
-from supervision.dataset.utils import check_no_basename_collisions
+from supervision.dataset.utils import (
+    _check_class_index,
+    _index_class_names,
+    check_no_basename_collisions,
+)
 from supervision.detection.core import Detections
 from supervision.utils.file import read_json_file, save_json_file
 
@@ -189,19 +193,16 @@ def load_createml_annotations(
         )
 
     try:
-        classes = sorted(
-            {
-                annotation["label"]
-                for entry in createml_data
-                for annotation in (entry.get("annotations") or [])
-            }
+        classes, class_to_index = _index_class_names(
+            annotation["label"]
+            for entry in createml_data
+            for annotation in (entry.get("annotations") or [])
         )
     except (KeyError, TypeError) as exc:
         raise ValueError(
             f"Malformed CreateML annotation entry "
             f"(missing or non-string 'label'): {exc}"
         ) from exc
-    class_to_index = {class_name: index for index, class_name in enumerate(classes)}
 
     image_paths: list[str] = []
     annotations: dict[str, Detections] = {}
@@ -282,12 +283,7 @@ def detections_to_createml_annotations(
     annotations: list[CreateMLDict] = []
     for index, (xyxy, class_id) in enumerate(zip(detections.xyxy, class_ids)):
         class_index = int(class_id)
-        # A negative index would silently pick a class from the end of the list.
-        if class_index < 0 or class_index >= len(classes):
-            raise ValueError(
-                f"class_id {class_index} at detection index {index} is out of "
-                f"range for classes list of length {len(classes)}."
-            )
+        _check_class_index(class_index, index, len(classes))
         x_min, y_min, x_max, y_max = (float(value) for value in xyxy)
         # Order the corners first: a reversed box would otherwise be written
         # with a negative width or height, which the loader now rejects.

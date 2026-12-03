@@ -5,6 +5,7 @@ import itertools
 import json
 import math
 import os
+from collections.abc import Iterable
 from copy import deepcopy
 from types import TracebackType
 from typing import Any
@@ -19,6 +20,84 @@ logger = _get_logger(__name__)
 _RESERVED_FIELDS = frozenset(
     ("x_min", "y_min", "x_max", "y_max", "class_id", "confidence", "tracker_id")
 )
+
+
+def _slice_value(value: Any, i: int, n: int) -> Any:
+    """Return the i-th element when the value stores per-detection data.
+
+    Dispatch rules:
+        - np.ndarray with ndim == 0: return as-is for broadcasting
+        - np.ndarray with len equal to n: return value[i]
+        - list or tuple with len equal to n: return value[i]
+        - any other type: return as-is for broadcasting
+
+    Args:
+        value: Custom-data field value.
+        i: Zero-based detection index.
+        n: Total number of detections.
+
+    Returns:
+        Element at position i if value is a per-detection sequence,
+        otherwise value unchanged.
+
+    Example:
+        ```pycon
+        >>> _slice_value(["first", "second"], i=1, n=2)
+        'second'
+
+        ```
+    """
+    if isinstance(value, np.ndarray):
+        return value[i] if value.ndim > 0 and len(value) == n else value
+    if isinstance(value, (list, tuple)) and len(value) == n:
+        return value[i]
+    return value
+
+
+def _extra_field_names(
+    detections: Detections,
+    custom_data: dict[str, Any] | None,
+    *,
+    reserved_label: str,
+    reserved_fields: Iterable[str],
+) -> set[str]:
+    """Collect extra names and reject collisions before either sink writes rows.
+
+    Args:
+        detections: Detections whose per-row data supplies extra fields.
+        custom_data: Optional extra fields supplied by the caller.
+        reserved_label: Format-specific noun for the collision message.
+        reserved_fields: Names the sink reserves for its built-in fields.
+
+    Returns:
+        The union of the names supplied by detection and custom data.
+
+    Raises:
+        ValueError:
+            - An extra field name is reserved by the sink.
+
+    Example:
+        ```pycon
+        >>> _extra_field_names(
+        ...     Detections.empty(),
+        ...     {"frame": 0},
+        ...     reserved_label="JSON field",
+        ...     reserved_fields=_RESERVED_FIELDS,
+        ... )
+        {'frame'}
+
+        ```
+    """
+    extra_fields = set(getattr(detections, "data", {}))
+    if custom_data is not None:
+        extra_fields.update(custom_data)
+    conflicts = extra_fields.intersection(reserved_fields)
+    if conflicts:
+        names = ", ".join(sorted(conflicts))
+        raise ValueError(
+            f"Additional data uses reserved {reserved_label} names {names}."
+        )
+    return extra_fields
 
 
 class JSONSink:
@@ -238,31 +317,6 @@ class JSONSink:
             self.file.close()
 
     @staticmethod
-    def _slice_value(value: Any, i: int, n: int) -> Any:
-        """Return the i-th element when the value stores per-detection data.
-
-        Dispatch rules:
-            - np.ndarray with ndim == 0: return as-is for broadcasting
-            - np.ndarray with len equal to n: return value[i]
-            - list or tuple with len equal to n: return value[i]
-            - any other type: return as-is for broadcasting
-
-        Args:
-            value: Custom-data field value.
-            i: Zero-based detection index.
-            n: Total number of detections.
-
-        Returns:
-            Element at position i if value is a per-detection sequence,
-            otherwise value unchanged.
-        """
-        if isinstance(value, np.ndarray):
-            return value[i] if value.ndim > 0 and len(value) == n else value
-        if isinstance(value, (list, tuple)) and len(value) == n:
-            return value[i]
-        return value
-
-    @staticmethod
     def parse_detection_data(
         detections: Detections, custom_data: dict[str, Any] | None = None
     ) -> list[dict[str, Any]]:
@@ -286,13 +340,12 @@ class JSONSink:
         Raises:
             ValueError: If additional data uses a built-in detection field name.
         """
-        extra_fields = set(detections.data)
-        if custom_data is not None:
-            extra_fields.update(custom_data)
-        conflicts = extra_fields.intersection(_RESERVED_FIELDS)
-        if conflicts:
-            names = ", ".join(sorted(conflicts))
-            raise ValueError(f"Additional data uses reserved JSON field names {names}.")
+        _extra_field_names(
+            detections,
+            custom_data,
+            reserved_label="JSON field",
+            reserved_fields=_RESERVED_FIELDS,
+        )
 
         parsed_rows = []
         n = len(detections.xyxy)
@@ -315,11 +368,11 @@ class JSONSink:
 
             if hasattr(detections, "data"):
                 for key, value in detections.data.items():
-                    row[key] = JSONSink._slice_value(value, i, n)
+                    row[key] = _slice_value(value, i, n)
 
             if custom_data:
                 for key, value in custom_data.items():
-                    row[key] = JSONSink._slice_value(value, i, n)
+                    row[key] = _slice_value(value, i, n)
 
             parsed_rows.append(row)
         return parsed_rows

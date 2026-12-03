@@ -33,7 +33,11 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.detection.core import Detections
-from supervision.detection.overlap.iou import _validate_iou_threshold, box_iou_batch
+from supervision.detection.overlap.iou import (
+    _is_mergeable_overlap,
+    _validate_iou_threshold,
+    box_iou_batch,
+)
 
 
 def _greedy_match(
@@ -188,9 +192,9 @@ def match_detections(
             ``class_id`` and uses IoU only. Defaults to False.
 
     Raises:
-        ValueError: If `iou_threshold` is outside `[0, 1]`.
-        ValueError: If class-aware matching is requested without class IDs on both
-            inputs.
+        ValueError: In either of the following cases.
+            - `iou_threshold` is outside `[0, 1]`.
+            - Class-aware matching is requested without class IDs on both inputs.
 
     Returns:
         tuple[np.ndarray, np.ndarray, np.ndarray]: A tuple of
@@ -236,9 +240,7 @@ def match_detections(
         return matched_pairs, unmatched_a, unmatched_b
 
     iou = box_iou_batch(detections_a.xyxy, detections_b.xyxy)
-    # The positive-overlap guard only matters at `iou_threshold=0`, where a plain
-    # `>=` would pair boxes that do not overlap at all (IoU of exactly 0).
-    candidates = (iou >= iou_threshold) & (iou > 0)
+    candidates = _is_mergeable_overlap(iou, iou_threshold)
     if not class_agnostic:
         class_ids_a = detections_a.class_id
         class_ids_b = detections_b.class_id

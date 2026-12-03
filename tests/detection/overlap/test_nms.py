@@ -2056,39 +2056,34 @@ def _nmm_groups(kind: str, rectangles: list[list[int]]) -> list[list[int]]:
     return mask_non_max_merge(predictions, compact_mask, iou_threshold=0.0)
 
 
-class TestNonMaxMergeZeroThreshold:
-    """Non-max merge at `iou_threshold=0` groups only detections that overlap."""
+@pytest.mark.parametrize("kind", ["box", "dense-mask", "compact-mask", "oriented-box"])
+@pytest.mark.parametrize(
+    ("rectangles", "expected_groups"),
+    [
+        pytest.param(
+            [[0, 0, 10, 10], [100, 100, 110, 110], [200, 200, 210, 210]],
+            [[0], [1], [2]],
+            id="disjoint-stay-separate",
+        ),
+        pytest.param(
+            [[0, 0, 10, 10], [10, 0, 20, 10]],
+            [[0], [1]],
+            id="shared-edge-stays-separate",
+        ),
+        pytest.param(
+            [[0, 0, 10, 10], [9, 9, 19, 19]],
+            [[0, 1]],
+            id="one-pixel-overlap-merges",
+        ),
+    ],
+)
+def test_groups_only_overlapping_detections(
+    kind: str, rectangles: list[list[int]], expected_groups: list[list[int]]
+) -> None:
+    """At threshold zero only pairs with positive overlap share a group."""
+    groups = _nmm_groups(kind, rectangles)
 
-    @pytest.mark.parametrize(
-        "kind", ["box", "dense-mask", "compact-mask", "oriented-box"]
-    )
-    @pytest.mark.parametrize(
-        ("rectangles", "expected_groups"),
-        [
-            pytest.param(
-                [[0, 0, 10, 10], [100, 100, 110, 110], [200, 200, 210, 210]],
-                [[0], [1], [2]],
-                id="disjoint-stay-separate",
-            ),
-            pytest.param(
-                [[0, 0, 10, 10], [10, 0, 20, 10]],
-                [[0], [1]],
-                id="shared-edge-stays-separate",
-            ),
-            pytest.param(
-                [[0, 0, 10, 10], [9, 9, 19, 19]],
-                [[0, 1]],
-                id="one-pixel-overlap-merges",
-            ),
-        ],
-    )
-    def test_groups_only_overlapping_detections(
-        self, kind: str, rectangles: list[list[int]], expected_groups: list[list[int]]
-    ) -> None:
-        """At threshold zero only pairs with positive overlap share a group."""
-        groups = _nmm_groups(kind, rectangles)
-
-        assert sorted(sorted(group) for group in groups) == expected_groups
+    assert sorted(sorted(group) for group in groups) == expected_groups
 
 
 class TestMaskNonMaxMergeDenseInputs:

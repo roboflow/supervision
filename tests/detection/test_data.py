@@ -665,72 +665,65 @@ class _RaisesOnCompare:
         raise TypeError("comparison is not supported")
 
 
-class TestMetadataValuesEqual:
-    """Contract of the total metadata-value equality predicate."""
-
-    @pytest.mark.parametrize(
-        ("value_a", "value_b", "expected"),
-        [
-            pytest.param(
-                np.array([1, 2, 3]), np.array([1, 2, 3]), True, id="ndarray-equal"
-            ),
-            pytest.param(
-                np.array([1, 2, 3]), np.array([4, 5, 6]), False, id="ndarray-differing"
-            ),
-            pytest.param(
-                np.array([1, 2]), [1, 2], False, id="ndarray-vs-list-asymmetric"
-            ),
-            pytest.param(
-                [1, 2], np.array([1, 2]), False, id="list-vs-ndarray-asymmetric"
-            ),
-            pytest.param(
-                np.array([1.0, np.nan, 3.0]),
-                np.array([1.0, np.nan, 3.0]),
-                True,
-                id="float-ndarray-with-nan-equal",
-            ),
-            pytest.param(
-                np.array([1.0, np.nan]),
-                np.array([1.0, 2.0]),
-                False,
-                id="float-ndarray-nan-vs-value",
-            ),
-            pytest.param(
-                np.array(["a", "b"]),
-                np.array(["a", "b"]),
-                True,
-                id="non-float-dtype-equal",
-            ),
-            pytest.param(
-                [np.array([1, 2])],
-                [np.array([1, 2])],
-                False,
-                id="list-of-ndarray-ambiguous",
-            ),
-            pytest.param(
-                {"k": np.array([1, 2])},
-                {"k": np.array([1, 2])},
-                False,
-                id="dict-of-ndarray-ambiguous",
-            ),
-            pytest.param(
-                (np.array([1, 2]),),
-                (np.array([1, 2]),),
-                False,
-                id="tuple-of-ndarray-ambiguous",
-            ),
-            pytest.param(
-                _RaisesOnCompare(), "anything", False, id="comparison-raises-typeerror"
-            ),
-            pytest.param("source.png", "source.png", True, id="scalar-equal"),
-            pytest.param("source.png", "other.png", False, id="scalar-differing"),
-        ],
-    )
-    def test_returns_verdict_without_raising(
-        self, value_a: Any, value_b: Any, expected: bool
-    ) -> None:
-        """Every value pair yields a boolean verdict instead of propagating an error."""
-        assert metadata_values_equal(value_a, value_b) is expected
+@pytest.mark.parametrize(
+    ("value_a", "value_b", "expected"),
+    [
+        pytest.param(
+            np.array([1, 2, 3]), np.array([1, 2, 3]), True, id="ndarray-equal"
+        ),
+        pytest.param(
+            np.array([1, 2, 3]), np.array([4, 5, 6]), False, id="ndarray-differing"
+        ),
+        pytest.param(np.array([1, 2]), [1, 2], False, id="ndarray-vs-list-asymmetric"),
+        pytest.param([1, 2], np.array([1, 2]), False, id="list-vs-ndarray-asymmetric"),
+        pytest.param(
+            np.array([1.0, np.nan, 3.0]),
+            np.array([1.0, np.nan, 3.0]),
+            True,
+            id="float-ndarray-with-nan-equal",
+        ),
+        pytest.param(
+            np.array([1.0, np.nan]),
+            np.array([1.0, 2.0]),
+            False,
+            id="float-ndarray-nan-vs-value",
+        ),
+        pytest.param(
+            np.array(["a", "b"]),
+            np.array(["a", "b"]),
+            True,
+            id="non-float-dtype-equal",
+        ),
+        pytest.param(
+            [np.array([1, 2])],
+            [np.array([1, 2])],
+            False,
+            id="list-of-ndarray-ambiguous",
+        ),
+        pytest.param(
+            {"k": np.array([1, 2])},
+            {"k": np.array([1, 2])},
+            False,
+            id="dict-of-ndarray-ambiguous",
+        ),
+        pytest.param(
+            (np.array([1, 2]),),
+            (np.array([1, 2]),),
+            False,
+            id="tuple-of-ndarray-ambiguous",
+        ),
+        pytest.param(
+            _RaisesOnCompare(), "anything", False, id="comparison-raises-typeerror"
+        ),
+        pytest.param("source.png", "source.png", True, id="scalar-equal"),
+        pytest.param("source.png", "other.png", False, id="scalar-differing"),
+    ],
+)
+def test_metadata_values_equal_returns_verdict_without_raising(
+    value_a: Any, value_b: Any, expected: bool
+) -> None:
+    """Every value pair yields a boolean verdict instead of propagating an error."""
+    assert metadata_values_equal(value_a, value_b) is expected
 
 
 class TestIsMetadataEqual:

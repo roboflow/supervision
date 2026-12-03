@@ -207,20 +207,17 @@ class TestExactArithmeticPath:
         assert fused[0].tolist() == expected
 
 
-class TestSourceWeightsArguments:
-    """The private clustering kernels check source weights as the public methods do."""
+def test_source_weights_without_num_models_raises() -> None:
+    """One weight per source needs the number of sources."""
+    boxes = np.array([[0.0, 0.0, 10.0, 10.0], [1.0, 1.0, 11.0, 11.0]])
 
-    def test_source_weights_without_num_models_raises(self) -> None:
-        """One weight per source needs the number of sources."""
-        boxes = np.array([[0.0, 0.0, 10.0, 10.0], [1.0, 1.0, 11.0, 11.0]])
-
-        with pytest.raises(ValueError, match="requires num_models"):
-            _box_weighted_fusion_clusters(
-                boxes,
-                np.array([0.9, 0.8]),
-                None,
-                0.5,
-                OverlapMetric.IOU,
-                sources=np.array([0, 1]),
-                source_weights=[1.0, 2.0],
-            )
+    with pytest.raises(ValueError, match="requires num_models"):
+        _box_weighted_fusion_clusters(
+            boxes,
+            np.array([0.9, 0.8]),
+            None,
+            0.5,
+            OverlapMetric.IOU,
+            sources=np.array([0, 1]),
+            source_weights=[1.0, 2.0],
+        )

@@ -340,6 +340,26 @@ def _shape_regions(
     ]
 
 
+def _draw_all(
+    scene: npt.NDArray[np.uint8], shapes: Callable[[], Iterable[_Shape]]
+) -> npt.NDArray[np.uint8]:
+    """Draw every shape `shapes()` yields directly on `scene`.
+
+    Example:
+        ```pycon
+        >>> scene = np.zeros((2, 2), dtype=np.uint8)
+        >>> def shapes():
+        ...     yield None, lambda image, offset: image.fill(7)
+        >>> _draw_all(scene, shapes).tolist()
+        [[7, 7], [7, 7]]
+
+        ```
+    """
+    for _, draw in shapes():
+        draw(scene, (0, 0))
+    return scene
+
+
 def _draw_shapes(
     scene: npt.NDArray[np.uint8], shapes: Callable[[], Iterable[_Shape]]
 ) -> npt.NDArray[np.uint8]:
@@ -377,19 +397,15 @@ def _draw_shapes(
 
         ```
     """
-
-    def draw_all(image: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
-        """Draw every shape on `image` directly."""
-        for _, draw in shapes():
-            draw(image, (0, 0))
-        return image
-
     if not isinstance(scene, np.ndarray) or not _needs_contiguous_copy(scene):
-        return draw_all(scene)
+        return _draw_all(scene, shapes)
     if scene.size == 0:
         # Every shape is outside an empty scene, so planning would skip them all
         # instead of letting OpenCV accept or reject the scene.
-        return cast(npt.NDArray[np.uint8], _draw_into_scene(draw_all, scene))
+        return cast(
+            npt.NDArray[np.uint8],
+            _draw_into_scene(lambda copy: _draw_all(copy, shapes), scene),
+        )
     _reject_overlapping_pixels(scene)
     height, width = scene.shape[:2]
     patches: list[tuple[_Region, Callable[[_UInt8Image, tuple[int, int]], object]]]
@@ -429,7 +445,7 @@ def _draw_shapes(
         # the same error, in the same order, as drawing on a contiguous copy.
         return cast(
             npt.NDArray[np.uint8],
-            _draw_into_scene(draw_all, scene),
+            _draw_into_scene(lambda copy: _draw_all(copy, shapes), scene),
         )
     written: list[tuple[_UInt8Image, _UInt8Image]] = []
     try:
