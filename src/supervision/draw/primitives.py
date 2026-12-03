@@ -40,6 +40,7 @@ from supervision.image.ops import (
     _composite_coverage_over_bgra,
     _composite_over_bgra,
     _match_overlay_to_scene_channels,
+    _true_bounds,
     _uint16_to_uint8_rounded,
 )
 from supervision.image.types import _is_bgra
@@ -116,11 +117,11 @@ def _fill_over_bgra(
         color: The fill color.
         opacity: The fill opacity in `[0, 1]`.
     """
-    rows = np.flatnonzero(coverage.any(axis=1))
-    columns = np.flatnonzero(coverage.any(axis=0))
-    if rows.size == 0:
+    bounds = _true_bounds(coverage)
+    if bounds is None:
         return
-    box = np.s_[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+    x_min, y_min, x_max, y_max = bounds
+    box = np.s_[y_min:y_max, x_min:x_max]
     region = scene[box]
     covered = coverage[box] > 0
     composited = _composite_over_bgra(

@@ -30,6 +30,7 @@ from supervision.detection.shapes.compact_mask import (
     _rle_to_column_intervals,
 )
 from supervision.detection.shapes.converters import _mask_to_rle_counts
+from supervision.image.ops import _true_bounds
 
 _MAX_INT64 = int(np.iinfo(np.int64).max)
 _VOTE_BATCH_SIZE = 4096
@@ -271,15 +272,15 @@ def _mask_crop(
     else:
         x = y = 0
         mask = np.asarray(masks[index], dtype=np.bool_)
-    rows = np.flatnonzero(mask.any(axis=1))
-    if len(rows) == 0:
+    bounds = _true_bounds(mask)
+    if bounds is None:
         return np.zeros((0, 0), dtype=np.bool_), 0, 0
-    columns = np.flatnonzero(mask.any(axis=0))
-    crop = mask[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+    x_min, y_min, x_max, y_max = bounds
+    crop = mask[y_min:y_max, x_min:x_max]
     if compact and crop.shape != mask.shape:
         # A merged cluster may retain the seed. Release the decoded padding.
         crop = crop.copy()
-    return crop, x + int(columns[0]), y + int(rows[0])
+    return crop, x + x_min, y + y_min
 
 
 def _overlap_with_clusters(

@@ -65,6 +65,7 @@ from supervision.image.ops import (
     _match_overlay_to_scene_channels,
     _opacity_alpha,
     _overlay_image,
+    _true_bounds,
     _uint16_to_uint8_rounded,
     crop_image,
     letterbox_image,
@@ -699,16 +700,11 @@ def _paint_masks_by_area(
             mask = mask[origin_y : origin_y + canvas_h, origin_x : origin_x + canvas_w]
             # Restrict indexing to the mask's tight foreground bbox so dense masks
             # avoid scanning the entire canvas per detection.
-            row_any = np.asarray(mask.any(axis=1))
-            if not row_any.any():
+            bounds = _true_bounds(mask)
+            if bounds is None:
                 continue
-            my1 = int(row_any.argmax())
-            my2 = canvas_h - int(row_any[::-1].argmax())
-            band = mask[my1:my2]
-            col_any = np.asarray(band.any(axis=0))
-            mx1 = int(col_any.argmax())
-            mx2 = canvas_w - int(col_any[::-1].argmax())
-            crop = band[:, mx1:mx2]
+            mx1, my1, mx2, my2 = bounds
+            crop = mask[my1:my2, mx1:mx2]
             canvas[my1:my2, mx1:mx2][crop] = pixel_value
             if union is not None:
                 union[my1:my2, mx1:mx2] |= crop
@@ -2939,20 +2935,6 @@ def _heatmap_hsv_to_bgr_luts() -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.ui
     return block_lut, tail_lut
 
 
-def _heat_bounds(
-    mask: npt.NDArray[np.bool_], shape: tuple[int, int]
-) -> tuple[int, int, int, int]:
-    """Bound a mask with active heat, using exclusive right and bottom edges."""
-    height, width = shape
-    row_any = np.asarray(mask.any(axis=1))
-    hy1 = int(row_any.argmax())
-    hy2 = height - int(row_any[::-1].argmax())
-    col_any = np.asarray(mask[hy1:hy2].any(axis=0))
-    hx1 = int(col_any.argmax())
-    hx2 = width - int(col_any[::-1].argmax())
-    return hx1, hy1, hx2, hy2
-
-
 class HeatMapAnnotator(BaseAnnotator):
     """A class for drawing heatmaps on an image based on provided detections.
 
@@ -3080,12 +3062,12 @@ class HeatMapAnnotator(BaseAnnotator):
         height, width = scene.shape[:2]
         shape = (height, width)
         heat_mask = self._accumulate_heat(shape, detections)
-        max_val = heat_mask.max()
-        if max_val <= 0:
+        mask2d = heat_mask > 0
+        bounds = _true_bounds(mask2d)
+        if bounds is None:
             return scene
 
-        mask2d = heat_mask > 0
-        bounds = _heat_bounds(mask2d, shape)
+        max_val = heat_mask.max()
         heat_bgr_roi = self._colorize_heat(heat_mask, max_val, shape, bounds)
         self._blend_heat(scene, heat_bgr_roi, mask2d, bounds)
         return scene

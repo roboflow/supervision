@@ -155,11 +155,11 @@ def _composite_coverage_over_bgra(
     Returns:
         The composited scene.
     """
-    rows = np.flatnonzero(coverage.any(axis=1))
-    if rows.size == 0:
+    bounds = _true_bounds(coverage)
+    if bounds is None:
         return scene
-    cols = np.flatnonzero(coverage.any(axis=0))
-    region = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
+    x_min, y_min, x_max, y_max = bounds
+    region = (slice(y_min, y_max), slice(x_min, x_max))
     scale = opacity / 255.0 if coverage.dtype == np.uint8 else opacity
     alpha = coverage[region][..., None].astype(np.float32) * scale
     overlay = np.asarray(colors)
@@ -167,6 +167,35 @@ def _composite_coverage_over_bgra(
         overlay = overlay[region]
     scene[region] = _composite_over_bgra(scene[region], overlay, alpha)
     return scene
+
+
+def _true_bounds(mask: npt.NDArray[Any]) -> tuple[int, int, int, int] | None:
+    """Return the tight box around the non-zero pixels of a 2-D array.
+
+    The box is `(x_min, y_min, x_max, y_max)` with exclusive right and bottom edges, so
+    it slices the array directly. An array with no non-zero pixel returns `None`.
+
+    Example:
+        ```pycon
+        >>> mask = np.zeros((4, 6), dtype=bool)
+        >>> mask[1:3, 2:5] = True
+        >>> _true_bounds(mask)
+        (2, 1, 5, 3)
+        >>> _true_bounds(np.zeros((4, 6), dtype=bool)) is None
+        True
+
+        ```
+    """
+    row_any = np.asarray(mask.any(axis=1))
+    if not row_any.any():
+        return None
+    height, width = mask.shape
+    y_min = int(row_any.argmax())
+    y_max = height - int(row_any[::-1].argmax())
+    col_any = np.asarray(mask[y_min:y_max].any(axis=0))
+    x_min = int(col_any.argmax())
+    x_max = width - int(col_any[::-1].argmax())
+    return x_min, y_min, x_max, y_max
 
 
 def _clip_xyxy_to_size(
