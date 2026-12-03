@@ -503,6 +503,43 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
                 thresholds=thresholds,  # type: ignore[arg-type]
             )
 
+    def test_predictions_only_batch_scores_zero_when_filtered_out(self) -> None:
+        """Threshold filtering out all false positives on target-free images."""
+        preds = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            confidence=np.array([0.3], dtype=np.float32),
+            class_id=np.array([0]),
+        )
+        targets = Detections.empty()
+
+        res = (
+            Precision()
+            .update(preds, targets)
+            .optimize_confidence_threshold(thresholds=[0.3, 0.8])
+        )
+
+        assert_allclose(res.scores, [0.0, 0.0], atol=1e-6)
+        assert_allclose(res.per_class_scores[0], [0.0, 0.0], atol=1e-6)
+        assert res.per_class_thresholds == {0: pytest.approx(0.8)}
+
+    def test_prepare_image_cache_rejects_missing_prediction_metadata(self) -> None:
+        """_prepare_image_cache raises when predictions lack confidence or class_id."""
+        metric = F1Score()
+        preds = Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        targets = Detections.empty()
+
+        with pytest.raises(ValueError, match="confidence"):
+            metric._prepare_image_cache(preds, targets)
+
+    def test_prepare_image_cache_rejects_missing_target_class_id(self) -> None:
+        """_prepare_image_cache raises when targets lack class_id."""
+        metric = F1Score()
+        preds = Detections.empty()
+        targets = Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+
+        with pytest.raises(ValueError, match="class_id"):
+            metric._prepare_image_cache(preds, targets)
+
     def test_result_to_pandas_returns_sweep_dataframe(self) -> None:
         """to_pandas returns one row per evaluated confidence threshold."""
         preds = Detections(
