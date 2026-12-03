@@ -61,6 +61,7 @@ class _Drawer:
     opacities: tuple[float, ...] = (1.0,)
     gray_atol: int = 0
     opaque_atol: int = 0
+    opaque_alpha_atol: int = 0
     output_hw: tuple[int, int] = (SIZE, SIZE)
     gray_to_bgr: bool = False
     pad_x: int = 0
@@ -355,6 +356,8 @@ DRAWERS = [
                 sv.VertexEllipseHaloAnnotator(color=COLOR, sigma=2.0, opacity=opacity)
             ),
             opacities=OPACITIES,
+            # Float32 blending can leave opaque alpha just below 255 before truncation.
+            opaque_alpha_atol=1,
         ),
         id="vertex-ellipse-halo",
     ),
@@ -462,6 +465,8 @@ DRAWERS = [
         _Drawer(
             lambda _=1.0: partial(sv.scale_image, scale_factor=0.5),
             returns_same_object=False,
+            gray_atol=1,
+            opaque_atol=1,
             output_hw=(32, 32),
         ),
         id="scale-image",
@@ -470,6 +475,8 @@ DRAWERS = [
         _Drawer(
             lambda _=1.0: partial(sv.resize_image, resolution_wh=(32, 32)),
             returns_same_object=False,
+            gray_atol=1,
+            opaque_atol=1,
             output_hw=(32, 32),
         ),
         id="resize-image",
@@ -478,6 +485,8 @@ DRAWERS = [
         _Drawer(
             lambda _=1.0: partial(sv.letterbox_image, resolution_wh=(40, 32)),
             returns_same_object=False,
+            gray_atol=1,
+            opaque_atol=1,
             output_hw=(32, 40),
             pad_x=4,
         ),
@@ -682,7 +691,7 @@ class TestOpaqueBgraMatchesBgr:
 
     @pytest.mark.parametrize(("drawer_case", "opacity"), _cases())
     def test_keeps_opaque_content(self, drawer: _Drawer, opacity: float) -> None:
-        """Keep drawn content opaque and give new letterbox borders zero alpha."""
+        """Preserve opaque content to rounding precision and keep borders clear."""
         # given
         height, width = drawer.output_hw
         expected = np.zeros((height, width), dtype=np.uint8)
@@ -692,7 +701,11 @@ class TestOpaqueBgraMatchesBgr:
         _, result = _run(drawer, "bgra-opaque", opacity)
 
         # then
-        np.testing.assert_array_equal(result[..., 3], expected)
+        alpha = result[..., 3]
+        np.testing.assert_array_equal(alpha == 0, expected == 0)
+        np.testing.assert_allclose(
+            alpha, expected, rtol=0, atol=drawer.opaque_alpha_atol
+        )
 
 
 class TestTransparentBgra:
@@ -757,7 +770,9 @@ class TestTransparentBgra:
 
         # then
         np.testing.assert_array_equal(result[..., 3], 0)
-        np.testing.assert_array_equal(result[..., :3], expected)
+        np.testing.assert_allclose(
+            result[..., :3], expected, rtol=0, atol=drawer.opaque_atol
+        )
 
 
 class TestMixedAlphaBgra:

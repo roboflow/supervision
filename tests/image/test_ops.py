@@ -18,6 +18,7 @@ from supervision.draw.color import Color
 from supervision.image.ops import (
     _clip_xyxy_to_size,
     _color_for_canvas,
+    _keep_single_channel_axis,
     _match_overlay_to_scene_channels,
     _opacity_alpha,
     _overlay_image,
@@ -32,6 +33,31 @@ from supervision.image.ops import (
     tint_image,
 )
 from supervision.image.types import _is_bgra
+
+
+@pytest.mark.parametrize(
+    ("input_shape", "result_shape", "expected_shape"),
+    [
+        pytest.param((2, 4, 1), (2, 4), (2, 4, 1), id="restore-singleton"),
+        pytest.param((2, 4, 1), (2, 4, 1), (2, 4, 1), id="already-present"),
+        pytest.param((2, 4), (2, 4), (2, 4), id="two-dimensional"),
+        pytest.param((2, 4, 3), (2, 4, 3), (2, 4, 3), id="bgr"),
+    ],
+)
+def test_keep_single_channel_axis_preserves_layout(
+    input_shape: tuple[int, ...],
+    result_shape: tuple[int, ...],
+    expected_shape: tuple[int, ...],
+) -> None:
+    """Restore a dropped singleton channel while preserving values and storage."""
+    image = np.zeros(input_shape, dtype=np.uint8)
+    result = np.arange(np.prod(result_shape), dtype=np.uint8).reshape(result_shape)
+
+    restored = _keep_single_channel_axis(result, image)
+
+    assert restored.shape == expected_shape
+    assert np.shares_memory(restored, result)
+    np.testing.assert_array_equal(restored, result.reshape(expected_shape))
 
 
 @pytest.mark.parametrize(
@@ -994,32 +1020,33 @@ def test_crop_image(
     ],
 )
 @pytest.mark.parametrize(
-    "crop_pillow",
+    ("make_image", "crop"),
     [
-        pytest.param(crop_image, id="public-pillow"),
-        pytest.param(unwrap(crop_image), id="direct-pillow"),
+        pytest.param(np.asarray, crop_image, id="numpy"),
+        pytest.param(Image.fromarray, crop_image, id="public-pillow"),
+        pytest.param(Image.fromarray, unwrap(crop_image), id="direct-pillow"),
     ],
 )
-def test_crop_image_clips_coordinates_for_numpy_and_pillow(
+def test_crop_image_clips_coordinates(
     xyxy: tuple[int | float, ...],
     expected_yx: tuple[slice, slice],
-    crop_pillow: Callable[[Image.Image, npt.NDArray[np.number[Any]]], Image.Image],
+    make_image: Callable[[npt.NDArray[np.uint8]], Image.Image | npt.NDArray[np.uint8]],
+    crop: Callable[..., Image.Image | npt.NDArray[np.uint8]],
 ) -> None:
-    """NumPy and Pillow crops match the pixels and shape of explicit slices."""
+    """Match the pixels and shape of the clipped coordinate slice."""
     # given
     image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
-    image_pil = Image.fromarray(image_np)
+    image = make_image(image_np)
     box = np.array(xyxy)
     expected = image_np[expected_yx]
 
     # when
-    cropped_np = crop_image(image_np, box)
-    cropped_pil = np.asarray(crop_pillow(image_pil, box))
+    cropped = crop(image, box)
 
     # then
-    assert cropped_np.shape == cropped_pil.shape == expected.shape
-    np.testing.assert_array_equal(cropped_np, expected)
-    np.testing.assert_array_equal(cropped_pil, cropped_np)
+    actual = np.asarray(cropped)
+    assert actual.shape == expected.shape
+    np.testing.assert_array_equal(actual, expected)
 
 
 class TestCropImageEmptyResult:
@@ -1072,20 +1099,18 @@ class TestCropImageEmptyResult:
 
         assert cropped.shape == (0, 0, 3)
 
-    def test_reversed_box_returns_empty_for_numpy_and_pillow(self) -> None:
-        """A reversed horizontal interval returns matching zero-width crops."""
+    @pytest.mark.parametrize("as_pillow", [False, True])
+    def test_reversed_box_returns_zero_width(self, as_pillow: bool) -> None:
+        """A reversed horizontal interval returns a zero-width crop."""
         # given
         image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
-        image_pil = Image.fromarray(image_np)
         xyxy = (5, 1, 2, 3)
 
         # when
-        cropped_np = crop_image(image_np, xyxy)
-        cropped_pil = np.asarray(crop_image(image_pil, xyxy))
+        cropped = crop_image(Image.fromarray(image_np) if as_pillow else image_np, xyxy)
 
         # then
-        assert cropped_np.shape == cropped_pil.shape == (2, 0)
-        np.testing.assert_array_equal(cropped_pil, cropped_np)
+        assert np.asarray(cropped).shape == (2, 0)
 
 
 @pytest.mark.parametrize("as_pillow", [False, True])

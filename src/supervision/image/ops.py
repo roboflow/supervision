@@ -37,9 +37,10 @@ def _color_for_canvas(
     alpha, because OpenCV pads a 3-value color with 0 and would leave the drawn pixels
     fully transparent.
     """
-    if _is_single_channel(canvas):
+    # The fallback blends higher-rank arrays using the same third-axis rule.
+    if canvas.ndim == 2 or canvas.shape[2] == 1:
         return color_bgr[:1]
-    if _is_bgra(canvas):
+    if canvas.shape[2] == 4:
         return (*color_bgr, 255)
     return color_bgr
 
@@ -48,11 +49,27 @@ def _opacity_alpha(
     shape_hw: tuple[int, int],
     opacity: float,
     where: npt.NDArray[np.bool_] | None = None,
-) -> npt.NDArray[np.float32]:
+) -> npt.NDArray[np.floating[Any]]:
     """Build per-pixel alpha with a trailing channel axis.
 
-    Masked coverage multiplies in NumPy's original scalar promotion order, so NumPy
-    scalar opacities retain their precision.
+    Args:
+        shape_hw: Height and width of the constant coverage array.
+        opacity: Coverage value in covered pixels.
+        where: Optional mask of shape `(H, W)`. Uncovered pixels receive zero.
+
+    Returns:
+        Coverage of shape `(H, W, 1)`. The constant form is float32. The masked
+        form follows NumPy's promotion rules for a float32 array times the supplied
+        scalar.
+
+    Example:
+        ```pycon
+        >>> _opacity_alpha((1, 2), 0.5).tolist()
+        [[[0.5], [0.5]]]
+        >>> _opacity_alpha((1, 2), 0.5, np.array([[True, False]])).tolist()
+        [[[0.5], [0.0]]]
+
+        ```
     """
     if where is None:
         return np.full((*shape_hw, 1), opacity, dtype=np.float32)
@@ -60,14 +77,30 @@ def _opacity_alpha(
 
 
 def _uint16_to_uint8_rounded(values: npt.NDArray[np.uint16]) -> npt.NDArray[np.uint8]:
-    """Scale 16-bit pixel samples to 8 bits with rounding and saturation."""
+    """Scale 16-bit pixel samples to 8 bits with rounding and saturation.
+
+    Args:
+        values: Unsigned 16-bit samples in any shape.
+
+    Returns:
+        Samples divided by 256, rounded to the nearest even integer at ties,
+        and clipped to the uint8 range. The input shape is preserved.
+
+    Example:
+        ```pycon
+        >>> samples = np.array([128, 384, 65535], dtype=np.uint16)
+        >>> _uint16_to_uint8_rounded(samples).tolist()
+        [0, 2, 255]
+
+        ```
+    """
     return np.clip(np.rint(values / 256), 0, 255).astype(np.uint8)
 
 
 def _composite_over_bgra(
     scene: npt.NDArray[np.uint8],
     overlay: npt.NDArray[np.uint8],
-    alpha: npt.NDArray[np.float32],
+    alpha: npt.NDArray[np.floating[Any]],
 ) -> npt.NDArray[np.uint8]:
     """Composite `overlay` over a straight-alpha BGRA region.
 
@@ -139,7 +172,23 @@ def _composite_coverage_over_bgra(
 def _clip_xyxy_to_size(
     xyxy: tuple[float, float, float, float], resolution_wh: tuple[int, int]
 ) -> tuple[int, int, int, int]:
-    """Bound each crop coordinate independently before converting it to an integer."""
+    """Bound each crop coordinate independently before truncating it.
+
+    Args:
+        xyxy: Coordinates in left, top, right, bottom order. Callers that need
+            rounding should round before clipping.
+        resolution_wh: Image width and height in pixels.
+
+    Returns:
+        Clipped coordinates in the same order, truncated toward zero.
+
+    Example:
+        ```pycon
+        >>> _clip_xyxy_to_size((-1.5, 1.8, 8.5, 3.9), (8, 6))
+        (0, 1, 8, 3)
+
+        ```
+    """
     x_min, y_min, x_max, y_max = xyxy
     width, height = resolution_wh
     return (
@@ -359,6 +408,22 @@ def _python_size_wh(resolution_wh: tuple[int, int]) -> tuple[int, int]:
 
     Narrow NumPy integers can overflow in aspect ratio products, and NumPy 1.x can
     produce floating-point results when subtracting from an unsigned size.
+
+    Args:
+        resolution_wh: Width followed by height, each a Python or NumPy integer.
+
+    Returns:
+        Width and height as native Python integers.
+
+    Example:
+        ```pycon
+        >>> size = _python_size_wh((np.int32(640), np.uint64(480)))
+        >>> size
+        (640, 480)
+        >>> type(size[0]) is int and type(size[1]) is int
+        True
+
+        ```
     """
     return cast(
         tuple[int, int],

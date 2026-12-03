@@ -102,6 +102,7 @@ _COLOR_LAYOUTS = ("bgr", "bgra")
 # The fallback preserves (H, W, 1) while OpenCV collapses the last axis.
 _NO_SINGLETON_CHANNEL = ("gray-2d", "bgr", "bgra")
 _POLYGON = np.array([[2, 2], [6, 2], [6, 6], [2, 6]], dtype=np.int32)
+_IN_PLACE_DRAWING = {"rectangle", "circle", "fillPoly", "line"}
 
 PARITY_CASES = [
     pytest.param(
@@ -157,7 +158,9 @@ PARITY_CASES = [
             _cvt_color,
             "cvtColor",
             _gray_args,
-            atol=2.0**-14,
+            # Allow two float32 ULPs at the corpus upper bound (1000) for the
+            # native and fallback weighted sums' different evaluation precision.
+            atol=float(2 * np.spacing(np.float32(1000))),
             dtypes=(np.float32,),
             layouts=_COLOR_LAYOUTS,
         ),
@@ -322,6 +325,12 @@ def _parity_cells() -> Iterator[Any]:
     for entry in PARITY_CASES:
         case = cast(ParityCase, entry.values[0])
         for image_id, layout, image in PARITY_IMAGES:
+            # Native drawing cannot write into our column-strided fixture.
+            if (
+                case.reference_name in _IN_PLACE_DRAWING
+                and not image.flags.c_contiguous
+            ):
+                continue
             if image.dtype.type in case.dtypes and layout in case.layouts:
                 yield pytest.param(case, image, id=f"{entry.id}-{image_id}")
 

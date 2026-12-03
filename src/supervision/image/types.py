@@ -6,7 +6,23 @@ from PIL import Image
 
 
 def _is_bgra(image: npt.NDArray[Any]) -> bool:
-    """Return whether the array has shape ``(H, W, 4)``."""
+    """Identify a BGRA layout by shape alone.
+
+    Args:
+        image: Array to classify, of any dtype.
+
+    Returns:
+        True for arrays of shape `(H, W, 4)`.
+
+    Example:
+        ```pycon
+        >>> _is_bgra(np.zeros((2, 3, 4), dtype=np.uint8))
+        True
+        >>> _is_bgra(np.zeros((2, 3, 1), dtype=np.uint8))
+        False
+
+        ```
+    """
     return image.ndim == 3 and image.shape[2] == 4
 
 

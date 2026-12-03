@@ -8,7 +8,6 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 import pytest
-from PIL import Image
 
 from supervision import _cv2 as cv2
 from supervision.draw.color import Color
@@ -65,10 +64,10 @@ def test_draw_image_valid_image(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("channels", [3, 4])
-def test_draw_image_16_bit_file_draws_its_colors(
+def test_draw_image_scales_decoded_16_bit_colors(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, channels: int
 ) -> None:
-    """A 16-bit image file is scaled down to 8 bits, not saturated to white."""
+    """Scale decoded uint16 BGR and BGRA values before drawing."""
     image_path = tmp_path / "image16.png"
     image_path.touch()
     image = np.zeros((10, 10, channels), dtype=np.uint16)
@@ -88,44 +87,30 @@ def test_draw_image_16_bit_file_draws_its_colors(
     np.testing.assert_array_equal(result, expected)
 
 
-def _write_16_bit_png_samples(
-    image_path: Path, values: npt.NDArray[np.uint16], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Set up a PNG path whose decoded samples reach drawing as 16-bit BGR."""
-    if cv2.BACKEND_NAME == "opencv":
-        assert cv2.imwrite(str(image_path), np.repeat(values[..., None], 3, axis=2))
-        return
-
-    # Pillow retains 16-bit grayscale samples but reduces color PNGs to 8 bits.
-    Image.fromarray(values).save(image_path)
-    imread = cv2.imread
-
-    def read_bgr_samples(path: str, flags: int) -> npt.NDArray[np.uint16]:
-        """Expand the decoded grayscale PNG to the three channels drawing needs."""
-        grayscale = imread(path, flags)
-        assert grayscale is not None
-        assert grayscale.dtype == np.uint16
-        return np.repeat(grayscale[..., None], 3, axis=2)
-
-    monkeypatch.setattr(cv2, "imread", read_bgr_samples)
-
-
-def test_draw_image_rounds_16_bit_png_to_uint8(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An opaque 16-bit PNG draws rounded, clipped values into an 8-bit scene."""
-    # given
-    values = np.array(
-        [[0, 127, 128, 129, 255, 256, 32767, 32768, 65280, 65535]], dtype=np.uint16
+@pytest.fixture
+def bgr16_samples() -> tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]]:
+    """Provide distinct BGR samples at rounding ties and saturation boundaries."""
+    image = np.array(
+        [[[0, 127, 128], [129, 255, 256], [383, 384, 65535]]], dtype=np.uint16
     )
-    image_path = tmp_path / "rounding.png"
-    _write_16_bit_png_samples(image_path, values, monkeypatch)
-    height, width = values.shape
-    scene = np.full((height, width, 3), 73, dtype=np.uint8)
-    rounded = np.clip(np.rint(values / 256), 0, 255).astype(np.uint8)
-    expected = np.repeat(rounded[..., None], 3, axis=2)
+    expected = np.array([[[0, 0, 0], [1, 1, 1], [1, 2, 255]]], dtype=np.uint8)
+    return image, expected
 
-    # when
+
+@pytest.mark.skipif(
+    cv2.BACKEND_NAME != "opencv", reason="Native 16-bit color PNG decode"
+)
+def test_draw_image_rounds_native_16_bit_color_png(
+    tmp_path: Path,
+    bgr16_samples: tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]],
+) -> None:
+    """Native OpenCV decodes a 16-bit color PNG before drawing rounds its samples."""
+    image, expected = bgr16_samples
+    image_path = tmp_path / "rounding.png"
+    assert cv2.imwrite(str(image_path), image)
+    height, width = image.shape[:2]
+    scene = np.full(expected.shape, 73, dtype=np.uint8)
+
     result = draw_image(
         scene=scene,
         image=str(image_path),
@@ -133,7 +118,30 @@ def test_draw_image_rounds_16_bit_png_to_uint8(
         rect=Rect(x=0, y=0, width=width, height=height),
     )
 
-    # then
+    assert result.dtype == expected.dtype
+    np.testing.assert_array_equal(result, expected)
+
+
+def test_draw_image_rounds_and_clips_decoded_uint16_bgr(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bgr16_samples: tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]],
+) -> None:
+    """Round and saturate the uint16 BGR array supplied at the decoder boundary."""
+    image, expected = bgr16_samples
+    image_path = tmp_path / "decoded-samples"
+    image_path.touch()
+    monkeypatch.setattr(cv2, "imread", lambda path, flags: image)
+    height, width = image.shape[:2]
+    scene = np.full(expected.shape, 73, dtype=np.uint8)
+
+    result = draw_image(
+        scene=scene,
+        image=str(image_path),
+        opacity=1.0,
+        rect=Rect(x=0, y=0, width=width, height=height),
+    )
+
     assert result.dtype == expected.dtype
     np.testing.assert_array_equal(result, expected)
 

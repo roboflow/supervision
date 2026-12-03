@@ -51,10 +51,10 @@ sys.meta_path.insert(0, BlockCv2())
 """
 
 
-def run_without_opencv(
-    source: str, *, env: dict[str, str] | None = None
+def run_python_source(
+    source: str, *, env: dict[str, str] | None = None, timeout: float | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Run Python source with OpenCV blocked and return captured text output."""
+    """Run Python source in a child that imports the current checkout first."""
     environment = os.environ.copy()
     if env is not None:
         environment.update(env)
@@ -63,10 +63,20 @@ def run_without_opencv(
         filter(None, (source_path, environment.get("PYTHONPATH")))
     )
     return subprocess.run(
-        [sys.executable, "-c", f"{_BLOCK_OPENCV}\nexec({source!r})"],
+        [sys.executable, "-c", source],
         capture_output=True,
         text=True,
         env=environment,
+        timeout=timeout,
+    )
+
+
+def run_without_opencv(
+    source: str, *, env: dict[str, str] | None = None, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run Python source with OpenCV blocked and return captured text output."""
+    return run_python_source(
+        f"{_BLOCK_OPENCV}\nexec({source!r})", env=env, timeout=timeout
     )
 
 

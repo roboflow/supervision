@@ -26,7 +26,7 @@ from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import xyxy_to_mask, xyxy_to_polygons
 from supervision.draw.color import Color
 from supervision.geometry.core import Position
-from tests.helpers import _create_detections
+from tests.helpers import _create_detections, run_without_opencv
 
 
 @pytest.fixture
@@ -980,6 +980,25 @@ class TestSingleChannelOverlayAnnotators:
 
 class TestBackgroundOverlayAnnotator:
     """Tests for BackgroundOverlayAnnotator class."""
+
+    def test_blends_higher_rank_single_channel_scene_without_opencv(self) -> None:
+        """Preserve the fallback's blue-channel blend for higher-rank scenes."""
+        completed = run_without_opencv(
+            """
+import numpy as np
+import supervision as sv
+
+scene = np.full((2, 2, 1, 1), 20, dtype=np.uint8)
+annotator = sv.BackgroundOverlayAnnotator(color=sv.Color(r=5, g=30, b=100), opacity=0.5)
+
+result = annotator.annotate(scene, sv.Detections.empty())
+
+assert result is scene
+np.testing.assert_array_equal(result, np.full((2, 2, 1, 1), 60, dtype=np.uint8))
+"""
+        )
+
+        assert completed.returncode == 0, completed.stderr
 
     def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
         """Test that annotate method returns unmodified image when no detections."""
