@@ -166,13 +166,6 @@ from supervision.image.window import ImageWindow
 from supervision.io.csv_sink import CSVSink
 from supervision.io.file import list_files_with_extensions
 from supervision.io.json_sink import JSONSink
-from supervision.io.video import (
-    FPSMonitor,
-    VideoInfo,
-    VideoSink,
-    get_video_frames_generator,
-    process_video,
-)
 from supervision.key_points.angles import joint_angles
 from supervision.key_points.annotators import (
     EdgeAnnotator,
@@ -186,6 +179,11 @@ from supervision.key_points.annotators import (
 )
 from supervision.key_points.core import KeyPoints
 from supervision.metrics.detection import ConfusionMatrix
+from supervision.video.fps import FPSMonitor
+from supervision.video.frames import get_video_frames_generator
+from supervision.video.info import VideoInfo
+from supervision.video.process import process_video
+from supervision.video.sink import VideoSink
 
 __all__ = [
     "VLM",

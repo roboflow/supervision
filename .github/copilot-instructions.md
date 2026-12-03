@@ -23,7 +23,8 @@ supervision/
 │       ├── detection/   # Detection utilities
 │       ├── image/       # Image types, conversion, pixel ops, sink/loader, window, notebook
 │       ├── draw/        # Colors and drawing primitives
-│       ├── io/          # CSV/JSON sinks, file and video helpers
+│       ├── video/       # Video info, sink, frame generator, processing
+│       ├── io/          # CSV/JSON sinks and file helpers
 │       ├── tracker/     # Object tracking
 │       ├── dataset/     # Dataset management
 │       └── utils/       # Internal helpers, iterables, logger

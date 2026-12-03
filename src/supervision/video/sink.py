@@ -1,0 +1,114 @@
+"""Write video frames to a file through a context manager.
+
+Purpose: Provide `VideoSink`. Scope: Open a writer for a target path from a `VideoInfo`
+and append frames. Usage: Open a `VideoSink` and call `write_frame`. Outputs: A video
+file. Failure: Writer errors raise at the OpenCV boundary. Used by: The package-level
+video API and `process_video`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from types import TracebackType
+from typing import cast
+
+import numpy as np
+import numpy.typing as npt
+
+from supervision import _cv2 as cv2
+from supervision.utils.logger import _get_logger
+from supervision.video.info import VideoInfo
+
+logger = _get_logger(__name__)
+
+
+class VideoSink:
+    """Context manager that saves video frames to a file using OpenCV.
+
+    Attributes:
+        target_path: The path to the output file where the video will be saved.
+        video_info: Information about the video resolution, fps,
+            and total frame count.
+        codec: FOURCC code for video format
+
+    Example:
+        ```python
+        import supervision as sv
+
+        video_info = sv.VideoInfo.from_video_path("<SOURCE_VIDEO_PATH>")
+        frames_generator = sv.get_video_frames_generator("<SOURCE_VIDEO_PATH>")
+
+        with sv.VideoSink(target_path="<TARGET_VIDEO_PATH>", video_info=video_info) as sink:
+            for frame in frames_generator:
+                sink.write_frame(frame=frame)
+        ```
+    """  # noqa: E501 // docs
+
+    def __init__(
+        self, target_path: str, video_info: VideoInfo, codec: str = "mp4v"
+    ) -> None:
+        self.target_path = target_path
+        self.video_info = video_info
+        self.__codec = codec
+        self.__fourcc: int = 0
+        self.__writer: cv2.VideoWriter | None = None
+
+    def __enter__(self) -> VideoSink:
+        """Open the underlying video writer for context-managed frame output."""
+        fourcc_fn = cast(
+            Callable[[str, str, str, str], int], getattr(cv2, "VideoWriter_fourcc")
+        )
+        try:
+            self.__fourcc = int(fourcc_fn(*self.__codec))
+        except TypeError as e:
+            logger.warning("%s. Defaulting to mp4v...", str(e))
+            self.__fourcc = int(fourcc_fn(*"mp4v"))
+        self.__writer = cv2.VideoWriter(
+            self.target_path,
+            self.__fourcc,
+            self.video_info.fps,
+            self.video_info.resolution_wh,
+        )
+        # OpenCV can construct a writer object that is not usable for the target path.
+        if not self.__writer.isOpened():
+            self.__writer.release()
+            self.__writer = None
+            raise RuntimeError(f"Could not open video writer for {self.target_path}")
+        return self
+
+    def write_frame(self, frame: npt.NDArray[np.uint8]) -> None:
+        """Writes a single video frame to the target video file.
+
+        Args:
+            frame: The video frame to be written to the file. The frame
+                must be in BGR color format.
+        """
+        # Preserve the context-manager invariant instead of silently dropping frames.
+        if self.__writer is None:
+            raise RuntimeError("write_frame requires an open VideoSink context.")
+        self.__writer.write(frame)
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        exc_traceback: TracebackType | None,
+    ) -> None:
+        """Release the writer without replacing an error from the managed block.
+
+        A secondary release failure is logged; a cleanup-only failure propagates. The
+        sink is marked closed in either case.
+        """
+        if self.__writer is not None:
+            try:
+                self.__writer.release()
+            except Exception:
+                # Context exit must preserve the exception already being propagated;
+                # without a pending error, callers still need to see release failures.
+                if exc_value is None:
+                    raise
+                logger.exception(
+                    "Failed to release video writer while handling an error."
+                )
+            finally:
+                self.__writer = None
