@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.metrics.Precision`, `sv.metrics.Recall` and `sv.metrics.F1Score` now size `float16` and `float32` boxes from an area computed in float64, as `sv.metrics.MeanAveragePrecision` and `sv.metrics.MeanAverageRecall` already do. `supervision.metrics.utils.object_size.get_bbox_size_category` multiplied the width and height of floating-point boxes in their own dtype, so an area just below 32² or 96² could round up onto the threshold and put the box in the larger size bucket, for example a `float16` box of 32.03125 × 31.96875 pixels, and a `float16` area above 65504 overflowed to infinity. ([#3125](https://github.com/roboflow/supervision/pull/3125))
+
 - Fixed importing `supervision` and collecting tracker-ID tests with NumPy 1.21.2. ([#3137](https://github.com/roboflow/supervision/pull/3137))
 
 - The detection modules moved into theme packages: `supervision.detection.shapes` (`boxes`, `converters`, `masks`, `polygons`, `compact_mask`), `supervision.detection.overlap` (`iou`, `nms`, `matching`), `supervision.detection.zones` (`line_zone`, `polygon_zone`), `supervision.detection.inference` (`vlm`, `vlms`, `inference_slicer`, `transformers`), `supervision.detection.smoother` and `supervision.io` (`csv_sink`, `json_sink`). The legacy modules re-export the same objects and warn when a name is read from them. The old paths are deprecated in `supervision-0.33.0` and removed in `supervision-0.36.0`. Names exported from the top-level `supervision` package are unchanged. See [deprecated](deprecated.md). ([#3128](https://github.com/roboflow/supervision/pull/3128))
