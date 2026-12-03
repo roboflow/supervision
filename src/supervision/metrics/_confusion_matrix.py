@@ -384,7 +384,40 @@ def _empty_content_for_target(metric_target: MetricTarget) -> npt.NDArray[Any]:
 
 @dataclass
 class _CachedImageOverlap:
-    """Cached per-image arrays and pairwise IoU matrix for confidence sweeps."""
+    """Cached per-image arrays and pairwise IoU matrix for confidence sweeps.
+
+    One instance holds everything matching needs for one image, so
+    :meth:`~supervision.metrics.core.Metric.compute` and the confidence sweep
+    compute IoU once per image. The predictions a cutoff keeps are selected with
+    :meth:`~supervision.metrics._confusion_matrix._CachedImageOverlap.select_predictions`.
+
+    Attributes:
+        raw_confidence: Prediction confidences in their original dtype, shape
+            ``(P,)``, so cutoffs compare as caller-side filtering does.
+        pred_classes: Prediction class IDs, shape ``(P,)``.
+        target_classes: Target class IDs, shape ``(T,)``.
+        target_crowd: Which targets are COCO crowd regions, shape ``(T,)``.
+        target_ignored: Which targets are ignore regions, crowd regions
+            included, shape ``(T,)``.
+        iou: Float32 overlap of each target with each prediction, shape
+            ``(T, P)``; crowd rows hold the COCO crowd overlap. ``None`` when the
+            cache was built for an image without targets or without predictions.
+
+    Example:
+        ```pycon
+        >>> cache = _CachedImageOverlap(
+        ...     raw_confidence=np.array([0.7]),
+        ...     pred_classes=np.array([2], dtype=np.int32),
+        ...     target_classes=np.array([], dtype=np.int32),
+        ...     target_crowd=np.array([], dtype=bool),
+        ...     target_ignored=np.array([], dtype=bool),
+        ...     iou=None,
+        ... )
+        >>> cache.select_predictions(np.array([False])).pred_classes.size
+        0
+
+        ```
+    """
 
     raw_confidence: npt.NDArray[np.floating]
     pred_classes: npt.NDArray[np.int32]

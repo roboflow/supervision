@@ -162,15 +162,32 @@ class F1Score(_ConfusionMatrixMetric["F1ScoreResult"]):
             iou_threshold: IoU matching threshold in ``(0, 1]``. Defaults to
                 ``0.5``.
             thresholds: Optional candidate confidence cutoffs. When ``None``,
-                every distinct observed prediction confidence is evaluated.
+                every distinct finite observed prediction confidence is evaluated
+                (crowd/ignore predictions included), or ``[0.0]`` when there is
+                none. Non-finite confidences are never candidates: a NaN
+                prediction is never kept, ``+inf`` is kept at every cutoff and
+                ``-inf`` never.
 
         Returns:
             :class:`~supervision.metrics.core.ConfidenceThresholdResult` with
             the optimal cutoff, score curve, and per-class thresholds.
 
         Raises:
-            ValueError: If ``iou_threshold`` is outside ``(0, 1]`` or
-                ``thresholds`` is empty or non-finite.
+            ValueError: If ``iou_threshold`` is a boolean, non-numeric, outside
+                ``(0, 1]`` or rounds to 0 in float32; if ``thresholds`` is empty,
+                of boolean dtype, not 1-D or non-finite; if non-empty predictions
+                lack ``class_id`` or ``confidence``; if non-empty targets lack
+                ``class_id``; or if, under
+                :attr:`~supervision.metrics.core.MetricTarget.MASKS`, non-empty
+                predictions or targets lack masks.
+
+        Note:
+            The score at a cutoff matches
+            :meth:`~supervision.metrics.f1_score.F1Score.compute`, run on the
+            predictions with ``confidence >= cutoff``, at the same IoU level for
+            ``WEIGHTED`` and ``MICRO`` averaging. Under ``MACRO`` it can differ for
+            a class with no scored targets whose kept predictions are all
+            crowd/ignore-absorbed at ``iou_threshold``.
 
         Example:
             ```pycon

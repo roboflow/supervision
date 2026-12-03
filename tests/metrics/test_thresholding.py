@@ -1,4 +1,4 @@
-"""Tests for confidence thresholding across F1Score, Precision, and Recall."""
+"""Tests for confidence thresholding across the F1 score, precision and recall."""
 
 from __future__ import annotations
 
@@ -511,7 +511,7 @@ class TestConfidenceThresholdPartialCrowdOverlap:
         metric_cls: type[F1Score | Precision | Recall],
         expected_scores: list[float],
     ) -> None:
-        """MACRO sweep averages only class 0 while class 1 is crowd-absorbed."""
+        """Macro sweep averages only class 0 while class 1 is crowd-absorbed."""
         preds, targets = partial_crowd_batch
         metric = metric_cls(averaging_method=AveragingMethod.MACRO)
         metric.update(preds, targets)
@@ -543,7 +543,7 @@ class TestConfidenceThresholdPartialCrowdOverlap:
         result_attr: str,
         averaging: AveragingMethod,
     ) -> None:
-        """WEIGHTED and MICRO sweeps match recomputing on filtered predictions."""
+        """Weighted and micro-averaged sweeps match recomputing on filtered input."""
         preds, targets = partial_crowd_batch
         metric = metric_cls(averaging_method=averaging).update(preds, targets)
 
@@ -565,7 +565,7 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
     """Tests for masks, OBBs, empty inputs, NaNs, validation, and rendering."""
 
     def test_optimizes_compact_masks(self) -> None:
-        """Threshold optimization works with MetricTarget.MASKS and CompactMask."""
+        """Mask sweeps accept :class:`~supervision.CompactMask` predictions."""
         dense = np.zeros((2, 20, 20), dtype=bool)
         dense[0, 2:10, 2:10] = True
         dense[1, 12:18, 12:18] = True
@@ -589,7 +589,7 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert opt.score == pytest.approx(1.0)
 
     def test_optimizes_oriented_bounding_boxes(self) -> None:
-        """Threshold optimization works with MetricTarget.ORIENTED_BOUNDING_BOXES."""
+        """Threshold optimization works on oriented bounding boxes."""
         diamond = np.array(
             [[[10.0, 0.0], [20.0, 10.0], [10.0, 20.0], [0.0, 10.0]]],
             dtype=np.float32,
@@ -634,7 +634,7 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert opt.score == pytest.approx(0.5)
 
     def test_weighted_averaging_with_predictions_only(self) -> None:
-        """Prediction-only batches under WEIGHTED averaging score zero cleanly."""
+        """Prediction-only batches under weighted averaging score zero cleanly."""
         preds = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
             confidence=np.array([0.75], dtype=np.float32),
@@ -888,7 +888,7 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert not np.shares_memory(opt.thresholds, thresholds)
 
     def test_crowd_absorbed_prediction_excluded_from_macro_score(self) -> None:
-        """Crowd-absorbed prediction does not distort MACRO score or cutoff."""
+        """A crowd-absorbed prediction leaves the macro score and cutoff unchanged."""
         preds = Detections(
             xyxy=np.array(
                 [[0, 0, 10, 10], [20, 20, 30, 30], [50, 50, 60, 60]], dtype=np.float32
@@ -941,7 +941,7 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert res.score == pytest.approx(0.0)
 
     def test_result_to_pandas_returns_sweep_dataframe(self) -> None:
-        """to_pandas returns one row per evaluated confidence threshold."""
+        """The pandas export has one row per evaluated confidence threshold."""
         preds = Detections(
             xyxy=np.array([[0, 0, 10, 10], [40, 40, 50, 50]], dtype=np.float32),
             confidence=np.array([0.8, 0.3], dtype=np.float32),
@@ -959,7 +959,7 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert len(df) == 2
 
     def test_result_str_formats_best_cutoff_and_per_class(self) -> None:
-        """__str__ includes metric name and formatted optimal threshold."""
+        """The text summary includes the metric name and the formatted best cutoff."""
         preds = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
             confidence=np.array([0.8], dtype=np.float32),
@@ -977,7 +977,7 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert "0.8000" in summary
 
     def test_empty_result_str_prints_no_classes_matched(self) -> None:
-        """__str__ reports 'No classes matched' when per_class_thresholds is empty."""
+        """The text summary of a result without classes says no classes matched."""
         empty_res = F1Score().optimize_confidence_threshold()
 
         summary = str(empty_res)
