@@ -243,7 +243,8 @@ class ConfidenceThresholdResult:
         averaging_method: Class-aggregation mode used when computing ``scores``.
         iou_threshold: IoU matching threshold used during evaluation.
         threshold: Confidence cutoff achieving the highest metric score. Ties
-            are broken in favor of the highest threshold.
+            are broken in favor of the highest threshold; scores within
+            ``1e-12`` of the maximum count as tied.
         score: Metric score at ``threshold``.
         thresholds: Candidate confidence thresholds evaluated, shape ``(K,)``.
         scores: Overall metric score at each candidate threshold, shape ``(K,)``.

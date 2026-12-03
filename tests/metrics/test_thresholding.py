@@ -255,6 +255,37 @@ class TestConfidenceThresholdOptimization:
         assert opt.threshold == pytest.approx(expected_threshold)
         assert opt.per_class_thresholds == {0: pytest.approx(expected_threshold)}
 
+    def test_treats_scores_within_rounding_noise_as_tied(self) -> None:
+        """Averaged scores equal in exact arithmetic resolve to the higher cutoff.
+
+        Weighted F1 is exactly 7/10 at both cutoffs, but the two floating-point
+        sums differ in the last digit.
+        """
+        target_classes = np.array([0, 0, 0, 0, 1, 1, 2, 2])
+        hit_confidences = np.array([0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.4, 0.4])
+        miss_classes = np.array([1, 2, 2, 2, 0, 0, 2, 2, 2])
+        miss_confidences = np.array([0.9, 0.9, 0.9, 0.9, 0.4, 0.4, 0.4, 0.4, 0.4])
+        target_boxes = np.array(
+            [[20 * i, 0, 20 * i + 10, 10] for i in range(target_classes.size)],
+            dtype=np.float32,
+        )
+        miss_boxes = np.array(
+            [[20 * i, 50, 20 * i + 10, 60] for i in range(miss_classes.size)],
+            dtype=np.float32,
+        )
+        preds = Detections(
+            xyxy=np.concatenate([target_boxes, miss_boxes]),
+            confidence=np.concatenate([hit_confidences, miss_confidences]),
+            class_id=np.concatenate([target_classes, miss_classes]),
+        )
+        targets = Detections(xyxy=target_boxes, class_id=target_classes)
+
+        opt = F1Score().update(preds, targets).optimize_confidence_threshold()
+
+        assert opt.thresholds.tolist() == [0.4, 0.9]
+        assert opt.threshold == 0.9
+        assert opt.score == opt.scores[1]
+
     def test_finds_distinct_per_class_thresholds(self) -> None:
         """Per-class optimal thresholds capture distinct precision/recall tradeoffs."""
         preds = Detections(

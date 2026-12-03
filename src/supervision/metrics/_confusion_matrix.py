@@ -61,6 +61,10 @@ if TYPE_CHECKING:
 
 _ResultT = TypeVar("_ResultT")
 
+#: Largest gap below the best sweep score that still counts as a tie. Averaged
+#: scores that are equal in exact arithmetic differ by floating-point rounding.
+_SCORE_TIE_TOLERANCE = 1e-12
+
 
 def _split_confusion_matrix(
     confusion_matrix: npt.NDArray[np.float64],
@@ -2040,13 +2044,16 @@ def _pick_best_threshold(
 ) -> tuple[float, float]:
     """Return ``(best_threshold, best_score)``, breaking score ties upward.
 
+    Scores within ``1e-12`` of the maximum count as tied, so averages that differ
+    only by rounding resolve to the higher cutoff.
+
     Args:
         thresholds: 1-D array of evaluated candidate confidence cutoffs.
         scores: 1-D array of metric scores matching ``thresholds``.
 
     Returns:
-        Tuple containing the highest-scoring confidence cutoff (breaking ties
-        toward higher cutoffs) and its score.
+        Tuple containing the highest cutoff whose score ties the maximum, and the
+        score at that cutoff.
 
     Example:
         ```pycon
@@ -2057,7 +2064,6 @@ def _pick_best_threshold(
 
         ```
     """
-    best_score = float(np.max(scores))
-    tied_indices = np.flatnonzero(scores == best_score)
+    tied_indices = np.flatnonzero(scores >= np.max(scores) - _SCORE_TIE_TOLERANCE)
     best_idx = int(tied_indices[np.argmax(thresholds[tied_indices])])
-    return float(thresholds[best_idx]), best_score
+    return float(thresholds[best_idx]), float(scores[best_idx])
