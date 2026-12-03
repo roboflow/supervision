@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- Image helpers such as `sv.crop_image` and `sv.scale_image`, and the annotators that draw on grayscale Pillow scenes, now accept mode `La` (grayscale with premultiplied alpha) as they accept `LA`. `sv.pillow_to_cv2` raised `ValueError: conversion from La to L not supported` for such an image, although it lists `La` among the modes it reduces to grayscale; annotators could not write their result back into an `La` scene; and `sv.RichLabelAnnotator` raised `TypeError` because it filled the two-band scene with an RGB color. ([#3122](https://github.com/roboflow/supervision/pull/3122))
+
 - Fixed importing `supervision` and collecting tracker-ID tests with NumPy 1.21.2. ([#3137](https://github.com/roboflow/supervision/pull/3137))
 
 - The detection modules moved into theme packages: `supervision.detection.shapes` (`boxes`, `converters`, `masks`, `polygons`, `compact_mask`), `supervision.detection.overlap` (`iou`, `nms`, `matching`), `supervision.detection.zones` (`line_zone`, `polygon_zone`), `supervision.detection.inference` (`vlm`, `vlms`, `inference_slicer`, `transformers`), `supervision.detection.smoother` and `supervision.io` (`csv_sink`, `json_sink`). The legacy modules re-export the same objects and warn when a name is read from them. The old paths are deprecated in `supervision-0.33.0` and removed in `supervision-0.36.0`. Names exported from the top-level `supervision` package are unchanged. See [deprecated](deprecated.md). ([#3128](https://github.com/roboflow/supervision/pull/3128))
