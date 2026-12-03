@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from numpy.testing import assert_allclose
 
@@ -33,6 +34,45 @@ def _filter_by_confidence(
             keep = pred.confidence >= threshold
             filtered.append(cast(Detections, pred[keep]))
     return filtered
+
+
+def _recomputed_per_class_scores(
+    metric_cls: type[F1Score | Precision | Recall],
+    averaging: AveragingMethod,
+    preds: list[Detections],
+    targets: list[Detections],
+    opt: ConfidenceThresholdResult,
+) -> npt.NDArray[np.float64]:
+    """Recompute the sweep's per-class curves at IoU 0.5 from filtered predictions.
+
+    A class that a cutoff filters out of the recomputed result scores ``0.0``, the
+    value the sweep reports for it.
+    """
+    per_class_attr = {
+        F1Score: "f1_per_class",
+        Precision: "precision_per_class",
+        Recall: "recall_per_class",
+    }[metric_cls]
+    class_rows = {
+        class_id: row for row, class_id in enumerate(opt.matched_classes.tolist())
+    }
+    expected = np.zeros_like(opt.per_class_scores)
+    for column, cutoff in enumerate(opt.thresholds.tolist()):
+        result = (
+            metric_cls(averaging_method=averaging)
+            .update(_filter_by_confidence(preds, cutoff), targets)
+            .compute()
+        )
+        per_class = getattr(result, per_class_attr)
+        for row, class_id in enumerate(result.matched_classes.tolist()):
+            expected[class_rows[class_id], column] = per_class[row, 0]
+    return expected
+
+
+def _highest_best_cutoff(thresholds: list[float], scores: list[float]) -> float:
+    """Return the highest cutoff among those reaching the best score."""
+    best_score = max(scores)
+    return max(t for t, s in zip(thresholds, scores) if s == best_score)
 
 
 class TestConfidenceThresholdOptimization:
@@ -125,29 +165,95 @@ class TestConfidenceThresholdOptimization:
     @pytest.mark.parametrize(
         "metric_cls",
         [
-            pytest.param(Recall, id="recall"),
             pytest.param(F1Score, id="f1-score"),
             pytest.param(Precision, id="precision"),
+            pytest.param(Recall, id="recall"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "averaging",
+        [
+            pytest.param(AveragingMethod.WEIGHTED, id="weighted"),
+            pytest.param(AveragingMethod.MACRO, id="macro"),
+            pytest.param(AveragingMethod.MICRO, id="micro"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "thresholds",
+        [
+            pytest.param(None, id="default-grid"),
+            pytest.param([0.9, 0.2, 0.6, 0.2], id="unsorted-grid-with-duplicate"),
+        ],
+    )
+    def test_per_class_scores_and_thresholds_match_filtered_compute(
+        self,
+        dataset_batches: tuple[list[Detections], list[Detections]],
+        metric_cls: type[F1Score | Precision | Recall],
+        averaging: AveragingMethod,
+        thresholds: list[float] | None,
+    ) -> None:
+        """Per-class curves and best cutoffs match recomputing on filtered input."""
+        preds, targets = dataset_batches
+        metric = metric_cls(averaging_method=averaging).update(preds, targets)
+
+        opt = metric.optimize_confidence_threshold(thresholds=thresholds)
+
+        expected_scores = _recomputed_per_class_scores(
+            metric_cls, averaging, preds, targets, opt
+        )
+        expected_thresholds = {
+            class_id: _highest_best_cutoff(opt.thresholds.tolist(), row.tolist())
+            for class_id, row in zip(opt.matched_classes.tolist(), expected_scores)
+        }
+        assert_allclose(opt.per_class_scores, expected_scores, atol=1e-7)
+        assert opt.per_class_thresholds == pytest.approx(expected_thresholds)
+
+    @pytest.mark.parametrize(
+        ("metric_cls", "confidences", "is_match", "expected_threshold"),
+        [
+            pytest.param(
+                Recall, [0.9, 0.6, 0.3], [True, True, False], 0.6, id="recall"
+            ),
+            pytest.param(
+                Precision, [0.9, 0.6, 0.3], [True, True, False], 0.9, id="precision"
+            ),
+            pytest.param(
+                F1Score,
+                [0.9, 0.7, 0.5, 0.3],
+                [True, False, False, True],
+                0.9,
+                id="f1-score",
+            ),
         ],
     )
     def test_breaks_ties_in_favor_of_higher_threshold(
-        self, metric_cls: type[Recall | F1Score | Precision]
+        self,
+        metric_cls: type[Recall | F1Score | Precision],
+        confidences: list[float],
+        is_match: list[bool],
+        expected_threshold: float,
     ) -> None:
-        """Equal max metric scores break ties toward the highest confidence cutoff."""
+        """Two cutoffs tied at the best score resolve to the higher one."""
+        target_boxes = iter([[0, 0, 10, 10], [20, 0, 30, 10]])
+        pred_boxes = [
+            next(target_boxes) if hit else [50 + 20 * i, 50, 60 + 20 * i, 60]
+            for i, hit in enumerate(is_match)
+        ]
         preds = Detections(
-            xyxy=np.array([[0, 0, 10, 10], [50, 50, 60, 60]], dtype=np.float32),
-            confidence=np.array([0.85, 0.20], dtype=np.float32),
-            class_id=np.array([0, 0]),
+            xyxy=np.array(pred_boxes, dtype=np.float32),
+            confidence=np.array(confidences, dtype=np.float32),
+            class_id=np.zeros(len(confidences), dtype=int),
         )
         targets = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            class_id=np.array([0]),
+            xyxy=np.array([[0, 0, 10, 10], [20, 0, 30, 10]], dtype=np.float32),
+            class_id=np.array([0, 0]),
         )
 
         opt = metric_cls().update(preds, targets).optimize_confidence_threshold()
 
-        assert opt.score == pytest.approx(1.0)
-        assert opt.threshold == pytest.approx(0.85)
+        assert np.count_nonzero(opt.scores == opt.score) == 2
+        assert opt.threshold == pytest.approx(expected_threshold)
+        assert opt.per_class_thresholds == {0: pytest.approx(expected_threshold)}
 
     def test_finds_distinct_per_class_thresholds(self) -> None:
         """Per-class optimal thresholds capture distinct precision/recall tradeoffs."""
@@ -295,6 +401,12 @@ class TestConfidenceThresholdOptimization:
         ("dtype", "confidence", "thresholds"),
         [
             pytest.param(np.float32, 0.7, [0.7, 0.9], id="float32-at-lowest-cutoff"),
+            pytest.param(np.float32, 0.9, [0.9, 0.95], id="float32-rounded-down"),
+            pytest.param(
+                np.float32, 0.9, [0.5, 0.7, 0.9, 0.95], id="float32-four-cutoffs"
+            ),
+            pytest.param(np.float16, 0.9, [0.9, 0.95], id="float16-rounded-down"),
+            pytest.param(np.float64, 0.9, [0.9, 0.95], id="float64-exact"),
         ],
     )
     def test_explicit_grid_matches_filtering_at_cutoff_equal_to_confidence(
@@ -680,23 +792,100 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert_allclose(res.per_class_scores[0], [0.0, 0.0], atol=1e-6)
         assert res.per_class_thresholds == {0: pytest.approx(0.8)}
 
-    def test_prepare_image_cache_rejects_missing_prediction_metadata(self) -> None:
-        """_prepare_image_cache raises when predictions lack confidence or class_id."""
-        metric = F1Score()
-        preds = Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
-        targets = Detections.empty()
+    @pytest.mark.parametrize(
+        ("preds", "targets", "message"),
+        [
+            pytest.param(
+                Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32)),
+                Detections.empty(),
+                r"`class_id` and `confidence` on predictions",
+                id="prediction-only-image-without-metadata",
+            ),
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    class_id=np.array([0]),
+                ),
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    class_id=np.array([0]),
+                ),
+                r"requires `confidence` on predictions",
+                id="prediction-without-confidence",
+            ),
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    confidence=np.array([0.5]),
+                ),
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    class_id=np.array([0]),
+                ),
+                r"`class_id` on both predictions and targets",
+                id="prediction-without-class-id",
+            ),
+            pytest.param(
+                Detections.empty(),
+                Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32)),
+                r"`class_id` on both predictions and targets",
+                id="target-without-class-id",
+            ),
+        ],
+    )
+    def test_rejects_detections_missing_metadata(
+        self, preds: Detections, targets: Detections, message: str
+    ) -> None:
+        """Missing confidence or class IDs raise ValueError when the sweep runs."""
+        metric = F1Score().update(preds, targets)
 
-        with pytest.raises(ValueError, match="confidence"):
-            metric._prepare_image_cache(preds, targets)
+        with pytest.raises(ValueError, match=message):
+            metric.optimize_confidence_threshold()
 
-    def test_prepare_image_cache_rejects_missing_target_class_id(self) -> None:
-        """_prepare_image_cache raises when targets lack class_id."""
-        metric = F1Score()
-        preds = Detections.empty()
-        targets = Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+    def test_default_grid_is_sorted_distinct_finite_confidences(self) -> None:
+        """Default cutoffs merge images, drop duplicates and skip non-finite values."""
+        preds = [
+            Detections(
+                xyxy=np.array(
+                    [[0, 0, 10, 10], [20, 0, 30, 10], [40, 0, 50, 10]],
+                    dtype=np.float32,
+                ),
+                confidence=np.array([0.8, 0.3, np.nan]),
+                class_id=np.array([0, 0, 0]),
+            ),
+            Detections(
+                xyxy=np.array(
+                    [[0, 0, 10, 10], [20, 0, 30, 10], [40, 0, 50, 10], [60, 0, 70, 10]],
+                    dtype=np.float32,
+                ),
+                confidence=np.array([0.3, np.inf, 0.5, -np.inf]),
+                class_id=np.array([0, 0, 0, 0]),
+            ),
+        ]
+        metric = F1Score().update(preds, [Detections.empty(), Detections.empty()])
 
-        with pytest.raises(ValueError, match="class_id"):
-            metric._prepare_image_cache(preds, targets)
+        opt = metric.optimize_confidence_threshold()
+
+        assert opt.thresholds.tolist() == [0.3, 0.5, 0.8]
+
+    def test_explicit_grid_array_is_left_unchanged(self) -> None:
+        """A caller's unsorted cutoff array is neither reordered nor aliased."""
+        preds = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [20, 0, 30, 10]], dtype=np.float32),
+            confidence=np.array([0.8, 0.3], dtype=np.float32),
+            class_id=np.array([0, 0]),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([0]),
+        )
+        thresholds = np.array([0.9, 0.2, 0.5, 0.2])
+        metric = F1Score().update(preds, targets)
+
+        opt = metric.optimize_confidence_threshold(thresholds=thresholds)
+
+        assert thresholds.tolist() == [0.9, 0.2, 0.5, 0.2]
+        assert not np.shares_memory(opt.thresholds, thresholds)
 
     def test_crowd_absorbed_prediction_excluded_from_macro_score(self) -> None:
         """Crowd-absorbed prediction does not distort MACRO score or cutoff."""
@@ -750,67 +939,6 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert res.per_class_thresholds == {7: pytest.approx(0.8)}
         assert_allclose(res.per_class_scores, [[0.0]], atol=1e-6)
         assert res.score == pytest.approx(0.0)
-
-    def test_incremental_sweep_avoids_quadratic_matching_and_matches_unsorted(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Incremental sweep matches images only when kept set shrinks."""
-        from supervision.metrics import _confusion_matrix as cm_mod
-
-        num_images = 20
-        preds_list = [
-            Detections(
-                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-                confidence=np.array([(i + 1) / (num_images + 1)], dtype=np.float32),
-                class_id=np.array([i % 3]),
-            )
-            for i in range(num_images)
-        ]
-        preds_list.append(
-            Detections(
-                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-                confidence=np.array([np.nan], dtype=np.float32),
-                class_id=np.array([0]),
-            )
-        )
-        targets_list = [
-            Detections(
-                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-                class_id=np.array([i % 3]),
-            )
-            for i in range(num_images)
-        ]
-        targets_list.append(Detections.empty())
-
-        match_calls = 0
-        original_counts = cm_mod._image_prediction_class_counts
-
-        def counted_counts(**kwargs: Any) -> tuple[Any, ...]:
-            """Count per-image sweep re-matches while delegating to the original."""
-            nonlocal match_calls
-            match_calls += 1
-            return original_counts(**kwargs)
-
-        monkeypatch.setattr(cm_mod, "_image_prediction_class_counts", counted_counts)
-
-        metric = F1Score().update(preds_list, targets_list)
-        default_res = metric.optimize_confidence_threshold()
-        default_calls = match_calls
-        unsorted_res = metric.optimize_confidence_threshold(
-            thresholds=[0.9, 0.2, 0.5, 0.2]
-        )
-        expected_unsorted = [
-            F1Score()
-            .update(_filter_by_confidence(preds_list, float(t)), targets_list)
-            .compute()
-            .f1_50
-            for t in unsorted_res.thresholds
-        ]
-
-        assert default_calls == 2 * num_images
-        assert match_calls <= 4 * (num_images + 1)
-        assert len(default_res.thresholds) == num_images
-        assert_allclose(unsorted_res.scores, expected_unsorted, atol=1e-6)
 
     def test_result_to_pandas_returns_sweep_dataframe(self) -> None:
         """to_pandas returns one row per evaluated confidence threshold."""
@@ -879,3 +1007,83 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         plt.close("all")
 
         assert shown == [True]
+
+
+class TestConfidenceThresholdIncrementalSweep:
+    """Tests for a sweep over many single-prediction images and one NaN image."""
+
+    @pytest.fixture
+    def single_prediction_batches(
+        self,
+    ) -> tuple[list[Detections], list[Detections]]:
+        """Twenty matched images with distinct confidences plus a NaN-only image."""
+        preds_list = [
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                confidence=np.array([(i + 1) / 21], dtype=np.float32),
+                class_id=np.array([i % 3]),
+            )
+            for i in range(20)
+        ]
+        preds_list.append(
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                confidence=np.array([np.nan], dtype=np.float32),
+                class_id=np.array([0]),
+            )
+        )
+        targets_list = [
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                class_id=np.array([i % 3]),
+            )
+            for i in range(20)
+        ]
+        targets_list.append(Detections.empty())
+        return preds_list, targets_list
+
+    def test_default_grid_rematches_each_image_at_most_twice(
+        self,
+        single_prediction_batches: tuple[list[Detections], list[Detections]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Default cutoffs re-match each image at most twice, not once per cutoff."""
+        from supervision.metrics import _confusion_matrix as cm_mod
+
+        preds_list, targets_list = single_prediction_batches
+        metric = F1Score().update(preds_list, targets_list)
+        match_calls = 0
+        original_counts = cm_mod._image_prediction_class_counts
+
+        def counted_counts(**kwargs: Any) -> tuple[Any, ...]:
+            """Count per-image sweep re-matches while delegating to the original."""
+            nonlocal match_calls
+            match_calls += 1
+            return original_counts(**kwargs)
+
+        monkeypatch.setattr(cm_mod, "_image_prediction_class_counts", counted_counts)
+
+        opt = metric.optimize_confidence_threshold()
+
+        assert len(opt.thresholds) == 20
+        assert 0 < match_calls <= 2 * len(preds_list)
+
+    def test_unsorted_grid_with_duplicates_matches_filtering(
+        self,
+        single_prediction_batches: tuple[list[Detections], list[Detections]],
+    ) -> None:
+        """Unsorted cutoffs with a duplicate match recomputing on filtered input."""
+        preds_list, targets_list = single_prediction_batches
+        metric = F1Score().update(preds_list, targets_list)
+
+        opt = metric.optimize_confidence_threshold(thresholds=[0.9, 0.2, 0.5, 0.2])
+
+        expected_scores = [
+            F1Score()
+            .update(_filter_by_confidence(preds_list, cutoff), targets_list)
+            .compute()
+            .f1_50
+            for cutoff in opt.thresholds.tolist()
+        ]
+        assert opt.thresholds.tolist() == [0.9, 0.2, 0.5, 0.2]
+        assert_allclose(opt.scores, expected_scores, atol=1e-6)
