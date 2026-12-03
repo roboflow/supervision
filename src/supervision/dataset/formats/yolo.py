@@ -699,6 +699,8 @@ def load_yolo_annotations(
     """Loads YOLO annotations and returns class names, images, and their corresponding
     detections.
 
+    Warns when images with the same filename stem load the same nonempty label file.
+
     Args:
         images_directory_path: The path to the directory containing the images.
         annotations_directory_path: The path to the directory
@@ -776,6 +778,7 @@ def load_yolo_annotations(
         # is still validated by the call above.
         pose_value_count = 0
     annotations = {}
+    label_images: dict[str, str] = {}
 
     for image_path in tqdm(
         image_paths,
@@ -815,6 +818,16 @@ def load_yolo_annotations(
             raise ValueError(
                 f"Invalid YOLO annotation file '{annotation_path}': {error}"
             ) from error
+        if len(annotation):
+            first_image = label_images.setdefault(annotation_path, image_path)
+            if first_image != image_path:
+                warnings.warn(
+                    f"YOLO annotation file {annotation_path!r} is shared by images "
+                    f"{first_image!r} and {image_path!r}. Use unique image filenames "
+                    "without their extensions to give each image its own label file.",
+                    UserWarning,
+                    stacklevel=2,
+                )
         annotations[image_path] = annotation
     return classes, image_paths, annotations
 

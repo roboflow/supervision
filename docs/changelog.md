@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.DetectionDataset.from_yolo` now warns when images such as `frame.jpg` and `frame.png` both load annotations from `frame.txt`. The warning names both images and the shared label file. The labels are still loaded for both images. ([#3124](https://github.com/roboflow/supervision/pull/3124))
+
 - Fixed importing `supervision` and collecting tracker-ID tests with NumPy 1.21.2. ([#3137](https://github.com/roboflow/supervision/pull/3137))
 
 - The detection modules moved into theme packages: `supervision.detection.shapes` (`boxes`, `converters`, `masks`, `polygons`, `compact_mask`), `supervision.detection.overlap` (`iou`, `nms`, `matching`), `supervision.detection.zones` (`line_zone`, `polygon_zone`), `supervision.detection.inference` (`vlm`, `vlms`, `inference_slicer`, `transformers`), `supervision.detection.smoother` and `supervision.io` (`csv_sink`, `json_sink`). The legacy modules re-export the same objects and warn when a name is read from them. The old paths are deprecated in `supervision-0.33.0` and removed in `supervision-0.36.0`. Names exported from the top-level `supervision` package are unchanged. See [deprecated](deprecated.md). ([#3128](https://github.com/roboflow/supervision/pull/3128))
