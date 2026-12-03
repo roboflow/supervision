@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.DetectionDataset.as_yolo` and `sv.KeyPointsDataset.as_yolo` now write a `data.yaml` that can be read back when the class names are NumPy strings, such as names taken from `detections.data["class_name"]`. The names were written as `!!python/object/apply:numpy...` tags, which safe YAML loaders reject, so `sv.DetectionDataset.from_yolo` and `sv.KeyPointsDataset.from_yolo` raised a `ConstructorError` on the exported file. `supervision.io.file.save_yaml_file` now writes NumPy strings, booleans, integers and real floating-point numbers, and arrays of them, as plain YAML values; other NumPy values, such as complex numbers, may still be written with Python-specific tags. ([#3121](https://github.com/roboflow/supervision/pull/3121))
+
 - Fixed importing `supervision` and collecting tracker-ID tests with NumPy 1.21.2. ([#3137](https://github.com/roboflow/supervision/pull/3137))
 
 - The detection modules moved into theme packages: `supervision.detection.shapes` (`boxes`, `converters`, `masks`, `polygons`, `compact_mask`), `supervision.detection.overlap` (`iou`, `nms`, `matching`), `supervision.detection.zones` (`line_zone`, `polygon_zone`), `supervision.detection.inference` (`vlm`, `vlms`, `inference_slicer`, `transformers`), `supervision.detection.smoother` and `supervision.io` (`csv_sink`, `json_sink`). The legacy modules re-export the same objects and warn when a name is read from them. The old paths are deprecated in `supervision-0.33.0` and removed in `supervision-0.36.0`. Names exported from the top-level `supervision` package are unchanged. See [deprecated](deprecated.md). ([#3128](https://github.com/roboflow/supervision/pull/3128))
