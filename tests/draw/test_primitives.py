@@ -1,3 +1,5 @@
+"""Tests for drawing primitives and image overlays."""
+
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -6,6 +8,7 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 import pytest
+from PIL import Image
 
 from supervision import _cv2 as cv2
 from supervision.draw.color import Color
@@ -82,6 +85,56 @@ def test_draw_image_16_bit_file_draws_its_colors(
         rect=Rect(x=5, y=5, width=10, height=10),
     )
 
+    np.testing.assert_array_equal(result, expected)
+
+
+def _write_16_bit_png_samples(
+    image_path: Path, values: npt.NDArray[np.uint16], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Set up a PNG path whose decoded samples reach drawing as 16-bit BGR."""
+    if cv2.BACKEND_NAME == "opencv":
+        assert cv2.imwrite(str(image_path), np.repeat(values[..., None], 3, axis=2))
+        return
+
+    # Pillow retains 16-bit grayscale samples but reduces color PNGs to 8 bits.
+    Image.fromarray(values).save(image_path)
+    imread = cv2.imread
+
+    def read_bgr_samples(path: str, flags: int) -> npt.NDArray[np.uint16]:
+        """Expand the decoded grayscale PNG to the three channels drawing needs."""
+        grayscale = imread(path, flags)
+        assert grayscale is not None
+        assert grayscale.dtype == np.uint16
+        return np.repeat(grayscale[..., None], 3, axis=2)
+
+    monkeypatch.setattr(cv2, "imread", read_bgr_samples)
+
+
+def test_draw_image_rounds_16_bit_png_to_uint8(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An opaque 16-bit PNG draws rounded, clipped values into an 8-bit scene."""
+    # given
+    values = np.array(
+        [[0, 127, 128, 129, 255, 256, 32767, 32768, 65280, 65535]], dtype=np.uint16
+    )
+    image_path = tmp_path / "rounding.png"
+    _write_16_bit_png_samples(image_path, values, monkeypatch)
+    height, width = values.shape
+    scene = np.full((height, width, 3), 73, dtype=np.uint8)
+    rounded = np.clip(np.rint(values / 256), 0, 255).astype(np.uint8)
+    expected = np.repeat(rounded[..., None], 3, axis=2)
+
+    # when
+    result = draw_image(
+        scene=scene,
+        image=str(image_path),
+        opacity=1.0,
+        rect=Rect(x=0, y=0, width=width, height=height),
+    )
+
+    # then
+    assert result.dtype == expected.dtype
     np.testing.assert_array_equal(result, expected)
 
 

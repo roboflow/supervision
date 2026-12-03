@@ -1,6 +1,10 @@
+"""Tests for image resizing, cropping, and pixel operations."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
+from inspect import unwrap
 from typing import Any, cast
 
 import numpy as np
@@ -391,6 +395,55 @@ class TestLetterboxImage:
 
         # then
         assert padding_types == [int] * 4
+
+
+@pytest.mark.parametrize(
+    "resize",
+    [
+        pytest.param(partial(resize_image, keep_aspect_ratio=True), id="resize-fit"),
+        pytest.param(partial(resize_image, keep_aspect_ratio=False), id="resize-exact"),
+        pytest.param(letterbox_image, id="letterbox"),
+    ],
+)
+@pytest.mark.parametrize(
+    "size_type",
+    [
+        pytest.param(int, id="python-int"),
+        pytest.param(np.int16, id="int16"),
+        pytest.param(np.int32, id="int32"),
+        pytest.param(np.int64, id="int64"),
+        pytest.param(np.uint64, id="uint64"),
+    ],
+)
+@pytest.mark.parametrize(
+    "image_shape",
+    [
+        pytest.param((20, 30), id="gray-2d"),
+        pytest.param((20, 30, 1), id="gray-3d"),
+        pytest.param((20, 30, 3), id="bgr"),
+        pytest.param((20, 30, 4), id="bgra"),
+    ],
+)
+def test_resize_and_letterbox_match_python_integer_sizes(
+    resize: Callable[[npt.NDArray[np.uint8], tuple[int, int]], npt.NDArray[np.uint8]],
+    size_type: Callable[[int], Any],
+    image_shape: tuple[int, ...],
+) -> None:
+    """Integer size pairs produce identical pixels, shape, and dtype."""
+    # given
+    image = np.random.default_rng(42).integers(0, 256, size=image_shape, dtype=np.uint8)
+    width, height = 40, 30
+    expected = resize(image, (width, height))
+    resolution_wh = (size_type(width), size_type(height))
+
+    # when
+    result = resize(image, resolution_wh)
+
+    # then
+    assert result.shape == expected.shape
+    assert tuple(map(type, result.shape)) == tuple(map(type, expected.shape))
+    assert result.dtype == expected.dtype
+    np.testing.assert_array_equal(result, expected)
 
 
 class TestResizeTranslucentBgraImage:
@@ -799,17 +852,45 @@ def test_crop_image(
         assert cropped_image.size == expected_size
 
 
-def test_crop_image_clips_out_of_bounds_coordinates() -> None:
-    """Out-of-bounds crops must clip consistently for NumPy and Pillow inputs."""
-    image_np = np.arange(16, dtype=np.uint8).reshape(4, 4)
+@pytest.mark.parametrize(
+    ("xyxy", "expected_yx"),
+    [
+        pytest.param((1, 1, 3, 2), (slice(1, 2), slice(1, 3)), id="inside"),
+        pytest.param((-2, -1, 3, 3), (slice(0, 3), slice(0, 3)), id="negative"),
+        pytest.param((2, 1, 9, 7), (slice(1, 4), slice(2, 6)), id="beyond-edge"),
+        pytest.param(
+            (1.5, 0.5, 3.5, 2.5), (slice(0, 2), slice(2, 4)), id="half-integer"
+        ),
+        pytest.param((7, 1, 9, 3), (slice(1, 3), slice(6, 6)), id="outside-empty"),
+    ],
+)
+@pytest.mark.parametrize(
+    "crop_pillow",
+    [
+        pytest.param(crop_image, id="public-pillow"),
+        pytest.param(unwrap(crop_image), id="direct-pillow"),
+    ],
+)
+def test_crop_image_clips_coordinates_for_numpy_and_pillow(
+    xyxy: tuple[int | float, ...],
+    expected_yx: tuple[slice, slice],
+    crop_pillow: Callable[[Image.Image, npt.NDArray[np.number[Any]]], Image.Image],
+) -> None:
+    """NumPy and Pillow crops match the pixels and shape of explicit slices."""
+    # given
+    image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
     image_pil = Image.fromarray(image_np)
-    xyxy = (-2, -1, 3, 3)
-    expected = image_np[0:3, 0:3]
+    box = np.array(xyxy)
+    expected = image_np[expected_yx]
 
-    np.testing.assert_array_equal(crop_image(image=image_np, xyxy=xyxy), expected)
-    np.testing.assert_array_equal(
-        np.asarray(crop_image(image=image_pil, xyxy=xyxy)), expected
-    )
+    # when
+    cropped_np = crop_image(image_np, box)
+    cropped_pil = np.asarray(crop_pillow(image_pil, box))
+
+    # then
+    assert cropped_np.shape == cropped_pil.shape == expected.shape
+    np.testing.assert_array_equal(cropped_np, expected)
+    np.testing.assert_array_equal(cropped_pil, cropped_np)
 
 
 class TestCropImageEmptyResult:
@@ -861,6 +942,21 @@ class TestCropImageEmptyResult:
         cropped = crop_image(image=image, xyxy=(-30, -30, -5, -5))
 
         assert cropped.shape == (0, 0, 3)
+
+    def test_reversed_box_returns_empty_for_numpy_and_pillow(self) -> None:
+        """A reversed horizontal interval returns matching zero-width crops."""
+        # given
+        image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
+        image_pil = Image.fromarray(image_np)
+        xyxy = (5, 1, 2, 3)
+
+        # when
+        cropped_np = crop_image(image_np, xyxy)
+        cropped_pil = np.asarray(crop_image(image_pil, xyxy))
+
+        # then
+        assert cropped_np.shape == cropped_pil.shape == (2, 0)
+        np.testing.assert_array_equal(cropped_pil, cropped_np)
 
 
 @pytest.mark.parametrize("as_pillow", [False, True])
