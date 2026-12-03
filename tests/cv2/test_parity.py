@@ -488,6 +488,23 @@ class TestFallbackColorPngRead:
 
         assert actual is None
 
+    def test_declines_nonconsecutive_idat_chunks(self) -> None:
+        """Reject split image data when an ancillary chunk interrupts the stream."""
+        header = struct.pack(">IIBBBBB", 1, 1, 16, 2, 0, 0, 0)
+        payload = zlib.compress(b"\0" * 7)
+        encoded = (
+            _PNG_SIGNATURE
+            + _png_chunk(b"IHDR", header)
+            + _png_chunk(b"IDAT", payload[:4])
+            + _png_chunk(b"tEXt", b"Title\0example")
+            + _png_chunk(b"IDAT", payload[4:])
+            + _png_chunk(b"IEND", b"")
+        )
+
+        actual = _decode_png_16bit_color(encoded)
+
+        assert actual is None
+
     @pytest.mark.parametrize(
         "payload",
         [

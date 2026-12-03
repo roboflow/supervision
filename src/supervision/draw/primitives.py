@@ -14,6 +14,7 @@ keypoint annotators and detection zones.
 import math
 import os
 from collections.abc import Callable, Iterable
+from functools import partial
 from typing import cast
 
 import numpy as np
@@ -824,6 +825,120 @@ def draw_filled_polygon(
     return scene
 
 
+def _text_placement(
+    text_anchor: Point, text_size: tuple[int, int], text_padding: int
+) -> tuple[Rect, tuple[int, int]]:
+    """Center the padded text box on the anchor and find its glyph origin."""
+    text_width, text_height = text_size
+    text_anchor_x, text_anchor_y = text_anchor.as_xy_int_tuple()
+    text_rect = Rect(
+        x=text_anchor_x - text_width // 2,
+        y=text_anchor_y - text_height // 2,
+        width=text_width,
+        height=text_height,
+    ).pad(text_padding)
+    text_origin = (text_anchor_x - text_width // 2, text_anchor_y + text_height // 2)
+    return text_rect, text_origin
+
+
+def _mirrored_text_bounds(
+    text: str,
+    text_origin: tuple[int, int],
+    text_font: int,
+    text_scale: float,
+    text_thickness: int,
+) -> _Region:
+    """Bound glyphs drawn at a negative scale using their positive-scale size."""
+    # Negative scales mirror the glyphs around the origin, but OpenCV's
+    # size for a negative scale can lose the text height. Bound the mirror
+    # image of the positive-scale box on both sides of the origin instead.
+    (width, height), baseline = cv2.getTextSize(
+        text=text,
+        fontFace=text_font,
+        fontScale=-text_scale,
+        thickness=text_thickness,
+    )
+    reach = height + baseline + text_thickness + 2
+    x_start = text_origin[0] - width - reach
+    x_end = text_origin[0] + width + reach
+    y_start = text_origin[1] - height - reach
+    y_end = text_origin[1] + height + reach
+    return x_start, y_start, x_end, y_end
+
+
+def _draw_text_over_bgra(
+    scene: _UInt8Image,
+    bounds: _Region,
+    text_origin: tuple[int, int],
+    text_color: Color,
+    put_glyphs: Callable[[_UInt8Image, tuple[int, int], tuple[int, ...]], None],
+) -> None:
+    """Rasterize and composite antialiased glyphs inside the clipped BGRA bounds."""
+    x_start, y_start, x_end, y_end = bounds
+    x_min = max(x_start, 0)
+    y_min = max(y_start, 0)
+    x_max = min(x_end, scene.shape[1])
+    y_max = min(y_end, scene.shape[0])
+    if x_min >= x_max or y_min >= y_max:
+        return
+    region = scene[y_min:y_max, x_min:x_max]
+    # OpenCV 5 writes glyph coverage into the alpha channel even for an opaque
+    # color, so draw the colors and the coverage separately, and only on the
+    # part of the scene the glyphs can reach.
+    bgr = np.ascontiguousarray(region[..., :3])
+    coverage = np.zeros(region.shape[:2], dtype=np.uint8)
+    for target, target_color in ((bgr, text_color.as_bgr()), (coverage, (255,))):
+        put_glyphs(
+            target, (text_origin[0] - x_min, text_origin[1] - y_min), target_color
+        )
+    # An opaque pixel takes the color it has on the BGR copy. A pixel that
+    # lets the background through is composited, so the glyph edges keep the
+    # text color instead of fading toward the scene's hidden one.
+    opaque = region[..., 3] == 255
+    see_through = (coverage > 0) & ~opaque
+    if see_through.any():
+        composited = _composite_over_bgra(
+            region,
+            np.full(bgr.shape, text_color.as_bgr(), dtype=np.float32),
+            coverage[..., np.newaxis].astype(np.float32) / 255.0,
+        )
+        region[see_through] = composited[see_through]
+    region[opaque, :3] = bgr[opaque]
+
+
+def _text_region(
+    text_rect: Rect,
+    text_origin: tuple[int, int],
+    text_size: tuple[int, int],
+    text_baseline: int,
+    text_thickness: int,
+) -> _Region | None:
+    """Return the box the background and glyphs can touch, or `None` for all.
+
+    Glyphs reach beyond their text box, and below the baseline by more than the text
+    height when the text has a newline, so the margin covers the height, the baseline
+    and the stroke. Both ends of each dimension are used because the height can be
+    signed.
+    """
+    text_width, text_height = text_size
+    glyph_margin = abs(text_height) + abs(text_baseline) + text_thickness + 2
+    return _touched_region(
+        (
+            text_origin[0],
+            text_origin[0] + text_width,
+            text_rect.x,
+            text_rect.x + text_rect.width,
+        ),
+        (
+            text_origin[1],
+            text_origin[1] - text_height,
+            text_rect.y,
+            text_rect.y + text_rect.height,
+        ),
+        glyph_margin,
+    )
+
+
 def draw_text(
     scene: npt.NDArray[np.uint8],
     text: str,
@@ -872,85 +987,48 @@ def draw_text(
 
         ```
     """
-    (text_width, text_height), text_baseline = cv2.getTextSize(
+    text_size, text_baseline = cv2.getTextSize(
         text=text,
         fontFace=text_font,
         fontScale=text_scale,
         thickness=text_thickness,
     )
 
-    text_anchor_x, text_anchor_y = text_anchor.as_xy_int_tuple()
+    text_rect, text_origin = _text_placement(text_anchor, text_size, text_padding)
 
-    text_rect = Rect(
-        x=text_anchor_x - text_width // 2,
-        y=text_anchor_y - text_height // 2,
-        width=text_width,
-        height=text_height,
-    ).pad(text_padding)
+    def put_glyphs(
+        destination: _UInt8Image, origin: tuple[int, int], color: tuple[int, ...]
+    ) -> None:
+        """Rasterize the configured text into a scene or a glyph coverage mask."""
+        cv2.putText(
+            img=destination,
+            text=text,
+            org=origin,
+            fontFace=text_font,
+            fontScale=text_scale,
+            color=color,
+            thickness=text_thickness,
+            lineType=cv2.LINE_AA,
+        )
 
-    text_origin = (text_anchor_x - text_width // 2, text_anchor_y + text_height // 2)
     if _is_bgra(scene):
         if background_color is not None:
             draw_filled_rectangle(scene, text_rect, background_color)
-        # OpenCV 5 writes glyph coverage into the alpha channel even for an opaque
-        # color, so draw the colors and the coverage separately, and only on the
-        # part of the scene the glyphs can reach.
+        text_width, text_height = text_size
         # Glyphs also reach below the baseline, by more than the text height when
         # the text has a newline, so the margin includes the baseline.
         margin = abs(text_height) + abs(text_baseline) + text_thickness + 2
         if text_scale < 0:
-            # Negative scales mirror the glyphs around the origin, but OpenCV's
-            # size for a negative scale can lose the text height. Bound the mirror
-            # image of the positive-scale box on both sides of the origin instead.
-            (width, height), baseline = cv2.getTextSize(
-                text=text,
-                fontFace=text_font,
-                fontScale=-text_scale,
-                thickness=text_thickness,
+            bounds = _mirrored_text_bounds(
+                text, text_origin, text_font, text_scale, text_thickness
             )
-            reach = height + baseline + text_thickness + 2
-            x_start = text_origin[0] - width - reach
-            x_end = text_origin[0] + width + reach
-            y_start = text_origin[1] - height - reach
-            y_end = text_origin[1] + height + reach
         else:
             x_start, x_end = sorted((text_origin[0], text_origin[0] + text_width))
             y_start, y_end = sorted((text_origin[1], text_origin[1] - text_height))
             x_start, y_start = x_start - margin, y_start - margin
             x_end, y_end = x_end + margin, y_end + margin
-        x_min = max(x_start, 0)
-        y_min = max(y_start, 0)
-        x_max = min(x_end, scene.shape[1])
-        y_max = min(y_end, scene.shape[0])
-        if x_min >= x_max or y_min >= y_max:
-            return scene
-        region = scene[y_min:y_max, x_min:x_max]
-        bgr = np.ascontiguousarray(region[..., :3])
-        coverage = np.zeros(region.shape[:2], dtype=np.uint8)
-        for target, target_color in ((bgr, text_color.as_bgr()), (coverage, (255,))):
-            cv2.putText(
-                img=target,
-                text=text,
-                org=(text_origin[0] - x_min, text_origin[1] - y_min),
-                fontFace=text_font,
-                fontScale=text_scale,
-                color=target_color,
-                thickness=text_thickness,
-                lineType=cv2.LINE_AA,
-            )
-        # An opaque pixel takes the color it has on the BGR copy. A pixel that
-        # lets the background through is composited, so the glyph edges keep the
-        # text color instead of fading toward the scene's hidden one.
-        opaque = region[..., 3] == 255
-        see_through = (coverage > 0) & ~opaque
-        if see_through.any():
-            composited = _composite_over_bgra(
-                region,
-                np.full(bgr.shape, text_color.as_bgr(), dtype=np.float32),
-                coverage[..., np.newaxis].astype(np.float32) / 255.0,
-            )
-            region[see_through] = composited[see_through]
-        region[opaque, :3] = bgr[opaque]
+            bounds = x_start, y_start, x_end, y_end
+        _draw_text_over_bgra(scene, bounds, text_origin, text_color, put_glyphs)
         return scene
 
     def draw_on_scene(destination: _UInt8Image, offset: tuple[int, int]) -> None:
@@ -967,47 +1045,27 @@ def draw_text(
                 ),
                 background_color,
             )
-        cv2.putText(
-            img=destination,
-            text=text,
-            org=(text_origin[0] - x_offset, text_origin[1] - y_offset),
-            fontFace=text_font,
-            fontScale=text_scale,
-            color=text_color.as_bgr(),
-            thickness=text_thickness,
-            lineType=cv2.LINE_AA,
-        )
-
-    def text_region() -> tuple[int, int, int, int] | None:
-        """Return the box the background and glyphs can touch, or `None` for all.
-
-        Glyphs reach beyond their text box, and below the baseline by more than the text
-        height when the text has a newline, so the margin covers the height, the
-        baseline and the stroke. Both ends of each dimension are used because the height
-        can be signed.
-        """
-        glyph_margin = abs(text_height) + abs(text_baseline) + text_thickness + 2
-        return _touched_region(
-            (
-                text_origin[0],
-                text_origin[0] + text_width,
-                text_rect.x,
-                text_rect.x + text_rect.width,
-            ),
-            (
-                text_origin[1],
-                text_origin[1] - text_height,
-                text_rect.y,
-                text_rect.y + text_rect.height,
-            ),
-            glyph_margin,
+        put_glyphs(
+            destination,
+            (text_origin[0] - x_offset, text_origin[1] - y_offset),
+            text_color.as_bgr(),
         )
 
     # Negative scales mirror the glyphs around the origin, and OpenCV 5.1 draws
     # non-ASCII text, such as stacked combining marks, beyond its reported size, so
     # the box above bounds neither; they keep drawing on the whole scene.
     bounded = text_scale >= 0 and text.isascii()
-    _draw_into_region(scene, text_region if bounded else None, draw_on_scene)
+    region = None
+    if bounded:
+        region = partial(
+            _text_region,
+            text_rect,
+            text_origin,
+            text_size,
+            text_baseline,
+            text_thickness,
+        )
+    _draw_into_region(scene, region, draw_on_scene)
     return scene
 
 
@@ -1025,6 +1083,66 @@ def _draw_antialiased(
     coverage = np.zeros(scene.shape[:2], dtype=np.uint8)
     draw(coverage, (255,))
     _composite_coverage_over_bgra(scene, color, coverage, 1.0)
+
+
+def _load_overlay(image: str | _UInt8Image) -> _UInt8Image:
+    """Resolve and validate a BGR or BGRA overlay for the 8-bit scene."""
+    # Validate and load image
+    if isinstance(image, str):
+        if not os.path.exists(image):
+            raise FileNotFoundError(f"Image path ('{image}') does not exist.")
+        loaded_image = cv2.imread(image, cv2.IMREAD_UNCHANGED)
+        if loaded_image is None:
+            raise OSError(f"Could not decode image path ('{image}').")
+        if loaded_image.dtype == np.uint16:
+            # IMREAD_UNCHANGED keeps a 16-bit PNG at 16 bits, which the blend into
+            # the 8-bit scene saturates to 255; keep the high byte instead.
+            loaded_image = _uint16_to_uint8_rounded(loaded_image)
+        image_np = cast(npt.NDArray[np.uint8], loaded_image)
+    else:
+        image_np = image
+
+    if image_np.ndim != 3 or image_np.shape[2] not in (3, 4):
+        raise ValueError("Image must have 3 or 4 channels.")
+    return image_np
+
+
+def _resize_overlay(
+    image: _UInt8Image, rect_width: int, rect_height: int, opacity: float
+) -> tuple[_UInt8Image, _UInt8Image]:
+    """Fit the overlay to the destination and quantize its opacity-scaled alpha."""
+    # Resize and isolate alpha channel
+    image_np = cast(npt.NDArray[np.uint8], cv2.resize(image, (rect_width, rect_height)))
+    alpha_channel = (
+        image_np[:, :, 3]
+        if _is_bgra(image_np)
+        else np.ones((rect_height, rect_width), dtype=image_np.dtype) * 255
+    )
+    alpha_scaled = cv2.convertScaleAbs(alpha_channel * opacity)
+    return image_np, alpha_scaled
+
+
+def _blend_overlay(
+    scene_roi: _UInt8Image,
+    image: _UInt8Image,
+    alpha_scaled: _UInt8Image,
+    rect_width: int,
+    rect_height: int,
+) -> _UInt8Image:
+    """Blend the resized overlay into the destination region's channel layout."""
+    scene_channels = scene_roi.reshape(rect_height, rect_width, -1)
+    overlay = _match_overlay_to_scene_channels(image[:, :, :3], roi=scene_channels)
+    alpha_float = alpha_scaled.astype(np.float32) / 255.0
+    if _is_bgra(scene_channels):
+        blended_roi = _composite_over_bgra(
+            scene_channels, overlay[..., :3], alpha_float[..., np.newaxis]
+        )
+    else:
+        blended_roi = cv2.convertScaleAbs(
+            (1 - alpha_float[..., np.newaxis]) * scene_channels
+            + alpha_float[..., np.newaxis] * overlay
+        )
+    return blended_roi
 
 
 def draw_image(
@@ -1075,23 +1193,7 @@ def draw_image(
         ```
     """
 
-    # Validate and load image
-    if isinstance(image, str):
-        if not os.path.exists(image):
-            raise FileNotFoundError(f"Image path ('{image}') does not exist.")
-        loaded_image = cv2.imread(image, cv2.IMREAD_UNCHANGED)
-        if loaded_image is None:
-            raise OSError(f"Could not decode image path ('{image}').")
-        if loaded_image.dtype == np.uint16:
-            # IMREAD_UNCHANGED keeps a 16-bit PNG at 16 bits, which the blend into
-            # the 8-bit scene saturates to 255; keep the high byte instead.
-            loaded_image = _uint16_to_uint8_rounded(loaded_image)
-        image_np = cast(npt.NDArray[np.uint8], loaded_image)
-    else:
-        image_np = image
-
-    if image_np.ndim != 3 or image_np.shape[2] not in (3, 4):
-        raise ValueError("Image must have 3 or 4 channels.")
+    image_np = _load_overlay(image)
 
     # Validate opacity
     if not 0.0 <= opacity <= 1.0:
@@ -1110,31 +1212,13 @@ def draw_image(
     ):
         raise ValueError("Invalid rectangle dimensions.")
 
-    # Resize and isolate alpha channel
-    image_np = cast(
-        npt.NDArray[np.uint8], cv2.resize(image_np, (rect_width, rect_height))
-    )
-    alpha_channel = (
-        image_np[:, :, 3]
-        if _is_bgra(image_np)
-        else np.ones((rect_height, rect_width), dtype=image_np.dtype) * 255
-    )
-    alpha_scaled = cv2.convertScaleAbs(alpha_channel * opacity)
+    image_np, alpha_scaled = _resize_overlay(image_np, rect_width, rect_height, opacity)
 
     # Perform blending
     scene_roi = scene[rect_y : rect_y + rect_height, rect_x : rect_x + rect_width]
-    scene_channels = scene_roi.reshape(rect_height, rect_width, -1)
-    overlay = _match_overlay_to_scene_channels(image_np[:, :, :3], roi=scene_channels)
-    alpha_float = alpha_scaled.astype(np.float32) / 255.0
-    if _is_bgra(scene_channels):
-        blended_roi = _composite_over_bgra(
-            scene_channels, overlay[..., :3], alpha_float[..., np.newaxis]
-        )
-    else:
-        blended_roi = cv2.convertScaleAbs(
-            (1 - alpha_float[..., np.newaxis]) * scene_channels
-            + alpha_float[..., np.newaxis] * overlay
-        )
+    blended_roi = _blend_overlay(
+        scene_roi, image_np, alpha_scaled, rect_width, rect_height
+    )
 
     # Update the scene; OpenCV drops the axis of a one-channel result.
     scene[rect_y : rect_y + rect_height, rect_x : rect_x + rect_width] = (
