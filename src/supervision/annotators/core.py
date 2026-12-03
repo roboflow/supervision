@@ -41,12 +41,8 @@ from supervision.detection.shapes.converters import (
     xyxy_to_polygons,
 )
 from supervision.detection.shapes.masks import _masks_to_roi
-from supervision.draw.base import ImageType
 from supervision.draw.color import Color, ColorPalette
-from supervision.draw.utils import (
-    _color_for_canvas,
-    _composite_coverage_over_bgra,
-    _composite_over_bgra,
+from supervision.draw.primitives import (
     _draw_antialiased,
     _draw_shapes,
     _Shape,
@@ -55,18 +51,22 @@ from supervision.draw.utils import (
     draw_text,
 )
 from supervision.geometry.core import Point, Position, Rect
-from supervision.utils.conversion import (
+from supervision.image.conversion import (
     _ensure_cv2_image_for_numpy_writes,
     ensure_cv2_image_for_class_method,
     ensure_pil_image_for_class_method,
 )
-from supervision.utils.image import (
+from supervision.image.ops import (
+    _color_for_canvas,
+    _composite_coverage_over_bgra,
+    _composite_over_bgra,
     _match_overlay_to_scene_channels,
     _overlay_image,
     crop_image,
     letterbox_image,
     scale_image,
 )
+from supervision.image.types import ImageType
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,
@@ -587,10 +587,10 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
     """Return `color` as the fill Pillow's `ImageDraw` accepts for a scene of `mode`.
 
     Pillow rejects an RGB tuple on grayscale modes. Those take the first (blue) BGR
-    channel, as :func:`~supervision.draw.utils._color_for_canvas` does, so rich
+    channel, as :func:`~supervision.image.ops._color_for_canvas` does, so rich
     labels match what the other annotators draw on the same scene. Integer modes
     deeper than 8 bits scale it by 257, the mapping of 0-255 onto 0-65535 that
-    :func:`~supervision.utils.conversion.ensure_cv2_image_for_class_method` applies.
+    :func:`~supervision.image.conversion.ensure_cv2_image_for_class_method` applies.
 
     Args:
         color: Color to draw.

@@ -1,249 +1,27 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any, cast
-from unittest.mock import Mock, patch
 
 import numpy as np
 import numpy.typing as npt
 import pytest
-import requests
 from PIL import Image, ImageChops
 
 from supervision import _cv2 as cv2
-from supervision._cv2._image import _imdecode, _resize
+from supervision._cv2._image import _resize
 from supervision.draw.color import Color
-from supervision.utils.image import (
-    ImageSink,
+from supervision.image.ops import (
+    _color_for_canvas,
     _overlay_image,
     crop_image,
     get_image_resolution_wh,
     grayscale_image,
     letterbox_image,
-    load_image_from_url,
     resize_image,
     scale_image,
     tint_image,
 )
-
-
-class TestLoadImageFromUrl:
-    @pytest.mark.parametrize("use_cache", [True, False])
-    def test_grayscale_flag_returns_single_channel(
-        self, tmp_path: Path, use_cache: bool
-    ) -> None:
-        """The fallback URL loader honors grayscale reads with or without a cache."""
-        image = np.full((10, 20, 3), (0, 255, 0), dtype=np.uint8)
-        response = Mock()
-        response.content = cv2.imencode(".png", image)[1].tobytes()
-        response.raise_for_status.return_value = None
-
-        with (
-            patch("supervision.utils.file.requests.get", return_value=response),
-            patch("supervision.utils.image.cv2.imdecode", side_effect=_imdecode),
-        ):
-            result = load_image_from_url(
-                "https://example.test/image.png",
-                cv_imread_flags=0,
-                cache_dir=tmp_path,
-                use_cache=use_cache,
-            )
-
-        assert result.shape == image.shape[:2]
-        assert result.dtype == np.uint8
-
-    def test_returns_decoded_image(self, tmp_path: Path) -> None:
-        """Valid image URL returns an OpenCV image."""
-        # given
-        image = np.full((10, 20, 3), 127, dtype=np.uint8)
-        encoded = cv2.imencode(".jpg", image)[1]
-        response = Mock()
-        response.content = encoded.tobytes()
-        response.raise_for_status.return_value = None
-
-        # when
-        with patch("supervision.utils.file.requests.get", return_value=response) as get:
-            result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-
-        # then
-        get.assert_called_once_with(
-            "https://media.roboflow.com/quickstart/dog.jpeg",
-            stream=False,
-            allow_redirects=True,
-            timeout=30.0,
-        )
-        assert result.shape == image.shape
-        assert result.dtype == np.uint8
-        response.close.assert_called_once()
-
-    def test_uses_cached_image_on_repeated_calls(self, tmp_path: Path) -> None:
-        """Repeated image URL loads use the local cache."""
-        # given
-        image = np.full((10, 20, 3), 127, dtype=np.uint8)
-        encoded = cv2.imencode(".jpg", image)[1]
-        response = Mock()
-        response.content = encoded.tobytes()
-        response.raise_for_status.return_value = None
-
-        # when
-        with patch("supervision.utils.file.requests.get", return_value=response) as get:
-            first_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-            second_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-
-        # then
-        get.assert_called_once()
-        assert first_result.shape == image.shape
-        assert second_result.shape == image.shape
-
-    def test_downloads_each_time_when_cache_is_disabled(self, tmp_path: Path) -> None:
-        """Disabled cache skips cache reads and writes."""
-        # given
-        image = np.full((10, 20, 3), 127, dtype=np.uint8)
-        encoded = cv2.imencode(".jpg", image)[1]
-        first_response = Mock()
-        first_response.content = encoded.tobytes()
-        first_response.raise_for_status.return_value = None
-        second_response = Mock()
-        second_response.content = encoded.tobytes()
-        second_response.raise_for_status.return_value = None
-
-        # when
-        with patch(
-            "supervision.utils.file.requests.get",
-            side_effect=[first_response, second_response],
-        ) as get:
-            first_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-                use_cache=False,
-            )
-            second_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-                use_cache=False,
-            )
-
-        # then
-        assert get.call_count == 2
-        assert first_result.shape == image.shape
-        assert second_result.shape == image.shape
-        assert list(tmp_path.iterdir()) == []
-
-    def test_force_reload_refreshes_cached_image(self, tmp_path: Path) -> None:
-        """Force reload bypasses the cached image and refreshes it."""
-        # given
-        first_image = np.zeros((10, 20, 3), dtype=np.uint8)
-        second_image = np.full((12, 22, 3), 127, dtype=np.uint8)
-        first_response = Mock()
-        first_response.content = cv2.imencode(".jpg", first_image)[1].tobytes()
-        first_response.raise_for_status.return_value = None
-        second_response = Mock()
-        second_response.content = cv2.imencode(".jpg", second_image)[1].tobytes()
-        second_response.raise_for_status.return_value = None
-
-        # when
-        with patch(
-            "supervision.utils.file.requests.get",
-            side_effect=[first_response, second_response],
-        ) as get:
-            cached_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-            refreshed_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-                force_reload=True,
-            )
-
-        # then
-        assert get.call_count == 2
-        assert cached_result.shape == first_image.shape
-        assert refreshed_result.shape == second_image.shape
-
-    def test_redownloads_when_cached_image_is_invalid(self, tmp_path: Path) -> None:
-        """Invalid cached image bytes are discarded and downloaded again."""
-        # given
-        image = np.full((10, 20, 3), 127, dtype=np.uint8)
-        first_response = Mock()
-        first_response.content = cv2.imencode(".jpg", image)[1].tobytes()
-        first_response.raise_for_status.return_value = None
-        second_response = Mock()
-        second_response.content = cv2.imencode(".jpg", image)[1].tobytes()
-        second_response.raise_for_status.return_value = None
-
-        # when
-        with patch(
-            "supervision.utils.file.requests.get",
-            side_effect=[first_response, second_response],
-        ) as get:
-            load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-            for cache_file in tmp_path.iterdir():
-                cache_file.write_bytes(b"not an image")
-            result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-
-        # then
-        assert get.call_count == 2
-        assert result.shape == image.shape
-
-    def test_raises_when_bytes_are_not_image(self, tmp_path: Path) -> None:
-        """Invalid image bytes raise ValueError."""
-        # given
-        response = Mock()
-        response.content = b"not an image"
-        response.raise_for_status.return_value = None
-
-        # when / then
-        with (
-            patch("supervision.utils.file.requests.get", return_value=response),
-            pytest.raises(ValueError, match="could not be decoded into image"),
-        ):
-            load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-        response.close.assert_called_once()
-
-    def test_raises_for_request_error(self, tmp_path: Path) -> None:
-        """Request failures are propagated."""
-        # given
-        request_error = requests.RequestException("boom")
-
-        # when / then
-        with (
-            patch("supervision.utils.file.requests.get", side_effect=request_error),
-            pytest.raises(requests.RequestException, match="boom"),
-        ):
-            load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-
-    def test_rejects_non_http_url(self) -> None:
-        """Non-HTTP URLs are rejected before making a request."""
-        # given
-        with patch("supervision.utils.file.requests.get") as get:
-            # when / then
-            with pytest.raises(ValueError, match="HTTP"):
-                load_image_from_url("file:///tmp/image.jpg")
-
-        get.assert_not_called()
 
 
 def test_resize_image_for_opencv_image() -> None:
@@ -1139,19 +917,6 @@ def test_get_image_resolution_wh_for_pillow_image(
     assert resolution == expected
 
 
-def test_image_sink_raises_when_cv2_write_fails(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """ImageSink.save_image raises and keeps count stable when OpenCV write fails."""
-    monkeypatch.setattr(cv2, "imwrite", lambda *_: False)
-
-    with ImageSink(str(tmp_path)) as sink:
-        with pytest.raises(OSError, match="Failed to save image"):
-            sink.save_image(np.zeros((2, 2, 3), dtype=np.uint8))
-
-        assert sink.image_count == 0
-
-
 @pytest.mark.parametrize(
     ("func", "kwargs"),
     [
@@ -1230,3 +995,51 @@ class TestSingleChannelArrays:
 
         # then
         np.testing.assert_array_equal(result, transform(image))
+
+
+# ---------------------------------------------------------------------------
+# grayscale_image
+# ---------------------------------------------------------------------------
+
+
+def test_grayscale_image_preserves_shape() -> None:
+    """grayscale_image returns a 3-channel image with the same HxW."""
+    image = np.random.default_rng(0).integers(0, 256, (60, 80, 3), dtype=np.uint8)
+    result = grayscale_image(image=image)
+    assert result.shape == (60, 80, 3)
+    assert result.dtype == np.uint8
+
+
+def test_grayscale_image_channels_are_equal() -> None:
+    """All three output channels contain identical luminance values."""
+    image = np.random.default_rng(1).integers(0, 256, (40, 40, 3), dtype=np.uint8)
+    result = grayscale_image(image=image)
+    np.testing.assert_array_equal(result[:, :, 0], result[:, :, 1])
+    np.testing.assert_array_equal(result[:, :, 0], result[:, :, 2])
+
+
+def test_grayscale_image_uniform_color_stays_gray() -> None:
+    """A uniform-colour input maps to a single uniform gray value."""
+    image = np.full((20, 20, 3), fill_value=[100, 150, 200], dtype=np.uint8)
+    result = grayscale_image(image=image)
+    assert result[:, :, 0].min() == result[:, :, 0].max()
+
+
+@pytest.mark.parametrize(
+    ("canvas_shape", "expected"),
+    [
+        pytest.param((4, 4), (10,), id="grayscale-2d"),
+        pytest.param((4, 4, 1), (10,), id="grayscale-3d"),
+        pytest.param((4, 4, 3), (10, 20, 30), id="bgr"),
+        pytest.param((4, 4, 4), (10, 20, 30, 255), id="bgra"),
+    ],
+)
+def test_color_for_canvas_matches_canvas_channels(
+    canvas_shape: tuple[int, ...], expected: tuple[int, ...]
+) -> None:
+    """The pixel value has one entry per canvas channel; BGRA gets opaque alpha."""
+    canvas = np.zeros(canvas_shape, dtype=np.uint8)
+
+    result = _color_for_canvas((10, 20, 30), canvas)
+
+    assert result == expected

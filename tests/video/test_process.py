@@ -1,12 +1,13 @@
+"""Tests for video processing, pipeline shutdown and audio preservation."""
+
 import os
 import threading
-import time
 from collections.abc import Callable, Generator
 from pathlib import Path
 from queue import Queue as StdQueue
 from types import SimpleNamespace, TracebackType
 from typing import NoReturn, cast
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import av
 import numpy as np
@@ -14,136 +15,11 @@ import numpy.typing as npt
 import pytest
 
 from supervision import _cv2 as cv2
-from supervision.utils.video import (
-    FPSMonitor,
-    VideoInfo,
-    VideoSink,
-    _video_timing,
-    get_video_frames_generator,
-    process_video,
-)
+from supervision.video.frames import get_video_frames_generator
+from supervision.video.info import VideoInfo
+from supervision.video.process import process_video
+from supervision.video.sink import VideoSink
 from tests.helpers import write_browser_recorded_webm
-
-
-@pytest.fixture
-def dummy_video_path(tmp_path: Path) -> str:
-    """Write a ten-frame video for processing and metadata tests."""
-    path = str(tmp_path / "dummy_video.mp4")
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    out = cv2.VideoWriter(path, fourcc, 25, (640, 480))
-    for _ in range(10):
-        frame = np.zeros((480, 640, 3), dtype=np.uint8)
-        out.write(frame)
-    out.release()
-    return path
-
-
-class TestVideoGeneratorSetupCleanup:
-    @pytest.fixture
-    def capture(
-        self, dummy_video_path: str, monkeypatch: pytest.MonkeyPatch
-    ) -> Generator[Mock, None, None]:
-        """Retain a real capture so garbage collection cannot hide a leak."""
-        real_capture = cv2.VideoCapture(dummy_video_path)
-        capture = Mock(wraps=real_capture)
-        monkeypatch.setattr(cv2, "VideoCapture", lambda path: capture)
-        try:
-            yield capture
-        finally:
-            real_capture.release()
-
-    @pytest.mark.parametrize("prefetch", [0, 2])
-    def test_releases_capture_when_end_is_outbound(
-        self, dummy_video_path: str, capture: Mock, prefetch: int
-    ) -> None:
-        """Rejecting a range beyond the real video closes its capture."""
-        frames = get_video_frames_generator(dummy_video_path, end=11, prefetch=prefetch)
-
-        with pytest.raises(Exception, match="Requested frames are outbound"):
-            next(frames)
-
-        assert not capture.isOpened()
-        capture.release.assert_called_once_with()
-
-    @pytest.mark.parametrize("prefetch", [0, 2])
-    @pytest.mark.parametrize("operation", ["isOpened", "get", "set", "grab"])
-    @pytest.mark.parametrize("release_fails", [False, True])
-    def test_preserves_setup_error_and_releases_capture(
-        self,
-        dummy_video_path: str,
-        capture: Mock,
-        caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
-        prefetch: int,
-        operation: str,
-        release_fails: bool,
-    ) -> None:
-        """Backend setup errors close the real capture and survive release errors."""
-        setup_error = OSError("backend setup failed")
-        cleanup_error = OSError("backend release failed")
-        getattr(capture, operation).side_effect = setup_error
-        if release_fails:
-            capture.release.side_effect = cleanup_error
-        monkeypatch.setattr("supervision.utils.video.logger.handlers", [caplog.handler])
-        frames = get_video_frames_generator(
-            dummy_video_path,
-            start=1,
-            iterative_seek=operation == "grab",
-            prefetch=prefetch,
-        )
-
-        with pytest.raises((OSError, RuntimeError)) as exc_info:
-            next(frames)
-
-        error = exc_info.value.__cause__ if prefetch else exc_info.value
-        assert error is setup_error
-        capture.release.assert_called_once_with()
-        if release_fails:
-            assert any(
-                record.exc_info is not None and record.exc_info[1] is cleanup_error
-                for record in caplog.records
-            )
-        elif operation != "isOpened":
-            assert not capture.isOpened()
-
-    @pytest.mark.parametrize(
-        "error_type",
-        [
-            pytest.param(KeyboardInterrupt, id="keyboard-interrupt"),
-            pytest.param(SystemExit, id="system-exit"),
-            pytest.param(GeneratorExit, id="generator-exit"),
-        ],
-    )
-    def test_releases_capture_when_setup_is_interrupted(
-        self, dummy_video_path: str, capture: Mock, error_type: type[BaseException]
-    ) -> None:
-        """Cancellation during synchronous setup releases the retained capture."""
-        error = error_type()
-        capture.get.side_effect = error
-        frames = get_video_frames_generator(dummy_video_path, start=1)
-
-        with pytest.raises(error_type) as exc_info:
-            next(frames)
-
-        assert exc_info.value is error
-        assert not capture.isOpened()
-        capture.release.assert_called_once_with()
-
-    @pytest.mark.parametrize("prefetch", [0, 2])
-    def test_transfers_capture_to_generator_after_successful_setup(
-        self, dummy_video_path: str, capture: Mock, prefetch: int
-    ) -> None:
-        """Successful setup leaves the capture usable until iteration finishes."""
-        frames = get_video_frames_generator(
-            dummy_video_path, start=2, end=5, prefetch=prefetch
-        )
-
-        result = list(frames)
-
-        assert len(result) == 3
-        assert all(frame.shape == (480, 640, 3) for frame in result)
-        assert not capture.isOpened()
-        capture.release.assert_called_once_with()
 
 
 def test_process_video_exception_handling(
@@ -359,9 +235,12 @@ class TestProcessVideoReaderCancellation:
             return frame
 
         monkeypatch.setattr(
-            "supervision.utils.video.get_video_frames_generator", CloseFailingGenerator
+            "supervision.video.process.get_video_frames_generator",
+            CloseFailingGenerator,
         )
-        monkeypatch.setattr("supervision.utils.video.logger.handlers", [caplog.handler])
+        monkeypatch.setattr(
+            "supervision.video.process.logger.handlers", [caplog.handler]
+        )
         expected_error = {
             "cleanup": RuntimeError,
             "callback": ValueError,
@@ -438,7 +317,9 @@ class TestProcessVideoReaderCancellation:
                     raise cleanup_error
 
         monkeypatch.setattr(cv2, "VideoCapture", FailingCapture)
-        monkeypatch.setattr("supervision.utils.video.logger.handlers", [caplog.handler])
+        monkeypatch.setattr(
+            "supervision.video.frames.logger.handlers", [caplog.handler]
+        )
 
         with pytest.raises(RuntimeError) as exc_info:
             _run_process_video_with_deadline(
@@ -526,9 +407,9 @@ class TestProcessVideoReaderCancellation:
 
         monkeypatch.setattr(cv2, "VideoWriter", ReleaseFailingWriter)
         monkeypatch.setattr(
-            "supervision.utils.video.get_video_frames_generator", frames
+            "supervision.video.process.get_video_frames_generator", frames
         )
-        monkeypatch.setattr("supervision.utils.video.logger.handlers", [caplog.handler])
+        monkeypatch.setattr("supervision.video.sink.logger.handlers", [caplog.handler])
         expected_error = {
             "callback": ValueError,
             "interrupt": KeyboardInterrupt,
@@ -653,10 +534,10 @@ class TestProcessVideoReaderCancellation:
 
         queues = iter([ReadQueue(maxsize=1), WriteQueue()])
         monkeypatch.setattr(
-            "supervision.utils.video.Queue", lambda maxsize: next(queues)
+            "supervision.video.process.Queue", lambda maxsize: next(queues)
         )
         monkeypatch.setattr(
-            "supervision.utils.video.get_video_frames_generator", frames
+            "supervision.video.process.get_video_frames_generator", frames
         )
         monkeypatch.setattr(VideoSink, "write_frame", fail_write)
         expected_error = RuntimeError if failure_path == "writer" else ValueError
@@ -751,13 +632,13 @@ def test_process_video_enqueues_writer_sentinel_and_waits_for_writer(
     queue_factory_calls = iter([read_queue, write_queue])
 
     monkeypatch.setattr(
-        "supervision.utils.video.Queue",
+        "supervision.video.process.Queue",
         lambda *args, **kwargs: next(queue_factory_calls),
     )
-    monkeypatch.setattr("supervision.utils.video.threading.Thread", FakeThread)
-    monkeypatch.setattr("supervision.utils.video.VideoSink", FakeVideoSink)
+    monkeypatch.setattr("supervision.video.process.threading.Thread", FakeThread)
+    monkeypatch.setattr("supervision.video.process.VideoSink", FakeVideoSink)
     monkeypatch.setattr(
-        "supervision.utils.video.VideoInfo.from_video_path",
+        "supervision.video.process.VideoInfo.from_video_path",
         lambda video_path: SimpleNamespace(total_frames=2),
     )
 
@@ -842,9 +723,9 @@ def test_process_video_retries_full_queue_sentinel_after_writer_recovers(
         finally:
             process_finished.set()
 
-    monkeypatch.setattr("supervision.utils.video.Queue", recording_queue)
+    monkeypatch.setattr("supervision.video.process.Queue", recording_queue)
     monkeypatch.setattr(
-        "supervision.utils.video.VideoSink.write_frame", blocked_write_frame
+        "supervision.video.process.VideoSink.write_frame", blocked_write_frame
     )
     recovery_thread = threading.Thread(target=recover_backend, daemon=True)
     recovery_thread.start()
@@ -956,13 +837,13 @@ def test_process_video_does_not_drain_reader_queue_after_callback_failure(
     queue_factory_calls = iter([read_queue, write_queue])
 
     monkeypatch.setattr(
-        "supervision.utils.video.Queue",
+        "supervision.video.process.Queue",
         lambda *args, **kwargs: next(queue_factory_calls),
     )
-    monkeypatch.setattr("supervision.utils.video.threading.Thread", FakeThread)
-    monkeypatch.setattr("supervision.utils.video.VideoSink", FakeVideoSink)
+    monkeypatch.setattr("supervision.video.process.threading.Thread", FakeThread)
+    monkeypatch.setattr("supervision.video.process.VideoSink", FakeVideoSink)
     monkeypatch.setattr(
-        "supervision.utils.video.VideoInfo.from_video_path",
+        "supervision.video.process.VideoInfo.from_video_path",
         lambda video_path: SimpleNamespace(total_frames=1),
     )
 
@@ -1081,7 +962,7 @@ def test_process_video_max_frames_caps_read_when_frame_count_is_unknown(
 ) -> None:
     """A non-positive frame count leaves max_frames as the only cap on the read."""
     monkeypatch.setattr(
-        "supervision.utils.video.VideoInfo.from_video_path",
+        "supervision.video.process.VideoInfo.from_video_path",
         lambda video_path: VideoInfo(width=640, height=480, fps=25, total_frames=-1),
     )
     processed_indices: list[int] = []
@@ -1112,7 +993,7 @@ def test_process_video_propagates_reader_thread_errors(
         raise OSError("decode failed")
 
     monkeypatch.setattr(
-        "supervision.utils.video.get_video_frames_generator", failing_generator
+        "supervision.video.process.get_video_frames_generator", failing_generator
     )
 
     with pytest.raises(RuntimeError, match="Reader thread raised") as exc_info:
@@ -1137,7 +1018,7 @@ def test_process_video_propagates_writer_thread_errors(
         raise OSError("write failed")
 
     monkeypatch.setattr(
-        "supervision.utils.video.VideoSink.write_frame", failing_write_frame
+        "supervision.video.process.VideoSink.write_frame", failing_write_frame
     )
 
     with pytest.raises(RuntimeError, match="Writer thread raised") as exc_info:
@@ -1201,9 +1082,9 @@ def test_process_video_waits_for_delayed_writer_failure_before_releasing_sink(
             process_finished.set()
 
     monkeypatch.setattr(
-        "supervision.utils.video.VideoSink.write_frame", delayed_write_frame
+        "supervision.video.process.VideoSink.write_frame", delayed_write_frame
     )
-    monkeypatch.setattr("supervision.utils.video.VideoSink.__exit__", recording_exit)
+    monkeypatch.setattr("supervision.video.process.VideoSink.__exit__", recording_exit)
     process_thread = threading.Thread(target=run_process_video, daemon=True)
     process_thread.start()
 
@@ -1265,93 +1146,7 @@ def test_process_video_custom_params(dummy_video_path: str, tmp_path: Path) -> N
     assert os.path.exists(target_path)
 
 
-def test_video_info(dummy_video_path: str) -> None:
-    """Verify that VideoInfo correctly retrieves metadata from a video file.
-
-    Scenario: Retrieving metadata from a video file using `VideoInfo`.
-    Expected: Correct width, height, fps, and frame count are returned, which is
-    essential for initializing annotators or calculating statistics.
-    """
-    video_info = VideoInfo.from_video_path(dummy_video_path)
-    assert video_info.width == 640
-    assert video_info.height == 480
-    assert video_info.fps == pytest.approx(25.0)
-    assert isinstance(video_info.fps, float)
-    assert video_info.total_frames == 10
-    assert video_info.resolution_wh == (640, 480)
-
-
-def test_video_info_float_fps(
-    dummy_video_path: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify that VideoInfo preserves non-integer FPS values as floats.
-
-    Scenario: Retrieving metadata from a video while OpenCV reports 23.976 fps.
-    Expected: fps is returned as the original float value, not truncated to an
-    integer. This prevents frame-timing drift in long videos.
-    """
-    original_get = cv2.VideoCapture.get
-
-    def mocked_get(self: cv2.VideoCapture, prop_id: int) -> float:
-        """Override only FPS while preserving the capture's other metadata."""
-        if prop_id == cv2.CAP_PROP_FPS:
-            return 23.976
-        return float(original_get(self, prop_id))
-
-    monkeypatch.setattr(cv2.VideoCapture, "get", mocked_get)
-
-    video_info = VideoInfo.from_video_path(dummy_video_path)
-    assert isinstance(video_info.fps, float)
-    assert video_info.fps == pytest.approx(23.976)
-    assert video_info.fps != int(video_info.fps)
-
-
-#: Skips tests that tag a display rotation, which PyAV offers from 17.1.
-_requires_display_rotation = pytest.mark.skipif(
-    not hasattr(av.video.stream.VideoStream, "set_display_rotation"),
-    reason="Tagging a display rotation needs PyAV 17.1 or newer.",
-)
-
-
-@_requires_display_rotation
-def test_video_info_and_frames_follow_display_rotation(tmp_path: Path) -> None:
-    """Report and yield a phone-style portrait clip upright, not as it is stored."""
-    video_path = str(tmp_path / "portrait.mp4")
-    container = av.open(video_path, mode="w")
-    stream = container.add_stream("mpeg4", rate=5)
-    stream.width = 32
-    stream.height = 16
-    stream.pix_fmt = "yuv420p"
-    stream.set_display_rotation(90)
-    stored_frame = np.zeros((16, 32, 3), dtype=np.uint8)
-    for _ in range(3):
-        for packet in stream.encode(av.VideoFrame.from_ndarray(stored_frame)):
-            container.mux(packet)
-    for packet in stream.encode():
-        container.mux(packet)
-    container.close()
-
-    video_info = VideoInfo.from_video_path(video_path)
-    frames = list(get_video_frames_generator(video_path))
-
-    assert video_info.resolution_wh == (16, 32)
-    assert len(frames) == 3
-    assert all(frame.shape == (32, 16, 3) for frame in frames)
-
-
 class TestVideoInfoFrameRate:
-    def test_reports_timestamp_rate_for_browser_recorded_webm(
-        self, tmp_path: Path
-    ) -> None:
-        """A browser WebM reports its ~30 fps and 60 frames, not the 1 kHz timebase."""
-        video_path = str(tmp_path / "browser.webm")
-        write_browser_recorded_webm(video_path, frame_count=60)
-
-        video_info = VideoInfo.from_video_path(video_path)
-
-        assert video_info.fps == pytest.approx(30.3, rel=0.03)
-        assert video_info.total_frames == pytest.approx(60, abs=2)
-
     def test_variable_rate_preserves_duration_and_count(self, tmp_path: Path) -> None:
         """Use the whole video timing when the recording cadence changes."""
         source_path = str(tmp_path / "variable.webm")
@@ -1367,66 +1162,6 @@ class TestVideoInfoFrameRate:
         assert video_info.total_frames == 152
         assert len(frames) == 152
         assert output_duration == pytest.approx(12.9, abs=0.2)
-
-    def test_short_variable_rate_uses_last_frame_duration(self, tmp_path: Path) -> None:
-        """A long interval does not become the final frame's duration."""
-        source_path = str(tmp_path / "short-variable.webm")
-        write_browser_recorded_webm(source_path, frame_count=4, gap_after=2)
-
-        timing = _video_timing(source_path)
-
-        assert timing is not None
-        fps, count = timing
-        assert count == 4
-        assert count / fps == pytest.approx(1.132, abs=0.01)
-
-    def test_short_variable_rate_keeps_decoded_duration(self, tmp_path: Path) -> None:
-        """Frame count over fps spans the decoded duration, last frame included."""
-        source_path = str(tmp_path / "short-variable.webm")
-        write_browser_recorded_webm(source_path, frame_count=4, gap_after=2)
-
-        video_info = VideoInfo.from_video_path(source_path)
-
-        assert video_info.total_frames is not None
-        duration = video_info.total_frames / video_info.fps
-        assert duration == pytest.approx(1.132, abs=0.01)
-
-    def test_longer_audio_does_not_inflate_video_frame_count(
-        self, tmp_path: Path
-    ) -> None:
-        """Count video frames independently of a longer audio track."""
-        source_path = str(tmp_path / "audio.webm")
-        write_browser_recorded_webm(source_path, frame_count=60, audio_seconds=4)
-
-        video_info = VideoInfo.from_video_path(source_path)
-
-        assert video_info.total_frames == 60
-
-    def test_keeps_high_frame_rate_confirmed_by_timestamps(
-        self, tmp_path: Path
-    ) -> None:
-        """A genuine 480 fps video keeps its rate after the timestamp check."""
-        video_path = str(tmp_path / "high_speed.mp4")
-        writer = cv2.VideoWriter(
-            video_path, cv2.VideoWriter_fourcc(*"mp4v"), 480, (64, 48)
-        )
-        for _ in range(40):
-            writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
-        writer.release()
-
-        video_info = VideoInfo.from_video_path(video_path)
-
-        assert video_info.fps == pytest.approx(480.0, rel=0.01)
-        assert video_info.total_frames == 40
-
-    def test_does_not_decode_frames_for_plausible_rate(
-        self, dummy_video_path: str
-    ) -> None:
-        """A 25 fps video is read from metadata alone, without sampling frames."""
-        with patch("supervision.utils.video._measure_fps") as measure_fps:
-            VideoInfo.from_video_path(dummy_video_path)
-
-        measure_fps.assert_not_called()
 
     def test_process_video_keeps_browser_webm_duration(self, tmp_path: Path) -> None:
         """Processing a browser WebM writes the output at ~30 fps, not 1000 fps."""
@@ -1445,410 +1180,6 @@ class TestVideoInfoFrameRate:
         )
 
 
-def test_get_video_frames_generator(dummy_video_path: str) -> None:
-    """Verify that get_video_frames_generator yields frames with correct shapes.
-
-    Scenario: Iterating over video frames using a generator.
-    Expected: All frames are yielded in order as NumPy arrays with correct shapes,
-    enabling frame-by-frame processing loops.
-    """
-    generator = get_video_frames_generator(dummy_video_path)
-    frames = list(generator)
-    assert len(frames) == 10
-    assert all(isinstance(frame, np.ndarray) for frame in frames)
-    assert all(frame.shape == (480, 640, 3) for frame in frames)
-
-
-def test_get_video_frames_generator_prefetch_matches_sync(
-    dummy_video_path: str,
-) -> None:
-    """Verify that the prefetch path yields identical frames to the sync path.
-
-    Scenario: Iterating over a video with prefetch=4 and again with prefetch=0
-        (synchronous) on the same dummy video.
-    Expected: Both generators yield the same number of frames in the same order,
-        with each corresponding frame being pixel-for-pixel identical.
-    """
-    sync_frames = list(get_video_frames_generator(dummy_video_path))
-    prefetched_frames = list(get_video_frames_generator(dummy_video_path, prefetch=4))
-    assert len(prefetched_frames) == len(sync_frames) == 10
-    for a, b in zip(prefetched_frames, sync_frames):
-        assert np.array_equal(a, b)
-
-
-def test_get_video_frames_generator_prefetch_propagates_decode_errors(
-    tmp_path: Path,
-) -> None:
-    """Verify that reader-thread exceptions reach the consumer, not get swallowed.
-
-    Scenario: Passing a non-existent file path to the prefetch path so the reader
-        thread fails immediately on video open.
-    Expected: The exception propagates to the consumer and is raised as a
-        RuntimeError wrapping the original error; the consumer does not hang.
-    """
-    missing_path = str(tmp_path / "does_not_exist.mp4")
-    with pytest.raises(RuntimeError) as exc_info:
-        list(get_video_frames_generator(missing_path, prefetch=4))
-    assert exc_info.value.__cause__ is not None
-
-
-def test_get_video_frames_generator_prefetch_early_termination(
-    dummy_video_path: str,
-) -> None:
-    """Verify that breaking out of the prefetched generator does not block reuse.
-
-    Scenario: Consuming only 3 frames from a 10-frame video with prefetch=4, then
-        creating a fresh generator on the same file.
-    Expected: The break exits cleanly without hanging; a new generator on the same
-        file yields all 10 frames normally.
-    """
-    taken = []
-    for frame in get_video_frames_generator(dummy_video_path, prefetch=4):
-        taken.append(frame)
-        if len(taken) >= 3:
-            break
-    assert len(taken) == 3
-    # A fresh generator on the same file must still work normally.
-    assert len(list(get_video_frames_generator(dummy_video_path, prefetch=4))) == 10
-
-
-@pytest.mark.parametrize(
-    ("stride", "start", "end"),
-    [
-        pytest.param(2, 0, None, id="stride2"),
-        pytest.param(1, 2, 7, id="start2_end7"),
-        pytest.param(2, 2, 8, id="stride2_start2_end8"),
-    ],
-)
-def test_get_video_frames_generator_prefetch_param_forwarding(
-    dummy_video_path: str, stride: int, start: int, end: int | None
-) -> None:
-    """Prefetch path must forward stride/start/end identically to the sync path.
-
-    Scenario: Using the prefetch path with various stride, start, and end
-        combinations to verify parameters are correctly forwarded.
-    Expected: The prefetch output matches the sync path frame-for-frame for
-        each combination; no frames skipped or duplicated.
-    """
-    sync_frames = list(
-        get_video_frames_generator(
-            dummy_video_path, stride=stride, start=start, end=end
-        )
-    )
-    prefetched_frames = list(
-        get_video_frames_generator(
-            dummy_video_path, stride=stride, start=start, end=end, prefetch=4
-        )
-    )
-    assert len(prefetched_frames) == len(sync_frames)
-    for a, b in zip(prefetched_frames, sync_frames):
-        assert np.array_equal(a, b)
-
-
-def test_get_video_frames_generator_prefetch_minimum_queue(
-    dummy_video_path: str,
-) -> None:
-    """Prefetch=1 creates maximum backpressure; all frames must be returned in order.
-
-    Scenario: Using prefetch=1 forces the reader to block after every decoded
-        frame, maximising producer-consumer synchronisation pressure.
-    Expected: All 10 frames are yielded in the same order as the sync path.
-    """
-    sync_frames = list(get_video_frames_generator(dummy_video_path))
-    prefetched_frames = list(get_video_frames_generator(dummy_video_path, prefetch=1))
-    assert len(prefetched_frames) == len(sync_frames) == 10
-    for a, b in zip(prefetched_frames, sync_frames):
-        assert np.array_equal(a, b)
-
-
-def test_get_video_frames_generator_releases_on_early_break(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Verify that the capture is released when a consumer breaks out early.
-
-    Scenario: A consumer iterates one frame then abandons the generator, raising
-    GeneratorExit at the yield point.
-    Expected: The `try/finally` guard still calls `release()`, avoiding a decoder
-    leak.
-    """
-
-    class FakeCapture:
-        """Yield frames until the consumer explicitly closes its generator."""
-
-        def __init__(self) -> None:
-            """Track whether the generator has released its capture."""
-            self.released = False
-
-        def read(self) -> tuple[bool, npt.NDArray[np.uint8] | None]:
-            """Provide a frame on every read."""
-            return True, np.zeros((2, 2, 3), dtype=np.uint8)
-
-        def grab(self) -> bool:
-            """Allow stride handling to skip a frame."""
-            return True
-
-        def release(self) -> None:
-            """Record that the generator released its capture."""
-            self.released = True
-
-    fake_capture = FakeCapture()
-    monkeypatch.setattr(
-        "supervision.utils.video._validate_and_setup_video",
-        lambda *args, **kwargs: (fake_capture, 0, 100),
-    )
-
-    generator = get_video_frames_generator("dummy")
-    next(generator)
-    generator.close()
-
-    assert fake_capture.released
-
-
-def test_get_video_frames_generator_prefetch_negative_raises(
-    dummy_video_path: str,
-) -> None:
-    """Negative prefetch raises ValueError when the generator is first consumed.
-
-    Scenario: Creating get_video_frames_generator with prefetch=-1 and pulling the
-        first item; because the function is a generator, the guard fires on the first
-        `next()`, not at call time.
-    Expected: A ValueError naming the invalid prefetch value is raised.
-    """
-    generator = get_video_frames_generator(dummy_video_path, prefetch=-1)
-    with pytest.raises(ValueError, match="prefetch must be >= 0"):
-        next(generator)
-
-
-@pytest.mark.parametrize("prefetch", [0, 2])
-@pytest.mark.parametrize("stride", [0, -1])
-def test_get_video_frames_generator_rejects_nonpositive_stride(
-    dummy_video_path: str, stride: int, prefetch: int
-) -> None:
-    """Reject nonpositive stride before yielding frames in either reading mode."""
-    generator = get_video_frames_generator(
-        dummy_video_path, stride=stride, end=2, prefetch=prefetch
-    )
-
-    with pytest.raises(ValueError, match="stride must be >= 1"):
-        next(generator)
-
-
-def test_get_video_frames_generator_prefetch_stride_early_termination(
-    dummy_video_path: str,
-) -> None:
-    """Breaking early with stride>1 and prefetch>0 exits cleanly without hanging.
-
-    Scenario: Consuming only 2 frames from a 10-frame video with stride=2 and
-        prefetch=4, then creating a fresh strided prefetch generator on the same file.
-    Expected: The break exits cleanly (no hang); exactly 2 valid frames are taken, and
-        a fresh strided prefetch generator still yields all 5 strided frames.
-    """
-    taken = []
-    for frame in get_video_frames_generator(dummy_video_path, stride=2, prefetch=4):
-        taken.append(frame)
-        if len(taken) >= 2:
-            break
-    assert len(taken) == 2
-    assert all(isinstance(f, np.ndarray) and f.shape == (480, 640, 3) for f in taken)
-    # A fresh strided prefetch generator on the same file must still work fully.
-    fresh = get_video_frames_generator(dummy_video_path, stride=2, prefetch=4)
-    assert len(list(fresh)) == 5
-
-
-def test_get_video_frames_generator_prefetch_consumer_exception_cleans_up_thread(
-    dummy_video_path: str,
-) -> None:
-    """A consumer exception propagates and the prefetch reader thread is cleaned up.
-
-    Scenario: Raising inside the for-loop body while iterating a prefetch=4 generator,
-        so the anonymous generator is closed as the exception unwinds.
-    Expected: The RuntimeError propagates to the caller, and the reader thread is
-        joined by the generator's finally (active thread count returns to baseline).
-    """
-
-    def consume_then_raise() -> None:
-        """Consume the prefetch generator and raise from inside the loop body."""
-        for _frame in get_video_frames_generator(dummy_video_path, prefetch=4):
-            raise RuntimeError("consumer boom")
-
-    baseline_threads = threading.active_count()
-    with pytest.raises(RuntimeError, match="consumer boom"):
-        consume_then_raise()
-    assert threading.active_count() == baseline_threads
-
-
-def test_get_video_frames_generator_prefetch_reader_outlives_join(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A reader stuck in a slow read must not make the outer generator hang on close.
-
-    Scenario: The background reader blocks in a slow `read()` that outlives the
-        generator's `finally: thread.join(timeout=2.0)`; the consumer closes the
-        generator after one frame.
-    Expected: `close()` returns without hanging or raising — the bounded join gives up
-        and the daemon reader is left to exit on its own.
-    """
-
-    class SlowCapture:
-        """Fake capture that serves one frame then blocks on the next read."""
-
-        def __init__(self) -> None:
-            self.released = False
-            self.calls = 0
-            self.block = threading.Event()
-
-        def read(self) -> tuple[bool, npt.NDArray[np.uint8] | None]:
-            """Return one frame, then block on subsequent reads to simulate a hang."""
-            self.calls += 1
-            if self.calls == 1:
-                return True, np.zeros((2, 2, 3), dtype=np.uint8)
-            self.block.wait(timeout=10.0)
-            return False, None
-
-        def grab(self) -> bool:
-            """Report a successful grab so stride handling proceeds."""
-            return True
-
-        def release(self) -> None:
-            """Record that the capture was released."""
-            self.released = True
-
-    slow_capture = SlowCapture()
-    monkeypatch.setattr(
-        "supervision.utils.video._validate_and_setup_video",
-        lambda *args, **kwargs: (slow_capture, 0, 100),
-    )
-
-    generator = get_video_frames_generator("dummy", prefetch=4)
-    first_frame = next(generator)
-    start = time.monotonic()
-    generator.close()
-    elapsed = time.monotonic() - start
-    # Release the daemon reader so it can exit cleanly after the test.
-    slow_capture.block.set()
-
-    assert isinstance(first_frame, np.ndarray)
-    assert elapsed < 5.0
-
-
-def test_get_video_frames_generator_prefetch_yields_buffered_frames_before_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Frames already decoded before a mid-stream failure are yielded, then raised.
-
-    Scenario: A fake capture successfully reads 3 frames, then raises on the 4th
-        `read()` call, with `prefetch=4` so all 3 good frames fit in the queue ahead
-        of the sentinel.
-    Expected: The consumer receives exactly the 3 good frames in order, then the
-        wrapping `RuntimeError` — matching the documented "buffered frames before
-        RuntimeError" ordering guarantee.
-    """
-
-    class FailAfterNCapture:
-        """Fake capture that serves N frames then raises on the next read."""
-
-        def __init__(self, good_reads: int) -> None:
-            self.good_reads = good_reads
-            self.calls = 0
-            self.released = False
-
-        def read(self) -> tuple[bool, npt.NDArray[np.uint8] | None]:
-            """Return a frame for the first `good_reads` calls, then raise."""
-            self.calls += 1
-            if self.calls <= self.good_reads:
-                return True, np.full((2, 2, 3), self.calls, dtype=np.uint8)
-            raise OSError("simulated mid-stream decode failure")
-
-        def grab(self) -> bool:
-            """Report a successful grab so stride handling proceeds."""
-            return True
-
-        def release(self) -> None:
-            """Record that the capture was released."""
-            self.released = True
-
-    fake_capture = FailAfterNCapture(good_reads=3)
-    monkeypatch.setattr(
-        "supervision.utils.video._validate_and_setup_video",
-        lambda *args, **kwargs: (fake_capture, 0, 100),
-    )
-
-    collected = []
-
-    def consume() -> None:
-        """Drain the generator into `collected`, letting the error propagate."""
-        for frame in get_video_frames_generator("dummy", prefetch=4):
-            collected.append(frame)
-
-    with pytest.raises(RuntimeError) as exc_info:
-        consume()
-    assert len(collected) == 3
-    assert isinstance(exc_info.value.__cause__, OSError)
-
-
-def test_get_video_frames_generator_prefetch_zero_frame_video(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The prefetch path yields nothing and returns cleanly for a zero-frame video.
-
-    Scenario: A fake capture reports failure on the very first `read()`, simulating
-        an empty video, with `prefetch=4`.
-    Expected: The generator yields no frames and returns without hanging on the
-        initial `frame_queue.get`/`thread.is_alive()` poll.
-    """
-
-    class EmptyCapture:
-        """Fake capture that yields zero frames."""
-
-        def read(self) -> tuple[bool, npt.NDArray[np.uint8] | None]:
-            """Report immediate end-of-stream."""
-            return False, None
-
-        def grab(self) -> bool:
-            """Report a successful grab so stride handling proceeds."""
-            return True
-
-        def release(self) -> None:
-            """No-op release for the empty-video fake."""
-            pass
-
-    monkeypatch.setattr(
-        "supervision.utils.video._validate_and_setup_video",
-        lambda *args, **kwargs: (EmptyCapture(), 0, 100),
-    )
-
-    frames = list(get_video_frames_generator("dummy", prefetch=4))
-
-    assert frames == []
-
-
-def test_get_video_frames_generator_with_stride(dummy_video_path: str) -> None:
-    """Verify that get_video_frames_generator correctly handles the stride parameter.
-
-    Scenario: Iterating over video frames with specified stride (e.g., every 2nd frame).
-    Expected: The generator correctly skips frames according to the stride, allowing
-    for faster processing of high-FPS videos.
-    """
-    generator = get_video_frames_generator(dummy_video_path, stride=2)
-    frames = list(generator)
-    assert len(frames) == 5
-
-
-def test_fps_monitor_uses_frame_intervals(monkeypatch: pytest.MonkeyPatch) -> None:
-    """FPSMonitor must divide elapsed time by intervals, not sample count."""
-    timestamps = iter([0.0, 0.5, 1.0])
-    monkeypatch.setattr(
-        "supervision.utils.video.time.monotonic", lambda: next(timestamps)
-    )
-
-    fps_monitor = FPSMonitor()
-    fps_monitor.tick()
-    fps_monitor.tick()
-    fps_monitor.tick()
-
-    assert fps_monitor.fps == pytest.approx(2.0)
-
-
 def test_process_video_preserve_audio_calls_mux(
     dummy_video_path: str, tmp_path: Path
 ) -> None:
@@ -1860,7 +1191,7 @@ def test_process_video_preserve_audio_calls_mux(
     """
     target_path = str(tmp_path / "target_audio.mp4")
 
-    with patch("supervision.utils.video._mux_audio") as mock_mux:
+    with patch("supervision.video.process._mux_audio") as mock_mux:
         process_video(
             source_path=dummy_video_path,
             target_path=target_path,
@@ -1883,261 +1214,10 @@ def test_process_video_no_audio_by_default(
     """
     target_path = str(tmp_path / "target_no_audio.mp4")
 
-    with patch("supervision.utils.video._mux_audio") as mock_mux:
+    with patch("supervision.video.process._mux_audio") as mock_mux:
         process_video(
             source_path=dummy_video_path,
             target_path=target_path,
             callback=lambda frame, idx: frame,
         )
         mock_mux.assert_not_called()
-
-
-def test_get_video_frames_generator_with_start_end(dummy_video_path: str) -> None:
-    """Verify that get_video_frames_generator respects start and end frame indices.
-
-    Scenario: Iterating over a specific range of video frames using `start` and `end`.
-    Expected: Only frames within the specified range are yielded, enabling targeted
-    analysis of video segments.
-    """
-    generator = get_video_frames_generator(dummy_video_path, start=2, end=5)
-    frames = list(generator)
-    assert len(frames) == 3
-
-
-@pytest.fixture
-def numbered_video_path(tmp_path: Path) -> str:
-    """Write a 10-frame video whose frame `i` is filled with intensity `25 * i`."""
-    path = str(tmp_path / "numbered_video.mp4")
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    out = cv2.VideoWriter(path, fourcc, 25, (64, 48))
-    for frame_index in range(10):
-        out.write(np.full((48, 64, 3), 25 * frame_index, dtype=np.uint8))
-    out.release()
-    return path
-
-
-@pytest.mark.parametrize("iterative_seek", [False, True])
-@pytest.mark.parametrize(
-    ("start", "end", "stride", "expected_frame_indices"),
-    [
-        pytest.param(2, 5, 1, [2, 3, 4], id="range-longer-than-start"),
-        pytest.param(4, 6, 1, [4, 5], id="range-shorter-than-start"),
-        pytest.param(2, 8, 2, [2, 4, 6], id="with-stride"),
-    ],
-)
-def test_get_video_frames_generator_stops_at_end_after_seeking_to_start(
-    numbered_video_path: str,
-    start: int,
-    end: int,
-    stride: int,
-    iterative_seek: bool,
-    expected_frame_indices: list[int],
-) -> None:
-    """Frames from `start` up to `end` are yielded whichever way `start` is sought."""
-    frames = get_video_frames_generator(
-        numbered_video_path,
-        stride=stride,
-        start=start,
-        end=end,
-        iterative_seek=iterative_seek,
-    )
-
-    frame_indices = [round(float(frame.mean()) / 25) for frame in frames]
-
-    assert frame_indices == expected_frame_indices
-
-
-class _UnreliableCountCapture:
-    """Fake capture that decodes `frame_count` frames but reports `reported_count`.
-
-    OpenCV estimates `CAP_PROP_FRAME_COUNT` from container metadata. A WebM with no
-    duration, as written by a browser's `MediaRecorder`, reports a huge negative count,
-    and a variable frame rate MKV or WebM can report fewer frames than it holds.
-    """
-
-    def __init__(self, frame_count: int, reported_count: float) -> None:
-        """Set the decoded and reported frame counts."""
-        self.frame_count = frame_count
-        self.reported_count = reported_count
-        self.position = 0
-
-    def isOpened(self) -> bool:
-        """Report the capture as open."""
-        return True
-
-    def get(self, property_id: int) -> float:
-        """Return the unreliable frame count estimate."""
-        assert property_id == cv2.CAP_PROP_FRAME_COUNT
-        return self.reported_count
-
-    def read(self) -> tuple[bool, npt.NDArray[np.uint8] | None]:
-        """Decode the next frame, filled with its index, until the stream ends."""
-        if self.position >= self.frame_count:
-            return False, None
-        frame = np.full((2, 2, 3), self.position, dtype=np.uint8)
-        self.position += 1
-        return True, frame
-
-    def grab(self) -> bool:
-        """Skip the next frame."""
-        success, _ = self.read()
-        return success
-
-    def release(self) -> None:
-        """No-op release for the fake capture."""
-        pass
-
-
-@pytest.mark.parametrize("prefetch", [0, 2])
-@pytest.mark.parametrize(
-    ("reported_count", "end", "expected_frame_indices"),
-    [
-        pytest.param(-2.767e17, None, [0, 1, 2, 3, 4], id="negative-count"),
-        pytest.param(0, None, [0, 1, 2, 3, 4], id="zero-count"),
-        pytest.param(3, None, [0, 1, 2, 3, 4], id="underestimated-count"),
-        pytest.param(-2.767e17, 2, [0, 1], id="negative-count-with-end"),
-        pytest.param(0, 3, [0, 1, 2], id="zero-count-with-end"),
-        pytest.param(5, 5, [0, 1, 2, 3, 4], id="end-at-positive-count"),
-    ],
-)
-def test_get_video_frames_generator_reads_past_unreliable_frame_count(
-    monkeypatch: pytest.MonkeyPatch,
-    reported_count: float,
-    end: int | None,
-    prefetch: int,
-    expected_frame_indices: list[int],
-) -> None:
-    """Frames are read until the stream ends, not until the estimated frame count."""
-    monkeypatch.setattr(
-        "supervision.utils.video.cv2.VideoCapture",
-        lambda source_path: _UnreliableCountCapture(
-            frame_count=5, reported_count=reported_count
-        ),
-    )
-
-    frames = get_video_frames_generator("recording.webm", end=end, prefetch=prefetch)
-
-    assert [int(frame[0, 0, 0]) for frame in frames] == expected_frame_indices
-
-
-def test_get_video_frames_generator_rejects_end_past_positive_frame_count(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An `end` past a positive reported frame count raises on first iteration."""
-    monkeypatch.setattr(
-        "supervision.utils.video.cv2.VideoCapture",
-        lambda source_path: _UnreliableCountCapture(frame_count=5, reported_count=5),
-    )
-    frames = get_video_frames_generator("recording.webm", end=6)
-
-    with pytest.raises(Exception, match="outbound"):
-        next(frames)
-
-
-@pytest.mark.parametrize("iterative_seek", [False, True])
-@pytest.mark.parametrize(
-    ("reported_count", "start", "expected_frame_indices"),
-    [
-        pytest.param(-2.767e17, 2, [2, 3, 4], id="negative-count"),
-        pytest.param(0, 2, [2, 3, 4], id="zero-count"),
-        pytest.param(3, 4, [4], id="start-past-underestimated-count"),
-        pytest.param(-2.767e17, 7, [], id="start-past-stream"),
-        pytest.param(5, 7, [], id="start-past-positive-count"),
-    ],
-)
-def test_get_video_frames_generator_seeks_to_start_past_unreliable_frame_count(
-    monkeypatch: pytest.MonkeyPatch,
-    reported_count: float,
-    start: int,
-    iterative_seek: bool,
-    expected_frame_indices: list[int],
-) -> None:
-    """The first frame yielded is `start` even when the count cannot bound it."""
-    monkeypatch.setattr(
-        "supervision.utils.video.cv2.VideoCapture",
-        lambda source_path: _UnreliableCountCapture(
-            frame_count=5, reported_count=reported_count
-        ),
-    )
-
-    frames = get_video_frames_generator(
-        "recording.webm", start=start, iterative_seek=iterative_seek
-    )
-
-    assert [int(frame[0, 0, 0]) for frame in frames] == expected_frame_indices
-
-
-@pytest.mark.parametrize("iterative_seek", [False, True])
-def test_get_video_frames_generator_yields_nothing_when_start_is_past_video(
-    numbered_video_path: str, iterative_seek: bool
-) -> None:
-    """A `start` past the last frame of a real video yields no frames."""
-    frames = get_video_frames_generator(
-        numbered_video_path, start=12, iterative_seek=iterative_seek
-    )
-
-    assert list(frames) == []
-
-
-@pytest.mark.parametrize("prefetch", [0, 2])
-@pytest.mark.parametrize("stride", [1, 3])
-def test_video_range_does_not_decode_past_end(
-    monkeypatch: pytest.MonkeyPatch, prefetch: int, stride: int
-) -> None:
-    """Frames outside the requested range cannot cause a decode error."""
-
-    class Capture(_UnreliableCountCapture):
-        def read(self) -> tuple[bool, npt.NDArray[np.uint8] | None]:
-            """Fail when a caller attempts to decode the excluded frame."""
-            if self.position >= 2:
-                raise OSError("decode outside requested range")
-            return super().read()
-
-    monkeypatch.setattr(
-        "supervision.utils.video.cv2.VideoCapture",
-        lambda source_path: Capture(frame_count=5, reported_count=5),
-    )
-
-    frames = get_video_frames_generator(
-        "recording.webm", end=2, stride=stride, prefetch=prefetch
-    )
-
-    assert [int(frame[0, 0, 0]) for frame in frames] == list(range(0, 2, stride))
-
-
-@pytest.mark.parametrize("prefetch", [0, 2])
-@pytest.mark.parametrize("iterative_seek", [False, True])
-@pytest.mark.parametrize("reported_count", [0, 5])
-@pytest.mark.parametrize("start", [2, 3])
-def test_empty_video_frame_range_does_not_seek_or_decode(
-    monkeypatch: pytest.MonkeyPatch,
-    prefetch: int,
-    iterative_seek: bool,
-    reported_count: int,
-    start: int,
-) -> None:
-    """An empty range validates the capture without seeking or decoding."""
-
-    class Capture(_UnreliableCountCapture):
-        def grab(self) -> bool:
-            """Reject seeking by decoding frames."""
-            raise OSError("unexpected grab")
-
-        def set(self, property_id: int, value: float) -> bool:
-            """Reject seeking through the capture API."""
-            raise OSError("unexpected seek")
-
-    monkeypatch.setattr(
-        "supervision.utils.video.cv2.VideoCapture",
-        lambda source_path: Capture(frame_count=5, reported_count=reported_count),
-    )
-
-    frames = get_video_frames_generator(
-        "recording.webm",
-        start=start,
-        end=2,
-        iterative_seek=iterative_seek,
-        prefetch=prefetch,
-    )
-
-    assert list(frames) == []

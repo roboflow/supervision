@@ -40,6 +40,24 @@ SHIMS: dict[str, tuple[str, ...]] = {
     "supervision.detection.utils.nms": ("supervision.detection.overlap.nms",),
     "supervision.detection.utils.polygons": ("supervision.detection.shapes.polygons",),
     "supervision.detection.utils.vlms": ("supervision.detection.inference.vlms",),
+    "supervision.draw.base": ("supervision.image.types",),
+    "supervision.draw.utils": ("supervision.draw.primitives",),
+    "supervision.utils.conversion": ("supervision.image.conversion",),
+    "supervision.utils.file": ("supervision.io.file",),
+    "supervision.utils.image": (
+        "supervision.image.ops",
+        "supervision.image.sink",
+        "supervision.image.url",
+    ),
+    "supervision.utils.image_window": ("supervision.image.window",),
+    "supervision.utils.notebook": ("supervision.image.notebook",),
+    "supervision.utils.video": (
+        "supervision.video.fps",
+        "supervision.video.frames",
+        "supervision.video.info",
+        "supervision.video.process",
+        "supervision.video.sink",
+    ),
 }
 
 

@@ -1318,7 +1318,7 @@ class TestFlipIdx:
 def test_save_pose_data_yaml_creates_parents_and_content(tmp_path: Path) -> None:
     """Verify save_pose_data_yaml creates directories and writes metadata."""
     from supervision.dataset.formats.yolo_pose import save_pose_data_yaml
-    from supervision.utils.file import read_yaml_file
+    from supervision.io.file import read_yaml_file
 
     yaml_path = tmp_path / "deeply" / "nested" / "pose_data.yaml"
     classes = ["athlete"]

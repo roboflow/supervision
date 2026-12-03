@@ -136,7 +136,7 @@ from supervision.detection.zones.line_zone import (
 )
 from supervision.detection.zones.polygon_zone import PolygonZone, PolygonZoneAnnotator
 from supervision.draw.color import Color, ColorPalette
-from supervision.draw.utils import (
+from supervision.draw.primitives import (
     calculate_optimal_line_thickness,
     calculate_optimal_text_scale,
     draw_filled_polygon,
@@ -149,7 +149,22 @@ from supervision.draw.utils import (
 )
 from supervision.geometry.core import CoordinatesTransformation, Point, Position, Rect
 from supervision.geometry.utils import get_polygon_center
+from supervision.image.conversion import cv2_to_pillow, pillow_to_cv2
+from supervision.image.notebook import plot_image, plot_images_grid
+from supervision.image.ops import (
+    crop_image,
+    get_image_resolution_wh,
+    grayscale_image,
+    letterbox_image,
+    resize_image,
+    scale_image,
+    tint_image,
+)
+from supervision.image.sink import ImageSink
+from supervision.image.url import load_image_from_url
+from supervision.image.window import ImageWindow
 from supervision.io.csv_sink import CSVSink
+from supervision.io.file import list_files_with_extensions
 from supervision.io.json_sink import JSONSink
 from supervision.key_points.angles import joint_angles
 from supervision.key_points.annotators import (
@@ -164,28 +179,11 @@ from supervision.key_points.annotators import (
 )
 from supervision.key_points.core import KeyPoints
 from supervision.metrics.detection import ConfusionMatrix
-from supervision.utils.conversion import cv2_to_pillow, pillow_to_cv2
-from supervision.utils.file import list_files_with_extensions
-from supervision.utils.image import (
-    ImageSink,
-    crop_image,
-    get_image_resolution_wh,
-    grayscale_image,
-    letterbox_image,
-    load_image_from_url,
-    resize_image,
-    scale_image,
-    tint_image,
-)
-from supervision.utils.image_window import ImageWindow
-from supervision.utils.notebook import plot_image, plot_images_grid
-from supervision.utils.video import (
-    FPSMonitor,
-    VideoInfo,
-    VideoSink,
-    get_video_frames_generator,
-    process_video,
-)
+from supervision.video.fps import FPSMonitor
+from supervision.video.frames import get_video_frames_generator
+from supervision.video.info import VideoInfo
+from supervision.video.process import process_video
+from supervision.video.sink import VideoSink
 
 __all__ = [
     "VLM",

@@ -21,10 +21,13 @@ supervision/
 ├── src/
 │   └── supervision/     # Main library code
 │       ├── detection/   # Detection utilities
-│       ├── draw/        # Annotation and visualization
+│       ├── image/       # Image types, conversion, pixel ops, sink/loader, window, notebook
+│       ├── draw/        # Colors and drawing primitives
+│       ├── video/       # Video info, sink, frame generator, processing
+│       ├── io/          # CSV/JSON sinks and file helpers
 │       ├── tracker/     # Object tracking
 │       ├── dataset/     # Dataset management
-│       └── utils/       # Shared utilities
+│       └── utils/       # Internal helpers, iterables, logger
 ├── tests/               # Test suite (mirrors src/supervision/)
 ├── docs/                # MkDocs documentation
 └── examples/            # Usage examples

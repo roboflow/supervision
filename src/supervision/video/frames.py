@@ -1,0 +1,287 @@
+"""Iterate over the frames of a video file.
+
+Purpose: Provide :func:`~supervision.video.frames.get_video_frames_generator`.
+Scope: Validate the requested range, seek, decode frames and optionally prefetch
+them on a reader thread. Usage: Iterate over the generator. Outputs: BGR frames as
+NumPy arrays. Failure: Invalid ranges and unreadable files raise errors. Used by:
+The package-level video API and :func:`~supervision.video.process.process_video`.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Generator
+from queue import Empty, Full, Queue
+from typing import cast
+
+import numpy as np
+import numpy.typing as npt
+
+from supervision import _cv2 as cv2
+from supervision.utils.logger import _get_logger
+
+logger = _get_logger(__name__)
+
+
+def _validate_and_setup_video(
+    source_path: str, start: int, end: int | None, iterative_seek: bool = False
+) -> tuple[cv2.VideoCapture, int, int | None]:
+    """Open a video, position it at `start`, and return it with the frame range.
+
+    An `end` of `None` is kept, so the caller reads until the stream runs out. Setup
+    failures release the capture before propagating the original error.
+    """
+    video = cv2.VideoCapture(source_path)
+    try:
+        if not video.isOpened():
+            raise Exception(f"Could not open video at {source_path}")
+        # OpenCV estimates the frame count from container metadata. A WebM without a
+        # duration, as browsers record it, reports a huge negative count, and a
+        # variable frame rate video can report fewer frames than it holds, so the
+        # count only rejects an `end` when it is positive and never bounds the read.
+        # It is read only when needed: the PyAV fallback decodes the whole video a
+        # second time when the container metadata lacks a count.
+        start = max(start, 0)
+        needs_frame_count = end is not None or (start > 0 and not iterative_seek)
+        total_frames = (
+            int(video.get(cv2.CAP_PROP_FRAME_COUNT)) if needs_frame_count else 0
+        )
+        if end is not None and 0 < total_frames < end:
+            raise Exception("Requested frames are outbound")
+        if end is not None and start >= end:
+            return video, start, end
+        # `set()` cannot be trusted past a positive frame count: the PyAV fallback
+        # returns False without moving when `start` exceeds the count, and OpenCV
+        # returns True without moving on a duration-less WebM. Grabbing frames lands
+        # on `start` or runs out with the stream, so the first read is labelled right.
+        seek_by_grabbing = iterative_seek or not 0 < start <= total_frames
+
+        if seek_by_grabbing:
+            # Count grabs separately: `start` is returned as the position of the first
+            # frame read, and the caller measures `end` from it.
+            for _ in range(start):
+                success = video.grab()
+                if not success:
+                    break
+        else:
+            video.set(cv2.CAP_PROP_POS_FRAMES, start)
+    except BaseException:
+        try:
+            video.release()
+        except Exception:
+            logger.exception("Failed to release video capture after a setup error.")
+        raise
+
+    return video, start, end
+
+
+def get_video_frames_generator(
+    source_path: str,
+    stride: int = 1,
+    start: int = 0,
+    end: int | None = None,
+    iterative_seek: bool = False,
+    prefetch: int = 0,
+) -> Generator[npt.NDArray[np.uint8], None, None]:
+    """Get a generator that yields the frames of the video.
+
+    Args:
+        source_path: The path of the video file.
+        stride: Indicates the interval at which frames are returned,
+            skipping stride - 1 frames between each.
+        start: Indicates the starting position from which
+            video should generate frames
+        end: Indicates the ending position at which video
+            should stop generating frames. If None, video will be read to the end.
+            A zero or negative frame count reported by the container means the
+            count is unknown: `end` is not checked and reading stops at the
+            stream end.
+        iterative_seek: If True, the generator will seek to the
+            `start` frame by grabbing each frame, which is much slower. This is a
+            workaround for videos that don't open at all when you set the `start` value.
+        prefetch: If > 0, decode frames in a background thread and buffer up to
+            this many frames in a bounded queue. Useful when the consumer (e.g.
+            CPU inference) is the bottleneck and can overlap with decode I/O.
+            This works best when the consumer releases the GIL during frame
+            processing (common for numpy/PyTorch/ONNX C-extension calls). Pure
+            Python per-frame consumers that hold the GIL (for example, heavy
+            Python loops, PIL usage, or pandas `apply`) usually see little
+            speedup.
+            Default 0 keeps the original synchronous behaviour unchanged. Note:
+            each buffered frame occupies width x height x 3 bytes of uncompressed
+            memory; use
+            :meth:`~supervision.video.info.VideoInfo.from_video_path`
+            to size appropriately.
+
+    Returns:
+        A generator that yields the frames of the video.
+
+    Raises:
+        Exception: If `end` exceeds a positive frame count reported by the
+            container (raised on first iteration). Wrapped in `RuntimeError` when
+            `prefetch` > 0.
+        Exception: If capture release fails without an earlier decoding error.
+            Wrapped in `RuntimeError` when `prefetch` > 0.
+        ValueError: If `stride` is less than 1, raised on first iteration.
+        ValueError: If `prefetch` is negative, raised on first iteration.
+        RuntimeError: If `prefetch` is greater than 0 and the background reader
+            thread encounters a decode/open error, raised as
+            `RuntimeError(f"Reader thread raised: {item!r}") from item`. Errors are
+            drained after buffered frames, so when `prefetch` > 0 the consumer may
+            yield up to `prefetch` additional good frames before the exception is
+            raised. If capture release also fails after a decoding error, the
+            cleanup failure is logged and the original decoding error is preserved.
+
+    Note:
+        For live camera streams, use `cv2.VideoCapture` with an integer device
+        index directly.
+        :func:`~supervision.video.frames.get_video_frames_generator` is designed
+        for file-based
+        sources; `cv2.VideoCapture` must be released by the caller when done.
+        This requires OpenCV to be installed — the PyAV-based fallback used
+        when OpenCV is unavailable only supports file paths, not webcam device
+        indexes; passing an integer source to it always leaves the capture
+        closed (`isOpened()` returns `False`):
+
+        ```python
+        from supervision import _cv2 as cv2
+
+        cap = cv2.VideoCapture(0)  # 0 = default webcam
+        try:
+            while cap.isOpened():
+                success, frame = cap.read()
+                if not success:
+                    break
+                ...  # process frame
+        finally:
+            cap.release()
+        ```
+
+    Examples:
+        ```python
+        import supervision as sv
+
+        for frame in sv.get_video_frames_generator(source_path="<SOURCE_VIDEO_PATH>"):
+            ...
+
+        # Prefetch frames in a background thread to overlap I/O with CPU inference:
+        for frame in sv.get_video_frames_generator(
+            source_path="<SOURCE_VIDEO_PATH>", prefetch=8
+        ):
+            ...
+        ```
+    """
+    if stride < 1:
+        raise ValueError(f"stride must be >= 1, got {stride!r}")
+    if prefetch < 0:
+        raise ValueError(f"prefetch must be >= 0, got {prefetch!r}")
+    if prefetch > 0:
+        yield from _prefetched_frames_generator(
+            source_path=source_path,
+            stride=stride,
+            start=start,
+            end=end,
+            iterative_seek=iterative_seek,
+            prefetch=prefetch,
+        )
+        return
+
+    video, start, end = _validate_and_setup_video(
+        source_path, start, end, iterative_seek
+    )
+    frame_position = start
+    decoding_failed = False
+    try:
+        while end is None or frame_position < end:
+            success, frame = video.read()
+            if not success:
+                break
+            if frame is not None:
+                yield cast(npt.NDArray[np.uint8], frame)
+            skip_count = stride - 1
+            if end is not None:
+                skip_count = min(skip_count, end - frame_position - 1)
+            for _ in range(skip_count):
+                success = video.grab()
+                if not success:
+                    break
+            frame_position += stride
+    except Exception:
+        decoding_failed = True
+        raise
+    finally:
+        try:
+            video.release()
+        except Exception:
+            # A secondary release error must not replace the pending decode error;
+            # cleanup-only failures still propagate, including during generator close.
+            if not decoding_failed:
+                raise
+            logger.exception("Failed to release video capture after a decoding error.")
+
+
+def _prefetched_frames_generator(
+    source_path: str,
+    stride: int,
+    start: int,
+    end: int | None,
+    iterative_seek: bool,
+    prefetch: int,
+) -> Generator[npt.NDArray[np.uint8], None, None]:
+    """Read frames into a bounded queue on a daemon thread.
+
+    Sentinel protocol: None = normal EOF, Exception instance = reader error.
+    """
+    frame_queue: Queue[npt.NDArray[np.uint8] | BaseException | None] = Queue(
+        maxsize=prefetch
+    )
+    stop_event = threading.Event()
+
+    def reader() -> None:
+        sentinel: BaseException | None = None
+        try:
+            for frame in get_video_frames_generator(
+                source_path=source_path,
+                stride=stride,
+                start=start,
+                end=end,
+                iterative_seek=iterative_seek,
+                prefetch=0,
+            ):
+                if stop_event.is_set():
+                    return
+                while True:
+                    try:
+                        frame_queue.put(frame, timeout=0.1)
+                        break
+                    except Full:
+                        if stop_event.is_set():
+                            return
+        except Exception as exc:
+            sentinel = exc
+        finally:
+            while not stop_event.is_set():
+                try:
+                    frame_queue.put(sentinel, timeout=0.1)
+                    return
+                except Full:
+                    pass
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+    try:
+        while True:
+            try:
+                item = frame_queue.get(timeout=0.5)
+            except Empty:
+                if not thread.is_alive():
+                    break
+                continue
+            if isinstance(item, BaseException):
+                raise RuntimeError(f"Reader thread raised: {item!r}") from item
+            if item is None:
+                break
+            yield item
+    finally:
+        stop_event.set()
+        thread.join(timeout=2.0)
