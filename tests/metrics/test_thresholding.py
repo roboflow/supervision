@@ -615,6 +615,43 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert opt.threshold == pytest.approx(0.8)
         assert opt.score == pytest.approx(1.0)
 
+    @pytest.mark.parametrize(
+        ("prediction_has_corners", "target_has_corners"),
+        [
+            pytest.param(False, True, id="prediction-without-corners"),
+            pytest.param(True, False, id="target-without-corners"),
+            pytest.param(False, None, id="no-targets-prediction-without-corners"),
+        ],
+    )
+    def test_rejects_detections_without_oriented_corners(
+        self, prediction_has_corners: bool, target_has_corners: bool | None
+    ) -> None:
+        """An oriented sweep rejects non-empty detections lacking oriented corners."""
+        box = np.array([[0.0, 0.0, 20.0, 20.0]], dtype=np.float32)
+        corners = np.array(
+            [[[10.0, 0.0], [20.0, 10.0], [10.0, 20.0], [0.0, 10.0]]],
+            dtype=np.float32,
+        )
+        corner_data = {ORIENTED_BOX_COORDINATES: corners}
+        preds = Detections(
+            xyxy=box,
+            confidence=np.array([0.8], dtype=np.float32),
+            class_id=np.array([0]),
+            data=dict(corner_data) if prediction_has_corners else {},
+        )
+        targets = Detections.empty()
+        if target_has_corners is not None:
+            targets = Detections(
+                xyxy=box,
+                class_id=np.array([0]),
+                data=dict(corner_data) if target_has_corners else {},
+            )
+        metric = F1Score(metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES)
+        metric.update(preds, targets)
+
+        with pytest.raises(ValueError, match="oriented bounding boxes are not"):
+            metric.optimize_confidence_threshold()
+
     def test_handles_target_class_with_zero_predictions(self) -> None:
         """Targets whose class receives zero predictions count as false negatives."""
         preds = Detections(

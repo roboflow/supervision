@@ -179,10 +179,12 @@ class Precision(_ConfusionMatrixMetric["PrecisionResult"]):
             ValueError: If ``iou_threshold`` is a boolean, non-numeric, outside
                 ``(0, 1]`` or rounds to 0 in float32; if ``thresholds`` is empty,
                 of boolean dtype, not 1-D or non-finite; if non-empty predictions
-                lack ``class_id`` or ``confidence``; if non-empty targets lack
-                ``class_id``; or if, under
-                :attr:`~supervision.metrics.core.MetricTarget.MASKS`, non-empty
-                predictions or targets lack masks.
+                lack ``class_id`` or ``confidence``; if targets are non-empty and
+                they or the predictions, even empty ones, lack ``class_id``; or if
+                non-empty predictions or targets lack masks under
+                :attr:`~supervision.metrics.core.MetricTarget.MASKS`, or oriented
+                corners under
+                :attr:`~supervision.metrics.core.MetricTarget.ORIENTED_BOUNDING_BOXES`.
 
         Note:
             The score at a cutoff matches

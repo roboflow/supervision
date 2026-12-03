@@ -350,6 +350,34 @@ def _detections_content_for_target(
     raise ValueError(f"Invalid metric target: {metric_target}")
 
 
+def _require_oriented_corners(metric_target: MetricTarget, *batches: Detections) -> None:
+    """Reject non-empty detections without corners when the target is oriented.
+
+    :meth:`~supervision.metrics.core.Metric.compute` rejects them while sizing the
+    boxes. The confidence sweep skips sizing, so without this check an empty
+    geometry would reach overlap and matching.
+
+    Args:
+        metric_target: The geometry the metric evaluates.
+        *batches: Detections that must carry oriented corners.
+
+    Raises:
+        ValueError:
+            - The metric target is oriented and nonempty detections lack corners.
+
+    Example:
+        ```pycon
+        >>> _require_oriented_corners(MetricTarget.BOXES, Detections.empty())
+
+        ```
+    """
+    if metric_target != MetricTarget.ORIENTED_BOUNDING_BOXES:
+        return
+    for detections in batches:
+        if len(detections) > 0 and ORIENTED_BOX_COORDINATES not in detections.data:
+            raise ValueError("Detections oriented bounding boxes are not available")
+
+
 def _empty_content_for_target(metric_target: MetricTarget) -> npt.NDArray[Any]:
     """Return an empty array with the selected geometry's shape and dtype.
 
@@ -1018,6 +1046,8 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
                 - ``contents`` is ``None``, the metric target is
                   :attr:`~supervision.metrics.core.MetricTarget.MASKS`, and
                   nonempty predictions or targets carry no masks.
+                - ``contents`` is ``None``, the metric target is oriented boxes,
+                  and nonempty predictions or targets carry no oriented corners.
                 - Targets are empty and nonempty predictions lack ``class_id`` or
                   ``confidence``.
                 - Targets are nonempty and predictions or targets lack
@@ -1042,6 +1072,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
                 self._detections_content(predictions),
                 self._detections_content(targets),
             )
+            _require_oriented_corners(self._metric_target, predictions, targets)
         prediction_contents, target_contents = contents
 
         if len(targets) == 0:
