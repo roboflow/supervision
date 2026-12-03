@@ -267,10 +267,46 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         assert opt.threshold == pytest.approx(0.8)
         assert opt.score == pytest.approx(1.0)
 
+    def test_handles_target_class_with_zero_predictions(self) -> None:
+        """Targets whose class receives zero predictions count as false negatives."""
+        preds = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            confidence=np.array([0.85], dtype=np.float32),
+            class_id=np.array([0]),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32),
+            class_id=np.array([0, 1]),
+        )
+
+        opt = F1Score().update(preds, targets).optimize_confidence_threshold()
+
+        assert opt.matched_classes.tolist() == [0, 1]
+        assert opt.per_class_scores[1, 0] == 0.0
+        assert opt.score == pytest.approx(0.5)
+
+    def test_weighted_averaging_with_predictions_only(self) -> None:
+        """Prediction-only batches under WEIGHTED averaging score zero cleanly."""
+        preds = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            confidence=np.array([0.75], dtype=np.float32),
+            class_id=np.array([0]),
+        )
+
+        opt = (
+            F1Score(averaging_method=AveragingMethod.WEIGHTED)
+            .update(preds, Detections.empty())
+            .optimize_confidence_threshold()
+        )
+
+        assert opt.score == 0.0
+        assert opt.threshold == pytest.approx(0.75)
+
     @pytest.mark.parametrize(
-        ("preds", "targets", "expected_classes"),
+        ("preds", "targets", "thresholds", "expected_threshold", "expected_classes"),
         [
-            pytest.param([], [], [], id="no-updates"),
+            pytest.param([], [], None, 0.0, [], id="no-updates"),
+            pytest.param([], [], [0.3, 0.7], 0.7, [], id="no-updates-custom-grid"),
             pytest.param(
                 [Detections.empty()],
                 [
@@ -279,8 +315,10 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
                         class_id=np.array([0]),
                     )
                 ],
+                [0.4, 0.8],
+                0.8,
                 [0],
-                id="targets-only",
+                id="targets-only-custom-grid",
             ),
             pytest.param(
                 [
@@ -296,8 +334,29 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
                         class_id=np.array([0]),
                     )
                 ],
+                None,
+                0.0,
                 [0],
                 id="all-nan-confidence",
+            ),
+            pytest.param(
+                [
+                    Detections(
+                        xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                        confidence=np.array([np.nan], dtype=np.float32),
+                        class_id=np.array([0]),
+                    )
+                ],
+                [
+                    Detections(
+                        xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                        class_id=np.array([0]),
+                    )
+                ],
+                [0.2, 0.6],
+                0.6,
+                [0],
+                id="all-nan-custom-grid",
             ),
         ],
     )
@@ -305,6 +364,8 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         self,
         preds: list[Detections],
         targets: list[Detections],
+        thresholds: list[float] | None,
+        expected_threshold: float,
         expected_classes: list[int],
     ) -> None:
         """Empty, zero-prediction, and all-NaN inputs return finite zero scores."""
@@ -312,10 +373,10 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
         if preds:
             metric.update(preds, targets)
 
-        opt = metric.optimize_confidence_threshold()
+        opt = metric.optimize_confidence_threshold(thresholds=thresholds)
 
         assert opt.score == 0.0
-        assert np.isfinite(opt.threshold)
+        assert opt.threshold == pytest.approx(expected_threshold)
         assert opt.matched_classes.tolist() == expected_classes
 
     def test_ignores_nan_confidence_alongside_valid_predictions(self) -> None:
@@ -398,6 +459,14 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
 
         assert "F1Score" in summary
         assert "0.8000" in summary
+
+    def test_empty_result_str_prints_no_classes_matched(self) -> None:
+        """__str__ reports 'No classes matched' when per_class_thresholds is empty."""
+        empty_res = F1Score().optimize_confidence_threshold()
+
+        summary = str(empty_res)
+
+        assert "No classes matched" in summary
 
     def test_result_plot_renders_curve(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Plot renders threshold vs score chart and invokes plt.show()."""
