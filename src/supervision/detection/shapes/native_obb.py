@@ -17,6 +17,27 @@ from supervision.config import (
 )
 from supervision.detection.inference.adapters import _all_present_or_none
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
+from supervision.utils.internal import warn_deprecated
+
+
+def _is_native_obb_result(result: Mapping[str, Any]) -> bool:
+    """Tell whether a response must be parsed as native oriented boxes.
+
+    An `oriented-object-detection` response without a `class_heading` key keeps the
+    ordinary parser it used before native parsing existed, with a warning. A response
+    that carries the key is held to the full native contract.
+    """
+    if result.get("task_type") != "oriented-object-detection":
+        return False
+    if CLASS_HEADING_METADATA_FIELD in result:
+        return True
+    warn_deprecated(
+        "Parsing an `oriented-object-detection` response without `class_heading` "
+        "is deprecated in `0.33.0` and will be removed in `0.36.0`. It is parsed "
+        "as ordinary detections, without ordered corners or headings. Send "
+        "`class_heading` to parse native oriented boxes."
+    )
+    return False
 
 
 def _native_rows(result: Mapping[str, Any]) -> list[Mapping[str, Any]]:

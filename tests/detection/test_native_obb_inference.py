@@ -245,6 +245,34 @@ class TestNativeOBBInference:
         with pytest.raises(ValueError, match=rf"(?i){field}"):
             sv.Detections.from_inference(response)
 
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_response_without_class_heading_parses_as_ordinary_detections(
+        self,
+    ) -> None:
+        """A payload predating ``class_heading`` keeps the ordinary parser."""
+        response = {
+            "task_type": "oriented-object-detection",
+            "image": {"width": 101, "height": 79},
+            "predictions": [
+                {
+                    "x": 50.0,
+                    "y": 50.0,
+                    "width": 20.0,
+                    "height": 10.0,
+                    "confidence": 0.9,
+                    "class": "plane",
+                    "class_id": 7,
+                }
+            ],
+        }
+
+        detections = sv.Detections.from_inference(response)
+
+        np.testing.assert_allclose(detections.xyxy, [[40.0, 45.0, 60.0, 55.0]])
+        assert CLASS_HEADING_METADATA_FIELD not in detections.metadata
+
     def test_missing_image_is_tolerated_without_dimensions(self) -> None:
         """A response without ``image`` parses and records no image dimensions."""
         response = _response()
