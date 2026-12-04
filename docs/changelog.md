@@ -103,7 +103,7 @@ date_modified: 2026-12-05
 
 - The minimum `av` is now `15.1` (was `14.2`). The CI job that installs every dependency at its declared minimum showed that cropping to an empty region and drawing on 16-bit images fail with Pillow older than the new `10.4` minimum, and that measuring the frame rate of a video with variable frame timing reads `VideoFrame.duration`, which PyAV `14.2` and `15.0` do not provide. [#3068](https://github.com/roboflow/supervision/pull/3068)
 
-- Added `sv.DetectionDataset.empty` and `sv.DetectionDataset.add` to build a detection dataset image by image, for example from model predictions for semi-automatic annotation, before exporting it with `as_yolo`, `as_coco` or `as_pascal_voc`. `add` stores the image path and a copy of the annotation, validates class ids like the constructor, and raises `ValueError` for duplicate image paths or datasets holding in-memory images. ([#2868](https://github.com/roboflow/supervision/pull/2868))
+- Added `sv.DetectionDataset.empty` and `sv.DetectionDataset.add` to build a detection dataset image by image, for example from model predictions for semi-automatic annotation, before exporting it with `as_yolo`, `as_coco` or `as_pascal_voc`. `add` stores the image path and a copy of the annotation, validates class ids like the constructor, and raises `ValueError` for duplicate image paths. ([#2868](https://github.com/roboflow/supervision/pull/2868))
 
 - `sv.mask_non_max_merge` and `sv.Detections.with_nmm` now group dense boolean masks on bit-packed copies with NumPy >= 2.0, keeping the merged candidate packed between steps instead of casting it to float32 again at every step. Groups are identical, and the PR author measured 39-45x faster merging for 50-100 masks. `sv.mask_iou_batch`, `sv.mask_non_max_suppression`, `sv.mask_soft_non_max_suppression` and `sv.Detections.with_nms` count overlaps of boolean masks on bit-packed copies only when the float32 copies would not fit `memory_limit`, which cuts their peak memory about 16x with identical results. Otherwise they keep the float matrix product, which can be faster than packed counting on a multithreaded BLAS with several hundred masks. With NumPy >= 2.0, boolean masks that exceed the float limit now raise the `memory_limit` warning only when the packed buffers themselves exceed it; older NumPy and non-boolean masks keep the previous behaviour. ([#2886](https://github.com/roboflow/supervision/pull/2886))
 
@@ -111,11 +111,7 @@ date_modified: 2026-12-05
 
 - The NumPy fallback for `cv2.mean` now scales the sum by `1 / count` as OpenCV does, instead of dividing by the count. Integer images now get OpenCV's exact value: a flat 7x7 block of 100 averages to `99.99999999999999`, not `100.0`, so `sv.PixelateAnnotator` fills a box smaller than `pixel_size` with the same color on both backends. ([#2955](https://github.com/roboflow/supervision/pull/2955))
 
-- `sv.crop_image` on a Pillow image with a reversed box now returns an empty crop instead of raising `ValueError`. ([#3147](https://github.com/roboflow/supervision/pull/3147))
-
 - `sv.Detections.from_vlm` for Gemini 2.5 and later now returns an integer `class_id` for an empty result parsed without `classes`, instead of a float array. ([#3139](https://github.com/roboflow/supervision/pull/3139))
-
-- The `opencv-python` and `opencv-python-headless` extras now allow OpenCV 5.1 (`>=5,<5.2`). ([#3109](https://github.com/roboflow/supervision/pull/3109), [#3110](https://github.com/roboflow/supervision/pull/3110))
 
 ### 0.32.3 <small>Nov 26, 2026</small>
 
