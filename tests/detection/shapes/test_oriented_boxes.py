@@ -317,15 +317,6 @@ class TestOrientedBoxIouBatch:
         # intersection = 2, union = 4 + 4 - 2 = 6, IoU = 2/6 = 1/3.
         assert iou[0, 0] == pytest.approx(1 / 3)
 
-    def test_disjoint_boxes_score_zero(self) -> None:
-        """Boxes whose envelopes do not overlap are pruned by the gate to 0.0."""
-        boxes_true = _rotated_rect(10, 10, 8, 4, 20)[None]
-        boxes_detection = _rotated_rect(500, 500, 8, 4, 70)[None]
-
-        iou = oriented_box_iou_batch(boxes_true, boxes_detection)
-
-        assert iou[0, 0] == 0.0
-
     @pytest.mark.parametrize(
         "boxes",
         [
@@ -351,19 +342,6 @@ class TestOrientedBoxIouBatch:
         for i in range(len(boxes)):
             assert iou[i, i] == pytest.approx(1.0)
 
-    def test_envelope_overlap_without_polygon_overlap_scores_zero(self) -> None:
-        """Parallel rotated bars share an envelope but not a body, so they score 0.
-
-        Exercises the path where a pair passes the axis-aligned gate yet has no exact
-        polygon intersection.
-        """
-        boxes_true = _rotated_rect(50, 50, 100, 4, 45)[None]
-        boxes_detection = _rotated_rect(72, 28, 100, 4, 45)[None]
-
-        iou = oriented_box_iou_batch(boxes_true, boxes_detection)
-
-        assert iou[0, 0] == 0.0
-
     def test_rejects_unsupported_overlap_metric(self) -> None:
         """An overlap metric other than IOU or IOS raises ValueError."""
         boxes = _rotated_rect(50, 50, 20, 20, 0)[None]
@@ -372,42 +350,46 @@ class TestOrientedBoxIouBatch:
             oriented_box_iou_batch(boxes, boxes, "invalid")  # type: ignore[arg-type]
 
     @pytest.mark.parametrize(
-        ("boxes_a", "boxes_b", "expected"),
+        ("boxes_a", "boxes_b"),
         [
+            # Envelopes do not overlap, so the axis-aligned gate prunes the pair.
+            pytest.param(
+                _rotated_rect(10, 10, 8, 4, 20)[None],
+                _rotated_rect(500, 500, 8, 4, 70)[None],
+                id="disjoint-envelopes",
+            ),
+            # Parallel rotated bars share an envelope but not a body: pair passes the
+            # axis-aligned gate yet has no exact polygon intersection.
+            pytest.param(
+                _rotated_rect(50, 50, 100, 4, 45)[None],
+                _rotated_rect(72, 28, 100, 4, 45)[None],
+                id="shared-envelope-without-polygon-overlap",
+            ),
             pytest.param(
                 np.array([[[5, 5], [5, 5], [5, 5], [5, 5]]], dtype=np.float32),
                 np.array([[[0, 0], [2, 0], [2, 2], [0, 2]]], dtype=np.float32),
-                0.0,
                 id="collapsed-box-vs-normal",
             ),
             pytest.param(
                 np.array([[[0, 0], [1, 0], [2, 0], [3, 0]]], dtype=np.float32),
                 np.array([[[0, 0], [2, 0], [2, 2], [0, 2]]], dtype=np.float32),
-                0.0,
                 id="collinear-box-vs-normal",
             ),
+            # Self-comparison of zero-area box returns 0.0, not 1.0: diverges from
+            # `box_iou_batch`, which returns 1.0 for degenerate AABB self-comparison.
             pytest.param(
                 np.array([[[5, 5], [5, 5], [5, 5], [5, 5]]], dtype=np.float32),
                 np.array([[[5, 5], [5, 5], [5, 5], [5, 5]]], dtype=np.float32),
-                0.0,
                 id="self-comparison-zero-area",
             ),
         ],
     )
-    def test_degenerate_boxes_score_zero(
-        self,
-        boxes_a: np.ndarray,
-        boxes_b: np.ndarray,
-        expected: float,
+    def test_scores_zero_without_body_overlap(
+        self, boxes_a: np.ndarray, boxes_b: np.ndarray
     ) -> None:
-        """Degenerate boxes (zero-area collapsed or collinear) always score 0.
-
-        Note: self-comparison of a zero-area box returns 0.0, not 1.0 — this
-        diverges from ``box_iou_batch`` which returns 1.0 for degenerate AABB
-        self-comparison.
-        """
+        """Separated or degenerate (zero-area) boxes always score 0."""
         iou = oriented_box_iou_batch(boxes_a, boxes_b)
-        assert iou[0, 0] == expected
+        assert iou[0, 0] == 0.0
 
     @pytest.mark.parametrize(
         ("n", "m"),

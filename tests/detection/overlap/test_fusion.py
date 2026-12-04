@@ -47,7 +47,7 @@ class TestBoxOverlapOneToMany:
     @pytest.mark.parametrize(
         "box",
         [
-            pytest.param((0.0, 0.0, 10.0, 10.0), id="identical-to-a-row"),
+            pytest.param((0.0, 0.0, 10.0, 10.0), id="identical-to-row"),
             pytest.param((10.0, 0.0, 20.0, 10.0), id="touching-edge"),
             pytest.param((100.0, 100.0, 110.0, 110.0), id="disjoint"),
             pytest.param((2.0, 2.0, 4.0, 4.0), id="contained"),
@@ -87,7 +87,7 @@ class TestBoxOverlapOneToMany:
 
         assert result.tolist() == [0.0]
 
-    def test_empty_boxes_give_an_empty_result(self) -> None:
+    def test_empty_boxes_give_empty_result(self) -> None:
         """No boxes to compare with gives an empty overlap array."""
         boxes = np.empty((0, 4), dtype=np.float64)
         box = np.array([0.0, 0.0, 1.0, 1.0])
@@ -150,7 +150,7 @@ class TestBoxOverlapOneToMany:
         assert np.array_equal(boxes, boxes_before)
         assert np.array_equal(box, box_before)
 
-    def test_rejects_an_unsupported_metric(self) -> None:
+    def test_rejects_unsupported_metric(self) -> None:
         """Any metric other than IOU or IOS raises, as the general function does."""
         boxes = _random_boxes(2, seed=5)
         box = _random_boxes(1, seed=6)[0]
@@ -179,7 +179,7 @@ class TestExactArithmeticPath:
             ]
         )
 
-    def test_uniform_weights_give_the_exact_mean_box(self) -> None:
+    def test_uniform_weights_give_exact_mean_box(self) -> None:
         """Uniform members average with equal weight, without overflowing."""
         boxes = self._huge_pair()
 
@@ -196,7 +196,7 @@ class TestExactArithmeticPath:
         expected = [_exact_mean(boxes[:, column].tolist()) for column in range(4)]
         assert fused[0].tolist() == expected
 
-    def test_an_all_zero_cluster_averages_its_boxes_equally(self) -> None:
+    def test_all_zero_cluster_averages_its_boxes_equally(self) -> None:
         """Confidence weights of zero fall back to the plain exact mean."""
         boxes = self._huge_pair()
 
@@ -229,7 +229,7 @@ def test_source_weights_without_num_models_raises() -> None:
 class TestSeededShortcut:
     """Skipping late rows that can join nothing changes no result."""
 
-    def test_rejected_visit_does_not_refresh_a_cluster(self) -> None:
+    def test_rejected_visit_does_not_refresh_cluster(self) -> None:
         """A yielded row can be rejected without invalidating later eligibility."""
         rows = np.arange(2, dtype=np.intp)
         labels = np.full(2, -1, dtype=np.int64)
@@ -318,7 +318,7 @@ class TestSeededShortcut:
             np.testing.assert_array_equal(shortcut, every_row)
         assert np.any(results[0][2] < 0)
 
-    def test_a_table_above_the_size_limit_matches_every_row(
+    def test_table_above_size_limit_matches_every_row(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Beyond the allocation limit the rows are matched one by one."""
@@ -377,7 +377,7 @@ class TestSeededShortcut:
 class TestRowsLeftOutOfOtherPaths:
     """Rows left out stay out of the special arithmetic paths."""
 
-    def test_huge_integer_oriented_corners_keep_the_last_cluster(self) -> None:
+    def test_huge_integer_oriented_corners_keep_last_cluster(self) -> None:
         """A left-out row does not overwrite a single-box cluster near `2**60`."""
         square = np.array([[0, 0], [8, 0], [8, 8], [0, 8]], dtype=np.int64) * 1024
         far = np.int64(2**60)

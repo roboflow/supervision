@@ -726,25 +726,31 @@ def test_metadata_values_equal_returns_verdict_without_raising(
     assert metadata_values_equal(value_a, value_b) is expected
 
 
-class TestIsMetadataEqual:
-    """Metadata-dict comparison used by `Detections.__eq__`."""
-
-    def test_mixed_list_and_ndarray_values_are_unequal(self) -> None:
-        """A list value compared against an array value returns False, never raises."""
-        assert is_metadata_equal({"key1": [1, 2]}, {"key1": np.array([1, 2])}) is False
-
-    def test_nan_arrays_compare_equal_to_themselves(self) -> None:
-        """Identical float arrays containing NaN are reported as equal metadata."""
-        calibration = np.array([1.0, np.nan, 3.0])
-
-        assert (
-            is_metadata_equal({"calib": calibration}, {"calib": calibration.copy()})
-            is True
-        )
-
-    def test_differing_key_sets_are_unequal(self) -> None:
-        """Metadata dicts with different key sets are unequal regardless of values."""
-        assert is_metadata_equal({"key1": 1}, {"key2": 1}) is False
+@pytest.mark.parametrize(
+    ("metadata_a", "metadata_b", "expected"),
+    [
+        # List value compared against array value returns False, never raises.
+        pytest.param(
+            {"key1": [1, 2]},
+            {"key1": np.array([1, 2])},
+            False,
+            id="mixed-list-and-ndarray-unequal",
+        ),
+        pytest.param(
+            {"calib": np.array([1.0, np.nan, 3.0])},
+            {"calib": np.array([1.0, np.nan, 3.0])},
+            True,
+            id="identical-nan-arrays-equal",
+        ),
+        # Different key sets are unequal regardless of values.
+        pytest.param({"key1": 1}, {"key2": 1}, False, id="differing-key-sets"),
+    ],
+)
+def test_is_metadata_equal_returns_boolean_verdict(
+    metadata_a: dict[str, Any], metadata_b: dict[str, Any], expected: bool
+) -> None:
+    """Metadata-dict comparison used by `Detections.__eq__` yields exact boolean."""
+    assert is_metadata_equal(metadata_a, metadata_b) is expected
 
 
 def test_merge_metadata_preserves_nan_array_values() -> None:
@@ -757,58 +763,61 @@ def test_merge_metadata_preserves_nan_array_values() -> None:
 
 
 class TestMergeMetadataLenient:
-    def test_empty_list_merges_to_empty_result(self) -> None:
-        """An empty metadata list merges to an empty dict with nothing dropped."""
-        assert merge_metadata_lenient([]) == ({}, set())
+    @pytest.mark.parametrize(
+        ("metadata_list", "expected_merged", "expected_dropped"),
+        [
+            pytest.param([], {}, set(), id="empty-list"),
+            # Lone dict is returned as-is, since no key can conflict.
+            pytest.param(
+                [{"key1": 1, "key2": "a"}],
+                {"key1": 1, "key2": "a"},
+                set(),
+                id="single-dictionary",
+            ),
+            pytest.param(
+                [{"key1": 1}, {"key1": 1}, {"key1": 1}],
+                {"key1": 1},
+                set(),
+                id="uniform-keys",
+            ),
+            # Conflicts drop the key instead of raising ValueError.
+            pytest.param(
+                [{"key1": 1, "key2": "same"}, {"key1": 2, "key2": "same"}],
+                {"key2": "same"},
+                {"key1"},
+                id="conflicting-scalar",
+            ),
+            pytest.param(
+                [{"key1": np.array([1, 2])}, {"key1": np.array([3, 4])}],
+                {},
+                {"key1"},
+                id="conflicting-array",
+            ),
+            # Key missing from any dict is dropped even though it never conflicts.
+            pytest.param(
+                [{"shared": 1, "only_first": True}, {"shared": 1}],
+                {"shared": 1},
+                {"only_first"},
+                id="key-only-in-first-dictionary",
+            ),
+            pytest.param(
+                [{"shared": 1}, {"shared": 1, "only_second": True}],
+                {"shared": 1},
+                {"only_second"},
+                id="key-only-in-later-dictionary",
+            ),
+        ],
+    )
+    def test_keeps_agreeing_keys_and_reports_dropped(
+        self,
+        metadata_list: list[dict[str, Any]],
+        expected_merged: dict[str, Any],
+        expected_dropped: set[str],
+    ) -> None:
+        """Keys agreeing across every dict survive; all others are reported dropped."""
+        result = merge_metadata_lenient(metadata_list)
 
-    def test_single_dictionary_survives_unchanged(self) -> None:
-        """A lone metadata dict is returned as-is, since no key can conflict."""
-        assert merge_metadata_lenient([{"key1": 1, "key2": "a"}]) == (
-            {"key1": 1, "key2": "a"},
-            set(),
-        )
-
-    def test_uniform_keys_are_merged(self) -> None:
-        """Keys whose values agree across every dict survive the merge."""
-        metadata_list: list[dict[str, Any]] = [{"key1": 1}, {"key1": 1}, {"key1": 1}]
-
-        assert merge_metadata_lenient(metadata_list) == ({"key1": 1}, set())
-
-    def test_conflicting_scalar_is_dropped(self) -> None:
-        """A key holding different scalars across dicts is dropped, not raised on."""
-        merged, dropped = merge_metadata_lenient(
-            [{"key1": 1, "key2": "same"}, {"key1": 2, "key2": "same"}]
-        )
-
-        assert merged == {"key2": "same"}
-        assert dropped == {"key1"}
-
-    def test_conflicting_array_is_dropped(self) -> None:
-        """Differing ndarray values drop the key instead of raising ValueError."""
-        merged, dropped = merge_metadata_lenient(
-            [{"key1": np.array([1, 2])}, {"key1": np.array([3, 4])}]
-        )
-
-        assert merged == {}
-        assert dropped == {"key1"}
-
-    def test_key_present_only_in_first_dictionary_is_dropped(self) -> None:
-        """A key missing from a later dict is dropped even though it never conflicts."""
-        merged, dropped = merge_metadata_lenient(
-            [{"shared": 1, "only_first": True}, {"shared": 1}]
-        )
-
-        assert merged == {"shared": 1}
-        assert dropped == {"only_first"}
-
-    def test_key_present_only_in_later_dictionary_is_dropped(self) -> None:
-        """A key appearing first in a later dict is dropped for the same reason."""
-        merged, dropped = merge_metadata_lenient(
-            [{"shared": 1}, {"shared": 1, "only_second": True}]
-        )
-
-        assert merged == {"shared": 1}
-        assert dropped == {"only_second"}
+        assert result == (expected_merged, expected_dropped)
 
     def test_identical_nan_arrays_survive(self) -> None:
         """A float array holding NaN is uniform across slices and is not dropped."""

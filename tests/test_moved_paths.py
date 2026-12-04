@@ -120,7 +120,7 @@ class TestOldPathsForward:
 
         np.testing.assert_array_equal(result, clip_boxes(xyxy, (20, 10)))
 
-    def test_class_builds_the_new_class(self) -> None:
+    def test_class_builds_new_class(self) -> None:
         """A class named through its old path builds an instance of the new class."""
         from supervision.detection.compact_mask import CompactMask as OldCompactMask
         from supervision.detection.shapes.compact_mask import CompactMask
@@ -132,7 +132,7 @@ class TestOldPathsForward:
 
         assert isinstance(compact, CompactMask)
 
-    def test_enum_member_is_the_new_member(self) -> None:
+    def test_enum_member_is_new_member(self) -> None:
         """An enum member read through the old path is the new enum's member."""
         from supervision.detection.overlap.iou import OverlapMetric
         from supervision.detection.utils.iou import OverlapMetric as OldOverlapMetric

@@ -113,7 +113,7 @@ def test_from_ultralytics_segmentation_only_without_masks_returns_empty() -> Non
 class TestFromUltralyticsSemanticSegmentation:
     """Detections.from_ultralytics for Ultralytics semantic segmentation results."""
 
-    def test_each_named_class_in_the_map_becomes_one_detection(self) -> None:
+    def test_each_named_class_in_map_becomes_one_detection(self) -> None:
         """Every class present gets one mask; the `255` ignore label is skipped."""
         class_map = np.array(
             [[0, 0, 2, 2], [0, 0, 2, 2], [255, 255, 0, 0]], dtype=np.uint8
@@ -130,16 +130,55 @@ class TestFromUltralyticsSemanticSegmentation:
         )
         assert det.confidence is None
 
-    def test_single_class_map_keeps_its_foreground(self) -> None:
-        """A single-class model marks its class with `1` over a `0` background."""
-        class_map = np.array([[0, 1, 1], [0, 0, 1]], dtype=np.uint8)
-        results = _semantic_results(class_map, names={0: "crack"})
+    @pytest.mark.parametrize(
+        ("class_map", "names", "expected_class_id", "mask_values", "expected_names"),
+        [
+            # Single-class model marks its class with `1` over `0` background.
+            pytest.param(
+                np.array([[0, 1, 1], [0, 0, 1]], dtype=np.uint8),
+                {0: "crack"},
+                [0],
+                [1],
+                ["crack"],
+                id="single-class-foreground",
+            ),
+            # Any ID missing from `names` is skipped, not only `255` ignore label.
+            pytest.param(
+                np.array([[0, 7], [2, 2]], dtype=np.uint8),
+                {0: "road", 2: "person"},
+                [0, 2],
+                [0, 2],
+                ["road", "person"],
+                id="unnamed-id-other-than-255",
+            ),
+            # Single-class model keeps only `1` pixels, not other positive IDs.
+            pytest.param(
+                np.array([[0, 1, 2], [2, 1, 0]], dtype=np.uint8),
+                {0: "crack"},
+                [0],
+                [1],
+                ["crack"],
+                id="single-class-ignores-other-ids",
+            ),
+        ],
+    )
+    def test_masks_only_named_foreground_ids(
+        self,
+        class_map: np.ndarray,
+        names: dict[int, str],
+        expected_class_id: list[int],
+        mask_values: list[int],
+        expected_names: list[str],
+    ) -> None:
+        """Each named foreground class yields one mask; other map IDs are skipped."""
+        results = _semantic_results(class_map, names=names)
 
         det = Detections.from_ultralytics(results)
 
-        np.testing.assert_array_equal(det.class_id, [0])
-        np.testing.assert_array_equal(det.mask, [class_map == 1])
-        np.testing.assert_array_equal(det.data[CLASS_NAME_DATA_FIELD], ["crack"])
+        np.testing.assert_array_equal(det.class_id, expected_class_id)
+        expected_mask = class_map == np.array(mask_values)[:, None, None]
+        np.testing.assert_array_equal(det.mask, expected_mask)
+        np.testing.assert_array_equal(det.data[CLASS_NAME_DATA_FIELD], expected_names)
 
     def test_map_without_named_classes_returns_empty_detections(self) -> None:
         """A map holding only background and ignore labels yields no detections."""
@@ -154,26 +193,6 @@ class TestFromUltralyticsSemanticSegmentation:
         assert det.confidence is not None
         assert det.confidence.shape == (0,)
         assert len(det.data[CLASS_NAME_DATA_FIELD]) == 0
-
-    def test_unnamed_id_other_than_255_is_skipped(self) -> None:
-        """Any ID missing from `names` is skipped, not only the `255` ignore label."""
-        class_map = np.array([[0, 7], [2, 2]], dtype=np.uint8)
-        results = _semantic_results(class_map, names={0: "road", 2: "person"})
-
-        det = Detections.from_ultralytics(results)
-
-        np.testing.assert_array_equal(det.class_id, [0, 2])
-        np.testing.assert_array_equal(det.mask, [class_map == 0, class_map == 2])
-
-    def test_single_class_map_ignores_ids_other_than_one(self) -> None:
-        """A single-class model keeps only the `1` pixels, not other positive IDs."""
-        class_map = np.array([[0, 1, 2], [2, 1, 0]], dtype=np.uint8)
-        results = _semantic_results(class_map, names={0: "crack"})
-
-        det = Detections.from_ultralytics(results)
-
-        np.testing.assert_array_equal(det.class_id, [0])
-        np.testing.assert_array_equal(det.mask, [class_map == 1])
 
     @pytest.mark.parametrize("backend", ["numpy", "tensor"])
     @pytest.mark.parametrize(
@@ -215,7 +234,7 @@ class TestFromUltralyticsSemanticSegmentation:
             ),
         ],
     )
-    def test_keeps_255_as_a_class_on_models_with_256_or_more_classes(
+    def test_keeps_255_as_class_on_models_with_256_or_more_classes(
         self,
         class_map: np.ndarray,
         class_count: int,
@@ -242,7 +261,7 @@ class TestFromUltralyticsSemanticSegmentation:
             ),
         ],
     )
-    def test_rejects_map_that_is_not_two_dimensional_integer(
+    def test_rejects_map_is_not_two_dimensional_integer(
         self, class_map: np.ndarray
     ) -> None:
         """A batched or non-integer map raises instead of failing late or losing IDs."""
@@ -1322,6 +1341,13 @@ def _peak_traced_detection_bytes(
     return detections, peak_bytes - baseline_bytes
 
 
+def _jpeg_b64(array: np.ndarray) -> str:
+    """Encode an integer array as a base64 JPEG, which is not a supported map."""
+    buffer = io.BytesIO()
+    Image.fromarray(array).save(buffer, format="JPEG")
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
 class TestDetectionsFromSemanticSegmentation:
     """Detections.from_semantic_segmentation builds one detection per class id."""
 
@@ -1366,12 +1392,42 @@ class TestDetectionsFromSemanticSegmentation:
             detections.mask, [self.LABEL_MAP == 1, self.LABEL_MAP == 2]
         )
 
-    def test_accepts_integer_array(self) -> None:
-        """An in-process integer label array needs no PNG decoding."""
-        detections = Detections.from_semantic_segmentation(self.LABEL_MAP)
+    @pytest.mark.parametrize(
+        ("segmentation", "options", "expected_class_id"),
+        [
+            # In-process integer label array needs no PNG decoding.
+            pytest.param(LABEL_MAP, {}, [1, 2], id="integer-array"),
+            # 16-bit PNG keeps class ids which do not fit in 8 bits.
+            pytest.param(
+                _png_b64(np.array([[0, 300], [300, 7]], dtype=np.uint16)),
+                {},
+                [7, 300],
+                id="16-bit-png-ids-above-255",
+            ),
+            # Without `split_components`, every patch of class stays in one detection.
+            pytest.param(
+                PATCH_MAP, {}, [1, 2, 3], id="default-one-detection-per-class"
+            ),
+            # `background_id=None` also splits background into its patches.
+            pytest.param(
+                np.array([[0, 1, 0]], dtype=np.uint8),
+                {"background_id": None, "split_components": True},
+                [0, 0, 1],
+                id="split-keeps-requested-background-patches",
+            ),
+        ],
+    )
+    def test_returns_expected_class_ids(
+        self,
+        segmentation: Any,
+        options: dict[str, Any],
+        expected_class_id: list[int],
+    ) -> None:
+        """Detection class ids follow label values, background and split options."""
+        detections = Detections.from_semantic_segmentation(segmentation, **options)
 
         assert detections.class_id is not None
-        assert np.array_equal(detections.class_id, [1, 2])
+        assert np.array_equal(detections.class_id, expected_class_id)
 
     def test_keeps_background_when_background_id_is_none(self) -> None:
         """`background_id=None` keeps every class, background included."""
@@ -1385,13 +1441,55 @@ class TestDetectionsFromSemanticSegmentation:
             detections.data["class_name"], ["background", "road", "car"]
         )
 
-    def test_names_unlisted_class_by_its_id(self) -> None:
-        """A class missing from `class_map` is named by its id as text."""
-        detections = Detections.from_semantic_segmentation(
-            self.LABEL_MAP, class_map={"1": "road"}
-        )
+    @pytest.mark.parametrize(
+        ("segmentation", "options", "expected_names"),
+        [
+            # Class missing from `class_map` is named by its id as text.
+            pytest.param(
+                LABEL_MAP,
+                {"class_map": {"1": "road"}},
+                ["road", "2"],
+                id="unlisted-class-named-by-id",
+            ),
+            # Hugging Face configs hold `id2label` with integer keys. Matching them
+            # only as text would silently name every class by its id.
+            pytest.param(
+                LABEL_MAP,
+                {"class_map": {1: "road", 2: "car"}},
+                ["road", "car"],
+                id="integer-keys",
+            ),
+            # Every patch carries class name of class it was split from.
+            pytest.param(
+                PATCH_MAP,
+                {"class_map": {"1": "water"}, "split_components": True},
+                ["water", "water", "2", "3"],
+                id="split-patches-keep-class-name",
+            ),
+            # Explicit `class_map` wins over one inside whole result.
+            pytest.param(
+                {
+                    "predictions": {
+                        "segmentation_mask": _png_b64(LABEL_MAP),
+                        "class_map": CLASS_MAP,
+                    }
+                },
+                {"class_map": {"1": "lane", "2": "truck"}},
+                ["lane", "truck"],
+                id="explicit-map-overrides-whole-result",
+            ),
+        ],
+    )
+    def test_names_detections_from_class_map(
+        self,
+        segmentation: Any,
+        options: dict[str, Any],
+        expected_names: list[str],
+    ) -> None:
+        """Class names come from given `class_map`, falling back to class id text."""
+        detections = Detections.from_semantic_segmentation(segmentation, **options)
 
-        assert np.array_equal(detections.data["class_name"], ["road", "2"])
+        assert np.array_equal(detections.data["class_name"], expected_names)
 
     def test_confidence_is_class_mean_over_255(self) -> None:
         """Confidence is each class's mean 8-bit confidence divided by 255."""
@@ -1451,15 +1549,6 @@ class TestDetectionsFromSemanticSegmentation:
         np.testing.assert_array_equal(
             detections.mask, label_map == class_ids[:, None, None]
         )
-
-    def test_keeps_ids_above_255_from_a_16_bit_png(self) -> None:
-        """A 16-bit PNG keeps class ids that do not fit in 8 bits."""
-        label_map = np.array([[0, 300], [300, 7]], dtype=np.uint16)
-
-        detections = Detections.from_semantic_segmentation(_png_b64(label_map))
-
-        assert detections.class_id is not None
-        assert np.array_equal(detections.class_id, [7, 300])
 
     def test_decodes_one_bit_png_as_class_ids_zero_and_one(self) -> None:
         """A one-bit PNG, which Pillow reads as booleans, holds class ids 0 and 1."""
@@ -1580,23 +1669,6 @@ class TestDetectionsFromSemanticSegmentation:
         assert detections.class_id is not None
         assert np.count_nonzero(detections.class_id == 3) == 1
 
-    def test_split_components_default_keeps_one_detection_per_class(self) -> None:
-        """Without `split_components`, every patch of a class stays in one detection."""
-        detections = Detections.from_semantic_segmentation(self.PATCH_MAP)
-
-        assert detections.class_id is not None
-        assert np.array_equal(detections.class_id, [1, 2, 3])
-
-    def test_split_components_names_each_patch_after_its_class(self) -> None:
-        """Every patch carries the class name of the class it was split from."""
-        detections = Detections.from_semantic_segmentation(
-            self.PATCH_MAP, class_map={"1": "water"}, split_components=True
-        )
-
-        assert np.array_equal(
-            detections.data["class_name"], ["water", "water", "2", "3"]
-        )
-
     def test_split_components_scores_each_patch_by_its_own_pixels(self) -> None:
         """Confidence is the mean over the pixels of that patch, not of its class."""
         confidence_map = np.full(self.PATCH_MAP.shape, 255, dtype=np.uint8)
@@ -1706,17 +1778,6 @@ class TestDetectionsFromSemanticSegmentation:
         assert detections.mask[0, 0, 5]
         assert detections.mask[1, 2, 4]
 
-    def test_split_components_keeps_background_patches_when_requested(self) -> None:
-        """`background_id=None` also splits the background into its patches."""
-        label_map = np.array([[0, 1, 0]], dtype=np.uint8)
-
-        detections = Detections.from_semantic_segmentation(
-            label_map, background_id=None, split_components=True
-        )
-
-        assert detections.class_id is not None
-        assert np.array_equal(detections.class_id, [0, 0, 1])
-
     def test_split_components_on_background_only_map_is_empty(self) -> None:
         """A map holding only the background still yields no detections."""
         detections = Detections.from_semantic_segmentation(
@@ -1755,18 +1816,6 @@ class TestDetectionsFromSemanticSegmentation:
         assert len(detections) == 300
         assert peak_bytes < dense_masks_bytes * 3 // 2
 
-    def test_names_classes_from_integer_keys(self) -> None:
-        """An integer-keyed `id2label` names classes like a text-keyed `class_map`.
-
-        Hugging Face configs hold `id2label` with integer keys. Matching them only as
-        text would silently name every class by its id.
-        """
-        detections = Detections.from_semantic_segmentation(
-            self.LABEL_MAP, class_map={1: "road", 2: "car"}
-        )
-
-        assert np.array_equal(detections.data["class_name"], ["road", "car"])
-
     @pytest.mark.parametrize(
         "wrap",
         [
@@ -1803,24 +1852,11 @@ class TestDetectionsFromSemanticSegmentation:
         assert np.array_equal(detections.data["class_name"], ["road", "car"])
         assert np.allclose(detections.confidence, [1.0, 100 / 255])
 
-    def test_explicit_class_map_overrides_whole_result(self) -> None:
-        """An explicit `class_map` wins over the one inside a whole result."""
-        result = {
-            "predictions": {
-                "segmentation_mask": _png_b64(self.LABEL_MAP),
-                "class_map": self.CLASS_MAP,
-            }
-        }
-
-        detections = Detections.from_semantic_segmentation(
-            result, class_map={"1": "lane", "2": "truck"}
-        )
-
-        assert np.array_equal(detections.data["class_name"], ["lane", "truck"])
-
     @pytest.mark.parametrize(
         ("segmentation_result", "message"),
         [
+            # Input holding no map: error says what to pass. Opaque `AttributeError`
+            # from deep inside decoder gave no hint of expected input.
             pytest.param(None, "segmentation_mask", id="none"),
             pytest.param(object(), "segmentation_mask", id="unknown-object"),
             pytest.param({"image": {}}, "segmentation_mask", id="dict-without-mask"),
@@ -1830,39 +1866,7 @@ class TestDetectionsFromSemanticSegmentation:
                 id="object-detection-result",
             ),
             pytest.param([{}], "single result", id="list-of-results"),
-        ],
-    )
-    def test_rejects_input_without_a_map(
-        self, segmentation_result: Any, message: str
-    ) -> None:
-        """Input holding no map raises a ValueError that says what to pass.
-
-        An opaque `AttributeError` from deep inside the decoder gave no hint of the
-        expected input.
-        """
-        with pytest.raises(ValueError, match=message):
-            Detections.from_semantic_segmentation(segmentation_result)
-
-    @pytest.mark.parametrize(
-        "confidence_mask",
-        [
-            pytest.param(np.zeros((2, 3), dtype=np.float32), id="float-map"),
-            pytest.param({"a": 1}, id="dict"),
-            pytest.param(_png_b64(np.zeros((2, 3), dtype=bool)), id="one-bit-png"),
-        ],
-    )
-    def test_undecodable_confidence_error_names_confidence_mask(
-        self, confidence_mask: Any
-    ) -> None:
-        """A bad confidence map raises an error naming `confidence_mask`."""
-        with pytest.raises(ValueError, match="confidence_mask"):
-            Detections.from_semantic_segmentation(
-                self.LABEL_MAP, confidence_mask=confidence_mask
-            )
-
-    @pytest.mark.parametrize(
-        ("segmentation_mask", "message"),
-        [
+            # Map which cannot become integer (H, W) label map.
             pytest.param("data:image/png;base64,AAAA", "not valid base64", id="uri"),
             pytest.param(
                 base64.b64encode(b"not a png").decode(),
@@ -1879,47 +1883,61 @@ class TestDetectionsFromSemanticSegmentation:
                 "single-channel integer",
                 id="float-map",
             ),
+            # Encoded label maps must use documented lossless PNG format.
+            pytest.param(_jpeg_b64(LABEL_MAP), "PNG", id="base64-jpeg"),
+            # Unrepresentable class IDs raise clear error instead of wrapping.
+            pytest.param(
+                np.array([[2**63]], dtype=np.uint64),
+                "int64",
+                id="unsigned-class-id-above-int64",
+            ),
         ],
     )
-    def test_rejects_undecodable_map(
-        self, segmentation_mask: Any, message: str
+    def test_rejects_unusable_label_map(
+        self, segmentation_result: Any, message: str
     ) -> None:
-        """A map that cannot become an integer (H, W) label map raises ValueError."""
+        """Input without usable integer label map raises descriptive ValueError."""
         with pytest.raises(ValueError, match=message):
-            Detections.from_semantic_segmentation(segmentation_mask)
+            Detections.from_semantic_segmentation(segmentation_result)
 
-    def test_rejects_confidence_of_another_shape(self) -> None:
-        """A confidence mask of another shape raises instead of misaligning."""
-        with pytest.raises(ValueError, match="same shape"):
+    @pytest.mark.parametrize(
+        ("confidence_mask", "message"),
+        [
+            # Undecodable confidence map raises error naming `confidence_mask`.
+            pytest.param(
+                np.zeros((2, 3), dtype=np.float32), "confidence_mask", id="float-map"
+            ),
+            pytest.param({"a": 1}, "confidence_mask", id="dict"),
+            pytest.param(
+                _png_b64(np.zeros((2, 3), dtype=bool)),
+                "confidence_mask",
+                id="one-bit-png",
+            ),
+            # Another shape raises instead of misaligning.
+            pytest.param(
+                np.zeros((3, 3), dtype=np.uint8), "same shape", id="another-shape"
+            ),
+            # Values outside 8-bit range cannot produce valid scores.
+            pytest.param(
+                np.full(LABEL_MAP.shape, -1, dtype=np.int16),
+                r"confidence_mask.*0.*255",
+                id="below-eight-bit-range",
+            ),
+            pytest.param(
+                np.full(LABEL_MAP.shape, 256, dtype=np.int16),
+                r"confidence_mask.*0.*255",
+                id="above-eight-bit-range",
+            ),
+        ],
+    )
+    def test_rejects_unusable_confidence_mask(
+        self, confidence_mask: Any, message: str
+    ) -> None:
+        """Bad confidence map raises ValueError explaining what is wrong."""
+        with pytest.raises(ValueError, match=message):
             Detections.from_semantic_segmentation(
-                self.LABEL_MAP, confidence_mask=np.zeros((3, 3), dtype=np.uint8)
+                self.LABEL_MAP, confidence_mask=confidence_mask
             )
-
-    def test_rejects_base64_jpeg(self) -> None:
-        """Encoded label maps must use the documented lossless PNG format."""
-        buffer = io.BytesIO()
-        Image.fromarray(self.LABEL_MAP).save(buffer, format="JPEG")
-        encoded = base64.b64encode(buffer.getvalue()).decode()
-
-        with pytest.raises(ValueError, match="PNG"):
-            Detections.from_semantic_segmentation(encoded)
-
-    @pytest.mark.parametrize("value", [-1, 256])
-    def test_rejects_confidence_outside_eight_bit_range(self, value: int) -> None:
-        """Confidence values outside the 8-bit range cannot produce valid scores."""
-        confidence = np.full(self.LABEL_MAP.shape, value, dtype=np.int16)
-
-        with pytest.raises(ValueError, match=r"confidence_mask.*0.*255"):
-            Detections.from_semantic_segmentation(
-                self.LABEL_MAP, confidence_mask=confidence
-            )
-
-    def test_rejects_unsigned_class_id_above_int64(self) -> None:
-        """Unrepresentable class IDs raise a clear error instead of wrapping."""
-        labels = np.array([[2**63]], dtype=np.uint64)
-
-        with pytest.raises(ValueError, match="int64"):
-            Detections.from_semantic_segmentation(labels)
 
     @pytest.mark.parametrize("value", [0, 255])
     def test_accepts_confidence_boundaries(self, value: int) -> None:

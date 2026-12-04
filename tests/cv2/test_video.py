@@ -426,23 +426,21 @@ def test_opencv_encoder_options_match_opencv_rate_control(
     }
 
 
-def test_opencv_encoder_options_leave_libx264_at_its_crf_default() -> None:
-    """H.264 keeps libx264's own CRF 23 rate control, as `cv2.VideoWriter` does."""
-    assert _opencv_encoder_options("libx264", 30.0, (96, 64)) == {}
-
-
 @pytest.mark.parametrize(
     ("codec", "fps", "frame_size"),
     [
+        # H.264 keeps libx264's own CRF 23 rate control, as `cv2.VideoWriter` does.
+        pytest.param("libx264", 30.0, (96, 64), id="libx264-crf-default"),
+        # A bit rate that truncates to zero must set nothing, as it aborts FFmpeg.
         pytest.param("mpeg4", 0.0, (96, 64), id="zero-fps"),
         pytest.param("mjpeg", 0.0, (96, 64), id="zero-fps-mjpeg"),
         pytest.param("mpeg4", 1e-4, (2, 2), id="rate-rounds-to-zero"),
     ],
 )
-def test_opencv_encoder_options_skip_a_zero_bit_rate(
+def test_opencv_encoder_options_set_nothing(
     codec: str, fps: float, frame_size: tuple[int, int]
 ) -> None:
-    """A bit rate that truncates to zero sets nothing, as it aborts FFmpeg."""
+    """No rate control is set for libx264 or for a bit rate truncating to zero."""
     assert _opencv_encoder_options(codec, fps, frame_size) == {}
 
 
@@ -462,7 +460,7 @@ def test_fallback_writer_applies_opencv_encoder_options(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("fps", [0.0, -30.0, float("nan"), float("inf")])
-def test_fallback_writer_rejects_a_frame_rate_that_is_not_positive(
+def test_fallback_writer_rejects_frame_rate_is_not_positive(
     tmp_path: Path, fps: float
 ) -> None:
     """A writer refuses fps <= 0 or non-finite fps and stays closed, as OpenCV does.

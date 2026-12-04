@@ -163,7 +163,7 @@ class TestMeanAveragePrecisionLimits:
     @pytest.mark.parametrize(
         "target", [MetricTarget.MASKS, MetricTarget.ORIENTED_BOUNDING_BOXES]
     )
-    def test_other_detection_targets_use_the_configured_cap(
+    def test_other_detection_targets_use_configured_cap(
         self, target: MetricTarget
     ) -> None:
         """Mask and oriented-box metrics retain more than 100 correct instances."""
@@ -257,7 +257,7 @@ class TestMeanAveragePrecisionLimits:
         with pytest.raises(ValueError, match="max_detection_thresholds"):
             MeanAveragePrecision(max_detection_thresholds=thresholds)
 
-    def test_configuration_is_copied_from_the_callers_list(self) -> None:
+    def test_configuration_is_copied_from_callers_list(self) -> None:
         """Later caller mutations do not change the metric being computed."""
         thresholds = [1, 10, 1000]
         metric = MeanAveragePrecision(max_detection_thresholds=thresholds)

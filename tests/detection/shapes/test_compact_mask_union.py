@@ -191,7 +191,7 @@ class TestCompactMaskUnion:
 
     @_forbid_to_dense
     @_forbid_crop
-    def test_splits_a_foreground_run_larger_than_int32(self) -> None:
+    def test_splits_foreground_run_larger_than_int32(self) -> None:
         """Adjacent solid crops form a huge foreground run without pixel allocation."""
         compact = CompactMask(
             rles=[np.array([0, 1_250_000_000], dtype=np.int32)] * 2,

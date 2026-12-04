@@ -67,7 +67,7 @@ class TestRemapClasses:
         assert class_names.tolist() == ["animal", "animal", "bird", "car"]
         assert result.class_id.tolist() == [0, 0, 1, 2]
 
-    def test_drops_detections_outside_the_classes(self, animals: Detections) -> None:
+    def test_drops_detections_outside_classes(self, animals: Detections) -> None:
         """Without a mapping, only detections named in the target classes remain."""
         # Act
         result = animals.remap_classes(["car"])
@@ -107,7 +107,7 @@ class TestRemapClasses:
         assert isinstance(result.mask, np.ndarray)
         assert np.array_equal(result.mask, animals.mask[[0, 3]])
 
-    def test_does_not_modify_the_input(self, animals: Detections) -> None:
+    def test_does_not_modify_input(self, animals: Detections) -> None:
         """The source detections keep their original ids and names."""
         # Act
         animals.remap_classes(["animal"], class_name_mapping={"dog": "animal"})
@@ -202,7 +202,7 @@ class TestRemapClasses:
                 ["a", "b"], {0: 1}, TypeError, "class ids are not supported", id="ids"
             ),
             pytest.param(
-                ["car"], ["dog"], TypeError, "must be a mapping", id="not-a-mapping"
+                ["car"], ["dog"], TypeError, "must be a mapping", id="not-mapping"
             ),
         ],
     )

@@ -272,7 +272,7 @@ def test_preserves_yolo_source_metadata_in_both_halves(
         pytest.param(_key_points_dataset, KeyPointsDataset.merge, id="key-points"),
     ],
 )
-def test_dataset_merge_rejects_a_repeated_image_path(
+def test_dataset_merge_rejects_repeated_image_path(
     build_dataset: Callable[[list[str]], _DatasetT],
     merge: Callable[[list[_DatasetT]], _DatasetT],
 ) -> None:

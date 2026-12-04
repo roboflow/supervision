@@ -1001,7 +1001,7 @@ class TestPascalVocBoxExtent:
         assert detections.xyxy[0].tolist() == [29.0, 29.0, 70.0, 70.0]
         assert detections.area[0] > 0
 
-    def test_exports_a_reversed_box_with_ordered_corners(self) -> None:
+    def test_exports_reversed_box_with_ordered_corners(self) -> None:
         """Export preserves the rectangle with ordered corners in VOC convention."""
         xyxy = np.array([70, 70, 30, 30], dtype=np.float32)
 
@@ -1151,23 +1151,43 @@ class TestPascalVocDevkitBndbox:
     @pytest.mark.parametrize(
         ("xyxy", "expected_bndbox"),
         [
-            pytest.param([0, 0, 37, 29], ["1", "1", "37", "29"], id="box-at-origin"),
             pytest.param(
-                [10, 20, 40, 60], ["11", "21", "40", "60"], id="coco-box-10-20-30-40"
+                np.array([0, 0, 37, 29], dtype=np.float32),
+                ["1", "1", "37", "29"],
+                id="box-at-origin",
             ),
-            pytest.param([0, 0, 100, 80], ["1", "1", "100", "80"], id="full-image"),
+            pytest.param(
+                np.array([10, 20, 40, 60], dtype=np.float32),
+                ["11", "21", "40", "60"],
+                id="coco-box-10-20-30-40",
+            ),
+            pytest.param(
+                np.array([0, 0, 100, 80], dtype=np.float32),
+                ["1", "1", "100", "80"],
+                id="full-image",
+            ),
+            # A COCO box at x=10, y=20, w=30, h=40, held as integers.
+            pytest.param(
+                np.array([10, 20, 40, 60]),
+                ["11", "21", "40", "60"],
+                id="integer-dtype-box",
+            ),
+            # A box under one pixel wide clamps to a one-pixel extent, never inverts.
+            pytest.param(
+                np.array([10.25, 20.25, 10.40, 20.40]),
+                ["11", "21", "11", "21"],
+                id="subpixel-box-clamped",
+            ),
         ],
     )
-    def test_export_offsets_only_min_corner(
-        self, xyxy: list[float], expected_bndbox: list[str]
+    def test_export_writes_devkit_bndbox(
+        self, xyxy: np.ndarray, expected_bndbox: list[str]
     ) -> None:
-        """Export adds one to xmin and ymin only; xmax and ymax are unchanged."""
-        element = object_to_pascal_voc(
-            xyxy=np.array(xyxy, dtype=np.float32), name="box"
-        )
+        """Export adds one to xmin and ymin only, never inverting subpixel bounds."""
+        element = object_to_pascal_voc(xyxy=xyxy, name="box")
 
         actual = [
-            element.findtext(f"bndbox/{tag}")
+            _findtext(element, f"bndbox/{tag}")
             for tag in ("xmin", "ymin", "xmax", "ymax")
         ]
         assert actual == expected_bndbox
@@ -1277,17 +1297,6 @@ class TestPascalVocDevkitBndbox:
 class TestPascalVocDevkitConvention:
     """VOC indices are 1-based and inclusive: only xmin/ymin carry the offset."""
 
-    def test_writes_devkit_box_extents(self) -> None:
-        """A COCO box at x=10, y=20, w=30, h=40 is written as 11, 21, 40, 60."""
-        element = object_to_pascal_voc(np.array([10, 20, 40, 60]), name="box")
-
-        actual = [
-            _findtext(element, f"bndbox/{tag}")
-            for tag in ("xmin", "ymin", "xmax", "ymax")
-        ]
-
-        assert actual == ["11", "21", "40", "60"]
-
     def test_reads_devkit_box_extents(self) -> None:
         """A devkit-encoded box loads with its maximum corner unchanged."""
         root = ElementTree.fromstring(
@@ -1308,7 +1317,7 @@ class TestPascalVocDevkitConvention:
             pytest.param([0, 0, 100, 100], id="whole-image"),
         ],
     )
-    def test_export_then_load_returns_the_same_box(self, xyxy: list[int]) -> None:
+    def test_export_then_load_returns_same_box(self, xyxy: list[int]) -> None:
         """Boxes survive a VOC export and reload without growing by a pixel."""
         detections = _create_detections(xyxy=[xyxy], class_id=[0])
         xml_string = detections_to_pascal_voc(
@@ -1353,16 +1362,3 @@ class TestPascalVocDevkitConvention:
         assert bndbox == [4, 3, 16, 11]
         assert bndbox[2] >= np.max(polygon[:, 0])
         assert bndbox[3] >= np.max(polygon[:, 1])
-
-    def test_subpixel_box_never_exports_inverted_bounds(self) -> None:
-        """A box under one pixel wide clamps to a one-pixel extent, never inverts."""
-        element = object_to_pascal_voc(
-            np.array([10.25, 20.25, 10.75, 20.75]), name="box"
-        )
-
-        actual = [
-            _findtext(element, f"bndbox/{tag}")
-            for tag in ("xmin", "ymin", "xmax", "ymax")
-        ]
-
-        assert actual == ["11", "21", "11", "21"]

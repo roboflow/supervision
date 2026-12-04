@@ -98,7 +98,7 @@ class TestDeprecatedKernelsDelegate:
 
     @pytest.mark.parametrize(("public", "private", "required"), _NMS_CASES)
     @pytest.mark.parametrize("tuning", _NMS_TUNING)
-    def test_positional_arguments_reach_the_kernel(
+    def test_positional_arguments_reach_kernel(
         self,
         public: Callable[..., Any],
         private: Callable[..., Any],
@@ -115,7 +115,7 @@ class TestDeprecatedKernelsDelegate:
 
     @pytest.mark.parametrize(("public", "private", "required"), _NMS_CASES)
     @pytest.mark.parametrize("tuning", _NMS_TUNING)
-    def test_keyword_arguments_reach_the_kernel(
+    def test_keyword_arguments_reach_kernel(
         self,
         public: Callable[..., Any],
         private: Callable[..., Any],

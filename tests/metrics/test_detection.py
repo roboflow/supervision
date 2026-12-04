@@ -79,6 +79,13 @@ def _mask_detections(
     )
 
 
+def _empty_detections_with_class_id() -> Detections:
+    """Build `Detections.empty()` carrying an empty integer `class_id`."""
+    detections = Detections.empty()
+    detections.class_id = np.array([], dtype=np.int64)
+    return detections
+
+
 class TestDetectionMetrics:
     """Verify that detection metrics are computed accurately.
 
@@ -1629,90 +1636,90 @@ class TestDetectionMetrics:
 class TestSplitDetectionsByOutcome:
     """Tests for _split_detections_by_outcome matching and filtering logic."""
 
-    def test_confidence_none_all_survive(self) -> None:
-        """Predictions with no confidence score pass threshold regardless."""
-        predictions = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            confidence=None,
-            class_id=np.array([0]),
+    @pytest.mark.parametrize(
+        ("predictions", "targets", "iou_threshold", "expected_counts"),
+        [
+            # Predictions with no confidence score pass threshold regardless.
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    confidence=None,
+                    class_id=np.array([0]),
+                ),
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    class_id=np.array([0]),
+                ),
+                0.5,
+                (1, 0, 0),
+                id="confidence-none-survives",
+            ),
+            # Predictions below conf_threshold are excluded, leaving only FN.
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    confidence=np.array([0.2]),
+                    class_id=np.array([0]),
+                ),
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    class_id=np.array([0]),
+                ),
+                0.5,
+                (0, 0, 1),
+                id="below-confidence-threshold-leaves-fn",
+            ),
+            # Spatially overlapping but class-mismatched pair gives FP + FN.
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    confidence=np.array([0.9]),
+                    class_id=np.array([0]),
+                ),
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    class_id=np.array([1]),
+                ),
+                0.0,
+                (0, 1, 1),
+                id="cross-class-spatial-match-is-fp-and-fn",
+            ),
+            pytest.param(
+                _empty_detections_with_class_id(),
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32),
+                    class_id=np.array([0, 1]),
+                ),
+                0.5,
+                (0, 0, 2),
+                id="empty-predictions-all-fn",
+            ),
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    confidence=np.array([0.9]),
+                    class_id=np.array([0]),
+                ),
+                _empty_detections_with_class_id(),
+                0.5,
+                (0, 1, 0),
+                id="empty-targets-all-fp",
+            ),
+        ],
+    )
+    def test_counts_each_outcome(
+        self,
+        predictions: Detections,
+        targets: Detections,
+        iou_threshold: float,
+        expected_counts: tuple[int, int, int],
+    ) -> None:
+        """Matching and confidence filtering decide TP, FP and FN counts."""
+        tp, fp, fn = _split_detections_by_outcome(
+            predictions, targets, 0.5, iou_threshold
         )
-        targets = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            class_id=np.array([0]),
-        )
 
-        tp, fp, fn = _split_detections_by_outcome(predictions, targets, 0.5, 0.5)
-
-        assert len(tp) == 1
-        assert len(fp) == 0
-        assert len(fn) == 0
-
-    def test_all_below_threshold_returns_zero_tp(self) -> None:
-        """Predictions below conf_threshold are excluded, leaving only FN."""
-        predictions = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            confidence=np.array([0.2]),
-            class_id=np.array([0]),
-        )
-        targets = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            class_id=np.array([0]),
-        )
-
-        tp, fp, fn = _split_detections_by_outcome(predictions, targets, 0.5, 0.5)
-
-        assert len(tp) == 0
-        assert len(fp) == 0
-        assert len(fn) == 1
-
-    def test_cross_class_spatial_match(self) -> None:
-        """Spatially overlapping but class-mismatched pair → FP + FN."""
-        predictions = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            confidence=np.array([0.9]),
-            class_id=np.array([0]),
-        )
-        targets = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            class_id=np.array([1]),
-        )
-
-        tp, fp, fn = _split_detections_by_outcome(predictions, targets, 0.5, 0.0)
-
-        assert len(tp) == 0
-        assert len(fp) == 1
-        assert len(fn) == 1
-
-    def test_empty_predictions_all_fn(self) -> None:
-        """Zero predictions → every target becomes a false negative."""
-        predictions = Detections.empty()
-        predictions.class_id = np.array([], dtype=np.int64)
-        targets = Detections(
-            xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32),
-            class_id=np.array([0, 1]),
-        )
-
-        tp, fp, fn = _split_detections_by_outcome(predictions, targets, 0.5, 0.5)
-
-        assert len(tp) == 0
-        assert len(fp) == 0
-        assert len(fn) == 2
-
-    def test_empty_targets_all_fp(self) -> None:
-        """Zero targets → every prediction becomes a false positive."""
-        predictions = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            confidence=np.array([0.9]),
-            class_id=np.array([0]),
-        )
-        targets = Detections.empty()
-        targets.class_id = np.array([], dtype=np.int64)
-
-        tp, fp, fn = _split_detections_by_outcome(predictions, targets, 0.5, 0.5)
-
-        assert len(tp) == 0
-        assert len(fp) == 1
-        assert len(fn) == 0
+        assert (len(tp), len(fp), len(fn)) == expected_counts
 
     @pytest.mark.parametrize(
         ("predictions", "targets"),
@@ -1943,32 +1950,6 @@ class TestConfusionMatrixMasks:
         np.testing.assert_array_equal(cm_masks.matrix, [[0, 1], [1, 0]])
         np.testing.assert_array_equal(cm_boxes.matrix, [[1, 0], [0, 0]])
 
-    def test_multiclass_misclassification_and_stray_prediction(self) -> None:
-        """Overlapping masks with different classes count as a misclassification, a
-        matching mask as TP and a mask far from every target as FP."""
-        targets = _mask_detections([[2, 2, 12, 12], [18, 18, 28, 28]], class_id=[0, 1])
-        predictions = _mask_detections(
-            [[2, 2, 12, 12], [18, 18, 28, 28], [2, 20, 8, 30]],
-            class_id=[1, 1, 0],
-            confidence=[0.9, 0.8, 0.7],
-        )
-
-        cm = ConfusionMatrix.from_detections(
-            predictions=[predictions],
-            targets=[targets],
-            classes=["cat", "dog"],
-            metric_target=MetricTarget.MASKS,
-        )
-
-        np.testing.assert_array_equal(
-            cm.matrix,
-            [
-                [0, 1, 0],  # cat target predicted as dog
-                [0, 1, 0],  # dog target matched
-                [1, 0, 0],  # stray cat prediction
-            ],
-        )
-
     def test_iou_threshold_applies_to_mask_iou(self) -> None:
         """A 10x3 strip of a 10x10 target has mask IoU 0.3: matched below that
         threshold, unmatched above it."""
@@ -1992,54 +1973,78 @@ class TestConfusionMatrixMasks:
         np.testing.assert_array_equal(lenient.matrix, [[2, 0], [0, 0]])
         np.testing.assert_array_equal(strict.matrix, [[1, 1], [1, 0]])
 
-    def test_confidence_threshold_filters_predictions(self) -> None:
-        """A prediction below ``conf_threshold`` is dropped, leaving its target as
-        FN."""
-        targets = _mask_detections([[2, 2, 12, 12]], class_id=[0])
-        predictions = _mask_detections([[2, 2, 12, 12]], class_id=[0], confidence=[0.2])
-
-        cm = ConfusionMatrix.from_detections(
-            predictions=[predictions],
-            targets=[targets],
-            classes=["cell"],
-            conf_threshold=0.3,
-            metric_target=MetricTarget.MASKS,
-        )
-
-        np.testing.assert_array_equal(cm.matrix, [[0, 1], [0, 0]])
-
     @pytest.mark.parametrize(
-        ("predictions", "targets", "expected"),
+        ("predictions", "targets", "classes", "threshold_kwargs", "expected"),
         [
+            # Overlapping masks with different classes count as misclassification,
+            # matching mask as TP and mask far from every target as FP.
+            pytest.param(
+                _mask_detections(
+                    [[2, 2, 12, 12], [18, 18, 28, 28], [2, 20, 8, 30]],
+                    class_id=[1, 1, 0],
+                    confidence=[0.9, 0.8, 0.7],
+                ),
+                _mask_detections([[2, 2, 12, 12], [18, 18, 28, 28]], class_id=[0, 1]),
+                ["cat", "dog"],
+                {},
+                [
+                    [0, 1, 0],  # cat target predicted as dog
+                    [0, 1, 0],  # dog target matched
+                    [1, 0, 0],  # stray cat prediction
+                ],
+                id="misclassification-and-stray-prediction",
+            ),
+            # Prediction below `conf_threshold` is dropped, leaving its target as FN.
+            pytest.param(
+                _mask_detections([[2, 2, 12, 12]], class_id=[0], confidence=[0.2]),
+                _mask_detections([[2, 2, 12, 12]], class_id=[0]),
+                ["cell"],
+                {"conf_threshold": 0.3},
+                [[0, 1], [0, 0]],
+                id="low-confidence-prediction-leaves-fn",
+            ),
+            # Next three cases: `Detections.empty()` without masks is valid empty side.
             pytest.param(
                 Detections.empty(),
                 _mask_detections([[2, 2, 12, 12], [18, 18, 28, 28]], class_id=[0, 1]),
+                ["cat", "dog"],
+                {},
                 [[0, 0, 1], [0, 0, 1], [0, 0, 0]],
                 id="no-predictions",
             ),
             pytest.param(
                 _mask_detections([[2, 2, 12, 12]], class_id=[1], confidence=[0.9]),
                 Detections.empty(),
+                ["cat", "dog"],
+                {},
                 [[0, 0, 0], [0, 0, 0], [0, 1, 0]],
                 id="no-targets",
             ),
             pytest.param(
                 Detections.empty(),
                 Detections.empty(),
+                ["cat", "dog"],
+                {},
                 [[0, 0, 0], [0, 0, 0], [0, 0, 0]],
                 id="empty-image",
             ),
         ],
     )
-    def test_empty_detections_need_no_masks(
-        self, predictions: Detections, targets: Detections, expected: list[list[int]]
+    def test_mask_target_fills_matrix_from_outcomes(
+        self,
+        predictions: Detections,
+        targets: Detections,
+        classes: list[str],
+        threshold_kwargs: dict[str, Any],
+        expected: list[list[int]],
     ) -> None:
-        """``Detections.empty()`` has no masks and is still a valid empty image."""
+        """Mask matches, misses and empty sides land in their matrix cells."""
         cm = ConfusionMatrix.from_detections(
             predictions=[predictions],
             targets=[targets],
-            classes=["cat", "dog"],
+            classes=classes,
             metric_target=MetricTarget.MASKS,
+            **threshold_kwargs,
         )
 
         np.testing.assert_array_equal(cm.matrix, expected)

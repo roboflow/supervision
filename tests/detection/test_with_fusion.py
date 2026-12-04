@@ -142,10 +142,18 @@ class TestWithFusion:
                 "Class ids .* must be finite",
                 id="nonfinite-class-id",
             ),
+            # Fusion weights by confidence, so it cannot run without it.
+            pytest.param(
+                {"confidence": None},
+                "confidence must be given",
+                id="missing-confidence",
+            ),
+            # Class-aware fusion needs class ids and names the escape hatch.
+            pytest.param({"class_id": None}, "class_agnostic=True", id="no-class-id"),
         ],
     )
     def test_rejects_invalid_operands(
-        self, overrides: dict[str, np.ndarray], message: str
+        self, overrides: dict[str, np.ndarray | None], message: str
     ) -> None:
         """Reject inputs the legacy array fusion API cannot cluster."""
         detections = _pair(**overrides)
@@ -240,7 +248,7 @@ class TestWithFusion:
         assert isinstance(class_names, np.ndarray)
         assert class_names.tolist() == ["high"]
 
-    def test_tied_confidences_pick_the_first_member_as_winner(self) -> None:
+    def test_tied_confidences_pick_first_member_as_winner(self) -> None:
         """With equal confidence the earlier input row supplies the metadata."""
         detections = _pair(
             confidence=np.array([0.7, 0.7]),
@@ -307,7 +315,7 @@ class TestWithFusion:
             ),
         ],
     )
-    def test_output_dtype_follows_the_stacked_predictions(
+    def test_output_dtype_follows_stacked_predictions(
         self,
         class_agnostic: bool,
         class_id: np.ndarray,
@@ -346,20 +354,6 @@ class TestWithFusion:
         """An invalid `overlap_on` raises even when there is nothing to fuse."""
         with pytest.raises(ValueError, match="Invalid value: polygon"):
             Detections.empty().with_fusion(overlap_on="polygon")
-
-    def test_requires_confidence(self) -> None:
-        """Fusion weights by confidence, so it cannot run without it."""
-        detections = _pair(confidence=None)
-
-        with pytest.raises(ValueError, match="confidence must be given"):
-            detections.with_fusion()
-
-    def test_requires_class_id_unless_class_agnostic(self) -> None:
-        """Class-aware fusion needs class ids and names the escape hatch."""
-        detections = _pair(class_id=None)
-
-        with pytest.raises(ValueError, match="class_agnostic=True"):
-            detections.with_fusion()
 
     @pytest.mark.parametrize(
         ("keyword", "value", "match"),
@@ -518,7 +512,7 @@ class TestWithFusionOrientedBoxes:
         assert expected.confidence is not None
         np.testing.assert_allclose(result.confidence, expected.confidence)
 
-    def test_threshold_tie_follows_the_float32_polygon_overlap(self) -> None:
+    def test_threshold_tie_follows_float32_polygon_overlap(self) -> None:
         """A pair whose overlap equals the threshold in float64 fuses as oriented boxes.
 
         Oriented overlap runs in float32 polygon arithmetic, so a pair that the axis-
@@ -537,7 +531,7 @@ class TestWithFusionOrientedBoxes:
 
         assert (axis_count, oriented_count) == (2, 1)
 
-    def test_rotated_boxes_are_fused_in_the_seed_frame(self) -> None:
+    def test_rotated_boxes_are_fused_in_seed_frame(self) -> None:
         """The fused box is the weighted mean of the extremes along the seed's axes."""
         seed = _rotated_box(100, 40, 30, (500, 500))
         other = _rotated_box(100, 40, 30, (500, 500), shift=6)
@@ -561,7 +555,7 @@ class TestWithFusionOrientedBoxes:
         envelope = np.concatenate([expected.min(axis=0), expected.max(axis=0)])
         np.testing.assert_allclose(result.xyxy[0], envelope)
 
-    def test_fused_corners_form_a_rectangle(self) -> None:
+    def test_fused_corners_form_rectangle(self) -> None:
         """A cluster of rotated boxes fuses into a rectangle with right angles."""
         corners = np.stack(
             [
@@ -639,7 +633,7 @@ class TestWithFusionOrientedBoxes:
             pytest.param((8,), id="flat-layout"),
         ],
     )
-    def test_fused_corners_keep_the_input_layout(self, shape: tuple[int, ...]) -> None:
+    def test_fused_corners_keep_input_layout(self, shape: tuple[int, ...]) -> None:
         """Corners come back as `(N, 4, 2)` or flat `(N, 8)`, as they went in."""
         corners = np.stack(
             [
@@ -656,7 +650,7 @@ class TestWithFusionOrientedBoxes:
         assert isinstance(fused, np.ndarray)
         assert fused.shape == (2, *shape)
 
-    def test_large_coordinates_stay_finite_and_match_the_local_result(self) -> None:
+    def test_large_coordinates_stay_finite_and_match_local_result(self) -> None:
         """Coordinates near 1e9 give the same fused box as near the origin."""
         local = np.stack(
             [_rotated_box(80, 30, 20, (0, 0)), _rotated_box(80, 30, 20, (2, 1))]
@@ -672,7 +666,7 @@ class TestWithFusionOrientedBoxes:
         assert np.isfinite(fused).all()
         np.testing.assert_allclose(fused - 1e9, expected, atol=1e-6)  # type: ignore[operator, arg-type]
 
-    def test_zero_confidence_cluster_uses_the_plain_average(self) -> None:
+    def test_zero_confidence_cluster_uses_plain_average(self) -> None:
         """When every confidence is zero the extents are averaged without weights."""
         xyxy = np.array([[0.0, 0, 100, 100], [4, 2, 104, 98], [2, 6, 102, 106]])
         detections = _oriented(_axis_corners(xyxy), [0.0, 0.0, 0.0])
@@ -707,7 +701,7 @@ class TestWithFusionOrientedBoxes:
         assert names.tolist() == ["high"]
         assert len(class_aware) == 2
 
-    def test_num_models_rescales_the_confidence(self) -> None:
+    def test_num_models_rescales_confidence(self) -> None:
         """A cluster backed by fewer detections than models is demoted."""
         corners = np.stack(
             [_rotated_box(80, 30, 20, (100, 100)), _rotated_box(80, 30, 20, (101, 100))]
@@ -719,7 +713,7 @@ class TestWithFusionOrientedBoxes:
         assert result.confidence is not None
         np.testing.assert_allclose(result.confidence, [0.8 * 2 / 4])
 
-    def test_explicit_box_overlap_matches_the_default(self) -> None:
+    def test_explicit_box_overlap_matches_default(self) -> None:
         """`overlap_on="box"` fuses oriented detections the same way as `None`."""
         corners = np.stack(
             [_rotated_box(80, 30, 20, (100, 100)), _rotated_box(80, 30, 20, (101, 100))]
@@ -827,7 +821,7 @@ class TestWithFusionOrientedBoxes:
             ),
         ],
     )
-    def test_mixed_angle_extrema_follow_the_winner(
+    def test_mixed_angle_extrema_follow_winner(
         self, winner: int, extent: float, expected: list[list[float]]
     ) -> None:
         """Mixed angles produce the weighted extents measured in the winner's frame."""
@@ -858,7 +852,7 @@ class EncodedMasks(CompactMask):
 class TestWithFusionMaskOverlap:
     """Masks are fused by overlap of the masks, with a confidence-weighted vote."""
 
-    def test_equal_confidence_pair_fuses_to_the_union(self) -> None:
+    def test_equal_confidence_pair_fuses_to_union(self) -> None:
         """Two members of equal confidence keep every pixel that either covers."""
         masks = _rect_masks((20, 30), [(0, 0, 10, 10), (4, 0, 14, 10)])
         detections = _with_masks(masks, [0.8, 0.8])
@@ -872,7 +866,7 @@ class TestWithFusionMaskOverlap:
         assert result.confidence is not None
         np.testing.assert_allclose(result.confidence, [0.8])
 
-    def test_unequal_confidence_pair_keeps_the_winner_mask(self) -> None:
+    def test_unequal_confidence_pair_keeps_winner_mask(self) -> None:
         """A pixel only the weaker member covers has too little weight to stay."""
         masks = _rect_masks((20, 30), [(0, 0, 10, 10), (4, 0, 14, 10)])
         detections = _with_masks(masks, [0.9, 0.6])
@@ -884,7 +878,7 @@ class TestWithFusionMaskOverlap:
         assert result.confidence is not None
         np.testing.assert_allclose(result.confidence, [0.75])
 
-    def test_a_pixel_at_exactly_half_the_weight_is_kept(self) -> None:
+    def test_pixel_at_exactly_half_weight_is_kept(self) -> None:
         """Votes equal to half the total weight keep the pixel."""
         masks = _rect_masks((10, 10), [(0, 0, 5, 5), (3, 0, 8, 5), (3, 0, 8, 5)])
         detections = _with_masks(masks, [0.5, 0.3, 0.2])
@@ -927,7 +921,7 @@ class TestWithFusionMaskOverlap:
 
         np.testing.assert_array_equal(np.asarray(result.mask), [[expected]])
 
-    def test_adjacent_confidences_do_not_create_a_false_tie(self) -> None:
+    def test_adjacent_confidences_do_not_create_false_tie(self) -> None:
         """A runner-up-only pixel stays below half even for adjacent floats."""
         masks = _rect_masks((1, 3), [(0, 0, 2, 1), (1, 0, 3, 1)])
         detections = _with_masks(masks, [float(np.nextafter(0.75, 1.0)), 0.75])
@@ -937,7 +931,7 @@ class TestWithFusionMaskOverlap:
         np.testing.assert_array_equal(result.mask, masks[:1])
 
     @pytest.mark.parametrize("compact", [False, True])
-    def test_subnormal_confidence_can_break_a_half_weight_tie(
+    def test_subnormal_confidence_can_break_half_weight_tie(
         self, compact: bool
     ) -> None:
         """A positive subnormal vote breaks a tie across multiple vote batches."""
@@ -954,7 +948,7 @@ class TestWithFusionMaskOverlap:
 
         np.testing.assert_array_equal(np.asarray(result.mask), masks[1:2])
 
-    def test_finite_extreme_boxes_have_a_finite_weighted_mean(self) -> None:
+    def test_finite_extreme_boxes_have_finite_weighted_mean(self) -> None:
         """Mask overlap allows finite boxes whose coordinate difference overflows."""
         masks = np.ones((2, 1, 1), dtype=bool)
         detections = _with_masks(
@@ -1048,7 +1042,7 @@ class TestWithFusionMaskOverlap:
         np.testing.assert_array_equal(result.mask, masks)
         np.testing.assert_array_equal(result.xyxy, detections.xyxy)
 
-    def test_masks_decide_the_overlap_not_the_boxes(self) -> None:
+    def test_masks_decide_overlap_not_boxes(self) -> None:
         """Overlapping boxes of disjoint masks stay apart, unlike box fusion."""
         masks = _rect_masks((10, 10), [(0, 0, 5, 10), (5, 0, 10, 10)])
         detections = _with_masks(masks, [0.9, 0.8])
@@ -1077,7 +1071,7 @@ class TestWithFusionMaskOverlap:
 
         assert len(result) == expected_count
 
-    def test_explicit_mask_overlap_matches_the_default(self) -> None:
+    def test_explicit_mask_overlap_matches_default(self) -> None:
         """`overlap_on="mask"` fuses masked detections the way `None` does."""
         masks = _rect_masks((20, 30), [(0, 0, 10, 10), (4, 0, 14, 10)])
         detections = _with_masks(masks, [0.8, 0.8])
@@ -1129,7 +1123,7 @@ class TestWithFusionMaskOverlap:
         np.testing.assert_array_equal(result.mask.to_dense(), expected.mask)
         np.testing.assert_array_equal(result.xyxy, expected.xyxy)
 
-    def test_masks_touching_the_image_border_are_painted_in_place(self) -> None:
+    def test_masks_touching_image_border_are_painted_in_place(self) -> None:
         """A fused mask at the image corner keeps its position and shape."""
         masks = _rect_masks((12, 12), [(0, 0, 6, 6), (0, 0, 6, 6), (0, 0, 6, 6)])
         detections = _with_masks(masks, [0.9, 0.8, 0.7])
@@ -1186,7 +1180,7 @@ _TWO_MODELS = [(0, 0, 10, 10), (1, 1, 11, 11), (0, 0, 10, 10)]
 class TestWithFusionSources:
     """`sources` keeps one detection per model in a cluster."""
 
-    def test_near_copies_of_one_model_do_not_inflate_the_cluster(self) -> None:
+    def test_near_copies_of_one_model_do_not_inflate_cluster(self) -> None:
         """Four models with a 0.02 near-copy each fuse to 0.8, not the 0.41 mean."""
         boxes = np.tile([0.0, 0.0, 10.0, 10.0], (8, 1))
         confidence = np.array([0.8, 0.02] * 4)
@@ -1204,7 +1198,7 @@ class TestWithFusionSources:
         assert with_sources.confidence is not None
         np.testing.assert_allclose(with_sources.confidence, [0.8, 0.02])
 
-    def test_a_model_that_missed_the_object_counts_as_zero(self) -> None:
+    def test_model_missed_object_counts_as_zero(self) -> None:
         """Three of four models seeing an object give the sum over four models."""
         detections = Detections(
             xyxy=np.tile([0.0, 0.0, 10.0, 10.0], (3, 1)),
@@ -1227,7 +1221,7 @@ class TestWithFusionSources:
         assert result.confidence is not None
         np.testing.assert_allclose(result.confidence, [0.85, 0.025])
 
-    def test_sources_may_be_a_list_and_class_agnostic(self) -> None:
+    def test_sources_may_be_list_and_class_agnostic(self) -> None:
         """A plain list of ids works, and `class_agnostic` ignores class ids."""
         detections = _pair(class_id=np.array([0, 1]))
 
@@ -1289,7 +1283,7 @@ class TestWithFusionBoxWeights:
             pytest.param(FusionBoxWeights.UNIFORM, id="enum"),
         ],
     )
-    def test_uniform_weights_average_boxes_and_keep_the_mean_score(
+    def test_uniform_weights_average_boxes_and_keep_mean_score(
         self, box_weights: FusionBoxWeights | str
     ) -> None:
         """Equal weights give the plain mean box, and the score stays the mean."""
@@ -1303,7 +1297,7 @@ class TestWithFusionBoxWeights:
         assert result.confidence is not None
         np.testing.assert_allclose(result.confidence, [0.5])
 
-    def test_confidence_weights_are_the_default(self) -> None:
+    def test_confidence_weights_are_default(self) -> None:
         """Without `box_weights` the boxes are averaged by their confidence."""
         detections = _fusion_detections(
             "box", [(0, 0, 10, 10), (2, 0, 12, 10)], [0.9, 0.1]
@@ -1327,7 +1321,7 @@ class TestWithFusionSourceWeights:
     """`source_weights` makes a model count more or less in the fused result."""
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
-    def test_weights_scale_the_confidence(self, kind: str) -> None:
+    def test_weights_scale_confidence(self, kind: str) -> None:
         """The fused confidence is the weighted sum over the sum of the weights."""
         detections = _fusion_detections(kind, _TWO_MODELS, [0.9, 0.8, 0.05])
 
@@ -1338,7 +1332,7 @@ class TestWithFusionSourceWeights:
         assert result.confidence is not None
         np.testing.assert_allclose(result.confidence, [0.875, 0.0375])
 
-    def test_weights_scale_the_box_mean(self) -> None:
+    def test_weights_scale_box_mean(self) -> None:
         """Each member counts by its confidence times its source's weight."""
         detections = _pair()
 
@@ -1349,7 +1343,7 @@ class TestWithFusionSourceWeights:
         # weights 0.9 and 0.8 / 3: x1 = (0.8 / 3) / (0.9 + 0.8 / 3)
         np.testing.assert_allclose(result.xyxy[0, 0], 0.8 / 3 / (0.9 + 0.8 / 3))
 
-    def test_uniform_boxes_use_only_the_source_weights(self) -> None:
+    def test_uniform_boxes_use_only_source_weights(self) -> None:
         """With uniform weights the box mean is weighted by the source weights."""
         result = _pair().with_fusion(
             sources=[0, 1],
@@ -1375,7 +1369,7 @@ class TestWithFusionSourceWeights:
         np.testing.assert_array_equal(result.xyxy, expected.xyxy)
         np.testing.assert_array_equal(result.confidence, expected.confidence)
 
-    def test_a_down_weighted_model_loses_its_mask_pixels(self) -> None:
+    def test_down_weighted_model_loses_its_mask_pixels(self) -> None:
         """A weak model's own pixels leave the vote, so the fused mask is the strong
         one."""
         masks = _rect_masks((20, 20), [(0, 0, 10, 10), (2, 0, 12, 10)])
@@ -1412,7 +1406,7 @@ class TestWithFusionSourceWeights:
         np.testing.assert_allclose(oriented.confidence, boxes.confidence)
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
-    def test_zero_confidence_clusters_ignore_the_weights(self, kind: str) -> None:
+    def test_zero_confidence_clusters_ignore_weights(self, kind: str) -> None:
         """Members that all have zero confidence stay equal, so the box is their
         mean."""
         detections = _fusion_detections(
@@ -1467,7 +1461,7 @@ class TestWithFusionSourceWeights:
         np.testing.assert_array_equal(result.mask, if_mask)
 
     @pytest.mark.parametrize("compact", [False, True])
-    def test_exact_weight_tie_keeps_pixels_and_attracts_a_later_member(
+    def test_exact_weight_tie_keeps_pixels_and_attracts_later_member(
         self, compact: bool
     ) -> None:
         """Tied fringe pixels participate in overlap with the next detection."""
@@ -1505,7 +1499,7 @@ class TestWithFusionSourceWeights:
             np.asarray(result.mask), masks.any(axis=0, keepdims=True)
         )
 
-    def test_the_widest_allowed_ratio_stays_finite(self) -> None:
+    def test_widest_allowed_ratio_stays_finite(self) -> None:
         """A weight 2**100 times smaller barely moves the result and stays finite."""
         result = _pair().with_fusion(
             sources=[0, 1], num_models=2, source_weights=[1.0, 2.0**-100]
@@ -1554,23 +1548,34 @@ class TestWithFusionSourceWeights:
 class TestFusionGroups:
     """`fusion_groups` lists the members of each fused detection, seed first."""
 
-    def test_groups_follow_the_fused_rows_with_the_seed_first(self) -> None:
-        """Each group lists its seed, then the other members best first."""
-        detections = _fusion_detections(
-            "box", [(0, 0, 10, 10), (50, 50, 60, 60), (1, 1, 11, 11)], [0.7, 0.9, 0.8]
-        )
-
-        assert detections.fusion_groups() == [[1], [2, 0]]
-
-    def test_equal_confidence_keeps_the_input_order(self) -> None:
-        """On a confidence tie the earlier row is the seed."""
-        detections = _fusion_detections("box", [(0, 0, 10, 10)] * 3, [0.5, 0.5, 0.5])
-
-        assert detections.fusion_groups() == [[0, 1, 2]]
-
-    def test_empty_detections_have_no_groups(self) -> None:
-        """Nothing to fuse gives no groups."""
-        assert Detections.empty().fusion_groups() == []
+    @pytest.mark.parametrize(
+        ("detections", "expected"),
+        [
+            # Each group lists its seed, then the other members best first.
+            pytest.param(
+                _fusion_detections(
+                    "box",
+                    [(0, 0, 10, 10), (50, 50, 60, 60), (1, 1, 11, 11)],
+                    [0.7, 0.9, 0.8],
+                ),
+                [[1], [2, 0]],
+                id="fused-row-order-with-seed-first",
+            ),
+            # On a confidence tie the earlier row is the seed.
+            pytest.param(
+                _fusion_detections("box", [(0, 0, 10, 10)] * 3, [0.5, 0.5, 0.5]),
+                [[0, 1, 2]],
+                id="equal-confidence-keeps-input-order",
+            ),
+            # Nothing to fuse gives no groups.
+            pytest.param(Detections.empty(), [], id="empty-detections"),
+        ],
+    )
+    def test_lists_members_of_each_fused_row(
+        self, detections: Detections, expected: list[list[int]]
+    ) -> None:
+        """Groups follow fused rows, each led by its seed."""
+        assert detections.fusion_groups() == expected
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
     @pytest.mark.parametrize(
@@ -1585,7 +1590,7 @@ class TestFusionGroups:
             ),
         ],
     )
-    def test_groups_describe_the_rows_that_with_fusion_returns(
+    def test_groups_describe_rows_with_fusion_returns(
         self, kind: str, options: dict[str, object]
     ) -> None:
         """Group `i` holds the members of fused row `i`, led by its winner."""
@@ -1625,7 +1630,7 @@ class TestDetectionsFuse:
         np.testing.assert_array_equal(result.xyxy, expected.xyxy)
         np.testing.assert_array_equal(result.confidence, expected.confidence)
 
-    def test_an_empty_input_counts_as_a_model_that_found_nothing(self) -> None:
+    def test_empty_input_counts_as_model_found_nothing(self) -> None:
         """An empty input still lowers the confidence, unlike in `merge`."""
         model = _fusion_detections("box", [(0, 0, 10, 10)], [0.9])
 
@@ -1729,24 +1734,52 @@ class TestDetectionsFuse:
 
         assert len(result) == 0
 
-    def test_no_inputs_raises(self) -> None:
-        """At least one input is needed to count the models."""
-        with pytest.raises(ValueError, match="at least one"):
-            Detections.fuse()
-
-    def test_an_input_without_confidence_drops_it_for_all_and_fusion_raises(
-        self,
+    @pytest.mark.parametrize(
+        ("inputs", "match"),
+        [
+            # At least one input is needed to count the models.
+            pytest.param((), "at least one", id="no-inputs"),
+            # Confidence is kept only when every input has it, and fusion needs it.
+            pytest.param(
+                (
+                    _fusion_detections("box", [(0, 0, 10, 10)], [0.9]),
+                    Detections(
+                        xyxy=np.array([[0.0, 0.0, 10.0, 10.0]]),
+                        class_id=np.array([0]),
+                    ),
+                ),
+                "confidence must be given",
+                id="one-input-without-confidence",
+            ),
+            # Corners that are neither `(N, 8)` nor `(N, 4, 2)` are rejected.
+            pytest.param(
+                (
+                    _fusion_detections(
+                        "box",
+                        [(0, 0, 10, 10)],
+                        [0.9],
+                        data={ORIENTED_BOX_COORDINATES: np.zeros((1, 3))},
+                    ),
+                    _fusion_detections(
+                        "box",
+                        [(1, 1, 11, 11)],
+                        [0.8],
+                        data={ORIENTED_BOX_COORDINATES: np.zeros((1, 3))},
+                    ),
+                ),
+                r"\(N, 8\) or \(N, 4, 2\)",
+                id="wrong-oriented-corner-shape",
+            ),
+        ],
+    )
+    def test_rejects_unfusable_inputs(
+        self, inputs: tuple[Detections, ...], match: str
     ) -> None:
-        """Confidence kept only when every input has it, and fusion needs it."""
-        with_confidence = _fusion_detections("box", [(0, 0, 10, 10)], [0.9])
-        without_confidence = Detections(
-            xyxy=np.array([[0.0, 0.0, 10.0, 10.0]]), class_id=np.array([0])
-        )
+        """Inputs that cannot be fused raise `ValueError` naming the problem."""
+        with pytest.raises(ValueError, match=match):
+            Detections.fuse(*inputs)
 
-        with pytest.raises(ValueError, match="confidence must be given"):
-            Detections.fuse(with_confidence, without_confidence)
-
-    def test_an_input_without_class_id_drops_it_for_all(self) -> None:
+    def test_input_without_class_id_drops_it_for_all(self) -> None:
         """Class ids kept only when every input has them; class-agnostic fusion runs."""
         with_class = _fusion_detections("box", [(0, 0, 10, 10)], [0.9])
         without_class = _fusion_detections(
@@ -1758,16 +1791,7 @@ class TestDetectionsFuse:
         assert len(result) == 1
         assert result.class_id is None
 
-    def test_oriented_corners_of_the_wrong_shape_raise(self) -> None:
-        """Corners that are neither `(N, 8)` nor `(N, 4, 2)` are rejected."""
-        corners = {ORIENTED_BOX_COORDINATES: np.zeros((1, 3))}
-        first = _fusion_detections("box", [(0, 0, 10, 10)], [0.9], data=dict(corners))
-        second = _fusion_detections("box", [(1, 1, 11, 11)], [0.8], data=dict(corners))
-
-        with pytest.raises(ValueError, match=r"\(N, 8\) or \(N, 4, 2\)"):
-            Detections.fuse(first, second)
-
-    def test_unpacking_a_list_equals_listing_the_inputs(self) -> None:
+    def test_unpacking_list_equals_listing_inputs(self) -> None:
         """`fuse(*inputs)` is the way to fuse a list, with the keyword arguments."""
         model_a = _fusion_detections("box", [(0, 0, 10, 10)], [0.9])
         model_b = _fusion_detections("box", [(1, 1, 11, 11)], [0.8])
@@ -1788,9 +1812,7 @@ class TestDetectionsFuse:
             pytest.param(0.6, id="positional-threshold"),
         ],
     )
-    def test_a_non_detections_argument_raises_with_a_hint(
-        self, argument: object
-    ) -> None:
+    def test_non_detections_argument_raises_with_hint(self, argument: object) -> None:
         """A list or a positional option is rejected, naming how to unpack a list."""
         with pytest.raises(TypeError, match=r"fuse\(\*detections_list\)"):
             Detections.fuse(Detections.empty(), argument)  # type: ignore[arg-type]
@@ -1818,7 +1840,7 @@ def _assert_same_detections(first: Detections, second: Detections) -> None:
 class TestCanSeed:
     """`can_seed` limits which detections may start a cluster."""
 
-    def test_fuse_without_mask_supports_the_previous_override_signature(self) -> None:
+    def test_fuse_without_mask_supports_previous_override_signature(self) -> None:
         """An inherited fuse call binds to an override written before can_seed."""
 
         class LegacyDetections(Detections):
@@ -1890,7 +1912,7 @@ class TestCanSeed:
             ),
         ],
     )
-    def test_removing_an_unmatched_row_preserves_these_clusters(
+    def test_removing_unmatched_row_preserves_these_clusters(
         self, kind: str, options: dict[str, Any]
     ) -> None:
         """For these ordinary-sized inputs, both variants produce the same result."""
@@ -1918,7 +1940,7 @@ class TestCanSeed:
         _assert_same_detections(fused, without.with_fusion(can_seed=_SEEDS[:3]))
 
     @pytest.mark.parametrize("overlap_on", [None, "box"])
-    def test_no_seed_with_compact_masks_gives_an_empty_compact_result(
+    def test_no_seed_with_compact_masks_gives_empty_compact_result(
         self, overlap_on: str | None
     ) -> None:
         """Nothing seeds, and the result is an empty stack of compact masks."""
@@ -1935,7 +1957,7 @@ class TestCanSeed:
         assert fused.mask.shape == (0, 30, 30)
 
     @pytest.mark.parametrize("compact", [False, True])
-    def test_a_row_left_out_adds_nothing_to_united_masks(self, compact: bool) -> None:
+    def test_row_left_out_adds_nothing_to_united_masks(self, compact: bool) -> None:
         """With box overlap on masks, the unions hold only cluster members."""
         detections = _fusion_detections("mask", _SEEDED_RECTANGLES, _SEEDED_CONFIDENCE)
         if compact:
@@ -1947,7 +1969,7 @@ class TestCanSeed:
 
         _assert_same_detections(fused, expected)
 
-    def test_a_row_left_out_does_not_shift_exact_mask_boxes(self) -> None:
+    def test_row_left_out_does_not_shift_exact_mask_boxes(self) -> None:
         """The exact box mean of masks with huge boxes reads only the members."""
         detections = _fusion_detections("mask", _SEEDED_RECTANGLES, _SEEDED_CONFIDENCE)
         base = 6e307
@@ -1989,7 +2011,7 @@ class TestCanSeed:
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
     @pytest.mark.parametrize("overlap_on", [None, "box"])
-    def test_no_seed_gives_an_empty_result_that_keeps_its_fields(
+    def test_no_seed_gives_empty_result_keeps_its_fields(
         self, kind: str, overlap_on: str | None
     ) -> None:
         """With no row allowed to seed, nothing remains and the schema stays."""
@@ -2026,7 +2048,7 @@ class TestCanSeed:
         assert groups == []
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
-    def test_a_class_without_a_seed_disappears(self, kind: str) -> None:
+    def test_class_without_seed_disappears(self, kind: str) -> None:
         """A class whose rows may not seed contributes no cluster of its own."""
         detections = _fusion_detections(
             kind,
@@ -2040,7 +2062,7 @@ class TestCanSeed:
         assert fused.class_id is not None
         assert fused.class_id.tolist() == [3]
 
-    def test_a_row_visited_before_any_matching_seed_is_left_out(self) -> None:
+    def test_row_visited_before_any_matching_seed_is_left_out(self) -> None:
         """Rows are matched at their turn, so a higher one cannot wait for a seed."""
         detections = _fusion_detections(
             "box", [(0, 0, 10, 10), (0, 0, 10, 10)], [0.9, 0.5]
@@ -2050,7 +2072,7 @@ class TestCanSeed:
 
         assert groups == [[1]]
 
-    def test_fuse_numbers_the_rows_across_inputs_in_order(self) -> None:
+    def test_fuse_numbers_rows_across_inputs_in_order(self) -> None:
         """The mask of `fuse` covers all inputs concatenated, empty ones included."""
         first = _fusion_detections("box", _SEEDED_RECTANGLES[:2], [0.9, 0.8])
         last = _fusion_detections("box", _SEEDED_RECTANGLES[2:], [0.5, 0.3])
@@ -2078,7 +2100,7 @@ class TestCanSeed:
         with pytest.raises(ValueError, match="can_seed must be one boolean"):
             detections.with_fusion(can_seed=can_seed)
 
-    def test_empty_detections_accept_an_empty_mask(self) -> None:
+    def test_empty_detections_accept_empty_mask(self) -> None:
         """An empty Boolean sequence is a valid mask for zero input rows."""
         empty = Detections.empty()
 
@@ -2086,7 +2108,7 @@ class TestCanSeed:
 
         assert len(fused) == 0
 
-    def test_empty_detections_reject_a_nonempty_mask(self) -> None:
+    def test_empty_detections_reject_nonempty_mask(self) -> None:
         """A mask for rows that do not exist is rejected."""
         empty = Detections.empty()
 

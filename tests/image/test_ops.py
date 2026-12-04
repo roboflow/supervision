@@ -158,7 +158,7 @@ def test_clip_xyxy_to_size_clips_and_truncates_each_coordinate(
         pytest.param([(0, 0), (3, 5)], (0, 0, 6, 4), id="full-frame"),
     ],
 )
-def test_true_bounds_slices_the_non_zero_pixels(
+def test_true_bounds_slices_non_zero_pixels(
     pixels: list[tuple[int, int]], expected: tuple[int, int, int, int]
 ) -> None:
     """The box has exclusive right and bottom edges, so it slices the pixels."""
@@ -905,21 +905,6 @@ def test_overlay_image_blends_bgra_overlay_as_gray_on_grayscale_scene(
     np.testing.assert_array_equal(result.reshape(2, 2), expected)
 
 
-def test_overlay_image_pastes_bgr_overlay_opaque_on_bgra_scene() -> None:
-    """A BGR overlay is pasted into a BGRA scene with an opaque alpha."""
-    # given
-    image = np.zeros((3, 3, 4), dtype=np.uint8)
-    overlay = np.full((2, 2, 3), (10, 20, 30), dtype=np.uint8)
-    expected = np.zeros((3, 3, 4), dtype=np.uint8)
-    expected[1:, 1:] = (10, 20, 30, 255)
-
-    # when
-    result = _overlay_image(image=image, overlay=overlay, anchor=(1, 1))
-
-    # then
-    np.testing.assert_array_equal(result, expected)
-
-
 @pytest.mark.parametrize(
     ("scene_alpha", "overlay_alpha", "expected"),
     [
@@ -969,21 +954,24 @@ def test_overlay_image_on_opaque_bgra_scene_matches_bgr_scene() -> None:
 
 
 @pytest.mark.parametrize(
-    "overlay_shape",
+    ("overlay_shape", "overlay_value", "expected_pixel"),
     [
-        pytest.param((2, 2), id="2d-overlay"),
-        pytest.param((2, 2, 1), id="channel-overlay"),
+        pytest.param((2, 2), 9, (9, 9, 9, 255), id="2d-overlay"),
+        pytest.param((2, 2, 1), 9, (9, 9, 9, 255), id="channel-overlay"),
+        pytest.param((2, 2, 3), (10, 20, 30), (10, 20, 30, 255), id="bgr-overlay"),
     ],
 )
-def test_pastes_grayscale_overlay_as_opaque_gray(
+def test_overlay_image_pastes_overlay_without_alpha_opaque_on_bgra_scene(
     overlay_shape: tuple[int, ...],
+    overlay_value: int | tuple[int, int, int],
+    expected_pixel: tuple[int, int, int, int],
 ) -> None:
-    """A grayscale overlay is pasted into a BGRA scene as opaque gray."""
+    """Grayscale and BGR overlays are pasted into BGRA scene with opaque alpha."""
     # given
     image = np.zeros((3, 3, 4), dtype=np.uint8)
-    overlay = np.full(overlay_shape, 9, dtype=np.uint8)
+    overlay = np.full(overlay_shape, overlay_value, dtype=np.uint8)
     expected = np.zeros((3, 3, 4), dtype=np.uint8)
-    expected[1:, 1:] = (9, 9, 9, 255)
+    expected[1:, 1:] = expected_pixel
 
     # when
     result = _overlay_image(image=image, overlay=overlay, anchor=(1, 1))

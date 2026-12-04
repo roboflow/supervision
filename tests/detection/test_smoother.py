@@ -106,7 +106,7 @@ class TestDetectionsSmoother:
             pytest.param({}, 5, False, id="default-length-expires-after-5"),
         ],
     )
-    def test_track_expires_once_untracked_frames_fill_the_window(
+    def test_track_expires_once_untracked_frames_fill_window(
         self, smoother_kwargs: dict[str, int], gap_frames: int, track_survives: bool
     ) -> None:
         """A track survives fewer untracked frames than the window length."""
@@ -147,7 +147,7 @@ class TestDetectionsSmoother:
         assert smoother.get_track(1) is None
         assert smoother.get_track(2) is None
 
-    def test_untracked_frame_expires_the_older_track_first(self) -> None:
+    def test_untracked_frame_expires_older_track_first(self) -> None:
         """Tracks first seen on different frames age out on different frames."""
         smoother = DetectionsSmoother(length=2)
         smoother.update_with_detections(_track(0, 0.5, tracker_id=1))
@@ -158,7 +158,7 @@ class TestDetectionsSmoother:
         assert smoother.get_track(1) is None
         assert smoother.get_track(2) is not None
 
-    def test_returning_track_does_not_revive_an_absent_track(self) -> None:
+    def test_returning_track_does_not_revive_absent_track(self) -> None:
         """Only the returning track is emitted; the absent one keeps aging silently."""
         smoother = DetectionsSmoother(length=3)
         smoother.update_with_detections(_both_tracks())
@@ -595,7 +595,7 @@ class TestDetectionsSmootherOrientedBoxes:
             data={ORIENTED_BOX_COORDINATES: corners},
         )
 
-    def test_corners_are_smoothed_with_the_box(self) -> None:
+    def test_corners_are_smoothed_with_box(self) -> None:
         """Translation smoothing moves OBB corners with the axis-aligned box."""
         smoother = DetectionsSmoother(length=3)
         for cx in (0.0, 100.0, 200.0):
@@ -608,7 +608,7 @@ class TestDetectionsSmootherOrientedBoxes:
             np.array([[90.0, -10.0], [110.0, -10.0], [110.0, 10.0], [90.0, 10.0]]),
         )
 
-    def test_corners_agree_with_the_smoothed_box(self) -> None:
+    def test_corners_agree_with_smoothed_box(self) -> None:
         """The invariant that matters: the two must describe the same position."""
         smoother = DetectionsSmoother(length=3)
         for cx in (0.0, 100.0, 200.0):

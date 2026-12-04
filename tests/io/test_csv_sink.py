@@ -1124,7 +1124,7 @@ class TestCSVSinkReservedColumns:
             pytest.param("x_min", False, id="detection-data"),
         ],
     )
-    def test_rejects_collision_without_writing_a_header(
+    def test_rejects_collision_without_writing_header(
         self,
         tmp_path: Path,
         count: int,

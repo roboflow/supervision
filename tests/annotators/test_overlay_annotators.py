@@ -1,7 +1,10 @@
 """Tests for overlay, effect, crop, icon and comparison annotators."""
 
 import warnings
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -250,104 +253,129 @@ class TestHeatMapAnnotator:
         assert result[2, 2].tolist() == [0, 0, 0, scene_alpha]
 
 
-class TestBlurAnnotator:
-    """Tests for BlurAnnotator class."""
+@pytest.mark.parametrize(
+    ("annotator_factory", "detections"),
+    [
+        pytest.param(BlurAnnotator, Detections.empty(), id="blur-empty"),
+        # Zero-area boxes are silently skipped, not a crash.
+        pytest.param(
+            partial(BlurAnnotator, kernel_size=5),
+            _create_detections(xyxy=[[10, 10, 10, 50]], class_id=[0]),
+            id="blur-zero-area-box",
+        ),
+        pytest.param(PixelateAnnotator, Detections.empty(), id="pixelate-empty"),
+        pytest.param(
+            partial(PixelateAnnotator, pixel_size=5),
+            _create_detections(xyxy=[[10, 10, 10, 50]], class_id=[0]),
+            id="pixelate-zero-area-box",
+        ),
+        pytest.param(CropAnnotator, Detections.empty(), id="crop-empty"),
+        pytest.param(
+            BackgroundOverlayAnnotator,
+            Detections.empty(),
+            id="background-overlay-empty",
+        ),
+    ],
+)
+def test_nothing_to_draw_leaves_scene_unchanged(
+    annotator_factory: Callable[..., Any],
+    detections: Detections,
+    test_image: np.ndarray,
+) -> None:
+    """Empty detections and zero-area boxes leave the scene unchanged."""
+    annotator = annotator_factory()
 
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = BlurAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
+    result = annotator.annotate(scene=test_image.copy(), detections=detections)
 
-    def test_annotate_with_single_detection(self, gradient_image: np.ndarray) -> None:
-        """Test that annotate method correctly blurs a region."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = BlurAnnotator(kernel_size=15)
-        result = annotator.annotate(scene=gradient_image.copy(), detections=detections)
-        assert not np.array_equal(gradient_image, result)
+    assert np.array_equal(test_image, result)
 
-    @pytest.mark.parametrize("bad_size", [0, -1, -10])
-    def test_invalid_kernel_size_raises(self, bad_size: int) -> None:
-        """BlurAnnotator must reject kernel_size < 1 at construction time."""
-        with pytest.raises(ValueError, match="kernel_size must be >= 1"):
-            BlurAnnotator(kernel_size=bad_size)
 
-    def test_annotate_zero_area_bbox_is_skipped(self, test_image: np.ndarray) -> None:
-        """Zero-area bounding boxes must be silently skipped, not crash."""
-        detections = _create_detections(xyxy=[[10, 10, 10, 50]], class_id=[0])
-        annotator = BlurAnnotator(kernel_size=5)
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
+@pytest.mark.parametrize(
+    ("annotator_factory", "detections"),
+    [
+        pytest.param(
+            partial(BlurAnnotator, kernel_size=15),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            id="blur",
+        ),
+        pytest.param(
+            partial(PixelateAnnotator, pixel_size=10),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            id="pixelate",
+        ),
+        pytest.param(
+            partial(CropAnnotator, border_color_lookup=ColorLookup.INDEX),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            id="crop",
+        ),
+        # Degenerate box does not prevent valid boxes from being drawn.
+        pytest.param(
+            CropAnnotator,
+            _create_detections(
+                xyxy=[[150, 150, 200, 200], [10, 10, 90, 90]], class_id=[0, 1]
+            ),
+            id="crop-valid-beside-degenerate-box",
+        ),
+    ],
+)
+def test_drawable_detections_change_scene(
+    annotator_factory: Callable[..., Any],
+    detections: Detections,
+    gradient_image: np.ndarray,
+) -> None:
+    """Drawable detections visibly change the scene."""
+    annotator = annotator_factory()
+
+    result = annotator.annotate(scene=gradient_image.copy(), detections=detections)
+
+    assert not np.array_equal(gradient_image, result)
+
+
+@pytest.mark.parametrize("bad_size", [0, -1, -10])
+def test_blur_annotator_invalid_kernel_size_raises(bad_size: int) -> None:
+    """BlurAnnotator must reject kernel_size < 1 at construction time."""
+    with pytest.raises(ValueError, match="kernel_size must be >= 1"):
+        BlurAnnotator(kernel_size=bad_size)
 
 
 class TestPixelateAnnotator:
     """Tests for PixelateAnnotator class."""
 
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = PixelateAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
+    @pytest.mark.parametrize(
+        ("shape", "xyxy", "pixel_size"),
+        [
+            # Regression for https://github.com/roboflow/supervision/issues/703: a 5x5
+            # box under a larger pixel_size takes the avg-fill fallback instead of
+            # raising an OpenCV assertion error in cv2.resize.
+            pytest.param(
+                (100, 100, 3), [10, 10, 15, 15], 50, id="color-box-under-pixel-size"
+            ),
+            # Normal-size detection exercises the resize path on a grayscale frame.
+            pytest.param((100, 100), [10, 10, 90, 90], 10, id="grayscale-normal-box"),
+            # Exercises the ndim-aware scalar avg fill of the small-ROI fallback,
+            # which once sliced cv2.mean()[:3] into a 2-D array (broadcast error).
+            pytest.param(
+                (100, 100), [10, 10, 15, 15], 50, id="grayscale-box-under-pixel-size"
+            ),
+        ],
+    )
+    def test_annotate_keeps_frame_shape(
+        self, shape: tuple[int, ...], xyxy: list[int], pixel_size: int
+    ) -> None:
+        """Color and grayscale frames pixelate without raising and keep shape."""
+        image = np.random.randint(0, 255, shape, dtype=np.uint8)
+        detections = _create_detections(xyxy=[xyxy], class_id=[0])
+        annotator = PixelateAnnotator(pixel_size=pixel_size)
 
-    def test_annotate_with_single_detection(self, gradient_image: np.ndarray) -> None:
-        """Test that annotate method correctly pixelates a region."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = PixelateAnnotator(pixel_size=10)
-        result = annotator.annotate(scene=gradient_image.copy(), detections=detections)
-        assert not np.array_equal(gradient_image, result)
-
-    def test_annotate_bbox_smaller_than_pixel_size_does_not_raise(self) -> None:
-        """PixelateAnnotator must not crash when the bbox is smaller than pixel_size.
-
-        Regression test for https://github.com/roboflow/supervision/issues/703:
-        a fixed pixel_size larger than the detection dimensions previously caused
-        an OpenCV assertion error in cv2.resize.
-        """
-        image = np.random.randint(0, 255, (100, 100, 3), dtype=np.uint8)
-        # bbox is 5x5; pixel_size=50 is much larger, triggers the avg-fill fallback
-        detections = _create_detections(xyxy=[[10, 10, 15, 15]], class_id=[0])
-        annotator = PixelateAnnotator(pixel_size=50)
         result = annotator.annotate(scene=image.copy(), detections=detections)
+
         assert result.shape == image.shape
-
-    def test_annotate_grayscale_image_does_not_raise(self) -> None:
-        """PixelateAnnotator must work on single-channel (grayscale) images.
-
-        The small-ROI avg-fill branch previously sliced cv2.mean()[:3] into a 2-D array,
-        causing a NumPy broadcast error on grayscale frames.
-        """
-        gray = np.random.randint(0, 255, (100, 100), dtype=np.uint8)
-        # Normal-size detection — exercises the resize path on a grayscale frame
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = PixelateAnnotator(pixel_size=10)
-        result = annotator.annotate(scene=gray.copy(), detections=detections)
-        assert result.shape == gray.shape
-
-    def test_annotate_grayscale_image_small_roi_does_not_raise(self) -> None:
-        """Grayscale image with bbox smaller than pixel_size uses scalar avg fill.
-
-        Exercises the ndim-aware branch added to the small-ROI fallback.
-        """
-        gray = np.random.randint(0, 255, (100, 100), dtype=np.uint8)
-        detections = _create_detections(xyxy=[[10, 10, 15, 15]], class_id=[0])
-        annotator = PixelateAnnotator(pixel_size=50)
-        result = annotator.annotate(scene=gray.copy(), detections=detections)
-        assert result.shape == gray.shape
 
     @pytest.mark.parametrize("bad_size", [0, -1, -10])
     def test_invalid_pixel_size_raises(self, bad_size: int) -> None:
         """PixelateAnnotator must reject pixel_size < 1 at construction time."""
         with pytest.raises(ValueError, match="pixel_size must be >= 1"):
             PixelateAnnotator(pixel_size=bad_size)
-
-    def test_annotate_zero_area_bbox_is_skipped(self, test_image: np.ndarray) -> None:
-        """Zero-area bounding boxes must be silently skipped, not crash."""
-        detections = _create_detections(xyxy=[[10, 10, 10, 50]], class_id=[0])
-        annotator = PixelateAnnotator(pixel_size=5)
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
 
 
 @pytest.mark.parametrize(
@@ -390,20 +418,6 @@ def test_explicit_channel_matches_grayscale(
 
 class TestCropAnnotator:
     """Tests for CropAnnotator class."""
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = CropAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_with_single_detection(self, gradient_image: np.ndarray) -> None:
-        """Test that annotate method correctly draws a crop."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = CropAnnotator(border_color_lookup=ColorLookup.INDEX)
-        result = annotator.annotate(scene=gradient_image.copy(), detections=detections)
-        assert not np.array_equal(gradient_image, result)
 
     def test_annotate_emits_no_deprecation_warning(
         self, gradient_image: np.ndarray
@@ -494,19 +508,6 @@ class TestCropAnnotator:
         result = annotator.annotate(scene=gradient_image.copy(), detections=detections)
 
         assert np.array_equal(gradient_image, result)
-
-    def test_annotate_mixed_valid_and_degenerate_boxes(
-        self, gradient_image: np.ndarray
-    ) -> None:
-        """A degenerate box does not prevent valid boxes from being drawn."""
-        detections = _create_detections(
-            xyxy=[[150, 150, 200, 200], [10, 10, 90, 90]], class_id=[0, 1]
-        )
-        annotator = CropAnnotator()
-
-        result = annotator.annotate(scene=gradient_image.copy(), detections=detections)
-
-        assert not np.array_equal(gradient_image, result)
 
     def test_annotate_overlapping_crops_sample_from_original_scene(self) -> None:
         """Later crops must sample the original un-annotated scene.
@@ -999,13 +1000,6 @@ np.testing.assert_array_equal(result, np.full((2, 2, 1, 1), 60, dtype=np.uint8))
         )
 
         assert completed.returncode == 0, completed.stderr
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = BackgroundOverlayAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
 
     def test_annotate_with_single_detection(self) -> None:
         """Test that annotate method correctly draws background overlay."""
