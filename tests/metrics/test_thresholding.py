@@ -728,6 +728,40 @@ class TestConfidenceThresholdGeometriesAndEdgeCases:
             metric.optimize_confidence_threshold()
 
     @pytest.mark.parametrize(
+        "empty_predictions",
+        [
+            pytest.param(True, id="empty-predictions"),
+            pytest.param(False, id="empty-targets"),
+        ],
+    )
+    def test_oriented_sweep_accepts_empty_side(self, empty_predictions: bool) -> None:
+        """An oriented sweep skips empty batches without requiring corners."""
+        box = np.array([[0.0, 0.0, 20.0, 20.0]], dtype=np.float32)
+        corners = np.array(
+            [[[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]]],
+            dtype=np.float32,
+        )
+        non_empty = Detections(
+            xyxy=box,
+            confidence=np.array([0.8], dtype=np.float32)
+            if not empty_predictions
+            else None,
+            class_id=np.array([0]),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+        preds = Detections.empty() if empty_predictions else non_empty
+        targets = non_empty if empty_predictions else Detections.empty()
+
+        result = (
+            F1Score(metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES)
+            .update(preds, targets)
+            .optimize_confidence_threshold()
+        )
+
+        assert result.score == pytest.approx(0.0)
+        assert result.matched_classes.tolist() == [0]
+
+    @pytest.mark.parametrize(
         ("prediction_has_mask", "target_has_mask"),
         [
             pytest.param(False, True, id="prediction-without-mask"),
