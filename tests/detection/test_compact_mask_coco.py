@@ -62,7 +62,7 @@ def _response(mask: np.ndarray, shape: tuple[int, int], kind: str) -> dict[str, 
     }
 
 
-class TestCompactMaskFromCocoRleResized:
+class TestCompactMaskFromCocoRleResize:
     """Full-image resizing preserves source sampling and mask boundaries."""
 
     @pytest.mark.parametrize(
@@ -96,7 +96,9 @@ class TestCompactMaskFromCocoRleResized:
             interpolation=cv2.INTER_NEAREST,
         ).astype(bool)
 
-        result = sv.CompactMask.from_coco_rle_resized([_rle(mask)], image_shape=target)
+        result = sv.CompactMask.from_coco_rle(
+            [_rle(mask)], image_shape=target, resize=True
+        )
 
         np.testing.assert_array_equal(result.to_dense()[0], expected)
         assert result.shape == (1, *target)
@@ -120,13 +122,15 @@ class TestCompactMaskFromCocoRleResized:
             interpolation=cv2.INTER_NEAREST,
         ).astype(bool)
 
-        result = sv.CompactMask.from_coco_rle_resized([_rle(mask)], image_shape=target)
+        result = sv.CompactMask.from_coco_rle(
+            [_rle(mask)], image_shape=target, resize=True
+        )
 
         np.testing.assert_array_equal(result.to_dense()[0], expected)
 
     def test_accepts_empty_batch(self) -> None:
         """An empty carrier retains its declared target canvas."""
-        result = sv.CompactMask.from_coco_rle_resized([], image_shape=(48, 64))
+        result = sv.CompactMask.from_coco_rle([], image_shape=(48, 64), resize=True)
 
         assert result.shape == (0, 48, 64)
         assert result.to_coco_rle() == []
@@ -143,8 +147,8 @@ class TestCompactMaskFromCocoRleResized:
             ]
         )
 
-        result = sv.CompactMask.from_coco_rle_resized(
-            [_rle(m) for m in masks], image_shape=(48, 64)
+        result = sv.CompactMask.from_coco_rle(
+            [_rle(m) for m in masks], image_shape=(48, 64), resize=True
         )
 
         np.testing.assert_array_equal(result.to_dense(), expected)
@@ -164,13 +168,15 @@ class TestCompactMaskFromCocoRleResized:
             ),
             pytest.param(
                 {"size": [12, 16], "counts": [1]},
-                "cover the source grid",
+                "sum of COCO RLE counts",
                 id="wrong-area",
             ),
             pytest.param(
                 {"size": [12, 16], "counts": []}, "cannot be empty", id="empty-counts"
             ),
-            pytest.param({"size": [12, 16]}, "size and counts", id="missing-counts"),
+            pytest.param(
+                {"size": [12, 16]}, "'size' and 'counts'", id="missing-counts"
+            ),
             pytest.param(
                 {"size": [1.5, 4], "counts": [6]},
                 "positive integers",
@@ -189,7 +195,7 @@ class TestCompactMaskFromCocoRleResized:
     def test_rejects_invalid_rle(self, bad: dict[str, Any], message: str) -> None:
         """Malformed dimensions and counts cannot enter the resize path."""
         with pytest.raises(ValueError, match=message):
-            sv.CompactMask.from_coco_rle_resized([bad], image_shape=(48, 64))
+            sv.CompactMask.from_coco_rle([bad], image_shape=(48, 64), resize=True)
 
     @pytest.mark.parametrize(
         "shape",
@@ -203,7 +209,54 @@ class TestCompactMaskFromCocoRleResized:
     def test_rejects_invalid_target(self, shape: tuple[int, int]) -> None:
         """Even empty batches validate target dimensions before construction."""
         with pytest.raises(ValueError, match="positive integers"):
-            sv.CompactMask.from_coco_rle_resized([], image_shape=shape)
+            sv.CompactMask.from_coco_rle([], image_shape=shape, resize=True)
+
+    @pytest.mark.parametrize(
+        "target",
+        [
+            pytest.param((48, 64), id="dense-crop-path"),
+            pytest.param((150, 200), id="column-crop-path"),
+        ],
+    )
+    def test_crops_resized_mask_to_boxes(self, target: tuple[int, int]) -> None:
+        """Boxes address the target grid and crop the mask after it is resized."""
+        height, width = target
+        mask = _mask((12, 16), "fragmented")
+        boxes = np.array([[width // 4, height // 4, width // 2, height // 2]])
+        resized = cv2.resize(
+            mask.astype(np.uint8), (width, height), interpolation=cv2.INTER_NEAREST
+        ).astype(bool)
+        expected = sv.CompactMask.from_dense(resized[None], boxes, target)
+
+        result = sv.CompactMask.from_coco_rle([_rle(mask)], boxes, target, resize=True)
+
+        np.testing.assert_array_equal(result.to_dense(), expected.to_dense())
+        np.testing.assert_array_equal(result.offsets, expected.offsets)
+
+
+class TestCompactMaskFromCocoRleWithoutBoxes:
+    """Omitting boxes keeps each mask on the whole image canvas."""
+
+    def test_keeps_full_frame(self) -> None:
+        """Image-sized RLE without boxes retains every pixel at zero offset."""
+        mask = _mask((12, 16), "edge")
+
+        result = sv.CompactMask.from_coco_rle([_rle(mask)], image_shape=(12, 16))
+
+        np.testing.assert_array_equal(result.to_dense()[0], mask)
+        np.testing.assert_array_equal(result.offsets, [[0, 0]])
+
+    def test_rejects_other_grid_without_resize(self) -> None:
+        """A mismatched RLE size stays an error unless resizing is requested."""
+        mask = _mask((12, 16), "edge")
+
+        with pytest.raises(ValueError, match="RLE size"):
+            sv.CompactMask.from_coco_rle([_rle(mask)], image_shape=(48, 64))
+
+    def test_requires_image_shape(self) -> None:
+        """The image canvas cannot be omitted along with the boxes."""
+        with pytest.raises(TypeError, match="image_shape"):
+            sv.CompactMask.from_coco_rle([])
 
 
 class TestCompactMaskToCocoRle:
@@ -242,7 +295,7 @@ class TestCompactMaskToCocoRle:
     def test_preserves_sliced_detection_order(self) -> None:
         """Filtering and reordering masks keeps exports aligned with detections."""
         masks = np.stack([_mask((12, 16), "rectangle"), _mask((12, 16), "edge")])
-        compact = sv.CompactMask.from_coco_rle_resized(
+        compact = sv.CompactMask.from_coco_rle(
             [_rle(m) for m in masks], image_shape=(12, 16)
         )
         selected = compact[[1, 0, 1]]
@@ -306,20 +359,22 @@ class TestCompactMaskToCocoRle:
                 id="fragmented-crop",
             ),
             pytest.param(
-                lambda: sv.CompactMask.from_coco_rle_resized(
+                lambda: sv.CompactMask.from_coco_rle(
                     [{"size": [4, 4], "counts": [0, 0, 16]}], image_shape=(4, 4)
                 ),
                 id="stored-empty-foreground-run",
             ),
             pytest.param(
-                lambda: sv.CompactMask.from_coco_rle_resized(
+                lambda: sv.CompactMask.from_coco_rle(
                     [{"size": [4, 4], "counts": [2, 3, 0, 4, 7]}], image_shape=(4, 4)
                 ),
                 id="stored-empty-background-run",
             ),
             pytest.param(
-                lambda: sv.CompactMask.from_coco_rle_resized(
-                    [{"size": [4, 1], "counts": [0, 1, 1, 2]}], image_shape=(2, 1)
+                lambda: sv.CompactMask.from_coco_rle(
+                    [{"size": [4, 1], "counts": [0, 1, 1, 2]}],
+                    image_shape=(2, 1),
+                    resize=True,
                 ),
                 id="downscale-closes-gap",
             ),

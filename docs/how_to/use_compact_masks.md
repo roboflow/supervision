@@ -126,7 +126,7 @@ detections = sv.Detections(
 
 ## Parse Inference Results
 
-`Detections.from_inference` accepts a `compact_masks=True` flag. Image-sized RLE uses `CompactMask.from_coco_rle`; RLE on a different grid uses `CompactMask.from_coco_rle_resized` to resize the runs directly, without decoding a dense image:
+`Detections.from_inference` accepts a `compact_masks=True` flag. Image-sized RLE uses `CompactMask.from_coco_rle` with the detector boxes; RLE on a different grid uses the same method with `resize=True` and no boxes, which resizes the runs directly without decoding a dense image:
 
 ```python
 import supervision as sv
@@ -151,14 +151,15 @@ assert isinstance(detections.mask, CompactMask)
 
 ### Resize and export RLE without dense masks
 
-Use [CompactMask.from_coco_rle_resized][supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle_resized] when the source mask describes the complete image on a different grid. The target shape is exact, sampling matches the dense `INTER_NEAREST` resize pixel for pixel, and the full canvas is kept without a box crop, so foreground outside detector boxes is not cut off. As with the dense resize, downsampling can drop foreground pixels. Crop-local masks must first be aligned to a complete source-image canvas.
+Pass `resize=True` to [CompactMask.from_coco_rle][supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle] when the source mask describes the complete image on a different grid. The target shape is exact and sampling matches the dense `INTER_NEAREST` resize pixel for pixel. Omit `xyxy` to keep the full canvas, so foreground outside detector boxes is not cut off; boxes you do pass are in target coordinates and crop after the resize. As with the dense resize, downsampling can drop foreground pixels. Crop-local masks must first be aligned to a complete source-image canvas.
 
 ```python
 import supervision as sv
 
-masks = sv.CompactMask.from_coco_rle_resized(
+masks = sv.CompactMask.from_coco_rle(
     [{"size": [2, 2], "counts": [0, 4]}],
     image_shape=(4, 6),
+    resize=True,
 )
 normalized_rles = masks.to_coco_rle()
 assert normalized_rles[0]["size"] == [4, 6]

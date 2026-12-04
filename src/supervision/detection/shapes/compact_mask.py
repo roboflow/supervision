@@ -948,6 +948,116 @@ def _validate_rle_image_shape(shape: Sequence[int]) -> tuple[int, int]:
     return int(shape[0]), int(shape[1])
 
 
+def _coco_rle_to_image_counts(
+    rle: Mapping[str, Any], image_shape: tuple[int, int], *, resize: bool
+) -> npt.NDArray[np.int32]:
+    """Validate one full-frame COCO RLE and return its counts on the image grid.
+
+    Args:
+        rle: COCO RLE dictionary with ``"size"`` and ``"counts"``.
+        image_shape: ``(height, width)`` of the image.
+        resize: Whether a ``"size"`` other than ``image_shape`` is resized
+            instead of rejected.
+
+    Returns:
+        int32 F-order run lengths covering the whole image.
+
+    Raises:
+        ValueError: The payload is malformed, or its size differs from
+            ``image_shape`` while ``resize`` is false.
+    """
+    if not isinstance(rle, Mapping):
+        raise ValueError("Each RLE payload must be a mapping.")
+    if "size" not in rle or "counts" not in rle:
+        raise ValueError("Each RLE payload must contain 'size' and 'counts'.")
+
+    if resize:
+        # A foreign grid sizes the resize tables, so check it strictly first.
+        source_shape = _validate_rle_image_shape(rle["size"])
+    else:
+        try:
+            # COCO standard: size=[height, width] (h,w order per pycocotools spec)
+            rle_h, rle_w = rle["size"]
+            source_shape = (int(rle_h), int(rle_w))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("RLE size must be [height, width].") from exc
+        if source_shape != image_shape:
+            raise ValueError(
+                f"RLE size {source_shape} must match image_shape {image_shape}."
+            )
+
+    counts = _coco_rle_counts_to_array(rle["counts"])
+    if int(np.sum(counts, dtype=np.int64)) != source_shape[0] * source_shape[1]:
+        raise ValueError("The sum of COCO RLE counts must match the image area.")
+    if source_shape != image_shape:
+        counts = _resize_rle_counts(counts, source_shape, image_shape)
+    return counts
+
+
+def _crop_coco_rle_counts(
+    counts: npt.NDArray[np.int32],
+    box: npt.NDArray[Any],
+    image_shape: tuple[int, int],
+) -> tuple[npt.NDArray[np.int32], tuple[int, int], tuple[int, int]]:
+    """Crop full-image F-order COCO counts to one box without a full-mask stack.
+
+    Args:
+        counts: F-order run lengths covering the whole image.
+        box: ``[x1, y1, x2, y2]`` with inclusive max coordinates.
+        image_shape: ``(height, width)`` of the image.
+
+    Returns:
+        Crop run lengths, crop ``(height, width)`` and ``(x1, y1)`` offset. A box
+        outside the image yields an empty ``1x1`` crop.
+    """
+    img_h, img_w = image_shape
+    x1, y1, x2, y2 = box
+    x1i, y1i, x2i, y2i = int(x1), int(y1), int(x2), int(y2)
+    x1c = max(0, min(x1i, img_w - 1))
+    y1c = max(0, min(y1i, img_h - 1))
+
+    if x2i < x1i or y2i < y1i or x2i < 0 or y2i < 0 or x1i >= img_w or y1i >= img_h:
+        return np.array([1], dtype=np.int32), (1, 1), (x1c, y1c)
+
+    x2c = max(0, min(x2i, img_w - 1))
+    y2c = max(0, min(y2i, img_h - 1))
+    crop_h = y2c - y1c + 1
+    crop_w = x2c - x1c + 1
+
+    if img_h * img_w <= _SMALL_IMAGE_DENSE_THRESHOLD:
+        # Small image: vectorised numpy decode avoids the O(img_w)-column
+        # Python loop. Decode RLE to flat F-order bool, extract crop, and
+        # re-encode directly.
+        ends = np.cumsum(counts, dtype=np.int64)
+        starts = ends - counts.astype(np.int64)
+        # Mark True runs (odd-indexed) via difference-array decode (O(R)).
+        true_starts = starts[1::2]
+        true_ends = ends[1::2]
+        if true_starts.size > 0:
+            indicator = np.zeros(img_h * img_w + 1, dtype=np.int32)
+            np.add.at(indicator, true_starts, 1)
+            np.add.at(indicator, true_ends, -1)
+            # cumsum in int32 avoids int8 overflow; cast to uint8 (0/1).
+            flat = np.cumsum(indicator[:-1], dtype=np.int32).astype(np.uint8)
+        else:
+            flat = np.zeros(img_h * img_w, dtype=np.uint8)
+        # Extract crop: reshape to (img_w, img_h) F-order view, slice.
+        flat_crop = flat.reshape(img_w, img_h)[x1c : x2c + 1, y1c : y2c + 1].ravel()
+        # RLE-encode the flat crop: find value-change positions.
+        change_pos = np.where(np.diff(flat_crop.view(np.int8)))[0] + 1
+        boundaries = np.concatenate([[0], change_pos, [len(flat_crop)]])
+        run_lens = np.diff(boundaries)
+        if flat_crop[0]:
+            run_lens = np.concatenate([[0], run_lens])
+        crop_rle_arr = run_lens.astype(np.int32)
+    else:
+        cols = _rle_split_cols(counts, img_h, img_w, x_start=x1c, x_stop=x2c)
+        selected_columns = [_rle_trim_col_runs(col, y1c, y2c) for col in cols]
+        crop_rle_arr = _rle_join_cols(selected_columns, crop_h * crop_w)
+
+    return crop_rle_arr, (crop_h, crop_w), (x1c, y1c)
+
+
 class CompactMask:
     """Memory-efficient crop-RLE mask storage for instance segmentation.
 
@@ -1183,36 +1293,54 @@ class CompactMask:
     def from_coco_rle(
         cls,
         rles: Sequence[Mapping[str, Any]],
-        xyxy: npt.NDArray[np.floating],
-        image_shape: tuple[int, int],
+        xyxy: npt.NDArray[np.floating] | None = None,
+        image_shape: tuple[int, int] | None = None,
+        *,
+        resize: bool = False,
     ) -> CompactMask:
         """Create a :class:`~supervision.detection.shapes.compact_mask.CompactMask` from
         full-frame COCO RLE masks.
 
         Transcodes full-image COCO RLE payloads into the crop-scoped RLE format
         used by :class:`~supervision.detection.shapes.compact_mask.CompactMask`. The
-        conversion uses run-length arithmetic
-        scoped by ``xyxy`` boxes and does not materialise a dense ``(N, H, W)``
-        mask stack.
+        conversion uses run-length arithmetic and does not materialise a dense
+        ``(N, H, W)`` mask stack. With ``xyxy`` each mask is cropped to its box;
+        without it the full canvas is kept, including foreground outside detector
+        boxes.
+
+        With ``resize=True``, source grids that differ from ``image_shape`` are
+        sampled at the source indices that
+        ``cv2.resize(mask, (W, H), interpolation=cv2.INTER_NEAREST)`` reads on the
+        active backend, so the pixels equal the dense resize, and downsampling can
+        drop foreground. Each source grid must represent the same complete image;
+        crop-local masks must first be placed on their source image canvas. The
+        Python RLE processing does not guarantee lower latency for fragmented
+        masks.
 
         Args:
             rles: Sequence of COCO RLE dictionaries. Each dictionary must contain
                 ``"size"`` as ``[height, width]`` and ``"counts"`` as compressed
                 counts (``str`` or ``bytes``) or uncompressed integer run lengths.
             xyxy: Bounding boxes of shape ``(N, 4)`` in ``[x1, y1, x2, y2]``
-                format. Max coordinates follow supervision's inclusive convention.
-            image_shape: ``(H, W)`` of the full image. This must match every RLE
-                ``"size"`` value.
+                format, in ``image_shape`` coordinates. Max coordinates follow
+                supervision's inclusive convention. ``None`` keeps full-frame masks
+                with zero offsets.
+            image_shape: ``(H, W)`` of the full image, required, at most 32768 per
+                side. Without ``resize`` it must match every RLE ``"size"`` value.
+            resize: Resize each RLE from its own ``"size"`` to ``image_shape`` before
+                cropping. Source and target dimensions must then be integers no
+                larger than 32768.
 
         Returns:
             A new :class:`~supervision.detection.shapes.compact_mask.CompactMask`
             instance.
 
         Raises:
-            ValueError: If the RLE payloads are malformed.
+            TypeError: If ``image_shape`` is omitted.
+            ValueError: If the dimensions or RLE payloads are invalid.
             ValueError: If the RLE payloads are not aligned with ``xyxy``.
-            ValueError: If the RLE payload sizes/counts do not match
-                ``image_shape``.
+            ValueError: If an RLE size differs from ``image_shape`` while
+                ``resize`` is false.
 
         Examples:
             ```pycon
@@ -1228,9 +1356,21 @@ class CompactMask:
             (1, 4, 4)
             >>> cm.area.tolist()
             [4]
+            >>> # Resize a 2x2 grid to a 4x6 image, keeping the full canvas.
+            >>> resized = CompactMask.from_coco_rle(
+            ...     [{"size": [2, 2], "counts": [0, 4]}],
+            ...     image_shape=(4, 6),
+            ...     resize=True,
+            ... )
+            >>> resized.area.tolist()
+            [24]
 
             ```
         """
+        if image_shape is None:
+            raise TypeError("from_coco_rle() missing required argument: 'image_shape'")
+        if resize:
+            _validate_rle_image_shape(image_shape)
         img_h, img_w = (int(image_shape[0]), int(image_shape[1]))
         if img_h <= 0 or img_w <= 0:
             raise ValueError("image_shape must contain positive height and width.")
@@ -1240,8 +1380,8 @@ class CompactMask:
                 f"of {_MAX_IMAGE_DIMENSION} pixels per side."
             )
 
-        xyxy_arr = np.asarray(xyxy)
-        if xyxy_arr.shape != (len(rles), 4):
+        xyxy_arr = None if xyxy is None else np.asarray(xyxy)
+        if xyxy_arr is not None and xyxy_arr.shape != (len(rles), 4):
             raise ValueError(
                 "xyxy must have shape (N, 4), where N matches the number of RLEs."
             )
@@ -1259,162 +1399,21 @@ class CompactMask:
         offsets_list: list[tuple[int, int]] = []
 
         for mask_idx, rle in enumerate(rles):
-            if not isinstance(rle, Mapping):
-                raise ValueError("Each RLE payload must be a mapping.")
-            if "size" not in rle or "counts" not in rle:
-                raise ValueError("Each RLE payload must contain 'size' and 'counts'.")
-
-            try:
-                # COCO standard: size=[height, width] (h,w order per pycocotools spec)
-                rle_h, rle_w = rle["size"]
-                rle_h = int(rle_h)
-                rle_w = int(rle_w)
-            except (TypeError, ValueError) as exc:
-                raise ValueError("RLE size must be [height, width].") from exc
-
-            if (rle_h, rle_w) != (img_h, img_w):
-                raise ValueError(
-                    f"RLE size {(rle_h, rle_w)} must match image_shape "
-                    f"{(img_h, img_w)}."
-                )
-
-            counts = _coco_rle_counts_to_array(rle["counts"])
-            if int(np.sum(counts, dtype=np.int64)) != img_h * img_w:
-                raise ValueError(
-                    "The sum of COCO RLE counts must match the image area."
-                )
-
-            x1, y1, x2, y2 = xyxy_arr[mask_idx]
-            x1i, y1i, x2i, y2i = int(x1), int(y1), int(x2), int(y2)
-            x1c = max(0, min(x1i, img_w - 1))
-            y1c = max(0, min(y1i, img_h - 1))
-
-            if (
-                x2i < x1i
-                or y2i < y1i
-                or x2i < 0
-                or y2i < 0
-                or x1i >= img_w
-                or y1i >= img_h
-            ):
-                crop_rles.append(np.array([1], dtype=np.int32))
-                crop_shapes_list.append((1, 1))
-                offsets_list.append((x1c, y1c))
-                continue
-
-            x2c = max(0, min(x2i, img_w - 1))
-            y2c = max(0, min(y2i, img_h - 1))
-            crop_h = y2c - y1c + 1
-            crop_w = x2c - x1c + 1
-
-            if img_h * img_w <= _SMALL_IMAGE_DENSE_THRESHOLD:
-                # Small image: vectorised numpy decode avoids the O(img_w)-column
-                # Python loop. Decode RLE to flat F-order bool, extract crop, and
-                # re-encode directly.
-                ends = np.cumsum(counts, dtype=np.int64)
-                starts = ends - counts.astype(np.int64)
-                # Mark True runs (odd-indexed) via difference-array decode (O(R)).
-                true_starts = starts[1::2]
-                true_ends = ends[1::2]
-                if true_starts.size > 0:
-                    indicator = np.zeros(img_h * img_w + 1, dtype=np.int32)
-                    np.add.at(indicator, true_starts, 1)
-                    np.add.at(indicator, true_ends, -1)
-                    # cumsum in int32 avoids int8 overflow; cast to uint8 (0/1).
-                    flat = np.cumsum(indicator[:-1], dtype=np.int32).astype(np.uint8)
-                else:
-                    flat = np.zeros(img_h * img_w, dtype=np.uint8)
-                # Extract crop: reshape to (img_w, img_h) F-order view, slice.
-                flat_crop = flat.reshape(img_w, img_h)[
-                    x1c : x2c + 1, y1c : y2c + 1
-                ].ravel()
-                # RLE-encode the flat crop: find value-change positions.
-                change_pos = np.where(np.diff(flat_crop.view(np.int8)))[0] + 1
-                boundaries = np.concatenate([[0], change_pos, [len(flat_crop)]])
-                run_lens = np.diff(boundaries)
-                if flat_crop[0]:
-                    run_lens = np.concatenate([[0], run_lens])
-                crop_rle_arr = run_lens.astype(np.int32)
+            counts = _coco_rle_to_image_counts(rle, (img_h, img_w), resize=resize)
+            if xyxy_arr is None:
+                # Stored verbatim: a full-frame crop needs no re-encoding.
+                crop_rle, crop_shape, offset = counts, (img_h, img_w), (0, 0)
             else:
-                cols = _rle_split_cols(counts, img_h, img_w, x_start=x1c, x_stop=x2c)
-                selected_columns = [_rle_trim_col_runs(col, y1c, y2c) for col in cols]
-                crop_rle_arr = _rle_join_cols(selected_columns, crop_h * crop_w)
-
-            crop_rles.append(crop_rle_arr)
-            crop_shapes_list.append((crop_h, crop_w))
-            offsets_list.append((x1c, y1c))
+                crop_rle, crop_shape, offset = _crop_coco_rle_counts(
+                    counts, xyxy_arr[mask_idx], (img_h, img_w)
+                )
+            crop_rles.append(crop_rle)
+            crop_shapes_list.append(crop_shape)
+            offsets_list.append(offset)
 
         crop_shapes = np.array(crop_shapes_list, dtype=np.int32)
         offsets = np.array(offsets_list, dtype=np.int32)
         return cls(crop_rles, crop_shapes, offsets, (img_h, img_w))
-
-    @classmethod
-    def from_coco_rle_resized(
-        cls,
-        rles: Sequence[Mapping[str, Any]],
-        *,
-        image_shape: tuple[int, int],
-    ) -> CompactMask:
-        """Resize full-frame COCO RLE masks without materializing dense pixels.
-
-        Source grids must represent the same complete image as ``image_shape``;
-        crop-local masks must first be placed on their source image canvas.
-        Each source grid is sampled at the source indices that
-        ``cv2.resize(mask, (W, H), interpolation=cv2.INTER_NEAREST)`` reads on the
-        active backend, so the pixels equal the dense resize. The
-        resulting compact masks retain the full target frame, including foreground
-        outside detector boxes. This avoids dense allocations, but the Python RLE
-        processing is not a guarantee of lower latency for fragmented masks.
-
-        Args:
-            rles: Full-frame COCO masks, each with its own ``size`` and ``counts``.
-                Counts may be compressed strings/bytes or uncompressed run lengths.
-            image_shape: Exact target dimensions as ``(height, width)``. Each
-                dimension must be a positive integer no larger than 32768.
-
-        Returns:
-            Compact masks on the target image grid, with zero crop offsets.
-
-        Raises:
-            ValueError: Dimensions or RLE counts are invalid.
-
-        Example:
-            ```pycon
-            >>> import supervision as sv
-            >>> rles = [{"size": [2, 2], "counts": [0, 4]}]
-            >>> masks = sv.CompactMask.from_coco_rle_resized(
-            ...     rles, image_shape=(4, 6)
-            ... )
-            >>> masks.shape
-            (1, 4, 6)
-            >>> masks.area.tolist()
-            [24]
-
-            ```
-        """
-        target_h, target_w = _validate_rle_image_shape(image_shape)
-        output_runs: list[npt.NDArray[np.int32]] = []
-        for rle in rles:
-            if not isinstance(rle, Mapping) or not {"size", "counts"} <= rle.keys():
-                raise ValueError("Each RLE must supply size and counts.")
-            source_h, source_w = _validate_rle_image_shape(rle["size"])
-            counts = _coco_rle_counts_to_array(rle["counts"])
-            if int(counts.sum(dtype=np.int64)) != source_h * source_w:
-                raise ValueError("RLE counts must cover the source grid exactly.")
-
-            if (source_h, source_w) != (target_h, target_w):
-                counts = _resize_rle_counts(
-                    counts, (source_h, source_w), (target_h, target_w)
-                )
-            output_runs.append(counts)
-
-        result = cls(
-            output_runs,
-            np.tile(np.array([[target_h, target_w]], dtype=np.int32), (len(rles), 1)),
-            np.zeros((len(rles), 2), dtype=np.int32),
-            (target_h, target_w),
-        )
-        return result
 
     def to_coco_rle(self, *, compressed: bool = True) -> list[dict[str, Any]]:
         """Export full-image COCO RLE masks without materializing dense pixels.
@@ -1440,8 +1439,10 @@ class CompactMask:
         Example:
             ```pycon
             >>> import supervision as sv
-            >>> masks = sv.CompactMask.from_coco_rle_resized(
-            ...     [{"size": [2, 2], "counts": [0, 4]}], image_shape=(4, 6)
+            >>> masks = sv.CompactMask.from_coco_rle(
+            ...     [{"size": [2, 2], "counts": [0, 4]}],
+            ...     image_shape=(4, 6),
+            ...     resize=True,
             ... )
             >>> masks.to_coco_rle(compressed=False)
             [{'size': [4, 6], 'counts': [0, 24]}]

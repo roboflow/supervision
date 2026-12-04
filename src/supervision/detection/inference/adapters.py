@@ -191,8 +191,8 @@ def _resolve_rle_mask(
         if compact_masks and (
             max(h, w, image_height, image_width) <= _MAX_IMAGE_DIMENSION
         ):
-            compact = CompactMask.from_coco_rle_resized(
-                [rle_data], image_shape=(image_height, image_width)
+            compact = CompactMask.from_coco_rle(
+                [rle_data], image_shape=(image_height, image_width), resize=True
             )
             return compact, None
         mask: npt.NDArray[np.bool_] = rle_to_mask(rle_data["counts"], (w, h))
