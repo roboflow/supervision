@@ -4771,7 +4771,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>sv.Detections.from_inference(..., compact_masks=True)</code> now resizes size-mismatched COCO RLE directly in run space, with the same pixels as the dense path, instead of decoding and re-encoding a full-image mask; grids with a side above 32768 pixels keep the dense resize. <code>sv.CompactMask.from_coco_rle()</code> now accepts an omitted <code>xyxy</code>, which keeps the whole canvas without a box crop, and <code>resize=True</code> for RLE grids that differ from <code>image_shape</code>. Added <code>sv.CompactMask.to_coco_rle()</code> for COCO export with crop offsets preserved and, on images below <code>2**31</code> pixels, the same counts <code>pycocotools</code> encodes. Nearest-neighbor downsampling can drop foreground pixels on both the compact and the dense path. The dense default and native image-sized compact crop policy are unchanged. These changes avoid dense pixel allocations. On synthetic 20-mask responses, size-mismatched compact parsing ran 3.1× to 25.3× faster than in <code>0.32.0</code>, and image-sized compact parsing took the same time. (<a href="https://github.com/roboflow/supervision/pull/2696">#2696</a>)</p>
 </li>
 <li>
-<p>Added <code>can_seed</code> to <code>sv.Detections.with_fusion</code>, <code>sv.Detections.fusion_groups</code> and <code>sv.Detections.fuse</code>: one boolean per detection of whether it may start a cluster. The other detections join a cluster that qualifies when they are visited, and are otherwise left out of the result. Axis-aligned fusion can be faster when most late detections do not match an existing cluster, such as in some low-threshold test-time augmentation workloads. It works with boxes, oriented boxes, masks, <code>sources</code> and <code>source_weights</code>; without it results are unchanged. (<a href="https://github.com/roboflow/supervision/pull/3149">#3149</a>)</p>
+<p>Added <code>can_seed</code> to <code>sv.Detections.with_fusion</code>, <code>sv.Detections.fusion_groups</code> and <code>sv.Detections.fuse</code>: one boolean per detection of whether it may start a cluster. The other detections join a cluster that qualifies when they are visited, and are otherwise left out of the result. Axis-aligned fusion can be faster when most late detections do not match an existing cluster, such as in some low-threshold test-time augmentation workloads. It works with boxes, oriented boxes, masks, <code>sources</code> and <code>source_weights</code>; without it results are unchanged. (<a href="https://github.com/roboflow/supervision/pull/3149">#3149</a>, <a href="https://github.com/roboflow/supervision/pull/3153">#3153</a>)</p>
 </li>
 <li>
 <p><code>sv.VertexEllipseAreaAnnotator</code>, <code>sv.VertexEllipseOutlineAnnotator</code> and <code>sv.JointAngleAnnotator</code> now draw the pixels of an opaque BGRA scene exactly as they draw a BGR scene, instead of differing by 2 to 3 levels at antialiased edges. <code>sv.VertexEllipseHaloAnnotator</code> composites over translucent pixels with straight alpha, so the color hidden under a transparent pixel no longer shows through the halo. (<a href="https://github.com/roboflow/supervision/pull/3147">#3147</a>)</p>
@@ -7492,7 +7492,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 14:36:23 UTC">December 4, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 19:29:50 UTC">December 4, 2026</span>
   </span>
 
     
@@ -7520,9 +7520,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/MTaraszewski" class="md-author" title="@MTaraszewski">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/43919218?v=4&size=72" alt="MTaraszewski">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -7530,9 +7530,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/MTaraszewski" class="md-author" title="@MTaraszewski">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/43919218?v=4&size=72" alt="MTaraszewski">
         </a>
       
         <a href="https://github.com/kari-pikkarainen" class="md-author" title="@kari-pikkarainen">
