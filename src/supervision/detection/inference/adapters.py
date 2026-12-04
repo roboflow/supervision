@@ -174,7 +174,8 @@ def _resolve_rle_mask(
         rle_data: Validated COCO RLE dict with ``"size"`` and ``"counts"`` keys.
         image_height: Full-image height in pixels.
         image_width: Full-image width in pixels.
-        compact_masks: Whether to return a deferred item for batch processing.
+        compact_masks: Whether to return compact output: a deferred item for
+            size-matched RLE, or a resized compact mask for other grids.
 
     Returns:
         A 2-tuple ``(mask, pending)`` where at most one element is
@@ -249,7 +250,8 @@ def _decode_compact_masks(
     Args:
         coco_rle_pending: Deferred COCO-RLE items collected during the prediction
             loop, each as ``(xyxy_idx, rle_dict, bbox)``.
-        polygon_compact_map: Already-decoded polygon masks keyed by ``xyxy_idx``.
+        polygon_compact_map: Already-built compact masks keyed by ``xyxy_idx``:
+            polygon masks and size-mismatched RLE resized to the image grid.
         image_height: Frame height in pixels.
         image_width: Frame width in pixels.
         n_predictions: Total number of accepted predictions; used by the
@@ -486,7 +488,7 @@ def process_roboflow_result(
             confidence.append(prediction["confidence"])
             if compact_masks:
                 if compact_mask is not None:
-                    # Reduced RLE is already on the target image grid.
+                    # Resized RLE is already on the target image grid.
                     _polygon_compact_map[xyxy_idx] = compact_mask
                 else:
                     # Main COCO-RLE path: (h, w) == image size; defer to batch.
