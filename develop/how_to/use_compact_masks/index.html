@@ -4071,7 +4071,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Only the first path drops pixels that the dense decode keeps. For RLE masks that extend beyond the reported bounding box, use the default <code>compact_masks=False</code> (dense decode) to keep the pixels outside the box. Size-mismatched RLE is resized with nearest-neighbor sampling on both paths, so downsampling can drop foreground pixels with either setting.</p>
 </div>
 <h3 id="parse-time-against-0320">Parse time against <code>0.32.0</code><a class="headerlink" href="#parse-time-against-0320" title="Permanent link">&para;</a></h3>
-<p><code>from_inference</code> on responses with 20 synthetic masks, release <code>0.32.0</code> against <code>0.33.0</code>. In <code>0.32.0</code>, <code>compact_masks=True</code> decoded and resized a size-mismatched RLE as a dense image before compacting it; <code>0.33.0</code> resizes the runs. Sizes are height×width. The dense columns time the default <code>compact_masks=False</code> path, which these releases do not change: they are the control for the comparison and the figure compact parsing has to beat.</p>
+<p><code>from_inference</code> on responses with 20 synthetic masks, release <code>0.32.0</code> against <code>0.33.0</code>. In <code>0.32.0</code>, <code>compact_masks=True</code> decoded and resized a size-mismatched RLE as a dense image before compacting it; <code>0.33.0</code> resizes the runs. Sizes are height×width. The dense column is the default <code>compact_masks=False</code> path, which these releases do not change.</p>
 <table>
 <thead>
 <tr>
@@ -4079,7 +4079,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <th>Masks</th>
 <th>Compact, <code>0.32.0</code> → <code>0.33.0</code></th>
 <th>Speedup</th>
-<th>Dense, <code>0.32.0</code> → <code>0.33.0</code></th>
 <th>Compact peak memory, <code>0.32.0</code> → <code>0.33.0</code></th>
 <th>Dense peak memory, <code>0.32.0</code> → <code>0.33.0</code></th>
 </tr>
@@ -4090,7 +4089,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td>solid</td>
 <td>29.18 ms → <strong>2.54 ms</strong></td>
 <td><strong>11.5×</strong></td>
-<td>4.77 ms → 4.84 ms</td>
 <td>8.4 MB → <strong>0.2 MB</strong></td>
 <td>83.0 MB → 83.0 MB</td>
 </tr>
@@ -4099,7 +4097,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td>solid</td>
 <td>144.22 ms → <strong>5.71 ms</strong></td>
 <td><strong>25.3×</strong></td>
-<td>16.36 ms → 16.59 ms</td>
 <td>33.4 MB → <strong>0.4 MB</strong></td>
 <td>331.8 MB → 331.8 MB</td>
 </tr>
@@ -4108,7 +4105,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td>speckle</td>
 <td>32.34 ms → <strong>6.14 ms</strong></td>
 <td><strong>5.3×</strong></td>
-<td>6.97 ms → 7.05 ms</td>
 <td>9.0 MB → <strong>1.0 MB</strong></td>
 <td>83.0 MB → 83.0 MB</td>
 </tr>
@@ -4117,7 +4113,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td>speckle</td>
 <td>196.01 ms → <strong>63.88 ms</strong></td>
 <td><strong>3.1×</strong></td>
-<td>60.41 ms → 59.99 ms</td>
 <td>39.2 MB → <strong>8.1 MB</strong></td>
 <td>331.8 MB → 331.8 MB</td>
 </tr>
@@ -4126,7 +4121,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td>solid</td>
 <td>22.92 ms → 22.65 ms</td>
 <td>1.0×</td>
-<td>30.91 ms → 30.74 ms</td>
 <td>0.4 MB → 0.3 MB</td>
 <td>83.0 MB → 83.0 MB</td>
 </tr>
@@ -4135,7 +4129,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td>solid</td>
 <td>46.81 ms → 46.12 ms</td>
 <td>1.0×</td>
-<td>128.18 ms → 129.88 ms</td>
 <td>0.9 MB → 0.7 MB</td>
 <td>331.8 MB → 331.8 MB</td>
 </tr>
@@ -4144,7 +4137,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td>speckle</td>
 <td>693.00 ms → 699.00 ms</td>
 <td>1.0×</td>
-<td>238.12 ms → 238.86 ms</td>
 <td>9.5 MB → 9.5 MB</td>
 <td>83.0 MB → 83.0 MB</td>
 </tr>
@@ -4153,13 +4145,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td>speckle</td>
 <td>2,810.64 ms → 2,774.99 ms</td>
 <td>1.0×</td>
-<td>968.99 ms → 960.38 ms</td>
 <td>37.8 MB → 37.8 MB</td>
 <td>331.8 MB → 331.8 MB</td>
 </tr>
 </tbody>
 </table>
-<p>Dense parse time differs by under 2% between the releases, which is run-to-run noise. Image-sized RLE is cropped to the detector box in both releases, and its compact parse time is unchanged. On image-sized speckle masks, compact parsing is about 2.9× slower than dense parsing while using less memory. On size-mismatched speckle masks, <code>0.33.0</code> compact parsing runs at about dense speed.</p>
+<p>Image-sized RLE is cropped to the detector box in both releases, and its compact parse time is unchanged. On image-sized speckle masks, compact parsing is about 2.9× slower than dense parsing while using less memory. On size-mismatched speckle masks, <code>0.33.0</code> compact parsing runs at about dense speed.</p>
 <p>Measured on an Apple M4 Max with Python <code>3.12</code>, NumPy <code>2.3.1</code> and OpenCV <code>5.0.0</code>; each time is the median of three alternating runs. Solid masks are filled ellipses with semi-axes between a tenth and a fifth of the grid side; speckle masks keep a random 30% of the pixels inside such ellipses. Detector boxes enclose each mask, and peak memory is traced with <code>tracemalloc</code>. Every case produced identical pixels in both releases, compact and dense. Full-frame fragmented masks, such as a checkerboard, were not measured and can use more memory compact than dense. These figures come from a one-off script that is not part of the benchmark suite.</p>
 <h3 id="resize-and-export-rle-without-dense-masks">Resize and export RLE without dense masks<a class="headerlink" href="#resize-and-export-rle-without-dense-masks" title="Permanent link">&para;</a></h3>
 <p>Pass <code>resize=True</code> to <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;from_coco_rle&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;rles&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Sequence&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;Mapping&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Any&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;xyxy&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;floating&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;image_shape&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;*&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;resize&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;False&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;CompactMask&lt;/span&gt;&lt;/code&gt;
@@ -4439,7 +4430,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 14:36:23 UTC">December 4, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:05:16 UTC">December 4, 2026</span>
   </span>
 
     
@@ -4467,9 +4458,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/MTaraszewski" class="md-author" title="@MTaraszewski">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/43919218?v=4&size=72" alt="MTaraszewski">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4477,9 +4468,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/MTaraszewski" class="md-author" title="@MTaraszewski">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/43919218?v=4&size=72" alt="MTaraszewski">
         </a>
       
         <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
