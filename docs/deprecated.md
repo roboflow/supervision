@@ -78,7 +78,7 @@ Deprecated in `supervision-0.33.0`, removed in `supervision-0.36.0`. Module path
 - `ensure_cv2_image_for_annotation`, `ensure_pil_image_for_annotation`, and `ensure_cv2_image_for_processing` in `supervision.utils.conversion` were removed as of `supervision-0.31.0`.
 - The keypoint validation utilities `validate_keypoint_confidence` and `validate_keypoints_fields` in `supervision.validators` were removed as of `supervision-0.31.0`.
 - The `normalized_xyxy` argument of [`sv.denormalize_boxes`](https://supervision.roboflow.com/latest/detection/utils/boxes/#supervision.detection.shapes.boxes.denormalize_boxes) was removed as of `supervision-0.31.0`. Use `xyxy` instead.
-- The `supervision.dataset.utils` import path for `sv.rle_to_mask` and `sv.mask_to_rle` was removed as of `supervision-0.31.0`. Import from `supervision.detection.shapes.converters` (or top-level `sv.rle_to_mask`/`sv.mask_to_rle`) instead.
+- The `supervision.dataset.utils` import path for `sv.rle_to_mask` and `sv.mask_to_rle` was removed as of `supervision-0.31.0`. Import the top-level `sv.rle_to_mask`/`sv.mask_to_rle` instead.
 - `sv.LMM` was removed as of `supervision-0.31.0`. Use `sv.VLM` instead.
 - [`sv.Detections.from_lmm`](https://supervision.roboflow.com/latest/detection/core/#supervision.detection.core.Detections.from_vlm) was removed as of `supervision-0.31.0`. Use `sv.Detections.from_vlm` instead.
 - The legacy `MeanAveragePrecision` class in `supervision.metrics.detection` was removed as of `supervision-0.31.0`. Use `supervision.metrics.mean_average_precision.MeanAveragePrecision` (`sv.metrics.MeanAveragePrecision`) instead, which matches `pycocotools`.

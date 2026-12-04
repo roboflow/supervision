@@ -122,13 +122,13 @@ detections = sv.Detections(
 )
 ```
 
-`from_coco_rle` uses run-length arithmetic scoped to each bounding box so no dense pixel array is ever created. Uncompressed integer count lists are also accepted in place of compressed strings.
+On images above 128×128 pixels, `from_coco_rle` uses run-length arithmetic scoped to each bounding box and creates no dense pixel array; smaller images are decoded densely, which is faster at that size. Uncompressed integer count lists are also accepted in place of compressed strings.
 
 ---
 
 ## Parse Inference Results
 
-`Detections.from_inference` accepts a `compact_masks=True` flag. Image-sized RLE uses `CompactMask.from_coco_rle` with the detector boxes; RLE on a different grid uses the same method with `resize=True` and no boxes, which resizes the runs directly without decoding a dense image:
+`Detections.from_inference` accepts a `compact_masks=True` flag. Image-sized RLE uses `CompactMask.from_coco_rle` with the detector boxes; RLE on a different grid uses the same method with `resize=True` and no boxes, which resizes the runs directly without decoding a dense image. Grids with a side above 32768 pixels keep the dense resize:
 
 ```python
 import supervision as sv
@@ -136,9 +136,7 @@ import supervision as sv
 # result: a Roboflow Inference v2 response dict with instance masks.
 detections = sv.Detections.from_inference(result, compact_masks=True)
 
-from supervision.detection.shapes.compact_mask import CompactMask
-
-assert isinstance(detections.mask, CompactMask)
+assert isinstance(detections.mask, sv.CompactMask)
 ```
 
 !!! Warning
@@ -288,12 +286,11 @@ All `CompactMask` inputs must share the same `image_shape`; mismatches raise `Va
 ```python
 import numpy as np
 import supervision as sv
-from supervision.detection.shapes.compact_mask import CompactMask
 
 # Encode model output in tile coordinates, then relocate it to a large image.
 tile_masks = np.ones((2, 32, 32), dtype=bool)
 tile_boxes = np.array([[0, 0, 31, 31], [0, 0, 31, 31]])
-masks = CompactMask.from_dense(tile_masks, tile_boxes, (32, 32))
+masks = sv.CompactMask.from_dense(tile_masks, tile_boxes, (32, 32))
 masks = masks.with_offset(50000, 60000, new_image_shape=(100000, 100000))
 detections = sv.Detections(
     xyxy=masks.bbox_xyxy.astype(float),
@@ -303,7 +300,7 @@ detections = sv.Detections(
 )
 merged = detections.with_nmm(threshold=0.5)
 assert len(merged) == 1
-assert isinstance(merged.mask, CompactMask)
+assert isinstance(merged.mask, sv.CompactMask)
 assert merged.mask.area.tolist() == [1024]
 ```
 
@@ -347,7 +344,7 @@ These figures apply to the **mask handling stage**, not end-to-end pipeline FPS.
 | Mask memory                    | 228×–63,726× smaller (54 synthetic scenarios)      | One RLE crop per object instead of a full frame                       |
 | `from_inference` parsing       | 1.45×–30× faster (median 6.6×), peak memory < 1 MB | No `(N, H, W)` allocation; slower on tiny, fully filled masks         |
 | `.area`                        | 8×–4,332× faster                                   | Sums run lengths, no pixels read                                      |
-| Filter / index                 | 5×–13,137× faster                                  | Copies references and offsets, not frames                             |
+| Filter / index                 | 5×–13,137× faster                                  | Copies RLE buffers and offsets, not frames                            |
 | `MaskAnnotator`                | 1.2×–21× faster                                    | Paints only the crop region, no full-frame boolean index              |
 | `sv.mask_iou_batch`            | 15×–697× faster                                    | Bounding-box pre-filter, sub-crop decode, crop caching                |
 | Mask NMS                       | 15×–369× faster                                    | Same as IoU; dense is skipped above 1 GB, compact still runs          |

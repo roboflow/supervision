@@ -16,11 +16,11 @@ This guide shows how to combine the detections of several models, or of several 
 
 All three remove duplicate detections of one object. They differ in what happens to the duplicates.
 
-| Method                 | The duplicates                  | The fused confidence                                                    | Use it when                                               |
-| ---------------------- | ------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------- |
-| `with_nms`             | discarded, the best box is kept | the best box's confidence                                               | one model, plain duplicates                               |
-| `with_nmm`             | boxes (and masks) united        | a combination of the group's confidences                                | pieces of one object, such as objects cut by tile borders |
-| `with_fusion` / `fuse` | averaged into one box           | the mean over the models, a model that missed the object counts as zero | several models or TTA passes                              |
+| Method                 | The duplicates                  | The fused confidence                                                  | Use it when                                               |
+| ---------------------- | ------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------- |
+| `with_nms`             | discarded, the best box is kept | the best box's confidence                                             | one model, plain duplicates                               |
+| `with_nmm`             | boxes (and masks) united        | a combination of the group's confidences                              | pieces of one object, such as objects cut by tile borders |
+| `with_fusion` / `fuse` | averaged into one box           | with `fuse`, the mean over the models; a missing model counts as zero | several models or TTA passes                              |
 
 Fusion is the right choice when every source sees the whole object and the sources disagree a little about where it is. Averaging their boxes usually localizes the object better than any single source, and the fused confidence tells you how many sources agreed.
 
@@ -162,7 +162,7 @@ Usually no. Duplicates from one model are better removed with `with_nms`. Fusion
 
 ### Why is the fused confidence lower than my best detection?
 
-It is the mean over all sources, and a source that missed the object counts as zero. Lower the confidence threshold you apply after fusion, or filter by confidence before fusing.
+With `fuse`, or `with_fusion` given `sources`, it is the mean over all sources, and a source that missed the object counts as zero. Lower the confidence threshold you apply after fusion, or filter by confidence before fusing.
 
 ### How do I fuse a list of `Detections`?
 

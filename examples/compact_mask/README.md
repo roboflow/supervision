@@ -198,9 +198,9 @@ Compact `CompactMask.__getitem__` converts the boolean index to integer position
 if isinstance(index, np.ndarray) and index.dtype == bool:
     idx_arr = np.where(index)[0]
 # ...
-new_rles = [self._rles[int(i)] for i in idx_arr]
-new_crop_shapes: npt.NDArray[np.int32] = self._crop_shapes[idx_arr]
-new_offsets: npt.NDArray[np.int32] = self._offsets[idx_arr]
+new_rles = [self._rles[int(i)].copy() for i in idx_arr]
+new_crop_shapes: npt.NDArray[np.int32] = self._crop_shapes[idx_arr].copy()
+new_offsets: npt.NDArray[np.int32] = self._offsets[idx_arr].copy()
 return CompactMask(new_rles, new_crop_shapes, new_offsets, self._image_shape)
 ```
 
@@ -208,8 +208,8 @@ At FHD-200-50%-v600, dense `filter` takes 7.31 ms; compact takes 0.70 ms — a *
 
 |             | Dense                   | Compact                            |
 | ----------- | ----------------------- | ---------------------------------- |
-| Data copied | K x H x W (full frames) | K Python references + K x 8 bytes  |
-| Allocation  | new `(K, H, W)` array   | new `CompactMask` shell (~trivial) |
+| Data copied | K x H x W (full frames) | K RLE buffers + K x 16 bytes       |
+| Allocation  | new `(K, H, W)` array   | new `CompactMask`, grows with runs |
 | **Speedup** |                         | **5.2x – 13 137x measured**        |
 
 ______________________________________________________________________

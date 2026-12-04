@@ -1164,7 +1164,7 @@ class PolygonZone:
         Oriented boxes are transformed corner-by-corner and filled as without a
         transform. Segmentation masks cannot be warped
         here: drop the mask from ``detections`` to fall back to bounding boxes, or
-        warp it into the zone's reference frame before calling this method.
+        warp it into the zone's reference frame and call without ``coord_transform``.
 
         The detections must be in the pixel coordinates of the frame the zone's
         polygon was drawn on (or the current frame when ``coord_transform`` is
