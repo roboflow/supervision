@@ -881,13 +881,13 @@ class TestDepthClipRange:
             ),
         ],
     )
-    def test_range_covers_depth_present_in_clip(
+    def test_range_matches_clip_percentiles(
         self,
         frames: list[sv.DepthMap],
         percentiles: dict[str, float],
         expected_ends: tuple[float, float],
     ) -> None:
-        """The clip range spans the valid depth of all maps, holes aside."""
+        """The clip range matches the selected percentiles of valid depths."""
         clip_range = sv.DepthClipRange.from_depth_maps(frames, **percentiles)
 
         assert clip_range == sv.DepthClipRange(display_range=expected_ends)

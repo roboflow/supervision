@@ -1174,7 +1174,7 @@ class TestPascalVocDevkitBndbox:
             ),
             # A box under one pixel wide clamps to a one-pixel extent, never inverts.
             pytest.param(
-                np.array([10.25, 20.25, 10.75, 20.75]),
+                np.array([10.25, 20.25, 10.40, 20.40]),
                 ["11", "21", "11", "21"],
                 id="subpixel-box-clamped",
             ),

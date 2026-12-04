@@ -1273,7 +1273,7 @@ class TestFromKosmos2:
         expected_xyxy: np.ndarray,
         expected_class_name: np.ndarray,
     ) -> None:
-        """Each grounded entity becomes a detection scaled to the target resolution."""
+        """Each grounded box becomes a detection scaled to the target resolution."""
         detections = Detections.from_vlm(
             vlm=VLM.KOSMOS_2, result=result, resolution_wh=resolution_wh
         )

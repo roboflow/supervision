@@ -408,7 +408,7 @@ def test_detections_to_coco_annotations_box_only_area_and_iscrowd(
     expected_area: float,
     expected_iscrowd: int,
 ) -> None:
-    """Box-only export takes area and int iscrowd from data, else from bbox."""
+    """Box-only export defaults area to bbox area and iscrowd to zero."""
     detections = Detections(
         xyxy=np.array([xyxy], dtype=np.float32),
         class_id=np.array([0], dtype=int),
