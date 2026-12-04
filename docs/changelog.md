@@ -7,7 +7,7 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- Added `return_groups` to `sv.Detections.with_fusion` and `sv.Detections.fuse`: with `True`, they return the fused detections together with the input rows behind each one, as `sv.Detections.fusion_groups` lists them, from one clustering run instead of two. It is `False` by default.
+- Added `return_groups` to `sv.Detections.with_fusion` and `sv.Detections.fuse`: with `True`, they return the fused detections together with the input rows behind each one, as `sv.Detections.fusion_groups` lists them, from one clustering run instead of two. It is `False` by default. ([#3157](https://github.com/roboflow/supervision/pull/3157))
 
 - **Breaking**: removed the APIs scheduled for removal in `0.33.0`. `sv.mask_non_max_merge` no longer accepts `mask_dimension`, and `overlap_metric` is keyword-only. `sv.DetectionDataset` no longer accepts `images` as a `Dict[str, np.ndarray]` and raises `TypeError`; pass a list of image paths instead. `sv.ClassificationDataset` is not affected. See [deprecated](deprecated.md). ([#3154](https://github.com/roboflow/supervision/pull/3154))
 
