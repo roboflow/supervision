@@ -13,6 +13,7 @@ from supervision import _cv2 as cv2
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.shapes._typing import _DetectionDataType
 from supervision.detection.shapes.compact_mask import (
+    _MAX_IMAGE_DIMENSION,
     CompactMask,
     _polygon_to_compact_mask,
 )
@@ -32,7 +33,7 @@ def _full_image_xyxy(
     image_width: int,
     dtype: npt.DTypeLike = np.float64,
 ) -> npt.NDArray[Any]:
-    """Return full-frame inclusive boxes for lossless mask compaction."""
+    """Return full-frame inclusive boxes for crop-free mask compaction."""
     return np.tile(
         np.array([[0, 0, image_width - 1, image_height - 1]], dtype=dtype),
         (count, 1),
@@ -158,11 +159,13 @@ def _resolve_rle_mask(
     image_height: int,
     image_width: int,
     compact_masks: bool,
-) -> tuple[npt.NDArray[np.bool_] | None, dict[str, Any] | None]:
-    """Decode one RLE prediction into (dense_mask, compact_pending).
+) -> tuple[npt.NDArray[np.bool_] | CompactMask | None, dict[str, Any] | None]:
+    """Resolve one RLE prediction into (mask, compact_pending).
 
-    Returns ``(dense_mask, None)`` when ``compact_masks=False`` or when the
-    RLE size does not match the image size (fall back to dense decode).
+    Returns ``(dense_mask, None)`` when ``compact_masks=False``.
+    Returns ``(compact_mask, None)`` for size-mismatched compact RLE whose source
+    and image sides are all within the run-space resize ceiling; larger grids
+    return ``(dense_mask, None)`` from the dense resize instead.
     Returns ``(None, rle_data)`` when ``compact_masks=True`` and the RLE size
     matches, deferring the item to the post-loop batch call.
     Returns ``(None, None)`` on decode failure (caller should skip mask).
@@ -171,10 +174,11 @@ def _resolve_rle_mask(
         rle_data: Validated COCO RLE dict with ``"size"`` and ``"counts"`` keys.
         image_height: Full-image height in pixels.
         image_width: Full-image width in pixels.
-        compact_masks: Whether to return a deferred item for batch processing.
+        compact_masks: Whether to return compact output: a deferred item for
+            size-matched RLE, or a resized compact mask for other grids.
 
     Returns:
-        A 2-tuple ``(dense_mask, pending)`` where at most one element is
+        A 2-tuple ``(mask, pending)`` where at most one element is
         non-``None``.
     """
     try:
@@ -182,14 +186,15 @@ def _resolve_rle_mask(
         if compact_masks and (h, w) == (image_height, image_width):
             # Sizes match; defer to the post-loop CompactMask.from_coco_rle call.
             return None, rle_data
-        if compact_masks and (h, w) != (image_height, image_width):
-            logger.debug(
-                "compact_masks=True: RLE size %s does not match image "
-                "size (%d, %d); falling back to dense decode.",
-                (h, w),
-                image_height,
-                image_width,
+        # The run-space resize rejects sides above its ceiling; such grids keep the
+        # dense decode and resize below, which the caller compacts full-frame.
+        if compact_masks and (
+            max(h, w, image_height, image_width) <= _MAX_IMAGE_DIMENSION
+        ):
+            compact = CompactMask.from_coco_rle(
+                [rle_data], image_shape=(image_height, image_width), resize=True
             )
+            return compact, None
         mask: npt.NDArray[np.bool_] = rle_to_mask(rle_data["counts"], (w, h))
         if (h, w) != (image_height, image_width):
             mask = cv2.resize(
@@ -245,7 +250,8 @@ def _decode_compact_masks(
     Args:
         coco_rle_pending: Deferred COCO-RLE items collected during the prediction
             loop, each as ``(xyxy_idx, rle_dict, bbox)``.
-        polygon_compact_map: Already-decoded polygon masks keyed by ``xyxy_idx``.
+        polygon_compact_map: Already-built compact masks keyed by ``xyxy_idx``:
+            polygon masks and size-mismatched RLE resized to the image grid.
         image_height: Frame height in pixels.
         image_width: Frame width in pixels.
         n_predictions: Total number of accepted predictions; used by the
@@ -457,15 +463,16 @@ def process_roboflow_result(
         mask: npt.NDArray[np.bool_] | None = None
         compact_mask: CompactMask | None = None
         if rle_data is not None:
-            _dense, _pending = _resolve_rle_mask(
+            _resolved_mask, _pending = _resolve_rle_mask(
                 rle_data, image_height, image_width, compact_masks
             )
-            if _dense is None and _pending is None:
+            if _resolved_mask is None and _pending is None:
                 # Decode failed; treat as no-mask prediction.
                 rle_data = None
+            elif isinstance(_resolved_mask, CompactMask):
+                compact_mask = _resolved_mask
             elif _pending is None:
-                # Dense result: compact_masks=False, or size-mismatch fallback.
-                mask = _dense
+                mask = _resolved_mask
                 if compact_masks and mask is not None:
                     compact_mask = CompactMask.from_dense(
                         masks=mask[np.newaxis, ...],
@@ -481,7 +488,7 @@ def process_roboflow_result(
             confidence.append(prediction["confidence"])
             if compact_masks:
                 if compact_mask is not None:
-                    # Fallback dense path (size mismatch): compact_mask always set.
+                    # Resized RLE is already on the target image grid.
                     _polygon_compact_map[xyxy_idx] = compact_mask
                 else:
                     # Main COCO-RLE path: (h, w) == image size; defer to batch.

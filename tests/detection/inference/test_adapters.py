@@ -795,8 +795,8 @@ def test_process_roboflow_result_compact_masks_batch_retry_logs_warning(
 
 
 def test_process_roboflow_result_compact_masks_rle_mask_size_mismatch() -> None:
-    """rle_mask key + size mismatch triggers resize fallback with compact_masks=True."""
-    # RLE is 2x2; image is 4x4 — size mismatch triggers resize fallback.
+    """rle_mask key + size mismatch resizes the RLE onto the image when compact."""
+    # RLE is 2x2; image is 4x4, so the compact path resizes it to the image grid.
     roboflow_result = _result(
         _pred(
             yx=(2.0, 2.0),
