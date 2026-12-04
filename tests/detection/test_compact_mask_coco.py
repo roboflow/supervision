@@ -1,5 +1,6 @@
 """Lossless reduced-grid COCO RLE parsing and compact mask export."""
 
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import patch
 
@@ -9,13 +10,17 @@ import pytest
 import supervision as sv
 from supervision import _cv2 as cv2
 from supervision.detection.inference import adapters
+from supervision.detection.shapes import compact_mask
 
 
 def _mask(shape: tuple[int, int], pattern: str) -> np.ndarray:
-    """Build masks including full frames and foreground touching image edges."""
+    """Build masks including full frames, checkerboards and edge-touching foreground."""
     height, width = shape
     if pattern == "full":
         return np.ones(shape, dtype=bool)
+    if pattern == "checkerboard":
+        rows, columns = np.indices(shape)
+        return ((rows + columns) % 2).astype(bool)
     mask = np.zeros(shape, dtype=bool)
     if pattern == "rectangle":
         mask[
@@ -96,6 +101,28 @@ class TestCompactMaskFromCocoRleResized:
         np.testing.assert_array_equal(result.to_dense()[0], expected)
         assert result.shape == (1, *target)
         np.testing.assert_array_equal(result.offsets, [[0, 0]])
+
+    @pytest.mark.parametrize(
+        ("source", "target"),
+        [
+            pytest.param((12, 16), (34, 64), id="12x16-to-34x64"),
+            pytest.param((136, 240), (1080, 1920), id="136x240-to-1080x1920"),
+        ],
+    )
+    def test_matches_backend_resize_on_every_edge(
+        self, source: tuple[int, int], target: tuple[int, int]
+    ) -> None:
+        """Rows or columns sampled unlike the dense resize flip checkerboard pixels."""
+        mask = _mask(source, "checkerboard")
+        expected = cv2.resize(
+            mask.astype(np.uint8),
+            (target[1], target[0]),
+            interpolation=cv2.INTER_NEAREST,
+        ).astype(bool)
+
+        result = sv.CompactMask.from_coco_rle_resized([_rle(mask)], image_shape=target)
+
+        np.testing.assert_array_equal(result.to_dense()[0], expected)
 
     def test_accepts_empty_batch(self) -> None:
         """An empty carrier retains its declared target canvas."""
@@ -238,6 +265,63 @@ class TestCompactMaskToCocoRle:
 
         assert encoded == [{"size": [4, 5], "counts": [9, 1, 10]}]
 
+    @pytest.mark.parametrize(
+        "build",
+        [
+            pytest.param(
+                lambda: sv.CompactMask.from_dense(
+                    np.tile([False, True, True, False], (6, 1))[None],
+                    np.array([[1, 0, 2, 5]]),
+                    (6, 4),
+                ),
+                id="full-height-crop",
+            ),
+            pytest.param(
+                lambda: sv.CompactMask.from_dense(
+                    _mask((12, 16), "fragmented")[None],
+                    np.array([[3, 2, 13, 9]]),
+                    (12, 16),
+                ),
+                id="fragmented-crop",
+            ),
+            pytest.param(
+                lambda: sv.CompactMask.from_coco_rle_resized(
+                    [{"size": [4, 4], "counts": [0, 0, 16]}], image_shape=(4, 4)
+                ),
+                id="stored-empty-foreground-run",
+            ),
+            pytest.param(
+                lambda: sv.CompactMask.from_coco_rle_resized(
+                    [{"size": [4, 4], "counts": [2, 3, 0, 4, 7]}], image_shape=(4, 4)
+                ),
+                id="stored-empty-background-run",
+            ),
+            pytest.param(
+                lambda: sv.CompactMask.from_coco_rle_resized(
+                    [{"size": [4, 1], "counts": [0, 1, 1, 2]}], image_shape=(2, 1)
+                ),
+                id="downscale-closes-gap",
+            ),
+        ],
+    )
+    def test_matches_pycocotools_encoding(
+        self, build: Callable[[], sv.CompactMask]
+    ) -> None:
+        """Exported bytes, area and box equal pycocotools' encoding of the pixels."""
+        mask_utils = pytest.importorskip("pycocotools.mask")
+        compact = build()
+        dense = compact.to_dense()[0].astype(np.uint8)
+        expected = mask_utils.encode(np.asfortranarray(dense))
+
+        encoded = compact.to_coco_rle()[0]
+
+        actual = {"size": encoded["size"], "counts": encoded["counts"].encode()}
+        assert actual["counts"] == expected["counts"]
+        assert mask_utils.area(actual) == mask_utils.area(expected)
+        np.testing.assert_array_equal(
+            mask_utils.toBbox(actual), mask_utils.toBbox(expected)
+        )
+
 
 class TestDetectionsFromReducedRle:
     """Compact parsing preserves masks and overlays without dense conversion."""
@@ -262,6 +346,11 @@ class TestDetectionsFromReducedRle:
                 adapters, "rle_to_mask", side_effect=AssertionError("dense decode")
             ),
             patch.object(
+                compact_mask,
+                "_rle_counts_to_mask",
+                side_effect=AssertionError("dense crop decode"),
+            ),
+            patch.object(
                 sv.CompactMask, "from_dense", side_effect=AssertionError("dense encode")
             ),
         ):
@@ -269,6 +358,46 @@ class TestDetectionsFromReducedRle:
 
         assert isinstance(actual.mask, sv.CompactMask)
         np.testing.assert_array_equal(actual.xyxy, expected.xyxy)
+        np.testing.assert_array_equal(actual.mask.to_dense(), expected.mask)
+
+    def test_keeps_masks_beyond_run_space_ceiling(self) -> None:
+        """A frame wider than 32768 pixels resizes RLE densely and keeps all masks."""
+        width = 32769
+        rle_prediction = {
+            "x": 1,
+            "y": 0.5,
+            "width": 2,
+            "height": 1,
+            "class": "object",
+            "class_id": 0,
+            "confidence": 0.9,
+            "rle": {"size": [1, 2], "counts": [0, 2]},
+        }
+        polygon_prediction = {
+            "x": 6,
+            "y": 0.5,
+            "width": 4,
+            "height": 1,
+            "class": "object",
+            "class_id": 0,
+            "confidence": 0.8,
+            "points": [
+                {"x": 4, "y": 0},
+                {"x": 8, "y": 0},
+                {"x": 8, "y": 1},
+                {"x": 4, "y": 1},
+            ],
+        }
+        result = {
+            "image": {"height": 1, "width": width},
+            "predictions": [rle_prediction, polygon_prediction],
+        }
+        expected = sv.Detections.from_inference(result)
+
+        actual = sv.Detections.from_inference(result, compact_masks=True)
+
+        assert isinstance(actual.mask, sv.CompactMask)
+        assert actual.mask.shape == (2, 1, width)
         np.testing.assert_array_equal(actual.mask.to_dense(), expected.mask)
 
     def test_preserves_mask_annotation(self) -> None:

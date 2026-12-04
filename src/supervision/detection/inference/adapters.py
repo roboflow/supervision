@@ -13,6 +13,7 @@ from supervision import _cv2 as cv2
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.shapes._typing import _DetectionDataType
 from supervision.detection.shapes.compact_mask import (
+    _MAX_IMAGE_DIMENSION,
     CompactMask,
     _polygon_to_compact_mask,
 )
@@ -162,7 +163,9 @@ def _resolve_rle_mask(
     """Resolve one RLE prediction into (mask, compact_pending).
 
     Returns ``(dense_mask, None)`` when ``compact_masks=False``.
-    Returns ``(compact_mask, None)`` for size-mismatched compact RLE.
+    Returns ``(compact_mask, None)`` for size-mismatched compact RLE whose source
+    and image sides are all within the run-space resize ceiling; larger grids
+    return ``(dense_mask, None)`` from the dense resize instead.
     Returns ``(None, rle_data)`` when ``compact_masks=True`` and the RLE size
     matches, deferring the item to the post-loop batch call.
     Returns ``(None, None)`` on decode failure (caller should skip mask).
@@ -182,7 +185,11 @@ def _resolve_rle_mask(
         if compact_masks and (h, w) == (image_height, image_width):
             # Sizes match; defer to the post-loop CompactMask.from_coco_rle call.
             return None, rle_data
-        if compact_masks and (h, w) != (image_height, image_width):
+        # The run-space resize rejects sides above its ceiling; such grids keep the
+        # dense decode and resize below, which the caller compacts full-frame.
+        if compact_masks and (
+            max(h, w, image_height, image_width) <= _MAX_IMAGE_DIMENSION
+        ):
             compact = CompactMask.from_coco_rle_resized(
                 [rle_data], image_shape=(image_height, image_width)
             )

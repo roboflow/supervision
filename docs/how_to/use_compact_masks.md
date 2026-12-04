@@ -151,7 +151,7 @@ assert isinstance(detections.mask, CompactMask)
 
 ### Resize and export RLE without dense masks
 
-Use [CompactMask.from_coco_rle_resized][supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle_resized] when the source mask describes the complete image on a different grid. The target shape is exact, sampling uses nearest-neighbor floor indexing, and foreground is preserved outside detector boxes. Crop-local masks must first be aligned to a complete source-image canvas.
+Use [CompactMask.from_coco_rle_resized][supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle_resized] when the source mask describes the complete image on a different grid. The target shape is exact, sampling matches the dense `INTER_NEAREST` resize pixel for pixel, and foreground is preserved outside detector boxes. Crop-local masks must first be aligned to a complete source-image canvas.
 
 ```python
 import supervision as sv

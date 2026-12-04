@@ -853,7 +853,9 @@ class Detections:
                       axis-aligned bounds of their rounded vertices, clipped
                       to the image. Every filled polygon pixel is retained.
                     - Size-mismatched COCO-RLE masks are resized directly in
-                      RLE space and retained full-frame.
+                      RLE space and retained full-frame. When the RLE grid or
+                      the image has a side above 32768 pixels, they are decoded
+                      and resized densely instead, then compacted full-frame.
 
                     Because only the box-cropped path is lossy,
                     `from_inference(r)` and

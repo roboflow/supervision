@@ -164,6 +164,57 @@ def _rle_counts_int32(counts: npt.NDArray[np.int64]) -> npt.NDArray[np.int32]:
     return np.array(split_counts, dtype=np.int32)
 
 
+def _intervals_to_rle_counts(
+    starts: npt.NDArray[np.int64],
+    stops: npt.NDArray[np.int64],
+    total: int,
+) -> npt.NDArray[np.int32]:
+    """Encode foreground pixel intervals as canonical F-order RLE counts.
+
+    Abutting intervals are merged first, so no zero-length run separates two
+    foreground runs; the counts then equal what a dense encoder emits for the same
+    pixels. Oversized runs are split last by
+    :func:`~supervision.detection.shapes.compact_mask._rle_counts_int32`.
+
+    Args:
+        starts: Flat start index of each non-empty foreground interval, sorted
+            ascending.
+        stops: Exclusive flat stop index of each interval. Intervals must not
+            overlap, but one may start where the previous one stops.
+        total: Number of pixels the counts must cover.
+
+    Returns:
+        int32 run lengths starting with a background run.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.compact_mask import (
+        ...     _intervals_to_rle_counts,
+        ... )
+        >>> starts = np.array([1, 4], dtype=np.int64)
+        >>> stops = np.array([4, 6], dtype=np.int64)
+        >>> _intervals_to_rle_counts(starts, stops, total=8).tolist()
+        [1, 5, 2]
+
+        ```
+    """
+    # An interval opens a new foreground run unless it starts exactly where the
+    # previous one stops; a merged run keeps the stop of its last interval.
+    opens_run = np.ones(len(starts), dtype=bool)
+    opens_run[1:] = starts[1:] != stops[:-1]
+    closes_run = np.ones(len(starts), dtype=bool)
+    closes_run[:-1] = opens_run[1:]
+    starts, stops = starts[opens_run], stops[closes_run]
+
+    counts = np.empty(2 * len(starts) + 1, dtype=np.int64)
+    counts[::2] = np.concatenate((starts, [total])) - np.concatenate(([0], stops))
+    counts[1::2] = stops - starts
+    if counts[-1] == 0:
+        counts = counts[:-1]
+    return _rle_counts_int32(counts)
+
+
 def _validate_uniform_image_shape(
     masks_list: list[CompactMask], action: str
 ) -> tuple[int, int]:
@@ -790,6 +841,65 @@ def _nearest_source_index(src_size: int, dst_size: int) -> npt.NDArray[np.int32]
     return cast(npt.NDArray[np.int32], resized[0])
 
 
+def _resize_rle_counts(
+    counts: npt.NDArray[np.int32],
+    source_shape: tuple[int, int],
+    target_shape: tuple[int, int],
+) -> npt.NDArray[np.int32]:
+    """Nearest-resize full-frame F-order RLE counts without decoding pixels.
+
+    Maps foreground column intervals through the row and column maps of
+    :func:`~supervision.detection.shapes.compact_mask._nearest_source_index`, so
+    the result equals the backend's ``INTER_NEAREST`` resize pixel for pixel, as
+    in :meth:`~supervision.detection.shapes.compact_mask.CompactMask.resize`. Work
+    and memory scale with the output runs plus the target height and width;
+    neither the source nor the target image is allocated.
+
+    Args:
+        counts: F-order run lengths covering the whole source image.
+        source_shape: ``(height, width)`` of the source image.
+        target_shape: ``(height, width)`` of the target image.
+
+    Returns:
+        Canonical int32 F-order run lengths covering the whole target image.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.compact_mask import _resize_rle_counts
+        >>> top_left = np.array([0, 1, 3], dtype=np.int32)
+        >>> _resize_rle_counts(top_left, (2, 2), (4, 4)).tolist()
+        [0, 2, 2, 2, 10]
+
+        ```
+    """
+    source_h, source_w = source_shape
+    target_h, target_w = target_shape
+    row_src = _nearest_source_index(source_h, target_h)
+    col_src = _nearest_source_index(source_w, target_w)
+    intervals = _rle_to_column_intervals(counts, source_h, np.zeros(2, np.int32))
+
+    # The row map is non-decreasing, so the target rows sampling the source rows
+    # [y_start, y_stop) are the contiguous range between these two positions.
+    row_starts = np.searchsorted(row_src, intervals[:, 1], side="left")
+    row_stops = np.searchsorted(row_src, intervals[:, 2], side="left")
+    sampled = row_stops > row_starts
+    columns = intervals[sampled, 0]
+    row_starts, row_stops = row_starts[sampled], row_stops[sampled]
+
+    # Intervals stay sorted by source column, so each target column copies the
+    # contiguous block of intervals from the source column it samples, in order.
+    first = np.searchsorted(columns, col_src, side="left")
+    sizes = np.searchsorted(columns, col_src, side="right") - first
+    picks = np.repeat(first - np.cumsum(sizes) + sizes, sizes) + np.arange(
+        int(sizes.sum())
+    )
+    origins = np.repeat(np.arange(target_w, dtype=np.int64) * target_h, sizes)
+    return _intervals_to_rle_counts(
+        origins + row_starts[picks], origins + row_stops[picks], target_h * target_w
+    )
+
+
 def _resize_crop(
     rle: npt.NDArray[np.int32],
     crop_h: int,
@@ -1249,7 +1359,9 @@ class CompactMask:
 
         Source grids must represent the same complete image as ``image_shape``;
         crop-local masks must first be placed on their source image canvas.
-        Each source grid is sampled with nearest-neighbor floor indexing. The
+        Each source grid is sampled at the source indices that
+        ``cv2.resize(mask, (W, H), interpolation=cv2.INTER_NEAREST)`` reads on the
+        active backend, so the pixels equal the dense resize. The
         resulting compact masks retain the full target frame, including foreground
         outside detector boxes. This avoids dense allocations, but the Python RLE
         processing is not a guarantee of lower latency for fragmented masks.
@@ -1291,7 +1403,9 @@ class CompactMask:
                 raise ValueError("RLE counts must cover the source grid exactly.")
 
             if (source_h, source_w) != (target_h, target_w):
-                counts = _rle_resize(counts, source_h, source_w, target_h, target_w)
+                counts = _resize_rle_counts(
+                    counts, (source_h, source_w), (target_h, target_w)
+                )
             output_runs.append(counts)
 
         result = cls(
@@ -1308,7 +1422,9 @@ class CompactMask:
         Restore crop offsets as background runs. Export preserves the foreground
         stored in this object; it cannot recover pixels discarded when constructing
         a box-cropped compact mask. Work scales with runs and foreground columns,
-        rather than allocating a full image mask.
+        rather than allocating a full image mask. Touching foreground runs are
+        merged, so on images below ``2**31`` pixels the counts equal those
+        ``pycocotools`` encodes from the same pixels.
 
         Args:
             compressed: Return COCO compressed strings when True, or integer run
@@ -1347,20 +1463,15 @@ class CompactMask:
             ):
                 raise ValueError("Mask crop must fit inside the image canvas.")
 
-            if (x, y, crop_h, crop_w) == (0, 0, height, width):
-                counts = runs.tolist()
-            else:
-                intervals = _rle_to_column_intervals(runs, crop_h, self._offsets[index])
-                starts = intervals[:, 0] * height + intervals[:, 1]
-                stops = intervals[:, 0] * height + intervals[:, 2]
-                full_counts = np.empty(2 * len(starts) + 1, dtype=np.int64)
-                full_counts[::2] = np.concatenate((starts, [height * width])) - (
-                    np.concatenate(([0], stops))
-                )
-                full_counts[1::2] = stops - starts
-                if full_counts[-1] == 0:
-                    full_counts = full_counts[:-1]
-                counts = _rle_counts_int32(full_counts).tolist()
+            # Full-frame crops take this path too, so stored zero-length runs and
+            # runs split at column boundaries are merged back into canonical counts.
+            intervals = _rle_to_column_intervals(runs, crop_h, self._offsets[index])
+            column_origins = intervals[:, 0] * height
+            counts = _intervals_to_rle_counts(
+                column_origins + intervals[:, 1],
+                column_origins + intervals[:, 2],
+                height * width,
+            ).tolist()
 
             payload = _base48_encode(_delta_encode(counts)) if compressed else counts
             output.append({"size": [height, width], "counts": payload})
