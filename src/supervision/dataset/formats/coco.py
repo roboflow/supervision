@@ -960,20 +960,6 @@ def _with_seg_mask(annotation: dict[str, Any]) -> bool:
     return bool(annotation.get("segmentation"))
 
 
-def _image_resolution_hw(dataset: DetectionDataset, image_path: str) -> tuple[int, int]:
-    """Return ``(height, width)`` for ``image_path`` without decoding pixels.
-
-    Uses the in-memory array when the dataset holds one; otherwise reads the size from
-    the file header, following its EXIF orientation the way loading the image does — the
-    same optimization the YOLO loader uses (#1636).
-    """
-    if dataset._images_in_memory:
-        image_height, image_width = dataset._images_in_memory[image_path].shape[:2]
-        return image_height, image_width
-    image_width, image_height = _image_file_resolution_wh(image_path)
-    return image_height, image_width
-
-
 def save_coco_annotations(
     dataset: DetectionDataset,
     annotation_path: str,
@@ -1070,10 +1056,10 @@ def save_coco_annotations(
         disable=not show_progress,
     ):
         annotation = dataset.annotations[image_path]
-        # Only the image size is needed here, so read it from the file header
-        # (or the in-memory array) instead of iterating the dataset, which
-        # would fully decode every image just to inspect its shape.
-        image_height, image_width = _image_resolution_hw(dataset, image_path)
+        # Only the image size is needed here, so read it from the file header,
+        # following its EXIF orientation the way loading the image does, instead
+        # of iterating the dataset, which would fully decode every image.
+        image_width, image_height = _image_file_resolution_wh(image_path)
         image_name = f"{Path(image_path).stem}{Path(image_path).suffix}"
         coco_image = {
             "id": image_id,

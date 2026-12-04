@@ -6,6 +6,7 @@ from xml.etree.ElementTree import Element
 import numpy as np
 import pytest
 from defusedxml import ElementTree
+from PIL import Image
 
 from supervision import _cv2 as cv2
 from supervision.dataset.core import DetectionDataset
@@ -916,22 +917,23 @@ class TestDetectionsToPascalVocEmptyMask:
 
 
 @pytest.mark.parametrize(
-    ("image_shape", "expected_depth"),
+    "image_shape",
     [
-        pytest.param((16, 24), 1, id="grayscale"),
-        pytest.param((16, 24, 3), 3, id="color"),
+        pytest.param((16, 24), id="grayscale"),
+        pytest.param((16, 24, 3), id="color"),
     ],
 )
 @pytest.mark.parametrize("with_mask", [False, True])
 def test_preserves_dimensions_geometry_and_source_image(
     tmp_path: Path,
     image_shape: tuple[int, ...],
-    expected_depth: int,
     with_mask: bool,
 ) -> None:
-    """Grayscale and color images retain dimensions, depth, boxes, and masks."""
+    """Grayscale and color files export dimensions, depth, boxes, and masks."""
     image = np.arange(np.prod(image_shape), dtype=np.uint8).reshape(image_shape)
-    original_image = image.copy()
+    image_path = tmp_path / "image.png"
+    Image.fromarray(image).save(image_path)
+    original_bytes = image_path.read_bytes()
     mask = np.zeros((1, 16, 24), dtype=bool)
     mask[0, 2:11, 3:16] = True
     detections = Detections(
@@ -941,8 +943,8 @@ def test_preserves_dimensions_geometry_and_source_image(
     )
     dataset = DetectionDataset(
         classes=["object"],
-        images={"image.png": image},
-        annotations={"image.png": detections},
+        images=[str(image_path)],
+        annotations={str(image_path): detections},
     )
 
     dataset.as_pascal_voc(annotations_directory_path=str(tmp_path))
@@ -950,7 +952,7 @@ def test_preserves_dimensions_geometry_and_source_image(
     annotation = ElementTree.parse(str(tmp_path / "image.xml"))
     assert annotation.findtext("size/width") == "24"
     assert annotation.findtext("size/height") == "16"
-    assert annotation.findtext("size/depth") == str(expected_depth)
+    assert annotation.findtext("size/depth") == "3"
     objects = annotation.findall("object")
     assert len(objects) == 1
     obj = objects[0]
@@ -974,7 +976,7 @@ def test_preserves_dimensions_geometry_and_source_image(
         assert sorted(points) == [[4, 3], [4, 11], [16, 3], [16, 11]]
     else:
         assert polygon is None
-    np.testing.assert_array_equal(image, original_image)
+    assert image_path.read_bytes() == original_bytes
 
 
 class TestPascalVocBoxExtent:

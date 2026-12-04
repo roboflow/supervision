@@ -538,7 +538,7 @@ def save_pascal_voc_annotations(
         >>> from supervision.dataset.formats.pascal_voc import (
         ...     save_pascal_voc_annotations,
         ... )
-        >>> dataset = DetectionDataset(classes=[], images={}, annotations={})
+        >>> dataset = DetectionDataset(classes=[], images=[], annotations={})
         >>> with tempfile.TemporaryDirectory() as tmpdir:
         ...     save_pascal_voc_annotations(dataset, tmpdir)
 
