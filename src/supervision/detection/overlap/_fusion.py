@@ -252,6 +252,10 @@ _SEEDED_SHORTCUT_MIN_ROWS_PER_CLUSTER = 8
 #: Largest `rows * clusters` table of joinable pairs the shortcut may allocate.
 _SEEDED_SHORTCUT_MAX_CELLS = 10_000_000
 
+#: Fixed cost of one overlap call, counted in the row-cluster pairs that take the
+#: same time inside a call. It prices a skipped row against a cache refresh.
+_SEEDED_SHORTCUT_CALL_PAIRS = 400
+
 
 def _validate_can_seed(
     can_seed: npt.ArrayLike | None, box_count: int
@@ -299,9 +303,10 @@ def _rows_with_open_cluster(
     The overlaps of all rows with all clusters are computed per cluster in one call.
     After a yielded row has joined, only the column of its cluster is computed again,
     because no other cluster has moved. A row that can join nothing at its turn is
-    skipped, exactly as when every row is matched one by one. For a dense tail,
-    the iterator falls back to visiting every remaining row once cache scans
-    would exceed the number of row-cluster pairs in the initial table.
+    skipped, exactly as when every row is matched one by one. Refreshing a column
+    costs more than it saves when most rows join, so the iterator falls back to
+    visiting every remaining row once the refreshes have cost more than the rows
+    skipped so far by a quarter of the cost of matching the whole tail.
 
     Args:
         rows: The remaining rows, in visit order.
@@ -354,20 +359,17 @@ def _rows_with_open_cluster(
     for cluster in range(cluster_count):
         update(cluster, 0)
     position = 0
-    scan_budget = len(rows) * cluster_count
+    # Costs are in row-cluster pairs: one call matches a row against every cluster.
+    row_cost = _SEEDED_SHORTCUT_CALL_PAIRS + cluster_count
+    # What the refreshes may still cost: an allowance, plus every skipped match.
+    credit = len(rows) * row_cost // 4
     while position < len(rows):
-        # Each suffix scan can cause at most one equally sized refresh. Bound
-        # both by the cost of ordinary matching against the fixed cluster set.
-        remaining = len(rows) - position
-        if remaining > scan_budget:
-            yield from rows[position:]
-            return
-        scan_budget -= remaining
         waiting = open_counts[position:] > 0
         first = int(waiting.argmax())
         if not waiting[first]:
             return
         position += first
+        credit += first * row_cost
         row = rows[position]
         yield row
         position += 1
@@ -375,6 +377,10 @@ def _rows_with_open_cluster(
         # example when argmax selects an overlap that overflowed to NaN.
         cluster = int(row_clusters[row])
         if cluster >= 0 and position < len(rows):
+            credit -= _SEEDED_SHORTCUT_CALL_PAIRS + len(rows) - position
+            if credit < 0:
+                yield from rows[position:]
+                return
             update(cluster, position)
 
 
