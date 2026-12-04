@@ -7,7 +7,7 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- Added `can_seed` to `sv.Detections.with_fusion`, `sv.Detections.fusion_groups` and `sv.Detections.fuse`: one boolean per detection of whether it may start a cluster. The other detections join a cluster that qualifies when they are visited, and are otherwise left out of the result. With few detections allowed to seed, such as those above a score threshold across many test-time augmentation passes, fusion of axis-aligned boxes is much faster. It works with boxes, oriented boxes, masks, `sources` and `source_weights`; without it results are unchanged.
+- Added `can_seed` to `sv.Detections.with_fusion`, `sv.Detections.fusion_groups` and `sv.Detections.fuse`: one boolean per detection of whether it may start a cluster. The other detections join a cluster that qualifies when they are visited, and are otherwise left out of the result. With few detections allowed to seed, such as those above a score threshold across many test-time augmentation passes, fusion of axis-aligned boxes is much faster. It works with boxes, oriented boxes, masks, `sources` and `source_weights`; without it results are unchanged. ([#3149](https://github.com/roboflow/supervision/pull/3149))
 
 - `sv.VertexEllipseAreaAnnotator`, `sv.VertexEllipseOutlineAnnotator` and `sv.JointAngleAnnotator` now draw the pixels of an opaque BGRA scene exactly as they draw a BGR scene, instead of differing by 2 to 3 levels at antialiased edges. `sv.VertexEllipseHaloAnnotator` composites over translucent pixels with straight alpha, so the color hidden under a transparent pixel no longer shows through the halo. ([#3147](https://github.com/roboflow/supervision/pull/3147))
 
