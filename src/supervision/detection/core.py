@@ -853,11 +853,15 @@ class Detections:
                       axis-aligned bounds of their rounded vertices, clipped
                       to the image. Every filled polygon pixel is retained.
                     - Size-mismatched COCO-RLE masks are resized directly in
-                      RLE space and retained full-frame. When the RLE grid or
-                      the image has a side above 32768 pixels, they are decoded
-                      and resized densely instead, then compacted full-frame.
+                      RLE space and retained full-frame, without a box crop.
+                      When the RLE grid or the image has a side above 32768
+                      pixels, they are decoded and resized densely instead,
+                      then compacted full-frame.
 
-                    Because only the box-cropped path is lossy,
+                    Both settings resize size-mismatched COCO-RLE with
+                    nearest-neighbor sampling, so downsampling can drop
+                    foreground pixels either way. Because only the box crop
+                    drops pixels that the dense decode keeps,
                     `from_inference(r)` and
                     `from_inference(r, compact_masks=True)` can return masks
                     with different areas and IoU **only** for native

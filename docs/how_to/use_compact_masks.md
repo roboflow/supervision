@@ -145,13 +145,13 @@ assert isinstance(detections.mask, CompactMask)
 
     - Native COCO-RLE masks whose `size` matches the image are cropped to the detector bounding box (`xyxy`). Pixels outside the box are silently dropped.
     - Polygon masks (`points`) are cropped to the bounds of their rounded vertices, clipped to the image. Every filled polygon pixel is kept.
-    - COCO-RLE masks of another size are resized directly in RLE space and kept full-frame.
+    - COCO-RLE masks of another size are resized directly in RLE space and kept full-frame, without a box crop.
 
-    Only the first path can lose pixels. For RLE masks that extend beyond the reported bounding box, use the default `compact_masks=False` (dense decode) to preserve all pixels.
+    Only the first path drops pixels that the dense decode keeps. For RLE masks that extend beyond the reported bounding box, use the default `compact_masks=False` (dense decode) to keep the pixels outside the box. Size-mismatched RLE is resized with nearest-neighbor sampling on both paths, so downsampling can drop foreground pixels with either setting.
 
 ### Resize and export RLE without dense masks
 
-Use [CompactMask.from_coco_rle_resized][supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle_resized] when the source mask describes the complete image on a different grid. The target shape is exact, sampling matches the dense `INTER_NEAREST` resize pixel for pixel, and foreground is preserved outside detector boxes. Crop-local masks must first be aligned to a complete source-image canvas.
+Use [CompactMask.from_coco_rle_resized][supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle_resized] when the source mask describes the complete image on a different grid. The target shape is exact, sampling matches the dense `INTER_NEAREST` resize pixel for pixel, and the full canvas is kept without a box crop, so foreground outside detector boxes is not cut off. As with the dense resize, downsampling can drop foreground pixels. Crop-local masks must first be aligned to a complete source-image canvas.
 
 ```python
 import supervision as sv

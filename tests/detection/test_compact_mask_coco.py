@@ -1,4 +1,4 @@
-"""Lossless reduced-grid COCO RLE parsing and compact mask export."""
+"""Reduced-grid COCO RLE resizing and compact mask export."""
 
 from collections.abc import Callable
 from typing import Any

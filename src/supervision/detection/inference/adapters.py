@@ -33,7 +33,7 @@ def _full_image_xyxy(
     image_width: int,
     dtype: npt.DTypeLike = np.float64,
 ) -> npt.NDArray[Any]:
-    """Return full-frame inclusive boxes for lossless mask compaction."""
+    """Return full-frame inclusive boxes for crop-free mask compaction."""
     return np.tile(
         np.array([[0, 0, image_width - 1, image_height - 1]], dtype=dtype),
         (count, 1),
