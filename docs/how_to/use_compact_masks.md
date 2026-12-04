@@ -58,7 +58,7 @@ Over all 12 real frames the parse is **1.45× to 30× faster (median 6.6×)** an
 
 Use `CompactMask` when masks are **small relative to the image**: high-resolution frames (1080p and up), tens to thousands of instances, aerial, satellite and drone imagery, crowds, cells, `InferenceSlicer` tiling, long-running tracking that keeps `Detections` in memory, and large segmentation datasets.
 
-Keep dense masks for very small images where masks fill most of the frame, such as a few hundred pixels across. There the allocation cost is negligible, the RLE arithmetic costs more than it saves, and heavily fragmented masks can use more memory than a dense array (a 64×64 image with four fully filled masks parses 0.34× as fast, for example). For merging overlapping predictions on a small canvas dense is also faster; see [Merge Overlapping Predictions](#merge-overlapping-predictions). Every benchmark below, except the [comparison against 0.32.0](#parse-time-against-0320), is reproducible from a repository checkout: see the [full benchmark write-up](https://github.com/roboflow/supervision/tree/develop/examples/compact_mask).
+Keep dense masks for very small images where masks fill most of the frame, such as a few hundred pixels across. There the allocation cost is negligible, the RLE arithmetic costs more than it saves, and heavily fragmented masks can use more memory than a dense array (a 64×64 image with four fully filled masks parses 0.34× as fast, for example). For merging overlapping predictions on a small canvas dense is also faster; see [Merge Overlapping Predictions](#merge-overlapping-predictions). Every benchmark below, except the [comparison against `0.32.0`](#parse-time-against-0320), is reproducible from a repository checkout: see the [full benchmark write-up](https://github.com/roboflow/supervision/tree/develop/examples/compact_mask).
 
 !!! Note
 
@@ -149,24 +149,24 @@ assert isinstance(detections.mask, CompactMask)
 
     Only the first path drops pixels that the dense decode keeps. For RLE masks that extend beyond the reported bounding box, use the default `compact_masks=False` (dense decode) to keep the pixels outside the box. Size-mismatched RLE is resized with nearest-neighbor sampling on both paths, so downsampling can drop foreground pixels with either setting.
 
-### Parse time against 0.32.0
+### Parse time against `0.32.0`
 
-`from_inference` on responses with 20 synthetic masks, release 0.32.0 against 0.33.0. In 0.32.0, `compact_masks=True` decoded and resized a size-mismatched RLE as a dense image before compacting it; 0.33.0 resizes the runs. Sizes are height×width, and the dense columns are the default `compact_masks=False` on 0.33.0.
+`from_inference` on responses with 20 synthetic masks, release `0.32.0` against `0.33.0`. In `0.32.0`, `compact_masks=True` decoded and resized a size-mismatched RLE as a dense image before compacting it; `0.33.0` resizes the runs. Sizes are height×width, and the dense columns are the default `compact_masks=False` on `0.33.0`.
 
-| RLE grid → image       | Masks   | Compact, 0.32.0 | Compact, 0.33.0 | Speedup   | Dense, 0.33.0 | Compact peak memory (0.32.0 → 0.33.0) | Dense peak memory |
-| ---------------------- | ------- | --------------- | --------------- | --------- | ------------- | ------------------------------------- | ----------------- |
-| 160×160 → 1080×1920    | solid   | 29.18 ms        | **2.54 ms**     | **11.5×** | 4.84 ms       | 8.4 MB → **0.2 MB**                   | 83.0 MB           |
-| 640×640 → 2160×3840    | solid   | 144.22 ms       | **5.71 ms**     | **25.3×** | 16.59 ms      | 33.4 MB → **0.4 MB**                  | 331.8 MB          |
-| 160×160 → 1080×1920    | speckle | 32.34 ms        | **6.14 ms**     | **5.3×**  | 7.05 ms       | 9.0 MB → **1.0 MB**                   | 83.0 MB           |
-| 640×640 → 2160×3840    | speckle | 196.01 ms       | **63.88 ms**    | **3.1×**  | 59.99 ms      | 39.2 MB → **8.1 MB**                  | 331.8 MB          |
-| 1080×1920, image-sized | solid   | 22.92 ms        | 22.65 ms        | 1.0×      | 30.74 ms      | 0.4 MB → 0.3 MB                       | 83.0 MB           |
-| 2160×3840, image-sized | solid   | 46.81 ms        | 46.12 ms        | 1.0×      | 129.88 ms     | 0.9 MB → 0.7 MB                       | 331.8 MB          |
-| 1080×1920, image-sized | speckle | 693.00 ms       | 699.00 ms       | 1.0×      | 238.86 ms     | 9.5 MB → 9.5 MB                       | 83.0 MB           |
-| 2160×3840, image-sized | speckle | 2,810.64 ms     | 2,774.99 ms     | 1.0×      | 960.38 ms     | 37.8 MB → 37.8 MB                     | 331.8 MB          |
+| RLE grid → image       | Masks   | Compact, `0.32.0` → `0.33.0` | Speedup   | Dense, `0.33.0` | Compact peak memory, `0.32.0` → `0.33.0` | Dense peak memory |
+| ---------------------- | ------- | ---------------------------- | --------- | --------------- | ---------------------------------------- | ----------------- |
+| 160×160 → 1080×1920    | solid   | 29.18 ms → **2.54 ms**       | **11.5×** | 4.84 ms         | 8.4 MB → **0.2 MB**                      | 83.0 MB           |
+| 640×640 → 2160×3840    | solid   | 144.22 ms → **5.71 ms**      | **25.3×** | 16.59 ms        | 33.4 MB → **0.4 MB**                     | 331.8 MB          |
+| 160×160 → 1080×1920    | speckle | 32.34 ms → **6.14 ms**       | **5.3×**  | 7.05 ms         | 9.0 MB → **1.0 MB**                      | 83.0 MB           |
+| 640×640 → 2160×3840    | speckle | 196.01 ms → **63.88 ms**     | **3.1×**  | 59.99 ms        | 39.2 MB → **8.1 MB**                     | 331.8 MB          |
+| 1080×1920, image-sized | solid   | 22.92 ms → 22.65 ms          | 1.0×      | 30.74 ms        | 0.4 MB → 0.3 MB                          | 83.0 MB           |
+| 2160×3840, image-sized | solid   | 46.81 ms → 46.12 ms          | 1.0×      | 129.88 ms       | 0.9 MB → 0.7 MB                          | 331.8 MB          |
+| 1080×1920, image-sized | speckle | 693.00 ms → 699.00 ms        | 1.0×      | 238.86 ms       | 9.5 MB → 9.5 MB                          | 83.0 MB           |
+| 2160×3840, image-sized | speckle | 2,810.64 ms → 2,774.99 ms    | 1.0×      | 960.38 ms       | 37.8 MB → 37.8 MB                        | 331.8 MB          |
 
-Image-sized RLE is cropped to the detector box in both releases, and its parse time is unchanged. On image-sized speckle masks, compact parsing is about 2.9× slower than dense parsing while using less memory. On size-mismatched speckle masks, 0.33.0 compact parsing runs at about dense speed.
+Image-sized RLE is cropped to the detector box in both releases, and its parse time is unchanged. On image-sized speckle masks, compact parsing is about 2.9× slower than dense parsing while using less memory. On size-mismatched speckle masks, `0.33.0` compact parsing runs at about dense speed.
 
-Measured on an Apple M4 Max with Python 3.12, NumPy 2.3.1 and OpenCV 5.0.0; each time is the median of three alternating runs. Solid masks are filled ellipses with semi-axes between a tenth and a fifth of the grid side; speckle masks keep a random 30% of the pixels inside such ellipses. Detector boxes enclose each mask, and peak memory is traced with `tracemalloc`. Every case produced identical pixels in both releases, compact and dense. Full-frame fragmented masks, such as a checkerboard, were not measured and can use more memory compact than dense. These figures come from a one-off script that is not part of the benchmark suite.
+Measured on an Apple M4 Max with Python `3.12`, NumPy `2.3.1` and OpenCV `5.0.0`; each time is the median of three alternating runs. Solid masks are filled ellipses with semi-axes between a tenth and a fifth of the grid side; speckle masks keep a random 30% of the pixels inside such ellipses. Detector boxes enclose each mask, and peak memory is traced with `tracemalloc`. Every case produced identical pixels in both releases, compact and dense. Full-frame fragmented masks, such as a checkerboard, were not measured and can use more memory compact than dense. These figures come from a one-off script that is not part of the benchmark suite.
 
 ### Resize and export RLE without dense masks
 
