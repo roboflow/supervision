@@ -134,17 +134,17 @@ self._crop_shapes: npt.NDArray[np.int32]  # (N, 2) — crop (h, w) per mask
 self._offsets: npt.NDArray[np.int32]  # (N, 2) — (x1, y1) origin per mask
 ```
 
-Per-mask RLE size at 50% fill with 600-vertex polygons: ~4.7 KB (933 KB / 200). Per-mask dense size: 1920 x 1080 x 1 = 2.1 MB. Per-mask ratio: 2.1 MB / 4.7 KB = **~445x**.
+Per-mask RLE size at 50% fill with 600-vertex polygons: ~4.8 KB (958 KB / 200). Per-mask dense size: 1920 x 1080 x 1 = 2.1 MB. Per-mask ratio: 2.1 MB / 4.8 KB = **~433x**.
 
-Scaled to N=200: 200 x 4.7 KB = ~933 KB of RLE data, plus `_crop_shapes` (1.6 KB) and `_offsets` (1.6 KB). Python list + array object overhead roughly doubles the footprint for small N.
+Scaled to N=200: 200 x 4.8 KB = ~958 KB of RLE data, plus `_crop_shapes` (1.6 KB) and `_offsets` (1.6 KB). Measured allocation (`tracemalloc`) is 1.08 MB, about 13% above the raw buffers, from Python list and array object overhead.
 
 | Component       | Dense          | Compact     | Ratio     |
 | --------------- | -------------- | ----------- | --------- |
-| Mask data       | 414 MB         | **~933 KB** | ~445x     |
-| Python overhead | **negligible** | ~933 KB     | --        |
-| **Total**       | **414 MB**     | **~1.9 MB** | **~392x** |
+| Mask data       | 414 MB         | **~958 KB** | ~433x     |
+| Python overhead | **negligible** | ~127 KB     | --        |
+| **Total**       | **414 MB**     | **~1.1 MB** | **~382x** |
 
-At 5% fill with 8-vertex polygons, the ratio reaches 10 000x–20 000x because crops are tiny and RLEs are extremely short. The benchmark's 4K-200-5%-v8 scenario measures 21 786x (theory) / ~6 000x (malloc). The SAT-200-5%-v8 scenario reaches 62 968x theoretical.
+At 5% fill with 8-vertex polygons, the ratio reaches 10 000x–20 000x because crops are tiny and RLEs are extremely short. The benchmark's 4K-200-5%-v8 scenario measures 22 095x (theory) / ~12 000x (malloc). The SAT-200-5%-v8 scenario reaches 63 726x theoretical.
 
 ______________________________________________________________________
 
@@ -161,23 +161,23 @@ return np.array([np.sum(mask) for mask in self.mask])
 Compact delegates to `_rle_area`, which sums only the odd-indexed run lengths (the True-pixel runs) in each RLE:
 
 ```python
-# detection/compact_mask.py — _rle_area
+# detection/shapes/compact_mask.py — _rle_area
 return int(np.sum(rle[1::2]))
 ```
 
 ```python
-# detection/compact_mask.py — CompactMask.area
+# detection/shapes/compact_mask.py — CompactMask.area
 return np.array([_rle_area(r) for r in self._rles], dtype=np.int64)
 ```
 
-At FHD-200-50%-v600, dense `.area` takes 84.66 ms; compact takes 0.48 ms — a **71x speedup**. At SAT-200-20%-v128 the measured speedup reaches **1 204x** because the dense array is 13.4 GB and each sum must scan the entire canvas.
+At FHD-200-50%-v600, dense `.area` takes 10.77 ms; compact takes 0.80 ms — a **13x speedup**. At SAT-200-20%-v128 the measured speedup reaches **724x** because the dense array is 13.4 GB and each sum must scan the entire canvas.
 
-| Factor                             | Reduction   |
-| ---------------------------------- | ----------- |
-| RLE sums vs full-frame pixel reads | ~4 600x     |
-| int32 arithmetic vs bool reduction | ~2x         |
-| No (H, W) allocation per mask      | latency     |
-| **Combined**                       | **~1 000x** |
+| Factor                             | Reduction         |
+| ---------------------------------- | ----------------- |
+| RLE sums vs full-frame pixel reads | ~4 600x           |
+| int32 arithmetic vs bool reduction | ~2x               |
+| No (H, W) allocation per mask      | latency           |
+| **Measured range**                 | **8.4x – 4 332x** |
 
 ______________________________________________________________________
 
@@ -194,7 +194,7 @@ mask = (self.mask[index] if self.mask is not None else None,)
 Compact `CompactMask.__getitem__` converts the boolean index to integer positions and builds a new `CompactMask` from Python list indexing and NumPy fancy indexing on small `(N, 2)` arrays:
 
 ```python
-# detection/compact_mask.py — CompactMask.__getitem__
+# detection/shapes/compact_mask.py — CompactMask.__getitem__
 if isinstance(index, np.ndarray) and index.dtype == bool:
     idx_arr = np.where(index)[0]
 # ...
@@ -204,13 +204,13 @@ new_offsets: npt.NDArray[np.int32] = self._offsets[idx_arr]
 return CompactMask(new_rles, new_crop_shapes, new_offsets, self._image_shape)
 ```
 
-At FHD-200-50%-v600, dense `filter` takes 14.56 ms; compact takes 0.03 ms — a **500x speedup**. At SAT-200-20%-v128 the speedup reaches **14 757x**.
+At FHD-200-50%-v600, dense `filter` takes 7.31 ms; compact takes 0.70 ms — a **10x speedup**. At SAT-200-20%-v128 the speedup reaches **1 259x**.
 
-|             | Dense                   | Compact                             |
-| ----------- | ----------------------- | ----------------------------------- |
-| Data copied | K x H x W (full frames) | K Python references + K x 8 bytes   |
-| Allocation  | new `(K, H, W)` array   | new `CompactMask` shell (~trivial)  |
-| **Speedup** |                         | **hundreds to tens of thousands x** |
+|             | Dense                   | Compact                            |
+| ----------- | ----------------------- | ---------------------------------- |
+| Data copied | K x H x W (full frames) | K Python references + K x 8 bytes  |
+| Allocation  | new `(K, H, W)` array   | new `CompactMask` shell (~trivial) |
+| **Speedup** |                         | **5.2x – 13 137x measured**        |
 
 ______________________________________________________________________
 
@@ -237,14 +237,14 @@ crop_h, crop_w = crop_m.shape
 colored_mask[y1 : y1 + crop_h, x1 : x1 + crop_w][crop_m] = color.as_bgr()
 ```
 
-`compact_mask.crop()` decodes the RLE into a `(crop_h, crop_w)` array. At FHD-200-50%-v600, dense `annotate` takes 848.95 ms; compact takes 32.67 ms — a **22x speedup**. At SAT-200-20%-v128 the speedup reaches **89x**.
+`compact_mask.crop()` decodes the RLE into a `(crop_h, crop_w)` array. At FHD-200-50%-v600, dense `annotate` takes 58.94 ms; compact takes 31.80 ms — a **1.9x speedup**. At SAT-200-20%-v128 the speedup reaches **6.8x**.
 
 | Factor                                             | Reduction           |
 | -------------------------------------------------- | ------------------- |
 | Crop decode vs full-frame boolean index (per mask) | crop-size dependent |
 | No full `(H, W)` allocation per integer index      | latency             |
 | x N masks                                          | compounds           |
-| **Combined**                                       | **~26 – 400x**      |
+| **Measured range**                                 | **1.2x – 21x**      |
 
 ______________________________________________________________________
 
@@ -253,7 +253,7 @@ ______________________________________________________________________
 Dense `mask_iou_batch` on N=200, FHD:
 
 ```python
-# detection/utils/iou_and_nms.py — _mask_iou_batch_split
+# detection/overlap/iou.py — _mask_iou_batch_split
 intersection_area = np.logical_and(masks_true[:, None], masks_detection).sum(
     axis=(2, 3)
 )
@@ -303,15 +303,15 @@ Area is obtained from `_rle_area` (sum odd-indexed runs), never touching the pix
 areas_a: npt.NDArray[np.int64] = masks_true.area
 ```
 
-At FHD-200-50%-v600, dense IoU takes 23 915 ms; compact takes 51.58 ms — a **446x speedup**. At 5% fill / sparse scenarios the speedup is even larger because fewer bbox pairs overlap.
+At FHD-200-50%-v600, dense IoU takes 723.86 ms; compact takes 19.16 ms — a **38x speedup**. At 5% fill / sparse scenarios the speedup is even larger because fewer bbox pairs overlap.
 
-| Factor                               | Reduction       |
-| ------------------------------------ | --------------- |
-| Bbox pre-filter at sparse fill       | 25x             |
-| Sub-crop vs full frame per pair      | ~200x           |
-| Area from RLE, not `sum(axis=(1,2))` | ~10x            |
-| No 5 GB scratch allocation           | latency         |
-| **Combined**                         | **~100 – 500x** |
+| Factor                               | Reduction      |
+| ------------------------------------ | -------------- |
+| Bbox pre-filter at sparse fill       | 25x            |
+| Sub-crop vs full frame per pair      | ~200x          |
+| Area from RLE, not `sum(axis=(1,2))` | ~10x           |
+| No 5 GB scratch allocation           | latency        |
+| **Measured range**                   | **15x – 697x** |
 
 At 20% fill the gaps close — more pairs overlap, larger crops — speedup drops toward the lower end of the range.
 
@@ -322,7 +322,7 @@ ______________________________________________________________________
 Both dense and compact paths now call `mask_iou_batch(masks, masks)` directly, computing exact mask IoU on the original (unresized) masks. There is no intermediate resize step.
 
 ```python
-# detection/utils/iou_and_nms.py — NMS (both paths)
+# detection/overlap/nms.py — NMS (both paths)
 ious = mask_iou_batch(masks, masks, overlap_metric)
 ```
 
@@ -330,14 +330,14 @@ ious = mask_iou_batch(masks, masks, overlap_metric)
 
 All three IoU optimisations apply to the compact path:
 
-| Factor                                | Reduction                    |
-| ------------------------------------- | ---------------------------- |
-| Bbox pre-filter eliminates most pairs | 25x at sparse fill           |
-| Sub-crop decode for remaining pairs   | ~200x                        |
-| Area from RLE, not pixel sum          | ~10x                         |
-| **Combined**                          | **same as IoU: ~100 – 500x** |
+| Factor                                | Reduction          |
+| ------------------------------------- | ------------------ |
+| Bbox pre-filter eliminates most pairs | 25x at sparse fill |
+| Sub-crop decode for remaining pairs   | ~200x              |
+| Area from RLE, not pixel sum          | ~10x               |
+| **Measured range**                    | **15x – 369x**     |
 
-At FHD-200-50%-v600, dense NMS takes 5 231 ms; compact takes 48.15 ms — a **481x speedup**. Dense IoU/NMS is skipped for scenarios above 1 GB (4K-200 and SAT-200 tiers); compact NMS still runs on those.
+At FHD-200-50%-v600, dense NMS takes 500.13 ms; compact takes 22.20 ms — a **23x speedup**. Dense IoU/NMS is skipped for scenarios above 1 GB (4K-200 and SAT-200 tiers); compact NMS still runs on those.
 
 ______________________________________________________________________
 
@@ -354,7 +354,7 @@ return np.vstack([np.asarray(m) for m in masks])
 Compact: `CompactMask.merge` extends a Python list and concatenates two small int32 arrays:
 
 ```python
-# detection/compact_mask.py — CompactMask.merge
+# detection/shapes/compact_mask.py — CompactMask.merge
 new_rles: list[npt.NDArray[np.int32]] = []
 for m in masks_list:
     new_rles.extend(m._rles)
@@ -369,7 +369,7 @@ new_offsets: npt.NDArray[np.int32] = np.concatenate(
 
 `list.extend` copies N reference pointers. `np.concatenate` on `(N, 2)` int32 arrays copies N x 8 bytes per array.
 
-At FHD-200-50%-v600, dense merge takes 29.71 ms; compact takes 0.03 ms — a **929x speedup**. At SAT-200-20%-v128 the speedup reaches **89 046x**.
+At FHD-200-50%-v600, dense merge takes 10.57 ms; compact takes 0.06 ms — a **169x speedup**. At SAT-200-20%-v128 the speedup reaches **87 569x**.
 
 |             | Dense                   | Compact                    |
 | ----------- | ----------------------- | -------------------------- |
@@ -394,7 +394,7 @@ ______________________________________________________________________
 Dense `move_masks`: allocates a new `(N, new_H, new_W)` array and copies each mask with shifted slice coordinates — O(N x H x W):
 
 ```python
-# detection/utils/masks.py — move_masks
+# detection/shapes/masks.py — move_masks
 mask_array = np.full((masks.shape[0], resolution_wh[1], resolution_wh[0]), False)
 # ... source/destination slicing logic ...
 mask_array[:, dst_y1:dst_y2, dst_x1:dst_x2] = masks[:, src_y1:src_y2, src_x1:src_x2]
@@ -403,7 +403,7 @@ mask_array[:, dst_y1:dst_y2, dst_x1:dst_x2] = masks[:, src_y1:src_y2, src_x1:src
 Compact `with_offset(dx, dy)`: vectorised bounds check first. All new bounding-box positions are computed in a single numpy op. When none overflow the new canvas — the common case in `InferenceSlicer` — the RLE data is not touched at all:
 
 ```python
-# detection/compact_mask.py — CompactMask.with_offset (fast path)
+# detection/shapes/compact_mask.py — CompactMask.with_offset (fast path)
 new_offsets = self._offsets + np.array([dx, dy], dtype=np.int32)  # O(N) numpy
 needs_clip = (x1s < 0) | (y1s < 0) | (x2s >= new_w) | (y2s >= new_h)
 if not needs_clip.any():
@@ -414,14 +414,14 @@ if not needs_clip.any():
 
 When a crop does overflow (e.g. object at a tile edge), only that crop is decoded, sliced, and re-encoded. Masks fully outside bounds get a 1x1 all-False stub without any decoding.
 
-At FHD-200-50%-v600, dense offset takes 42.30 ms; compact takes 0.02 ms — a **2 016x speedup**. At SAT-200-20%-v128 the speedup reaches **290 779x**.
+At FHD-200-50%-v600, dense offset takes 31.67 ms; compact takes 0.02 ms — a **1 623x speedup**. At SAT-200-20%-v128 the speedup reaches **153 104x**.
 
-|                   | Dense                                  | Compact (no-clip fast path)          |
-| ----------------- | -------------------------------------- | ------------------------------------ |
-| Work per mask     | allocate `(new_H, new_W)` + copy H x W | add scalar to offset row — O(1)      |
-| N=200 at FHD      | 200 x 2.1 MB = **414 MB** alloc + copy | two numpy ops on `(N, 2)` int32      |
-| Output allocation | new `(N, new_H, new_W)`                | shared RLE list + new `(N, 2)` array |
-| **Speedup**       |                                        | **effectively free (>1 000x)**       |
+|                   | Dense                                  | Compact (no-clip fast path)                     |
+| ----------------- | -------------------------------------- | ----------------------------------------------- |
+| Work per mask     | allocate `(new_H, new_W)` + copy H x W | add scalar to offset row — O(1)                 |
+| N=200 at FHD      | 200 x 2.1 MB = **414 MB** alloc + copy | two numpy ops on `(N, 2)` int32                 |
+| Output allocation | new `(N, new_H, new_W)`                | shared RLE list + new `(N, 2)` array            |
+| **Speedup**       |                                        | **effectively free (165x – 233 361x measured)** |
 
 In the `InferenceSlicer` pipeline the canvas is always expanded by the tile offset, so no crop ever overflows — the fast path is always taken. Clipping only activates for objects that genuinely straddle the image boundary.
 
@@ -432,7 +432,7 @@ ______________________________________________________________________
 Dense: `np.tensordot` reads every pixel of every mask to compute weighted coordinate sums:
 
 ```python
-# detection/utils/masks.py — dense centroid path
+# detection/shapes/masks.py — dense centroid path
 vertical_indices, horizontal_indices = np.indices((height, width)) + 0.5
 # np.tensordot(masks, indices, axes=([1, 2], [0, 1]))
 # reads all N x H x W values
@@ -441,7 +441,7 @@ vertical_indices, horizontal_indices = np.indices((height, width)) + 0.5
 Compact: per-crop loop decodes only the bounding-box region and computes centroids within that crop:
 
 ```python
-# detection/utils/masks.py — compact centroid path
+# detection/shapes/masks.py — compact centroid path
 crop = masks.crop(i)
 crop_h, crop_w = crop.shape
 x1 = int(masks.offsets[i, 0])
@@ -452,33 +452,35 @@ cx = float(np.sum((crop_cols + 0.5)[crop])) / total + x1
 cy = float(np.sum((crop_rows + 0.5)[crop])) / total + y1
 ```
 
-At FHD-200-50%-v600, dense centroids takes 1 133.68 ms; compact takes 60.39 ms — a **13x speedup**. At SAT-200-20%-v128 the speedup reaches **857x** because the dense path must allocate and scan a 13.4 GB array.
+At FHD-200-50%-v600, dense centroids takes 335.90 ms; compact takes 33.39 ms — a **10x speedup**. At SAT-200-20%-v128 the speedup reaches **938x** because the dense path must allocate and scan a 13.4 GB array.
 
 | Factor                                    | Reduction           |
 | ----------------------------------------- | ------------------- |
 | Crop area vs full frame (per mask)        | fill-dependent      |
 | No global `np.indices((H, W))` allocation | saves large float64 |
-| **Combined (N=200)**                      | **~19 – 1 000x**    |
+| **Measured range**                        | **5.8x – 2 558x**   |
 
 ______________________________________________________________________
 
 ### Summary
 
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Headline results" table (FHD-200-50%-v600 values) and "Performance Notes" ranges. When this table or the matrix below changes, update both. -->
+
 Measured speedups at the **FHD-200-50%-v600** operating point (dense fill, complex polygons — a realistic hard case). Dense baseline = 1x.
 
-| Operation        | Dense cost  | Compact cost | Speedup |
-| ---------------- | ----------- | ------------ | ------- |
-| Memory           | 414 MB      | **~1.9 MB**  | ~392x   |
-| `.area`          | 84.66 ms    | **0.48 ms**  | 71x     |
-| `filter`         | 14.56 ms    | **0.03 ms**  | 500x    |
-| `annotate`       | 848.95 ms   | **32.67 ms** | 22x     |
-| `mask_iou_batch` | 23 915 ms   | **51.58 ms** | 446x    |
-| NMS              | 5 231 ms    | **48.15 ms** | 481x    |
-| `merge`          | 29.71 ms    | **0.03 ms**  | 929x    |
-| `with_offset`    | 42.30 ms    | **0.02 ms**  | 2 016x  |
-| `centroids`      | 1 133.68 ms | **60.39 ms** | 13x     |
+| Operation        | Dense cost | Compact cost | Speedup |
+| ---------------- | ---------- | ------------ | ------- |
+| Memory           | 414 MB     | **~1.1 MB**  | ~382x   |
+| `.area`          | 10.77 ms   | **0.80 ms**  | 13x     |
+| `filter`         | 7.31 ms    | **0.70 ms**  | 10x     |
+| `annotate`       | 58.94 ms   | **31.80 ms** | 1.9x    |
+| `mask_iou_batch` | 723.86 ms  | **19.16 ms** | 38x     |
+| NMS              | 500.13 ms  | **22.20 ms** | 23x     |
+| `merge`          | 10.57 ms   | **0.06 ms**  | 169x    |
+| `with_offset`    | 31.67 ms   | **0.02 ms**  | 1 623x  |
+| `centroids`      | 335.90 ms  | **33.39 ms** | 10x     |
 
-All speedups are larger at sparser fill fractions and larger resolutions. At SAT-200-20%-v128, `.area` reaches 1 204x and `merge` reaches 89 046x. At the sparsest scenarios (5% fill, 8-vertex polygons), memory ratios exceed 60 000x.
+All speedups are larger at sparser fill fractions and larger resolutions. At SAT-200-20%-v128, `.area` reaches 724x and `merge` reaches 87 569x. At the sparsest scenarios (5% fill, 8-vertex polygons), memory ratios exceed 60 000x.
 
 ______________________________________________________________________
 
@@ -488,7 +490,7 @@ ______________________________________________________________________
 
 ```python
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 # Build from an existing dense (N, H, W) bool array:
 compact = CompactMask.from_dense(masks_dense, xyxy, image_shape=(H, W))
@@ -527,7 +529,7 @@ Run on any machine — no GPU or real model required:
 uv run python examples/compact_mask/benchmark.py
 ```
 
-For a focused benchmark of the Roboflow inference-result parser API, run:
+`--section yolo` runs only the YOLO loading comparison (it needs `vision-synth`: `uv run --with vision-synth python examples/compact_mask/benchmark.py --section yolo`) and `--section matrix` only the synthetic matrix. For a focused benchmark of the Roboflow inference-result parser API (no GPU needed, but it downloads supervision assets and runs a real model), run:
 
 ```bash
 uv run python examples/compact_mask/bench_inference_api.py
@@ -565,23 +567,25 @@ The default run includes a `synthetic-dense-64` row (64×64 image, 4 fully-fille
 
 ### Sample results — inference API
 
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Real models, real frames" table (frames, timings, peak memory) and "Performance Notes" table (`from_inference` row: speedup range and median). When this table changes, update both. -->
+
 Measured on macOS Apple M4 Max, 50 reps after 3 warmups, using `rfdetr-seg-large` via Roboflow Inference.
 
 | src                        | res       | seg | dense ms | CM ms     | speedup | peak MB (dense/compact) | mask MB (dense/compact) | ok  |
 | -------------------------- | --------- | --- | -------- | --------- | ------- | ----------------------- | ----------------------- | --- |
-| synthetic-dense-64         | 64×64     | 4   | **0.03** | 0.11      | 0.31×   | 0.04 / 0.05             | 0.02 / 0.00             | ✓   |
-| people-walking.jpg         | 1920×1080 | 53  | 85.56    | **12.55** | 6.82×   | 219.86 / 0.11           | 109.90 / 0.02           | ✓   |
-| soccer.jpg                 | 398×224   | 21  | 1.36     | **1.07**  | 1.27×   | 3.77 / 0.05             | 1.87 / 0.00             | ✓   |
-| vehicles.mp4#269           | 3840×2160 | 7   | 46.03    | **2.60**  | 18×     | 116.13 / 0.07           | 58.06 / 0.00            | ✓   |
-| milk-bottling-plant.mp4#94 | 1920×1080 | 9   | 15.61    | **11.57** | 1.35×   | 37.34 / 0.53            | 18.66 / 0.03            | ✓   |
-| vehicles-2.mp4#637         | 1920×1080 | 47  | 76.87    | **13.59** | 5.66×   | 194.97 / 0.13           | 97.46 / 0.03            | ✓   |
-| grocery-store.mp4#501      | 3840×2160 | 4   | 27.20    | **4.36**  | 6.24×   | 66.36 / 0.22            | 33.18 / 0.01            | ✓   |
-| subway.mp4#649             | 2160×3840 | 42  | 325.71   | **32.21** | 10×     | 696.78 / 0.80           | 348.36 / 0.09           | ✓   |
-| market-square.mp4#237      | 2160×3840 | 96  | 732.98   | **27.24** | 27×     | 1592.61 / 0.22          | 796.26 / 0.05           | ✓   |
-| people-walking.mp4#170     | 1920×1080 | 60  | 100.99   | **12.69** | 7.96×   | 248.89 / 0.12           | 124.42 / 0.02           | ✓   |
-| beach-1.mp4#223            | 3840×2160 | 33  | 223.50   | **13.39** | 17×     | 547.47 / 0.12           | 273.72 / 0.02           | ✓   |
-| basketball-1.mp4#238       | 1920×1080 | 2   | 3.61     | **2.05**  | 1.76×   | 8.30 / 0.15             | 4.15 / 0.01             | ✓   |
-| skiing.mp4#176             | 1920×1080 | 11  | 16.47    | **3.07**  | 5.37×   | 45.63 / 0.08            | 22.81 / 0.01            | ✓   |
+| synthetic-dense-64         | 64×64     | 4   | **0.04** | 0.12      | 0.34×   | 0.04 / 0.05             | 0.02 / 0.00             | ✓   |
+| people-walking.jpg         | 1920×1080 | 54  | 73.22    | **10.48** | 6.99×   | 224.00 / 0.14           | 111.97 / 0.02           | ✓   |
+| soccer.jpg                 | 398×224   | 21  | 1.34     | **0.87**  | 1.54×   | 3.77 / 0.05             | 1.87 / 0.00             | ✓   |
+| vehicles.mp4#269           | 3840×2160 | 6   | 36.64    | **1.85**  | 20×     | 99.54 / 0.06            | 49.77 / 0.00            | ✓   |
+| milk-bottling-plant.mp4#94 | 1920×1080 | 10  | 17.22    | **11.85** | 1.45×   | 41.48 / 0.69            | 20.74 / 0.04            | ✓   |
+| vehicles-2.mp4#637         | 1920×1080 | 50  | 68.13    | **11.71** | 5.82×   | 207.41 / 0.15           | 103.68 / 0.03           | ✓   |
+| grocery-store.mp4#501      | 3840×2160 | 3   | 19.21    | **3.14**  | 6.11×   | 49.77 / 0.23            | 24.88 / 0.01            | ✓   |
+| subway.mp4#649             | 2160×3840 | 45  | 313.73   | **27.12** | 12×     | 746.54 / 0.73           | 373.25 / 0.09           | ✓   |
+| market-square.mp4#237      | 2160×3840 | 96  | 674.62   | **22.74** | 30×     | 1592.60 / 0.27          | 796.26 / 0.05           | ✓   |
+| people-walking.mp4#170     | 1920×1080 | 59  | 79.05    | **10.53** | 7.51×   | 244.74 / 0.15           | 122.34 / 0.02           | ✓   |
+| beach-1.mp4#223            | 3840×2160 | 32  | 195.42   | **11.00** | 18×     | 530.88 / 0.11           | 265.42 / 0.02           | ✓   |
+| basketball-1.mp4#238       | 1920×1080 | 2   | 3.80     | **1.75**  | 2.17×   | 8.30 / 0.15             | 4.15 / 0.01             | ✓   |
+| skiing.mp4#176             | 1920×1080 | 11  | 15.83    | **2.56**  | 6.18×   | 45.63 / 0.08            | 22.81 / 0.01            | ✓   |
 
 - **seg** — number of instance segmentations returned by the model
 - **dense ms / CM ms** — median parse time for `from_inference()` vs `from_inference(compact_masks=True)`
@@ -605,26 +609,44 @@ Dense timing is skipped automatically when the dense IoU/NMS array would exceed 
 
 ### Sample results (macOS, Apple M4 Max, REPS=4)
 
-| Scenario         | Dense mem | Compact theor. | Mem x   | Area x | Filter x | Annot x | IoU x | NMS x | Merge x  | Offset x | Centroids x |
-| ---------------- | --------- | -------------- | ------- | ------ | -------- | ------- | ----- | ----- | -------- | -------- | ----------- |
-| FHD-100-5%-v8    | 207 MB    | 28 KB          | 7 418x  | —      | —        | —       | —     | —     | —        | —        | —           |
-| FHD-100-50%-v600 | 207 MB    | 913 KB         | 227x    | —      | —        | —       | —     | —     | —        | —        | —           |
-| FHD-200-50%-v600 | 415 MB    | 933 KB         | 445x    | 71x    | 500x     | 22x     | 446x  | 481x  | 929x     | 2 016x   | 13x         |
-| FHD-400-5%-v8    | 829 MB    | 60 KB          | 13 937x | —      | —        | —       | —     | —     | —        | —        | —           |
-| 4K-100-5%-v8     | 829 MB    | 53 KB          | 15 554x | —      | —        | —       | —     | —     | —        | —        | —           |
-| 4K-100-20%-v128  | 829 MB    | 586 KB         | 1 415x  | —      | —        | —       | —     | —     | —        | —        | —           |
-| 4K-200-5%-v8     | 1 659 MB  | 76 KB          | 21 786x | —      | —        | —       | —     | —     | —        | —        | —           |
-| SAT-200-5%-v8    | 13 422 MB | 213 KB         | 62 968x | 6 942x | 30 255x  | 204x    | †     | †     | 105 545x | 251 629x | 2 173x      |
-| SAT-200-20%-v128 | 13 422 MB | 2 596 KB       | 5 171x  | 1 204x | 14 757x  | 89x     | †     | †     | 89 046x  | 290 779x | 857x        |
-| SAT-200-50%-v600 | 13 422 MB | 14 222 KB      | 944x    | —      | —        | —       | †     | †     | —        | —        | —           |
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Headline results" paragraph (54-scenario min/max ranges and the 8192×8192 figures) and "Performance Notes" ranges. When this table or `results_<timestamp>.csv` changes, update both. -->
+
+| Scenario         | Dense mem | Compact theor. | Mem x   | Area x | Filter x | Annot x | IoU x | NMS x | Merge x  | Offset x | Centroids x | Resize x |
+| ---------------- | --------- | -------------- | ------- | ------ | -------- | ------- | ----- | ----- | -------- | -------- | ----------- | -------- |
+| FHD-100-5%-v8    | 207 MB    | 29 KB          | 7 281x  | 179x   | 57x      | 2.6x    | 220x  | 369x  | 201x     | 1 599x   | 51x         | 2.7x     |
+| FHD-100-50%-v600 | 207 MB    | 910 KB         | 228x    | 28x    | 7.0x     | 1.2x    | 15x   | 15x   | 65x      | 345x     | 5.9x        | 1.9x     |
+| FHD-200-50%-v600 | 415 MB    | 958 KB         | 433x    | 13x    | 10x      | 1.9x    | 38x   | 23x   | 169x     | 1 623x   | 10x         | 4.0x     |
+| FHD-400-5%-v8    | 829 MB    | 60 KB          | 13 857x | 78x    | 263x     | 4.1x    | 257x  | 178x  | 608x     | 1 613x   | 166x        | 13x      |
+| 4K-100-5%-v8     | 829 MB    | 55 KB          | 15 229x | 371x   | 472x     | 6.2x    | 84x   | 59x   | 634x     | 2 927x   | 331x        | 32x      |
+| 4K-100-20%-v128  | 829 MB    | 538 KB         | 1 541x  | 50x    | 59x      | 2.7x    | 50x   | 44x   | 651x     | 2 359x   | 176x        | 17x      |
+| 4K-200-5%-v8     | 1 659 MB  | 75 KB          | 22 095x | 946x   | 397x     | 7.7x    | †     | †     | 1 465x   | 14 210x  | 415x        | 41x      |
+| SAT-200-5%-v8    | 13 422 MB | 211 KB         | 63 726x | 4 332x | 13 137x  | 21x     | †     | †     | 112 345x | 172 920x | 2 558x      | 1 949x   |
+| SAT-200-20%-v128 | 13 422 MB | 2 532 KB       | 5 300x  | 724x   | 1 259x   | 6.8x    | †     | †     | 87 569x  | 153 104x | 938x        | 886x     |
+| SAT-200-50%-v600 | 13 422 MB | 14 310 KB      | 938x    | 282x   | 382x     | 3.2x    | †     | †     | 72 512x  | 164 838x | 320x        | 440x     |
 
 - **Compact theor.** — sum of internal numpy buffer `nbytes`
 - **Mem x** — dense / compact theoretical ratio
-- **Area x / Filter x / Annot x / IoU x / NMS x / Merge x / Offset x / Centroids x** — compact speedup over dense for each operation
+- **Area x / Filter x / Annot x / IoU x / NMS x / Merge x / Offset x / Centroids x / Resize x** — compact speedup over dense for each operation
 - **†** — dense IoU+NMS skipped (dense array > 1 GB); compact still runs and is timed
-- **—** — not shown; full per-scenario tables are printed by the benchmark script
 
-All non-skipped scenarios pass: pixel-perfect annotation, exact area, lossless `to_dense()` roundtrip.
+Ten representative scenarios out of the 54 in the matrix; the full per-scenario tables are printed by the benchmark script and saved to `results_<timestamp>.csv` / `.jsonl` next to it. Every executed check passes in all 54 scenarios: pixel-perfect annotation, exact area, lossless `to_dense()` roundtrip, and matching IoU, merge, offset, centroids and resize results. Dense NMS does not run in the 18 † scenarios (4K-200 and SAT-200), so NMS outputs are compared only in the other 36; IoU is compared on a small subset where its dense timing is skipped.
+
+### Sample results — YOLO loading
+
+<!-- keep in sync: docs/how_to/use_compact_masks.md, "Real models, real frames" (YOLO loading figures) and "Performance Notes" (`from_yolo` row). When this table changes, update both. -->
+
+Measured on macOS Apple M4 Max with `uv run --with vision-synth python examples/compact_mask/benchmark.py --section yolo`: 16 generated images with 8 small polygons each, median of 3 fresh processes per mode.
+
+| scenario   | mode    | mask buffer KiB | load s | peak RSS MiB | pixel equality |
+| ---------- | ------- | --------------- | ------ | ------------ | -------------- |
+| rectangles | dense   | 131,072.0       | 0.034  | 428.5        |                |
+| rectangles | compact | **54.2**        | 0.014  | **166.5**    | ✓              |
+| triangles  | dense   | 131,072.0       | 0.032  | 428.1        |                |
+| triangles  | compact | **56.3**        | 0.013  | **166.7**    | ✓              |
+| circles    | dense   | 131,072.0       | 0.034  | 434.4        |                |
+| circles    | compact | **53.3**        | 0.014  | **166.8**    | ✓              |
+
+Peak RSS includes interpreter, import and input-generation overhead; mask buffer bytes exclude Python objects and allocator overhead. Compression and timing differ for real datasets, especially fragmented masks.
 
 ______________________________________________________________________
 
@@ -648,38 +670,103 @@ ______________________________________________________________________
 
 ## Non-Maximum Merging Benchmark
 
-Run `python examples/compact_mask/benchmark_nmm.py --canvas 512 2048 4096` on each revision to compare compact `Detections.with_nmm`. It holds twelve 64×64 mask crops fixed while varying the logical canvas. Solid, checkerboard and seeded random masks expose the effect of RLE fragmentation. No model, image download or GPU is required.
+<!-- keep in sync: docs/how_to/use_compact_masks.md, NMM paragraph (dense-versus-compact figures and 16 Mi-pixel cap). When this section changes, update that paragraph. -->
 
-The output table includes input RLE count, median uninstrumented wall time, peak traced allocation measured in separate calls, and output count/area. The memory number is Python/NumPy allocation tracked by `tracemalloc`, not process RSS. Input construction is excluded. `--crop-size`, `--duplicates` (default: three per group) and `--repeats` control crop size, group size and repetitions. After the compact NMM union change, `--canvas 100000` can demonstrate that increasing canvas dimensions alone no longer allocates full image unions. Avoid that size when benchmarking the old implementation, which materializes several complete images.
+`Detections.with_nmm` merges overlapping detections without stacking their masks into an `(N, H, W)` array. Each group's union is computed in crop coordinates, so the cost follows the encoded masks rather than the canvas. Everything is synthesized with NumPy, so no model, image download or GPU is needed:
 
-The RLE union sorts `K` foreground column intervals. Mask fragmentation and the columns foreground runs cross determine `K`; enlarging the canvas with fixed encoded crops does not. A cheap O(masks) run-count check (`_should_union_densely`) flags mask sets fragmented enough that the sort would cost more than a single dense pass, and unions those via a bbox-local dense OR instead — bounded to a 16 Mi-pixel bbox so it never re-introduces the full-canvas materialization this union function exists to avoid. Above that bbox cap, the interval path runs regardless of fragmentation, since a dense fallback there would cost more memory, not less. NMM overlap evaluation still decodes overlapping crops, and large or loose crops remain expensive.
+```bash
+uv run python examples/compact_mask/benchmark_nmm.py
+```
 
-Measured on Python 3.13.15 / NumPy 2.3.1, comparing the parent of `035079270` (dense unions) with the current fragmentation-aware implementation. Both revisions used the same benchmark script, with four disjoint groups in a 2×2 grid. Peak columns are maximum traced allocation over three complete NMM calls, excluding input construction; time columns are median wall time of the same calls, uninstrumented.
+### What is measured
 
-| Crop / canvas       | Objects | Pattern      | Dense-only mem. peak (MiB) | Current mem. peak (MiB) | Dense-only time (ms) | Current time (ms) |
-| ------------------- | ------- | ------------ | -------------------------- | ----------------------- | -------------------- | ----------------- |
-| 32×32 / 512×512     | 200     | checkerboard | 25.83                      | **1.69** (0.07×)        | 12.69                | **9.87** (0.78×)  |
-| 32×32 / 512×512     | 200     | solid        | 25.07                      | **0.27** (0.01×)        | **11.06**            | 11.10 (1.00×)     |
-| 400×400 / 1024×1024 | 12      | checkerboard | 17.37                      | 17.37 (1.00×)           | 18.38                | **18.12** (0.99×) |
-| 400×400 / 1024×1024 | 12      | solid        | 6.01                       | **0.69** (0.11×)        | 5.64                 | **2.35** (0.42×)  |
-| 400×400 / 2048×2048 | 12      | checkerboard | 31.93                      | **17.37** (0.54×)       | 20.75                | **17.16** (0.83×) |
-| 400×400 / 2048×2048 | 12      | solid        | 24.01                      | **0.69** (0.03×)        | 8.62                 | **2.28** (0.26×)  |
-| 400×400 / 4096×4096 | 12      | checkerboard | 103.93                     | **17.37** (0.17×)       | 33.85                | **17.20** (0.51×) |
-| 400×400 / 4096×4096 | 12      | solid        | 96.01                      | **0.69** (0.01×)        | 21.67                | **2.32** (0.11×)  |
+The default sweep holds twelve 64×64 crops fixed (four disjoint groups of three duplicates) while the logical canvas grows through 512, 2048 and 4096. Solid, checkerboard and seeded random masks expose the effect of RLE fragmentation. `--crop-size`, `--duplicates`, `--full-frame` (one group covering the canvas), `--pattern mixed` (one checkerboard among solid masks) and `--repeats` select other scenarios, and `--dense` runs the same inputs as dense `(N, H, W)` boolean masks.
 
-Ratios in parentheses are interval/dense; under 1× means the interval path wins. The 32×32/512×512 row uses `--duplicates 50` (200 small objects total, instead of the default three per group) — many small fragmented crops on a small canvas. The 400×400 rows previously showed a genuine weak side: at 1024×1024, a single large checkerboard crop cost the old interval-only union 1.79× the dense implementation's memory and 4.5× its time, since sorting `K` ≈ 1.9M foreground intervals cost more than the dense array's single `O(area)` pass. The fragmentation-aware dispatch above closes that gap: every checkerboard row now flags as fragmented (run count ≈ crop area, since checkerboard flips every pixel) and unions via a bbox-local dense OR — matching or beating the dense-only baseline on both memory and time at every measured scale, while keeping peak memory flat (~17.37 MiB) as canvas grows from 1024×1024 to 4096×4096, unlike the dense-only baseline, which scales with canvas area. Solid rows are unaffected (their run count is one column per instance, far under the fragmentation threshold), so they still take the interval path and keep the same numbers as before. A single mask right at the dense fallback's 16 Mi-pixel bbox cap (a 4000×4000 checkerboard-fragmented crop, three duplicates) still favors dense decisively: 488 MiB / 136 ms with the fallback versus 2,197 MiB / 1,258 ms on the pure interval path, forced for comparison. The fallback's own encode step is not free on a maximally-fragmented result — several bytes of transient array per pixel, not one bit — but far cheaper than sorting the same fragmentation.
+- **Stored**: bytes held by the masks before NMM runs. Dense is `N × H × W`; compact is the RLE buffers plus crop shapes and offsets.
+- **Peak**: maximum Python and NumPy allocation traced by `tracemalloc` during NMM, not process RSS. Input construction is excluded.
+- **Time**: median wall time of the same calls, without tracing.
 
-This does not eliminate the tradeoff in general, only bounds where it can occur: the dense fallback is capped at a 16 Mi-pixel union bbox specifically so a handful of tiny, widely separated fragmented crops cannot force a large dense allocation. A single mask crop larger than 4096×4096 pixels exceeds that cap and takes the interval path regardless of fragmentation, paying the full `K log K` sort with no dense fallback — measured at 4100×4100 (just past the cap, three duplicates): 2,309 MiB / 1,371 ms, the same order of cost as the forced-interval comparison above. The theoretical worst case from before persists only past this exact boundary, for a single object that size — not exercised by the table rows.
+### Dense versus compact
 
-Reproduce the small-object row with `python examples/compact_mask/benchmark_nmm.py --crop-size 32 --canvas 512 --duplicates 50 --pattern checkerboard solid --repeats 3`, and the large-crop rows with `python examples/compact_mask/benchmark_nmm.py --crop-size 400 --canvas 1024 2048 4096 --pattern checkerboard solid --repeats 3`, on the current implementation; check out the parent of `035079270` for the dense-union baseline. Foreground area matched between revisions per row: 2,048 (32×32 checkerboard) / 4,096 (32×32 solid) / 320,000 (400×400 checkerboard) / 640,000 (400×400 solid). Absolute measurements depend on the Python/NumPy environment.
+Measured on an Apple M4 Max, Python 3.12.3 and NumPy 2.3.1, with `--repeats 5`. Bold marks the better value in each pair. Masks are identical in both columns, and both produce the same merged areas.
+
+| Scenario                              | Dense stored (MiB) | Dense peak (MiB) | Dense time (ms) | Compact stored (MiB) | Compact peak (MiB) | Compact time (ms) |
+| ------------------------------------- | -----------------: | ---------------: | --------------: | -------------------: | -----------------: | ----------------: |
+| **Large canvas, small masks**         |                    |                  |                 |                      |                    |                   |
+| 4096², 64² crops, solid               |            192.000 |          260.007 |            34.8 |            **0.000** |          **0.044** |          **1.30** |
+| 4096², 64² crops, checkerboard        |            192.000 |          260.007 |            29.2 |            **0.185** |          **0.552** |          **1.52** |
+| 4096², 400² crops, solid              |            192.000 |          260.007 |            39.0 |            **0.000** |          **0.482** |          **2.06** |
+| 4096², 400² crops, checkerboard       |            192.000 |          260.007 |            29.1 |            **7.306** |         **17.370** |         **17.63** |
+| **Many small objects**                |                    |                  |                 |                      |                    |                   |
+| 512², 32² crops, 200 objects, checker |             50.000 |           68.778 |            11.4 |            **0.761** |          **2.124** |          **8.48** |
+| 512², 32² crops, 200 objects, solid   |             50.000 |           68.778 |            11.0 |            **0.005** |          **0.149** |          **6.77** |
+| **Masks fill the canvas**             |                    |                  |                 |                      |                    |                   |
+| 512², 200² crops, checkerboard        |              3.000 |        **4.132** |        **1.20** |            **1.822** |              4.344 |              5.67 |
+| 512², full image, checkerboard        |          **0.750** |        **1.757** |        **0.38** |                2.994 |             11.746 |              7.45 |
+| 1024², full image, mixed              |          **3.000** |        **7.007** |        **0.79** |                3.996 |             25.988 |             14.17 |
+| 8×8192, full image, solid             |              0.188 |            0.444 |        **0.32** |            **0.000** |          **0.323** |              0.72 |
+
+The stored column resolves the apparent paradox. Dense NMM is quicker on a small canvas, but it pays for every pixel of every mask up front: 192 MiB stored plus 260 MiB of NMM scratch at 4096², about 450 MiB in total, against well under 1 MiB for compact masks with 64² crops. Doubling the canvas side quadruples the dense cost (about 7, 113 and 452 MiB in total at 512², 2048² and 4096² for the default sweep), while compact time and peak stay flat.
+
+Use compact masks when masks are small relative to the canvas, which is the case for aerial and satellite imagery, crowds and sliced inference. On the 200-object rows the time gain is modest (1.3–1.6×), and the gain is memory: 68.8 MiB of scratch falls to 0.15–2.1 MiB. Use dense masks when masks fill a small canvas, such as a few hundred to a thousand pixels across: dense is then 5–20× faster and smaller, even in storage once the masks are fragmented, and compact NMM there is bounded rather than competitive. Choose compact in that regime only to keep one mask type across a pipeline.
+
+### How the union scales
+
+These are the properties the benchmark exercises:
+
+1. **Independent of canvas size.** With fixed encoded crops, time and peak stay flat as the canvas grows from 512² to 4096² and beyond. `--canvas 100000` runs without allocating a full-image union.
+2. **Bounded by fragmentation.** The RLE union sorts `K` foreground column intervals, and `K` depends on mask fragmentation and the columns foreground runs cross, not on the canvas. An O(masks) check estimates this work from RLE lengths plus crop widths against the union bbox area, and a fragmented union switches to a bbox-local dense OR capped at 16 Mi pixels.
+3. **Full-image, mixed and shallow-wide groups.** Groups whose crops cover the canvas, mix solid and fragmented masks or are wide and shallow take the same bounded dense path when they fit the cap, instead of paying per-column interval expansion.
+4. **No N-mask dense stack.** Neither path builds one, and candidate updates borrow the matched RLE buffers instead of copying them.
+
+### Limits
+
+The dense OR is capped at a 16 Mi-pixel union bbox so that a few small, widely separated fragmented crops cannot force a large allocation. A single fragmented crop above that size takes the interval path and pays the full `K log K` sort. A single-group 4096² checkerboard, which sits at the cap, takes 644 ms and peaks at 752 MiB; at 4100², just past it, the same case takes 3,204 ms and peaks at 2,565 MiB (`--repeats 1`). NMM overlap evaluation also decodes the intersecting crops, so none of this is a universal memory bound.
+
+### Reproduce
+
+```bash
+uv run python examples/compact_mask/benchmark_nmm.py --canvas 4096 --crop-size 64 --pattern solid checkerboard --repeats 5
+uv run python examples/compact_mask/benchmark_nmm.py --canvas 4096 --crop-size 400 --pattern solid checkerboard --repeats 5
+uv run python examples/compact_mask/benchmark_nmm.py --canvas 512 --crop-size 32 --duplicates 50 --pattern checkerboard solid --repeats 5
+uv run python examples/compact_mask/benchmark_nmm.py --canvas 512 --crop-size 200 --pattern checkerboard --repeats 5
+uv run python examples/compact_mask/benchmark_nmm.py --canvas 512 --full-frame --pattern checkerboard --repeats 5
+uv run python examples/compact_mask/benchmark_nmm.py --canvas 1024 --full-frame --pattern mixed --repeats 5
+```
+
+Add `--dense` to any command for the dense columns. To measure a shallow, wide full-image union, run this snippet from the repository root, after installing `examples/compact_mask/requirements.txt` (it lists `rich`, which `benchmark_nmm` imports at top level). Pipe it to `uv run python -` because the import needs the repository root on `sys.path`:
+
+```python
+import numpy as np
+import supervision as sv
+from examples.compact_mask.benchmark_nmm import measure, stored_mib
+
+masks = np.ones((3, 8, 8192), dtype=bool)
+boxes = sv.mask_to_xyxy(masks)
+compact = sv.CompactMask.from_dense(masks, boxes, (8, 8192))
+for mask in (compact, masks):
+    detections = sv.Detections(
+        xyxy=boxes.astype(float),
+        confidence=np.array([0.9, 0.8, 0.7]),
+        class_id=np.zeros(3, dtype=int),
+        mask=mask,
+    )
+    result = measure(
+        detections, repeats=5, expected_output_area=8 * 8192, expected_output_count=1
+    )
+    print(type(mask).__name__, f"{stored_mib(mask):.4f} MiB stored", result)
+```
+
+Exact-output tests cover grouping, geometry, pixels and metadata. Absolute measurements depend on the Python and NumPy environment.
 
 ______________________________________________________________________
 
 ## Files
 
-| File                     | Description                                              |
-| ------------------------ | -------------------------------------------------------- |
-| `benchmark.py`           | Full benchmark across FHD / 4K / satellite tiers         |
-| `bench_inference_api.py` | Focused dense vs compact `from_inference` benchmark      |
-| `benchmark_nmm.py`       | Compact NMM canvas size and mask fragmentation benchmark |
-| `README.md`              | This file                                                |
+| File                     | Description                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `benchmark.py`           | Full benchmark across FHD / 4K / satellite tiers; `--section yolo` adds YOLO loading time, mask buffer and peak RSS |
+| `bench_inference_api.py` | Focused dense vs compact `from_inference` benchmark                                                                 |
+| `benchmark_nmm.py`       | Compact vs dense NMM benchmark across canvas size and mask fragmentation                                            |
+| `yolo_loading.ipynb`     | CPU demo of compact YOLO loading, run from a checkout                                                               |
+| `README.md`              | This file                                                                                                           |

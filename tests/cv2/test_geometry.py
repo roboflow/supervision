@@ -79,6 +79,19 @@ def _max_distance_to_closed_polyline(points: np.ndarray, vertices: np.ndarray) -
             False,
             id="degenerate",
         ),
+        pytest.param(
+            np.array(
+                [[-79.4, 13.4], [-11.1, 54.3], [22.5, 255.0], [149.9, 149.7]],
+                dtype=np.float32,
+            ),
+            False,
+            id="float32-summation-order",
+        ),
+        pytest.param(
+            np.array([[0, 0], [16777217, 0], [16777217, 3], [0, 3]], dtype=np.int32),
+            False,
+            id="int32-read-as-float32",
+        ),
     ],
 )
 def test_contour_area_matches_opencv(contour: np.ndarray, oriented: bool) -> None:
@@ -264,52 +277,40 @@ def test_approx_poly_dp_rejects_invalid_epsilon(epsilon: float) -> None:
         _approx_poly_dp(contour, epsilon, closed=False)
 
 
-class TestFarthestFromSegment:
-    """Scaled farthest-point search used by the Douglas-Peucker traversal."""
+@pytest.mark.parametrize(
+    ("xs", "ys", "start", "end", "expected"),
+    [
+        pytest.param(
+            [0, 2, 4], [0, 3, 0], 0, 2, (144, 1, 16), id="projects-inside-segment"
+        ),
+        pytest.param([0, -3, 4], [0, 4, 0], 0, 2, (400, 1, 16), id="nearest-to-start"),
+        pytest.param([0, 7, 4], [0, 4, 0], 0, 2, (400, 1, 16), id="nearest-to-end"),
+        pytest.param([0, 0, 4], [0, 0, 0], 0, 2, (0, 0, 16), id="coincides-with-start"),
+        pytest.param([0, 4, 4], [0, 0, 0], 0, 2, (0, 0, 16), id="coincides-with-end"),
+        pytest.param([0, 4], [0, 0], 0, 1, (0, 0, 16), id="no-point-between-ends"),
+        pytest.param(
+            [0, 2, 4, 2], [0, 0, 0, -3], 2, 0, (144, 3, 16), id="wraps-at-count"
+        ),
+        pytest.param([1, 3, 1], [1, 5, 1], 0, 2, (20, 1, 1), id="zero-length-segment"),
+    ],
+)
+def test_returns_scaled_maximum_split_and_scale(
+    xs: list[float],
+    ys: list[float],
+    start: int,
+    end: int,
+    expected: tuple[float, int, float],
+) -> None:
+    """Return the scaled maximum, its index and the squared segment length."""
+    actual = _farthest_from_segment(xs, ys, start, end, len(xs))
 
-    @pytest.mark.parametrize(
-        ("xs", "ys", "start", "end", "expected"),
-        [
-            pytest.param(
-                [0, 2, 4], [0, 3, 0], 0, 2, (144, 1, 16), id="projects-inside-segment"
-            ),
-            pytest.param(
-                [0, -3, 4], [0, 4, 0], 0, 2, (400, 1, 16), id="nearest-to-start"
-            ),
-            pytest.param([0, 7, 4], [0, 4, 0], 0, 2, (400, 1, 16), id="nearest-to-end"),
-            pytest.param(
-                [0, 0, 4], [0, 0, 0], 0, 2, (0, 0, 16), id="coincides-with-start"
-            ),
-            pytest.param(
-                [0, 4, 4], [0, 0, 0], 0, 2, (0, 0, 16), id="coincides-with-end"
-            ),
-            pytest.param([0, 4], [0, 0], 0, 1, (0, 0, 16), id="no-point-between-ends"),
-            pytest.param(
-                [0, 2, 4, 2], [0, 0, 0, -3], 2, 0, (144, 3, 16), id="wraps-at-count"
-            ),
-            pytest.param(
-                [1, 3, 1], [1, 5, 1], 0, 2, (20, 1, 1), id="zero-length-segment"
-            ),
-        ],
-    )
-    def test_returns_scaled_maximum_split_and_scale(
-        self,
-        xs: list[float],
-        ys: list[float],
-        start: int,
-        end: int,
-        expected: tuple[float, int, float],
-    ) -> None:
-        """Return the scaled maximum, its index and the squared segment length."""
-        actual = _farthest_from_segment(xs, ys, start, end, len(xs))
-
-        assert actual == expected
+    assert actual == expected
 
 
 def _random_integer_contours(dtype: type) -> tuple[list[np.ndarray], list[float]]:
     """Build seeded integer-valued contours with mixed integer and float epsilons."""
     rng = np.random.default_rng(20261006)
-    contours = [
+    contours: list[np.ndarray] = [
         rng.integers(-50, 100, (int(rng.integers(2, 40)), 2)).astype(dtype)
         for _ in range(300)
     ]
@@ -361,3 +362,63 @@ def test_approx_poly_dp_matches_opencv_on_random_contours(
     mismatches = _approx_poly_dp_mismatches(contours, epsilons, closed, repeat_first)
 
     assert not mismatches, "\n".join(mismatches[:5])
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_intersection_excludes_strictly_nested_polygons(reverse: bool) -> None:
+    """Exclude either polygon when it is strictly contained and nesting is disabled."""
+    outer = np.array([[0, 0], [10, 0], [10, 10], [0, 10]], dtype=np.float32)
+    inner = np.array([[2, 2], [4, 2], [4, 4], [2, 4]], dtype=np.float32)
+    first, second = (inner, outer) if reverse else (outer, inner)
+
+    area, polygon = _intersect_convex_convex(p1=first, p2=second, handleNested=False)
+
+    assert area == 0
+    assert polygon.size == 0
+
+
+@_requires_opencv
+@pytest.mark.parametrize("handle_nested", [False, True])
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(
+            [[0, 0], [10, 0], [10, 10], [0, 10]],
+            [[2, 2], [4, 2], [4, 4], [2, 4]],
+            id="strictly-nested",
+        ),
+        pytest.param(
+            [[2, 2], [2, 4], [4, 4], [4, 2]],
+            [[0, 0], [0, 10], [10, 10], [10, 0]],
+            id="nested-reversed-order-and-winding",
+        ),
+        pytest.param(
+            [[0, 0], [10, 0], [10, 10], [0, 10]],
+            [[0, 2], [4, 2], [4, 4], [0, 4]],
+            id="shared-edge",
+        ),
+        pytest.param(
+            [[0, 0], [10, 0], [10, 10], [0, 10]],
+            [[0, 5], [3, 3], [3, 7]],
+            id="vertex-on-edge",
+        ),
+        pytest.param(
+            [[0, 0], [4, 0], [4, 4], [0, 4]],
+            [[2, 0], [6, 0], [6, 4], [2, 4]],
+            id="partial-overlap",
+        ),
+    ],
+)
+def test_intersection_nesting_flag_matches_opencv(
+    first: list[list[int]], second: list[list[int]], handle_nested: bool
+) -> None:
+    """Match OpenCV's nesting flag for containment and boundary contact."""
+    p1 = np.array(first, dtype=np.float32)
+    p2 = np.array(second, dtype=np.float32)
+
+    actual_area, _ = _intersect_convex_convex(p1=p1, p2=p2, handleNested=handle_nested)
+    expected_area, _ = cv2.intersectConvexConvex(
+        p1=p1, p2=p2, handleNested=handle_nested
+    )
+
+    assert actual_area == pytest.approx(expected_area, abs=1e-9)

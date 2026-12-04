@@ -1,14 +1,70 @@
+import json
+from pathlib import Path
+from typing import Any
+
 import numpy as np
 import pytest
+from PIL import Image
 
 import supervision.metrics.mean_average_precision as mean_average_precision
-from supervision.config import ORIENTED_BOX_COORDINATES
+from supervision.config import (
+    AREA_DATA_FIELD,
+    ISCROWD_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
+)
+from supervision.dataset.core import DetectionDataset
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import mask_to_xyxy
 from supervision.metrics.core import MetricTarget
 from supervision.metrics.mean_average_precision import (
+    COCOEvaluator,
     EvaluationDataset,
     MeanAveragePrecision,
+    MeanAveragePrecisionResult,
+    _TypeCocoDict,
 )
+from tests.metrics.coco_reference import evaluate_detections
+
+
+@pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
+def test_missing_annotation_area_scores_perfect_predictions(
+    metric_target: MetricTarget, tmp_path: Path
+) -> None:
+    """COCO masks without annotated area remain evaluable in the right bucket."""
+    Image.new("RGB", (100, 100)).save(tmp_path / "image.png")
+    annotation_path = tmp_path / "annotations.json"
+    coco = {
+        "images": [{"id": 1, "file_name": "image.png", "height": 100, "width": 100}],
+        "categories": [{"id": 1, "name": "object"}],
+        "annotations": [
+            {
+                "id": 1,
+                "image_id": 1,
+                "category_id": 1,
+                "bbox": [0, 0, 100, 100],
+                "segmentation": [[0, 0, 49, 0, 49, 49, 0, 49]],
+            }
+        ],
+    }
+    annotation_path.write_text(json.dumps(coco), encoding="utf-8")
+    dataset = DetectionDataset.from_coco(
+        images_directory_path=str(tmp_path),
+        annotations_path=str(annotation_path),
+        mask_rasterizer="supervision",
+    )
+    targets = next(iter(dataset.annotations.values()))
+    predictions = targets.select(slice(None))
+    predictions.confidence = np.array([0.9])
+    metric = MeanAveragePrecision(metric_target=metric_target)
+
+    result = metric.update(predictions, targets).compute()
+
+    assert result.medium_objects is not None
+    assert result.large_objects is not None
+    assert result.map50_95 == pytest.approx(1.0)
+    assert result.medium_objects.map50_95 == pytest.approx(1.0)
+    assert result.large_objects.map50_95 == -1
 
 
 def _mask_detections(
@@ -61,7 +117,7 @@ def _agnostic_pair(
     targets = Detections(
         xyxy=predictions.xyxy.copy(),
         class_id=target_class_ids,
-        mask=predictions.mask.copy(),
+        mask=np.ones((1, 10, 10), dtype=bool),
         data={ORIENTED_BOX_COORDINATES: oriented_boxes.copy()},
     )
     return predictions, targets
@@ -333,7 +389,9 @@ class TestMeanAveragePrecision:
         assert result.map50_95 == pytest.approx(1.0)
         np.testing.assert_array_equal(result.matched_classes, [-1])
 
-    def test_single_perfect_detection(self, detections_50_50, targets_50_50):
+    def test_single_perfect_detection(
+        self, detections_50_50: Detections, targets_50_50: Detections
+    ) -> None:
         """Test that single perfect detection gets 1.0 mAP (not 0.0 due to ID=0 bug)"""
         metric = MeanAveragePrecision()
         metric.update([detections_50_50], [targets_50_50])
@@ -342,7 +400,7 @@ class TestMeanAveragePrecision:
         # Should be perfect 1.0 mAP, not 0.0 due to ID=0 bug
         assert abs(result.map50_95 - 1.0) < 1e-6
 
-    def test_multiple_perfect_detections(self):
+    def test_multiple_perfect_detections(self) -> None:
         """Test that multiple perfect detections get 1.0 mAP."""
         # Multiple perfect detections in one image
         detections = Detections(
@@ -361,7 +419,7 @@ class TestMeanAveragePrecision:
         # Should be perfect 1.0 mAP
         assert abs(result.map50_95 - 1.0) < 1e-6
 
-    def test_perfect_non_square_oriented_boxes_get_full_map(self):
+    def test_perfect_non_square_oriented_boxes_get_full_map(self) -> None:
         """Perfect non-square OBB predictions score full mAP via OBB IoU."""
         obb = np.array(
             [[[10, 0], [0, 1], [30, 4], [40, 3]]],
@@ -387,7 +445,9 @@ class TestMeanAveragePrecision:
 
         assert abs(result.map50_95 - 1.0) < 1e-6
 
-    def test_batch_updates_perfect_detections(self, detections_50_50, targets_50_50):
+    def test_batch_updates_perfect_detections(
+        self, detections_50_50: Detections, targets_50_50: Detections
+    ) -> None:
         """Test that batch updates with perfect detections get 1.0 mAP."""
         metric = MeanAveragePrecision()
         # Add 3 batch updates
@@ -399,7 +459,7 @@ class TestMeanAveragePrecision:
         # Should be perfect 1.0 mAP across all batches
         assert abs(result.map50_95 - 1.0) < 1e-6
 
-    def test_scenario_1_success_case_imperfect_match(self):
+    def test_scenario_1_success_case_imperfect_match(self) -> None:
         """Scenario 1: Success Case with imperfect match."""
         # Small object (class 0) - area = 30*30 = 900 < 1024
         small_perfect = Detections(
@@ -449,11 +509,12 @@ class TestMeanAveragePrecision:
 
         # Should be close to 0.9 (slightly less than perfect due to medium object)
         assert 0.85 < result.map50_95 < 0.98  # Adjusted upper bound
+        assert result.medium_objects is not None
         assert (
             result.medium_objects.map50_95 < 1.0
         )  # Medium should be less than perfect
 
-    def test_scenario_2_missed_detection(self):
+    def test_scenario_2_missed_detection(self) -> None:
         """Scenario 2: GT Present, No Prediction (Missed Detection)"""
         # Small object - area = 30*30 = 900 < 1024
         small_detection = Detections(
@@ -489,9 +550,10 @@ class TestMeanAveragePrecision:
         result = metric.compute()
 
         # Medium objects should have 0.0 mAP (missed detection)
+        assert result.medium_objects is not None
         assert abs(result.medium_objects.map50_95 - 0.0) < 1e-6
 
-    def test_scenario_3_false_positive(self):
+    def test_scenario_3_false_positive(self) -> None:
         """Scenario 3: No GT, Prediction Present (False Positive)"""
         # Small object - area = 30*30 = 900 < 1024
         small_detection = Detections(
@@ -527,10 +589,14 @@ class TestMeanAveragePrecision:
         metric.update([large_detections], [large_detections])
         result = metric.compute()
 
-        # Medium objects should have -1 mAP (false positive, matching pycocotools)
-        assert result.medium_objects.map50_95 == -1
+        reference = evaluate_detections(
+            [small_detection, medium_pred, large_detections],
+            [small_detection, no_medium_target, large_detections],
+        )
+        assert result.medium_objects is not None
+        assert result.medium_objects.map50_95 == reference.stats[4]
 
-    def test_scenario_4_no_data(self):
+    def test_scenario_4_no_data(self) -> None:
         """Scenario 4: No GT, No Prediction (Category has no data)"""
         # Small object - area = 30*30 = 900 < 1024
         small_detection = Detections(
@@ -577,10 +643,14 @@ class TestMeanAveragePrecision:
 
         # Should NOT have negative mAP values for overall
         assert result.map50_95 >= 0.0
-        # Medium objects should have -1 mAP (no data, matching pycocotools)
-        assert result.medium_objects.map50_95 == -1
+        reference = evaluate_detections(
+            [small_detection, no_medium, large_preds],
+            [small_detection, no_medium, large_targets],
+        )
+        assert result.medium_objects is not None
+        assert result.medium_objects.map50_95 == reference.stats[4]
 
-    def test_scenario_5_only_one_class_present(self):
+    def test_scenario_5_only_one_class_present(self) -> None:
         """Scenario 5: Only 1 of 3 Classes Present (Perfect Match)"""
         # Only class 0 objects with perfect matches
         detections_class_0 = [
@@ -608,8 +678,8 @@ class TestMeanAveragePrecision:
         assert abs(result.map75 - 1.0) < 1e-6
 
     def test_mixed_classes_with_missing_detections(
-        self, detections_50_50, targets_50_50
-    ):
+        self, detections_50_50: Detections, targets_50_50: Detections
+    ) -> None:
         """Test mixed scenario with some classes having no detections."""
         # Class 1: GT exists but no prediction
         class_1_target = Detections(
@@ -637,21 +707,79 @@ class TestMeanAveragePrecision:
         # Should be less than 1.0 due to missed detection and false positive
         assert result.map50_95 < 1.0
 
-    def test_empty_predictions_and_targets(self):
+    def test_empty_predictions_and_targets(self) -> None:
         """Test completely empty predictions and targets."""
         metric = MeanAveragePrecision()
         metric.update([Detections.empty()], [Detections.empty()])
         result = metric.compute()
 
-        # Should return -1 for no data (matching pycocotools behavior)
-        assert result.map50_95 == -1
-        assert result.map50 == -1
-        assert result.map75 == -1
+        reference = evaluate_detections(Detections.empty(), Detections.empty())
+        assert result.small_objects is not None
+        assert result.medium_objects is not None
+        assert result.large_objects is not None
+        np.testing.assert_array_equal(
+            [
+                result.map50_95,
+                result.map50,
+                result.map75,
+                result.small_objects.map50_95,
+                result.medium_objects.map50_95,
+                result.large_objects.map50_95,
+            ],
+            reference.stats[:6],
+        )
 
-        # All object size categories should also be -1
-        assert result.small_objects.map50_95 == -1
-        assert result.medium_objects.map50_95 == -1
-        assert result.large_objects.map50_95 == -1
+    def test_coco_reference_handles_empty_predictions_without_class_id(self) -> None:
+        """An empty prediction without class IDs still yields a zero-score reference."""
+        predictions = Detections(xyxy=np.empty((0, 4)))
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=float), class_id=np.array([0])
+        )
+
+        reference = evaluate_detections(predictions, targets)
+
+        assert reference.stats[0] == pytest.approx(0.0)
+
+    def test_box_map_uses_100_max_detections_by_default(self) -> None:
+        """Box mAP reads the 100-detection slice, so a match ranked 12th counts.
+
+        Eleven higher-scored false positives push the only true positive past the 1 and
+        10 detection limits, so AP is `1/12` only at 100 max detections.
+        """
+        false_positives = np.array(
+            [[200 + 20 * i, 0, 210 + 20 * i, 10] for i in range(11)], dtype=float
+        )
+        predictions = Detections(
+            xyxy=np.vstack([false_positives, [[0, 0, 50, 50]]]),
+            class_id=np.zeros(12, dtype=int),
+            confidence=np.r_[np.linspace(0.99, 0.9, 11), 0.5],
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 50, 50]], dtype=float), class_id=np.array([0])
+        )
+
+        result = MeanAveragePrecision().update(predictions, targets).compute()
+
+        assert result.map50_95 == pytest.approx(1 / 12, abs=1e-6)
+        assert result.map50 == pytest.approx(1 / 12, abs=1e-6)
+
+    def test_box_map_plot_shows_figure(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Box mAP `plot` draws the bars and hands them to `plt.show` once."""
+        from matplotlib import pyplot as plt
+
+        shown: list[bool] = []
+        monkeypatch.setattr(plt, "show", lambda: shown.append(True))
+        detections = Detections(
+            xyxy=np.array([[0, 0, 50, 50]], dtype=float),
+            class_id=np.array([0]),
+            confidence=np.array([0.9]),
+        )
+        result = MeanAveragePrecision().update(detections, detections).compute()
+
+        result.plot()
+        plt.close("all")
+
+        assert shown == [True]
 
 
 class TestMeanAveragePrecisionMasks:
@@ -708,6 +836,8 @@ class TestMeanAveragePrecisionMasks:
 
         result = metric.update([predictions], [targets]).compute()
 
+        assert result.small_objects is not None
+        assert result.large_objects is not None
         assert result.small_objects.map50 == pytest.approx(1.0, abs=1e-6)
         assert result.large_objects.map50 == -1
 
@@ -723,6 +853,150 @@ class TestMeanAveragePrecisionMasks:
 
 
 class TestMeanAveragePrecisionOrientedBoundingBoxes:
+    @pytest.mark.parametrize(
+        ("dtype", "origin"),
+        [
+            pytest.param(np.float32, 100_000, id="float32"),
+            pytest.param(np.float64, 1_000_000_000, id="float64"),
+            pytest.param(np.int64, 2**55, id="int64"),
+            pytest.param(np.uint64, 2**55, id="uint64"),
+        ],
+    )
+    def test_rotated_boxes_keep_their_size_bucket_at_large_origins(
+        self, dtype: type, origin: int
+    ) -> None:
+        """A rotated 100x50 rectangle remains medium, despite its large envelope."""
+        corners: np.ndarray = np.array(
+            [[[40, 0], [100, 80], [60, 110], [0, 30]]], dtype=dtype
+        )
+        corners += dtype(origin)
+        targets = Detections(
+            xyxy=np.array([[origin, origin, origin + 100, origin + 110]], dtype=dtype),
+            class_id=np.array([0]),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+        predictions = Detections(
+            xyxy=targets.xyxy.copy(),
+            class_id=np.array([0]),
+            confidence=np.array([0.9]),
+            data={ORIENTED_BOX_COORDINATES: corners.copy()},
+        )
+        metric = MeanAveragePrecision(
+            metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
+        )
+
+        result = metric.update(predictions, targets).compute()
+
+        assert result.small_objects is not None
+        assert result.medium_objects is not None
+        assert result.large_objects is not None
+        assert result.map50_95 == pytest.approx(1.0)
+        assert result.medium_objects.map50_95 == pytest.approx(1.0)
+        assert result.small_objects.map50_95 == -1
+        assert result.large_objects.map50_95 == -1
+
+    @pytest.mark.parametrize(
+        ("dtype", "origin"),
+        [
+            pytest.param(np.float32, 100_000, id="float32"),
+            pytest.param(np.float64, 1_000_000_000, id="float64"),
+            pytest.param(np.int64, 2**55, id="int64"),
+            pytest.param(np.uint64, 2**55, id="uint64"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("prediction_offset", "expected_map"),
+        [
+            pytest.param(0, 1.0, id="perfect"),
+            pytest.param(30, 0.1, id="partial"),
+            pytest.param(200, 0.0, id="disjoint"),
+        ],
+    )
+    def test_scores_preserve_overlap_at_large_origins(
+        self, dtype: type, origin: int, prediction_offset: int, expected_map: float
+    ) -> None:
+        """Translated OBBs retain perfect, partial and disjoint overlap scores."""
+        corners: np.ndarray = np.array(
+            [[[0, 0], [100, 0], [100, 100], [0, 100]]], dtype=dtype
+        )
+        target_corners = corners + dtype(origin)
+        prediction_corners = target_corners + np.array(
+            [prediction_offset, 0], dtype=dtype
+        )
+        targets = Detections(
+            xyxy=np.array([[origin, origin, origin + 100, origin + 100]], dtype=dtype),
+            class_id=np.array([0]),
+            data={ORIENTED_BOX_COORDINATES: target_corners},
+        )
+        predictions = Detections(
+            xyxy=targets.xyxy
+            + np.array([prediction_offset, 0, prediction_offset, 0], dtype=dtype),
+            class_id=np.array([0]),
+            confidence=np.array([0.9]),
+            data={ORIENTED_BOX_COORDINATES: prediction_corners},
+        )
+        metric = MeanAveragePrecision(
+            metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
+        )
+
+        result = metric.update(predictions, targets).compute()
+
+        assert result.map50_95 == pytest.approx(expected_map)
+
+    @pytest.mark.parametrize(
+        ("dtype", "origin"),
+        [
+            pytest.param(np.float32, 100_000, id="float32"),
+            pytest.param(np.float64, 1_000_000_000, id="float64"),
+            pytest.param(np.int64, 2**55, id="int64"),
+            pytest.param(np.uint64, 2**55, id="uint64"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("size", "expected_scores"),
+        [
+            pytest.param(31, [1.0, -1.0, -1.0], id="small"),
+            pytest.param(95, [-1.0, 1.0, -1.0], id="medium"),
+            pytest.param(100, [-1.0, -1.0, 1.0], id="large"),
+        ],
+    )
+    def test_size_buckets_preserve_area_at_large_origins(
+        self, dtype: type, origin: int, size: int, expected_scores: list[float]
+    ) -> None:
+        """OBB size buckets depend on polygon area rather than its absolute origin."""
+        corners: np.ndarray = np.array(
+            [[[0, 0], [size, 0], [size, size], [0, size]]], dtype=dtype
+        )
+        corners += dtype(origin)
+        targets = Detections(
+            xyxy=np.array(
+                [[origin, origin, origin + size, origin + size]], dtype=dtype
+            ),
+            class_id=np.array([0]),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+        predictions = Detections(
+            xyxy=targets.xyxy.copy(),
+            class_id=np.array([0]),
+            confidence=np.array([0.9]),
+            data={ORIENTED_BOX_COORDINATES: corners.copy()},
+        )
+        metric = MeanAveragePrecision(
+            metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
+        )
+
+        result = metric.update(predictions, targets).compute()
+
+        assert result.small_objects is not None
+        assert result.medium_objects is not None
+        assert result.large_objects is not None
+        scores = [
+            result.small_objects.map50_95,
+            result.medium_objects.map50_95,
+            result.large_objects.map50_95,
+        ]
+        assert scores == pytest.approx(expected_scores)
+
     @pytest.mark.parametrize(
         ("prediction_corners", "target_corners", "expected_map50"),
         [
@@ -802,44 +1076,295 @@ class TestMeanAveragePrecisionOrientedBoundingBoxes:
         assert result.map50 == pytest.approx(1.0, abs=1e-6)
 
 
-class TestMeanAveragePrecisionMasksCrowdBranch:
-    """Tests for the crowd-aware Jaccard path in _mask_iou_with_jaccard."""
+def test_crowd_gt_ignores_contained_detection() -> None:
+    """Detection inside a crowd GT is ignored (not FP) with Jaccard crowd IoU.
 
-    def test_crowd_gt_ignores_contained_detection(self) -> None:
-        """Detection inside a crowd GT is ignored (not FP) with Jaccard crowd IoU.
+    Without Jaccard: small pred's standard IoU with crowd GT is 0.25 < 0.5,
+    so pred0 is a FP, which reduces map50. With Jaccard: IoU = 1.0, pred0 is
+    matched to crowd and ignored, so only pred1 (perfect TP) is scored -> map50=1.0.
+    """
+    mask_normal = np.zeros((1, 32, 32), dtype=bool)
+    mask_normal[0, :16, :] = True  # normal GT: top half
+    mask_crowd = np.ones((1, 32, 32), dtype=bool)  # crowd GT: full image
 
-        Without Jaccard: small pred's standard IoU with crowd GT is 0.25 < 0.5,
-        so pred0 is a FP, which reduces map50. With Jaccard: IoU = 1.0, pred0 is
-        matched to crowd and ignored, so only pred1 (perfect TP) is scored -> map50=1.0.
-        """
-        mask_normal = np.zeros((1, 32, 32), dtype=bool)
-        mask_normal[0, :16, :] = True  # normal GT: top half
-        mask_crowd = np.ones((1, 32, 32), dtype=bool)  # crowd GT: full image
+    targets = Detections(
+        xyxy=np.array([[0, 0, 32, 16], [0, 0, 32, 32]], dtype=np.float64),
+        class_id=np.array([0, 0]),
+        mask=np.concatenate([mask_normal, mask_crowd]),
+        data={"iscrowd": np.array([0, 1], dtype=np.int64)},
+    )
+    # pred0 (conf=0.9): bottom quarter - inside crowd, no overlap with normal GT
+    mask_pred0 = np.zeros((1, 32, 32), dtype=bool)
+    mask_pred0[0, 16:24, :] = True
+    # pred1 (conf=0.8): exact match with normal GT
+    mask_pred1 = np.zeros((1, 32, 32), dtype=bool)
+    mask_pred1[0, :16, :] = True
 
+    predictions = Detections(
+        xyxy=np.array([[0, 16, 32, 24], [0, 0, 32, 16]], dtype=np.float64),
+        class_id=np.array([0, 0]),
+        confidence=np.array([0.9, 0.8]),
+        mask=np.concatenate([mask_pred0, mask_pred1]),
+    )
+    metric = MeanAveragePrecision(metric_target=MetricTarget.MASKS)
+
+    result = metric.update([predictions], [targets]).compute()
+
+    assert result.map50 == pytest.approx(1.0, abs=1e-6)
+
+
+class TestMeanAveragePrecisionCompactMasks:
+    @pytest.mark.parametrize(
+        ("compact_targets", "compact_predictions"),
+        [
+            pytest.param(True, True, id="both-compact"),
+            pytest.param(True, False, id="compact-targets"),
+            pytest.param(False, True, id="compact-predictions"),
+        ],
+    )
+    def test_keeps_mask_scores_without_densifying(
+        self,
+        compact_targets: bool,
+        compact_predictions: bool,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Match dense threshold and crowd scores using compact mask crops."""
+        target_masks = np.zeros((2, 64, 128), dtype=bool)
+        target_masks[0, 5:10, 5:25] = True
+        target_masks[1, 20:50, 20:80] = True
+        pred_masks = np.zeros((2, 64, 128), dtype=bool)
+        pred_masks[0, 25:30, 25:40] = True
+        pred_masks[1, 5:10, 5:18] = True  # Exactly 0.65 IoU.
         targets = Detections(
-            xyxy=np.array([[0, 0, 32, 16], [0, 0, 32, 32]], dtype=np.float64),
+            xyxy=mask_to_xyxy(target_masks),
+            mask=target_masks,
             class_id=np.array([0, 0]),
-            mask=np.concatenate([mask_normal, mask_crowd]),
-            data={"iscrowd": np.array([0, 1], dtype=np.int64)},
+            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
         )
-        # pred0 (conf=0.9): bottom quarter - inside crowd, no overlap with normal GT
-        mask_pred0 = np.zeros((1, 32, 32), dtype=bool)
-        mask_pred0[0, 16:24, :] = True
-        # pred1 (conf=0.8): exact match with normal GT
-        mask_pred1 = np.zeros((1, 32, 32), dtype=bool)
-        mask_pred1[0, :16, :] = True
-
         predictions = Detections(
-            xyxy=np.array([[0, 16, 32, 24], [0, 0, 32, 16]], dtype=np.float64),
+            xyxy=mask_to_xyxy(pred_masks),
+            mask=pred_masks,
             class_id=np.array([0, 0]),
             confidence=np.array([0.9, 0.8]),
-            mask=np.concatenate([mask_pred0, mask_pred1]),
         )
-        metric = MeanAveragePrecision(metric_target=MetricTarget.MASKS)
+        dense = (
+            MeanAveragePrecision(metric_target=MetricTarget.MASKS)
+            .update(predictions, targets)
+            .compute()
+        )
+        if compact_targets:
+            targets.mask = CompactMask.from_dense(
+                target_masks, targets.xyxy, image_shape=(64, 128)
+            )
+        if compact_predictions:
+            predictions.mask = CompactMask.from_dense(
+                pred_masks, predictions.xyxy, image_shape=(64, 128)
+            )
 
-        result = metric.update([predictions], [targets]).compute()
+        def reject_densification(*args: object, **kwargs: object) -> None:
+            """Fail if evaluation expands a compact mask to the full image."""
+            pytest.fail("CompactMask.to_dense() was called during mAP evaluation")
 
-        assert result.map50 == pytest.approx(1.0, abs=1e-6)
+        monkeypatch.setattr(CompactMask, "to_dense", reject_densification)
+        result = (
+            MeanAveragePrecision(metric_target=MetricTarget.MASKS)
+            .update(predictions, targets)
+            .compute()
+        )
+
+        np.testing.assert_array_equal(result.mAP_scores, dense.mAP_scores)
+        assert result.mAP_scores[3] == pytest.approx(1.0)
+        assert result.mAP_scores[4] == 0.0
+
+    def test_overlapping_crops_with_disjoint_pixels_do_not_match(self) -> None:
+        """Identical crop boxes can still have zero foreground overlap."""
+        target_mask = (np.indices((8, 8)).sum(axis=0) % 2 == 0)[np.newaxis]
+        prediction_mask = ~target_mask
+        boxes = np.array([[0, 0, 7, 7]])
+        targets = Detections(
+            xyxy=boxes,
+            mask=CompactMask.from_dense(target_mask, boxes, (8, 8)),
+            class_id=np.array([0]),
+        )
+        predictions = Detections(
+            xyxy=boxes,
+            mask=CompactMask.from_dense(prediction_mask, boxes, (8, 8)),
+            class_id=np.array([0]),
+            confidence=np.array([0.9]),
+        )
+
+        result = (
+            MeanAveragePrecision(metric_target=MetricTarget.MASKS)
+            .update(predictions, targets)
+            .compute()
+        )
+
+        assert result.map50_95 == 0.0
+
+
+def _boxes_with_corners(
+    xyxy: list[list[float]],
+    confidence: list[float] | None = None,
+    iscrowd: list[int] | None = None,
+) -> Detections:
+    """Build class 0 `Detections` whose oriented boxes are their axis-aligned boxes."""
+    boxes = np.array(xyxy, dtype=np.float64)
+    x_min, y_min, x_max, y_max = boxes.T
+    corners = np.stack(
+        [
+            np.stack([x_min, y_min], axis=1),
+            np.stack([x_max, y_min], axis=1),
+            np.stack([x_max, y_max], axis=1),
+            np.stack([x_min, y_max], axis=1),
+        ],
+        axis=1,
+    )
+    data: dict[str, Any] = {ORIENTED_BOX_COORDINATES: corners}
+    if iscrowd is not None:
+        data["iscrowd"] = np.array(iscrowd)
+    return Detections(
+        xyxy=boxes,
+        class_id=np.zeros(len(xyxy), dtype=int),
+        confidence=None if confidence is None else np.array(confidence),
+        data=data,
+    )
+
+
+class TestMeanAveragePrecisionOrientedBoxesCrowdBranch:
+    """Crowd targets use the COCO crowd IoU for oriented boxes, as for boxes."""
+
+    def test_exact_threshold_crowd_overlap_is_ignored(self) -> None:
+        """A crowd overlap exactly at 0.5 does not lower mAP at 0.5."""
+        # Arrange
+        targets = _boxes_with_corners([[2, 0, 3, 1], [0, 0, 0.5, 1]], iscrowd=[0, 1])
+        predictions = _boxes_with_corners(
+            [[0, 0, 1, 1], [2, 0, 3, 1]], confidence=[0.9, 0.8]
+        )
+        metric = MeanAveragePrecision(
+            metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
+        )
+
+        # Act
+        result = metric.update(predictions, targets).compute()
+
+        # Assert
+        assert result.map50 == pytest.approx(1.0)
+
+    def test_small_contained_crowd_overlap_uses_detection_area(self) -> None:
+        """A tiny positive detection area does not reduce crowd overlap."""
+        # Arrange
+        corners = np.array([[[0, 0], [1e-8, 0], [1e-8, 1e-8], [0, 1e-8]]])
+
+        # Act
+        iou = mean_average_precision._oriented_box_iou_with_jaccard(
+            corners, corners, is_crowd=[True]
+        )
+
+        # Assert
+        np.testing.assert_allclose(iou, [[1.0]], rtol=1e-6)
+
+    def test_zero_area_detection_has_zero_crowd_overlap(self) -> None:
+        """A zero-area detection produces zero crowd overlap."""
+        # Arrange
+        crowd = np.array([[[0, 0], [2, 0], [2, 2], [0, 2]]], dtype=float)
+        detection = np.array([[[0, 0], [0.5, 0.5], [1, 1], [1.5, 1.5]]])
+
+        # Act
+        with np.errstate(divide="raise", invalid="raise"):
+            iou = mean_average_precision._oriented_box_iou_with_jaccard(
+                crowd, detection, is_crowd=[True]
+            )
+
+        # Assert
+        np.testing.assert_array_equal(iou, [[0.0]])
+
+    def test_oriented_crowd_iou_divides_by_detection_area(self) -> None:
+        """Crowd overlap is the intersection over the detection area."""
+        # Arrange
+        square = [[0, 0], [10, 0], [10, 10], [0, 10]]
+        shifted = [[5, 0], [15, 0], [15, 10], [5, 10]]
+        boxes_true = np.array([square, square], dtype=np.float64)
+        boxes_detection = np.array([shifted], dtype=np.float64)
+
+        # Act
+        iou = mean_average_precision._oriented_box_iou_with_jaccard(
+            boxes_true, boxes_detection, is_crowd=[True, False]
+        )
+
+        # Assert
+        np.testing.assert_allclose(iou, [[0.5, 1 / 3]])
+
+    def test_axis_aligned_crowd_scores_match_pycocotools_boxes(self) -> None:
+        """Axis-aligned oriented boxes with a crowd target score like COCO boxes."""
+        # Arrange
+        # One prediction lies inside the crowd target, and one covers it at a
+        # crowd IoU of 0.5625, which matches only at the thresholds 0.5 and 0.55.
+        targets = _boxes_with_corners(
+            [[100, 100, 140, 140], [0, 0, 64, 64]], iscrowd=[0, 1]
+        )
+        predictions = _boxes_with_corners(
+            [[8, 8, 40, 40], [40, 40, 72, 72], [100, 100, 140, 140]],
+            confidence=[0.9, 0.85, 0.8],
+        )
+        metric = MeanAveragePrecision(
+            metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
+        )
+
+        # Act
+        result = metric.update(predictions, targets).compute()
+
+        # Assert
+        reference = evaluate_detections(predictions, targets)
+        assert result.small_objects is not None
+        assert result.medium_objects is not None
+        assert result.large_objects is not None
+        scores = [
+            result.map50_95,
+            result.map50,
+            result.map75,
+            result.small_objects.map50_95,
+            result.medium_objects.map50_95,
+            result.large_objects.map50_95,
+        ]
+        np.testing.assert_allclose(scores, reference.stats[:6])
+
+    def test_rotated_crowd_target_ignores_contained_detection(self) -> None:
+        """A detection inside a rotated crowd target is ignored, not a false positive.
+
+        The square lies inside the diamond, so its crowd IoU is 1.0. Its standard IoU is
+        0.08, which made it a false positive above the perfect match.
+        """
+        # Arrange
+        diamond = [[100, 50], [150, 100], [100, 150], [50, 100]]
+        target_box = [[200, 200], [240, 200], [240, 240], [200, 240]]
+        inside_square = [[90, 90], [110, 90], [110, 110], [90, 110]]
+        targets = Detections(
+            xyxy=np.array([[50, 50, 150, 150], [200, 200, 240, 240]], dtype=float),
+            class_id=np.array([0, 0]),
+            data={
+                ORIENTED_BOX_COORDINATES: np.array([diamond, target_box], dtype=float),
+                "iscrowd": np.array([1, 0]),
+            },
+        )
+        predictions = Detections(
+            xyxy=np.array([[90, 90, 110, 110], [200, 200, 240, 240]], dtype=float),
+            class_id=np.array([0, 0]),
+            confidence=np.array([0.9, 0.8]),
+            data={
+                ORIENTED_BOX_COORDINATES: np.array(
+                    [inside_square, target_box], dtype=float
+                )
+            },
+        )
+        metric = MeanAveragePrecision(
+            metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
+        )
+
+        # Act
+        result = metric.update(predictions, targets).compute()
+
+        # Assert
+        assert result.map50_95 == pytest.approx(1.0)
 
 
 class TestMaskIouWithJaccard:
@@ -877,7 +1402,7 @@ class TestMaskIouWithJaccard:
         chunk_sizes: list[int] = []
 
         def track_ground_truth_chunks(
-            masks: object, *args: object, **kwargs: object
+            masks: object, *args: Any, **kwargs: Any
         ) -> np.ndarray:
             """Record each materialized ground-truth chunk."""
             if (
@@ -886,12 +1411,11 @@ class TestMaskIouWithJaccard:
                 and all(id(mask) in ground_truth_mask_ids for mask in masks)
             ):
                 chunk_sizes.append(len(masks))
-            return original_asarray(masks, *args, **kwargs)
+            chunk: np.ndarray = original_asarray(masks, *args, **kwargs)
+            return chunk
 
         monkeypatch.setattr(mean_average_precision, "_MASK_IOU_GT_BUFFER_BYTES", 176)
-        monkeypatch.setattr(
-            mean_average_precision.np, "asarray", track_ground_truth_chunks
-        )
+        monkeypatch.setattr(np, "asarray", track_ground_truth_chunks)
 
         iou = mean_average_precision._mask_iou_with_jaccard(
             masks_true, masks_detection, [False, False]
@@ -967,38 +1491,35 @@ class TestMeanAveragePrecisionIgnoreFlag:
         assert result.map50 == pytest.approx(1.0, abs=1e-6)
 
 
-class TestMeanAveragePrecisionMasksOrientation:
-    """Tests that the (dt, gt) IoU-matrix orientation is correct end-to-end."""
+def test_cross_matched_masks_orient_iou_correctly() -> None:
+    """2x2 cross-match: pred0->target1, pred1->target0 must both score as TP.
 
-    def test_cross_matched_masks_orient_iou_correctly(self) -> None:
-        """2x2 cross-match: pred0->target1, pred1->target0 must both score as TP.
+    A transposed (gt, dt) matrix would yield 0 IoU for every pair; map50=0. Passing
+    asserts the (dt, gt) orientation is correct end-to-end.
+    """
+    top_mask = np.zeros((1, 32, 32), dtype=bool)
+    top_mask[0, :16, :] = True
+    bottom_mask = np.zeros((1, 32, 32), dtype=bool)
+    bottom_mask[0, 16:, :] = True
 
-        A transposed (gt, dt) matrix would yield 0 IoU for every pair; map50=0. Passing
-        asserts the (dt, gt) orientation is correct end-to-end.
-        """
-        top_mask = np.zeros((1, 32, 32), dtype=bool)
-        top_mask[0, :16, :] = True
-        bottom_mask = np.zeros((1, 32, 32), dtype=bool)
-        bottom_mask[0, 16:, :] = True
+    # target0 = top half, target1 = bottom half
+    targets = Detections(
+        xyxy=np.array([[0, 0, 32, 16], [0, 16, 32, 32]], dtype=np.float64),
+        class_id=np.array([0, 0]),
+        mask=np.concatenate([top_mask, bottom_mask]),
+    )
+    # Predictions deliberately swapped: pred0=bottom, pred1=top
+    predictions = Detections(
+        xyxy=np.array([[0, 16, 32, 32], [0, 0, 32, 16]], dtype=np.float64),
+        class_id=np.array([0, 0]),
+        confidence=np.array([0.9, 0.8]),
+        mask=np.concatenate([bottom_mask, top_mask]),
+    )
+    metric = MeanAveragePrecision(metric_target=MetricTarget.MASKS)
 
-        # target0 = top half, target1 = bottom half
-        targets = Detections(
-            xyxy=np.array([[0, 0, 32, 16], [0, 16, 32, 32]], dtype=np.float64),
-            class_id=np.array([0, 0]),
-            mask=np.concatenate([top_mask, bottom_mask]),
-        )
-        # Predictions deliberately swapped: pred0=bottom, pred1=top
-        predictions = Detections(
-            xyxy=np.array([[0, 16, 32, 32], [0, 0, 32, 16]], dtype=np.float64),
-            class_id=np.array([0, 0]),
-            confidence=np.array([0.9, 0.8]),
-            mask=np.concatenate([bottom_mask, top_mask]),
-        )
-        metric = MeanAveragePrecision(metric_target=MetricTarget.MASKS)
+    result = metric.update([predictions], [targets]).compute()
 
-        result = metric.update([predictions], [targets]).compute()
-
-        assert result.map50 == pytest.approx(1.0, abs=1e-6)
+    assert result.map50 == pytest.approx(1.0, abs=1e-6)
 
 
 class TestEvaluationDatasetLoadPredictions:
@@ -1023,7 +1544,7 @@ class TestEvaluationDatasetLoadPredictions:
                 "categories": [{"id": 1}],
             }
         )
-        predictions = [
+        predictions: list[_TypeCocoDict] = [
             {"image_id": image_id, "category_id": 1, "bbox": [0, 0, 1, 1]}
             for image_id in prediction_image_ids
         ]
@@ -1040,7 +1561,9 @@ class TestEvaluationDatasetLoadPredictions:
                 "categories": [{"id": 1}],
             }
         )
-        predictions = [{"image_id": 1, "category_id": 1, "bbox": [0, 0, 1, 1]}]
+        predictions: list[_TypeCocoDict] = [
+            {"image_id": 1, "category_id": 1, "bbox": [0, 0, 1, 1]}
+        ]
 
         result = dataset.load_predictions(predictions)
 
@@ -1051,8 +1574,143 @@ class TestEvaluationDatasetLoadPredictions:
         assert loaded_annotations[0]["bbox"] == [0, 0, 1, 1]
 
 
+def test_size_bucket_scores_are_unchanged() -> None:
+    """One imperfect box per size bucket keeps its pinned bucket and overall mAP."""
+    # Arrange
+    targets = Detections(
+        xyxy=np.array(
+            [[0, 0, 20, 20], [100, 100, 150, 150], [200, 200, 320, 320]],
+            dtype=np.float32,
+        ),
+        class_id=np.array([0, 0, 0]),
+    )
+    predictions = Detections(
+        xyxy=np.array(
+            [
+                [1, 1, 21, 21],
+                [105, 100, 155, 150],
+                [200, 200, 320, 330],
+                [400, 400, 450, 450],
+            ],
+            dtype=np.float32,
+        ),
+        confidence=np.array([0.9, 0.8, 0.7, 0.95]),
+        class_id=np.array([0, 0, 0, 0]),
+    )
+
+    # Act
+    result = MeanAveragePrecision().update(predictions, targets).compute()
+
+    # Assert
+    # Every bucket scores differently, so reading one bucket's precision
+    # slice for another fails here.
+    assert result.small_objects is not None
+    assert result.medium_objects is not None
+    assert result.large_objects is not None
+    scores = [
+        result.map50_95,
+        result.small_objects.map50_95,
+        result.medium_objects.map50_95,
+        result.large_objects.map50_95,
+    ]
+    assert scores == pytest.approx([0.5418316831683168, 0.7, 0.35, 0.9], abs=1e-6)
+
+
+def test_sizes_outside_the_evaluated_area_ranges_score_sentinel() -> None:
+    """Without the small range, medium keeps its score and small scores -1."""
+    # Arrange
+    # One medium target and a prediction at IoU 0.82, which matches at the
+    # thresholds 0.5 to 0.8.
+    targets = EvaluationDataset(
+        targets={
+            "images": [{"id": 0}],
+            "annotations": [
+                {
+                    "id": 1,
+                    "image_id": 0,
+                    "category_id": 0,
+                    "bbox": [100, 100, 50, 50],
+                    "area": 2500.0,
+                    "iscrowd": 0,
+                }
+            ],
+            "categories": [{"id": 0}],
+        }
+    )
+    predictions = targets.load_predictions(
+        [
+            {
+                "image_id": 0,
+                "category_id": 0,
+                "bbox": [105, 100, 50, 50],
+                "score": 0.8,
+            }
+        ]
+    )
+    evaluator = COCOEvaluator(targets, predictions)
+    evaluator.params.area_range = [
+        [0, mean_average_precision.MAX_ALL_OBJECT_AREA],
+        [
+            mean_average_precision.SMALL_OBJECT_AREA,
+            mean_average_precision.MEDIUM_OBJECT_AREA,
+        ],
+        [
+            mean_average_precision.MEDIUM_OBJECT_AREA,
+            mean_average_precision.MAX_ALL_OBJECT_AREA,
+        ],
+    ]
+
+    # Act
+    evaluator.evaluate()
+
+    # Assert
+    matched = [1.0] * 7 + [0.0] * 3
+    np.testing.assert_allclose(
+        np.asarray(evaluator.results["mAP_scores_all_sizes"]), matched
+    )
+    np.testing.assert_allclose(
+        np.asarray(evaluator.results["mAP_scores_medium"]), matched
+    )
+    np.testing.assert_allclose(
+        np.asarray(evaluator.results["mAP_scores_small"]), [-1.0] * 10
+    )
+    np.testing.assert_allclose(
+        np.asarray(evaluator.results["mAP_scores_large"]), [-1.0] * 10
+    )
+    np.testing.assert_allclose(
+        np.asarray(evaluator.results["ap_per_class_small"]), [[-1.0] * 10]
+    )
+
+
 class TestMeanAveragePrecisionPycocotoolsParity:
     """Scores match pycocotools where float32 rounding would move a threshold."""
+
+    @pytest.mark.parametrize("num_objects", [1, 2])
+    def test_perfect_predictions_score_exactly_one(self, num_objects: int) -> None:
+        """Perfect predictions score 1.0, not 1.0 minus the precision epsilon."""
+        # Arrange
+        xyxy = np.array([[i * 20, 0, i * 20 + 10, 10] for i in range(num_objects)])
+        targets = Detections(xyxy=xyxy, class_id=np.zeros(num_objects, dtype=int))
+        predictions = Detections(
+            xyxy=xyxy,
+            class_id=np.zeros(num_objects, dtype=int),
+            confidence=np.full(num_objects, 0.9),
+        )
+
+        # Act
+        result = MeanAveragePrecision().update(predictions, targets).compute()
+
+        # Assert
+        reference = evaluate_detections(predictions, targets)
+        np.testing.assert_allclose(
+            [result.map50_95, result.map50, result.map75],
+            reference.stats[:3],
+            atol=3e-16,
+            rtol=0,
+        )
+        assert result.map50_95 == 1.0
+        assert result.map50 == 1.0
+        assert result.map75 == 1.0
 
     def test_recall_landing_on_a_recall_threshold_matches_pycocotools(self) -> None:
         """Recall 0.7 of 10 targets samples precision where pycocotools does."""
@@ -1074,15 +1732,12 @@ class TestMeanAveragePrecisionPycocotoolsParity:
 
         result = MeanAveragePrecision().update(predictions, targets).compute()
 
-        # pycocotools 2.0.11 `COCOeval(..., "bbox")` stats[1] for the same data.
-        assert result.map50 == pytest.approx(0.7414741474147416, abs=1e-6)
+        reference = evaluate_detections(predictions, targets)
+        assert result.map50 == pytest.approx(reference.stats[1], abs=1e-6)
 
-    @pytest.mark.parametrize(
-        ("prediction_width", "expected_map50_95"),
-        [(65, 0.4), (70, 0.5), (90, 0.9), (95, 1.0)],
-    )
+    @pytest.mark.parametrize("prediction_width", [65, 70, 90, 95])
     def test_iou_landing_on_an_iou_threshold_matches_pycocotools(
-        self, prediction_width: int, expected_map50_95: float
+        self, prediction_width: int
     ) -> None:
         """An IoU equal to a threshold counts as a match at it, as in pycocotools."""
         targets = Detections(xyxy=np.array([[0, 0, 100, 10]]), class_id=np.array([0]))
@@ -1094,15 +1749,12 @@ class TestMeanAveragePrecisionPycocotoolsParity:
 
         result = MeanAveragePrecision().update(predictions, targets).compute()
 
-        # IoU is prediction_width / 100; pycocotools 2.0.11 gives the same stats[0].
-        assert result.map50_95 == pytest.approx(expected_map50_95)
+        reference = evaluate_detections(predictions, targets)
+        assert result.map50_95 == pytest.approx(reference.stats[0])
 
-    @pytest.mark.parametrize(
-        ("prediction_width", "expected_map50_95"),
-        [(65, 0.4), (70, 0.5), (90, 0.9), (95, 1.0)],
-    )
+    @pytest.mark.parametrize("prediction_width", [65, 70, 90, 95])
     def test_mask_iou_landing_on_an_iou_threshold_matches_pycocotools(
-        self, prediction_width: int, expected_map50_95: float
+        self, prediction_width: int
     ) -> None:
         """A mask IoU equal to a threshold matches at it, as in pycocotools."""
         target_mask = np.zeros((1, 20, 120), dtype=bool)
@@ -1125,6 +1777,88 @@ class TestMeanAveragePrecisionPycocotoolsParity:
             .compute()
         )
 
-        # Mask IoU is prediction_width / 100; pycocotools 2.0.11 ("segm") gives the
-        # same stats[0].
-        assert result.map50_95 == pytest.approx(expected_map50_95)
+        reference = evaluate_detections(predictions, targets, MetricTarget.MASKS)
+        assert result.map50_95 == pytest.approx(reference.stats[0])
+
+
+def _rectangle_detections(
+    xyxy: list[list[int]],
+    confidence: list[float] | None = None,
+    area: list[float] | None = None,
+) -> Detections:
+    """Build class 0 `Detections` whose masks fill their integer boxes."""
+    masks = np.zeros((len(xyxy), 128, 128), dtype=bool)
+    for index, (x_min, y_min, x_max, y_max) in enumerate(xyxy):
+        masks[index, y_min:y_max, x_min:x_max] = True
+    return Detections(
+        xyxy=np.array(xyxy, dtype=np.float64),
+        mask=masks,
+        class_id=np.zeros(len(xyxy), dtype=int),
+        confidence=None if confidence is None else np.array(confidence),
+        data={} if area is None else {AREA_DATA_FIELD: np.array(area)},
+    )
+
+
+def _size_bucket_scores(result: MeanAveragePrecisionResult) -> list[float]:
+    """Read the small, medium and large mAP@[.50:.95] of a result."""
+    scores = []
+    for bucket in (result.small_objects, result.medium_objects, result.large_objects):
+        assert bucket is not None
+        scores.append(bucket.map50_95)
+    return scores
+
+
+class TestMeanAveragePrecisionSizeBucketParity:
+    """Objects fall in the size buckets that pycocotools gives them."""
+
+    @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
+    def test_prediction_area_metadata_keeps_geometry_bucket(
+        self, metric_target: MetricTarget
+    ) -> None:
+        """A prediction is sized by its geometry, not by its area metadata."""
+        # Arrange
+        # A small target with a perfect prediction, and a higher-scored medium
+        # false positive whose area metadata says it is small.
+        targets = _rectangle_detections([[0, 0, 20, 20]])
+        predictions = _rectangle_detections(
+            [[0, 0, 20, 20], [60, 60, 100, 100]],
+            confidence=[0.5, 0.9],
+            area=[400.0, 300.0],
+        )
+
+        # Act
+        result = (
+            MeanAveragePrecision(metric_target=metric_target)
+            .update(predictions, targets)
+            .compute()
+        )
+
+        # Assert
+        reference = evaluate_detections(predictions, targets, metric_target)
+        np.testing.assert_allclose(_size_bucket_scores(result), reference.stats[3:6])
+
+    @pytest.mark.parametrize(
+        ("side", "target_area"),
+        [
+            pytest.param(32, 1023.99998, id="just-below-small-limit"),
+            pytest.param(32, 1024.00003, id="just-above-small-limit"),
+            pytest.param(96, 9215.9997, id="just-below-medium-limit"),
+            pytest.param(96, 9216.0004, id="just-above-medium-limit"),
+        ],
+    )
+    def test_target_area_near_a_limit_stays_in_one_bucket(
+        self, side: int, target_area: float
+    ) -> None:
+        """A target area near 32² or 96² falls in one bucket, not in both."""
+        # Arrange
+        # float32 rounds each of these areas onto the limit, which both
+        # neighbouring buckets include.
+        targets = _rectangle_detections([[0, 0, side, side]], area=[target_area])
+        predictions = _rectangle_detections([[0, 0, side, side]], confidence=[0.9])
+
+        # Act
+        result = MeanAveragePrecision().update(predictions, targets).compute()
+
+        # Assert
+        reference = evaluate_detections(predictions, targets)
+        np.testing.assert_allclose(_size_bucket_scores(result), reference.stats[3:6])

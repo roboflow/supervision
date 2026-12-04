@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import warnings
+from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from dataclasses import dataclass, field
 from typing import Any
@@ -56,9 +57,9 @@ class MockDataclass:
     _protected_field: int = field(default=1)
     __private_field: int = field(default=2)
 
-    public_field_with_factory: dict = field(default_factory=dict)
-    _protected_field_with_factory: dict = field(default_factory=dict)
-    __private_field_with_factory: dict = field(default_factory=dict)
+    public_field_with_factory: dict[str, int] = field(default_factory=dict)
+    _protected_field_with_factory: dict[str, int] = field(default_factory=dict)
+    __private_field_with_factory: dict[str, int] = field(default_factory=dict)
 
     def public_method(self) -> None:
         pass
@@ -111,7 +112,8 @@ print(json.dumps([str(item.message) for item in recorded]))
         text=True,
         env=env,
     )
-    return json.loads(completed.stdout)
+    messages: list[str] = json.loads(completed.stdout)
+    return messages
 
 
 @pytest.mark.parametrize(
@@ -231,8 +233,9 @@ def test_get_instance_variables(
     input_instance: Any,
     include_properties: bool,
     expected: set[str],
-    exception: Exception,
+    exception: AbstractContextManager[object],
 ) -> None:
+    """Instance variables are listed, with properties included on request."""
     with exception:
         result = get_instance_variables(
             input_instance, include_properties=include_properties
@@ -262,3 +265,18 @@ def test_supervision_warning_env_var_controls_deprecation_warnings(
     """SUPERVISION_DEPRECATION_WARNING keeps precedence over the legacy alias."""
     messages = _warning_messages_for_env(new_env=new_env, legacy_env=legacy_env)
     assert len(messages) == expected_count
+
+
+def test_deprecation_template_import_raises_no_future_warning() -> None:
+    """Importing supervision succeeds with ``FutureWarning`` as an error."""
+    command = [
+        sys.executable,
+        "-W",
+        "error::FutureWarning",
+        "-c",
+        "import supervision",
+    ]
+
+    completed = subprocess.run(command, capture_output=True, text=True, check=False)
+
+    assert completed.returncode == 0, completed.stderr

@@ -7,14 +7,77 @@ synthetic test data and performing custom assertions.
 
 from __future__ import annotations
 
+import importlib
 import io
+import os
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
+from fractions import Fraction
+from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from supervision.detection.core import Detections
 from supervision.key_points.core import KeyPoints
+
+_reference_cv2: ModuleType | None
+try:
+    _reference_cv2 = importlib.import_module("cv2")
+except (ImportError, OSError):
+    _reference_cv2 = None
+
+requires_opencv = pytest.mark.skipif(
+    _reference_cv2 is None, reason="OpenCV is required as the reference implementation"
+)
+
+_BLOCK_OPENCV = """\
+import sys
+
+
+class BlockCv2:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "cv2":
+            raise ModuleNotFoundError("blocked for test")
+        return None
+
+
+sys.modules.pop("cv2", None)
+sys.meta_path.insert(0, BlockCv2())
+"""
+
+
+def run_python_source(
+    source: str, *, env: dict[str, str] | None = None, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run Python source in a child that imports the current checkout first."""
+    environment = os.environ.copy()
+    if env is not None:
+        environment.update(env)
+    source_path = str(Path(__file__).resolve().parents[1] / "src")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        filter(None, (source_path, environment.get("PYTHONPATH")))
+    )
+    return subprocess.run(
+        [sys.executable, "-c", source],
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=timeout,
+    )
+
+
+def run_without_opencv(
+    source: str, *, env: dict[str, str] | None = None, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run Python source with OpenCV blocked and return captured text output."""
+    return run_python_source(
+        f"{_BLOCK_OPENCV}\nexec({source!r})", env=env, timeout=timeout
+    )
 
 
 def make_panoptic_png(segment_map: np.ndarray) -> bytes:
@@ -35,12 +98,12 @@ def make_panoptic_png(segment_map: np.ndarray) -> bytes:
 
 
 def _create_detections(
-    xyxy: list[list[float]],
-    mask: list[np.ndarray] | None = None,
-    confidence: list[float] | None = None,
-    class_id: list[int] | None = None,
-    tracker_id: list[int] | None = None,
-    data: dict[str, list[Any]] | None = None,
+    xyxy: Sequence[Sequence[float]] | np.ndarray,
+    mask: Sequence[np.ndarray] | np.ndarray | None = None,
+    confidence: Sequence[float] | np.ndarray | None = None,
+    class_id: Sequence[int] | np.ndarray | None = None,
+    tracker_id: Sequence[int] | np.ndarray | None = None,
+    data: Mapping[str, Any] | None = None,
 ) -> Detections:
     """Create a Detections object from list-based inputs.
 
@@ -76,7 +139,10 @@ def _create_detections(
         array([0, 1])
     """
 
-    def convert_data(data: dict[str, list[Any]]):
+    def convert_data(
+        data: Mapping[str, Any],
+    ) -> dict[str, np.ndarray | list[Any]]:
+        """Convert each metadata value to a NumPy array."""
         return {k: np.array(v) for k, v in data.items()}
 
     return Detections(
@@ -91,6 +157,146 @@ def _create_detections(
         ),
         data=convert_data(data) if data else {},
     )
+
+
+class _ShiftTransform:
+    """A camera motion that shifts the reference frame by `(dx, dy)` pixels."""
+
+    def __init__(self, dx: float, dy: float) -> None:
+        """Store the shift from reference-frame to current-frame coordinates."""
+        self.offset = np.array([dx, dy], dtype=np.float64)
+
+    def abs_to_rel(self, points: np.ndarray) -> np.ndarray:
+        """Map reference-frame points to the current frame."""
+        return points + self.offset
+
+    def rel_to_abs(self, points: np.ndarray) -> np.ndarray:
+        """Map current-frame points to the reference frame."""
+        return points - self.offset
+
+
+class _ConstantTransform:
+    """A degenerate transform that maps every point to the same `(x, y)`.
+
+    Used to feed non-finite or far-away mapped anchors into the zones.
+    """
+
+    def __init__(self, x: float, y: float) -> None:
+        """Store the point that every input point is mapped to."""
+        self.point = np.array([x, y], dtype=np.float64)
+
+    def abs_to_rel(self, points: np.ndarray) -> np.ndarray:
+        """Map every point to the stored point."""
+        return np.tile(self.point, (len(points), 1))
+
+    def rel_to_abs(self, points: np.ndarray) -> np.ndarray:
+        """Map every point to the stored point."""
+        return np.tile(self.point, (len(points), 1))
+
+
+class _WrongShapeTransform:
+    """A transform that drops points, violating the protocol."""
+
+    def abs_to_rel(self, points: np.ndarray) -> np.ndarray:
+        """Return only the first point."""
+        return points[:1]
+
+    def rel_to_abs(self, points: np.ndarray) -> np.ndarray:
+        """Return only the first point."""
+        return points[:1]
+
+
+class _NanBeyondX:
+    """An identity transform that maps points with `x > x_max` to NaN."""
+
+    def __init__(self, x_max: float) -> None:
+        """Store the largest x coordinate that maps to a finite point."""
+        self.x_max = x_max
+
+    def abs_to_rel(self, points: np.ndarray) -> np.ndarray:
+        """Return points unchanged, with NaN rows where `x > x_max`."""
+        return np.where(points[:, :1] > self.x_max, np.nan, points)
+
+    def rel_to_abs(self, points: np.ndarray) -> np.ndarray:
+        """Return points unchanged, with NaN rows where `x > x_max`."""
+        return np.where(points[:, :1] > self.x_max, np.nan, points)
+
+
+class _MoveBeyondX:
+    """An identity transform that moves points with `x > x_max` to x = `new_x`.
+
+    Like `_NanBeyondX`, both directions apply the same move rather than inverses:
+    the drawing tests that use it only call `abs_to_rel`.
+    """
+
+    def __init__(self, x_max: float, new_x: float) -> None:
+        """Store the largest x left in place and the x the others move to."""
+        self.x_max = x_max
+        self.new_x = new_x
+
+    def abs_to_rel(self, points: np.ndarray) -> np.ndarray:
+        """Return points unchanged, with x set to `new_x` where `x > x_max`."""
+        moved: np.ndarray = np.array(points, dtype=np.float64)
+        moved[moved[:, 0] > self.x_max, 0] = self.new_x
+        return moved
+
+    def rel_to_abs(self, points: np.ndarray) -> np.ndarray:
+        """Apply the same move as `abs_to_rel`."""
+        return self.abs_to_rel(points)
+
+
+class _ShearXTransform:
+    """A camera motion that shifts each point's x by `factor` times its y."""
+
+    def __init__(self, factor: float) -> None:
+        """Store how much x shifts per unit of y."""
+        self.factor = factor
+
+    def abs_to_rel(self, points: np.ndarray) -> np.ndarray:
+        """Map reference-frame points to the current frame."""
+        sheared = np.array(points, dtype=np.float64)
+        sheared[:, 0] += self.factor * sheared[:, 1]
+        return sheared
+
+    def rel_to_abs(self, points: np.ndarray) -> np.ndarray:
+        """Map current-frame points to the reference frame."""
+        sheared = np.array(points, dtype=np.float64)
+        sheared[:, 0] -= self.factor * sheared[:, 1]
+        return sheared
+
+
+class _ScaleTransform:
+    """A camera zoom that multiplies current-frame coordinates by `factor`."""
+
+    def __init__(self, factor: float) -> None:
+        """Store the factor from current-frame to reference-frame coordinates."""
+        self.factor = factor
+
+    def abs_to_rel(self, points: np.ndarray) -> np.ndarray:
+        """Map reference-frame points to the current frame."""
+        return points / self.factor
+
+    def rel_to_abs(self, points: np.ndarray) -> np.ndarray:
+        """Map current-frame points to the reference frame."""
+        return points * self.factor
+
+
+class _InPlaceShiftTransform:
+    """A shift that adds `(dx, dy)` to the points array it is given, in place."""
+
+    def __init__(self, dx: float, dy: float) -> None:
+        """Store the shift from reference-frame to current-frame coordinates."""
+        self.offset = np.array([dx, dy], dtype=np.float64)
+
+    def abs_to_rel(self, points: np.ndarray) -> np.ndarray:
+        """Shift the given points in place and return them."""
+        points += self.offset
+        return points
+
+    def rel_to_abs(self, points: np.ndarray) -> np.ndarray:
+        """Shift the given points back in place and return them."""
+        points -= self.offset
+        return points
 
 
 def _create_key_points(
@@ -138,7 +344,7 @@ def _create_key_points(
         array([0, 1])
     """
 
-    def convert_data(data: dict[str, list[Any]]):
+    def convert_data(data: dict[str, list[Any]]) -> dict[str, np.ndarray | list[Any]]:
         return {k: np.array(v) for k, v in data.items()}
 
     return KeyPoints(
@@ -210,7 +416,9 @@ def _generate_random_boxes(
     return out
 
 
-def assert_almost_equal(actual, expected, tolerance=1e-5) -> None:
+def assert_almost_equal(
+    actual: float, expected: float, tolerance: float = 1e-5
+) -> None:
     """Assert that two values are equal within a specified tolerance.
 
     Args:
@@ -301,11 +509,18 @@ class _FakeUltralyticsBoxes:
 class _FakeUltralyticsResults:
     """Ultralytics-like results container used by from_ultralytics."""
 
-    def __init__(self, boxes, names: dict[int, str], length: int = 0) -> None:
+    def __init__(
+        self,
+        boxes: _FakeUltralyticsBoxes | None,
+        names: dict[int, str],
+        length: int = 0,
+        semantic_mask: object | None = None,
+    ) -> None:
         self.boxes = boxes
         self.names = names
         self.obb = None
         self.masks = None
+        self.semantic_mask = semantic_mask
         self._length = length
 
     def __len__(self) -> int:
@@ -315,7 +530,9 @@ class _FakeUltralyticsResults:
 class _FakeYoloNasPrediction:
     """YOLO-NAS-like prediction struct."""
 
-    def __init__(self, bboxes_xyxy, confidence, labels) -> None:
+    def __init__(
+        self, bboxes_xyxy: np.ndarray, confidence: np.ndarray, labels: np.ndarray
+    ) -> None:
         self.bboxes_xyxy = bboxes_xyxy
         self.confidence = confidence
         self.labels = labels
@@ -331,8 +548,10 @@ class _FakeYoloNasResults:
 class _FakeYoloNasKeyPoint:
     """YOLO-NAS-like key point struct."""
 
-    def __init__(self, poses, labels=None) -> None:
+    def __init__(self, poses: Any, scores: Any, labels: Any = None) -> None:
+        """Store `(N, K, 3)` poses with one score and optional label per pose."""
         self.poses = np.array(poses, dtype=np.float32)
+        self.scores = np.array(scores, dtype=np.float32)
         if labels is not None:
             self.labels = np.array(labels, dtype=int)
 
@@ -340,20 +559,22 @@ class _FakeYoloNasKeyPoint:
 class _FakeYoloNasKeyPointResults:
     """YOLO-NAS-like results exposing key points."""
 
-    def __init__(self, prediction: _FakeYoloNasKeyPoint, class_names=None) -> None:
+    def __init__(
+        self, prediction: _FakeYoloNasKeyPoint, class_names: list[str] | None = None
+    ) -> None:
         self.prediction = prediction
         self.class_names = class_names
 
 
 class _FakeMediapipeLandmark:
-    def __init__(self, x, y, visibility=1.0) -> None:
+    def __init__(self, x: float, y: float, visibility: float = 1.0) -> None:
         self.x = x
         self.y = y
         self.visibility = visibility
 
 
 class _FakeMediapipeLandmarkWithoutVisibility:
-    def __init__(self, x, y):
+    def __init__(self, x: float, y: float) -> None:
         self.x = x
         self.y = y
 
@@ -376,8 +597,16 @@ class _FakeMediapipeLandmarkWithZeroVisibility:
         self.visibility = 0.0
 
 
+_AnyFakeMediapipeLandmark = (
+    _FakeMediapipeLandmark
+    | _FakeMediapipeLandmarkWithoutVisibility
+    | _FakeMediapipeLandmarkWithNoneVisibility
+    | _FakeMediapipeLandmarkWithZeroVisibility
+)
+
+
 class _FakeMediapipePose:
-    def __init__(self, landmarks: list[_FakeMediapipeLandmark]) -> None:
+    def __init__(self, landmarks: Sequence[_AnyFakeMediapipeLandmark]) -> None:
         self.landmark = landmarks
 
 
@@ -407,11 +636,11 @@ class _FakeMediapipeHandedness:
 class _FakeMediapipeResults:
     def __init__(
         self,
-        pose_landmarks: list[list[_FakeMediapipeLandmark]]
+        pose_landmarks: Sequence[Sequence[_AnyFakeMediapipeLandmark]]
         | _FakeMediapipePose
         | None = None,
-        face_landmarks: _FakeMediapipeLandmark | None = None,
-        hand_landmarks: list[list[_FakeMediapipeLandmark]] | None = None,
+        face_landmarks: Sequence[Sequence[_AnyFakeMediapipeLandmark]] | None = None,
+        hand_landmarks: Sequence[Sequence[_AnyFakeMediapipeLandmark]] | None = None,
         multi_face_landmarks: list[_FakeMediapipePose] | None = None,
         multi_hand_landmarks: list[_FakeMediapipePose] | None = None,
         handedness: list[list[_FakeMediapipeHandednessCategory]] | None = None,
@@ -673,6 +902,7 @@ def create_predictions_with_class_iou_tests(
     pred_classes = []
     pred_confs = []
 
+    assert gt_detections.class_id is not None
     for i, (box, cls) in enumerate(zip(gt_detections.xyxy, gt_detections.class_id)):
         if i % 3 == 0:
             # Pattern 1: Correct match
@@ -704,3 +934,89 @@ def create_predictions_with_class_iou_tests(
     return _create_detections(
         xyxy=pred_boxes, class_id=pred_classes, confidence=pred_confs
     )
+
+
+def write_browser_recorded_webm(
+    path: str,
+    frame_count: int = 60,
+    audio_seconds: float = 0.0,
+    slow_after: int | None = None,
+    gap_after: int | None = None,
+) -> None:
+    """Write a ~30 fps VP8 WebM laid out like a browser `MediaRecorder` file.
+
+    The header holds no frame rate and the timestamps are 1 ms ticks with uneven spacing
+    (38, 28, 33 ms), so OpenCV reports the 1 kHz timebase as the rate. A positive
+    `audio_seconds` adds a silent Opus track of that length, as a recording with a
+    microphone has.
+    """
+    import av
+
+    with av.open(path, mode="w", format="webm") as container:
+        stream = container.add_stream("libvpx")
+        stream.width = 64
+        stream.height = 48
+        stream.pix_fmt = "yuv420p"
+        stream.codec_context.framerate = Fraction(0, 1)
+        stream.time_base = Fraction(1, 1000)
+        # Every stream must exist before the first packet writes the header.
+        audio_stream = None
+        if audio_seconds > 0:
+            audio_stream = container.add_stream("libopus", rate=48000)
+            audio_stream.layout = "mono"
+            audio_stream.time_base = Fraction(1, 48000)
+        for index in range(frame_count):
+            frame = av.VideoFrame.from_ndarray(
+                np.full((48, 64, 3), index * 4 % 256, dtype=np.uint8), format="bgr24"
+            )
+            jitter_ms = 5 if index % 3 == 1 else 0
+            frame.pts = index * 33 + jitter_ms
+            if slow_after is not None and index >= slow_after:
+                frame.pts += (index - slow_after) * 66
+            if gap_after is not None and index >= gap_after:
+                frame.pts += 1000
+            frame.time_base = Fraction(1, 1000)
+            for packet in stream.encode(frame):
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+        if audio_stream is not None:
+            _write_silent_opus(container, audio_stream, audio_seconds)
+    _void_matroska_default_duration(path)
+
+
+def _write_silent_opus(container: Any, stream: Any, seconds: float) -> None:
+    """Mux `seconds` of silence into a 48 kHz mono Opus `stream` of `container`."""
+    import av
+
+    samples_per_frame = 960
+    silence = np.zeros((1, samples_per_frame), dtype=np.int16)
+    for index in range(round(seconds * 48000 / samples_per_frame)):
+        frame = av.AudioFrame.from_ndarray(silence, format="s16", layout="mono")
+        frame.sample_rate = 48000
+        frame.time_base = Fraction(1, 48000)
+        frame.pts = index * samples_per_frame
+        for packet in stream.encode(frame):
+            container.mux(packet)
+    for packet in stream.encode():
+        container.mux(packet)
+
+
+def _void_matroska_default_duration(path: str) -> None:
+    """Blank the track's `DefaultDuration`, the frame rate a browser never writes.
+
+    PyAV before 19 writes a 24 fps `DefaultDuration` even when the frame rate is zero.
+    The element is overwritten in place by an EBML `Void` element of the same length, so
+    no parent size changes.
+    """
+    data = bytearray(Path(path).read_bytes())
+    # DefaultDuration ID followed by a one-byte size of a 1-8 byte unsigned int.
+    start = data.find(b"\x23\xe3\x83")
+    if start < 0:
+        return
+    length = 4 + (data[start + 3] & 0x7F)
+    # Void element: ID 0xEC, one-byte size, zero payload.
+    data[start : start + length] = bytes([0xEC, 0x80 | (length - 2)]) + bytes(
+        length - 2
+    )
+    Path(path).write_bytes(data)

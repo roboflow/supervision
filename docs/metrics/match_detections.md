@@ -22,7 +22,7 @@ matched_pairs, unmatched_a, unmatched_b = sv.match_detections(
 Matching is greedy, highest-IoU-first, and one-to-one; it is not a globally optimal assignment. With `class_agnostic=False` (the default), both inputs must provide `class_id`. Set `class_agnostic=True` to match on geometry only.
 
 <div class="md-typeset">
-    <h2><a href="#supervision.detection.utils.matching.match_detections">match_detections</a></h2>
+    <h2><a href="#supervision.detection.overlap.matching.match_detections">match_detections</a></h2>
 </div>
 
-:::supervision.detection.utils.matching.match_detections
+:::supervision.detection.overlap.matching.match_detections

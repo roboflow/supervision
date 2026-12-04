@@ -53,7 +53,8 @@ ROBOFLOW_COLOR_PALETTE = ["C28DFC", "A351FB", "8315F9", "6706CE", "5905B3", "4D0
 
 
 def _validate_color_hex(color_hex: str) -> None:
-    color_hex = color_hex.lstrip("#")
+    """Validate a 3-, 4-, 6-, or 8-digit hex color with an optional leading hash."""
+    color_hex = color_hex.removeprefix("#")
     if not all(c in "0123456789abcdefABCDEF" for c in color_hex):
         raise ValueError("Invalid characters in color hash")
     if len(color_hex) not in (3, 4, 6, 8):
@@ -141,7 +142,7 @@ class Color:
             ```
         """
         _validate_color_hex(color_hex)
-        color_hex = color_hex.lstrip("#")
+        color_hex = color_hex.removeprefix("#")
         if len(color_hex) == 3:
             color_hex = "".join(c * 2 for c in color_hex)
         elif len(color_hex) == 4:
@@ -487,7 +488,7 @@ class ColorPalette:
             ```pycon
             >>> import supervision as sv
             >>> sv.ColorPalette.from_matplotlib('viridis', 5)  # doctest: +ELLIPSIS
-            ColorPalette(colors=[Color(r=68, g=1, b=84), Color(r=58, g=82, b=139), ...])
+            ColorPalette(colors=[Color(r=68, g=1, b=84), Color(r=59, g=82, b=139), ...])
 
             ```
 
@@ -515,8 +516,13 @@ class ColorPalette:
             )
             colors = [mpl_palette(position) for position in positions]
 
+        # Round like `matplotlib.colors.to_hex`; truncating turns channels stored as
+        # `n / 255` floats, such as 0.0902 for 23, into `n - 1`.
         return cls(
-            [Color(int(r * 255), int(g * 255), int(b * 255)) for r, g, b, _ in colors]
+            [
+                Color(round(r * 255), round(g * 255), round(b * 255))
+                for r, g, b, _ in colors
+            ]
         )
 
     def by_idx(self, idx: int) -> Color:

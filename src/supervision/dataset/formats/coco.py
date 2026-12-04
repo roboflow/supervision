@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import warnings
 from datetime import datetime
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -12,26 +13,70 @@ from tqdm.auto import tqdm
 from supervision.config import AREA_DATA_FIELD, COCO_RAW_SEGMENTATION
 from supervision.dataset.utils import (
     _image_file_resolution_wh,
+    _SeamNotFoundError,
     approximate_mask_with_polygons,
     check_no_basename_collisions,
     map_detections_class_id,
 )
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes.converters import (
+    MIN_POLYGON_POINT_COUNT,
     mask_to_rle,
     polygon_to_mask,
     rle_to_mask,
 )
-from supervision.detection.utils.masks import contains_holes, contains_multiple_segments
-from supervision.utils.file import read_json_file, save_json_file
+from supervision.detection.shapes.masks import (
+    contains_holes,
+    contains_multiple_segments,
+)
+from supervision.io.file import read_json_file, save_json_file
+from supervision.utils.internal import SupervisionWarnings
+
+try:
+    from pycocotools import mask as coco_mask
+except ImportError:
+    _IS_PYCOCOTOOLS_AVAILABLE = False
+else:
+    _IS_PYCOCOTOOLS_AVAILABLE = True
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
 
 CocoDict = dict[str, Any]
 
+#: Warning shown when an omitted ``mask_rasterizer`` decides how polygons are filled.
+_MASK_RASTERIZER_DEFAULT_WARNING = (
+    "Loading COCO polygon segmentation without an explicit `mask_rasterizer` is "
+    "deprecated in `0.32.0`. The default changes from 'supervision' (rounded "
+    "vertices, inclusive integer fill) to 'pycocotools' (COCO reference "
+    "rasterization) no earlier than `0.35.0`. Pass mask_rasterizer='supervision' "
+    "to keep the current masks, or mask_rasterizer='pycocotools' to match COCO "
+    'evaluation masks (install it with: pip install "supervision[coco]").'
+)
+
 
 def coco_categories_to_classes(coco_categories: list[CocoDict]) -> list[str]:
+    """Extract and sort class names from COCO ``categories`` entries by category id.
+
+    Args:
+        coco_categories: List of COCO category dictionaries, each containing
+            at least ``id`` and ``name`` keys.
+
+    Returns:
+        A list of class names ordered by ascending category id.
+
+    Example:
+        ```pycon
+        >>> from supervision.dataset.formats.coco import coco_categories_to_classes
+        >>> categories = [
+        ...     {"id": 2, "name": "dog"},
+        ...     {"id": 1, "name": "cat"}
+        ... ]
+        >>> coco_categories_to_classes(categories)
+        ['cat', 'dog']
+
+        ```
+    """
     return [
         category["name"]
         for category in sorted(coco_categories, key=lambda category: category["id"])
@@ -41,6 +86,40 @@ def coco_categories_to_classes(coco_categories: list[CocoDict]) -> list[str]:
 def build_coco_class_index_mapping(
     coco_categories: list[CocoDict], target_classes: list[str]
 ) -> dict[int, int]:
+    """Build a mapping from COCO category id to internal target class index.
+
+    Matches each class name in ``target_classes`` to its corresponding COCO category
+    in ``coco_categories``. Source categories not present in ``target_classes`` are
+    omitted from the resulting mapping. Every name in ``target_classes`` must exist in
+    ``coco_categories``; otherwise, a ``KeyError`` is raised.
+
+    Args:
+        coco_categories: List of COCO category dictionaries, each containing
+            ``id`` and ``name`` keys.
+        target_classes: Ordered list of target class names representing internal
+            class indices (0-indexed).
+
+    Returns:
+        A dictionary mapping COCO ``category_id`` (source id) to the target
+        class index (0-indexed position in ``target_classes``).
+
+    Raises:
+        KeyError: If a class name in ``target_classes`` is not found in
+            ``coco_categories``.
+
+    Example:
+        ```pycon
+        >>> from supervision.dataset.formats.coco import build_coco_class_index_mapping
+        >>> categories = [
+        ...     {"id": 1, "name": "cat"},
+        ...     {"id": 2, "name": "dog"}
+        ... ]
+        >>> target = ["dog", "cat"]
+        >>> build_coco_class_index_mapping(categories, target) == {2: 0, 1: 1}
+        True
+
+        ```
+    """
     source_class_to_index = {
         category["name"]: category["id"] for category in coco_categories
     }
@@ -57,7 +136,7 @@ def classes_to_coco_categories(classes: list[str]) -> list[CocoDict]:
     and tools such as CVAT, which require ``category_id`` values to start at
     ``1``. The id assigned to the class at position ``class_index`` is
     ``class_index + 1``, keeping it consistent with the ``category_id`` written
-    by [`detections_to_coco_annotations`](#detections_to_coco_annotations).
+    by :func:`~supervision.dataset.formats.coco.detections_to_coco_annotations`.
 
     Args:
         classes: Class names ordered by their internal (0-indexed) class id.
@@ -87,6 +166,34 @@ def classes_to_coco_categories(classes: list[str]) -> list[CocoDict]:
 def group_coco_annotations_by_image_id(
     coco_annotations: list[CocoDict],
 ) -> dict[int, list[CocoDict]]:
+    """Group COCO annotation dictionaries by their associated ``image_id``.
+
+    Args:
+        coco_annotations: List of COCO annotation dictionaries, each containing
+            an ``image_id`` key.
+
+    Returns:
+        A dictionary mapping each ``image_id`` to a list of annotations belonging
+        to that image.
+
+    Example:
+        ```pycon
+        >>> from supervision.dataset.formats.coco import (
+        ...     group_coco_annotations_by_image_id,
+        ... )
+        >>> annotations = [
+        ...     {"id": 1, "image_id": 10, "bbox": [0, 0, 50, 50]},
+        ...     {"id": 2, "image_id": 20, "bbox": [10, 10, 30, 30]},
+        ...     {"id": 3, "image_id": 10, "bbox": [5, 5, 40, 40]},
+        ... ]
+        >>> groups = group_coco_annotations_by_image_id(annotations)
+        >>> sorted(groups.keys())
+        [10, 20]
+        >>> len(groups[10])
+        2
+
+        ```
+    """
     annotations: dict[int, list[CocoDict]] = {}
     for annotation in coco_annotations:
         image_id = annotation["image_id"]
@@ -97,9 +204,37 @@ def group_coco_annotations_by_image_id(
 
 
 def coco_annotations_to_masks(
-    image_annotations: list[CocoDict], resolution_wh: tuple[int, int]
+    image_annotations: list[CocoDict],
+    resolution_wh: tuple[int, int],
+    *,
+    mask_rasterizer: Literal["supervision", "pycocotools"] = "supervision",
 ) -> npt.NDArray[np.bool_]:
-    """Rasterise each annotation's RLE or polygon segmentation into one bool mask."""
+    """Rasterise each annotation's RLE or polygon segmentation into one bool mask.
+
+    Args:
+        image_annotations: COCO annotations for a single image.
+        resolution_wh: Image size as ``(width, height)``.
+        mask_rasterizer: ``"supervision"`` rounds polygon vertices and fills
+            integer boundaries inclusively. ``"pycocotools"`` preserves continuous
+            vertices and uses COCO's reference rasterization, matching
+            ``pycocotools`` for well-formed polygons: nested lists of even-length
+            parts with at least three vertices each. For other input this
+            function follows its own rules: a part with fewer than three vertices
+            is skipped, a flat coordinate list is treated as one part, and an odd
+            coordinate count raises :class:`ValueError`. Install
+            ``supervision[coco]`` to enable it. RLE decoding is unaffected.
+
+    Returns:
+        One boolean mask per annotation.
+
+    Raises:
+        ValueError: If ``mask_rasterizer`` is not a supported value.
+        ValueError: If a polygon vertex is not a finite number.
+        ImportError: If ``mask_rasterizer="pycocotools"``, an annotation has a
+            polygon part with at least three vertices, and the
+            ``supervision[coco]`` extra is not installed.
+    """
+    _validate_mask_rasterizer(mask_rasterizer)
     height, width = resolution_wh[1], resolution_wh[0]
     empty_mask: npt.NDArray[np.bool_] = np.zeros((height, width), dtype=bool)
     masks = []
@@ -133,6 +268,7 @@ def coco_annotations_to_masks(
         polygons = segmentation if isinstance(segmentation[0], list) else [segmentation]
 
         object_mask = empty_mask.copy()
+        reference_polygons = []
         for polygon in polygons:
             vertices = np.reshape(np.asarray(polygon, dtype=np.float64), (-1, 2))
             if vertices.size == 0:
@@ -148,6 +284,14 @@ def coco_annotations_to_masks(
                     f"id={image_annotation.get('id')} has a vertex that is not a "
                     "finite number."
                 )
+            if mask_rasterizer == "pycocotools":
+                # frPyObjects picks its input format from the first part: two
+                # vertices (four numbers) are read as a bounding box and raise a
+                # TypeError, and one vertex is rejected outright. Degenerate parts
+                # add no area, so drop all of them before any can come first.
+                if len(vertices) >= MIN_POLYGON_POINT_COUNT:
+                    reference_polygons.append(vertices.reshape(-1).tolist())
+                continue
             # COCO vertices are sub-pixel floats. Round them to the nearest pixel, as
             # the YOLO, LabelMe and Pascal VOC loaders do; casting straight to int
             # truncates and shifts the mask up and to the left.
@@ -158,18 +302,108 @@ def coco_annotations_to_masks(
                 polygon=polygon_array, resolution_wh=resolution_wh
             ).astype(bool)
 
+        if reference_polygons:
+            _require_pycocotools()
+            # Merge components as a union, retaining one mask per annotation.
+            rles = coco_mask.frPyObjects(reference_polygons, height, width)
+            merged_rle = coco_mask.merge(rles)
+            # pycocotools' decode emits a NumPy 2 DeprecationWarning on every call;
+            # supervision's reader decodes the same compressed column-major RLE.
+            object_mask = rle_to_mask(
+                rle=merged_rle["counts"], resolution_wh=resolution_wh
+            )
         masks.append(object_mask)
 
     return np.asarray(masks, dtype=bool)
 
 
+def _validate_mask_rasterizer(mask_rasterizer: str | None) -> None:
+    """Reject unsupported COCO polygon rasterizers before reading annotations.
+
+    ``None`` is accepted as the omitted-choice sentinel resolved by
+    :func:`~supervision.dataset.formats.coco._resolve_mask_rasterizer`.
+    """
+    if mask_rasterizer not in (None, "supervision", "pycocotools"):
+        raise ValueError(
+            "mask_rasterizer must be 'supervision' or 'pycocotools', "
+            f"got {mask_rasterizer!r}."
+        )
+
+
+def _require_pycocotools() -> None:
+    """Ensure ``pycocotools`` is installed for ``mask_rasterizer="pycocotools"``.
+
+    Raises:
+        ImportError: If ``pycocotools`` is not installed.
+    """
+    if not _IS_PYCOCOTOOLS_AVAILABLE:
+        raise ImportError(
+            'mask_rasterizer="pycocotools" requires supervision[coco]. '
+            'Install it with: pip install "supervision[coco]"'
+        )
+
+
+def _has_polygon_segmentation(annotation: CocoDict) -> bool:
+    """Return whether an annotation has a polygon part that will be rasterized.
+
+    Mirrors the polygon branch of
+    :func:`~supervision.dataset.formats.coco.coco_annotations_to_masks`: RLE dicts,
+    empty values and other types never reach the polygon rasterizer, and empty parts
+    such as ``[[]]`` are skipped before it.
+    """
+    segmentation = annotation.get("segmentation")
+    if not isinstance(segmentation, list) or not segmentation:
+        return False
+    polygons = segmentation if isinstance(segmentation[0], list) else [segmentation]
+    # Only an empty list part is known to add no pixels; any other part, malformed
+    # ones included, reaches the rasterizer or its validation.
+    return any(
+        not isinstance(polygon, list) or len(polygon) > 0 for polygon in polygons
+    )
+
+
+def _resolve_mask_rasterizer(
+    mask_rasterizer: Literal["supervision", "pycocotools"] | None,
+    annotations: list[CocoDict],
+) -> Literal["supervision", "pycocotools"]:
+    """Return the polygon rasterizer to use, warning when an omitted choice matters.
+
+    An explicit value is validated and returned unchanged. ``None`` keeps the legacy
+    ``"supervision"`` convention, and warns only when ``annotations`` contain a
+    non-empty polygon part, because RLE, box-only and empty polygon annotations give
+    the same masks under both conventions.
+
+    Args:
+        mask_rasterizer: The caller's choice, or ``None`` when it was omitted.
+        annotations: COCO annotations that will be rasterized with the result.
+
+    Returns:
+        The rasterizer name to use for every polygon in ``annotations``.
+
+    Raises:
+        ValueError: If ``mask_rasterizer`` is not a supported value.
+    """
+    _validate_mask_rasterizer(mask_rasterizer)
+    if mask_rasterizer is not None:
+        return mask_rasterizer
+    if any(_has_polygon_segmentation(annotation) for annotation in annotations):
+        warnings.warn(
+            _MASK_RASTERIZER_DEFAULT_WARNING,
+            category=SupervisionWarnings,
+            # Frames: this function, _load_coco_annotations, the public loader, its
+            # caller.
+            stacklevel=4,
+        )
+    return "supervision"
+
+
 def _check_box_extent(image_annotation: CocoDict) -> list[float]:
     """Return a COCO ``bbox``, rejecting a negative width or height.
 
-    COCO stores a box as ``[x, y, width, height]``, so a negative extent would
-    place ``x_max`` before ``x_min`` once the corners are formed. Such a box
-    makes ``Detections.area`` negative and scores two boxes covering the same
-    region at ``0.0`` under ``box_iou_batch``.
+    COCO stores a box as ``[x, y, width, height]``, so a negative extent would place
+    ``x_max`` before ``x_min`` once the corners are formed. Such a box makes
+    ``Detections.area`` negative and scores two boxes covering the same region at
+    ``0.0`` under ``box_iou_batch``.
     """
     bbox = image_annotation["bbox"]
     box_width, box_height = float(bbox[2]), float(bbox[3])
@@ -187,17 +421,22 @@ def coco_annotations_to_detections(
     resolution_wh: tuple[int, int],
     with_masks: bool,
     use_iscrowd: bool = True,
+    *,
+    mask_rasterizer: Literal["supervision", "pycocotools"] = "supervision",
 ) -> Detections:
-    """Convert COCO annotation dicts for a single image into a `Detections` object.
+    """Convert COCO annotation dicts for a single image into a
+    :class:`~supervision.detection.core.Detections` object.
 
     .. warning::
         The returned ``Detections.class_id`` contains **raw COCO** ``category_id``
         values, not the final 0-indexed internal class ids.  Callers **must** pass
-        the result through :func:`map_detections_class_id` with the appropriate
+        the result through :func:`~supervision.dataset.utils.map_detections_class_id`
+        with the appropriate
         ``source_to_target_mapping`` (built by
-        :func:`build_coco_class_index_mapping`) before the ``class_id`` values are
-        meaningful.  Skipping the remap step yields 1-based ids in a field that the
-        rest of supervision treats as 0-based.
+        :func:`~supervision.dataset.formats.coco.build_coco_class_index_mapping`)
+        before the ``class_id`` values are meaningful. Skipping the remap step
+        yields 1-based ids in a field that the rest of supervision treats as
+        0-based.
 
     Args:
         image_annotations: List of COCO annotation dicts for one image.
@@ -205,19 +444,32 @@ def coco_annotations_to_detections(
         with_masks: Whether to decode segmentation fields into binary masks.
         use_iscrowd: When ``True``, store ``iscrowd`` and ``area`` in
             ``Detections.data``.
+        mask_rasterizer: Polygon rasterization convention; see
+            :func:`~supervision.dataset.formats.coco.coco_annotations_to_masks`.
 
     Returns:
         Detections with ``class_id`` set to raw COCO ``category_id`` values.
-        Call :func:`map_detections_class_id` on the result before use.
+        Call :func:`~supervision.dataset.utils.map_detections_class_id` on the
+        result before use.
         When ``with_masks=False``, ``detections.data[COCO_RAW_SEGMENTATION]`` is
         populated as an object array (shape ``(N,)``) holding the raw polygon list or
-        RLE dict per annotation; consumed by :func:`detections_to_coco_annotations`
+        RLE dict per annotation; consumed by
+        :func:`~supervision.dataset.formats.coco.detections_to_coco_annotations`
         for a coordinate-preserving round-trip.
+        When ``use_iscrowd=True``, missing areas are derived from decoded masks
+        for segmented annotations if ``with_masks=True``, or from the bounding
+        box otherwise.
 
     Raises:
         ValueError: If an annotation's ``bbox`` has a negative width or height.
             A negative extent would place ``x_max`` before ``x_min`` once the
             corners are formed; a zero extent is accepted.
+        ValueError: If ``with_masks=True`` and ``mask_rasterizer`` is invalid; see
+            :func:`~supervision.dataset.formats.coco.coco_annotations_to_masks`.
+        ValueError: If ``with_masks=True`` and a polygon vertex is invalid; see
+            :func:`~supervision.dataset.formats.coco.coco_annotations_to_masks`.
+        ImportError: If the ``pycocotools`` rasterizer is selected, a polygon
+            requires rasterization, and ``supervision[coco]`` is missing.
     """
     if not image_annotations:
         return Detections.empty()
@@ -231,29 +483,33 @@ def coco_annotations_to_detections(
     xyxy: npt.NDArray[np.float32] = np.asarray(xyxy_list, dtype=np.float32)
     xyxy[:, 2:4] += xyxy[:, 0:2]
 
+    mask = (
+        coco_annotations_to_masks(
+            image_annotations=image_annotations,
+            resolution_wh=resolution_wh,
+            mask_rasterizer=mask_rasterizer,
+        )
+        if with_masks
+        else None
+    )
     data: dict[str, npt.NDArray[np.generic] | list[Any]] = {}
     if use_iscrowd:
         iscrowd = [
             image_annotation.get("iscrowd", 0) for image_annotation in image_annotations
         ]
         area = []
-        for image_annotation in image_annotations:
+        for index, image_annotation in enumerate(image_annotations):
             if "area" in image_annotation:
                 area.append(image_annotation["area"])
-            elif with_masks and _with_seg_mask(image_annotation):
-                area.append(np.nan)
+            elif mask is not None and _with_seg_mask(image_annotation):
+                area.append(float(np.count_nonzero(mask[index])))
             else:
                 area.append(image_annotation["bbox"][2] * image_annotation["bbox"][3])
         data = dict(
             iscrowd=np.asarray(iscrowd, dtype=int), area=np.asarray(area, dtype=float)
         )
 
-    if with_masks:
-        mask = coco_annotations_to_masks(
-            image_annotations=image_annotations, resolution_wh=resolution_wh
-        )
-    else:
-        mask = None
+    if not with_masks:
         # Preserve raw polygon/RLE data so as_coco() can round-trip without
         # binary-mask encoding. Stored as an object array (one entry per detection).
         raw_segs: npt.NDArray[np.object_] = np.empty(
@@ -276,12 +532,14 @@ def detections_to_coco_annotations(
     max_image_area_percentage: float = 1.0,
     approximation_percentage: float = 0.75,
 ) -> tuple[list[CocoDict], int]:
-    """Convert `Detections` to COCO ``annotations`` entries.
+    """Convert :class:`~supervision.detection.core.Detections` to COCO ``annotations``
+    entries.
 
     The internal 0-indexed ``Detections.class_id`` is serialized as a 1-indexed
     COCO ``category_id`` (``category_id = class_id + 1``). This complies with the
     COCO specification and tools such as CVAT, and stays consistent with the ids
-    emitted by [`classes_to_coco_categories`](#classes_to_coco_categories), so a
+    emitted by :func:`~supervision.dataset.formats.coco.classes_to_coco_categories`,
+    so a
     detection with internal ``class_id=k`` maps to ``category_id=k + 1``.
 
     Args:
@@ -305,13 +563,21 @@ def detections_to_coco_annotations(
         For ``iscrowd=0`` annotations, ``segmentation`` is a
         ``list[list[float]]`` where each inner list encodes one polygon
         part as flat ``[x1, y1, x2, y2, ...]`` coordinates. A single
-        object with *N* disjoint parts produces *N* inner lists.
+        object with *N* disjoint parts produces *N* inner lists. A hole is
+        joined to its part along a zero-width seam, because COCO readers
+        union the parts of an object and would fill a separate hole polygon.
+        If no seam is found, a warning is issued and the hole stays a
+        separate part.
 
         When ``iscrowd`` is not in ``detections.data``, masks with holes
         or multiple disjoint segments are auto-encoded as RLE
         (``iscrowd=1``); simple single-region masks use polygon format
         (``iscrowd=0``). Supply ``data={"iscrowd": np.array([0])}`` to
         force polygon output regardless of mask topology.
+
+        A finite stored area takes precedence. Otherwise, an empty mask that
+        produces no segmentation uses the bounding-box area. A nonempty mask
+        keeps its pixel area even when polygon approximation filters it out.
 
     Example:
         ```pycon
@@ -338,10 +604,12 @@ def detections_to_coco_annotations(
     for xyxy, mask, _, class_id, _, data in detections:
         if class_id is None:
             raise ValueError("Detections must include class_id for COCO export.")
+        # Python scalars keep narrow-dtype arithmetic from wrapping or overflowing.
+        x1, y1, x2, y2 = xyxy.tolist()
         # Order the corners first: a reversed box would otherwise be written
         # with a negative width or height, which the loader now rejects.
-        x_min, x_max = min(xyxy[0], xyxy[2]), max(xyxy[0], xyxy[2])
-        y_min, y_max = min(xyxy[1], xyxy[3]), max(xyxy[1], xyxy[3])
+        x_min, x_max = min(x1, x2), max(x1, x2)
+        y_min, y_max = min(y1, y2), max(y1, y2)
         box_width, box_height = x_max - x_min, y_max - y_min
         segmentation: list[list[float]] | dict[str, list[int]] = []
         if mask is not None:
@@ -362,12 +630,24 @@ def detections_to_coco_annotations(
                     "size": list(mask.shape[:2]),
                 }
             else:
-                polygons = approximate_mask_with_polygons(
+                approximate = partial(
+                    approximate_mask_with_polygons,
                     mask=mask_bool,
                     min_image_area_percentage=min_image_area_percentage,
                     max_image_area_percentage=max_image_area_percentage,
                     approximation_percentage=approximation_percentage,
                 )
+                try:
+                    polygons = approximate(bridge_holes=True)
+                except _SeamNotFoundError:
+                    # One mask must not abort the export of a whole dataset.
+                    warnings.warn(
+                        "Could not join the holes of COCO annotation "
+                        f"id={annotation_id} to their outline, so they stay separate "
+                        "polygon parts, which COCO readers fill.",
+                        stacklevel=2,
+                    )
+                    polygons = approximate()
                 # Small/noisy masks can be filtered out by approximation settings.
                 # Guard against empty output and keep a valid COCO annotation record.
                 if polygons:
@@ -406,7 +686,10 @@ def detections_to_coco_annotations(
         if stored_area is not None and np.isfinite(stored_area):
             area = stored_area
         elif mask is not None:
-            area = float(np.count_nonzero(mask))
+            mask_area = np.count_nonzero(mask)
+            area = float(
+                mask_area if mask_area or segmentation else box_width * box_height
+            )
         else:
             area = float(box_width * box_height)
         coco_annotation = {
@@ -499,8 +782,11 @@ def load_coco_annotations(
     force_masks: bool = False,
     use_iscrowd: bool = True,
     show_progress: bool = False,
+    *,
+    mask_rasterizer: Literal["supervision", "pycocotools"] | None = None,
 ) -> tuple[list[str], list[str], dict[str, Detections]]:
-    """Load COCO annotations and convert them to `Detections`.
+    """Load COCO annotations and convert them to
+    :class:`~supervision.detection.core.Detections`.
 
     If `force_masks` is `False`, masks are still loaded for images whose annotations
     include a `segmentation` field. This keeps mask handling consistent with other
@@ -512,6 +798,13 @@ def load_coco_annotations(
         force_masks: If `True`, always attempt to load masks.
         use_iscrowd: If `True`, include `iscrowd` and `area` in detection data.
         show_progress: If `True`, display a progress bar during loading.
+        mask_rasterizer: Polygon rasterization convention; see
+            :func:`~supervision.dataset.formats.coco.coco_annotations_to_masks`.
+            ``None`` (default) keeps ``"supervision"`` and warns once per call
+            when an image listed in the file has a non-empty polygon part to
+            rasterize. Selecting
+            ``"pycocotools"`` requires the ``supervision[coco]`` extra even when
+            the file has no polygon segmentation.
 
     Returns:
         A tuple of `(classes, image_paths, annotations)` where image paths are
@@ -523,6 +816,16 @@ def load_coco_annotations(
             ``../`` traversal or an absolute path), or to a subdirectory instead
             of a regular image file.
         ValueError: If two image entries resolve to the same canonical path.
+        ValueError: If ``mask_rasterizer`` is not a supported value. This is
+            checked before the annotation file is read.
+        ValueError: If a polygon vertex is not a finite number.
+        ImportError: If ``mask_rasterizer="pycocotools"`` and the
+            ``supervision[coco]`` extra is not installed, even when the file has
+            no polygon segmentation.
+
+    Warns:
+        SupervisionWarnings: When ``mask_rasterizer`` is omitted and an image
+            listed in the file has a non-empty polygon part to rasterize.
 
     Note:
         Each annotation's ``file_name`` is validated against
@@ -531,16 +834,54 @@ def load_coco_annotations(
         attacks when loading user-supplied annotation files. Symlinked images
         pointing outside the resolved images directory are also rejected.
     """
+    return _load_coco_annotations(
+        images_directory_path=images_directory_path,
+        annotations_path=annotations_path,
+        force_masks=force_masks,
+        use_iscrowd=use_iscrowd,
+        show_progress=show_progress,
+        mask_rasterizer=mask_rasterizer,
+    )
+
+
+def _load_coco_annotations(
+    *,
+    images_directory_path: str,
+    annotations_path: str,
+    force_masks: bool,
+    use_iscrowd: bool,
+    show_progress: bool,
+    mask_rasterizer: Literal["supervision", "pycocotools"] | None,
+) -> tuple[list[str], list[str], dict[str, Detections]]:
+    """Load COCO annotations for the public loaders.
+
+    Both :func:`~supervision.dataset.formats.coco.load_coco_annotations` and
+    :meth:`~supervision.dataset.core.DetectionDataset.from_coco` call this function
+    directly, so the omitted-rasterizer warning always sits the same number of
+    frames above their caller.
+    """
+    _validate_mask_rasterizer(mask_rasterizer)
     coco_data = read_json_file(file_path=annotations_path)
+    coco_images = coco_data["images"]
+    coco_annotations_groups = group_coco_annotations_by_image_id(
+        coco_annotations=coco_data["annotations"]
+    )
+    # Annotations whose image_id is not listed under "images" are never loaded, so
+    # only listed images' annotations can make the omitted rasterizer matter.
+    loaded_annotations = [
+        annotation
+        for coco_image in coco_images
+        for annotation in coco_annotations_groups.get(coco_image["id"], [])
+    ]
+    resolved_rasterizer = _resolve_mask_rasterizer(mask_rasterizer, loaded_annotations)
+    if resolved_rasterizer == "pycocotools":
+        # Check the extra before any image is processed, even for files with no
+        # polygon to rasterize, so opting in without it always fails the same way.
+        _require_pycocotools()
     classes = coco_categories_to_classes(coco_categories=coco_data["categories"])
 
     class_index_mapping = build_coco_class_index_mapping(
         coco_categories=coco_data["categories"], target_classes=classes
-    )
-
-    coco_images = coco_data["images"]
-    coco_annotations_groups = group_coco_annotations_by_image_id(
-        coco_annotations=coco_data["annotations"]
     )
 
     images = []
@@ -601,6 +942,7 @@ def load_coco_annotations(
             resolution_wh=(image_width, image_height),
             with_masks=with_masks,
             use_iscrowd=use_iscrowd,
+            mask_rasterizer=resolved_rasterizer,
         )
 
         annotation = map_detections_class_id(

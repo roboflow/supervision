@@ -8,7 +8,7 @@ import pytest
 
 import supervision as sv
 from supervision import _cv2 as cv2
-from supervision.detection.utils import internal
+from supervision.detection.inference import adapters
 
 
 def _mask(shape: tuple[int, int], pattern: str) -> np.ndarray:
@@ -259,7 +259,7 @@ class TestDetectionsFromReducedRle:
 
         with (
             patch.object(
-                internal, "rle_to_mask", side_effect=AssertionError("dense decode")
+                adapters, "rle_to_mask", side_effect=AssertionError("dense decode")
             ),
             patch.object(
                 sv.CompactMask, "from_dense", side_effect=AssertionError("dense encode")

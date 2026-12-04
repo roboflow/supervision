@@ -7,14 +7,18 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import numpy.typing as npt
 
-from supervision.dataset.utils import check_no_basename_collisions
+from supervision.dataset.utils import (
+    _check_class_index,
+    _index_class_names,
+    approximate_mask_with_polygons,
+    check_no_basename_collisions,
+)
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import (
-    mask_to_polygons,
+from supervision.detection.shapes.converters import (
     polygon_to_mask,
     polygon_to_xyxy,
 )
-from supervision.utils.file import (
+from supervision.io.file import (
     list_files_with_extensions,
     read_json_file,
     save_json_file,
@@ -64,7 +68,8 @@ def labelme_shapes_to_detections(
     resolution_wh: tuple[int, int],
     with_masks: bool,
 ) -> Detections:
-    """Convert a single image's LabelMe shapes into ``Detections``.
+    """Convert a single image's LabelMe shapes into
+    :class:`~supervision.detection.core.Detections`.
 
     Only ``rectangle`` and ``polygon`` shapes are imported; other shape types
     (``circle``, ``line``, ``point``, ``linestrip``) are skipped with a warning.
@@ -80,13 +85,13 @@ def labelme_shapes_to_detections(
         with_masks: If ``True``, produce a binary mask for every detection.
 
     Returns:
-        A :class:`Detections` instance with ``xyxy``, ``class_id``, and
-        optionally ``mask`` populated.
+        A :class:`~supervision.detection.core.Detections` instance with
+        ``xyxy``, ``class_id``, and optionally ``mask`` populated.
 
     Raises:
-        ValueError: If a shape is missing its ``label`` or ``points`` field,
-            if a ``polygon`` has fewer than 3 points, or a ``rectangle`` has
-            fewer than 2 points.
+        ValueError: If a shape is missing its ``label`` or ``points`` field.
+        ValueError: If a ``polygon`` has fewer than 3 points.
+        ValueError: If a ``rectangle`` has fewer than 2 points.
 
     Warns:
         UserWarning: When unsupported shape types are encountered and skipped.
@@ -180,7 +185,8 @@ def load_labelme_annotations(
     annotations_directory_path: str,
     force_masks: bool = False,
 ) -> tuple[list[str], list[str], dict[str, Detections]]:
-    """Load LabelMe annotations and convert them to ``Detections``.
+    """Load LabelMe annotations and convert them to
+    :class:`~supervision.detection.core.Detections`.
 
     LabelMe stores one JSON file per image, each containing a list of ``shapes``.
     ``rectangle`` shapes become bounding boxes; ``polygon`` shapes become masks
@@ -207,9 +213,10 @@ def load_labelme_annotations(
 
     Raises:
         ValueError: If an annotation's ``imagePath`` is missing, empty, or
-            resolves to ``..`` or ``.``; if two annotation files reference the
-            same image basename; or if a polygon mask is requested for a file
-            missing ``imageWidth`` / ``imageHeight``.
+            resolves to ``..`` or ``.``.
+        ValueError: If two annotation files reference the same image basename.
+        ValueError: If a polygon mask is requested for a file missing
+            ``imageWidth`` / ``imageHeight``.
 
     Examples:
         ```python
@@ -238,16 +245,13 @@ def load_labelme_annotations(
         for annotation_path in annotation_paths
     ]
 
-    classes = sorted(
-        {
-            shape.get("label")
-            for entry in entries
-            for shape in entry.get("shapes", [])
-            if shape.get("shape_type") in SUPPORTED_SHAPE_TYPES
-        }
-        - {None}
-    )
-    class_to_index = {class_name: index for index, class_name in enumerate(classes)}
+    class_names = {
+        shape.get("label")
+        for entry in entries
+        for shape in entry.get("shapes", [])
+        if shape.get("shape_type") in SUPPORTED_SHAPE_TYPES
+    } - {None}
+    classes, class_to_index = _index_class_names(class_names)
 
     image_paths: list[str] = []
     annotations: dict[str, Detections] = {}
@@ -321,12 +325,15 @@ def _build_shape(
 def detections_to_labelme_shapes(
     detections: Detections, classes: list[str]
 ) -> list[LabelMeDict]:
-    """Convert ``Detections`` into a list of LabelMe shape dicts.
+    """Convert :class:`~supervision.detection.core.Detections` into a list of LabelMe
+    shape dicts.
 
     Masked detections are exported as ``polygon`` shapes (one per connected
-    component); box-only detections — and masked detections whose mask yields no
-    polygon contour (e.g. an empty or sub-pixel mask) — are exported as
-    ``rectangle`` shapes, so no detection is silently dropped.
+    component, with each hole spliced into its outer contour by a zero-width seam
+    rather than exported as a shape of its own); box-only detections — and masked
+    detections whose mask yields no polygon contour (e.g. an empty or sub-pixel
+    mask) — are exported as ``rectangle`` shapes, so no detection is silently
+    dropped.
     Disconnected components of one mask share a ``group_id`` unique to that
     detection within the image.
 
@@ -338,8 +345,8 @@ def detections_to_labelme_shapes(
         A list of LabelMe shape dicts ready to embed in a ``.json`` annotation.
 
     Raises:
-        ValueError: If ``detections.class_id`` is ``None`` or if any
-            ``class_id`` value is out of range for ``classes``.
+        ValueError: If ``detections.class_id`` is ``None``.
+        ValueError: If any ``class_id`` value is out of range for ``classes``.
     """
     class_ids = detections.class_id
     if class_ids is None:
@@ -351,15 +358,11 @@ def detections_to_labelme_shapes(
     shapes: list[LabelMeDict] = []
     for index in range(len(detections)):
         class_index = int(class_ids[index])
-        if class_index < 0 or class_index >= len(classes):
-            raise ValueError(
-                f"class_id {class_index} at detection index {index} is out of "
-                f"range for classes list of length {len(classes)}."
-            )
+        _check_class_index(class_index, index, len(classes))
         label = classes[class_index]
         if masks is not None:
             mask_arr = np.asarray(masks[index], dtype=np.bool_)
-            polygons = mask_to_polygons(mask_arr)
+            polygons = approximate_mask_with_polygons(mask=mask_arr, bridge_holes=True)
         else:
             polygons = []
         if polygons:
@@ -380,12 +383,13 @@ def save_labelme_annotations(
     dataset: DetectionDataset,
     annotations_directory_path: str,
 ) -> None:
-    """Export a ``DetectionDataset`` to per-image LabelMe ``.json`` files.
+    """Export a :class:`~supervision.dataset.core.DetectionDataset` to per-image LabelMe
+    ``.json`` files.
 
     Image dimensions are read from grayscale or color arrays without changing pixels.
 
     Args:
-        dataset: The ``DetectionDataset`` to write.
+        dataset: The :class:`~supervision.dataset.core.DetectionDataset` to write.
         annotations_directory_path: Directory where the LabelMe ``.json`` files
             are written (created if it does not exist).
 

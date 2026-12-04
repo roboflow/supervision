@@ -6,7 +6,11 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
+import numpy as np
+import numpy.typing as npt
+
 from supervision.draw.color import LEGACY_COLOR_PALETTE
+from supervision.metrics.utils.utils import ensure_pandas_installed
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -41,6 +45,87 @@ def _append_object_size_plot_details(
         labels.extend(f"{name}: {metric_label}" for metric_label in metric_labels)
         values.extend(value_getter(object_sizes))
         colors.extend([LEGACY_COLOR_PALETTE[palette_index]] * len(metric_labels))
+
+
+def _mean_valid_score(scores: npt.NDArray[np.float64]) -> float:
+    """Average the scores that are not the `-1` sentinel, or return `-1`."""
+    valid_scores = scores[scores > -1]
+    if len(valid_scores) > 0:
+        return float(valid_scores.mean())
+    return -1
+
+
+def _scores_to_pandas(
+    scores: dict[str, float],
+    object_sizes: list[tuple[str, MetricResult | None]],
+) -> pd.DataFrame:
+    """Build a one-row DataFrame of scores and prefixed per-size scores.
+
+    Args:
+        scores: Column name to score for the overall result.
+        object_sizes: `(prefix, result)` pairs; each present result's own
+            :meth:`~supervision.metrics.core.MetricResult.to_pandas` columns are
+            added as `{prefix}_{column}`.
+
+    Returns:
+        A DataFrame with a single row.
+    """
+    ensure_pandas_installed()
+    import pandas as pd
+
+    pandas_data: dict[str, object] = dict(scores)
+    for prefix, result in object_sizes:
+        if result is None:
+            continue
+        for key, value in result.to_pandas().items():
+            pandas_data[f"{prefix}_{key}"] = value
+    return pd.DataFrame(pandas_data, index=[0])
+
+
+def _score_bar_label(value: float, *, has_sentinel: bool) -> tuple[str, float]:
+    """Return the text of a score bar label and the height to draw it at.
+
+    When `has_sentinel` is set, a `-1` score means the metric is undefined, for example
+    without targets, so it reads `N/A` just above the axis instead of a numeric label
+    below the visible `[0, 1]` range.
+    """
+    if has_sentinel and value == -1:
+        return "N/A", 0.02
+    return f"{value:.2f}", value + 0.02
+
+
+def _show_bar_plot(details: PlotDetails) -> None:
+    """Draw score bars with their values on a `[0, 1]` axis and show them.
+
+    Every caller reports undefined scores as `-1`, so such bars are labelled `N/A`.
+    """
+    from matplotlib import pyplot as plt
+    from matplotlib import rc_context
+
+    with rc_context({"font.family": "monospace"}):
+        _, ax = plt.subplots(figsize=(10, 6))
+        ax.set_ylim(0, 1)
+        ax.set_ylabel("Value", fontweight="bold")
+        ax.set_title(details.title, fontweight="bold")
+
+        x_positions = range(len(details.labels))
+        bars = ax.bar(x_positions, details.values, color=details.colors, align="center")
+
+        ax.set_xticks(x_positions)
+        ax.set_xticklabels(details.labels, rotation=45, ha="right")
+
+        for bar in bars:
+            label, label_y = _score_bar_label(bar.get_height(), has_sentinel=True)
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                label_y,
+                label,
+                ha="center",
+                va="bottom",
+            )
+
+    plt.tight_layout()
+    plt.show()
 
 
 @dataclass

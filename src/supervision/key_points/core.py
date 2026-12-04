@@ -3,36 +3,66 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
 import numpy as np
 import numpy.typing as npt
 
-from supervision.config import CLASS_NAME_DATA_FIELD, HANDEDNESS_SCORE_DATA_FIELD
-from supervision.detection.core import Detections
-from supervision.detection.utils._typing import (
-    _DetectionDataType,
-    _DetectionDataValueType,
+from supervision.config import (
+    CLASS_NAME_DATA_FIELD,
+    HANDEDNESS_SCORE_DATA_FIELD,
+    KEYPOINT_ALIGNED_DATA_FIELDS,
+    KEYPOINT_COVARIANCE_DATA_FIELD,
 )
-from supervision.detection.utils.internal import (
+from supervision.detection._data import (
     get_data_item,
     is_data_equal,
     merge_data,
 )
-from supervision.detection.utils.iou_and_nms import (
-    OverlapMetric,
-    box_non_max_suppression,
+from supervision.detection.core import Detections
+from supervision.detection.overlap.iou import OverlapMetric
+from supervision.detection.overlap.nms import _box_non_max_suppression
+from supervision.detection.shapes._typing import (
+    _DetectionDataType,
+    _DetectionDataValueType,
+    _is_bool_list,
+    _is_scalar_row_index,
 )
-from supervision.utils.internal import warn_deprecated
-from supervision.validators import _validate_keypoints_fields
+from supervision.utils.internal import _to_numpy
+from supervision.validators import _validate_data, _validate_keypoints_fields
 
 logger = logging.getLogger(__name__)
 
+if TYPE_CHECKING:
+    _AnyInteger: TypeAlias = np.integer[Any]
+else:
+    try:
+        _AnyInteger = np.integer[Any]
+    except TypeError:  # NumPy < 1.22 cannot subscript scalar types.
+        _AnyInteger = np.integer
+
+
+def _is_joint_aligned_covariance(
+    value: _DetectionDataValueType, shape: tuple[int, int]
+) -> bool:
+    """Recognize per-joint covariance without reinterpreting per-object metadata."""
+    try:
+        return np.asarray(value).shape == (*shape, 2, 2)
+    except ValueError:
+        return False
+
+
 Index1D = (
-    int | slice | list[int] | list[bool] | npt.NDArray[np.int_] | npt.NDArray[np.bool_]
+    int
+    | _AnyInteger
+    | slice
+    | list[int]
+    | list[bool]
+    | npt.NDArray[np.int_]
+    | npt.NDArray[np.bool_]
 )
 Index2D = tuple[Index1D, Index1D]
-_RowIndexInput = int | np.integer[Any] | npt.NDArray[np.generic] | list[Any] | slice
+_RowIndexInput = int | _AnyInteger | npt.NDArray[np.generic] | list[Any] | slice
 _NormalizedRowIndex = npt.NDArray[np.generic] | list[Any] | slice
 
 
@@ -115,28 +145,33 @@ def _normalize_row_index(
     - list of bool                     -> np.flatnonzero(np.array(i))
     - slice, list of ints, 1-D ndarray -> returned as-is
     """
-    if isinstance(i, (int, np.integer)):
-        return cast(_NormalizedRowIndex, np.array([int(i)]))
-    if isinstance(i, np.ndarray) and i.dtype == bool:
-        return cast(_NormalizedRowIndex, np.flatnonzero(i.ravel()))
-    if isinstance(i, np.ndarray) and i.ndim == 0:
-        return cast(_NormalizedRowIndex, i.reshape(1))
-    if isinstance(i, list) and i and all(isinstance(x, bool) for x in i):
-        return cast(_NormalizedRowIndex, np.flatnonzero(np.array(i)))
-    return i
+    if isinstance(i, np.ndarray):
+        if i.dtype == bool:
+            return np.flatnonzero(i.ravel())
+        if i.ndim == 0:
+            return i.reshape(1)
+        return i
+    if isinstance(i, list):
+        if i and all(isinstance(x, bool) for x in i):
+            return np.flatnonzero(np.array(i))
+        return i
+    if _is_scalar_row_index(i):
+        return np.array([int(i)])
+    return cast(_NormalizedRowIndex, i)
 
 
 @dataclass(init=False)
 class KeyPoints:
-    """The `sv.KeyPoints` class in the Supervision library standardizes results from
-    various keypoint detection and pose estimation models into a consistent format. This
-    class simplifies data manipulation and filtering, providing a uniform API for
+    """The :class:`~supervision.key_points.core.KeyPoints` class standardizes results
+    from various keypoint detection and pose estimation models into a consistent format.
+    This class simplifies data manipulation and filtering, providing a uniform API for
     integration with Supervision [keypoints annotators](/latest/keypoint/annotators).
 
     === "RF-DETR"
 
         [RF-DETR](https://github.com/roboflow/rf-detr) keypoint models return
-        `sv.KeyPoints` directly from `model.predict()` — no additional
+        :class:`~supervision.key_points.core.KeyPoints` directly from
+        `model.predict()` — no additional
         conversion is needed.
 
         ```python
@@ -147,13 +182,15 @@ class KeyPoints:
         image = cv2.imread("<SOURCE_IMAGE_PATH>")
         model = RFDETRKeypointPreview()
 
-        key_points = model.predict(image)
+        # cv2 loads BGR; RF-DETR expects RGB.
+        key_points = model.predict(image[:, :, ::-1])
         ```
 
     === "Ultralytics"
 
-        Use [`sv.KeyPoints.from_ultralytics`](/latest/keypoint/core/#supervision.key_points.core.KeyPoints.from_ultralytics)
-        method, which accepts [YOLOv8-pose](https://docs.ultralytics.com/models/yolov8/), [YOLO11-pose](https://docs.ultralytics.com/models/yolo11/)
+        Use :meth:`~supervision.key_points.core.KeyPoints.from_ultralytics`,
+        which accepts [YOLOv8-pose](https://docs.ultralytics.com/models/yolov8/),
+        [YOLO11-pose](https://docs.ultralytics.com/models/yolo11/)
         [pose](https://docs.ultralytics.com/tasks/pose/) result.
 
         ```python
@@ -170,7 +207,7 @@ class KeyPoints:
 
     === "Inference"
 
-        Use [`sv.KeyPoints.from_inference`](/latest/keypoint/core/#supervision.key_points.core.KeyPoints.from_inference)
+        Use :meth:`~supervision.key_points.core.KeyPoints.from_inference`
         method, which accepts [Inference](https://inference.roboflow.com/) pose result.
 
         ```python
@@ -187,7 +224,7 @@ class KeyPoints:
 
     === "MediaPipe"
 
-        Use [`sv.KeyPoints.from_mediapipe`](/latest/keypoint/core/#supervision.key_points.core.KeyPoints.from_mediapipe)
+        Use :meth:`~supervision.key_points.core.KeyPoints.from_mediapipe`
         method, which accepts [MediaPipe](https://github.com/google-ai-edge/mediapipe)
         pose result.
 
@@ -220,8 +257,8 @@ class KeyPoints:
 
     === "Transformers"
 
-        Use [`sv.KeyPoints.from_transformers`](/latest/keypoint/core/#supervision.key_points.core.KeyPoints.from_transformers)
-        method, which accepts [ViTPose](https://huggingface.co/docs/transformers/en/model_doc/vitpose) result.
+        Use :meth:`~supervision.key_points.core.KeyPoints.from_transformers`
+        method, which accepts [ViTPose](https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/vitpose) result.
 
         ```python
         from PIL import Image
@@ -266,7 +303,9 @@ class KeyPoints:
             outputs = pose_estimation_model(**inputs)
 
         results = pose_estimation_processor.post_process_pose_estimation(outputs, boxes=[boxes])
-        key_point = sv.KeyPoints.from_transformers(results[0])
+        key_point = sv.KeyPoints.from_transformers(
+            results[0], num_keypoints=len(pose_estimation_model.config.id2label)
+        )
         ```
 
     Attributes:
@@ -286,10 +325,14 @@ class KeyPoints:
         data: A dictionary containing additional
             data where each key is a string representing the data type, and the value
             is either a NumPy array or a list of corresponding data of length `n`
-            (one entry per detected object).
+            (one entry per detected object), or a zero-dimensional NumPy array
+            containing data shared across objects. Scalar arrays are preserved by
+            object selection, but :meth:`~supervision.key_points.core.KeyPoints.merge`
+            does not support them. Keypoint-aligned data fields require an array with
+            both object and keypoint dimensions.
     """  # noqa: E501 // docs
 
-    xy: npt.NDArray[np.float32]
+    xy: npt.NDArray[np.floating[Any]]
     class_id: npt.NDArray[np.int_] | None = None
     keypoint_confidence: npt.NDArray[np.float32] | None = None
     detection_confidence: npt.NDArray[np.float32] | None = None
@@ -298,14 +341,12 @@ class KeyPoints:
 
     def __init__(
         self,
-        xy: npt.NDArray[np.float32],
+        xy: npt.NDArray[np.floating[Any]],
         class_id: npt.NDArray[np.int_] | None = None,
         keypoint_confidence: npt.NDArray[np.float32] | None = None,
         detection_confidence: npt.NDArray[np.float32] | None = None,
         visible: npt.NDArray[np.bool_] | None = None,
         data: _DetectionDataType | None = None,
-        *,
-        confidence: npt.NDArray[np.float32] | None = None,
     ) -> None:
         """Initialize KeyPoints.
 
@@ -320,27 +361,7 @@ class KeyPoints:
                 keypoints. Defaults to None.
             data: Dictionary of additional per-detection data arrays.
                 Defaults to an empty dict.
-            confidence: Deprecated since `0.29.0`, removed in `0.32.0`.
-                Use ``keypoint_confidence`` instead. Raises ``ValueError``
-                if passed together with ``keypoint_confidence``.
-
-        Raises:
-            ValueError: If both ``confidence`` and ``keypoint_confidence``
-                are provided.
         """
-        if confidence is not None:
-            if keypoint_confidence is not None:
-                raise ValueError(
-                    "Cannot pass both 'confidence' and 'keypoint_confidence'. "
-                    "'confidence' is deprecated — use 'keypoint_confidence' only."
-                )
-            warn_deprecated(
-                "'confidence' parameter in `KeyPoints()` is deprecated since "
-                "`0.29.0` and will be removed in `0.32.0`. Use "
-                "'keypoint_confidence' instead."
-            )
-            keypoint_confidence = confidence
-
         self.xy = xy
         self.class_id = class_id
         self.keypoint_confidence = keypoint_confidence
@@ -359,28 +380,32 @@ class KeyPoints:
             data=self.data,
         )
 
-    @property
-    def confidence(self) -> npt.NDArray[np.float32] | None:
-        """Deprecated since 0.29.0.
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Assign an attribute, rejecting the ``confidence`` name removed in `0.32.0`.
 
-        Use ``keypoint_confidence`` instead.
+        Without this guard, ``key_points.confidence = ...`` would silently create a
+        detached attribute that nothing reads, so code written for earlier releases
+        would keep running while its confidence update is ignored. Reading
+        ``confidence`` raises the default :class:`AttributeError`.
+
+        Args:
+            name: Name of the attribute to assign.
+            value: Value to assign.
+
+        Raises:
+            AttributeError: If ``name`` is ``"confidence"``; assign
+                ``keypoint_confidence`` instead.
         """
-        warn_deprecated(
-            "'KeyPoints.confidence' is deprecated since 0.29.0 and will be "
-            "removed in 0.32.0. Use 'KeyPoints.keypoint_confidence' instead."
-        )
-        return self.keypoint_confidence
-
-    @confidence.setter
-    def confidence(self, value: npt.NDArray[np.float32] | None) -> None:
-        warn_deprecated(
-            "'KeyPoints.confidence' is deprecated since 0.29.0 and will be "
-            "removed in 0.32.0. Use 'KeyPoints.keypoint_confidence' instead."
-        )
-        self.keypoint_confidence = value
+        if name == "confidence":
+            raise AttributeError(
+                "'KeyPoints.confidence' was removed in `0.32.0`. "
+                "Assign 'KeyPoints.keypoint_confidence' instead."
+            )
+        super().__setattr__(name, value)
 
     def __len__(self) -> int:
-        """Returns the number of objects in the `sv.KeyPoints` object.
+        """Returns the number of objects in the
+        :class:`~supervision.key_points.core.KeyPoints` object.
 
         Returns:
             The number of objects.
@@ -402,7 +427,7 @@ class KeyPoints:
         self,
     ) -> Iterator[
         tuple[
-            npt.NDArray[np.float32],
+            npt.NDArray[np.floating[Any]],
             npt.NDArray[np.float32] | None,
             npt.NDArray[np.int_] | None,
             _DetectionDataType,
@@ -439,24 +464,41 @@ class KeyPoints:
         )
 
     @classmethod
-    def from_inference(cls, inference_result: Any) -> KeyPoints:
+    def from_inference(
+        cls, inference_result: Any, *, num_keypoints: int | None = None
+    ) -> KeyPoints:
         """
-        Create a `sv.KeyPoints` object from the [Roboflow](https://roboflow.com/)
+        Create a :class:`~supervision.key_points.core.KeyPoints` object from the
+        [Roboflow](https://roboflow.com/)
         API inference result or the [Inference](https://inference.roboflow.com/)
         package results.
 
         Args:
             inference_result: The result from the
                 Roboflow API or Inference package containing predictions with keypoints.
+            num_keypoints: Full skeleton size, when known. Inference leaves out key
+                points scored below the request's `keypoint_confidence`, so without
+                it the key point axis ends at the largest key point index any
+                object kept. Supply it to keep trailing key points that every
+                object lost, so frames load with the same number of key points,
+                including when no objects are detected.
 
         Returns:
-            A `sv.KeyPoints` object containing the keypoint coordinates, class IDs,
+            A :class:`~supervision.key_points.core.KeyPoints` object containing
+            the keypoint coordinates, class IDs,
                 class names, and per-keypoint confidences when supplied by the
                 source result. `detection_confidence` is populated only when every
                 prediction has a non-`None` object confidence; if any prediction
                 omits it or sets it to `None`, the field is `None` for the batch and
                 `as_detections()` uses keypoint-confidence means for all predictions.
-                Two-value keypoints have `keypoint_confidence=None`.
+                Two-value keypoints have `keypoint_confidence=None`. Omitted key
+                points are zero-filled slots.
+
+        Raises:
+            ValueError: If `inference_result` is a list.
+            ValueError: If `num_keypoints` is not positive.
+            ValueError: If `num_keypoints` cannot contain the retained key point
+                indices.
 
         Examples:
             ```python
@@ -483,7 +525,7 @@ class KeyPoints:
             )
 
             result = client.infer(image, model_id="<POSE_MODEL_ID>")
-            key_points = sv.KeyPoints.from_inference(result)
+            key_points = sv.KeyPoints.from_inference(result, num_keypoints=17)
             ```
         """
         if isinstance(inference_result, list):
@@ -491,13 +533,22 @@ class KeyPoints:
                 "from_inference() operates on a single result at a time."
                 "You can retrieve it like so:  inference_result = model.infer(image)[0]"
             )
+        if num_keypoints is not None and num_keypoints <= 0:
+            raise ValueError("num_keypoints must be positive.")
 
         if hasattr(inference_result, "dict"):
             inference_result = inference_result.dict(exclude_none=True, by_alias=True)
         elif hasattr(inference_result, "json"):
             inference_result = inference_result.json()
         if not inference_result.get("predictions"):
-            return cls.empty()
+            if num_keypoints is None:
+                return cls.empty()
+            return cls(
+                xy=np.empty((0, num_keypoints, 2), dtype=np.float32),
+                class_id=np.array([], dtype=int),
+                keypoint_confidence=np.empty((0, num_keypoints), dtype=np.float32),
+                detection_confidence=np.array([], dtype=np.float32),
+            )
 
         predictions = inference_result["predictions"]
 
@@ -518,6 +569,10 @@ class KeyPoints:
             (max(object_slots) + 1 for object_slots in slots if object_slots),
             default=0,
         )
+        if num_keypoints is not None:
+            if keypoint_count > num_keypoints:
+                raise ValueError("num_keypoints must include all retained key points.")
+            keypoint_count = num_keypoints
 
         xy = np.zeros((len(predictions), keypoint_count, 2), dtype=np.float32)
         confidence = np.zeros((len(predictions), keypoint_count), dtype=np.float32)
@@ -553,7 +608,7 @@ class KeyPoints:
         cls, mediapipe_results: Any, resolution_wh: tuple[int, int]
     ) -> KeyPoints:
         """
-        Creates a `sv.KeyPoints` instance from a
+        Creates a :class:`~supervision.key_points.core.KeyPoints` instance from a
         [MediaPipe](https://github.com/google-ai-edge/mediapipe)
         pose, face, or hand landmark detection inference result.
 
@@ -566,7 +621,8 @@ class KeyPoints:
                 resolution of the frame.
 
         Returns:
-            A `sv.KeyPoints` object containing the keypoint coordinates and
+            A :class:`~supervision.key_points.core.KeyPoints` object containing
+            the keypoint coordinates and
                 confidences of each keypoint.
 
         !!! tip
@@ -767,14 +823,16 @@ class KeyPoints:
     @classmethod
     def from_ultralytics(cls, ultralytics_results: Any) -> KeyPoints:
         """
-        Creates a `sv.KeyPoints` instance from a
+        Creates a :class:`~supervision.key_points.core.KeyPoints` instance from a
         [YOLOv8](https://github.com/ultralytics/ultralytics) pose inference result.
 
         Args:
-            ultralytics_results: The output Results instance from YOLOv8.
+            ultralytics_results: The output Results instance from YOLOv8,
+                with tensor or NumPy properties (including `Results.numpy()`).
 
         Returns:
-            A `sv.KeyPoints` object containing the keypoint coordinates, class IDs,
+            A :class:`~supervision.key_points.core.KeyPoints` object containing
+            the keypoint coordinates, class IDs,
                 class names, detection confidences, and confidences of each keypoint.
 
         Examples:
@@ -790,18 +848,18 @@ class KeyPoints:
             key_points = sv.KeyPoints.from_ultralytics(result)
             ```
         """
-        if ultralytics_results.keypoints.xy.numel() == 0:
+        xy = _to_numpy(ultralytics_results.keypoints.xy)
+        if xy.size == 0:
             return cls.empty()
 
-        xy = ultralytics_results.keypoints.xy.cpu().numpy()
-        class_id = ultralytics_results.boxes.cls.cpu().numpy().astype(int)
+        class_id = _to_numpy(ultralytics_results.boxes.cls).astype(int)
         class_names = np.array([ultralytics_results.names[i] for i in class_id])
 
         # Models trained with a two-value `kpt_shape` report no per-keypoint
         # visibility, and Ultralytics exposes `keypoints.conf` as `None` for them.
         keypoints_conf = ultralytics_results.keypoints.conf
-        confidence = None if keypoints_conf is None else keypoints_conf.cpu().numpy()
-        detection_confidence = ultralytics_results.boxes.conf.cpu().numpy()
+        confidence = None if keypoints_conf is None else _to_numpy(keypoints_conf)
+        detection_confidence = _to_numpy(ultralytics_results.boxes.conf)
         data: _DetectionDataType = {CLASS_NAME_DATA_FIELD: class_names}
         return cls(
             xy=xy,
@@ -814,15 +872,17 @@ class KeyPoints:
     @classmethod
     def from_yolo_nas(cls, yolo_nas_results: Any) -> KeyPoints:
         """
-        Create a `sv.KeyPoints` instance from a [YOLO-NAS](https://github.com/Deci-AI/super-gradients/blob/master/YOLONAS-POSE.md)
+        Create a :class:`~supervision.key_points.core.KeyPoints` instance from a
+        [YOLO-NAS](https://github.com/Deci-AI/super-gradients/blob/master/YOLONAS-POSE.md)
         pose inference results.
 
         Args:
             yolo_nas_results: The output object from YOLO NAS.
 
         Returns:
-            A `sv.KeyPoints` object containing the keypoint coordinates, class IDs,
-                and class names, and confidences of each keypoint.
+            A :class:`~supervision.key_points.core.KeyPoints` object containing
+            the keypoint coordinates, class IDs,
+                class names, detection confidences, and confidences of each keypoint.
 
         Examples:
             ```python
@@ -846,6 +906,7 @@ class KeyPoints:
 
         xy = yolo_nas_results.prediction.poses[:, :, :2]
         confidence = yolo_nas_results.prediction.poses[:, :, 2]
+        detection_confidence = yolo_nas_results.prediction.scores
 
         # yolo_nas_results treats params differently.
         # prediction.labels may not exist, whereas class_names might be None
@@ -865,6 +926,7 @@ class KeyPoints:
         return cls(
             xy=xy,
             keypoint_confidence=confidence,
+            detection_confidence=detection_confidence,
             class_id=class_id,
             data=data,
         )
@@ -872,7 +934,7 @@ class KeyPoints:
     @classmethod
     def from_detectron2(cls, detectron2_results: Any) -> KeyPoints:
         """
-        Create a `sv.KeyPoints` object from the
+        Create a :class:`~supervision.key_points.core.KeyPoints` object from the
         [Detectron2](https://github.com/facebookresearch/detectron2) inference result.
 
         Args:
@@ -880,7 +942,8 @@ class KeyPoints:
                 Detectron2 model containing instances with prediction data.
 
         Returns:
-            A `sv.KeyPoints` object containing the keypoint coordinates, class IDs,
+            A :class:`~supervision.key_points.core.KeyPoints` object containing
+            the keypoint coordinates, class IDs,
                 detection confidences, and confidences of each keypoint.
 
         Examples:
@@ -924,20 +987,40 @@ class KeyPoints:
             return cls.empty()
 
     @classmethod
-    def from_transformers(cls, transformers_results: Any) -> KeyPoints:
+    def from_transformers(
+        cls, transformers_results: Any, *, num_keypoints: int | None = None
+    ) -> KeyPoints:
         """
-        Create a `sv.KeyPoints` object from the
+        Create a :class:`~supervision.key_points.core.KeyPoints` object from the
         [Transformers](https://github.com/huggingface/transformers) inference result.
 
         Args:
             transformers_results: The per-image output of a Transformers pose
                 post-processor: a list with one dict of prediction data per
                 detected pose. An empty list means no poses were detected.
+            num_keypoints: Full skeleton size, when known. Supply this to retain
+                trailing joints removed by confidence filtering. Defaults to the
+                largest retained joint label plus one. A pose with no retained
+                joints is kept as zero-filled slots when this is supplied.
 
         Returns:
-            A `sv.KeyPoints` object containing the keypoint coordinates, class IDs,
-                class names, and confidences of each keypoint. An empty
-                `transformers_results` returns `KeyPoints.empty()`.
+            A :class:`~supervision.key_points.core.KeyPoints` object containing
+            the keypoint coordinates and confidences of each pose. Every pose has
+                class ID `0`: the post-processor estimates poses for boxes of one
+                object category and reports no class of its own. An empty
+                `transformers_results` returns
+                :meth:`~supervision.key_points.core.KeyPoints.empty`.
+                Joint `labels` retain their skeleton indices after confidence
+                filtering. Missing slots have zero coordinates and confidence;
+                the joint axis ends at the largest retained label unless
+                `num_keypoints` is supplied. Results without `labels` use their
+                keypoint list order.
+
+        Raises:
+            ValueError: If `num_keypoints` is not positive.
+            ValueError: If `num_keypoints` cannot contain the retained joint
+                labels.
+            ValueError: If a pose has a negative or repeated joint label.
 
         Examples:
             ```python
@@ -983,32 +1066,61 @@ class KeyPoints:
                 outputs = pose_estimation_model(**inputs)
 
             results = pose_estimation_processor.post_process_pose_estimation(outputs, boxes=[boxes])
-            key_point = sv.KeyPoints.from_transformers(results[0])
+            key_point = sv.KeyPoints.from_transformers(
+                results[0], num_keypoints=len(pose_estimation_model.config.id2label)
+            )
             ```
 
         """  # noqa: E501 // docs
+
+        if num_keypoints is not None and num_keypoints <= 0:
+            raise ValueError("num_keypoints must be positive.")
 
         if len(transformers_results) == 0:
             return cls.empty()
 
         if "keypoints" in transformers_results[0]:
-            if transformers_results[0]["keypoints"].cpu().numpy().size == 0:
-                return cls.empty()
 
-            result_data = [
-                (
-                    result["keypoints"].cpu().numpy(),
-                    result["scores"].cpu().numpy(),
+            def pose_to_numpy(value: Any) -> npt.NDArray[Any]:
+                """Detach tensor inputs while preserving NumPy pose arrays."""
+                return _to_numpy(value.detach() if hasattr(value, "detach") else value)
+
+            result_data = []
+            for result in transformers_results:
+                points = pose_to_numpy(result["keypoints"])
+                labels = (
+                    pose_to_numpy(result["labels"])
+                    if "labels" in result
+                    else np.arange(len(points))
                 )
-                for result in transformers_results
-            ]
-
-            xy, scores = zip(*result_data)
+                # Labels index the joint axis directly: NumPy would wrap a negative
+                # label onto a valid joint, and a repeated label would overwrite an
+                # earlier prediction for the same joint.
+                if np.any(labels < 0):
+                    raise ValueError("Joint labels must be non-negative.")
+                if np.unique(labels).size != labels.size:
+                    raise ValueError("Joint labels must not repeat within a pose.")
+                result_data.append((points, pose_to_numpy(result["scores"]), labels))
+            keypoint_count = max(
+                (int(labels.max()) + 1 for _, _, labels in result_data if labels.size),
+                default=0,
+            )
+            if num_keypoints is not None:
+                if keypoint_count > num_keypoints:
+                    raise ValueError("num_keypoints must include all retained joints.")
+                keypoint_count = num_keypoints
+            if keypoint_count == 0:
+                return cls.empty()
+            xy = np.zeros((len(result_data), keypoint_count, 2), dtype=np.float32)
+            scores = np.zeros((len(result_data), keypoint_count), dtype=np.float32)
+            for index, (points, confidence, labels) in enumerate(result_data):
+                xy[index, labels] = points
+                scores[index, labels] = confidence
 
             return cls(
-                xy=np.stack(xy).astype(np.float32),
-                keypoint_confidence=np.stack(scores).astype(np.float32),
-                class_id=np.arange(len(xy)).astype(int),
+                xy=xy,
+                keypoint_confidence=scores,
+                class_id=np.zeros(len(xy), dtype=int),
             )
         else:
             return cls.empty()
@@ -1018,19 +1130,21 @@ class KeyPoints:
 
         This method selects the **same set of keypoints from every object**, so
         every row of `mask` must contain the same number of `True` values.  The
-        result is a new `KeyPoints` whose keypoint count is that uniform `k`.
+        result is a new :class:`~supervision.key_points.core.KeyPoints` whose
+        keypoint count is that uniform `k`.
 
         This is suitable for use cases such as *"keep only the left-side joints for
         all persons"* — where the selected joint indices are identical across objects.
 
         It is **not** suitable for per-object confidence filtering
-        (`kp[kp.confidence > 0.5]`) when the threshold yields a different number of
-        passing keypoints per object, because NumPy cannot represent a ragged
+        (`kp[kp.keypoint_confidence > 0.5]`) when the threshold yields a different
+        number of passing keypoints per object, because NumPy cannot represent a ragged
         `(n, ?, 2)` array.  For that pattern either process objects individually or
-        zero out low-confidence entries in-place via `kp.confidence`.
+        zero out low-confidence entries in-place via `kp.keypoint_confidence`.
 
         For the single-object case (`n == 1`) any boolean mask always satisfies the
-        uniform-count requirement, so `kp[kp.confidence > 0.5]` works as expected.
+        uniform-count requirement, so `kp[kp.keypoint_confidence > 0.5]` works as
+        expected.
 
         Args:
             mask: A boolean array of shape `(n, m)` where `n` is the number of
@@ -1039,13 +1153,14 @@ class KeyPoints:
                 stored in a uniform `(n, k, ...)` array.
 
         Returns:
-            A new `KeyPoints` instance containing only the keypoints selected by
-            the mask for each object.
+            A new :class:`~supervision.key_points.core.KeyPoints` instance
+            containing only the keypoints selected by the mask for each object.
 
         Raises:
-            ValueError: If `mask.shape[0]` does not match the number of objects, if
-                `mask.shape[1]` does not match the number of keypoints, or if
-                different rows of the mask select different numbers of `True` values.
+            ValueError: If `mask.shape[0]` does not match the number of objects.
+            ValueError: If `mask.shape[1]` does not match the number of keypoints.
+            ValueError: If different rows of the mask select different numbers of
+                `True` values.
         """
         n = len(self.xy)
         if mask.shape[0] != n:
@@ -1098,6 +1213,16 @@ class KeyPoints:
             class_id_selected = self.class_id.copy()
 
         data_selected = get_data_item(self.data, slice(None))
+        # Every row selects the same number of keypoints, so the selected
+        # columns form an (n, k) grid that indexes keypoint-aligned fields.
+        columns = np.nonzero(mask)[1].reshape(n, k)
+        rows = np.arange(n)[:, np.newaxis]
+        for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
+            if key == KEYPOINT_COVARIANCE_DATA_FIELD and not (
+                _is_joint_aligned_covariance(self.data[key], self.xy.shape[:2])
+            ):
+                continue
+            data_selected[key] = np.asarray(self.data[key])[rows, columns]
 
         return KeyPoints(
             xy=xy_selected,
@@ -1145,7 +1270,16 @@ class KeyPoints:
             index: Index, indices, slice, or boolean mask selecting key points.
 
         Returns:
-            A new `KeyPoints` instance containing the selected rows or anchors.
+            A new :class:`~supervision.key_points.core.KeyPoints` instance
+            containing the selected rows or anchors.
+
+        Raises:
+            IndexError:
+                - A nonempty one-dimensional boolean row mask has a different
+                  length from the object count.
+                - A nonempty one-dimensional boolean anchor mask has a different
+                  length from the keypoint count. Anchor selection on
+                  :meth:`~supervision.key_points.core.KeyPoints.empty` stays empty.
 
         Example:
             ```pycon
@@ -1165,17 +1299,36 @@ class KeyPoints:
 
         i, j = index
 
+        # `KeyPoints.empty()`, which connectors return for a frame without poses, has
+        # no keypoint axis to index, so selecting keypoints from it stays empty.
+        if self.xy.shape[:2] == (0, 0):
+            if isinstance(j, slice):
+                j.indices(0)
+            j = slice(None)
+
         if isinstance(i, int):
             i = [i]
+        elif isinstance(i, np.ndarray) and _is_scalar_row_index(i):
+            i = cast(npt.NDArray[Any], i).reshape(1)
 
-        if isinstance(i, list) and i and all(isinstance(x, bool) for x in i):
+        if _is_bool_list(i):
             i = np.array(i)
-        if isinstance(j, list) and j and all(isinstance(x, bool) for x in j):
+        if _is_bool_list(j):
             j = np.array(j)
 
         if isinstance(i, np.ndarray) and i.dtype == bool:
+            if i.ndim == 1 and i.size not in (0, self.xy.shape[0]):
+                raise IndexError(
+                    f"boolean index has length {i.size}, but object count is "
+                    f"{self.xy.shape[0]}"
+                )
             i = np.flatnonzero(i)
         if isinstance(j, np.ndarray) and j.dtype == bool:
+            if j.ndim == 1 and j.size not in (0, self.xy.shape[1]):
+                raise IndexError(
+                    f"boolean index has length {j.size}, but keypoint count is "
+                    f"{self.xy.shape[1]}"
+                )
             j = np.flatnonzero(j)
 
         raw_i = i
@@ -1211,7 +1364,7 @@ class KeyPoints:
         data_selected = get_data_item(self.data, cast(Any, row_i))
 
         if xy_selected.ndim == 1:
-            xy_selected = xy_selected.reshape(1, 1, 2)
+            xy_selected = xy_selected.reshape(1, 1, self.xy.shape[2])
             if keypoint_confidence_selected is not None:
                 keypoint_confidence_selected = keypoint_confidence_selected.reshape(
                     1, 1
@@ -1240,6 +1393,19 @@ class KeyPoints:
                 if visible_selected is not None:
                     visible_selected = visible_selected[:, np.newaxis]
 
+        # Keypoint-aligned fields follow the keypoint axis like `visible`; the
+        # fix-ups above only restore size-1 axes a scalar index dropped, so
+        # reshaping to the leading axes of `xy` restores them here as well.
+        for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
+            if key == KEYPOINT_COVARIANCE_DATA_FIELD and not (
+                _is_joint_aligned_covariance(self.data[key], self.xy.shape[:2])
+            ):
+                continue
+            value = np.asarray(self.data[key])
+            data_selected[key] = value[i, j].reshape(
+                xy_selected.shape[:2] + value.shape[2:]
+            )
+
         return KeyPoints(
             xy=xy_selected,
             keypoint_confidence=keypoint_confidence_selected,
@@ -1257,6 +1423,10 @@ class KeyPoints:
 
         Supports detection-level (skeleton) filtering, keypoint-level (anchor)
         filtering, combined tuple indexing, and data field access by string key.
+        For a result from :meth:`~supervision.key_points.core.KeyPoints.empty`,
+        anchor selection such as `key_points[:, [0, 1]]` returns an empty result
+        when the skeleton selector is valid. Out-of-range skeleton indexes, such
+        as `key_points[0]`, still raise `IndexError`.
 
         Args:
             index: The index, indices, or key to access a subset of the KeyPoints
@@ -1283,7 +1453,8 @@ class KeyPoints:
             ...     data={'class_name': np.array(['person', 'person', 'dog'])},
             ... )
 
-            Detection-level filtering returns a `KeyPoints` subset:
+            Detection-level filtering returns a
+            :class:`~supervision.key_points.core.KeyPoints` subset:
 
             >>> key_points[key_points.detection_confidence > 0.7].class_id
             array([0, 1])
@@ -1325,11 +1496,16 @@ class KeyPoints:
         return self.select(index)
 
     def __setitem__(self, key: str, value: npt.NDArray[np.generic] | list[Any]) -> None:
-        """Set a value in the data dictionary of the `sv.KeyPoints` object.
+        """Set a value in the data dictionary of the
+        :class:`~supervision.key_points.core.KeyPoints` object.
 
         Args:
             key: The key in the data dictionary to set.
-            value: The value to set for the key.
+            value: A list or array with one entry per object, or a zero-dimensional
+                NumPy array containing data shared across objects. Scalar arrays are
+                preserved by object selection but are not supported by
+                :meth:`~supervision.key_points.core.KeyPoints.merge`. Keypoint-aligned
+                data fields require object and keypoint dimensions.
 
         Examples:
             ```python
@@ -1363,6 +1539,12 @@ class KeyPoints:
             array(['person', 'dog'], dtype='<U6')
 
             ```
+
+        Raises:
+            TypeError: If `value` is not a `np.ndarray` or `list`.
+            ValueError: If `value` has one or more dimensions and its first
+                dimension does not match the number of objects in the
+                :class:`~supervision.key_points.core.KeyPoints` object.
         """
         if not isinstance(value, (np.ndarray, list)):
             raise TypeError("Value must be a np.ndarray or a list")
@@ -1370,6 +1552,7 @@ class KeyPoints:
         if isinstance(value, list):
             value = np.array(value)
 
+        _validate_data({key: value}, len(self))
         self.data[key] = value
 
     @classmethod
@@ -1377,7 +1560,7 @@ class KeyPoints:
         """Create an empty KeyPoints object with no key points.
 
         Returns:
-            An empty `sv.KeyPoints` object.
+            An empty :class:`~supervision.key_points.core.KeyPoints` object.
 
         Examples:
             ```pycon
@@ -1385,13 +1568,21 @@ class KeyPoints:
             >>> key_points = sv.KeyPoints.empty()
             >>> len(key_points)
             0
+            >>> key_points.detection_confidence
+            array([], dtype=float32)
 
             ```
         """
-        return cls(xy=np.empty((0, 0, 2), dtype=np.float32))
+        return cls(
+            xy=np.empty((0, 0, 2), dtype=np.float32),
+            class_id=np.array([], dtype=int),
+            keypoint_confidence=np.empty((0, 0), dtype=np.float32),
+            detection_confidence=np.array([], dtype=np.float32),
+        )
 
     def is_empty(self) -> bool:
-        """Returns `True` if the `KeyPoints` object is considered empty.
+        """Returns `True` if the :class:`~supervision.key_points.core.KeyPoints` object
+        is considered empty.
 
         Returns:
             `True` if the object is empty, `False` otherwise.
@@ -1415,14 +1606,15 @@ class KeyPoints:
         respective fields (`xy`, `class_id`, `keypoint_confidence`,
         `detection_confidence`, and `visible`) into a single KeyPoints object.
         The `data` dictionaries are merged key-wise, following the same rules
-        as `Detections.merge`.
+        as :meth:`~supervision.detection.core.Detections.merge`.
 
         For example, if merging KeyPoints with 2 and 3 skeletons, this method
         will return a KeyPoints with 5 skeletons (5 entries in `xy`, etc).
 
         !!! Note
 
-            When merging, empty `KeyPoints` objects are ignored.
+            When merging, empty :class:`~supervision.key_points.core.KeyPoints`
+            objects are ignored.
 
         Args:
             key_points_list: A list of KeyPoints objects to merge.
@@ -1526,6 +1718,24 @@ class KeyPoints:
             data=data,
         )
 
+    def _usable_mask(self) -> npt.NDArray[np.bool_]:
+        """Return the ``(n, m)`` mask of key points whose x/y position can be used.
+
+        A key point is usable when its x/y coordinates are finite, are not exactly
+        ``[0, 0]`` (the marker some frameworks use for a missing point), and, when
+        ``visible`` is set, it is marked visible; callers hide unreliable key points
+        that way instead of removing them. An extra coordinate such as depth is
+        ignored. :meth:`~supervision.key_points.core.KeyPoints.with_nms`,
+        :meth:`~supervision.key_points.core.KeyPoints.as_detections` and
+        :func:`~supervision.key_points.angles.joint_angles` share this rule.
+        """
+        xy = self.xy[..., :2]
+        not_missing = ~np.all(xy == 0, axis=-1)
+        usable: npt.NDArray[np.bool_] = not_missing & np.isfinite(xy).all(axis=-1)
+        if self.visible is not None:
+            usable &= self.visible.astype(bool)
+        return usable
+
     def with_nms(
         self,
         threshold: float = 0.5,
@@ -1534,9 +1744,10 @@ class KeyPoints:
     ) -> KeyPoints:
         """Performs non-max suppression on the keypoint detections. Bounding boxes are
         derived from valid keypoints of each skeleton, and standard box NMS is applied.
-        A keypoint is considered valid when its coordinates are finite and not all-zero,
-        and its `visible` flag is `True` (if `visible` is set). A skeleton without any
-        valid keypoints, including an empty keypoint axis, keeps a zero-area box, so it
+        A keypoint is considered valid when its x/y coordinates are finite and not both
+        zero, and its `visible` flag is `True` (if `visible` is set). An extra
+        coordinate does not affect the image-space box. A skeleton without any valid
+        keypoints, including an empty keypoint axis, keeps a zero-area box, so it
         overlaps nothing and passes through.
 
         Args:
@@ -1550,7 +1761,8 @@ class KeyPoints:
                 `OverlapMetric.IOU`.
 
         Returns:
-            A new `sv.KeyPoints` object after non-maximum suppression.
+            A new :class:`~supervision.key_points.core.KeyPoints` object after
+            non-maximum suppression.
 
         Raises:
             ValueError: If `detection_confidence` is None.
@@ -1566,7 +1778,8 @@ class KeyPoints:
             image = cv2.imread("<SOURCE_IMAGE_PATH>")
             model = RFDETRKeypointPreview()
 
-            key_points = model.predict(image)
+            # cv2 loads BGR; RF-DETR expects RGB.
+            key_points = model.predict(image[:, :, ::-1])
             key_points = key_points.with_nms(threshold=0.5)
             ```
 
@@ -1608,15 +1821,12 @@ class KeyPoints:
                 "class_agnostic=True."
             )
 
-        xy = self.xy
+        xy = self.xy[..., :2]
         # A non-finite keypoint marks an undetected joint, so it must not reach the
         # box: `xy == 0` does not catch it and `np.min`/`np.max` propagate it into
         # every corner, leaving an all-`NaN` box that compares False against every
-        # IoU threshold and therefore suppresses nothing. `as_detections` applies
-        # the same rule.
-        valid = ~np.all(xy == 0, axis=-1) & np.isfinite(xy).all(axis=-1)
-        if self.visible is not None:
-            valid = valid & self.visible
+        # IoU threshold and therefore suppresses nothing.
+        valid = self._usable_mask()
         has_valid = valid.any(axis=1)
         x_min = np.min(np.where(valid, xy[..., 0], np.inf), axis=1, initial=np.inf)
         y_min = np.min(np.where(valid, xy[..., 1], np.inf), axis=1, initial=np.inf)
@@ -1639,7 +1849,7 @@ class KeyPoints:
                 ]
             )
 
-        keep = box_non_max_suppression(
+        keep = _box_non_max_suppression(
             predictions=predictions,
             iou_threshold=threshold,
             overlap_metric=overlap_metric,
@@ -1652,9 +1862,10 @@ class KeyPoints:
     ) -> Detections:
         """Convert a KeyPoints object to a Detections object. This approximates the
         bounding box of the detected object by taking the bounding box that fits all key
-        points. Key points that are missing (`[0, 0]`), not finite, or marked not
-        visible via `visible` are left out, as in `with_nms`, and a skeleton with no
-        other key point is dropped.
+        points. Key points whose x/y coordinates are missing (`[0, 0]`), not finite, or
+        marked not visible via `visible` are left out, as in
+        :meth:`~supervision.key_points.core.KeyPoints.with_nms`, and a skeleton with no
+        other key point is dropped. An extra coordinate does not affect the box.
 
         Args:
             selected_keypoint_indices: The
@@ -1666,6 +1877,11 @@ class KeyPoints:
 
         Returns:
             detections: The converted detections object.
+
+        Raises:
+            IndexError: If an index in `selected_keypoint_indices` is out of range
+                for the number of key points, also when there are no skeletons. A
+                zero-length key point axis is exempt from this check.
 
         Examples:
             ```pycon
@@ -1680,28 +1896,48 @@ class KeyPoints:
 
             ```
         """
-        # Inference can retain objects after every keypoint is omitted; an empty
-        # keypoint axis has no coordinates from which to construct a detection box.
-        if self.is_empty() or self.xy.shape[1] == 0:
-            return Detections.empty()
-
-        xy = self.xy
         indices: npt.NDArray[np.intp] | None = None
         if selected_keypoint_indices is not None:
             candidate = np.asarray(list(selected_keypoint_indices), dtype=np.intp)
             if candidate.size > 0:
                 indices = candidate
+        keypoint_count = self.xy.shape[1]
+        # Check indices before the empty return, so a frame without poses rejects
+        # the same indices as a frame with poses. A zero-length key point axis is
+        # exempt: Inference returns it when every joint was omitted.
+        if indices is not None and keypoint_count > 0:
+            out_of_range = (indices < -keypoint_count) | (indices >= keypoint_count)
+            if out_of_range.any():
+                raise IndexError(
+                    f"selected_keypoint_indices {indices[out_of_range].tolist()} "
+                    f"are out of range for {keypoint_count} key points."
+                )
+
+        # Inference can retain objects after every keypoint is omitted; an empty
+        # keypoint axis has no coordinates from which to construct a detection box.
+        if self.is_empty() or keypoint_count == 0:
+            # Drop every row but keep `data` keys and the class_id dtype, as for
+            # skeletons whose key points are all invalid. A missing class_id and the
+            # confidence stay empty arrays, as in `Detections.empty()`, so existing
+            # callers see the same fields as before.
+            count = len(self)
+            class_id = self.class_id
+            if class_id is None:
+                class_id = np.zeros(count, dtype=int)
+            detections = Detections(
+                xyxy=np.zeros((count, 4), dtype=np.float32),
+                confidence=np.zeros(count, dtype=np.float32),
+                class_id=class_id,
+                data=self.data,
+            )
+            return detections.select(np.zeros(count, dtype=bool))
+
+        xy = self.xy[..., :2]
+        valid = self._usable_mask()  # (N, M)
         if indices is not None:
             xy = xy[:, indices, :]
-
-        # [0, 0] is used by some frameworks to indicate a missing keypoint. Non-finite
-        # coordinates cannot form a valid detection box, so both cases are excluded.
-        valid = ~np.all(xy == 0, axis=2) & np.isfinite(xy).all(axis=2)  # (N, M)
-        # Callers hide unreliable keypoints through `visible` instead of removing
-        # them; `with_nms` already builds its boxes from visible keypoints only.
-        if self.visible is not None:
-            valid &= self.visible if indices is None else self.visible[:, indices]
-        has_valid = valid.any(axis=1)  # (N,)
+            valid = valid[:, indices]
+        has_valid = cast(npt.NDArray[np.bool_], valid.any(axis=1))  # (N,)
 
         x, y = xy[:, :, 0], xy[:, :, 1]
         x_min = np.where(valid, x, np.inf).min(axis=1)

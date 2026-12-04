@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import numpy.typing as npt
 
+from supervision.utils.internal import _to_numpy
+
 if TYPE_CHECKING:
     import torch  # type: ignore[import-not-found, unused-ignore]
 
@@ -27,6 +29,21 @@ def _validate_confidence(confidence: Any, n: int) -> None:
 
 @dataclass
 class Classifications:
+    """Class to standardize results from myriad image classifier models to a consistent
+    format.
+
+    One instance describes one image. Model connectors return every class id with its
+    corresponding confidence score. Annotations loaded by
+    :meth:`~supervision.dataset.core.ClassificationDataset.from_folder_structure`
+    contain class ids without confidence scores. Class names are not stored, only id
+    values for each class.
+
+    Attributes:
+        class_id: An array of shape `(n,)` containing class ids (ints)
+        confidence: An array of shape `(n,)` containing confidence scores (floats)
+            for each class id, or `None` when confidence values are unavailable
+    """
+
     class_id: npt.NDArray[np.int_]
     confidence: npt.NDArray[np.floating] | None = None
 
@@ -63,6 +80,10 @@ class Classifications:
         Returns:
             A new Classifications object.
 
+        Note:
+            Bfloat16 probabilities are returned as float32 because NumPy has no
+            native bfloat16 dtype. Other dtypes keep their existing behavior.
+
         Example:
             ```python
             from PIL import Image
@@ -71,7 +92,7 @@ class Classifications:
 
             model, preprocess = clip.load('ViT-B/32')
 
-            image = cv2.imread(SOURCE_IMAGE_PATH)
+            image = Image.open(SOURCE_IMAGE_PATH)
             image = preprocess(image).unsqueeze(0)
 
             text = clip.tokenize(["a diagram", "a dog", "a cat"])
@@ -80,7 +101,10 @@ class Classifications:
             ```
         """
 
-        confidence = clip_results.softmax(dim=-1).cpu().detach().numpy()[0]
+        probabilities = clip_results.softmax(dim=-1).cpu().detach()
+        if str(probabilities.dtype) == "torch.bfloat16":
+            probabilities = probabilities.float()
+        confidence = probabilities.numpy()[0]
 
         if len(confidence) == 0:
             return cls(
@@ -98,7 +122,8 @@ class Classifications:
         [ultralytics](https://github.com/ultralytics/ultralytics) inference result.
 
         Args:
-            ultralytics_results: The inference result from ultralytics model.
+            ultralytics_results: The inference result from ultralytics model,
+                with tensor or NumPy properties (including `Results.numpy()`).
 
         Returns:
             A new Classifications object.
@@ -116,7 +141,7 @@ class Classifications:
             classifications = sv.Classifications.from_ultralytics(output)
             ```
         """
-        confidence = ultralytics_results.probs.data.cpu().numpy()
+        confidence = _to_numpy(ultralytics_results.probs.data)
         return cls(class_id=np.arange(confidence.shape[0]), confidence=confidence)
 
     @classmethod
@@ -128,6 +153,8 @@ class Classifications:
         Note:
             Returned confidences are softmax-normalized probabilities, so
             thresholds calibrated against raw logits may need recalibration.
+            Bfloat16 probabilities are returned as float32 because NumPy has no
+            native bfloat16 dtype. Other dtypes keep their existing behavior.
 
         Args:
             timm_results: The inference result from timm model.
@@ -158,7 +185,10 @@ class Classifications:
             classifications = sv.Classifications.from_timm(output)
             ```
         """
-        confidence = timm_results.softmax(dim=-1).cpu().detach().numpy()[0]
+        probabilities = timm_results.softmax(dim=-1).cpu().detach()
+        if str(probabilities.dtype) == "torch.bfloat16":
+            probabilities = probabilities.float()
+        confidence = probabilities.numpy()[0]
 
         if len(confidence) == 0:
             return cls(
@@ -175,11 +205,18 @@ class Classifications:
         """Retrieve the top k class IDs and confidences, ordered in descending order by
         confidence.
 
+        Classes with equal confidence keep their input order, and a NaN confidence
+        ranks below every number.
+
         Args:
             k: The number of top class IDs and confidences to retrieve.
 
         Returns:
             A tuple containing the top k class IDs and confidences.
+
+        Raises:
+            ValueError: If confidence is missing.
+            ValueError: If `k` is negative.
 
         Example:
             ```pycon
@@ -196,8 +233,19 @@ class Classifications:
         """
         if self.confidence is None:
             raise ValueError("top_k could not be calculated, confidence is None")
+        if k < 0:
+            raise ValueError("k must be non-negative")
 
-        order = np.argsort(self.confidence)[::-1]
+        # Reverse before and after a stable ascending sort to preserve tie order
+        # without narrowing scores or overflowing when negating integer values.
+        order = (
+            len(self.confidence)
+            - 1
+            - np.argsort(self.confidence[::-1], kind="stable")[::-1]
+        )
+        # Descending order puts NaNs first; move them behind all numeric scores.
+        nan_mask = np.isnan(self.confidence[order])
+        order = np.concatenate((order[~nan_mask], order[nan_mask]))
         top_k_order = order[:k]
         top_k_class_id = self.class_id[top_k_order]
         top_k_confidence = self.confidence[top_k_order]

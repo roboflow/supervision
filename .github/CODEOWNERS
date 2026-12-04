@@ -1,4 +1,7 @@
 # These owners will be the default owners for everything in
 # the repo. They will be requested for review when someone
 # opens a pull request.
-*   @SkalskiP @soumik12345
+* @SkalskiP
+
+# CI and Review rules decide every pull request outcome...
+.github/**   @Borda

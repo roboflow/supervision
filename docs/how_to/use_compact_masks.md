@@ -1,20 +1,81 @@
 ---
 comments: true
-description: Use CompactMask for memory-efficient instance segmentation in supervision — ingest COCO RLE payloads, skip mask materialisation, and merge mixed dense and compact detections without allocating a full pixel stack.
+description: Cut instance-segmentation memory by up to 60,000x and speed up area, filtering, IoU, NMS, merging and parsing by 10x to over 1,000x with CompactMask — a drop-in replacement for dense masks in supervision. Measured results, when to use it and how to adopt it.
 authors:
   - name: Borda
     role: Open Source Engineer, Roboflow
     github: https://github.com/borda
-date_modified: 2026-10-08
+date_modified: 2026-12-02
 ---
 
 # Use Compact Masks for Memory-Efficient Segmentation
 
-[CompactMask][supervision.detection.compact_mask.CompactMask] stores each instance mask as a run-length encoding of its bounding-box **crop** rather than a full `(H, W)` boolean frame. For high-resolution images with many sparse masks this can reduce memory from tens of gigabytes to tens of megabytes, and eliminates full-frame decode work in annotators that only need the cropped region.
+[CompactMask][supervision.detection.shapes.compact_mask.CompactMask] stores each instance mask as a run-length encoding of its bounding-box **crop** rather than a full `(H, W)` boolean frame. It is a drop-in replacement for the dense `(N, H, W)` array in `sv.Detections`: the rest of your code does not change, but memory falls by orders of magnitude and most mask operations get much faster.
+
+## Why Use Compact Masks
+
+Instance segmentation models return one boolean mask per object, and `sv.Detections` stores them as a stacked `(N, H, W)` array. That array scales with the **whole image** for every object, however small the object is. A 4K frame with 1,000 detections needs `1000 × 3840 × 2160` bytes, about **8.3 GB**, and many pipelines fail with `MemoryError` before the first frame is annotated. Aerial and satellite tiles, crowd scenes and sliced inference all hit this wall.
+
+`CompactMask` stores only what each object needs: the run-length encoding of its bounding-box crop plus the crop offset. The boxes are already in `Detections.xyxy`, so no extra input is required. The same 8.3 GB shrinks to roughly **2 MB**, and because operations work on crops instead of full frames, they get faster as well.
+
+### Headline results
+
+<!-- keep in sync: examples/compact_mask/README.md, "Summary" table (FHD-200-50%-v600) and "Sample results (macOS, Apple M4 Max, REPS=4)" matrix (min/max ranges, 8192×8192 figures). When either changes, update the other. -->
+
+Measured on an Apple M4 Max, with every result checked to be pixel-identical to the dense path. The first table is a hard case: 200 objects on a 1920×1080 frame, each mask filling about 50% of the frame, with complex 600-vertex outlines. Sparser scenes and larger images do better.
+
+| Operation                      | Dense     | Compact      | Gain       |
+| ------------------------------ | --------- | ------------ | ---------- |
+| Mask memory                    | 414 MB    | **~1.1 MB**  | **~382×**  |
+| `Detections.area`              | 10.77 ms  | **0.80 ms**  | **13×**    |
+| Filter (`detections[...]`)     | 7.31 ms   | **0.70 ms**  | **10×**    |
+| `MaskAnnotator.annotate`       | 58.94 ms  | **31.80 ms** | **1.9×**   |
+| `sv.mask_iou_batch`            | 723.86 ms | **19.16 ms** | **38×**    |
+| Mask NMS                       | 500.13 ms | **22.20 ms** | **23×**    |
+| `Detections.merge`             | 10.57 ms  | **0.06 ms**  | **169×**   |
+| `with_offset`                  | 31.67 ms  | **0.02 ms**  | **1,623×** |
+| `sv.calculate_masks_centroids` | 335.90 ms | **33.39 ms** | **10×**    |
+
+Across the 54-scenario synthetic matrix (100–400 objects, 1080p to 8192×8192, 5–50% fill, 8–600 vertex outlines), memory is **228× to 63,726× smaller**, and every operation above is faster in every scenario where the dense baseline ran (dense IoU and NMS are skipped above 1 GB). At 8192×8192 with 200 objects, dense masks need **13.4 GB** and compact masks **211 KB**, `.area` is up to 4,332× faster, filtering up to 13,137× and merging up to 112,345× faster. In the 54 scenarios the worst case is still 8× for `.area`, 5× for filtering, 49× for merging and 15× for IoU and NMS.
+
+### Real models, real frames
+
+<!-- keep in sync: examples/compact_mask/README.md, "Sample results — inference API" table (frames, timings, peak memory, median) and "Sample results — YOLO loading" table (mask buffer, load time, peak RSS). When either changes, update the other. -->
+
+Parsing a Roboflow Inference segmentation result (`rfdetr-seg-large`) with `from_inference(result, compact_masks=True)` instead of the default, on frames from the supervision video assets:
+
+| Frame                  | Resolution | Objects | Dense parse | Compact parse | Speedup  | Peak memory (dense → compact) |
+| ---------------------- | ---------- | ------- | ----------- | ------------- | -------- | ----------------------------- |
+| `market-square` (4K)   | 2160×3840  | 96      | 674.62 ms   | **22.74 ms**  | **30×**  | 1,592.60 MB → **0.27 MB**     |
+| `vehicles` (4K)        | 3840×2160  | 6       | 36.64 ms    | **1.85 ms**   | **20×**  | 99.54 MB → **0.06 MB**        |
+| `beach-1` (4K)         | 3840×2160  | 32      | 195.42 ms   | **11.00 ms**  | **18×**  | 530.88 MB → **0.11 MB**       |
+| `subway` (4K)          | 2160×3840  | 45      | 313.73 ms   | **27.12 ms**  | **12×**  | 746.54 MB → **0.73 MB**       |
+| `people-walking` (FHD) | 1920×1080  | 54      | 73.22 ms    | **10.48 ms**  | **7.0×** | 224.00 MB → **0.14 MB**       |
+
+Over all 12 real frames the parse is **1.45× to 30× faster (median 6.6×)** and peak memory drops from hundreds of megabytes, or over a gigabyte, to well under 1 MB. The same holds for loading datasets: loading 16 synthetic YOLO segmentation images with `DetectionDataset.from_yolo(..., compact_masks=True)` cut the mask buffer from 131,072 KiB to about 54 KiB, the load time by about 2.4× and peak process memory from about 430 MiB to about 167 MiB, with identical pixels.
+
+### When to use it
+
+Use `CompactMask` when masks are **small relative to the image**: high-resolution frames (1080p and up), tens to thousands of instances, aerial, satellite and drone imagery, crowds, cells, `InferenceSlicer` tiling, long-running tracking that keeps `Detections` in memory, and large segmentation datasets.
+
+Keep dense masks for very small images where masks fill most of the frame, such as a few hundred pixels across. There the allocation cost is negligible, the RLE arithmetic costs more than it saves, and heavily fragmented masks can use more memory than a dense array (a 64×64 image with four fully filled masks parses 0.34× as fast, for example). For merging overlapping predictions on a small canvas dense is also faster; see [Merge Overlapping Predictions](#merge-overlapping-predictions). Every benchmark below is reproducible from a repository checkout: see the [full benchmark write-up](https://github.com/roboflow/supervision/tree/develop/examples/compact_mask).
 
 !!! Note
 
     `sv.mask_to_xyxy` keeps supervision's inclusive max-coordinate convention for compatibility with `CompactMask` and current box-based adapters. Use `sv.mask_to_roi` when you need exclusive slice bounds for NumPy indexing or crop extraction.
+
+## Getting Started
+
+You do not need a new API to start. Convert existing dense detections, or ask the parser for compact masks from the start:
+
+```python
+import supervision as sv
+
+detections = detections.to_compact_masks()  # from dense masks
+detections = sv.Detections.from_inference(result, compact_masks=True)  # from a model
+```
+
+`Detections` then behaves as before: filtering, merging, `.area`, NMS and `MaskAnnotator` all work unchanged. Call `detections.mask.to_dense()` only when you need a raw `(N, H, W)` NumPy array.
 
 This guide covers the main integration points:
 
@@ -23,6 +84,7 @@ This guide covers the main integration points:
 3. [Skipping mask materialisation for box/label annotators](#skip-unnecessary-materialisation)
 4. [Merging mixed dense and compact detections](#merge-mixed-detections)
 5. [Merging overlapping segmentation predictions](#merge-overlapping-predictions)
+6. [Loading YOLO segmentation datasets as CompactMask](#load-yolo-datasets)
 
 ---
 
@@ -33,7 +95,7 @@ If your model or API returns masks in the COCO RLE format (`{"size": [H, W], "co
 ```python
 import numpy as np
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 # Example: two COCO RLE masks for a 720×1280 frame.
 # Replace the counts strings with actual compressed RLE payloads from your
@@ -72,18 +134,24 @@ import supervision as sv
 # result: a Roboflow Inference v2 response dict with instance masks.
 detections = sv.Detections.from_inference(result, compact_masks=True)
 
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 assert isinstance(detections.mask, CompactMask)
 ```
 
 !!! Warning
 
-    Native image-sized RLE with `compact_masks=True` is cropped to the detector bounding box, so pixels outside that box are dropped. Size-mismatched RLE retains the full image frame. The default `compact_masks=False` preserves all mask pixels in both cases.
+    With `compact_masks=True`, the crop depends on how each prediction encodes its mask:
+
+    - Native COCO-RLE masks whose `size` matches the image are cropped to the detector bounding box (`xyxy`). Pixels outside the box are silently dropped.
+    - Polygon masks (`points`) are cropped to the bounds of their rounded vertices, clipped to the image. Every filled polygon pixel is kept.
+    - COCO-RLE masks of another size are resized directly in RLE space and kept full-frame.
+
+    Only the first path can lose pixels. For RLE masks that extend beyond the reported bounding box, use the default `compact_masks=False` (dense decode) to preserve all pixels.
 
 ### Resize and export RLE without dense masks
 
-Use [CompactMask.from_coco_rle_resized][supervision.detection.compact_mask.CompactMask.from_coco_rle_resized] when the source mask describes the complete image on a different grid. The target shape is exact, sampling uses nearest-neighbor floor indexing, and foreground is preserved outside detector boxes. Crop-local masks must first be aligned to a complete source-image canvas.
+Use [CompactMask.from_coco_rle_resized][supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle_resized] when the source mask describes the complete image on a different grid. The target shape is exact, sampling uses nearest-neighbor floor indexing, and foreground is preserved outside detector boxes. Crop-local masks must first be aligned to a complete source-image canvas.
 
 ```python
 import supervision as sv
@@ -96,7 +164,7 @@ normalized_rles = masks.to_coco_rle()
 assert normalized_rles[0]["size"] == [4, 6]
 ```
 
-[CompactMask.to_coco_rle][supervision.detection.compact_mask.CompactMask.to_coco_rle] exports compressed COCO counts without dense decoding, restoring stored crop offsets as background runs. Pass `compressed=False` for integer count lists. Export preserves stored pixels; it cannot recover foreground discarded by an earlier box crop. Both APIs handle empty batches.
+[CompactMask.to_coco_rle][supervision.detection.shapes.compact_mask.CompactMask.to_coco_rle] exports compressed COCO counts without dense decoding, restoring stored crop offsets as background runs. Pass `compressed=False` for integer count lists. Export preserves stored pixels; it cannot recover foreground discarded by an earlier box crop. Both APIs handle empty batches.
 
 For parsed results, call `detections.mask.to_coco_rle()` after checking that `detections.mask` is a `sv.CompactMask`. Consumers requiring NumPy masks can explicitly call `to_dense()`. RLE processing avoids full-image pixel allocations during normalization and export; latency still depends on run fragmentation and must be benchmarked for the workload.
 
@@ -152,7 +220,7 @@ When merging `Detections` objects that mix dense `ndarray` masks and `CompactMas
 ```python
 import numpy as np
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 H, W = 720, 1280
 
@@ -189,7 +257,7 @@ All `CompactMask` inputs must share the same `image_shape`; mismatches raise `Va
 
 ## Merge Overlapping Predictions
 
-`Detections.with_nmm` and `mask_non_max_merge` keep compact masks compressed while forming mask unions. This applies to both the candidate updated during greedy matching and the final merged detection. They combine foreground run intervals, without allocating a full `(N, H, W)` mask stack or a dense union image.
+`Detections.with_nmm` and `mask_non_max_merge` keep compact masks compressed while forming mask unions. This applies to both the candidate updated during greedy matching and the final merged detection. Inputs and outputs stay compact, and no full `(N, H, W)` mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union; for full-image crops this canvas is image-sized.
 
 !!! Warning "Version requirement"
 
@@ -198,7 +266,7 @@ All `CompactMask` inputs must share the same `image_shape`; mismatches raise `Va
 ```python
 import numpy as np
 import supervision as sv
-from supervision.detection.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import CompactMask
 
 # Encode model output in tile coordinates, then relocate it to a large image.
 tile_masks = np.ones((2, 32, 32), dtype=bool)
@@ -219,33 +287,65 @@ assert merged.mask.area.tolist() == [1024]
 
 The same path is used by `InferenceSlicer(compact_masks=True, overlap_filter=sv.OverlapFilter.NON_MAX_MERGE)`. The mask union preserves all stored foreground, including pixels outside the detection boxes. Matching thresholds, class grouping, confidence aggregation and winner metadata behave as with dense masks.
 
-Union cost depends on the number of foreground column intervals (`K`), determined by mask fragmentation and the columns foreground runs cross, not by the logical canvas area. Highly fragmented masks can take more time and temporary memory than a dense union, including with large crops. Holding the encoded crops fixed keeps this interval cost independent of canvas size. Overlap evaluation still decodes overlapping crops and allocates pairwise overlap arrays, so a very large or loose crop can still be expensive. This change removes the additional full-image union allocations.
+Union cost depends on the number of foreground column intervals (`K`), determined by mask fragmentation and the columns foreground runs cross, not by the logical canvas area. Highly fragmented masks can take more time and temporary memory than a dense union, including with large crops. Holding the encoded crops fixed keeps this interval cost independent of canvas size. Overlap evaluation still decodes overlapping crops and allocates pairwise overlap arrays, so a very large or loose crop can still be expensive. Inputs and outputs stay compact; only the temporary bbox-local dense canvas (up to 16 Mi pixels) is allocated for the union.
 
-A reproducible benchmark varying canvas size and mask fragmentation is included in the repository. From a checkout, run `python examples/compact_mask/benchmark_nmm.py --canvas 512 2048 4096`. To expose fragmentation overhead, run `python examples/compact_mask/benchmark_nmm.py --crop-size 200 --canvas 512 --pattern checkerboard`: twelve masks in four groups of three duplicates increased peak traced NMM allocation from **4.34 MiB to 7.79 MiB (1.79×)** when comparing the pre-change dense-union implementation with the interval implementation (maximum of three repeats; input construction excluded). This measures the complete NMM call, not just union storage; see the [benchmark results](https://github.com/roboflow/supervision/tree/develop/examples/compact_mask#non-maximum-merging-benchmark) for the matching solid-mask case.
+<!-- keep in sync: examples/compact_mask/README.md, section "Non-Maximum Merging Benchmark". When either changes, update the other. -->
+
+A reproducible benchmark varying canvas size and mask fragmentation is included in the repository. From a checkout, run `uv run python examples/compact_mask/benchmark_nmm.py`; add `--dense` to run the same inputs as dense masks. Dispatch estimates interval work from RLE lengths and crop widths against the union bbox area, using a dense union only within a 16 Mi-pixel budget, which includes full-image crops within that budget. The benchmark reports stored bytes, median wall time and maximum traced allocations during NMM, excluding input construction. On a 4096² canvas with twelve 64² masks, dense masks hold 192 MiB and peak at 260 MiB during NMM (about 30 ms), while compact masks stay under 1 MiB and take about 1.5 ms; their time and peak do not grow with the canvas. When masks fill a small canvas (512²–1024² full-image groups), dense masks are faster and smaller, so prefer them there. Python 3.12.3 / NumPy 2.3.1, Apple M4 Max. See the [benchmark commands and measured results](https://github.com/roboflow/supervision/tree/develop/examples/compact_mask#dense-versus-compact).
+
+---
+
+## Load YOLO Datasets
+
+`DetectionDataset.from_yolo` accepts `compact_masks=True` to keep each polygon mask as a `CompactMask` instead of a dense `(N, H, W)` array, so a loaded segmentation dataset does not retain a full-frame boolean array per image:
+
+```python
+import supervision as sv
+
+ds = sv.DetectionDataset.from_yolo(
+    images_directory_path="train/images",
+    annotations_directory_path="train/labels",
+    data_yaml_path="data.yaml",
+    compact_masks=True,
+)
+```
+
+Compression depends on mask complexity: it usually reduces retained memory, but highly fragmented masks can use more memory than dense storage. See [Process Datasets](process_datasets.md) for the full loading options and caveats. A reproducible benchmark is available with `uv run --with vision-synth python examples/compact_mask/benchmark.py --section yolo` from a repository checkout.
 
 ---
 
 ## Performance Notes
 
-These estimates apply to the **parsing and annotation stage**, not end-to-end pipeline FPS. Model inference typically dominates total runtime.
+These figures apply to the **mask handling stage**, not end-to-end pipeline FPS. Model inference typically dominates total runtime, so the biggest practical win is usually memory: scenes that ran out of RAM now fit, and `Detections` can be kept for many frames.
 
-| Optimisation                 | Realistic gain             | Applies when                                                  |
-| ---------------------------- | -------------------------- | ------------------------------------------------------------- |
-| `from_coco_rle` ingestion    | 25–60% faster parse        | Full-frame COCO RLE payload; current dense decode path        |
-| `MaskAnnotator` ROI blending | 10–35% faster annotation   | Many small, sparse masks on high-res frames                   |
-| `PolygonAnnotator` crop path | 15–45% faster polygon draw | Many compact masks; full-frame materialise was the bottleneck |
-| Mixed-mask merge             | 5–20% faster merge         | Mix of compact and dense sources (e.g. multi-camera stitch)   |
+<!-- keep in sync: this table mirrors examples/compact_mask/README.md (inference API table, "Sample results (macOS, Apple M4 Max, REPS=4)" matrix, "Non-Maximum Merging Benchmark" section, YOLO loading table). When either changes, update the other. -->
 
-Upper-end gains assume: ≥1080p frames, tens to hundreds of instances, masks covering less than ~20% of total pixels.
+| Operation                      | Measured gain (compact vs dense)                   | Where it comes from                                                   |
+| ------------------------------ | -------------------------------------------------- | --------------------------------------------------------------------- |
+| Mask memory                    | 228×–63,726× smaller (54 synthetic scenarios)      | One RLE crop per object instead of a full frame                       |
+| `from_inference` parsing       | 1.45×–30× faster (median 6.6×), peak memory < 1 MB | No `(N, H, W)` allocation; slower on tiny, fully filled masks         |
+| `.area`                        | 8×–4,332× faster                                   | Sums run lengths, no pixels read                                      |
+| Filter / index                 | 5×–13,137× faster                                  | Copies references and offsets, not frames                             |
+| `MaskAnnotator`                | 1.2×–21× faster                                    | Paints only the crop region, no full-frame boolean index              |
+| `sv.mask_iou_batch`            | 15×–697× faster                                    | Bounding-box pre-filter, sub-crop decode, crop caching                |
+| Mask NMS                       | 15×–369× faster                                    | Same as IoU; dense is skipped above 1 GB, compact still runs          |
+| `Detections.merge`             | 49×–112,345× faster                                | Concatenates references, no new `(N, H, W)` array                     |
+| `with_offset`                  | 165×–233,361× faster                               | Shifts crop origins, RLE data untouched (`InferenceSlicer` stitching) |
+| `sv.calculate_masks_centroids` | 5.8×–2,558× faster                                 | Works on crops, no `np.indices((H, W))`                               |
+| `with_nmm` memory              | ~450 MiB → under 1 MiB (4096², twelve 64² masks)   | Union computed in crop coordinates; flat as the canvas grows          |
+| `from_yolo` dataset load       | ~2.4× faster, ~430 → ~167 MiB peak RSS             | One polygon encoded at a time                                         |
+
+Upper-end gains assume ≥1080p frames, tens to hundreds of instances, and masks covering less than ~20% of the image. The ranges come from the reproducible [benchmark suite](https://github.com/roboflow/supervision/tree/develop/examples/compact_mask), which records every scenario in `results_<timestamp>.csv` and checks each compact result against the dense one.
 
 ---
 
 ## API Reference
 
-- [CompactMask][supervision.detection.compact_mask.CompactMask]
-- [CompactMask.from_coco_rle][supervision.detection.compact_mask.CompactMask.from_coco_rle]
-- [CompactMask.from_dense][supervision.detection.compact_mask.CompactMask.from_dense]
+- [CompactMask][supervision.detection.shapes.compact_mask.CompactMask]
+- [CompactMask.from_coco_rle][supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle]
+- [CompactMask.from_dense][supervision.detection.shapes.compact_mask.CompactMask.from_dense]
 - [Detections.from_inference][supervision.detection.core.Detections.from_inference]
+- [DetectionDataset.from_yolo][supervision.dataset.core.DetectionDataset.from_yolo]
 - [Detections.to_compact_masks][supervision.detection.core.Detections.to_compact_masks]
 - [Detections.merge][supervision.detection.core.Detections.merge]
-- [BaseAnnotator.requires_mask][supervision.annotators.base.BaseAnnotator]
+- `BaseAnnotator.requires_mask`

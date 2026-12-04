@@ -1,12 +1,15 @@
 import re
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 from PIL import Image
 
-from supervision.config import ORIENTED_BOX_COORDINATES
+from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
 from supervision.dataset.core import DetectionDataset
 from supervision.dataset.formats.yolo import (
     _extract_class_names,
@@ -15,9 +18,17 @@ from supervision.dataset.formats.yolo import (
     detections_to_yolo_annotations,
     load_yolo_annotations,
     object_to_yolo,
+    save_data_yaml,
+    save_yolo_annotations,
     yolo_annotations_to_detections,
 )
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
+from tests.dataset.formats.helpers import (
+    interleaved_paths,
+    list_files_in_order,
+    reversed_paths,
+)
 
 
 def _mock_simple_mask(resolution_wh: tuple[int, int], box: list[int]) -> np.ndarray:
@@ -33,7 +44,7 @@ def _arrays_almost_equal(
 ) -> bool:
     equal_elements = np.equal(arr1, arr2)
     proportion_equal = np.mean(equal_elements)
-    return proportion_equal >= threshold
+    return bool(proportion_equal >= threshold)
 
 
 @pytest.mark.parametrize(
@@ -75,7 +86,9 @@ def _arrays_almost_equal(
     ],
 )
 def test_with_mask(
-    lines: list[str], expected_result: bool | None, exception: Exception
+    lines: list[str],
+    expected_result: bool | None,
+    exception: AbstractContextManager[object],
 ) -> None:
     """Detect polygon lines; a sixth box token is not a mask."""
     with exception:
@@ -212,17 +225,21 @@ def test_yolo_annotations_to_detections(
     resolution_wh: tuple[int, int],
     with_masks: bool,
     expected_result: Detections | None,
-    exception: Exception,
+    exception: AbstractContextManager[object],
 ) -> None:
     with exception:
         result = yolo_annotations_to_detections(
             lines=lines, resolution_wh=resolution_wh, with_masks=with_masks
         )
+        assert expected_result is not None
         assert np.array_equal(result.xyxy, expected_result.xyxy)
+        assert result.class_id is not None
+        assert expected_result.class_id is not None
         assert np.array_equal(result.class_id, expected_result.class_id)
-        assert (
-            result.mask is None and expected_result.mask is None
-        ) or _arrays_almost_equal(result.mask, expected_result.mask)
+        if result.mask is not None or expected_result.mask is not None:
+            assert isinstance(result.mask, np.ndarray)
+            assert isinstance(expected_result.mask, np.ndarray)
+            assert _arrays_almost_equal(result.mask, expected_result.mask)
 
 
 class TestYoloAnnotationsToDetectionsClassId:
@@ -477,7 +494,7 @@ class TestYoloAnnotationsToDetectionsTrailingToken:
 
         np.testing.assert_array_equal(result.class_id, np.array([1]))
         np.testing.assert_allclose(result.xyxy, [[1.0, 1.0, 9.0, 9.0]])
-        assert result.mask is not None
+        assert isinstance(result.mask, np.ndarray)
         assert result.mask.shape == (1, 10, 10)
         assert bool(result.mask[0, 5, 5])
 
@@ -498,7 +515,7 @@ class TestYoloAnnotationsToDetectionsTrailingToken:
 
         np.testing.assert_array_equal(result.class_id, np.array([1]))
         np.testing.assert_allclose(result.xyxy, [[1.0, 1.0, 9.0, 9.0]])
-        assert result.mask is not None
+        assert isinstance(result.mask, np.ndarray)
         assert bool(result.mask[0, 5, 5])
 
     def test_rejects_a_nonnumeric_trailing_token_after_a_polygon(self) -> None:
@@ -530,7 +547,7 @@ def test_from_yolo_loads_segmentation_saved_with_confidence(tmp_path: Path) -> N
 
     np.testing.assert_array_equal(detections.class_id, np.array([1]))
     np.testing.assert_allclose(detections.xyxy, [[1.0, 1.0, 9.0, 9.0]])
-    assert detections.mask is not None
+    assert isinstance(detections.mask, np.ndarray)
     assert bool(detections.mask[0, 5, 5])
 
 
@@ -579,7 +596,9 @@ def test_from_yolo_loads_labels_saved_with_numpy_savetxt(tmp_path: Path) -> None
     np.testing.assert_allclose(detections.xyxy, [[40.0, 24.0, 60.0, 56.0]])
 
 
-def _write_yolo_dataset(root: Path, label: str) -> tuple[str, str, str]:
+def _write_yolo_dataset(
+    root: Path, label: str, data_yaml: str = "names: ['cat', 'dog']\n"
+) -> tuple[str, str, str]:
     """Write a one-image YOLO dataset and return the paths `from_yolo` takes."""
     images_dir = root / "images"
     labels_dir = root / "labels"
@@ -587,13 +606,291 @@ def _write_yolo_dataset(root: Path, label: str) -> tuple[str, str, str]:
     labels_dir.mkdir()
     Image.new("RGB", (100, 80)).save(images_dir / "test.png")
     (labels_dir / "test.txt").write_text(label)
-    (root / "data.yaml").write_text("names: ['cat', 'dog']\n")
+    (root / "data.yaml").write_text(data_yaml)
     return str(images_dir), str(labels_dir), str(root / "data.yaml")
+
+
+class TestFromYoloClassNames:
+    """Tests that ``DetectionDataset.from_yolo`` maps class ids to declared names."""
+
+    def test_annotation_only_export_retains_sparse_class_ids(
+        self, tmp_path: Path
+    ) -> None:
+        """Annotation-only export remains compatible with the source YAML."""
+        paths = _write_yolo_dataset(
+            tmp_path, "2 0.5 0.5 0.2 0.4\n", "names:\n  1: cat\n  2: dog\n"
+        )
+        dataset = DetectionDataset.from_yolo(*paths)
+
+        dataset.as_yolo(annotations_directory_path=paths[1])
+        reloaded = DetectionDataset.from_yolo(*paths)
+
+        class_ids = reloaded[0][2].class_id
+        assert class_ids is not None
+        assert reloaded.classes[class_ids[0]] == "dog"
+
+    @pytest.mark.parametrize(
+        "data_yaml",
+        [
+            pytest.param("names:\n  1: cat\n  '1': dog\n", id="int-and-digit-string"),
+            pytest.param("names:\n  1: cat\n  1: dog\n", id="repeated-block-key"),
+            pytest.param("names: {1: cat, 1: dog}\n", id="repeated-flow-key"),
+            pytest.param("names:\n  1: cat\n  01: dog\n", id="octal-equal-key"),
+            pytest.param("names:\n  1: cat\n  1.0: dog\n", id="float-equal-key"),
+        ],
+    )
+    def test_rejects_duplicate_numeric_names(
+        self, tmp_path: Path, data_yaml: str
+    ) -> None:
+        """Keys that resolve to one class ID are ambiguous, however spelled."""
+        paths = _write_yolo_dataset(tmp_path, "1 0.5 0.5 0.2 0.4\n", data_yaml)
+
+        with pytest.raises(ValueError, match=r"duplicate.*class.*1"):
+            DetectionDataset.from_yolo(*paths)
+
+    def test_rejects_repeated_names_field(self, tmp_path: Path) -> None:
+        """A data.yaml declaring `names` twice is ambiguous."""
+        paths = _write_yolo_dataset(
+            tmp_path, "0 0.5 0.5 0.2 0.4\n", "names: [cat]\nnames: [dog]\n"
+        )
+
+        with pytest.raises(ValueError, match=r"duplicate key 'names'"):
+            DetectionDataset.from_yolo(*paths)
+
+    def test_merge_key_override_is_not_a_duplicate(self, tmp_path: Path) -> None:
+        """A YAML merge key may be overridden by an explicit `names` entry."""
+        paths = _write_yolo_dataset(
+            tmp_path,
+            "2 0.5 0.5 0.2 0.4\n",
+            "base: &base {1: cat, 2: dog}\nnames:\n  <<: *base\n  2: bird\n",
+        )
+
+        dataset = DetectionDataset.from_yolo(*paths)
+
+        assert dataset.classes == ["cat", "bird"]
+
+    @pytest.mark.parametrize(
+        "data_yaml",
+        [
+            pytest.param(
+                "base: &base {1: cat, 1: dog}\nnames: {<<: *base}\n", id="names-merge"
+            ),
+            pytest.param(
+                "base: &base {names: {1: cat, 1: dog}}\n<<: *base\n", id="root-merge"
+            ),
+        ],
+    )
+    def test_rejects_duplicate_keys_in_merge_sources(
+        self, tmp_path: Path, data_yaml: str
+    ) -> None:
+        """Duplicate class IDs in inherited mappings are rejected."""
+        paths = _write_yolo_dataset(tmp_path, "1 0.5 0.5 0.2 0.4\n", data_yaml)
+
+        with pytest.raises(ValueError, match=r"duplicate.*class.*1"):
+            DetectionDataset.from_yolo(*paths)
+
+    def test_root_names_override_ignores_shadowed_mapping(self, tmp_path: Path) -> None:
+        """An explicit names mapping overrides an unused inherited mapping."""
+        paths = _write_yolo_dataset(
+            tmp_path,
+            "1 0.5 0.5 0.2 0.4\n",
+            "base: &base {names: {1: cat, 1: dog}}\n<<: *base\nnames: {1: bird}\n",
+        )
+
+        dataset = DetectionDataset.from_yolo(*paths)
+
+        assert dataset.classes == ["bird"]
+
+    def test_split_preserves_sparse_mapping(self, tmp_path: Path) -> None:
+        """A split can export labels against the original class mapping."""
+        paths = _write_yolo_dataset(
+            tmp_path, "2 0.5 0.5 0.2 0.4\n", "names:\n  1: cat\n  2: dog\n"
+        )
+        dataset = DetectionDataset.from_yolo(*paths)
+        subset, _ = dataset.split(split_ratio=1, shuffle=False)
+
+        subset.as_yolo(annotations_directory_path=paths[1])
+
+        assert Path(paths[1], "test.txt").read_text().split()[0] == "2"
+
+    def test_new_yaml_uses_normalized_ids(self, tmp_path: Path) -> None:
+        """Exporting a new YAML writes IDs aligned with its names list."""
+        paths = _write_yolo_dataset(
+            tmp_path, "2 0.5 0.5 0.2 0.4\n", "names:\n  1: cat\n  2: dog\n"
+        )
+        dataset = DetectionDataset.from_yolo(*paths)
+        new_yaml = str(tmp_path / "new.yaml")
+
+        dataset.as_yolo(annotations_directory_path=paths[1], data_yaml_path=new_yaml)
+        reloaded = DetectionDataset.from_yolo(paths[0], paths[1], new_yaml)
+
+        class_ids = reloaded[0][2].class_id
+        assert class_ids is not None
+        assert reloaded.classes[class_ids[0]] == "dog"
+
+    def test_yaml_only_export_retains_sparse_class_ids(self, tmp_path: Path) -> None:
+        """A YAML-only export stays compatible with existing sparse-ID labels."""
+        paths = _write_yolo_dataset(
+            tmp_path, "2 0.5 0.5 0.2 0.4\n", "names:\n  0: cat\n  2: dog\n  3: bird\n"
+        )
+        dataset = DetectionDataset.from_yolo(*paths)
+
+        dataset.as_yolo(data_yaml_path=paths[2])
+        reloaded = DetectionDataset.from_yolo(*paths)
+
+        class_ids = reloaded[0][2].class_id
+        assert class_ids is not None
+        assert reloaded.classes[class_ids[0]] == "dog"
+
+    def test_direct_writer_retains_sparse_class_ids(self, tmp_path: Path) -> None:
+        """The direct annotation writer remains compatible with the source YAML."""
+        paths = _write_yolo_dataset(
+            tmp_path, "2 0.5 0.5 0.2 0.4\n", "names:\n  1: cat\n  2: dog\n"
+        )
+        dataset = DetectionDataset.from_yolo(*paths)
+
+        save_yolo_annotations(dataset, paths[1])
+        reloaded = DetectionDataset.from_yolo(*paths)
+
+        class_ids = reloaded[0][2].class_id
+        assert class_ids is not None
+        assert reloaded.classes[class_ids[0]] == "dog"
+
+    def test_changed_classes_require_new_yaml(self, tmp_path: Path) -> None:
+        """Changed class names cannot silently reuse the original YAML mapping."""
+        paths = _write_yolo_dataset(
+            tmp_path, "2 0.5 0.5 0.2 0.4\n", "names:\n  1: cat\n  2: dog\n"
+        )
+        dataset = DetectionDataset.from_yolo(*paths)
+        dataset.classes.reverse()
+
+        with pytest.raises(ValueError, match=r"classes changed.*data\.yaml"):
+            dataset.as_yolo(annotations_directory_path=paths[1])
+
+    def test_changed_source_yaml_requires_new_yaml(self, tmp_path: Path) -> None:
+        """An externally changed source mapping is not silently reused."""
+        paths = _write_yolo_dataset(
+            tmp_path, "2 0.5 0.5 0.2 0.4\n", "names:\n  1: cat\n  2: dog\n"
+        )
+        dataset = DetectionDataset.from_yolo(*paths)
+        Path(paths[2]).write_text("names: [cat, dog]\n")
+
+        with pytest.raises(ValueError, match="mapping changed"):
+            dataset.as_yolo(annotations_directory_path=paths[1])
+
+    def test_invalid_changed_id_fails_before_export(self, tmp_path: Path) -> None:
+        """Negative class IDs cannot wrap around the stored source mapping."""
+        paths = _write_yolo_dataset(
+            tmp_path, "2 0.5 0.5 0.2 0.4\n", "names:\n  1: cat\n  2: dog\n"
+        )
+        dataset = DetectionDataset.from_yolo(*paths)
+        class_ids = dataset.annotations[dataset.image_paths[0]].class_id
+        assert class_ids is not None
+        class_ids[0] = -1
+
+        with pytest.raises(ValueError, match="Invalid class ids"):
+            dataset.as_yolo(annotations_directory_path=paths[1])
+
+        assert Path(paths[1], "test.txt").read_text().startswith("2 ")
+
+    def test_incompatible_merged_mappings_require_yaml(self, tmp_path: Path) -> None:
+        """Merged datasets with different source IDs need a new class mapping."""
+        (tmp_path / "first").mkdir()
+        (tmp_path / "second").mkdir()
+        paths = _write_yolo_dataset(
+            tmp_path / "first", "2 0.5 0.5 0.2 0.4\n", "names:\n  1: cat\n  2: dog\n"
+        )
+        other = _write_yolo_dataset(
+            tmp_path / "second", "1 0.5 0.5 0.2 0.4\n", "names: [cat, dog]\n"
+        )
+        merged = DetectionDataset.merge(
+            [DetectionDataset.from_yolo(*paths), DetectionDataset.from_yolo(*other)]
+        )
+
+        with pytest.raises(ValueError, match="mappings differ"):
+            merged.as_yolo(annotations_directory_path=str(tmp_path / "out"))
+
+    @pytest.mark.parametrize(
+        ("data_yaml", "label", "expected_names"),
+        [
+            pytest.param(
+                "names: ['cat', 'dog']\n",
+                "1 0.5 0.5 0.2 0.4\n0 0.5 0.5 0.2 0.4\n",
+                ["dog", "cat"],
+                id="list",
+            ),
+            pytest.param(
+                "names:\n  0: cat\n  1: dog\n",
+                "1 0.5 0.5 0.2 0.4\n0 0.5 0.5 0.2 0.4\n",
+                ["dog", "cat"],
+                id="contiguous-dict",
+            ),
+            pytest.param(
+                "names:\n  1: cat\n  2: dog\n",
+                "1 0.5 0.5 0.2 0.4\n2 0.5 0.5 0.2 0.4\n",
+                ["cat", "dog"],
+                id="one-indexed-dict",
+            ),
+            pytest.param(
+                "names:\n  0: background\n  2: car\n  10: traffic_light\n",
+                "2 0.5 0.5 0.2 0.4\n10 0.5 0.5 0.2 0.4\n0 0.5 0.5 0.2 0.4\n",
+                ["car", "traffic_light", "background"],
+                id="dict-with-gaps",
+            ),
+        ],
+    )
+    def test_class_id_resolves_to_its_declared_name(
+        self, tmp_path: Path, data_yaml: str, label: str, expected_names: list[str]
+    ) -> None:
+        """Each label's class id indexes the name data.yaml declares for that id."""
+        paths = _write_yolo_dataset(tmp_path, label=label, data_yaml=data_yaml)
+
+        dataset = DetectionDataset.from_yolo(*paths)
+
+        _, _, detections = dataset[0]
+        assert detections.class_id is not None
+        names = [dataset.classes[class_id] for class_id in detections.class_id]
+        assert names == expected_names
+
+    @pytest.mark.parametrize(
+        ("data_yaml", "label", "unknown_id"),
+        [
+            pytest.param(
+                "names: ['cat', 'dog']\n", "2 0.5 0.5 0.2 0.4\n", 2, id="list"
+            ),
+            pytest.param(
+                "names:\n  1: cat\n  2: dog\n", "0 0.5 0.5 0.2 0.4\n", 0, id="dict-gap"
+            ),
+            pytest.param(
+                "names:\n  1: cat\n  2: dog\n",
+                "3 0.5 0.5 0.2 0.4\n",
+                3,
+                id="dict-past-last-key",
+            ),
+            pytest.param(
+                "names: ['cat', 'dog']\n", "-1 0.5 0.5 0.2 0.4\n", -1, id="negative"
+            ),
+        ],
+    )
+    def test_raises_for_class_id_not_in_names(
+        self, tmp_path: Path, data_yaml: str, label: str, unknown_id: int
+    ) -> None:
+        """A label whose class id data.yaml does not declare fails, naming its file."""
+        paths = _write_yolo_dataset(tmp_path, label=label, data_yaml=data_yaml)
+        label_path = tmp_path / "labels" / "test.txt"
+        expected = (
+            re.escape(f"Invalid YOLO annotation file '{label_path}': ")
+            + f".*class id {unknown_id} .*not declared"
+        )
+
+        with pytest.raises(ValueError, match=expected):
+            DetectionDataset.from_yolo(*paths)
 
 
 class TestFromYoloLabelLines:
     """Tests for how ``DetectionDataset.from_yolo`` reads the lines of a label file."""
 
+    @pytest.mark.parametrize("compact_masks", [False, True])
     @pytest.mark.parametrize(
         ("valid_line", "invalid_line", "is_obb", "line_error"),
         [
@@ -604,6 +901,14 @@ class TestFromYoloLabelLines:
                 "Invalid YOLO annotation line '1 0.5 0.5 0.2'; expected at least 5 "
                 "tokens (class id and four box values), got 4.",
                 id="box-missing-height",
+            ),
+            pytest.param(
+                "0 0.1 0.2 0.6 0.2 0.3 0.7",
+                "1 0.5 0.5 0.2",
+                False,
+                "Invalid YOLO annotation line '1 0.5 0.5 0.2'; expected at least 5 "
+                "tokens (class id and four box values), got 4.",
+                id="polygon-file-box-missing-height",
             ),
             pytest.param(
                 "0 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9",
@@ -622,6 +927,7 @@ class TestFromYoloLabelLines:
         invalid_line: str,
         is_obb: bool,
         line_error: str,
+        compact_masks: bool,
     ) -> None:
         """An invalid line between valid ones is reported with its file and its text."""
         paths = _write_yolo_dataset(
@@ -633,7 +939,9 @@ class TestFromYoloLabelLines:
         )
 
         with pytest.raises(ValueError, match=expected):
-            DetectionDataset.from_yolo(*paths, is_obb=is_obb)
+            DetectionDataset.from_yolo(
+                *paths, is_obb=is_obb, compact_masks=compact_masks
+            )
 
     def test_skips_trailing_blank_and_whitespace_only_lines(
         self, tmp_path: Path
@@ -745,7 +1053,9 @@ class TestFromYoloPoseLabels:
 
         dataset = DetectionDataset.from_yolo(*paths, is_obb=True)
 
-        corners = dataset[0][2].data[ORIENTED_BOX_COORDINATES]
+        corners = np.asarray(
+            dataset[0][2].data[ORIENTED_BOX_COORDINATES], dtype=np.float64
+        )
         assert corners.shape == (1, 4, 2)
         np.testing.assert_allclose(
             corners, [[[10.0, 8.0], [90.0, 8.0], [90.0, 72.0], [10.0, 72.0]]]
@@ -785,7 +1095,9 @@ class TestFromYoloPoseLabels:
     ],
 )
 def test_image_name_to_annotation_name(
-    image_name: str, expected_result: str | None, exception: Exception
+    image_name: str,
+    expected_result: str | None,
+    exception: AbstractContextManager[object],
 ) -> None:
     with exception:
         result = _image_name_to_annotation_name(image_name=image_name)
@@ -827,7 +1139,7 @@ def test_extract_class_names_sorts_numeric_string_keys(
     tmp_path: Path,
     yaml_text: str,
     expected_names: list[str] | None,
-    exception: Exception,
+    exception: AbstractContextManager[object],
 ) -> None:
     """_extract_class_names returns class names sorted by class index."""
     data_yaml_path = tmp_path / "data.yaml"
@@ -897,7 +1209,7 @@ def test_object_to_yolo(
     image_shape: tuple[int, int, int],
     polygon: np.ndarray | None,
     expected_result: str | None,
-    exception: Exception,
+    exception: AbstractContextManager[object],
 ) -> None:
     with exception:
         result = object_to_yolo(
@@ -944,7 +1256,7 @@ def test_detections_to_yolo_annotations_raises_for_non_integer_class_id() -> Non
 def test_load_yolo_annotations_mask_behaviour(
     tmp_path: Path,
     annotation_line: str,
-    load_kwargs: dict,
+    load_kwargs: dict[str, Any],
     expect_mask: bool,
 ) -> None:
     """Mask presence depends on annotation format and OBB/segmentation flag."""
@@ -999,7 +1311,18 @@ def test_load_yolo_annotations_accepts_pil_readable_image_modes(
     )
 
 
-def test_from_yolo_scales_annotations_to_exif_rotated_image(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("compact_masks", "mask_type"),
+    [
+        pytest.param(False, np.ndarray, id="dense"),
+        pytest.param(True, CompactMask, id="compact"),
+    ],
+)
+def test_from_yolo_scales_annotations_to_exif_rotated_image(
+    tmp_path: Path,
+    compact_masks: bool,
+    mask_type: type[np.ndarray] | type[CompactMask],
+) -> None:
     """Boxes and masks match the image as loaded, after its EXIF rotation."""
     images_dir = tmp_path / "images"
     labels_dir = tmp_path / "labels"
@@ -1010,18 +1333,18 @@ def test_from_yolo_scales_annotations_to_exif_rotated_image(tmp_path: Path) -> N
     Image.new("RGB", (100, 40)).save(images_dir / "photo.jpg", exif=exif.tobytes())
     (labels_dir / "photo.txt").write_text("0 0.5 0.5 0.5 0.5\n")
     (tmp_path / "data.yaml").write_text("names: ['object']\n")
+    paths = (str(images_dir), str(labels_dir), str(tmp_path / "data.yaml"))
+    _, _, dense_detections = DetectionDataset.from_yolo(*paths, force_masks=True)[0]
 
     dataset = DetectionDataset.from_yolo(
-        images_directory_path=str(images_dir),
-        annotations_directory_path=str(labels_dir),
-        data_yaml_path=str(tmp_path / "data.yaml"),
-        force_masks=True,
+        *paths, force_masks=True, compact_masks=compact_masks
     )
     _, image, detections = dataset[0]
 
     assert image.shape[:2] == (100, 40)
-    assert detections.mask is not None
+    assert isinstance(detections.mask, mask_type)
     assert detections.mask.shape == (1, 100, 40)
+    np.testing.assert_array_equal(np.asarray(detections.mask), dense_detections.mask)
     np.testing.assert_allclose(detections.xyxy, [[10.0, 25.0, 30.0, 75.0]])
 
 
@@ -1142,7 +1465,7 @@ def test_yolo_polygon_mask_precision_no_coord_drift_round_trip_iou(
     union = np.logical_or(original_mask, saved_mask).sum()
     assert union > 0
     # Keep polygon round-trip drift bounded while avoiding vertex-order assumptions.
-    iou = intersection / union
+    iou = float(intersection) / float(union)
     assert iou > 0.95, (
         f"Mask IoU {iou:.6f} too low after YOLO load/save round-trip — "
         "precision regression in polygon mask conversion"
@@ -1328,8 +1651,8 @@ def test_dataset_as_yolo_obb_round_trip_corner_accuracy(tmp_path: Path) -> None:
     original = next(iter(loaded.annotations.values()))
     round_tripped = next(iter(reloaded.annotations.values()))
     np.testing.assert_allclose(
-        round_tripped.data[ORIENTED_BOX_COORDINATES],
-        original.data[ORIENTED_BOX_COORDINATES],
+        np.asarray(round_tripped.data[ORIENTED_BOX_COORDINATES], dtype=np.float64),
+        np.asarray(original.data[ORIENTED_BOX_COORDINATES], dtype=np.float64),
         atol=1e-3,
     )
 
@@ -1437,7 +1760,9 @@ class TestObjectToYoloBoxOrdering:
         np.testing.assert_allclose(
             reloaded_detections.xyxy, [[30.0, 30.0, 70.0, 70.0]], atol=1e-3
         )
-        np.testing.assert_allclose(reloaded_detections.area, [1600.0], atol=0.2)
+        np.testing.assert_allclose(
+            reloaded_detections.area.astype(np.float64), [1600.0], atol=0.2
+        )
 
 
 _EMPTY_MASK = np.zeros((100, 100), dtype=bool)
@@ -1602,3 +1927,264 @@ class TestDetectionDatasetYoloImageShapes:
             ),
             atol=1e-5,
         )
+
+
+class TestAsYoloMaskWithHole:
+    """Tests for exporting a mask that contains a hole through `as_yolo`."""
+
+    def test_round_trip_keeps_one_instance_with_hole(self, tmp_path: Path) -> None:
+        """A ring mask reloads as one instance with its hole intact."""
+        image_path = str(tmp_path / "source" / "ring.png")
+        Path(image_path).parent.mkdir()
+        Image.new("RGB", (150, 100)).save(image_path)
+        mask = np.zeros((1, 100, 150), dtype=bool)
+        mask[0, 10:60, 10:60] = True
+        mask[0, 25:45, 25:45] = False
+        detections = Detections(
+            xyxy=np.array([[10, 10, 59, 59]], dtype=np.float32),
+            class_id=np.array([0]),
+            mask=mask,
+        )
+        dataset = DetectionDataset(
+            classes=["ring"], images=[image_path], annotations={image_path: detections}
+        )
+
+        dataset.as_yolo(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "labels"),
+            data_yaml_path=str(tmp_path / "data.yaml"),
+        )
+        reloaded = DetectionDataset.from_yolo(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "labels"),
+            data_yaml_path=str(tmp_path / "data.yaml"),
+            force_masks=True,
+        )
+
+        result = next(iter(reloaded.annotations.values()))
+        assert len(result) == 1
+        np.testing.assert_array_equal(result.mask, mask)
+
+    def test_simplified_export_keeps_hole_behind_thin_walls(
+        self, tmp_path: Path, ragged_mask_with_hole: np.ndarray
+    ) -> None:
+        """A ragged mask exports with simplification instead of raising."""
+        mask = ragged_mask_with_hole[np.newaxis, ...]
+        image_path = str(tmp_path / "source" / "ragged.png")
+        Path(image_path).parent.mkdir()
+        Image.new("RGB", (7, 10)).save(image_path)
+        detections = Detections(
+            xyxy=np.array([[1, 1, 5, 8]], dtype=np.float32),
+            class_id=np.array([0]),
+            mask=mask,
+        )
+        dataset = DetectionDataset(
+            classes=["blob"], images=[image_path], annotations={image_path: detections}
+        )
+
+        dataset.as_yolo(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "labels"),
+            data_yaml_path=str(tmp_path / "data.yaml"),
+            approximation_percentage=0.5,
+        )
+        reloaded = DetectionDataset.from_yolo(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "labels"),
+            data_yaml_path=str(tmp_path / "data.yaml"),
+            force_masks=True,
+        )
+
+        result = next(iter(reloaded.annotations.values()))
+        assert len(result) == 1
+        np.testing.assert_array_equal(result.mask, mask)
+
+
+class TestAsYoloMultiSegmentMask:
+    """Tests for exporting masks consisting of disconnected segments to YOLO."""
+
+    def test_multi_segment_mask_exported_as_single_line_by_default(
+        self, tmp_path: Path
+    ) -> None:
+        """A multi-part mask is merged and exported as one continuous YOLO line."""
+        image_path = str(tmp_path / "source" / "two_blobs.png")
+        Path(image_path).parent.mkdir()
+        Image.new("RGB", (100, 100)).save(image_path)
+        mask = np.zeros((1, 100, 100), dtype=bool)
+        mask[0, 5:15, 5:15] = True
+        mask[0, 5:15, 35:45] = True
+        detections = Detections(
+            xyxy=np.array([[5, 5, 45, 15]], dtype=np.float32),
+            class_id=np.array([0]),
+            mask=mask,
+        )
+        dataset = DetectionDataset(
+            classes=["object"],
+            images=[image_path],
+            annotations={image_path: detections},
+        )
+        labels_dir = tmp_path / "labels"
+
+        dataset.as_yolo(annotations_directory_path=str(labels_dir))
+
+        ann_file = labels_dir / "two_blobs.txt"
+        lines = ann_file.read_text().strip().splitlines()
+        assert len(lines) == 1
+        assert lines[0].startswith("0 ")
+
+    def test_multi_segment_mask_split_when_merge_segments_false(
+        self, tmp_path: Path
+    ) -> None:
+        """When merge_segments=False, each component is written separately."""
+        image_path = str(tmp_path / "source" / "two_blobs.png")
+        Path(image_path).parent.mkdir()
+        Image.new("RGB", (100, 100)).save(image_path)
+        mask = np.zeros((1, 100, 100), dtype=bool)
+        mask[0, 5:15, 5:15] = True
+        mask[0, 5:15, 35:45] = True
+        detections = Detections(
+            xyxy=np.array([[5, 5, 45, 15]], dtype=np.float32),
+            class_id=np.array([0]),
+            mask=mask,
+        )
+        dataset = DetectionDataset(
+            classes=["object"],
+            images=[image_path],
+            annotations={image_path: detections},
+        )
+        labels_dir = tmp_path / "labels"
+
+        dataset.as_yolo(
+            annotations_directory_path=str(labels_dir), merge_segments=False
+        )
+
+        ann_file = labels_dir / "two_blobs.txt"
+        lines = ann_file.read_text().strip().splitlines()
+        assert len(lines) == 2
+
+
+class TestAsYoloCrowdAnnotations:
+    """Tests for handling COCO iscrowd annotations during YOLO export."""
+
+    def test_crowd_annotations_skipped_by_default(self, tmp_path: Path) -> None:
+        """Crowd regions (iscrowd=1) are omitted by default during YOLO export."""
+        image_path = str(tmp_path / "source" / "sample.png")
+        Path(image_path).parent.mkdir()
+        Image.new("RGB", (100, 100)).save(image_path)
+        detections = Detections(
+            xyxy=np.array([[10, 10, 20, 20], [30, 30, 80, 80]], dtype=np.float32),
+            class_id=np.array([0, 0]),
+            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+        )
+        dataset = DetectionDataset(
+            classes=["person"],
+            images=[image_path],
+            annotations={image_path: detections},
+        )
+        labels_dir = tmp_path / "labels"
+
+        dataset.as_yolo(annotations_directory_path=str(labels_dir))
+
+        ann_file = labels_dir / "sample.txt"
+        lines = ann_file.read_text().strip().splitlines()
+        assert len(lines) == 1
+
+    def test_crowd_annotations_exported_when_ignore_crowd_false(
+        self, tmp_path: Path
+    ) -> None:
+        """When ignore_crowd=False, crowd annotations are exported."""
+        image_path = str(tmp_path / "source" / "sample.png")
+        Path(image_path).parent.mkdir()
+        Image.new("RGB", (100, 100)).save(image_path)
+        detections = Detections(
+            xyxy=np.array([[10, 10, 20, 20], [30, 30, 80, 80]], dtype=np.float32),
+            class_id=np.array([0, 0]),
+            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+        )
+        dataset = DetectionDataset(
+            classes=["person"],
+            images=[image_path],
+            annotations={image_path: detections},
+        )
+        labels_dir = tmp_path / "labels"
+
+        dataset.as_yolo(annotations_directory_path=str(labels_dir), ignore_crowd=False)
+
+        ann_file = labels_dir / "sample.txt"
+        lines = ann_file.read_text().strip().splitlines()
+        assert len(lines) == 2
+
+
+def test_save_data_yaml(tmp_path: Path) -> None:
+    """Verify save_data_yaml writes classes and class count and creates parents."""
+    from supervision.io.file import read_yaml_file
+
+    yaml_path = tmp_path / "nested" / "dir" / "data.yaml"
+    classes = ["dog", "cat", "horse"]
+
+    save_data_yaml(data_yaml_path=str(yaml_path), classes=classes)
+
+    assert yaml_path.is_file()
+    data = read_yaml_file(str(yaml_path))
+    assert data == {"nc": 3, "names": ["dog", "cat", "horse"]}
+
+
+_IMAGE_ORDER_STEMS = ["c", "a", "e", "b", "d"]
+
+
+def _write_unordered_yolo_dataset(root: Path) -> tuple[str, str, str]:
+    """Write a YOLO dataset of several labelled images and return its three paths."""
+    images_dir = root / "images"
+    labels_dir = root / "labels"
+    images_dir.mkdir()
+    labels_dir.mkdir()
+    for stem in _IMAGE_ORDER_STEMS:
+        Image.new("RGB", (40, 30)).save(images_dir / f"{stem}.png")
+        (labels_dir / f"{stem}.txt").write_text("0 0.5 0.5 0.2 0.4\n")
+    (root / "data.yaml").write_text("names: ['cat']\n")
+    return str(images_dir), str(labels_dir), str(root / "data.yaml")
+
+
+class TestFromYoloImageOrder:
+    """Tests that ``DetectionDataset.from_yolo`` orders images independently of the
+    filesystem listing order."""
+
+    @pytest.mark.parametrize(
+        "reorder",
+        [
+            pytest.param(reversed_paths, id="reversed-listing"),
+            pytest.param(interleaved_paths, id="interleaved-listing"),
+        ],
+    )
+    def test_image_paths_follow_sorted_file_names(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        reorder: Callable[[list[Path]], list[Path]],
+    ) -> None:
+        """Images load in sorted path order whatever order the directory lists."""
+        paths = _write_unordered_yolo_dataset(tmp_path)
+        list_files_in_order(monkeypatch, reorder, "supervision.dataset.formats.yolo")
+
+        dataset = DetectionDataset.from_yolo(*paths)
+
+        assert [Path(path).stem for path in dataset.image_paths] == sorted(
+            _IMAGE_ORDER_STEMS
+        )
+
+    def test_seeded_split_does_not_depend_on_listing_order(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The same files and seed give the same split for two listing orders."""
+        paths = _write_unordered_yolo_dataset(tmp_path)
+        splits = []
+        for reorder in (reversed_paths, interleaved_paths):
+            list_files_in_order(
+                monkeypatch, reorder, "supervision.dataset.formats.yolo"
+            )
+            dataset = DetectionDataset.from_yolo(*paths)
+
+            train, test = dataset.split(split_ratio=0.6, random_state=0)
+            splits.append((train.image_paths, test.image_paths))
+
+        assert splits[0] == splits[1]

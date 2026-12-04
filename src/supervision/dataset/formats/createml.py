@@ -6,9 +6,13 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 from tqdm.auto import tqdm
 
-from supervision.dataset.utils import check_no_basename_collisions
+from supervision.dataset.utils import (
+    _check_class_index,
+    _index_class_names,
+    check_no_basename_collisions,
+)
 from supervision.detection.core import Detections
-from supervision.utils.file import read_json_file, save_json_file
+from supervision.io.file import read_json_file, save_json_file
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
@@ -57,7 +61,8 @@ def _resolve_image_path(images_directory_path: str, image_name: str) -> str:
 def createml_annotations_to_detections(
     image_annotations: list[CreateMLDict], class_to_index: dict[str, int]
 ) -> Detections:
-    """Convert a single image's CreateML annotations into ``Detections``.
+    """Convert a single image's CreateML annotations into
+    :class:`~supervision.detection.core.Detections`.
 
     CreateML stores each box as a pixel-space centre point plus width/height
     (``{"x", "y", "width", "height"}``); they are converted to ``xyxy`` corners.
@@ -69,15 +74,17 @@ def createml_annotations_to_detections(
         class_to_index: Mapping from class name to zero-based integer id.
 
     Returns:
-        A ``Detections`` instance with ``xyxy`` boxes and ``class_id`` set.
+        A :class:`~supervision.detection.core.Detections` instance with
+        ``xyxy`` boxes and ``class_id`` set.
         Returns ``Detections.empty()`` when ``image_annotations`` is empty.
 
     Raises:
         ValueError: If an annotation is missing required keys (``"coordinates"``,
-            ``"label"``, or any coordinate sub-key), if a coordinate value
-            cannot be converted to float, or if ``"width"`` or ``"height"`` is
-            negative. A negative extent would place ``x_max`` before ``x_min``
-            once the corners are formed; a zero extent is accepted.
+            ``"label"``, or any coordinate sub-key).
+        ValueError: If a coordinate value cannot be converted to float.
+        ValueError: If ``"width"`` or ``"height"`` is negative. A negative
+            extent would place ``x_max`` before ``x_min`` once the corners are
+            formed; a zero extent is accepted.
 
     Example:
         ```pycon
@@ -142,7 +149,8 @@ def load_createml_annotations(
     annotations_path: str,
     show_progress: bool = False,
 ) -> tuple[list[str], list[str], dict[str, Detections]]:
-    """Load CreateML object-detection annotations and convert them to ``Detections``.
+    """Load CreateML object-detection annotations and convert them to
+    :class:`~supervision.detection.core.Detections`.
 
     CreateML uses a single JSON file containing a list of per-image entries, each
     holding axis-aligned bounding boxes. Class names are inferred from the labels
@@ -164,7 +172,7 @@ def load_createml_annotations(
         - ``image_paths`` (``list[str]``): canonical resolved path for every
           entry in the JSON, in file order.
         - ``annotations`` (``dict[str, Detections]``): mapping from canonical
-          resolved image path to its ``Detections``.
+          resolved image path to its :class:`~supervision.detection.core.Detections`.
 
     Raises:
         ValueError: If the JSON root is not a list.
@@ -185,19 +193,16 @@ def load_createml_annotations(
         )
 
     try:
-        classes = sorted(
-            {
-                annotation["label"]
-                for entry in createml_data
-                for annotation in (entry.get("annotations") or [])
-            }
+        classes, class_to_index = _index_class_names(
+            annotation["label"]
+            for entry in createml_data
+            for annotation in (entry.get("annotations") or [])
         )
     except (KeyError, TypeError) as exc:
         raise ValueError(
             f"Malformed CreateML annotation entry "
             f"(missing or non-string 'label'): {exc}"
         ) from exc
-    class_to_index = {class_name: index for index, class_name in enumerate(classes)}
 
     image_paths: list[str] = []
     annotations: dict[str, Detections] = {}
@@ -232,7 +237,8 @@ def load_createml_annotations(
 def detections_to_createml_annotations(
     detections: Detections, classes: list[str]
 ) -> list[CreateMLDict]:
-    """Convert ``Detections`` into a list of CreateML annotation dicts.
+    """Convert :class:`~supervision.detection.core.Detections` into a list of CreateML
+    annotation dicts.
 
     Each bounding box is stored as a pixel-space centre point plus width and
     height, which is the CreateML object-detection convention.
@@ -249,6 +255,7 @@ def detections_to_createml_annotations(
 
     Raises:
         ValueError: If ``detections.class_id`` is ``None``.
+        ValueError: If any ``class_id`` value is out of range for ``classes``.
 
     Example:
         ```pycon
@@ -274,7 +281,9 @@ def detections_to_createml_annotations(
             "Detections has class_id=None."
         )
     annotations: list[CreateMLDict] = []
-    for xyxy, class_id in zip(detections.xyxy, class_ids):
+    for index, (xyxy, class_id) in enumerate(zip(detections.xyxy, class_ids)):
+        class_index = int(class_id)
+        _check_class_index(class_index, index, len(classes))
         x_min, y_min, x_max, y_max = (float(value) for value in xyxy)
         # Order the corners first: a reversed box would otherwise be written
         # with a negative width or height, which the loader now rejects.
@@ -282,7 +291,7 @@ def detections_to_createml_annotations(
         y_min, y_max = min(y_min, y_max), max(y_min, y_max)
         annotations.append(
             {
-                "label": classes[int(class_id)],
+                "label": classes[class_index],
                 "coordinates": {
                     "x": (x_min + x_max) / 2,
                     "y": (y_min + y_max) / 2,
@@ -298,7 +307,8 @@ def save_createml_annotations(
     dataset: DetectionDataset,
     annotations_path: str,
 ) -> None:
-    """Export a ``DetectionDataset`` to a CreateML object-detection JSON file.
+    """Export a :class:`~supervision.dataset.core.DetectionDataset` to a CreateML
+    object-detection JSON file.
 
     Only the filename component of each image path is stored in the JSON (e.g.
     ``"img.jpg"`` rather than ``"/data/train/img.jpg"``). This matches CreateML
@@ -308,7 +318,7 @@ def save_createml_annotations(
     key, so the exporter rejects that case before writing.
 
     Args:
-        dataset: The ``DetectionDataset`` to write.
+        dataset: The :class:`~supervision.dataset.core.DetectionDataset` to write.
         annotations_path: Output path for the CreateML JSON file. Parent
             directories are created if they do not already exist.
 
