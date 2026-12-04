@@ -1078,7 +1078,7 @@ def save_yolo_annotations(
         ```pycon
         >>> from supervision.dataset.core import DetectionDataset
         >>> from supervision.dataset.formats.yolo import save_yolo_annotations
-        >>> dataset = DetectionDataset(classes=["cat"], images={}, annotations={})
+        >>> dataset = DetectionDataset(classes=["cat"], images=[], annotations={})
         >>> save_yolo_annotations(dataset, "/tmp/labels")
 
         ```

@@ -1737,10 +1737,13 @@ class TestObjectToYoloBoxOrdering:
             xyxy=np.array([[70.0, 30.0, 30.0, 70.0]], dtype=np.float32),
             class_id=np.array([0]),
         )
+        image_path = str(tmp_path / "source" / "image.png")
+        Path(image_path).parent.mkdir()
+        Image.new("RGB", (100, 100)).save(image_path)
         dataset = DetectionDataset(
             classes=["object"],
-            images={"image.png": np.zeros((100, 100, 3), dtype=np.uint8)},
-            annotations={"image.png": detections},
+            images=[image_path],
+            annotations={image_path: detections},
         )
         images_dir = tmp_path / "images"
         labels_dir = tmp_path / "labels"
@@ -1858,7 +1861,9 @@ class TestDetectionDatasetYoloImageShapes:
     ) -> None:
         """Grayscale and color boxes and masks use the same width and height."""
         image = np.arange(np.prod(image_shape), dtype=np.uint8).reshape(image_shape)
-        original_image = image.copy()
+        image_path = tmp_path / "image.png"
+        Image.fromarray(image).save(image_path)
+        original_bytes = image_path.read_bytes()
         mask = np.zeros((1, 16, 24), dtype=bool)
         mask[0, 2:11, 3:16] = True
         detections = Detections(
@@ -1868,8 +1873,8 @@ class TestDetectionDatasetYoloImageShapes:
         )
         dataset = DetectionDataset(
             classes=["object"],
-            images={"image.png": image},
-            annotations={"image.png": detections},
+            images=[str(image_path)],
+            annotations={str(image_path): detections},
         )
 
         dataset.as_yolo(annotations_directory_path=str(tmp_path))
@@ -1888,13 +1893,14 @@ class TestDetectionDatasetYoloImageShapes:
             ]
         else:
             assert lines == ["0 0.37500 0.37500 0.50000 0.50000"]
-        np.testing.assert_array_equal(image, original_image)
+        assert image_path.read_bytes() == original_bytes
 
     def test_writes_nine_normalized_obb_tokens_for_grayscale_image(
         self, tmp_path: Path
     ) -> None:
         """A grayscale OBB export preserves class and normalized corners."""
-        image = np.zeros((16, 24), dtype=np.uint8)
+        image_path = str(tmp_path / "image.png")
+        Image.new("L", (24, 16)).save(image_path)
         corners = np.array(
             [[[3.0, 2.0], [15.0, 2.0], [15.0, 10.0], [3.0, 10.0]]],
             dtype=np.float32,
@@ -1906,8 +1912,8 @@ class TestDetectionDatasetYoloImageShapes:
         )
         dataset = DetectionDataset(
             classes=["background", "object"],
-            images={"image.png": image},
-            annotations={"image.png": detections},
+            images=[image_path],
+            annotations={image_path: detections},
         )
 
         dataset.as_yolo(annotations_directory_path=str(tmp_path), is_obb=True)

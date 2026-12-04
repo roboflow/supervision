@@ -871,26 +871,6 @@ class TestSaveCocoAnnotationsHeaderSizeReads:
         assert coco["images"][0]["height"] == 12
         assert coco["images"][0]["width"] == 8
 
-    def test_in_memory_images_use_array_shape(self, tmp_path: Path) -> None:
-        """Datasets built from in-memory arrays take sizes from the arrays."""
-        from supervision.utils.internal import SupervisionWarnings
-
-        image_key = "in_memory.jpg"
-        with pytest.warns(SupervisionWarnings):
-            dataset = DetectionDataset(
-                classes=["object"],
-                images={image_key: np.zeros((6, 9, 3), dtype=np.uint8)},
-                annotations={image_key: Detections.empty()},
-            )
-        annotation_path = tmp_path / "annotations.json"
-
-        save_coco_annotations(dataset=dataset, annotation_path=str(annotation_path))
-
-        with open(annotation_path) as f:
-            coco = json.load(f)
-        assert coco["images"][0]["height"] == 6
-        assert coco["images"][0]["width"] == 9
-
 
 # --- save_coco_annotations ValueError guards ---
 
