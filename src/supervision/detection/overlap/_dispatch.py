@@ -386,6 +386,7 @@ class OverlapStrategy:
         sources: npt.NDArray[np.integer] | None = None,
         box_weights: FusionBoxWeights | str = FusionBoxWeights.CONFIDENCE,
         source_weights: npt.NDArray[np.float64] | None = None,
+        can_seed: npt.NDArray[np.bool_] | None = None,
     ) -> tuple[
         npt.NDArray[Any], npt.NDArray[Any], npt.NDArray[np.int64], list[Any] | None
     ]:
@@ -408,12 +409,14 @@ class OverlapStrategy:
             box_weights: How the members of a cluster are weighted in the fused
                 geometry.
             source_weights: Optional weight of each source id, indexed by id.
+            can_seed: Optional boolean per detection of whether it may start a
+                cluster.
 
         Returns:
             Fused geometry, `(m, 4)` boxes or `(m, 4, 2)` corners, fused scores
                 `(m,)`, both sorted by descending fused score, `labels` `(n,)`, the
-                fused row of each input row, and the fused masks of the rows, `None`
-                for a geometry other than masks.
+                fused row of each input row, `-1` for a row left out, and the fused
+                masks of the rows, `None` for a geometry other than masks.
         """
         overlap_metric = OverlapMetric.from_value(overlap_metric)
         build_operands = self.fusion_operands or self.operands
@@ -430,6 +433,7 @@ class OverlapStrategy:
             sources=sources,
             box_weights=FusionBoxWeights.from_value(box_weights).value,
             source_weights=source_weights,
+            can_seed=can_seed,
         )
         geometry, scores, labels, *fused_masks = fused
         return geometry, scores, labels, fused_masks[0] if fused_masks else None

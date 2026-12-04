@@ -78,6 +78,21 @@ A pass that found nothing still counts as a source. Pass its empty `Detections` 
 
 Boxes from one pass never fuse with each other. A low-confidence near-copy cannot add a second vote to a cluster that already contains a detection from that pass, but it can still fuse with detections from other passes into another cluster. With equal source weights, only a near-copy that remains a singleton has its confidence divided by the number of passes.
 
+## Skip Clusters That Cannot Matter
+
+At a low model threshold every pass returns hundreds of weak detections, and each of them can start a cluster you will throw away. Pass `can_seed`, one boolean per detection, to say which detections may start a cluster:
+
+```python
+threshold = 0.5
+merged = sv.Detections.merge(passes)
+fused = sv.Detections.fuse(*passes, can_seed=merged.confidence > threshold)
+fused = fused[fused.confidence > threshold]
+```
+
+The other detections still join a cluster when one qualifies, so they count in its box and confidence, and are otherwise left out of the result and of `fusion_groups`. The booleans follow the detections of all inputs in argument order.
+
+Axis-aligned fusion can be faster when most late detections do not match an existing cluster. Masks and oriented boxes accept the argument too. Because the clusters of weak detections are missing, a weak detection can join a different cluster than it would without `can_seed`, so the result is close to, but not always the same as, fusing everything and filtering afterwards.
+
 ## Tune the Fusion
 
 Every option after the detections is a keyword argument:
