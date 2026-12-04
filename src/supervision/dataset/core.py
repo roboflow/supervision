@@ -418,12 +418,16 @@ class DetectionDataset(BaseDataset):
     Handles lazy image loading and annotation retrieval, dataset splitting, conversions
     into multiple formats.
 
-    Attributes:
+    Args:
         classes: List containing dataset class names.
         images: List of image paths. Images are loaded lazily on demand.
-        annotations: Dictionary mapping
-            image path to annotations. The dictionary keys match
-            the entries in `images`.
+        annotations: Dictionary mapping image paths to annotations. The dictionary
+            keys match the entries in `images`.
+
+    Attributes:
+        classes: List containing dataset class names.
+        image_paths: List of unique image paths in their original order.
+        annotations: Dictionary mapping image paths to annotations.
 
     Raises:
         TypeError: If `images` is a dict of in-memory images.
