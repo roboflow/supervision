@@ -151,20 +151,20 @@ assert isinstance(detections.mask, CompactMask)
 
 ### Parse time against `0.32.0`
 
-`from_inference` on responses with 20 synthetic masks, release `0.32.0` against `0.33.0`. In `0.32.0`, `compact_masks=True` decoded and resized a size-mismatched RLE as a dense image before compacting it; `0.33.0` resizes the runs. Sizes are height×width, and the dense columns are the default `compact_masks=False` on `0.33.0`.
+`from_inference` on responses with 20 synthetic masks, release `0.32.0` against `0.33.0`. In `0.32.0`, `compact_masks=True` decoded and resized a size-mismatched RLE as a dense image before compacting it; `0.33.0` resizes the runs. Sizes are height×width. The dense columns time the default `compact_masks=False` path, which these releases do not change: they are the control for the comparison and the figure compact parsing has to beat.
 
-| RLE grid → image       | Masks   | Compact, `0.32.0` → `0.33.0` | Speedup   | Dense, `0.33.0` | Compact peak memory, `0.32.0` → `0.33.0` | Dense peak memory |
-| ---------------------- | ------- | ---------------------------- | --------- | --------------- | ---------------------------------------- | ----------------- |
-| 160×160 → 1080×1920    | solid   | 29.18 ms → **2.54 ms**       | **11.5×** | 4.84 ms         | 8.4 MB → **0.2 MB**                      | 83.0 MB           |
-| 640×640 → 2160×3840    | solid   | 144.22 ms → **5.71 ms**      | **25.3×** | 16.59 ms        | 33.4 MB → **0.4 MB**                     | 331.8 MB          |
-| 160×160 → 1080×1920    | speckle | 32.34 ms → **6.14 ms**       | **5.3×**  | 7.05 ms         | 9.0 MB → **1.0 MB**                      | 83.0 MB           |
-| 640×640 → 2160×3840    | speckle | 196.01 ms → **63.88 ms**     | **3.1×**  | 59.99 ms        | 39.2 MB → **8.1 MB**                     | 331.8 MB          |
-| 1080×1920, image-sized | solid   | 22.92 ms → 22.65 ms          | 1.0×      | 30.74 ms        | 0.4 MB → 0.3 MB                          | 83.0 MB           |
-| 2160×3840, image-sized | solid   | 46.81 ms → 46.12 ms          | 1.0×      | 129.88 ms       | 0.9 MB → 0.7 MB                          | 331.8 MB          |
-| 1080×1920, image-sized | speckle | 693.00 ms → 699.00 ms        | 1.0×      | 238.86 ms       | 9.5 MB → 9.5 MB                          | 83.0 MB           |
-| 2160×3840, image-sized | speckle | 2,810.64 ms → 2,774.99 ms    | 1.0×      | 960.38 ms       | 37.8 MB → 37.8 MB                        | 331.8 MB          |
+| RLE grid → image       | Masks   | Compact, `0.32.0` → `0.33.0` | Speedup   | Dense, `0.32.0` → `0.33.0` | Compact peak memory, `0.32.0` → `0.33.0` | Dense peak memory, `0.32.0` → `0.33.0` |
+| ---------------------- | ------- | ---------------------------- | --------- | -------------------------- | ---------------------------------------- | -------------------------------------- |
+| 160×160 → 1080×1920    | solid   | 29.18 ms → **2.54 ms**       | **11.5×** | 4.77 ms → 4.84 ms          | 8.4 MB → **0.2 MB**                      | 83.0 MB → 83.0 MB                      |
+| 640×640 → 2160×3840    | solid   | 144.22 ms → **5.71 ms**      | **25.3×** | 16.36 ms → 16.59 ms        | 33.4 MB → **0.4 MB**                     | 331.8 MB → 331.8 MB                    |
+| 160×160 → 1080×1920    | speckle | 32.34 ms → **6.14 ms**       | **5.3×**  | 6.97 ms → 7.05 ms          | 9.0 MB → **1.0 MB**                      | 83.0 MB → 83.0 MB                      |
+| 640×640 → 2160×3840    | speckle | 196.01 ms → **63.88 ms**     | **3.1×**  | 60.41 ms → 59.99 ms        | 39.2 MB → **8.1 MB**                     | 331.8 MB → 331.8 MB                    |
+| 1080×1920, image-sized | solid   | 22.92 ms → 22.65 ms          | 1.0×      | 30.91 ms → 30.74 ms        | 0.4 MB → 0.3 MB                          | 83.0 MB → 83.0 MB                      |
+| 2160×3840, image-sized | solid   | 46.81 ms → 46.12 ms          | 1.0×      | 128.18 ms → 129.88 ms      | 0.9 MB → 0.7 MB                          | 331.8 MB → 331.8 MB                    |
+| 1080×1920, image-sized | speckle | 693.00 ms → 699.00 ms        | 1.0×      | 238.12 ms → 238.86 ms      | 9.5 MB → 9.5 MB                          | 83.0 MB → 83.0 MB                      |
+| 2160×3840, image-sized | speckle | 2,810.64 ms → 2,774.99 ms    | 1.0×      | 968.99 ms → 960.38 ms      | 37.8 MB → 37.8 MB                        | 331.8 MB → 331.8 MB                    |
 
-Image-sized RLE is cropped to the detector box in both releases, and its parse time is unchanged. On image-sized speckle masks, compact parsing is about 2.9× slower than dense parsing while using less memory. On size-mismatched speckle masks, `0.33.0` compact parsing runs at about dense speed.
+Dense parse time differs by under 2% between the releases, which is run-to-run noise. Image-sized RLE is cropped to the detector box in both releases, and its compact parse time is unchanged. On image-sized speckle masks, compact parsing is about 2.9× slower than dense parsing while using less memory. On size-mismatched speckle masks, `0.33.0` compact parsing runs at about dense speed.
 
 Measured on an Apple M4 Max with Python `3.12`, NumPy `2.3.1` and OpenCV `5.0.0`; each time is the median of three alternating runs. Solid masks are filled ellipses with semi-axes between a tenth and a fifth of the grid side; speckle masks keep a random 30% of the pixels inside such ellipses. Detector boxes enclose each mask, and peak memory is traced with `tracemalloc`. Every case produced identical pixels in both releases, compact and dense. Full-frame fragmented masks, such as a checkerboard, were not measured and can use more memory compact than dense. These figures come from a one-off script that is not part of the benchmark suite.
 
