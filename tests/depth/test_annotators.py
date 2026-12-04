@@ -92,36 +92,97 @@ def _rgb(image: np.ndarray) -> list[list[list[int]]]:
 
 
 class TestDepthAnnotatorColors:
-    def test_near_is_warm_and_no_depth_is_unpainted(self) -> None:
-        """Largest disparity takes Turbo's warm end; holes keep the scene."""
-        depth_map = sv.DepthMap(
-            np.array([[0.0, 10.0, 20.0]], np.float32), kind="disparity_px"
-        )
-        scene = np.full((1, 3, 3), 7, dtype=np.uint8)
+    @pytest.mark.parametrize(
+        ("values", "kind", "annotator_arguments", "scene_bgr", "expected_rgb"),
+        [
+            # Largest disparity takes Turbo's warm end; holes keep the scene.
+            pytest.param(
+                [[0.0, 10.0, 20.0]],
+                "disparity_px",
+                {"display_range": (10.0, 20.0)},
+                [[[7, 7, 7]] * 3],
+                [[[7, 7, 7], TURBO[0], TURBO[255]]],
+                id="near-is-warm-and-hole-unpainted",
+            ),
+            # Colouring metres flips the ramp so the nearest pixel is still warm.
+            pytest.param(
+                [[1.0, 5.0]],
+                "depth_m",
+                {"scale": "metric", "display_range": (1.0, 5.0)},
+                [[[0, 0, 0]] * 2],
+                [[TURBO[255], TURBO[0]]],
+                id="metric-scale-keeps-near-warm",
+            ),
+            # A metric map is coloured as inverse depth, 1 / Z.
+            pytest.param(
+                [[0.5, 1.0, 2.0]],
+                "depth_m",
+                {"display_range": (0.5, 2.0)},
+                [[[0, 0, 0]] * 3],
+                [[TURBO[255], TURBO[85], TURBO[0]]],
+                id="metric-map-coloured-as-inverse-depth",
+            ),
+            # Over 1 to 4 m, 2 m sits at Turbo's entry 85 of 255, not at 170. Inverse
+            # depth runs from 1 (near) to 0.25 (far); 2 m is 0.5, a third of the way up
+            # from the far end. Reversing a range read linearly in metres would put it
+            # two thirds of the way up instead.
+            pytest.param(
+                [[1.0, 2.0, 4.0]],
+                "depth_m",
+                {"display_range": (1.0, 4.0)},
+                [[[0, 0, 0]] * 3],
+                [[TURBO[255], TURBO[85], TURBO[0]]],
+                id="metric-range-is-not-own-reciprocal",
+            ),
+            # Values beyond the range take the end colours.
+            pytest.param(
+                [[1.0, 100.0]],
+                "disparity_px",
+                {"display_range": (10.0, 20.0)},
+                [[[0, 0, 0]] * 2],
+                [[TURBO[0], TURBO[255]]],
+                id="values-outside-range-clamp",
+            ),
+            # Half opacity averages the colour with the scene; a hole keeps the scene.
+            # Turbo's near end is (122, 4, 3) in RGB; the scene pixel, in RGB, is
+            # (100, 100, 101).
+            pytest.param(
+                [[np.nan, 2.0]],
+                "disparity_px",
+                {"display_range": (1.0, 2.0), "opacity": 0.5},
+                [[[9, 9, 9], [101, 100, 100]]],
+                [[[9, 9, 9], [111, 52, 52]]],
+                id="half-opacity-blends-with-scene",
+            ),
+            # A map with depth at every pixel blends all of them, not only some.
+            # Grayscale paints 0 and 255 at the ends of (1, 2); a quarter of each over a
+            # scene of 100 is 0.25 * 0 + 0.75 * 100 = 75 and
+            # 0.25 * 255 + 75 = 138.75 -> 139.
+            pytest.param(
+                [[1.0, 2.0]],
+                "disparity_px",
+                {"colormap": "grayscale", "display_range": (1.0, 2.0), "opacity": 0.25},
+                [[[100, 100, 100]] * 2],
+                [[[75, 75, 75], [139, 139, 139]]],
+                id="partial-opacity-blends-map-without-holes",
+            ),
+        ],
+    )
+    def test_paints_pixels_by_range_scale_and_opacity(
+        self,
+        values: list[list[float]],
+        kind: str,
+        annotator_arguments: dict[str, Any],
+        scene_bgr: list[list[list[int]]],
+        expected_rgb: list[list[list[int]]],
+    ) -> None:
+        """Range, scale and opacity decide the colour painted over each scene pixel."""
+        depth_map = sv.DepthMap(np.array(values, np.float32), kind=kind)
+        scene = np.array(scene_bgr, dtype=np.uint8)
 
-        sv.DepthAnnotator(display_range=(10.0, 20.0)).annotate(scene, depth_map)
+        sv.DepthAnnotator(**annotator_arguments).annotate(scene, depth_map)
 
-        assert _rgb(scene) == [[[7, 7, 7], TURBO[0], TURBO[255]]]
-
-    def test_metric_scale_keeps_near_warm(self) -> None:
-        """Colouring metres flips the ramp so the nearest pixel is still warm."""
-        depth_map = sv.DepthMap(np.array([[1.0, 5.0]], np.float32), kind="depth_m")
-        scene = np.zeros((1, 2, 3), dtype=np.uint8)
-
-        sv.DepthAnnotator(scale="metric", display_range=(1.0, 5.0)).annotate(
-            scene, depth_map
-        )
-
-        assert _rgb(scene) == [[TURBO[255], TURBO[0]]]
-
-    def test_metric_map_is_coloured_as_inverse_depth(self) -> None:
-        """A metric map is coloured as inverse depth, 1 / Z."""
-        depth_map = sv.DepthMap(np.array([[0.5, 1.0, 2.0]], np.float32), kind="depth_m")
-        scene = np.zeros((1, 3, 3), dtype=np.uint8)
-
-        sv.DepthAnnotator(display_range=(0.5, 2.0)).annotate(scene, depth_map)
-
-        assert _rgb(scene) == [[TURBO[255], TURBO[85], TURBO[0]]]
+        assert _rgb(scene) == expected_rgb
 
     def test_metric_range_is_read_in_metres(self) -> None:
         """A metric range in metres spreads 1 to 10 m over the table, near end warm."""
@@ -136,21 +197,8 @@ class TestDepthAnnotatorColors:
         assert _rgb(scene)[0][3] == TURBO[0]
         assert len(np.unique(scene.reshape(-1, 3), axis=0)) == 4
 
-    def test_values_outside_range_clamp(self) -> None:
-        """Values beyond the range take the end colours."""
-        depth_map = sv.DepthMap(
-            np.array([[1.0, 100.0]], np.float32), kind="disparity_px"
-        )
-        scene = np.zeros((1, 2, 3), dtype=np.uint8)
-
-        sv.DepthAnnotator(display_range=(10.0, 20.0)).annotate(scene, depth_map)
-
-        assert _rgb(scene) == [[TURBO[0], TURBO[255]]]
-
     @pytest.mark.parametrize("colormap", sv.DepthColormap.list())
-    def test_ends_of_the_range_take_the_ends_of_the_colormap(
-        self, colormap: str
-    ) -> None:
+    def test_ends_of_range_take_ends_of_colormap(self, colormap: str) -> None:
         """Far takes the colormap's first entry and near its last, as published."""
         depth_map = sv.DepthMap(np.array([[1.0, 2.0]], np.float32), kind="disparity_px")
         scene = np.zeros((1, 2, 3), dtype=np.uint8)
@@ -176,42 +224,13 @@ class TestDepthAnnotatorColors:
 
         np.testing.assert_allclose(_rgb(scene)[0][0], average, atol=1)
 
-    def test_opacity_blends_with_the_scene(self) -> None:
-        """Half opacity averages the colour with the scene; a hole keeps the scene."""
-        depth_map = sv.DepthMap(
-            np.array([[np.nan, 2.0]], np.float32), kind="disparity_px"
-        )
-        scene = np.array([[[9, 9, 9], [101, 100, 100]]], dtype=np.uint8)
-
-        sv.DepthAnnotator(display_range=(1.0, 2.0), opacity=0.5).annotate(
-            scene, depth_map
-        )
-
-        # Turbo's near end is (122, 4, 3) in RGB; the scene pixel is (100, 100, 101).
-        assert _rgb(scene) == [[[9, 9, 9], [111, 52, 52]]]
-
-    def test_partial_opacity_blends_a_map_without_holes(self) -> None:
-        """A map with depth at every pixel blends all of them, not only some.
-
-        Grayscale paints 0 and 255 at the ends of (1, 2); a quarter of each over a scene
-        of 100 is 0.25 * 0 + 0.75 * 100 = 75 and 0.25 * 255 + 75 = 138.75 -> 139.
-        """
-        depth_map = sv.DepthMap(np.array([[1.0, 2.0]], np.float32), kind="disparity_px")
-        scene = np.full((1, 2, 3), 100, dtype=np.uint8)
-
-        sv.DepthAnnotator(
-            colormap="grayscale", display_range=(1.0, 2.0), opacity=0.25
-        ).annotate(scene, depth_map)
-
-        assert _rgb(scene) == [[[75, 75, 75], [139, 139, 139]]]
-
     @pytest.mark.parametrize(
         ("opacity", "expected"),
         [
             pytest.param(0.0, [100, 100, 100], id="zero-draws-nothing"),
-            pytest.param(1.0, TURBO[255], id="one-replaces-the-scene"),
+            pytest.param(1.0, TURBO[255], id="one-replaces-scene"),
             pytest.param(-0.5, [100, 100, 100], id="below-zero-draws-nothing"),
-            pytest.param(2.0, TURBO[255], id="above-one-replaces-the-scene"),
+            pytest.param(2.0, TURBO[255], id="above-one-replaces-scene"),
         ],
     )
     def test_opacity_extremes(self, opacity: float, expected: list[int]) -> None:
@@ -234,7 +253,7 @@ class TestDepthAnnotatorRange:
         return sv.DepthMap(values, kind=kind)
 
     @pytest.mark.parametrize("kind", ["disparity_px", "depth_m", "relative_inverse"])
-    def test_auto_uses_the_2nd_to_98th_percentile(self, kind: str) -> None:
+    def test_auto_uses_2nd_to_98th_percentile(self, kind: str) -> None:
         """Auto colours the map over its own 2nd to 98th percentile, any kind.
 
         On the values 1 to 100 the nearest-rank 2nd and 98th percentiles are 3 and 98,
@@ -250,7 +269,7 @@ class TestDepthAnnotatorRange:
         np.testing.assert_array_equal(annotated, expected)
 
     @pytest.mark.parametrize("kind", ["disparity_px", "depth_m", "relative_inverse"])
-    def test_clip_range_renders_like_the_same_tuple(self, kind: str) -> None:
+    def test_clip_range_renders_like_same_tuple(self, kind: str) -> None:
         """A clip range colours a map like the same `(low, high)` tuple, any kind."""
         annotator = sv.DepthAnnotator(
             display_range=sv.DepthClipRange(display_range=(5.0, 60.0))
@@ -263,63 +282,97 @@ class TestDepthAnnotatorRange:
 
         np.testing.assert_array_equal(annotated, expected)
 
-    def test_clip_range_is_converted_for_a_metric_map(self) -> None:
-        """A metric clip range becomes an inverse-depth range for a metric map."""
-        depth_map = sv.DepthMap(np.array([[1.0, 5.0]], np.float32), kind="depth_m")
-        clip_range = sv.DepthClipRange(display_range=(1.0, 5.0))
-        scene = np.zeros((1, 2, 3), dtype=np.uint8)
+    @pytest.mark.parametrize(
+        ("values", "kind", "clip_ends", "expected_rgb"),
+        [
+            # A metric clip range becomes an inverse-depth range for a metric map.
+            pytest.param(
+                [[1.0, 5.0]],
+                "depth_m",
+                (1.0, 5.0),
+                [[TURBO[255], TURBO[0]]],
+                id="metric-map-converts-range",
+            ),
+            # A clip range with equal ends takes the far-end colour, as auto does.
+            pytest.param(
+                [[1.0, 2.0]],
+                "disparity_px",
+                (2.0, 2.0),
+                [[TURBO[0], TURBO[0]]],
+                id="flat-range-disparity",
+            ),
+            pytest.param(
+                [[1.0, 2.0]],
+                "depth_m",
+                (2.0, 2.0),
+                [[TURBO[0], TURBO[0]]],
+                id="flat-range-metric",
+            ),
+            pytest.param(
+                [[1.0, 2.0]],
+                "relative_inverse",
+                (2.0, 2.0),
+                [[TURBO[0], TURBO[0]]],
+                id="flat-range-relative",
+            ),
+            # 1.7 m and the next float32 up have the same float32 inverse depth, so the
+            # range spans nothing once converted; it colours like a flat range, as
+            # "auto" does on such a map, rather than failing.
+            pytest.param(
+                [[1.0, 1.7, 3.0]],
+                "depth_m",
+                (
+                    float(np.float32(1.7)),
+                    float(np.nextafter(np.float32(1.7), np.float32(2.0))),
+                ),
+                [[TURBO[0], TURBO[0], TURBO[0]]],
+                id="metric-range-flat-in-inverse-depth",
+            ),
+        ],
+    )
+    def test_clip_range_paints_converted_colours(
+        self,
+        values: list[list[float]],
+        kind: str,
+        clip_ends: tuple[float, float],
+        expected_rgb: list[list[list[int]]],
+    ) -> None:
+        """A clip range is converted to the map's colouring scale, even when flat."""
+        depth_map = sv.DepthMap(np.array(values, np.float32), kind=kind)
+        clip_range = sv.DepthClipRange(display_range=clip_ends)
+        scene = np.zeros((*depth_map.values.shape, 3), dtype=np.uint8)
 
         sv.DepthAnnotator(display_range=clip_range).annotate(scene, depth_map)
 
-        assert _rgb(scene) == [[TURBO[255], TURBO[0]]]
-
-    @pytest.mark.parametrize("kind", ["disparity_px", "depth_m", "relative_inverse"])
-    def test_flat_clip_range_paints_the_far_end_for_every_kind(self, kind: str) -> None:
-        """A clip range with equal ends takes the far-end colour, as auto does."""
-        depth_map = sv.DepthMap(np.array([[1.0, 2.0]], np.float32), kind=kind)
-        clip_range = sv.DepthClipRange(display_range=(2.0, 2.0))
-        scene = np.zeros((1, 2, 3), dtype=np.uint8)
-
-        sv.DepthAnnotator(display_range=clip_range).annotate(scene, depth_map)
-
-        assert _rgb(scene) == [[TURBO[0], TURBO[0]]]
+        assert _rgb(scene) == expected_rgb
 
     @pytest.mark.parametrize(
         "display_range",
         [
-            pytest.param((0.0, 5.0), id="zero-low"),
-            pytest.param((0.0, 0.0), id="flat-zero"),
-            pytest.param((-5.0, -5.0), id="flat-negative"),
+            # A clip range is checked against the map's kind like a tuple, flat or not.
+            pytest.param(sv.DepthClipRange((0.0, 5.0)), id="clip-range-zero-low"),
+            pytest.param(sv.DepthClipRange((0.0, 0.0)), id="clip-range-flat-zero"),
+            pytest.param(
+                sv.DepthClipRange((-5.0, -5.0)), id="clip-range-flat-negative"
+            ),
+            # A range valid in metres can still overflow float32 once inverted:
+            # 1e-45 m and 3e-45 m differ in float32, but their inverses, 1e45 and
+            # 3.3e44, do not fit in it, so the colours would have no range.
+            pytest.param((1e-45, 3e-45), id="inverse-without-span"),
+            # A metric range must start above 0 m.
+            pytest.param((0.0, 5.0), id="zero-metres"),
+            pytest.param((-1.0, 5.0), id="negative-metres"),
         ],
     )
-    def test_rejects_non_positive_metric_clip_range_at_annotate(
-        self, display_range: tuple[float, float]
+    def test_rejects_unusable_metric_range_at_annotate(
+        self, display_range: tuple[float, float] | sv.DepthClipRange
     ) -> None:
-        """A clip range is checked against the map's kind like a tuple, flat or not."""
+        """A range unusable for metres fails once the map's kind is known."""
         depth_map = sv.DepthMap(np.ones((1, 1), np.float32), kind="depth_m")
-        annotator = sv.DepthAnnotator(
-            display_range=sv.DepthClipRange(display_range=display_range)
-        )
+        annotator = sv.DepthAnnotator(display_range=display_range)
 
         with pytest.raises(ValueError, match="display_range"):
             annotator.annotate(np.zeros((1, 1, 3), np.uint8), depth_map)
-
-    def test_metric_clip_range_flat_in_inverse_depth_paints_the_far_end(self) -> None:
-        """Depths one float32 step apart whose inverses round to one value are flat.
-
-        1.7 m and the next float32 up have the same float32 inverse depth, so the
-        range spans nothing once converted; it colours like a flat range, as "auto"
-        does on such a map, rather than failing.
-        """
-        low = np.float32(1.7)
-        high = np.nextafter(low, np.float32(2.0))
-        clip_range = sv.DepthClipRange(display_range=(float(low), float(high)))
-        depth_map = sv.DepthMap(np.array([[1.0, 1.7, 3.0]], np.float32), kind="depth_m")
-        scene = np.zeros((1, 3, 3), dtype=np.uint8)
-
-        sv.DepthAnnotator(display_range=clip_range).annotate(scene, depth_map)
-
-        assert _rgb(scene) == [[TURBO[0], TURBO[0], TURBO[0]]]
 
     def test_sparse_map_spans_its_few_values(self) -> None:
         """With two valid pixels, auto spans the values that exist."""
@@ -332,7 +385,7 @@ class TestDepthAnnotatorRange:
 
         assert _rgb(scene)[0][:3] == [TURBO[0], [0, 0, 0], TURBO[255]]
 
-    def test_auto_uses_the_real_range_of_depth_on_odd_pixels(self) -> None:
+    def test_auto_uses_real_range_of_depth_on_odd_pixels(self) -> None:
         """Depth only on odd rows and columns spans the 1 to 16 that is there.
 
         Holes between the pixels must not stretch the range towards 0 or beyond 16.
@@ -362,7 +415,7 @@ class TestDepthAnnotatorRange:
             ),
         ],
     )
-    def test_flat_range_paints_the_far_end_for_every_kind(
+    def test_flat_range_paints_far_end_for_every_kind(
         self, kind: str, values: list[list[float]], painted: list[list[bool]]
     ) -> None:
         """A map with one distinct valid value takes the far-end colour, any kind."""
@@ -415,40 +468,11 @@ class TestDepthAnnotatorRange:
         assert annotator.display_range == (1.0, 3.0)
         assert all(isinstance(bound, float) for bound in annotator.display_range)
 
-    def test_rejects_metric_range_whose_inverse_has_no_span(self) -> None:
-        """A range valid in metres can still overflow float32 once inverted.
-
-        1e-45 m and 3e-45 m differ in float32, but their inverses, 1e45 and 3.3e44, do
-        not fit in it, so the colours would have no range.
-        """
-        depth_map = sv.DepthMap(np.ones((1, 1), np.float32), kind="depth_m")
-        annotator = sv.DepthAnnotator(display_range=(1e-45, 3e-45))
-
-        with pytest.raises(ValueError, match="display_range"):
-            annotator.annotate(np.zeros((1, 1, 3), np.uint8), depth_map)
-
     def test_accepts_auto_in_any_case(self) -> None:
         """'AUTO' reads as 'auto', as colormap and kind names ignore case."""
         annotator = sv.DepthAnnotator(display_range="AUTO")
 
         assert annotator.display_range == "auto"
-
-    @pytest.mark.parametrize(
-        "display_range",
-        [
-            pytest.param((0.0, 5.0), id="zero-metres"),
-            pytest.param((-1.0, 5.0), id="negative-metres"),
-        ],
-    )
-    def test_rejects_non_positive_metric_range_at_annotate(
-        self, display_range: tuple[float, float]
-    ) -> None:
-        """A metric range must start above 0 m, checked once the map's kind is known."""
-        depth_map = sv.DepthMap(np.ones((1, 1), np.float32), kind="depth_m")
-        annotator = sv.DepthAnnotator(display_range=display_range)
-
-        with pytest.raises(ValueError, match="display_range"):
-            annotator.annotate(np.zeros((1, 1, 3), np.uint8), depth_map)
 
     @pytest.mark.parametrize(
         ("kind", "camera"),
@@ -457,7 +481,7 @@ class TestDepthAnnotatorRange:
             pytest.param("disparity_px", CAMERA, id="disparity-with-camera"),
         ],
     )
-    def test_metric_scale_reads_display_range_in_the_maps_unit(
+    def test_metric_scale_reads_display_range_in_maps_unit(
         self, kind: str, camera: sv.DepthCamera | None
     ) -> None:
         """Coloured as metres, auto still renders like (3, 98) in the map's unit."""
@@ -479,7 +503,7 @@ class TestDepthAnnotatorRange:
             pytest.param(sv.DepthClipRange((10.0, 100.0)), id="clip-range"),
         ],
     )
-    def test_metric_scale_converts_a_disparity_range_through_the_camera(
+    def test_metric_scale_converts_disparity_range_through_camera(
         self, display_range: tuple[float, float] | sv.DepthClipRange
     ) -> None:
         """A (10, 100) px range spans 1 to 10 m, so 10 px is far and 100 px near."""
@@ -494,45 +518,55 @@ class TestDepthAnnotatorRange:
 
         assert _rgb(scene) == [[TURBO[0], TURBO[255]]]
 
-    def test_metric_scale_skips_disparity_without_a_distance(self) -> None:
-        """With doffs_px = -5, 2 px has no distance: unpainted and out of the range."""
-        camera = sv.DepthCamera(fx_px=1000.0, baseline_m=0.1, doffs_px=-5.0)
-        depth_map = sv.DepthMap(
-            np.array([[2.0, 10.0, 105.0]], np.float32),
-            kind="disparity_px",
-            camera=camera,
-        )
-        scene = np.full((1, 3, 3), 7, dtype=np.uint8)
+    @pytest.mark.parametrize(
+        ("values", "kind", "camera", "scene_fill", "expected_rgb"),
+        [
+            # With doffs_px = -5, 2 px has no distance: unpainted and out of the range.
+            pytest.param(
+                [[2.0, 10.0, 105.0]],
+                "disparity_px",
+                sv.DepthCamera(fx_px=1000.0, baseline_m=0.1, doffs_px=-5.0),
+                7,
+                [[[7, 7, 7], TURBO[0], TURBO[255]]],
+                id="disparity-without-distance",
+            ),
+            # `to_depth` drops a distance that converts to infinity, so colouring metres
+            # from the converted frame must drop it too, not only
+            # `disparity + doffs_px <= 0`.
+            pytest.param(
+                [[1e-44, 10.0, 100.0]],
+                "disparity_px",
+                CAMERA,
+                7,
+                [[[7, 7, 7], TURBO[0], TURBO[255]]],
+                id="disparity-with-overflowing-distance",
+            ),
+            # Flipping the ramp for metres does not move a flat map to the near end.
+            pytest.param(
+                [[2.0, 2.0], [2.0, 2.0]],
+                "depth_m",
+                None,
+                0,
+                [[TURBO[0], TURBO[0]], [TURBO[0], TURBO[0]]],
+                id="flat-map-takes-far-end",
+            ),
+        ],
+    )
+    def test_metric_scale_paints_by_usable_distance(
+        self,
+        values: list[list[float]],
+        kind: str,
+        camera: sv.DepthCamera | None,
+        scene_fill: int,
+        expected_rgb: list[list[list[int]]],
+    ) -> None:
+        """Pixels without a usable distance stay unpainted; flat maps stay far."""
+        depth_map = sv.DepthMap(np.array(values, np.float32), kind=kind, camera=camera)
+        scene = np.full((*depth_map.values.shape, 3), scene_fill, dtype=np.uint8)
 
         sv.DepthAnnotator(scale="metric").annotate(scene, depth_map)
 
-        assert _rgb(scene) == [[[7, 7, 7], TURBO[0], TURBO[255]]]
-
-    def test_metric_scale_skips_disparity_whose_distance_overflows(self) -> None:
-        """A tiny disparity whose distance overflows float32 is not painted.
-
-        `to_depth` drops a distance that converts to infinity, so colouring metres from
-        the converted frame must drop it too, not only `disparity + doffs_px <= 0`.
-        """
-        depth_map = sv.DepthMap(
-            np.array([[1e-44, 10.0, 100.0]], np.float32),
-            kind="disparity_px",
-            camera=CAMERA,
-        )
-        scene = np.full((1, 3, 3), 7, dtype=np.uint8)
-
-        sv.DepthAnnotator(scale="metric").annotate(scene, depth_map)
-
-        assert _rgb(scene) == [[[7, 7, 7], TURBO[0], TURBO[255]]]
-
-    def test_metric_scale_paints_a_flat_map_at_the_far_end(self) -> None:
-        """Flipping the ramp for metres does not move a flat map to the near end."""
-        depth_map = sv.DepthMap(np.full((2, 2), 2.0, np.float32), kind="depth_m")
-        scene = np.zeros((2, 2, 3), dtype=np.uint8)
-
-        sv.DepthAnnotator(scale="metric").annotate(scene, depth_map)
-
-        assert _rgb(scene) == [[TURBO[0], TURBO[0]], [TURBO[0], TURBO[0]]]
+        assert _rgb(scene) == expected_rgb
 
     @pytest.mark.parametrize(
         "display_range",
@@ -542,7 +576,7 @@ class TestDepthAnnotatorRange:
             pytest.param(sv.DepthClipRange((0.0, 0.0)), id="flat-clip-range"),
         ],
     )
-    def test_rejects_disparity_range_that_reaches_infinite_depth(
+    def test_rejects_disparity_range_reaches_infinite_depth(
         self, display_range: tuple[float, float] | sv.DepthClipRange
     ) -> None:
         """Coloured as metres, a disparity range must start above -doffs_px."""
@@ -564,7 +598,7 @@ class TestDepthAnnotatorKinds:
             pytest.param("depth_m", 255, 0, id="metric-small-is-near"),
         ],
     )
-    def test_auto_range_paints_the_nearest_pixel_warm(
+    def test_auto_range_paints_nearest_pixel_warm(
         self, kind: str, first_index: int, last_index: int
     ) -> None:
         """Under auto the nearest pixel takes Turbo's warm end, whatever the kind.
@@ -582,20 +616,6 @@ class TestDepthAnnotatorKinds:
 
         assert _rgb(scene)[0][0] == TURBO[first_index]
         assert _rgb(scene)[9][9] == TURBO[last_index]
-
-    def test_metric_range_that_is_not_its_own_reciprocal(self) -> None:
-        """Over 1 to 4 m, 2 m sits at Turbo's entry 85 of 255, not at 170.
-
-        Inverse depth runs from 1 (near) to 0.25 (far); 2 m is 0.5, a third of the way
-        up from the far end. Reversing a range read linearly in metres would put it two
-        thirds of the way up instead.
-        """
-        depth_map = sv.DepthMap(np.array([[1.0, 2.0, 4.0]], np.float32), kind="depth_m")
-        scene = np.zeros((1, 3, 3), dtype=np.uint8)
-
-        sv.DepthAnnotator(display_range=(1.0, 4.0)).annotate(scene, depth_map)
-
-        assert _rgb(scene) == [[TURBO[255], TURBO[85], TURBO[0]]]
 
     @pytest.mark.parametrize(
         "display_range",
@@ -641,7 +661,7 @@ class TestPercentileRange:
 
 
 @pytest.mark.parametrize("doffs_px", [-5.0, 0.0, 5.0])
-def test_inverse_of_depth_is_the_disparity_it_came_from(doffs_px: float) -> None:
+def test_inverse_of_depth_is_disparity_it_came_from(doffs_px: float) -> None:
     """Colouring metres on the inverse scale gives disparity, `doffs_px` included.
 
     Disparity is fx * B / Z - doffs_px, the inverse of what `to_depth` applies, so
@@ -690,7 +710,7 @@ class TestDepthClipRange:
             ),
         ],
     )
-    def test_below_the_sample_cap_takes_the_nearest_rank_values(
+    def test_below_sample_cap_takes_nearest_rank_values(
         self,
         count: int,
         percentiles: dict[str, float],
@@ -722,7 +742,7 @@ class TestDepthClipRange:
             ),
         ],
     )
-    def test_thinned_clip_approximates_the_percentiles_of_all_values(
+    def test_thinned_clip_approximates_percentiles_of_all_values(
         self, percentiles: dict[str, float]
     ) -> None:
         """Past the per-map sample cap the range estimates the clip's percentiles.
@@ -741,7 +761,7 @@ class TestDepthClipRange:
             tuple(np.percentile(every_value, [low, high])), abs=0.25
         )
 
-    def test_thinned_clip_gives_the_same_range_on_every_call(self) -> None:
+    def test_thinned_clip_gives_same_range_on_every_call(self) -> None:
         """The thinning is seeded, so one clip always yields one range."""
         frames = _spread_frames(3)
         first = sv.DepthClipRange.from_depth_maps(frames)
@@ -750,7 +770,7 @@ class TestDepthClipRange:
 
         assert second == first
 
-    def test_generator_gives_the_same_range_as_a_list(self) -> None:
+    def test_generator_gives_same_range_as_list(self) -> None:
         """A clip read from a generator is estimated like the same clip as a list."""
         frames = _spread_frames(3)
         from_list = sv.DepthClipRange.from_depth_maps(frames)
@@ -759,7 +779,7 @@ class TestDepthClipRange:
 
         assert from_generator == from_list
 
-    def test_reads_the_clip_in_one_pass(self) -> None:
+    def test_reads_clip_in_one_pass(self) -> None:
         """The clip is iterated exactly once, so a one-shot source is not lost."""
         frames = _SinglePassFrames(_spread_frames(2))
 
@@ -767,7 +787,7 @@ class TestDepthClipRange:
 
         assert frames.iterations == 1
 
-    def test_reads_a_generator(self) -> None:
+    def test_reads_generator(self) -> None:
         """Maps are read once from an iterator."""
         frames = (
             sv.DepthMap(np.full((2, 2), depth, np.float32), kind="depth_m")
@@ -781,7 +801,7 @@ class TestDepthClipRange:
         assert clip_range == sv.DepthClipRange(display_range=(1.0, 3.0))
 
     @pytest.mark.parametrize(("low", "high"), INVALID_PERCENTILE_PAIRS)
-    def test_rejects_invalid_percentiles_before_reading_the_clip(
+    def test_rejects_invalid_percentiles_before_reading_clip(
         self, low: float, high: float
     ) -> None:
         """Percentiles outside 0 <= low < high <= 100 fail before any map is read.
@@ -800,28 +820,77 @@ class TestDepthClipRange:
 
         assert frames.iterations == 0
 
-    def test_counts_depth_on_odd_pixels_only(self) -> None:
-        """Depth only on odd pixels still yields a range."""
-        values = np.zeros((4, 4), np.float32)
-        values[1, 1], values[3, 3] = 5.0, 7.0
-        frames = [sv.DepthMap(values, kind="depth_m")]
+    @pytest.mark.parametrize(
+        ("frames", "percentiles", "expected_ends"),
+        [
+            # Depth only on odd pixels still yields a range.
+            pytest.param(
+                [
+                    sv.DepthMap(
+                        np.array(
+                            [[0, 0, 0, 0], [0, 5, 0, 0], [0, 0, 0, 0], [0, 0, 0, 7]],
+                            np.float32,
+                        ),
+                        kind="depth_m",
+                    )
+                ],
+                {"low_percentile": 0, "high_percentile": 100},
+                (5.0, 7.0),
+                id="depth-on-odd-pixels-only",
+            ),
+            # Past both sample caps, a clip of one structured frame keeps its range.
+            pytest.param(
+                [
+                    sv.DepthMap(
+                        np.tile(
+                            np.array([1.0, 1.0, 100.0, 100.0], np.float32), (512, 256)
+                        ),
+                        kind="depth_m",
+                    )
+                ]
+                * 70,
+                {},
+                (1.0, 100.0),
+                id="long-clip-of-repeated-frame",
+            ),
+            # A clip of one value yields a flat range rather than failing.
+            pytest.param(
+                [sv.DepthMap(np.full((2, 2), 4.0, np.float32), kind="depth_m")],
+                {},
+                (4.0, 4.0),
+                id="flat-clip",
+            ),
+            # A map without depth adds nothing, so the range comes from the other maps.
+            pytest.param(
+                [
+                    sv.DepthMap(np.full((2, 2), np.nan, np.float32), kind="depth_m"),
+                    sv.DepthMap(np.array([[2.0, 8.0]], np.float32), kind="depth_m"),
+                ],
+                {"low_percentile": 0, "high_percentile": 100},
+                (2.0, 8.0),
+                id="map-without-depth-first",
+            ),
+            pytest.param(
+                [
+                    sv.DepthMap(np.array([[2.0, 8.0]], np.float32), kind="depth_m"),
+                    sv.DepthMap(np.full((2, 2), np.nan, np.float32), kind="depth_m"),
+                ],
+                {"low_percentile": 0, "high_percentile": 100},
+                (2.0, 8.0),
+                id="map-without-depth-last",
+            ),
+        ],
+    )
+    def test_range_covers_depth_present_in_clip(
+        self,
+        frames: list[sv.DepthMap],
+        percentiles: dict[str, float],
+        expected_ends: tuple[float, float],
+    ) -> None:
+        """The clip range spans the valid depth of all maps, holes aside."""
+        clip_range = sv.DepthClipRange.from_depth_maps(frames, **percentiles)
 
-        clip_range = sv.DepthClipRange.from_depth_maps(
-            frames, low_percentile=0, high_percentile=100
-        )
-
-        assert clip_range == sv.DepthClipRange(display_range=(5.0, 7.0))
-
-    def test_long_clip_matches_the_range_of_its_repeated_frame(self) -> None:
-        """Past both sample caps, a clip of one structured frame keeps its range."""
-        frame = sv.DepthMap(
-            np.tile(np.array([1.0, 1.0, 100.0, 100.0], np.float32), (512, 256)),
-            kind="depth_m",
-        )
-
-        clip_range = sv.DepthClipRange.from_depth_maps([frame] * 70)
-
-        assert clip_range.display_range == (1.0, 100.0)
+        assert clip_range == sv.DepthClipRange(display_range=expected_ends)
 
     def test_many_one_pixel_frames_keep_every_value(self) -> None:
         """Merging the per-frame samples of a long, sparse clip loses no value.
@@ -842,7 +911,7 @@ class TestDepthClipRange:
 
         assert clip_range.display_range == (1.0, float(count))
 
-    def test_halving_keeps_early_and_late_frames_alike_on_a_drifting_clip(
+    def test_halving_keeps_early_and_late_frames_alike_on_drifting_clip(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Thinning repeatedly does not favour the clip's late frames over early ones.
@@ -866,14 +935,6 @@ class TestDepthClipRange:
         assert clip_range.display_range == pytest.approx(
             tuple(np.percentile(every_value, [2, 98])), abs=1.0
         )
-
-    def test_flat_clip_gives_equal_ends(self) -> None:
-        """A clip of one value yields a flat range rather than failing."""
-        frames = [sv.DepthMap(np.full((2, 2), 4.0, np.float32), kind="depth_m")]
-
-        clip_range = sv.DepthClipRange.from_depth_maps(frames)
-
-        assert clip_range.display_range == (4.0, 4.0)
 
     @pytest.mark.parametrize(
         ("frames", "match"),
@@ -908,7 +969,7 @@ class TestDepthClipRange:
                     sv.DepthMap(np.ones((2, 2), np.float32), kind="disparity_px"),
                 ],
                 "one kind",
-                id="mixed-kinds-after-a-map-without-depth",
+                id="mixed-kinds-after-map-without-depth",
             ),
         ],
     )
@@ -918,25 +979,6 @@ class TestDepthClipRange:
         """A clip needs depth, all of one kind; a map without depth still has a kind."""
         with pytest.raises(ValueError, match=match):
             sv.DepthClipRange.from_depth_maps(frames)
-
-    @pytest.mark.parametrize(
-        "no_depth_first",
-        [
-            pytest.param(True, id="no-depth-map-first"),
-            pytest.param(False, id="no-depth-map-last"),
-        ],
-    )
-    def test_skips_maps_without_depth(self, no_depth_first: bool) -> None:
-        """A map without depth adds nothing, so the range comes from the other maps."""
-        no_depth = sv.DepthMap(np.full((2, 2), np.nan, np.float32), kind="depth_m")
-        with_depth = sv.DepthMap(np.array([[2.0, 8.0]], np.float32), kind="depth_m")
-        frames = [no_depth, with_depth] if no_depth_first else [with_depth, no_depth]
-
-        clip_range = sv.DepthClipRange.from_depth_maps(
-            frames, low_percentile=0, high_percentile=100
-        )
-
-        assert clip_range == sv.DepthClipRange(display_range=(2.0, 8.0))
 
     @pytest.mark.parametrize(
         ("display_range", "match"),
@@ -957,7 +999,7 @@ class TestDepthClipRange:
             ),
         ],
     )
-    def test_rejects_an_unusable_range(self, display_range: Any, match: str) -> None:
+    def test_rejects_unusable_range(self, display_range: Any, match: str) -> None:
         """The range must be two finite numbers, low to high, that fit in float32."""
         with pytest.raises(ValueError, match=match):
             sv.DepthClipRange(display_range=display_range)
@@ -979,7 +1021,7 @@ class TestDepthClipRange:
 
 
 class TestDepthAnnotatorScene:
-    def test_stretches_a_smaller_map_over_the_scene(self) -> None:
+    def test_stretches_smaller_map_over_scene(self) -> None:
         """Each scene pixel shows the map pixel under its centre."""
         depth_map = sv.DepthMap(np.array([[1.0, 2.0]], np.float32), kind="disparity_px")
         scene = np.zeros((2, 4, 3), dtype=np.uint8)
@@ -989,7 +1031,7 @@ class TestDepthAnnotatorScene:
         far, near = TURBO[0], TURBO[255]
         assert _rgb(scene) == [[far, far, near, near], [far, far, near, near]]
 
-    def test_leaves_the_map_values_untouched(self) -> None:
+    def test_leaves_map_values_untouched(self) -> None:
         """Annotating never writes to the map's values, which alias a float32 input."""
         values = np.array([[np.nan, 1.0, 2.0]], np.float32)
         depth_map = sv.DepthMap(values, kind="disparity_px")
@@ -1012,7 +1054,7 @@ class TestDepthAnnotatorScene:
         assert isinstance(pixel, tuple)
         assert list(pixel)[:3] == TURBO[255]
 
-    def test_returns_the_scene_it_drew_on(self) -> None:
+    def test_returns_scene_it_drew_on(self) -> None:
         """A NumPy scene is drawn on in place and returned as the same object."""
         depth_map = sv.DepthMap(np.array([[2.0]], np.float32), kind="disparity_px")
         scene = np.zeros((1, 1, 3), dtype=np.uint8)
@@ -1030,7 +1072,7 @@ class TestDepthAnnotatorScene:
             pytest.param(Image.new("L", (2, 2)), id="pillow-grayscale"),
         ],
     )
-    def test_rejects_a_scene_that_is_not_three_channel(self, scene: Any) -> None:
+    def test_rejects_scene_is_not_three_channel(self, scene: Any) -> None:
         """Only 3-channel scenes can be drawn on."""
         depth_map = sv.DepthMap(np.ones((2, 2), np.float32), kind="disparity_px")
 
@@ -1045,7 +1087,7 @@ class TestDepthAnnotatorScene:
             pytest.param(np.int32, id="int32"),
         ],
     )
-    def test_rejects_a_scene_that_is_not_uint8(self, dtype: Any) -> None:
+    def test_rejects_scene_is_not_uint8(self, dtype: Any) -> None:
         """Only 8-bit scenes can be drawn on, so both backends see the same input."""
         depth_map = sv.DepthMap(np.ones((2, 2), np.float32), kind="disparity_px")
         scene = np.zeros((2, 2, 3), dtype=dtype)
@@ -1053,7 +1095,7 @@ class TestDepthAnnotatorScene:
         with pytest.raises(ValueError, match="uint8"):
             sv.DepthAnnotator().annotate(scene, depth_map)
 
-    def test_stretches_the_holes_of_a_smaller_map_with_its_colours(self) -> None:
+    def test_stretches_holes_of_smaller_map_with_its_colours(self) -> None:
         """The valid-depth mask is resampled with the colours, so holes stay holes.
 
         The left map pixel has no depth and the right one is the near end; stretched
@@ -1071,9 +1113,7 @@ class TestDepthAnnotatorScene:
         assert _rgb(scene) == [[kept, kept, painted, painted]] * 2
 
     @pytest.mark.parametrize("kind", ["disparity_px", "depth_m", "relative_inverse"])
-    def test_leaves_the_scene_unchanged_when_the_map_has_no_depth(
-        self, kind: str
-    ) -> None:
+    def test_leaves_scene_unchanged_when_map_has_no_depth(self, kind: str) -> None:
         """A map without a single valid pixel paints nothing, whatever its kind."""
         values = np.array([[np.nan, -1.0], [-np.inf, np.inf]], np.float32)
         depth_map = sv.DepthMap(values, kind=kind)
@@ -1098,7 +1138,7 @@ class TestDepthAnnotatorScene:
             pytest.param((1, 4), (2, 4), [0, 0], [0, 1, 2, 3], id="single-row-map"),
         ],
     )
-    def test_each_scene_pixel_shows_the_map_pixel_under_its_centre(
+    def test_each_scene_pixel_shows_map_pixel_under_its_centre(
         self,
         map_shape: tuple[int, int],
         scene_shape: tuple[int, int],

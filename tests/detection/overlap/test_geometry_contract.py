@@ -126,7 +126,7 @@ def test_geometry_aware_operations_op_respects_geometry(
 class TestGeometryContractValues:
     """The exact values behind the contract, so a failure names the geometry used."""
 
-    def test_area_uses_the_rotated_body(self) -> None:
+    def test_area_uses_rotated_body(self) -> None:
         """A 45-degree square has exactly half its envelope's area."""
         expected_obb = 2 * HALF_DIAGONAL**2
         expected_envelope = 4 * HALF_DIAGONAL**2
@@ -137,7 +137,7 @@ class TestGeometryContractValues:
         assert_allclose(obb_area, [expected_obb], rtol=1e-5)
         assert_allclose(envelope_area, [expected_envelope], rtol=1e-5)
 
-    def test_iou_uses_the_rotated_body(self) -> None:
+    def test_iou_uses_rotated_body(self) -> None:
         """Diamonds offset along the diagonal touch on an edge; envelopes overlap.
 
         Envelopes are ``[-d, -d, d, d]`` and ``[0, 0, 2d, 2d]``: they intersect over ``d
@@ -152,7 +152,7 @@ class TestGeometryContractValues:
         assert_allclose(obb, [[0.0]], atol=1e-6)
         assert_allclose(envelope, [[1 / 7]], rtol=1e-5)
 
-    def test_envelope_is_a_faithful_bound(self) -> None:
+    def test_envelope_is_faithful_bound(self) -> None:
         """Guards the fixture itself: the envelope really does bound the corners."""
         corners = _diamond()
         x0, y0, x1, y1 = _envelope_of(corners)[0]

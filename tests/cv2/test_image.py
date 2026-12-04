@@ -415,32 +415,31 @@ def test_fallback_convert_scale_abs_rounds_in_float32_like_opencv(
 
 
 class TestFallbackMean:
-    def test_matches_opencv_for_masked_uint8(self) -> None:
-        """Match OpenCV masked mean semantics for integer images."""
-        source = np.array([[0, 100], [200, 255]], dtype=np.uint8)
-        mask = np.array([[255, 0], [0, 255]], dtype=np.uint8)
-
-        assert _mean(source, mask) == cv2.mean(source, mask)
-
     @pytest.mark.parametrize(
-        "source",
+        "arguments",
         [
-            pytest.param(np.full((7, 7), 100, dtype=np.uint8), id="uint8-7x7"),
-            pytest.param(np.full((7, 7, 3), 100, dtype=np.uint8), id="bgr-7x7"),
-            pytest.param(np.full((7, 7), -3000, dtype=np.int16), id="int16-7x7"),
+            # Masked mean of an integer image.
+            pytest.param(
+                (
+                    np.array([[0, 100], [200, 255]], dtype=np.uint8),
+                    np.array([[255, 0], [0, 255]], dtype=np.uint8),
+                ),
+                id="masked-uint8",
+            ),
+            # Integer sums scale by the reciprocal count, bit for bit like OpenCV.
+            pytest.param((np.full((7, 7), 100, dtype=np.uint8),), id="uint8-7x7"),
+            pytest.param((np.full((7, 7, 3), 100, dtype=np.uint8),), id="bgr-7x7"),
+            pytest.param((np.full((7, 7), -3000, dtype=np.int16),), id="int16-7x7"),
+            # Small values survive averaging with large float32 pixels.
+            pytest.param(
+                (np.array([[1e8, 1, -1e8]], dtype=np.float32),),
+                id="float32-precision",
+            ),
         ],
     )
-    def test_matches_opencv_reciprocal_scaling_for_integers(
-        self, source: np.ndarray
-    ) -> None:
-        """Scale integer sums by the reciprocal count, bit for bit like OpenCV."""
-        assert _mean(source) == cv2.mean(source)
-
-    def test_preserves_float32_precision(self) -> None:
-        """Retain small values when averaging large float32 pixels."""
-        source = np.array([[1e8, 1, -1e8]], dtype=np.float32)
-
-        assert _mean(source) == cv2.mean(source)
+    def test_matches_opencv_exactly(self, arguments: tuple[np.ndarray, ...]) -> None:
+        """Return exactly OpenCV's mean for integer, masked and float32 inputs."""
+        assert _mean(*arguments) == cv2.mean(*arguments)
 
     def test_preserves_masked_multichannel_float32_precision(self) -> None:
         """Match OpenCV precision for selected pixels in each channel."""
@@ -657,27 +656,42 @@ def test_fallback_image_io_returns_none_for_missing_file(tmp_path: Path) -> None
     assert _imread(str(tmp_path / "missing.png"), _IMREAD_COLOR) is None
 
 
-def test_fallback_image_io_preserves_alpha(tmp_path: Path) -> None:
-    """Preserve alpha channels when reading unchanged images."""
-    alpha = np.array([[[10, 20, 30, 40], [50, 60, 70, 80]]], dtype=np.uint8)
-    alpha_path = tmp_path / "alpha.png"
+@pytest.mark.parametrize(
+    ("pixels", "flags", "opencv_flags"),
+    [
+        # Alpha channels survive an unchanged read.
+        pytest.param(
+            np.array([[[10, 20, 30, 40], [50, 60, 70, 80]]], dtype=np.uint8),
+            _IMREAD_UNCHANGED,
+            cv2.IMREAD_UNCHANGED,
+            id="alpha-unchanged",
+        ),
+        # Sixteen-bit pixel values survive an unchanged read.
+        pytest.param(
+            np.array([[0, 12345], [54321, 65535]], dtype=np.uint16),
+            _IMREAD_UNCHANGED,
+            cv2.IMREAD_UNCHANGED,
+            id="sixteen-bit-unchanged",
+        ),
+        # Color conversion of a sixteen-bit image.
+        pytest.param(
+            np.array([[0, 12345], [54321, 65535]], dtype=np.uint16),
+            _IMREAD_COLOR,
+            cv2.IMREAD_COLOR,
+            id="sixteen-bit-color",
+        ),
+    ],
+)
+def test_fallback_imread_after_imwrite_matches_opencv(
+    tmp_path: Path, pixels: np.ndarray, flags: int, opencv_flags: int
+) -> None:
+    """Read fallback-written PNGs with the same pixels as OpenCV."""
+    image_path = tmp_path / "image.png"
 
-    assert _imwrite(str(alpha_path), alpha)
+    assert _imwrite(str(image_path), pixels)
     np.testing.assert_array_equal(
-        _imread(str(alpha_path), _IMREAD_UNCHANGED),
-        cv2.imread(str(alpha_path), cv2.IMREAD_UNCHANGED),
-    )
-
-
-def test_fallback_image_io_preserves_sixteen_bit_unchanged(tmp_path: Path) -> None:
-    """Preserve sixteen-bit pixel values when reading unchanged images."""
-    sixteen_bit = np.array([[0, 12345], [54321, 65535]], dtype=np.uint16)
-    sixteen_bit_path = tmp_path / "sixteen-bit.png"
-
-    assert _imwrite(str(sixteen_bit_path), sixteen_bit)
-    np.testing.assert_array_equal(
-        _imread(str(sixteen_bit_path), _IMREAD_UNCHANGED),
-        cv2.imread(str(sixteen_bit_path), cv2.IMREAD_UNCHANGED),
+        _imread(str(image_path), flags),
+        cv2.imread(str(image_path), opencv_flags),
     )
 
 
@@ -1002,20 +1016,6 @@ def test_fallback_imwrite_resolves_uppercase_extension_like_lowercase(
     assert _imwrite(str(lowercase_path), image)
 
     assert uppercase_path.read_bytes() == lowercase_path.read_bytes()
-
-
-def test_fallback_image_io_matches_opencv_color_conversion_for_sixteen_bit(
-    tmp_path: Path,
-) -> None:
-    """Match OpenCV color conversion when reading a sixteen-bit image."""
-    sixteen_bit = np.array([[0, 12345], [54321, 65535]], dtype=np.uint16)
-    sixteen_bit_path = tmp_path / "sixteen-bit.png"
-
-    assert _imwrite(str(sixteen_bit_path), sixteen_bit)
-    np.testing.assert_array_equal(
-        _imread(str(sixteen_bit_path), _IMREAD_COLOR),
-        cv2.imread(str(sixteen_bit_path), cv2.IMREAD_COLOR),
-    )
 
 
 class TestFallbackSixteenBitImageRead:

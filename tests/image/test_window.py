@@ -1,5 +1,6 @@
 """Tests for ImageWindow and _bgr_to_pil helper."""
 
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -64,35 +65,31 @@ class TestBgrToPil:
 
 
 class TestFitImage:
-    def test_scale_down_width_limited(self) -> None:
-        """Width-constrained image is scaled so width fits exactly."""
-        img = Image.new("RGB", (200, 100))
-        result = _fit_image(img, 100, 200)
-        assert result.size == (100, 50)
-
-    def test_scale_down_height_limited(self) -> None:
-        """Height-constrained image is scaled so height fits exactly."""
-        img = Image.new("RGB", (100, 200))
-        result = _fit_image(img, 200, 100)
-        assert result.size == (50, 100)
-
-    def test_scale_up(self) -> None:
-        """Image smaller than the window is scaled up to fill it."""
-        img = Image.new("RGB", (50, 50))
-        result = _fit_image(img, 200, 200)
-        assert result.size == (200, 200)
+    @pytest.mark.parametrize(
+        ("image_size", "window_size", "expected_size"),
+        [
+            pytest.param((200, 100), (100, 200), (100, 50), id="width-limited"),
+            pytest.param((100, 200), (200, 100), (50, 100), id="height-limited"),
+            pytest.param((50, 50), (200, 200), (200, 200), id="smaller-image-fills"),
+            pytest.param((400, 200), (100, 100), (100, 50), id="non-square-image"),
+        ],
+    )
+    def test_scales_image_to_fit_window_keeping_aspect_ratio(
+        self,
+        image_size: tuple[int, int],
+        window_size: tuple[int, int],
+        expected_size: tuple[int, int],
+    ) -> None:
+        """Image is scaled down or up to fit window, keeping aspect ratio by default."""
+        img = Image.new("RGB", image_size)
+        result = _fit_image(img, *window_size)
+        assert result.size == expected_size
 
     def test_same_size_returns_original(self) -> None:
         """Image already matching the window is returned unchanged."""
         img = Image.new("RGB", (100, 100))
         result = _fit_image(img, 100, 100)
         assert result is img
-
-    def test_aspect_ratio_preserved_by_default(self) -> None:
-        """Non-square image keeps its aspect ratio when scaled."""
-        img = Image.new("RGB", (400, 200))
-        result = _fit_image(img, 100, 100)
-        assert result.size == (100, 50)
 
     def test_free_form_stretches_to_exact_size(self) -> None:
         """keep_aspect_ratio=False stretches the image to the exact window size."""
@@ -157,7 +154,7 @@ class TestImageWindowShow:
         mock_root.update_idletasks.assert_called_once()
         mock_root.update.assert_called_once()
 
-    def test_show_draws_frame_on_call_that_opens_window(self) -> None:
+    def test_show_draws_frame_on_call_opens_window(self) -> None:
         """The first show() puts its frame on the label it has just created."""
         window = ImageWindow("preview")
         fake_tkinter = _fake_tkinter()
@@ -174,7 +171,7 @@ class TestImageWindowShow:
         )
         assert window._pil_image is not None
 
-    def test_show_draws_frame_on_call_that_reopens_window(self) -> None:
+    def test_show_draws_frame_on_call_reopens_window(self) -> None:
         """A show() after close() puts its frame on the recreated window's label."""
         window = ImageWindow("preview")
         fake_tkinter = _fake_tkinter()
@@ -536,20 +533,20 @@ class TestImageWindowClose:
 
 
 class TestImageWindowContextManager:
-    def test_context_manager_closes_on_exit(self) -> None:
+    @patch.object(ImageWindow, "close")
+    def test_context_manager_closes_on_exit(self, mock_close: MagicMock) -> None:
         """The with-statement calls close() when the block exits normally."""
-        with patch.object(ImageWindow, "close") as mock_close:
-            with ImageWindow("ctx") as w:
-                assert isinstance(w, ImageWindow)
-            mock_close.assert_called_once()
+        with ImageWindow("ctx") as w:
+            assert isinstance(w, ImageWindow)
+        mock_close.assert_called_once()
 
-    def test_context_manager_closes_on_exception(self) -> None:
+    @patch.object(ImageWindow, "close")
+    def test_context_manager_closes_on_exception(self, mock_close: MagicMock) -> None:
         """Close() is called even when the body raises."""
-        with patch.object(ImageWindow, "close") as mock_close:
-            with pytest.raises(RuntimeError):
-                with ImageWindow("ctx"):
-                    raise RuntimeError("boom")
-            mock_close.assert_called_once()
+        with pytest.raises(RuntimeError):
+            with ImageWindow("ctx"):
+                raise RuntimeError("boom")
+        mock_close.assert_called_once()
 
 
 class TestImageWindowMouseCallback:
@@ -578,35 +575,69 @@ class TestImageWindowMouseCallback:
         window._on_mouse(event, "down")
         cb.assert_called_once_with(5, 10, "down")
 
-    def test_on_mouse_maps_scaled_coords_to_image_pixels(self) -> None:
-        """Event coordinates are unscaled back to original image pixels."""
-        window = ImageWindow()
+    @pytest.mark.parametrize(
+        (
+            "window_kwargs",
+            "window_size",
+            "display_size",
+            "event_xy",
+            "action",
+            "expected_xy",
+        ),
+        [
+            # x 100 in display space is 200 in original; y 25 lies in letterbox band
+            # of (200 - 100) / 2 = 50 rows, so it maps to 0 in original.
+            pytest.param(
+                {},
+                (200, 200),
+                (200, 100),
+                (100, 25),
+                "move",
+                (200, 0),
+                id="letterboxed-scaled-to-image-pixels",
+            ),
+            # x is far past right edge; y is inside top letterbox band.
+            pytest.param(
+                {},
+                (200, 200),
+                (200, 100),
+                (500, 0),
+                "down",
+                (399, 0),
+                id="outside-image-clamped-to-bounds",
+            ),
+            # Stretched display space maps each axis by its own scale.
+            pytest.param(
+                {"keep_aspect_ratio": False},
+                (100, 100),
+                (100, 100),
+                (50, 50),
+                "up",
+                (200, 100),
+                id="stretched-without-aspect-ratio",
+            ),
+        ],
+    )
+    def test_on_mouse_maps_event_coords_into_image_pixels(
+        self,
+        window_kwargs: dict[str, Any],
+        window_size: tuple[int, int],
+        display_size: tuple[int, int],
+        event_xy: tuple[int, int],
+        action: str,
+        expected_xy: tuple[int, int],
+    ) -> None:
+        """Event coordinates are unscaled to original image pixels within bounds."""
+        window = ImageWindow(**window_kwargs)
         window._pil_image = Image.new("RGB", (400, 200))
-        window._win_w = 200
-        window._win_h = 200
-        window._update_display_transform(Image.new("RGB", (200, 100)))
+        window._win_w, window._win_h = window_size
+        window._update_display_transform(Image.new("RGB", display_size))
         cb = MagicMock()
         window._mouse_callback = cb
         event = MagicMock()
-        event.x = 100  # display space -> 200 in original
-        event.y = 25  # letterboxed by (200 - 100) / 2 = 50 -> 0 in original
-        window._on_mouse(event, "move")
-        cb.assert_called_once_with(200, 0, "move")
-
-    def test_on_mouse_clamps_coords_into_image_bounds(self) -> None:
-        """Coordinates outside the displayed image are clamped to its bounds."""
-        window = ImageWindow()
-        window._pil_image = Image.new("RGB", (400, 200))
-        window._win_w = 200
-        window._win_h = 200
-        window._update_display_transform(Image.new("RGB", (200, 100)))
-        cb = MagicMock()
-        window._mouse_callback = cb
-        event = MagicMock()
-        event.x = 500  # far past the right edge
-        event.y = 0  # inside the top letterbox band
-        window._on_mouse(event, "down")
-        cb.assert_called_once_with(399, 0, "down")
+        event.x, event.y = event_xy
+        window._on_mouse(event, action)
+        cb.assert_called_once_with(*expected_xy, action)
 
     def test_on_mouse_after_configure_resize_maps_correct_coords(self) -> None:
         """End-to-end: a <Configure> resize followed by a click maps to image pixels."""
@@ -631,18 +662,3 @@ class TestImageWindowMouseCallback:
         mouse_event.y = 25  # letterboxed by (200 - 100) / 2 = 50 -> 0 in original
         window._on_mouse(mouse_event, "down")
         cb.assert_called_once_with(200, 0, "down")
-
-    def test_on_mouse_maps_coords_when_stretched(self) -> None:
-        """Event coords unscale correctly when keep_aspect_ratio=False (stretched)."""
-        window = ImageWindow(keep_aspect_ratio=False)
-        window._pil_image = Image.new("RGB", (400, 200))
-        window._win_w = 100
-        window._win_h = 100
-        window._update_display_transform(Image.new("RGB", (100, 100)))
-        cb = MagicMock()
-        window._mouse_callback = cb
-        event = MagicMock()
-        event.x = 50  # stretched display space -> 200 in original width
-        event.y = 50  # stretched display space -> 100 in original height
-        window._on_mouse(event, "up")
-        cb.assert_called_once_with(200, 100, "up")

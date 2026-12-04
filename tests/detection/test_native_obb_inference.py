@@ -424,7 +424,7 @@ class TestNativeOBBInference:
             pytest.param([0.9, 0.6], 0, id="first-row-wins"),
         ],
     )
-    def test_nms_retains_the_selected_observed_front(
+    def test_nms_retains_selected_observed_front(
         self, confidences: list[float], winner: int
     ) -> None:
         """Rotated NMS selects one row with its original direction and identity."""

@@ -373,12 +373,46 @@ class TestDetectionsToCocoAnnotationsMaskHoles:
         assert decoded[mask].mean() > 0.85
 
 
-def test_detections_to_coco_annotations_preserves_area_from_data() -> None:
-    """Area stored in detections.data should be used instead of bbox area."""
+@pytest.mark.parametrize(
+    ("xyxy", "data", "expected_area", "expected_iscrowd"),
+    [
+        # Area stored in detections.data wins over bbox area.
+        pytest.param(
+            [10.0, 20.0, 110.0, 120.0],
+            {"iscrowd": np.array([0], dtype=int), "area": np.array([5000.0])},
+            5000.0,
+            0,
+            id="stored-area",
+        ),
+        # Iscrowd stored in detections.data is used when no mask is present.
+        pytest.param(
+            [0.0, 0.0, 100.0, 100.0],
+            {"iscrowd": np.array([1], dtype=int), "area": np.array([1234.5])},
+            1234.5,
+            1,
+            id="stored-iscrowd",
+        ),
+        # Without area in data, export falls back to bbox area.
+        pytest.param(
+            [10.0, 20.0, 110.0, 120.0],
+            {},
+            100.0 * 100.0,
+            0,
+            id="bbox-area-fallback",
+        ),
+    ],
+)
+def test_detections_to_coco_annotations_box_only_area_and_iscrowd(
+    xyxy: list[float],
+    data: dict[str, npt.NDArray[np.generic] | list[Any]],
+    expected_area: float,
+    expected_iscrowd: int,
+) -> None:
+    """Box-only export takes area and int iscrowd from data, else from bbox."""
     detections = Detections(
-        xyxy=np.array([[10.0, 20.0, 110.0, 120.0]], dtype=np.float32),
+        xyxy=np.array([xyxy], dtype=np.float32),
         class_id=np.array([0], dtype=int),
-        data={"iscrowd": np.array([0], dtype=int), "area": np.array([5000.0])},
+        data=data,
     )
 
     annotations, _ = detections_to_coco_annotations(
@@ -388,31 +422,9 @@ def test_detections_to_coco_annotations_preserves_area_from_data() -> None:
     )
 
     assert len(annotations) == 1
-    assert annotations[0]["area"] == 5000.0
-    assert annotations[0]["iscrowd"] == 0
+    assert annotations[0]["area"] == expected_area
+    assert annotations[0]["iscrowd"] == expected_iscrowd
     assert type(annotations[0]["iscrowd"]) is int
-
-
-def test_detections_to_coco_annotations_preserves_iscrowd_from_data_when_no_mask() -> (
-    None
-):
-    """Iscrowd stored in detections.data should be used when no mask is present."""
-    detections = Detections(
-        xyxy=np.array([[0.0, 0.0, 100.0, 100.0]], dtype=np.float32),
-        class_id=np.array([0], dtype=int),
-        data={"iscrowd": np.array([1], dtype=int), "area": np.array([1234.5])},
-    )
-
-    annotations, _ = detections_to_coco_annotations(
-        detections=detections,
-        image_id=1,
-        annotation_id=1,
-    )
-
-    assert len(annotations) == 1
-    assert annotations[0]["iscrowd"] == 1
-    assert type(annotations[0]["iscrowd"]) is int
-    assert annotations[0]["area"] == 1234.5
 
 
 def test_detections_to_coco_annotations_iscrowd_is_int_when_mask_provided() -> None:
@@ -507,24 +519,6 @@ def test_missing_coco_area_with_mask_exports_mask_pixel_area() -> None:
 
     assert annotations[0]["area"] == expected_area
     assert annotations[0]["area"] != 100.0
-
-
-def test_detections_to_coco_annotations_fallback_area_when_no_data() -> None:
-    """Box-only detections with no area in data fall back to bbox area."""
-    detections = Detections(
-        xyxy=np.array([[10.0, 20.0, 110.0, 120.0]], dtype=np.float32),
-        class_id=np.array([0], dtype=int),
-    )
-
-    annotations, _ = detections_to_coco_annotations(
-        detections=detections,
-        image_id=1,
-        annotation_id=1,
-    )
-
-    assert len(annotations) == 1
-    assert annotations[0]["area"] == 100.0 * 100.0
-    assert annotations[0]["iscrowd"] == 0
 
 
 # --- category_id 1-indexing (regression for #1181) ---
@@ -672,38 +666,67 @@ def test_raises_on_duplicate_image_basenames(tmp_path: Path) -> None:
         )
 
 
-def test_save_coco_annotations_defaults_start_at_one(tmp_path: Path) -> None:
-    dataset = _tiny_detection_dataset(tmp_path, "img", num_images=2, dets_per_image=3)
+@pytest.mark.parametrize(
+    (
+        "num_images",
+        "dets_per_image",
+        "starting_ids",
+        "expected_image_ids",
+        "expected_annotation_ids",
+        "expected_next_ids",
+    ),
+    [
+        # Returned ids are one greater than highest written, ready to chain.
+        pytest.param(
+            2, 3, {}, [1, 2], [1, 2, 3, 4, 5, 6], (3, 7), id="defaults-start-at-one"
+        ),
+        pytest.param(
+            2,
+            2,
+            {"starting_image_id": 100, "starting_annotation_id": 500},
+            [100, 101],
+            [500, 501, 502, 503],
+            (102, 504),
+            id="custom-starting-ids",
+        ),
+        # An empty dataset writes an empty file and returns starting ids unchanged,
+        # so chaining still composes around it.
+        pytest.param(
+            0,
+            0,
+            {"starting_image_id": 7, "starting_annotation_id": 42},
+            [],
+            [],
+            (7, 42),
+            id="empty-dataset",
+        ),
+        # Image ids are assigned sequentially while annotation list stays empty.
+        pytest.param(2, 0, {}, [1, 2], [], (3, 1), id="zero-annotation-images"),
+    ],
+)
+def test_save_coco_annotations_assigns_ids_from_starting_values(
+    tmp_path: Path,
+    num_images: int,
+    dets_per_image: int,
+    starting_ids: dict[str, Any],
+    expected_image_ids: list[int],
+    expected_annotation_ids: list[int],
+    expected_next_ids: tuple[int, int],
+) -> None:
+    """Written ids run from starting values; returned ids are ready to chain."""
+    dataset = _tiny_detection_dataset(
+        tmp_path, "img", num_images=num_images, dets_per_image=dets_per_image
+    )
     annotation_path = tmp_path / "annotations.json"
 
-    next_image_id, next_annotation_id = save_coco_annotations(
-        dataset=dataset, annotation_path=str(annotation_path)
+    next_ids = save_coco_annotations(
+        dataset=dataset, annotation_path=str(annotation_path), **starting_ids
     )
 
     image_ids, annotation_ids = _read_ids(annotation_path)
-    assert image_ids == [1, 2]
-    assert annotation_ids == [1, 2, 3, 4, 5, 6]
-    # Returned ids are one greater than the highest written, ready to chain.
-    assert next_image_id == 3
-    assert next_annotation_id == 7
-
-
-def test_save_coco_annotations_respects_starting_ids(tmp_path: Path) -> None:
-    dataset = _tiny_detection_dataset(tmp_path, "img", num_images=2, dets_per_image=2)
-    annotation_path = tmp_path / "annotations.json"
-
-    next_image_id, next_annotation_id = save_coco_annotations(
-        dataset=dataset,
-        annotation_path=str(annotation_path),
-        starting_image_id=100,
-        starting_annotation_id=500,
-    )
-
-    image_ids, annotation_ids = _read_ids(annotation_path)
-    assert image_ids == [100, 101]
-    assert annotation_ids == [500, 501, 502, 503]
-    assert next_image_id == 102
-    assert next_annotation_id == 504
+    assert image_ids == expected_image_ids
+    assert annotation_ids == expected_annotation_ids
+    assert next_ids == expected_next_ids
 
 
 def test_as_coco_chains_ids_across_splits_without_collision(tmp_path: Path) -> None:
@@ -747,28 +770,6 @@ def test_as_coco_chains_ids_across_splits_without_collision(tmp_path: Path) -> N
     assert all_annotation_ids == list(range(1, 6 + 8 + 5 + 1))
 
 
-def test_save_coco_annotations_empty_dataset_returns_starting_ids(
-    tmp_path: Path,
-) -> None:
-    """An empty dataset writes a valid (but empty) COCO file and returns the starting
-    ids unchanged so chaining still composes around it."""
-    dataset = DetectionDataset(classes=["object"], images=[], annotations={})
-    annotation_path = tmp_path / "annotations.json"
-
-    next_image_id, next_annotation_id = save_coco_annotations(
-        dataset=dataset,
-        annotation_path=str(annotation_path),
-        starting_image_id=7,
-        starting_annotation_id=42,
-    )
-
-    image_ids, annotation_ids = _read_ids(annotation_path)
-    assert image_ids == []
-    assert annotation_ids == []
-    assert next_image_id == 7
-    assert next_annotation_id == 42
-
-
 def test_as_coco_without_annotations_path_returns_starting_ids(tmp_path: Path) -> None:
     """When only writing images, the starting ids round-trip unchanged so chaining still
     works in the images-only branch."""
@@ -804,23 +805,6 @@ def test_save_coco_annotations_annotation_image_id_references_correct_image(
     assert annotation_image_ids <= image_id_set, (
         "annotation image_id values reference unknown image ids"
     )
-
-
-def test_save_coco_annotations_zero_annotation_images(tmp_path: Path) -> None:
-    """Dataset with images but zero detections per image: image ids are assigned
-    sequentially but annotation list stays empty."""
-    dataset = _tiny_detection_dataset(tmp_path, "img", num_images=2, dets_per_image=0)
-    annotation_path = tmp_path / "annotations.json"
-
-    next_image_id, next_annotation_id = save_coco_annotations(
-        dataset=dataset, annotation_path=str(annotation_path)
-    )
-
-    image_ids, annotation_ids = _read_ids(annotation_path)
-    assert image_ids == [1, 2]
-    assert annotation_ids == []
-    assert next_image_id == 3
-    assert next_annotation_id == 1
 
 
 class TestSaveCocoAnnotationsHeaderSizeReads:
@@ -1030,7 +1014,7 @@ class TestCocoExportMaskArea:
             pytest.param(4, None, 0, 16.0, id="filtered-nonempty-mask"),
         ],
     )
-    def test_uses_area_for_the_available_geometry(
+    def test_uses_area_for_available_geometry(
         self,
         mask_side: int,
         stored_area: float | None,
@@ -1412,9 +1396,7 @@ class TestCocoBoxExtent:
             pytest.param(-40, -40, id="negative-both"),
         ],
     )
-    def test_rejects_a_negative_box_extent(
-        self, box_width: int, box_height: int
-    ) -> None:
+    def test_rejects_negative_box_extent(self, box_width: int, box_height: int) -> None:
         """A negative extent puts x_min past x_max once corners are formed."""
         annotations = [
             mock_coco_annotation(
@@ -1444,7 +1426,7 @@ class TestCocoBoxExtent:
             ),
         ],
     )
-    def test_loads_a_zero_box_extent(
+    def test_loads_zero_box_extent(
         self, box_width: float, box_height: float, expected_xyxy: list[float]
     ) -> None:
         """A zero extent is degenerate but valid, so it must keep loading."""
@@ -1460,7 +1442,7 @@ class TestCocoBoxExtent:
 
         assert result.xyxy[0].tolist() == expected_xyxy
 
-    def test_exports_a_reversed_box_with_ordered_corners(self) -> None:
+    def test_exports_reversed_box_with_ordered_corners(self) -> None:
         """Export must not write a box the loader would refuse to read back."""
         detections = Detections(
             xyxy=np.array([[70, 70, 30, 30]], dtype=np.float32),
