@@ -23,6 +23,7 @@ from supervision.image.ops import (
     _opacity_alpha,
     _overlay_image,
     _python_size_wh,
+    _true_bounds,
     _uint16_to_uint8_rounded,
     crop_image,
     get_image_resolution_wh,
@@ -146,6 +147,36 @@ def test_clip_xyxy_to_size_clips_and_truncates_each_coordinate(
     result = _clip_xyxy_to_size(xyxy, resolution_wh)
 
     assert result == expected
+
+
+@pytest.mark.parametrize(
+    ("pixels", "expected"),
+    [
+        pytest.param([(0, 0)], (0, 0, 1, 1), id="top-left-corner"),
+        pytest.param([(3, 5)], (5, 3, 6, 4), id="bottom-right-corner"),
+        pytest.param([(1, 2), (2, 4)], (2, 1, 5, 3), id="scattered-pixels"),
+        pytest.param([(0, 0), (3, 5)], (0, 0, 6, 4), id="full-frame"),
+    ],
+)
+def test_true_bounds_slices_the_non_zero_pixels(
+    pixels: list[tuple[int, int]], expected: tuple[int, int, int, int]
+) -> None:
+    """The box has exclusive right and bottom edges, so it slices the pixels."""
+    mask = np.zeros((4, 6), dtype=np.uint8)
+    for row, column in pixels:
+        mask[row, column] = 200
+
+    result = _true_bounds(mask)
+
+    assert result == expected
+    assert result is not None
+    x_min, y_min, x_max, y_max = result
+    assert np.count_nonzero(mask[y_min:y_max, x_min:x_max]) == len(pixels)
+
+
+def test_true_bounds_is_none_without_non_zero_pixels() -> None:
+    """An empty mask has no box."""
+    assert _true_bounds(np.zeros((4, 6), dtype=bool)) is None
 
 
 def test_uint16_to_uint8_rounded_preserves_ties_and_saturates() -> None:
