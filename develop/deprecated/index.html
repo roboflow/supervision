@@ -3500,7 +3500,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>Importing from <code>supervision.detection.utils.iou_and_nms</code> is deprecated in <code>supervision-0.33.0</code> and will be removed in <code>supervision-0.36.0</code>. Import the IoU functions and overlap enums from <code>supervision.detection.overlap.iou</code>, and the suppression, merge and fusion functions from <code>supervision.detection.overlap.nms</code>. Names exported from the top-level <code>supervision</code> package are not affected.</li>
 <li>The detection modules moved into theme packages. Importing from the old paths is deprecated in <code>supervision-0.33.0</code> and will be removed in <code>supervision-0.36.0</code>; <a href="#moved-detection-modules">Moved detection modules</a> shows where each one went. Legacy modules warn when a name is read from them and return the same objects as their new paths. Names exported from the top-level <code>supervision</code> package are not affected.</li>
 <li>The <code>supervision.draw.base</code> and <code>supervision.draw.utils</code> modules and the image, video, file, conversion, notebook and window modules of <code>supervision.utils</code> moved into the <code>supervision.image</code>, <code>supervision.video</code>, <code>supervision.draw</code> and <code>supervision.io</code> packages. Importing from the old paths is deprecated in <code>supervision-0.33.0</code> and will be removed in <code>supervision-0.36.0</code>; <a href="#moved-image-video-drawing-and-io-modules">Moved image, video, drawing and io modules</a> shows where each one went. Legacy modules warn when a name is read from them and return the same objects as their new paths. Names exported from the top-level <code>supervision</code> package are not affected.</li>
-<li>Passing <code>overlap_metric</code> or <code>mask_dimension</code> positionally to <a href="https://supervision.roboflow.com/latest/detection/utils/iou_and_nms/#supervision.detection.overlap.nms.mask_non_max_merge"><code>sv.mask_non_max_merge</code></a> is deprecated in <code>supervision-0.30.0</code> and will be removed in <code>supervision-0.33.0</code>. Pass both by keyword instead.</li>
 <li>Passing a <code>list[sv.Color]</code> as <code>color</code> or <code>text_color</code> to <code>sv.VertexLabelAnnotator</code> is deprecated in <code>supervision-0.32.0</code> and will be removed in <code>supervision-0.35.0</code>. Pass a single <code>sv.Color</code>, or a <code>sv.ColorPalette</code> together with <code>color_lookup=sv.ColorLookup.KEYPOINT</code>.</li>
 <li><code>resolve_color</code>, <code>resolve_color_idx</code>, and <code>get_color_by_index</code> in <code>supervision.annotators.utils</code> are deprecated in <code>supervision-0.32.0</code> and will be removed in <code>supervision-0.35.0</code>. <code>resolve_color</code> is also still importable from <code>supervision.annotators.core</code>; that copy is deprecated in <code>supervision-0.32.0</code> too and will be removed in <code>supervision-0.35.0</code>. Pass a <code>sv.ColorPalette</code> with <code>color_lookup</code> to the annotators instead.</li>
 <li><code>load_coco_annotations</code> imported from <code>supervision.dataset.core</code> and <code>get_detection_size_category</code> imported from <code>supervision.metrics.mean_average_recall</code> are deprecated in <code>supervision-0.32.0</code> and will be removed in <code>supervision-0.35.0</code>. Import them from <code>supervision.dataset.formats.coco</code> and <code>supervision.metrics.utils.object_size</code>.</li>
@@ -3635,6 +3634,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tbody>
 </table>
 <h1 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h1>
+<h3 id="0330">0.33.0<a class="headerlink" href="#0330" title="Permanent link">&para;</a></h3>
+<ul>
+<li>The <code>mask_dimension</code> argument of <code>sv.mask_non_max_merge</code> was removed as of <code>supervision-0.33.0</code>, and <code>overlap_metric</code> is now keyword-only. Pass <code>overlap_metric</code> by keyword and drop <code>mask_dimension</code>.</li>
+<li>Constructing <code>sv.DetectionDataset</code> with <code>images</code> as a <code>Dict[str, np.ndarray]</code> was removed as of <code>supervision-0.33.0</code> and raises <code>TypeError</code>. Pass a list of image paths <code>List[str]</code> instead.</li>
+</ul>
 <h3 id="0320">0.32.0<a class="headerlink" href="#0320" title="Permanent link">&para;</a></h3>
 <ul>
 <li><code>KeyPoints.confidence</code> and the <code>confidence</code> argument of <code>KeyPoints()</code> were removed as of <code>supervision-0.32.0</code>. Use <code>KeyPoints.keypoint_confidence</code> instead.</li>
@@ -3662,7 +3666,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 <h3 id="0260">0.26.0<a class="headerlink" href="#0260" title="Permanent link">&para;</a></h3>
 <ul>
-<li>The <code>sv.DetectionDataset.images</code> property has been removed in <code>supervision-0.26.0</code>. Please loop over images with <code>for path, image, annotation in dataset:</code>, as that does not require loading all images into memory. Also, constructing <code>sv.DetectionDataset</code> with parameter <code>images</code> as <code>Dict[str, np.ndarray]</code> is deprecated and has been removed in <code>supervision-0.26.0</code>. Please pass a list of paths <code>List[str]</code> instead.</li>
+<li>The <code>sv.DetectionDataset.images</code> property has been removed in <code>supervision-0.26.0</code>. Please loop over images with <code>for path, image, annotation in dataset:</code>, as that does not require loading all images into memory.</li>
 <li>The name <code>sv.BoundingBoxAnnotator</code> is deprecated and has been removed in <code>supervision-0.26.0</code>. It has been renamed to <a href="https://supervision.roboflow.com/0.22.0/detection/annotators/#supervision.annotators.core.BoxAnnotator"><code>sv.BoxAnnotator</code></a>.</li>
 </ul>
 <h3 id="0240">0.24.0<a class="headerlink" href="#0240" title="Permanent link">&para;</a></h3>
@@ -3709,7 +3713,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 11:30:33 UTC">December 3, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 23:23:56 UTC">December 4, 2026</span>
   </span>
 
     
