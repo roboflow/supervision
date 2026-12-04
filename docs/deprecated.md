@@ -11,7 +11,6 @@ These features are phased out due to better alternatives or potential issues in 
 - Importing from `supervision.detection.utils.iou_and_nms` is deprecated in `supervision-0.33.0` and will be removed in `supervision-0.36.0`. Import the IoU functions and overlap enums from `supervision.detection.overlap.iou`, and the suppression, merge and fusion functions from `supervision.detection.overlap.nms`. Names exported from the top-level `supervision` package are not affected.
 - The detection modules moved into theme packages. Importing from the old paths is deprecated in `supervision-0.33.0` and will be removed in `supervision-0.36.0`; [Moved detection modules](#moved-detection-modules) shows where each one went. Legacy modules warn when a name is read from them and return the same objects as their new paths. Names exported from the top-level `supervision` package are not affected.
 - The `supervision.draw.base` and `supervision.draw.utils` modules and the image, video, file, conversion, notebook and window modules of `supervision.utils` moved into the `supervision.image`, `supervision.video`, `supervision.draw` and `supervision.io` packages. Importing from the old paths is deprecated in `supervision-0.33.0` and will be removed in `supervision-0.36.0`; [Moved image, video, drawing and io modules](#moved-image-video-drawing-and-io-modules) shows where each one went. Legacy modules warn when a name is read from them and return the same objects as their new paths. Names exported from the top-level `supervision` package are not affected.
-- Passing `overlap_metric` or `mask_dimension` positionally to [`sv.mask_non_max_merge`](https://supervision.roboflow.com/latest/detection/utils/iou_and_nms/#supervision.detection.overlap.nms.mask_non_max_merge) is deprecated in `supervision-0.30.0` and will be removed in `supervision-0.33.0`. Pass both by keyword instead.
 - Passing a `list[sv.Color]` as `color` or `text_color` to `sv.VertexLabelAnnotator` is deprecated in `supervision-0.32.0` and will be removed in `supervision-0.35.0`. Pass a single `sv.Color`, or a `sv.ColorPalette` together with `color_lookup=sv.ColorLookup.KEYPOINT`.
 - `resolve_color`, `resolve_color_idx`, and `get_color_by_index` in `supervision.annotators.utils` are deprecated in `supervision-0.32.0` and will be removed in `supervision-0.35.0`. `resolve_color` is also still importable from `supervision.annotators.core`; that copy is deprecated in `supervision-0.32.0` too and will be removed in `supervision-0.35.0`. Pass a `sv.ColorPalette` with `color_lookup` to the annotators instead.
 - `load_coco_annotations` imported from `supervision.dataset.core` and `get_detection_size_category` imported from `supervision.metrics.mean_average_recall` are deprecated in `supervision-0.32.0` and will be removed in `supervision-0.35.0`. Import them from `supervision.dataset.formats.coco` and `supervision.metrics.utils.object_size`.
@@ -59,6 +58,11 @@ Deprecated in `supervision-0.33.0`, removed in `supervision-0.36.0`. Module path
 
 # Removed
 
+### 0.33.0
+
+- The `mask_dimension` argument of `sv.mask_non_max_merge` was removed as of `supervision-0.33.0`, and `overlap_metric` is now keyword-only. Pass `overlap_metric` by keyword and drop `mask_dimension`.
+- Constructing `sv.DetectionDataset` with `images` as a `Dict[str, np.ndarray]` was removed as of `supervision-0.33.0` and raises `TypeError`. Pass a list of image paths `List[str]` instead.
+
 ### 0.32.0
 
 - `KeyPoints.confidence` and the `confidence` argument of `KeyPoints()` were removed as of `supervision-0.32.0`. Use `KeyPoints.keypoint_confidence` instead.
@@ -86,7 +90,7 @@ Deprecated in `supervision-0.33.0`, removed in `supervision-0.36.0`. Module path
 
 ### 0.26.0
 
-- The `sv.DetectionDataset.images` property has been removed in `supervision-0.26.0`. Please loop over images with `for path, image, annotation in dataset:`, as that does not require loading all images into memory. Also, constructing `sv.DetectionDataset` with parameter `images` as `Dict[str, np.ndarray]` is deprecated and has been removed in `supervision-0.26.0`. Please pass a list of paths `List[str]` instead.
+- The `sv.DetectionDataset.images` property has been removed in `supervision-0.26.0`. Please loop over images with `for path, image, annotation in dataset:`, as that does not require loading all images into memory.
 - The name `sv.BoundingBoxAnnotator` is deprecated and has been removed in `supervision-0.26.0`. It has been renamed to [`sv.BoxAnnotator`](https://supervision.roboflow.com/0.22.0/detection/annotators/#supervision.annotators.core.BoxAnnotator).
 
 ### 0.24.0

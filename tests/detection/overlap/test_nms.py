@@ -29,7 +29,6 @@ from supervision.detection.overlap.nms import (
     oriented_box_non_max_merge,
 )
 from supervision.detection.shapes.compact_mask import CompactMask, _compact_mask_union
-from supervision.utils.internal import SupervisionWarnings
 
 
 @pytest.mark.parametrize(
@@ -952,8 +951,8 @@ def test_mask_non_max_merge(
         assert sorted_result == sorted_expected_result
 
 
-def test_mask_non_max_merge_ignores_mask_dimension_for_exact_iou() -> None:
-    """Mask NMM ignores downscale dimension and uses exact mask overlap."""
+def test_mask_non_max_merge_uses_exact_iou() -> None:
+    """Mask NMM compares masks at full resolution."""
     predictions = np.array(
         [[0, 0, 4, 4, 0.9, 0], [0, 0, 4, 4, 0.8, 0]], dtype=np.float32
     )
@@ -967,40 +966,9 @@ def test_mask_non_max_merge_ignores_mask_dimension_for_exact_iou() -> None:
         predictions=predictions,
         masks=masks,
         iou_threshold=0.9,
-        mask_dimension=1,
     )
 
     assert sorted([sorted(group) for group in result]) == [[0], [1]]
-
-
-def test_mask_non_max_merge_warns_for_legacy_positional_trailing_args() -> None:
-    """Mask NMM supports legacy positional trailing args with warning."""
-    predictions = np.array(
-        [[0, 0, 4, 4, 0.9, 0], [0, 0, 4, 4, 0.8, 0]], dtype=np.float32
-    )
-    masks = np.zeros((2, 4, 4), dtype=bool)
-    masks[0, 0:2, 0:2] = True
-    masks[1, 0:2, 0:2] = True
-
-    with pytest.warns(SupervisionWarnings, match="positionally.*deprecated"):
-        legacy_result = mask_non_max_merge(
-            predictions,
-            masks,
-            0.5,
-            640,
-            OverlapMetric.IOU,
-        )
-    with pytest.warns(SupervisionWarnings, match="positionally.*deprecated"):
-        reordered_result = mask_non_max_merge(
-            predictions,
-            masks,
-            0.5,
-            OverlapMetric.IOU,
-            640,
-        )
-
-    assert legacy_result == [[0, 1]]
-    assert reordered_result == [[0, 1]]
 
 
 def test_mask_non_max_merge_compact_mask_matches_dense_chained_union() -> None:

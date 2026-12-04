@@ -1002,7 +1002,9 @@ def test_preserves_dimensions_geometry_and_source_image(
 ) -> None:
     """Grayscale and color images export boxes and masks without pixel changes."""
     image = np.arange(np.prod(image_shape), dtype=np.uint8).reshape(image_shape)
-    original_image = image.copy()
+    image_path = tmp_path / "image.png"
+    Image.fromarray(image).save(image_path)
+    original_bytes = image_path.read_bytes()
     mask = np.zeros((1, 16, 24), dtype=bool)
     mask[0, 2:11, 3:16] = True
     detections = Detections(
@@ -1012,8 +1014,8 @@ def test_preserves_dimensions_geometry_and_source_image(
     )
     dataset = DetectionDataset(
         classes=["object"],
-        images={"image.png": image},
-        annotations={"image.png": detections},
+        images=[str(image_path)],
+        annotations={str(image_path): detections},
     )
 
     dataset.as_labelme(annotations_directory_path=str(tmp_path))
@@ -1030,4 +1032,4 @@ def test_preserves_dimensions_geometry_and_source_image(
     else:
         assert shape["shape_type"] == "rectangle"
         assert shape["points"] == [[3, 2], [15, 10]]
-    np.testing.assert_array_equal(image, original_image)
+    assert image_path.read_bytes() == original_bytes
