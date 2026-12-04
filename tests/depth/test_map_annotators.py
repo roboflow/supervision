@@ -155,7 +155,7 @@ class TestNormalMapAnnotator:
             )
 
     @pytest.mark.parametrize("length", [4.0, 1e308, 1e-320])
-    def test_vector_length_does_not_change_the_colour(self, length: float) -> None:
+    def test_vector_length_does_not_change_colour(self, length: float) -> None:
         """Any nonzero length, huge or subnormal too, paints the unit x colour."""
         normal_map = np.array([[[length, 0.0, 0.0]]], dtype=np.float64)
         scene = np.zeros((1, 1, 3), dtype=np.uint8)
@@ -201,27 +201,93 @@ class TestNormalMapAnnotator:
 
 
 class TestGradientMapAnnotator:
-    def test_explicit_range_paints_its_ends_and_midpoint(self) -> None:
-        """The range's low end, middle and high end take Turbo's matching colours."""
-        gradient = np.array([[0.0, 5.0, 10.0]], dtype=np.float32)
-        scene = np.zeros((1, 3, 3), dtype=np.uint8)
-        midpoint = _turbo_midpoint_rgb()
+    @pytest.mark.parametrize(
+        ("gradient", "annotator_arguments", "scene_fill", "expected_rgb"),
+        [
+            # The range's low end, middle and high end take Turbo's matching colours.
+            pytest.param(
+                np.array([[0.0, 5.0, 10.0]], dtype=np.float32),
+                {"display_range": (0.0, 10.0)},
+                0,
+                [[TURBO_LOW_RGB, _turbo_midpoint_rgb(), TURBO_HIGH_RGB]],
+                id="explicit-range-ends-and-midpoint",
+            ),
+            # Components (0, 0), (3, 4) and (6, 8) colour as magnitudes 0, 5 and 10.
+            pytest.param(
+                np.array([[[0.0, 0.0], [3.0, 4.0], [6.0, 8.0]]], dtype=np.float32),
+                {"display_range": (0.0, 10.0)},
+                0,
+                [[TURBO_LOW_RGB, _turbo_midpoint_rgb(), TURBO_HIGH_RGB]],
+                id="derivative-components-by-magnitude",
+            ),
+            # A map of one repeated value has no span, so every pixel takes the low end.
+            pytest.param(
+                np.full((10, 10), 3.0, dtype=np.float32),
+                {},
+                0,
+                [[TURBO_LOW_RGB] * 10] * 10,
+                id="auto-constant-map",
+            ),
+            # NaN and infinite magnitudes, negative infinity included, show the scene.
+            pytest.param(
+                np.array([[np.nan, 4.0, np.inf, -np.inf]]),
+                {"display_range": (0.0, 4.0)},
+                7,
+                [[[7, 7, 7], TURBO_HIGH_RGB, [7, 7, 7], [7, 7, 7]]],
+                id="nonfinite-magnitudes-unpainted",
+            ),
+            # The automatic range spans only finite values, so 0 and 10 take its ends.
+            pytest.param(
+                np.array([[np.nan, 0.0, 10.0, np.inf]]),
+                {},
+                7,
+                [[[7, 7, 7], TURBO_LOW_RGB, TURBO_HIGH_RGB, [7, 7, 7]]],
+                id="auto-range-ignores-nonfinite",
+            ),
+            # Masked entries of an integer masked array are holes, not painted values.
+            pytest.param(
+                np.ma.masked_array(
+                    np.array([[0, 10, 5]], dtype=np.int32),
+                    mask=[[False, False, True]],
+                ),
+                {"display_range": (0.0, 10.0)},
+                7,
+                [[TURBO_LOW_RGB, TURBO_HIGH_RGB, [7, 7, 7]]],
+                id="masked-entries-unpainted",
+            ),
+            # Values below and above the selected range use its endpoint colours.
+            pytest.param(
+                np.array([[0.0, 3.0]]),
+                {"display_range": (1.0, 2.0)},
+                0,
+                [[TURBO_LOW_RGB, TURBO_HIGH_RGB]],
+                id="values-outside-range",
+            ),
+            # Equal bounds skip clamping, so even a value above them takes the low end.
+            pytest.param(
+                np.array([[0.0, 3.0, 100.0, np.nan]]),
+                {"display_range": (3.0, 3.0)},
+                7,
+                [[TURBO_LOW_RGB, TURBO_LOW_RGB, TURBO_LOW_RGB, [7, 7, 7]]],
+                id="equal-range-bounds",
+            ),
+        ],
+    )
+    def test_paints_magnitudes_by_range_position(
+        self,
+        gradient: np.ndarray,
+        annotator_arguments: dict[str, Any],
+        scene_fill: int,
+        expected_rgb: list[list[list[int]]],
+    ) -> None:
+        """Each magnitude takes its colour in the range; holes keep the scene."""
+        scene = np.full((*gradient.shape[:2], 3), scene_fill, dtype=np.uint8)
 
-        sv.GradientMapAnnotator(display_range=(0.0, 10.0)).annotate(scene, gradient)
+        sv.GradientMapAnnotator(**annotator_arguments).annotate(scene, gradient)
 
-        assert _rgb(scene) == [[TURBO_LOW_RGB, midpoint, TURBO_HIGH_RGB]]
+        assert _rgb(scene) == expected_rgb
 
-    def test_derivative_components_are_coloured_by_their_magnitude(self) -> None:
-        """Components (0, 0), (3, 4) and (6, 8) colour as magnitudes 0, 5 and 10."""
-        gradient = np.array([[[0.0, 0.0], [3.0, 4.0], [6.0, 8.0]]], dtype=np.float32)
-        scene = np.zeros((1, 3, 3), dtype=np.uint8)
-        midpoint = _turbo_midpoint_rgb()
-
-        sv.GradientMapAnnotator(display_range=(0.0, 10.0)).annotate(scene, gradient)
-
-        assert _rgb(scene) == [[TURBO_LOW_RGB, midpoint, TURBO_HIGH_RGB]]
-
-    def test_auto_range_spans_the_nearest_rank_2nd_to_98th_percentiles(self) -> None:
+    def test_auto_range_spans_nearest_rank_2nd_to_98th_percentiles(self) -> None:
         """Over the values 0 to 99 the automatic range is the nearest-rank (2, 97)."""
         values = np.arange(100, dtype=np.float32).reshape(10, 10)
         scene = np.zeros((10, 10, 3), dtype=np.uint8)
@@ -232,7 +298,7 @@ class TestGradientMapAnnotator:
 
         np.testing.assert_array_equal(scene, expected)
 
-    def test_auto_keeps_sparse_peaks_visible_on_a_mostly_flat_map(self) -> None:
+    def test_auto_keeps_sparse_peaks_visible_on_mostly_flat_map(self) -> None:
         """Sparse peaks on a flat map span the auto range; 5 of 10 is its middle."""
         gradient = np.zeros((10, 10), dtype=np.float32)
         gradient[0, 0] = 5.0
@@ -244,55 +310,7 @@ class TestGradientMapAnnotator:
 
         assert _rgb(scene)[0][:3] == [midpoint, TURBO_HIGH_RGB, TURBO_LOW_RGB]
 
-    def test_auto_paints_a_constant_map_the_low_end_colour(self) -> None:
-        """A map of one repeated value has no span, so every pixel takes the low end."""
-        gradient = np.full((10, 10), 3.0, dtype=np.float32)
-        scene = np.zeros((10, 10, 3), dtype=np.uint8)
-
-        sv.GradientMapAnnotator().annotate(scene, gradient)
-
-        assert _rgb(scene) == [[TURBO_LOW_RGB] * 10] * 10
-
-    def test_leaves_nonfinite_magnitudes_unpainted(self) -> None:
-        """NaN and infinite magnitudes, negative infinity included, show the scene."""
-        gradient = np.array([[np.nan, 4.0, np.inf, -np.inf]])
-        scene = np.full((1, 4, 3), 7, dtype=np.uint8)
-
-        sv.GradientMapAnnotator(display_range=(0.0, 4.0)).annotate(scene, gradient)
-
-        assert _rgb(scene) == [[[7, 7, 7], TURBO_HIGH_RGB, [7, 7, 7], [7, 7, 7]]]
-
-    def test_auto_range_ignores_nonfinite_magnitudes(self) -> None:
-        """The automatic range spans only finite values, so 0 and 10 take its ends."""
-        gradient = np.array([[np.nan, 0.0, 10.0, np.inf]])
-        scene = np.full((1, 4, 3), 7, dtype=np.uint8)
-
-        sv.GradientMapAnnotator().annotate(scene, gradient)
-
-        assert _rgb(scene) == [[[7, 7, 7], TURBO_LOW_RGB, TURBO_HIGH_RGB, [7, 7, 7]]]
-
-    def test_leaves_masked_entries_unpainted(self) -> None:
-        """Masked entries of an integer masked array are holes, not painted values."""
-        gradient = np.ma.masked_array(
-            np.array([[0, 10, 5]], dtype=np.int32), mask=[[False, False, True]]
-        )
-        scene = np.full((1, 3, 3), 7, dtype=np.uint8)
-
-        sv.GradientMapAnnotator(display_range=(0.0, 10.0)).annotate(scene, gradient)
-
-        assert _rgb(scene) == [[TURBO_LOW_RGB, TURBO_HIGH_RGB, [7, 7, 7]]]
-
-    def test_values_outside_the_range_take_its_end_colours(self) -> None:
-        """Values below and above the selected range use its endpoint colours."""
-        scene = np.zeros((1, 2, 3), dtype=np.uint8)
-
-        sv.GradientMapAnnotator(display_range=(1.0, 2.0)).annotate(
-            scene, np.array([[0.0, 3.0]])
-        )
-
-        assert _rgb(scene) == [[TURBO_LOW_RGB, TURBO_HIGH_RGB]]
-
-    def test_map_without_finite_values_leaves_the_scene_unchanged(self) -> None:
+    def test_map_without_finite_values_leaves_scene_unchanged(self) -> None:
         """No finite gradients means no pixels are painted."""
         gradient = np.array([[np.nan, np.inf]], dtype=np.float32)
         scene = np.array([[[1, 2, 3], [4, 5, 6]]], dtype=np.uint8)
@@ -303,43 +321,69 @@ class TestGradientMapAnnotator:
         np.testing.assert_array_equal(scene, original)
 
     @pytest.mark.parametrize(
-        ("gradient", "match"),
+        ("gradient", "scene_size", "match"),
         [
+            # Gradients are scalar magnitudes or two-component derivative arrays.
             pytest.param(
                 np.zeros((2, 2, 1)),
+                (2, 2),
                 r"gradient_map must have shape \(height, width\)",
                 id="one-channel",
             ),
             pytest.param(
                 np.zeros((2, 2, 3)),
+                (2, 2),
                 r"gradient_map must have shape \(height, width\)",
                 id="three-channels",
             ),
             pytest.param(
                 np.zeros((2, 2), dtype=bool),
+                (2, 2),
                 "gradient_map must have a real numeric dtype, got bool",
                 id="boolean",
             ),
             pytest.param(
                 np.zeros((2, 2), dtype=complex),
+                (2, 2),
                 "gradient_map must have a real numeric dtype, got complex128",
                 id="complex",
             ),
+            # A gradient map needs at least one row and one column.
+            pytest.param(
+                np.zeros((0, 2)),
+                (2, 2),
+                "gradient_map must have non-empty height",
+                id="no-rows",
+            ),
+            pytest.param(
+                np.zeros((2, 0)),
+                (2, 2),
+                "gradient_map must have non-empty height",
+                id="no-columns",
+            ),
+            pytest.param(
+                np.zeros((0, 2, 2)),
+                (2, 2),
+                "gradient_map must have non-empty height",
+                id="no-rows-of-components",
+            ),
+            # Scalar gradient magnitudes cannot be negative.
+            pytest.param(
+                np.array([[0.0, -1.0]]),
+                (1, 2),
+                "nonnegative",
+                id="negative-scalar-magnitude",
+            ),
         ],
     )
-    def test_rejects_unsupported_gradient_shapes_and_dtypes(
-        self, gradient: Any, match: str
+    def test_rejects_unsupported_gradient_maps(
+        self, gradient: Any, scene_size: tuple[int, int], match: str
     ) -> None:
-        """Gradients are scalar magnitudes or two-component derivative arrays."""
-        with pytest.raises(ValueError, match=match):
-            sv.GradientMapAnnotator().annotate(np.zeros((2, 2, 3), np.uint8), gradient)
+        """Gradient maps of unusable shape, dtype or sign fail with a clear error."""
+        scene = np.zeros((*scene_size, 3), dtype=np.uint8)
 
-    def test_rejects_negative_scalar_magnitudes(self) -> None:
-        """Scalar gradient magnitudes cannot be negative."""
-        with pytest.raises(ValueError, match="nonnegative"):
-            sv.GradientMapAnnotator().annotate(
-                np.zeros((1, 2, 3), np.uint8), np.array([[0.0, -1.0]])
-            )
+        with pytest.raises(ValueError, match=match):
+            sv.GradientMapAnnotator().annotate(scene, gradient)
 
     @pytest.mark.parametrize(
         ("display_range", "match"),
@@ -367,18 +411,7 @@ class TestGradientMapAnnotator:
 
         assert annotator.display_range == "auto"
 
-    def test_equal_range_bounds_paint_every_valid_pixel_the_low_end_colour(
-        self,
-    ) -> None:
-        """Equal bounds skip clamping, so even a value above them takes the low end."""
-        gradient = np.array([[0.0, 3.0, 100.0, np.nan]])
-        scene = np.full((1, 4, 3), 7, dtype=np.uint8)
-
-        sv.GradientMapAnnotator(display_range=(3.0, 3.0)).annotate(scene, gradient)
-
-        assert _rgb(scene) == [[TURBO_LOW_RGB, TURBO_LOW_RGB, TURBO_LOW_RGB, [7, 7, 7]]]
-
-    def test_rejects_an_unknown_colormap(self) -> None:
+    def test_rejects_unknown_colormap(self) -> None:
         """The colormap must name one of the depth colour tables."""
         with pytest.raises(ValueError, match="Invalid depth colormap: 'jet'"):
             sv.GradientMapAnnotator(colormap="jet")
@@ -390,26 +423,10 @@ class TestGradientMapAnnotator:
                 np.zeros((1, 2, 3), np.uint8), cast(Any, [[0.0, 1.0]])
             )
 
-    @pytest.mark.parametrize(
-        "shape",
-        [
-            pytest.param((0, 2), id="no-rows"),
-            pytest.param((2, 0), id="no-columns"),
-            pytest.param((0, 2, 2), id="no-rows-of-components"),
-        ],
-    )
-    def test_rejects_empty_gradient_maps(self, shape: tuple[int, ...]) -> None:
-        """A gradient map needs at least one row and one column."""
-        gradient = np.zeros(shape)
-        scene = np.zeros((2, 2, 3), dtype=np.uint8)
-
-        with pytest.raises(ValueError, match="gradient_map must have non-empty height"):
-            sv.GradientMapAnnotator().annotate(scene, gradient)
-
 
 class TestMapAnnotatorScene:
     @pytest.mark.parametrize("case", MAP_CASES)
-    def test_stretches_a_smaller_map_over_the_scene(self, case: _MapCase) -> None:
+    def test_stretches_smaller_map_over_scene(self, case: _MapCase) -> None:
         """Each scene pixel shows the map pixel under its centre, two columns apiece."""
         scene = np.zeros((2, 4, 3), dtype=np.uint8)
         left, right = case.opaque_rgb
@@ -419,7 +436,7 @@ class TestMapAnnotatorScene:
         assert _rgb(scene) == [[left, left, right, right]] * 2
 
     @pytest.mark.parametrize("case", MAP_CASES)
-    def test_draws_on_a_pillow_image_in_place(self, case: _MapCase) -> None:
+    def test_draws_on_pillow_image_in_place(self, case: _MapCase) -> None:
         """A Pillow scene is painted in RGB order and returned as the same object."""
         scene = Image.new("RGB", (2, 1))
 
@@ -431,9 +448,7 @@ class TestMapAnnotatorScene:
         ]
 
     @pytest.mark.parametrize("case", MAP_CASES)
-    def test_partial_opacity_blends_the_colours_with_the_scene(
-        self, case: _MapCase
-    ) -> None:
+    def test_partial_opacity_blends_colours_with_scene(self, case: _MapCase) -> None:
         """A quarter of each colour over a scene of 100 gives `0.25 * colour + 75`."""
         scene = np.full((1, 2, 3), 100, dtype=np.uint8)
 
@@ -443,7 +458,7 @@ class TestMapAnnotatorScene:
 
     @pytest.mark.parametrize("opacity", [1.0, 2.0])
     @pytest.mark.parametrize("case", MAP_CASES)
-    def test_opacity_of_one_or_more_replaces_the_scene(
+    def test_opacity_of_one_or_more_replaces_scene(
         self, case: _MapCase, opacity: float
     ) -> None:
         """Opacity at or above 1 paints the colours unblended."""
@@ -455,7 +470,7 @@ class TestMapAnnotatorScene:
 
     @pytest.mark.parametrize("opacity", [0.0, -0.5])
     @pytest.mark.parametrize("case", MAP_CASES)
-    def test_opacity_of_zero_or_less_keeps_the_scene(
+    def test_opacity_of_zero_or_less_keeps_scene(
         self, case: _MapCase, opacity: float
     ) -> None:
         """Opacity at or below 0 leaves even pixels with valid values untouched."""
@@ -474,7 +489,7 @@ class TestMapAnnotatorScene:
         ],
     )
     @pytest.mark.parametrize("case", MAP_CASES)
-    def test_rejects_a_scene_that_is_not_three_channel(
+    def test_rejects_scene_is_not_three_channel(
         self, case: _MapCase, scene: Any
     ) -> None:
         """Only 3-channel scenes can be drawn on."""
@@ -485,9 +500,7 @@ class TestMapAnnotatorScene:
 
     @pytest.mark.parametrize("dtype", [np.float32, np.uint16])
     @pytest.mark.parametrize("case", MAP_CASES)
-    def test_rejects_a_scene_that_is_not_uint8(
-        self, case: _MapCase, dtype: Any
-    ) -> None:
+    def test_rejects_scene_is_not_uint8(self, case: _MapCase, dtype: Any) -> None:
         """Only 8-bit scenes can be drawn on, so both blend backends agree."""
         scene = np.zeros((1, 2, 3), dtype=dtype)
         annotator = case.make_annotator()
@@ -496,7 +509,7 @@ class TestMapAnnotatorScene:
             annotator.annotate(scene, case.map_values)
 
     @pytest.mark.parametrize("case", MAP_CASES)
-    def test_rejects_a_scene_that_is_not_an_image(self, case: _MapCase) -> None:
+    def test_rejects_scene_is_not_image(self, case: _MapCase) -> None:
         """A scene that is neither a NumPy array nor a Pillow image raises TypeError."""
         scene = cast(Any, [[[0, 0, 0], [0, 0, 0]]])
         annotator = case.make_annotator()

@@ -588,27 +588,22 @@ class TestDetectionsToLabelmeShapes:
             detections_to_labelme_shapes(detections=detections, classes=["dog"])
 
     @pytest.mark.parametrize(
-        "class_id",
-        [pytest.param(-1, id="minus-one"), pytest.param(-99, id="large-negative")],
+        ("class_id", "match"),
+        [
+            # Negative ids must raise, not wrap via Python indexing.
+            pytest.param(-1, "class_id", id="minus-one"),
+            pytest.param(-99, "class_id", id="large-negative"),
+            pytest.param(5, "out of range", id="past-class-list"),
+        ],
     )
-    def test_negative_class_id_raises(self, class_id: int) -> None:
-        """Negative class_id must raise ValueError, not wrap via Python indexing."""
+    def test_invalid_class_id_raises(self, class_id: int, match: str) -> None:
+        """A class_id outside classes list raises ValueError."""
         detections = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
             class_id=np.array([class_id], dtype=int),
         )
 
-        with pytest.raises(ValueError, match="class_id"):
-            detections_to_labelme_shapes(detections=detections, classes=["dog"])
-
-    def test_out_of_range_class_id_raises(self) -> None:
-        """class_id exceeding classes length raises ValueError."""
-        detections = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            class_id=np.array([5], dtype=int),
-        )
-
-        with pytest.raises(ValueError, match="out of range"):
+        with pytest.raises(ValueError, match=match):
             detections_to_labelme_shapes(detections=detections, classes=["dog"])
 
     def test_multi_component_mask(self) -> None:

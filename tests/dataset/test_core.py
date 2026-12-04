@@ -577,37 +577,36 @@ class TestClassNamePopulation:
         assert CLASS_NAME_DATA_FIELD in dataset.annotations["img1.png"].data
 
     @pytest.mark.parametrize(
-        ("class_id", "match"),
+        ("annotation", "match"),
         [
-            pytest.param([-1], "outside the valid range", id="negative"),
-            pytest.param([1], "outside the valid range", id="too-large"),
+            pytest.param(
+                _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[-1]),
+                "outside the valid range",
+                id="negative",
+            ),
+            pytest.param(
+                _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[1]),
+                "outside the valid range",
+                id="too-large",
+            ),
+            # Rejected before class-name mapping indexes with the ids.
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    class_id=np.array([0.5]),
+                ),
+                "non-integer class_id",
+                id="non-integer",
+            ),
         ],
     )
-    def test_constructor_rejects_out_of_range_class_id(
-        self, class_id: list[int], match: str
+    def test_constructor_rejects_invalid_class_id(
+        self, annotation: Detections, match: str
     ) -> None:
         """Invalid class ids raise a clear ValueError instead of indexing arrays."""
-        annotations = {
-            "img1.png": _create_detections(xyxy=[[0, 0, 10, 10]], class_id=class_id)
-        }
+        annotations = {"img1.png": annotation}
 
         with pytest.raises(ValueError, match=match):
-            DetectionDataset(
-                classes=["dog"],
-                images=["img1.png"],
-                annotations=annotations,
-            )
-
-    def test_constructor_rejects_non_integer_class_id(self) -> None:
-        """Non-integer class ids raise a clear ValueError before class-name mapping."""
-        annotations = {
-            "img1.png": Detections(
-                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-                class_id=np.array([0.5]),
-            )
-        }
-
-        with pytest.raises(ValueError, match="non-integer class_id"):
             DetectionDataset(
                 classes=["dog"],
                 images=["img1.png"],
@@ -1114,86 +1113,66 @@ class TestDatasetEqualityContracts:
 class TestDetectionDatasetExportCollisions:
     """Regression tests for the basename-collision guard on export (DAT-04)."""
 
-    def test_as_yolo_raises_on_same_basename_images(self, tmp_path: Path) -> None:
-        """Same-basename images from different directories must not overwrite."""
-        dataset = DetectionDataset(
-            classes=["cat"],
-            images=["dir_a/img.png", "dir_b/img.png"],
-            annotations={
-                "dir_a/img.png": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-                "dir_b/img.png": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-            },
-        )
-
-        with pytest.raises(ValueError, match="both map to image file"):
-            dataset.as_yolo(images_directory_path=str(tmp_path / "images"))
-
-    def test_as_yolo_raises_on_same_stem_annotations(self, tmp_path: Path) -> None:
-        """Same-stem images must not overwrite annotations."""
-        dataset = DetectionDataset(
-            classes=["cat"],
-            images=["dir_a/img.jpg", "dir_b/img.png"],
-            annotations={
-                "dir_a/img.jpg": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-                "dir_b/img.png": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-            },
-        )
-
-        with pytest.raises(ValueError, match="both map to YOLO annotation file"):
-            dataset.as_yolo(
-                images_directory_path=str(tmp_path / "images"),
-                annotations_directory_path=str(tmp_path / "labels"),
-            )
-
-    def test_as_pascal_voc_raises_on_same_basename_images(self, tmp_path: Path) -> None:
-        """Same-basename images must not overwrite image files on export."""
-        dataset = DetectionDataset(
-            classes=["cat"],
-            images=["dir_a/img.jpg", "dir_b/img.jpg"],
-            annotations={
-                "dir_a/img.jpg": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-                "dir_b/img.jpg": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-            },
-        )
-
-        with pytest.raises(ValueError, match="both map to image file"):
-            dataset.as_pascal_voc(
-                images_directory_path=str(tmp_path / "images"),
-            )
-
-    def test_as_pascal_voc_raises_on_same_stem_annotations(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("export_method", "image_paths", "output_directories", "match"),
+        [
+            pytest.param(
+                "as_yolo",
+                ("dir_a/img.png", "dir_b/img.png"),
+                {"images_directory_path": "images"},
+                "both map to image file",
+                id="yolo-same-basename-images",
+            ),
+            pytest.param(
+                "as_yolo",
+                ("dir_a/img.jpg", "dir_b/img.png"),
+                {
+                    "images_directory_path": "images",
+                    "annotations_directory_path": "labels",
+                },
+                "both map to YOLO annotation file",
+                id="yolo-same-stem-annotations",
+            ),
+            pytest.param(
+                "as_pascal_voc",
+                ("dir_a/img.jpg", "dir_b/img.jpg"),
+                {"images_directory_path": "images"},
+                "both map to image file",
+                id="pascal-voc-same-basename-images",
+            ),
+            pytest.param(
+                "as_pascal_voc",
+                ("dir_a/img.jpg", "dir_b/img.png"),
+                {"annotations_directory_path": "annotations"},
+                "both map to Pascal VOC annotation file",
+                id="pascal-voc-same-stem-annotations",
+            ),
+        ],
+    )
+    def test_raises_on_colliding_output_files(
+        self,
+        tmp_path: Path,
+        export_method: str,
+        image_paths: tuple[str, str],
+        output_directories: dict[str, str],
+        match: str,
     ) -> None:
-        """Same-stem images must not overwrite annotations."""
+        """Images sharing an output name or stem must not overwrite each other."""
         dataset = DetectionDataset(
             classes=["cat"],
-            images=["dir_a/img.jpg", "dir_b/img.png"],
+            images=list(image_paths),
             annotations={
-                "dir_a/img.jpg": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-                "dir_b/img.png": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
+                path: _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[0])
+                for path in image_paths
             },
         )
+        export_arguments = {
+            argument: str(tmp_path / directory)
+            for argument, directory in output_directories.items()
+        }
 
-        with pytest.raises(ValueError, match="both map to Pascal VOC annotation file"):
-            dataset.as_pascal_voc(
-                annotations_directory_path=str(tmp_path / "annotations"),
-            )
+        with pytest.raises(ValueError, match=match):
+            getattr(dataset, export_method)(**export_arguments)
 
     def test_as_pascal_voc_rejects_annotation_collisions_before_writing(
         self, tmp_path: Path
@@ -1280,25 +1259,29 @@ class TestDetectionDatasetSplit:
         train, test = ds.split(split_ratio=0.7, random_state=0)
         assert set(train.image_paths).isdisjoint(set(test.image_paths))
 
-    def test_split_ratio_keeps_image_that_float_rounding_drops(self) -> None:
-        """90 images at 0.7 split 63 / 27, not the 62 / 28 float flooring gives."""
-        ds = _make_detection_dataset(90)
-        train, test = ds.split(split_ratio=0.7, random_state=0)
-        assert (len(train), len(test)) == (63, 27)
-
-    def test_split_ratio_zero_empties_train(self) -> None:
-        """split_ratio=0.0 sends all images to the test set."""
-        ds = _make_detection_dataset(6)
-        train, test = ds.split(split_ratio=0.0, shuffle=False)
-        assert len(train) == 0
-        assert len(test) == 6
-
-    def test_split_ratio_one_empties_test(self) -> None:
-        """split_ratio=1.0 sends all images to the train set."""
-        ds = _make_detection_dataset(6)
-        train, test = ds.split(split_ratio=1.0, shuffle=False)
-        assert len(train) == 6
-        assert len(test) == 0
+    @pytest.mark.parametrize(
+        ("image_count", "split_ratio", "random_state", "shuffle", "expected_sizes"),
+        [
+            # 90 images at 0.7 split 63 / 27, not the 62 / 28 float flooring gives.
+            pytest.param(90, 0.7, 0, True, (63, 27), id="float-rounding-keeps-image"),
+            pytest.param(6, 0.0, None, False, (0, 6), id="ratio-zero-empties-train"),
+            pytest.param(6, 1.0, None, False, (6, 0), id="ratio-one-empties-test"),
+        ],
+    )
+    def test_split_ratio_sets_partition_sizes(
+        self,
+        image_count: int,
+        split_ratio: float,
+        random_state: int | None,
+        shuffle: bool,
+        expected_sizes: tuple[int, int],
+    ) -> None:
+        """The ratio decides how many images the train and test parts hold."""
+        ds = _make_detection_dataset(image_count)
+        train, test = ds.split(
+            split_ratio=split_ratio, random_state=random_state, shuffle=shuffle
+        )
+        assert (len(train), len(test)) == expected_sizes
 
     def test_split_does_not_mutate_source_ordering(self) -> None:
         """Calling split() twice does not change the source image_paths order."""
@@ -1360,25 +1343,29 @@ def _make_classification_dataset(n: int) -> ClassificationDataset:
 class TestClassificationDatasetSplit:
     """ClassificationDataset.split() partitions images correctly."""
 
-    def test_split_ratio_keeps_image_that_float_rounding_drops(self) -> None:
-        """90 images at 0.7 split 63 / 27, not the 62 / 28 float flooring gives."""
-        ds = _make_classification_dataset(90)
-        train, test = ds.split(split_ratio=0.7, random_state=0)
-        assert (len(train), len(test)) == (63, 27)
-
-    def test_split_ratio_zero_empties_train(self) -> None:
-        """split_ratio=0.0 sends all images to the test set."""
-        ds = _make_classification_dataset(6)
-        train, test = ds.split(split_ratio=0.0, shuffle=False)
-        assert len(train) == 0
-        assert len(test) == 6
-
-    def test_split_ratio_one_empties_test(self) -> None:
-        """split_ratio=1.0 sends all images to the train set."""
-        ds = _make_classification_dataset(6)
-        train, test = ds.split(split_ratio=1.0, shuffle=False)
-        assert len(train) == 6
-        assert len(test) == 0
+    @pytest.mark.parametrize(
+        ("image_count", "split_ratio", "random_state", "shuffle", "expected_sizes"),
+        [
+            # 90 images at 0.7 split 63 / 27, not the 62 / 28 float flooring gives.
+            pytest.param(90, 0.7, 0, True, (63, 27), id="float-rounding-keeps-image"),
+            pytest.param(6, 0.0, None, False, (0, 6), id="ratio-zero-empties-train"),
+            pytest.param(6, 1.0, None, False, (6, 0), id="ratio-one-empties-test"),
+        ],
+    )
+    def test_split_ratio_sets_partition_sizes(
+        self,
+        image_count: int,
+        split_ratio: float,
+        random_state: int | None,
+        shuffle: bool,
+        expected_sizes: tuple[int, int],
+    ) -> None:
+        """The ratio decides how many images the train and test parts hold."""
+        ds = _make_classification_dataset(image_count)
+        train, test = ds.split(
+            split_ratio=split_ratio, random_state=random_state, shuffle=shuffle
+        )
+        assert (len(train), len(test)) == expected_sizes
 
     @pytest.mark.parametrize(
         "split_ratio",

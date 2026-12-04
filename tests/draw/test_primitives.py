@@ -243,17 +243,52 @@ def test_draw_rounded_rectangle_positive_radius_rounds_corners() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_draw_line_modifies_scene() -> None:
-    """draw_line changes at least one pixel along the drawn path."""
-    scene = np.zeros((50, 50, 3), dtype=np.uint8)
+@pytest.mark.parametrize(
+    ("draw", "shape"),
+    [
+        pytest.param(
+            lambda scene: draw_line(
+                scene=scene,
+                start=Point(x=0, y=25),
+                end=Point(x=49, y=25),
+                color=Color.WHITE,
+                thickness=1,
+            ),
+            (50, 50, 3),
+            id="line",
+        ),
+        pytest.param(
+            lambda scene: draw_rectangle(
+                scene=scene,
+                rect=Rect(x=5, y=5, width=20, height=20),
+                color=Color.WHITE,
+                thickness=1,
+            ),
+            (50, 50, 3),
+            id="rectangle-border",
+        ),
+        pytest.param(
+            lambda scene: draw_text(
+                scene=scene,
+                text="Hi",
+                text_anchor=Point(x=100, y=50),
+                text_color=Color.WHITE,
+            ),
+            (100, 200, 3),
+            id="text",
+        ),
+    ],
+)
+def test_draw_primitive_modifies_scene_in_place(
+    draw: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]],
+    shape: tuple[int, int, int],
+) -> None:
+    """Each primitive returns the input scene with at least one pixel changed."""
+    scene = np.zeros(shape, dtype=np.uint8)
     before = scene.copy()
-    result = draw_line(
-        scene=scene,
-        start=Point(x=0, y=25),
-        end=Point(x=49, y=25),
-        color=Color.WHITE,
-        thickness=1,
-    )
+
+    result = draw(scene)
+
     assert result is scene
     assert not np.array_equal(result, before)
 
@@ -274,20 +309,6 @@ def test_draw_line_preserves_shape_and_dtype() -> None:
 # ---------------------------------------------------------------------------
 # draw_rectangle
 # ---------------------------------------------------------------------------
-
-
-def test_draw_rectangle_modifies_border_pixels() -> None:
-    """draw_rectangle draws on the border of the specified rect."""
-    scene = np.zeros((50, 50, 3), dtype=np.uint8)
-    before = scene.copy()
-    result = draw_rectangle(
-        scene=scene,
-        rect=Rect(x=5, y=5, width=20, height=20),
-        color=Color.WHITE,
-        thickness=1,
-    )
-    assert result is scene
-    assert not np.array_equal(result, before)
 
 
 def test_draw_rectangle_interior_unchanged_for_thin_border() -> None:
@@ -338,20 +359,6 @@ def test_draw_filled_rectangle_opacity_blends() -> None:
 # ---------------------------------------------------------------------------
 # draw_text
 # ---------------------------------------------------------------------------
-
-
-def test_draw_text_modifies_scene() -> None:
-    """draw_text changes at least one pixel in the scene."""
-    scene = np.zeros((100, 200, 3), dtype=np.uint8)
-    before = scene.copy()
-    result = draw_text(
-        scene=scene,
-        text="Hi",
-        text_anchor=Point(x=100, y=50),
-        text_color=Color.WHITE,
-    )
-    assert result is scene
-    assert not np.array_equal(result, before)
 
 
 def test_draw_text_preserves_shape() -> None:

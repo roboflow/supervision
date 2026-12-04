@@ -1,6 +1,7 @@
 """Tests for supervision/annotators/core.py."""
 
 from collections.abc import Callable, Iterator
+from functools import partial
 from typing import Any, cast
 
 import numpy as np
@@ -192,48 +193,6 @@ class TestBoxAnnotator:
             "update(...) method (e.g. ByteTrackTracker) before annotating?"
         )
 
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Verify that annotation with no detections does not change the image.
-
-        Scenario: Annotating an image with an empty set of detections.
-        Expected: The scene remains unchanged, ensuring no ghost boxes are drawn.
-        """
-        detections = Detections.empty()
-        annotator = BoxAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_with_single_detection(self, test_image: np.ndarray) -> None:
-        """Verify that annotation with a single detection draws a bounding box.
-
-        Scenario: Annotating an image with a single bounding box.
-        Expected: The scene is modified by drawing a box, allowing users to identify
-        a single detected object.
-        """
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = BoxAnnotator(
-            color=Color.WHITE, thickness=2, color_lookup=ColorLookup.INDEX
-        )
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert_image_mostly_same(test_image, result, similarity_threshold=0.85)
-
-    def test_annotate_with_multiple_detections(self, test_image: np.ndarray) -> None:
-        """Verify that annotation with multiple detections draws all bounding boxes.
-
-        Scenario: Annotating an image with multiple bounding boxes of different classes.
-        Expected: All boxes are drawn, enabling visualization of complex scenes with
-        multiple objects.
-        """
-        detections = _create_detections(
-            xyxy=[[10, 10, 40, 40], [60, 60, 90, 90], [10, 60, 40, 90]],
-            class_id=[0, 1, 2],
-        )
-        annotator = BoxAnnotator(
-            color=Color.WHITE, thickness=2, color_lookup=ColorLookup.INDEX
-        )
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert_image_mostly_same(test_image, result, similarity_threshold=0.85)
-
     def test_annotate_with_numpy_color_lookup(self, test_image: np.ndarray) -> None:
         """Verify that annotation respects custom NumPy color lookup array.
 
@@ -263,60 +222,186 @@ class TestBoxAnnotator:
         assert_image_mostly_same(test_image, result, similarity_threshold=0.85)
 
 
-class TestOrientedBoxAnnotator:
-    """Tests for OrientedBoxAnnotator class."""
+@pytest.mark.parametrize(
+    ("annotator_factory", "detections"),
+    [
+        # No ghost boxes: empty set of detections must not touch the scene.
+        pytest.param(BoxAnnotator, Detections.empty(), id="box-empty"),
+        pytest.param(OrientedBoxAnnotator, Detections.empty(), id="oriented-box-empty"),
+        pytest.param(
+            OrientedBoxAnnotator,
+            _create_detections(xyxy=[[10, 10, 90, 90]]),
+            id="oriented-box-without-obb-data",
+        ),
+        pytest.param(ColorAnnotator, Detections.empty(), id="color-empty"),
+        pytest.param(HaloAnnotator, Detections.empty(), id="halo-empty"),
+        pytest.param(
+            partial(HaloAnnotator, color_lookup=ColorLookup.INDEX),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            id="halo-without-masks",
+        ),
+        pytest.param(EllipseAnnotator, Detections.empty(), id="ellipse-empty"),
+        pytest.param(BoxCornerAnnotator, Detections.empty(), id="box-corner-empty"),
+        pytest.param(CircleAnnotator, Detections.empty(), id="circle-empty"),
+        pytest.param(DotAnnotator, Detections.empty(), id="dot-empty"),
+        pytest.param(TriangleAnnotator, Detections.empty(), id="triangle-empty"),
+        pytest.param(RoundBoxAnnotator, Detections.empty(), id="round-box-empty"),
+        pytest.param(
+            PercentageBarAnnotator, Detections.empty(), id="percentage-bar-empty"
+        ),
+    ],
+)
+def test_nothing_to_draw_leaves_scene_unchanged(
+    annotator_factory: Callable[..., Any],
+    detections: Detections,
+    test_image: np.ndarray,
+) -> None:
+    """Empty detections, or ones lacking required data, leave the scene unchanged."""
+    annotator = annotator_factory()
 
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = OrientedBoxAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
+    result = annotator.annotate(scene=test_image.copy(), detections=detections)
 
-    def test_annotate_without_oriented_boxes(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no OBB data."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]])
-        annotator = OrientedBoxAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
+    assert np.array_equal(test_image, result)
 
 
-class TestColorAnnotator:
-    """Tests for ColorAnnotator class."""
+@pytest.mark.parametrize(
+    ("annotator_factory", "detections", "similarity_threshold"),
+    [
+        pytest.param(
+            partial(
+                BoxAnnotator,
+                color=Color.WHITE,
+                thickness=2,
+                color_lookup=ColorLookup.INDEX,
+            ),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            0.85,
+            id="box-single",
+        ),
+        # Every box of a multi-class scene is drawn.
+        pytest.param(
+            partial(
+                BoxAnnotator,
+                color=Color.WHITE,
+                thickness=2,
+                color_lookup=ColorLookup.INDEX,
+            ),
+            _create_detections(
+                xyxy=[[10, 10, 40, 40], [60, 60, 90, 90], [10, 60, 40, 90]],
+                class_id=[0, 1, 2],
+            ),
+            0.85,
+            id="box-multiple",
+        ),
+        pytest.param(
+            partial(
+                ColorAnnotator,
+                color=Color.RED,
+                opacity=1.0,
+                color_lookup=ColorLookup.INDEX,
+            ),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            0.3,
+            id="color",
+        ),
+        pytest.param(
+            partial(
+                EllipseAnnotator,
+                color=Color.YELLOW,
+                thickness=2,
+                color_lookup=ColorLookup.INDEX,
+            ),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            0.95,
+            id="ellipse",
+        ),
+        pytest.param(
+            partial(
+                BoxCornerAnnotator,
+                color=Color.WHITE,
+                thickness=3,
+                corner_length=10,
+                color_lookup=ColorLookup.INDEX,
+            ),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            0.95,
+            id="box-corner",
+        ),
+        pytest.param(
+            partial(
+                CircleAnnotator,
+                color=Color.GREEN,
+                thickness=2,
+                color_lookup=ColorLookup.INDEX,
+            ),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            0.95,
+            id="circle",
+        ),
+        pytest.param(
+            partial(
+                DotAnnotator,
+                color=Color.RED,
+                radius=5,
+                position=Position.CENTER,
+                color_lookup=ColorLookup.INDEX,
+            ),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            0.95,
+            id="dot",
+        ),
+        pytest.param(
+            partial(
+                TriangleAnnotator,
+                color=Color.RED,
+                base=20,
+                height=20,
+                color_lookup=ColorLookup.INDEX,
+            ),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            0.95,
+            id="triangle",
+        ),
+        pytest.param(
+            partial(
+                RoundBoxAnnotator,
+                color=Color.BLUE,
+                thickness=2,
+                roundness=0.5,
+                color_lookup=ColorLookup.INDEX,
+            ),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            0.9,
+            id="round-box",
+        ),
+        pytest.param(
+            partial(PercentageBarAnnotator, color_lookup=ColorLookup.INDEX),
+            _create_detections(
+                xyxy=[[10, 10, 90, 90]], confidence=[0.75], class_id=[0]
+            ),
+            0.93,
+            id="percentage-bar",
+        ),
+    ],
+)
+def test_drawn_detections_keep_scene_mostly_similar(
+    annotator_factory: Callable[..., Any],
+    detections: Detections,
+    similarity_threshold: float,
+    test_image: np.ndarray,
+) -> None:
+    """Drawn detections stay within each annotator's scene similarity threshold."""
+    annotator = annotator_factory()
 
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = ColorAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
+    result = annotator.annotate(scene=test_image.copy(), detections=detections)
 
-    def test_annotate_with_single_detection(self, test_image: np.ndarray) -> None:
-        """Test that annotate method correctly draws a single color box."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = ColorAnnotator(
-            color=Color.RED, opacity=1.0, color_lookup=ColorLookup.INDEX
-        )
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert_image_mostly_same(test_image, result, similarity_threshold=0.3)
+    assert_image_mostly_same(
+        test_image, result, similarity_threshold=similarity_threshold
+    )
 
 
 class TestHaloAnnotator:
     """Tests for HaloAnnotator class."""
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = HaloAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_without_masks(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no masks."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = HaloAnnotator(color_lookup=ColorLookup.INDEX)
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
 
     def test_annotate_with_single_mask(
         self, test_image: np.ndarray, test_mask: np.ndarray
@@ -398,47 +483,8 @@ def test_empty_detections_leave_scene_unchanged(
     assert np.array_equal(result, test_image)
 
 
-class TestEllipseAnnotator:
-    """Tests for EllipseAnnotator class."""
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = EllipseAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_with_single_detection(self, test_image: np.ndarray) -> None:
-        """Test that annotate method correctly draws a single ellipse."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = EllipseAnnotator(
-            color=Color.YELLOW, thickness=2, color_lookup=ColorLookup.INDEX
-        )
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert_image_mostly_same(test_image, result, similarity_threshold=0.95)
-
-
 class TestBoxCornerAnnotator:
     """Tests for BoxCornerAnnotator class."""
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = BoxCornerAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_with_single_detection(self, test_image: np.ndarray) -> None:
-        """Test that annotate method correctly draws box corners."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = BoxCornerAnnotator(
-            color=Color.WHITE,
-            thickness=3,
-            corner_length=10,
-            color_lookup=ColorLookup.INDEX,
-        )
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert_image_mostly_same(test_image, result, similarity_threshold=0.95)
 
     @pytest.mark.parametrize(
         "xyxy",
@@ -493,109 +539,6 @@ class TestBoxCornerAnnotator:
         top_edge_columns = np.nonzero(result[20].any(axis=-1))[0]
         expected = np.r_[np.arange(20, 36), np.arange(105, 121)]
         np.testing.assert_array_equal(top_edge_columns, expected)
-
-
-class TestCircleAnnotator:
-    """Tests for CircleAnnotator class."""
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = CircleAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_with_single_detection(self, test_image: np.ndarray) -> None:
-        """Test that annotate method correctly draws a circle."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = CircleAnnotator(
-            color=Color.GREEN, thickness=2, color_lookup=ColorLookup.INDEX
-        )
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert_image_mostly_same(test_image, result, similarity_threshold=0.95)
-
-
-class TestDotAnnotator:
-    """Tests for DotAnnotator class."""
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = DotAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_with_single_detection(self, test_image: np.ndarray) -> None:
-        """Test that annotate method correctly draws a dot."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = DotAnnotator(
-            color=Color.RED,
-            radius=5,
-            position=Position.CENTER,
-            color_lookup=ColorLookup.INDEX,
-        )
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert_image_mostly_same(test_image, result, similarity_threshold=0.95)
-
-
-class TestTriangleAnnotator:
-    """Tests for TriangleAnnotator class."""
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = TriangleAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_with_single_detection(self, test_image: np.ndarray) -> None:
-        """Test that annotate method correctly draws a triangle."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = TriangleAnnotator(
-            color=Color.RED, base=20, height=20, color_lookup=ColorLookup.INDEX
-        )
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert_image_mostly_same(test_image, result, similarity_threshold=0.95)
-
-
-class TestRoundBoxAnnotator:
-    """Tests for RoundBoxAnnotator class."""
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = RoundBoxAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_with_single_detection(self, test_image: np.ndarray) -> None:
-        """Test that annotate method correctly draws a round box."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = RoundBoxAnnotator(
-            color=Color.BLUE, thickness=2, roundness=0.5, color_lookup=ColorLookup.INDEX
-        )
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert_image_mostly_same(test_image, result, similarity_threshold=0.9)
-
-
-class TestPercentageBarAnnotator:
-    """Tests for PercentageBarAnnotator class."""
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = PercentageBarAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_with_single_detection(self, test_image: np.ndarray) -> None:
-        """Test that annotate method correctly draws a percentage bar."""
-        detections = _create_detections(
-            xyxy=[[10, 10, 90, 90]], confidence=[0.75], class_id=[0]
-        )
-        annotator = PercentageBarAnnotator(color_lookup=ColorLookup.INDEX)
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert_image_mostly_same(test_image, result, similarity_threshold=0.93)
 
 
 @pytest.mark.parametrize(
@@ -686,23 +629,35 @@ class TestTraceAnnotatorReset:
 class TestTraceAnnotatorSmoothStationary:
     """Regression tests for TraceAnnotator(smooth=True) on stationary tracker ids."""
 
-    def test_stationary_tracker_does_not_crash_spline_fit(
-        self, test_image: np.ndarray
+    @pytest.mark.parametrize(
+        ("smooth", "xyxy", "tracker_id", "frame_count"),
+        [
+            # Identical anchors fill the trace buffer with duplicate points, and
+            # `scipy.splprep` rejects a zero-length curve with
+            # `ValueError: Invalid inputs.`
+            pytest.param(True, [100, 100, 120, 120], 42, 6, id="smooth-stationary"),
+            # With len(xy) == 1 the drawing guard skips cv2.polylines; the dedup path
+            # runs on an empty np.diff result.
+            pytest.param(True, [50, 50, 70, 70], 1, 1, id="smooth-single-frame"),
+            # Regression guard: smoothing refactor must not alter smooth=False path.
+            pytest.param(False, [100, 100, 120, 120], 42, 6, id="raw-stationary"),
+        ],
+    )
+    def test_fixed_position_track_keeps_scene_shape(
+        self,
+        test_image: np.ndarray,
+        smooth: bool,
+        xyxy: list[int],
+        tracker_id: int,
+        frame_count: int,
     ) -> None:
-        """When the same tracker stays at an identical anchor point for several frames
-        the trace buffer accumulates duplicate points.
-
-        `scipy.splprep` rejects a zero-length input curve with `ValueError: Invalid
-        inputs.`, so the annotator must survive this input without raising.
-        """
+        """Track held at one anchor annotates without crashing, smoothed or not."""
         detections = _create_detections(
-            xyxy=[[100, 100, 120, 120]],
-            class_id=[1],
-            tracker_id=[42],
+            xyxy=[xyxy], class_id=[1], tracker_id=[tracker_id]
         )
-        annotator = TraceAnnotator(smooth=True, trace_length=10)
+        annotator = TraceAnnotator(smooth=smooth, trace_length=10)
         scene = test_image.copy()
-        for _ in range(6):
+        for _ in range(frame_count):
             scene = annotator.annotate(scene=scene, detections=detections)
         assert scene.shape == test_image.shape
 
@@ -788,41 +743,6 @@ class TestTraceAnnotatorSmoothStationary:
                 )
         assert np.array_equal(scene_smooth, scene_raw)
 
-    def test_smooth_true_single_frame_does_not_crash(
-        self, test_image: np.ndarray
-    ) -> None:
-        """A single annotate() call with smooth=True must not crash.
-
-        When len(xy) == 1 the drawing guard skips cv2.polylines entirely; the dedup path
-        runs safely on an empty np.diff result.
-        """
-        detections = _create_detections(
-            xyxy=[[50, 50, 70, 70]],
-            class_id=[1],
-            tracker_id=[1],
-        )
-        annotator = TraceAnnotator(smooth=True, trace_length=10)
-        scene = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert scene.shape == test_image.shape
-
-    def test_smooth_false_stationary_tracker_does_not_crash(
-        self, test_image: np.ndarray
-    ) -> None:
-        """Smooth=False with a stationary tracker must not crash (regression guard).
-
-        Ensures the refactor did not accidentally alter the smooth=False code path.
-        """
-        detections = _create_detections(
-            xyxy=[[100, 100, 120, 120]],
-            class_id=[1],
-            tracker_id=[42],
-        )
-        annotator = TraceAnnotator(smooth=False, trace_length=10)
-        scene = test_image.copy()
-        for _ in range(6):
-            scene = annotator.annotate(scene=scene, detections=detections)
-        assert scene.shape == test_image.shape
-
 
 class TestTraceAnnotatorEmptyDetections:
     """Tests for TraceAnnotator on frames in which nothing was detected."""
@@ -843,7 +763,7 @@ class TestTraceAnnotatorEmptyDetections:
 
         assert scene.shape == test_image.shape
 
-    def test_empty_detections_leave_the_scene_untouched(
+    def test_empty_detections_leave_scene_untouched(
         self, test_image: np.ndarray
     ) -> None:
         """With nothing to trace there is nothing to draw."""
@@ -855,7 +775,7 @@ class TestTraceAnnotatorEmptyDetections:
 
         assert np.array_equal(scene, test_image)
 
-    def test_empty_detections_advance_the_trace_window(
+    def test_empty_detections_advance_trace_window(
         self, test_image: np.ndarray
     ) -> None:
         """An empty frame counts toward trace_length like any other frame."""
@@ -892,13 +812,13 @@ class TestTraceAnnotatorEmptyDetections:
 
         assert scene.shape == test_image.shape
 
-    def test_track_reappearing_after_a_long_gap_drops_its_stale_trail(
+    def test_track_reappearing_after_long_gap_drops_its_stale_trail(
         self, test_image: np.ndarray
     ) -> None:
         """Points older than trace_length elapsed frames are pruned on reappearance.
 
         Mirrors `TestTraceEmptyFrames.
-        test_track_reappearing_after_a_long_gap_drops_its_stale_trail` in
+        test_track_reappearing_after_long_gap_drops_its_stale_trail` in
         `tests/annotators/test_utils.py`, but drives the scenario through the
         public `annotate()` entry point instead of calling `Trace.put`
         directly, so the annotator-level integration path is covered too.
@@ -950,7 +870,7 @@ class TestTraceAnnotatorPendingTracks:
                 custom_color_lookup=np.array([1]),
             )
 
-    def test_custom_color_lookup_stays_aligned_when_a_track_is_pending(
+    def test_custom_color_lookup_stays_aligned_when_track_is_pending(
         self, test_image: np.ndarray
     ) -> None:
         """Each confirmed track takes its own entry of a per-detection lookup."""

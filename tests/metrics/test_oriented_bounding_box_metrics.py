@@ -31,6 +31,8 @@ def _non_square_obb_detections(confidence: bool = False) -> Detections:
         (Recall, "recall_at_50"),
         (F1Score, "f1_50"),
         (MeanAverageRecall, "mAR_at_100"),
+        # MeanAveragePrecision routes this target through oriented_box_iou_batch.
+        pytest.param(MeanAveragePrecision, "map50_95", id="mean-average-precision"),
     ],
 )
 def test_perfect_non_square_oriented_boxes_score_as_perfect(
@@ -45,18 +47,6 @@ def test_perfect_non_square_oriented_boxes_score_as_perfect(
     result = metric.update([predictions], [targets]).compute()
 
     assert getattr(result, score_name) == pytest.approx(1.0)
-
-
-def test_mean_average_precision_accepts_obb_metric_target() -> None:
-    """MeanAveragePrecision routes metric_target=ORIENTED_BOUNDING_BOXES through
-    oriented_box_iou_batch; perfect OBB predictions score 1.0."""
-    predictions = _non_square_obb_detections(confidence=True)
-    targets = _non_square_obb_detections()
-
-    metric = MeanAveragePrecision(metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES)
-    result = metric.update([predictions], [targets]).compute()
-
-    assert result.map50_95 == pytest.approx(1.0)
 
 
 @pytest.mark.parametrize(
@@ -140,7 +130,7 @@ class TestOrientedBoxMetricsPrecision:
             predictions.data[ORIENTED_BOX_COORDINATES], corners
         )
 
-    def test_subpixel_overlap_at_mosaic_origin_is_not_a_match(
+    def test_subpixel_overlap_at_mosaic_origin_is_not_match(
         self, metric_class: type, score_name: str
     ) -> None:
         """A 40%-shifted small rectangle has IoU below one half at a 64k origin."""
@@ -210,7 +200,7 @@ def _axis_aligned_detections(
         pytest.param(0.85, [0, 0, 17, 20], [0, 0, 20, 20], id="iou-0-85"),
     ],
 )
-def test_oriented_box_iou_on_a_threshold_matches_like_axis_aligned_box(
+def test_oriented_box_iou_on_threshold_matches_like_axis_aligned_box(
     cls_metric: type,
     scores_name: str,
     threshold: float,

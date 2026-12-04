@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from typing import Any
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -1135,75 +1136,73 @@ class TestBoxNonMaxMerge:
         result = box_non_max_merge(predictions, iou_threshold=0.5)
         assert result == []
 
-    def test_non_overlapping_boxes_each_own_group(self) -> None:
-        """Boxes with zero overlap remain in separate singleton groups."""
-        predictions = np.array(
-            [
-                [0, 0, 10, 10, 0.9],
-                [20, 20, 30, 30, 0.8],
-                [50, 50, 60, 60, 0.7],
-            ],
-            dtype=np.float32,
-        )
-        result = box_non_max_merge(predictions, iou_threshold=0.5)
-        assert len(result) == 3
-        assert all(len(g) == 1 for g in result)
+    @pytest.mark.parametrize(
+        ("rows", "iou_threshold", "expected_sizes"),
+        [
+            pytest.param(
+                [[0, 0, 10, 10, 0.9], [20, 20, 30, 30, 0.8], [50, 50, 60, 60, 0.7]],
+                0.5,
+                [1, 1, 1],
+                id="non-overlapping-boxes-stay-singletons",
+            ),
+            pytest.param(
+                [[0, 0, 10, 10, 0.9], [0, 0, 10, 10, 0.8], [0, 0, 10, 10, 0.7]],
+                0.5,
+                [3],
+                id="identical-boxes-merge-into-one-group",
+            ),
+            pytest.param(
+                [
+                    [0, 0, 10, 10, 0.9],
+                    [1, 1, 11, 11, 0.85],
+                    [50, 50, 60, 60, 0.8],
+                    [51, 51, 61, 61, 0.75],
+                ],
+                0.3,
+                [2, 2],
+                id="two-distinct-clusters",
+            ),
+            pytest.param(
+                [[0, 0, 10, 10, 0.9, 0], [0, 0, 10, 10, 0.8, 1]],
+                0.5,
+                [1, 1],
+                id="different-class-ids-stay-separate",
+            ),
+            pytest.param(
+                [[0, 0, 10, 10, 0.9, 0], [0, 0, 10, 10, 0.8, 0]],
+                0.5,
+                [2],
+                id="same-class-id-merges",
+            ),
+        ],
+    )
+    def test_groups_boxes_by_overlap_and_class(
+        self,
+        rows: list[list[float]],
+        iou_threshold: float,
+        expected_sizes: list[int],
+    ) -> None:
+        """Only overlapping boxes of one class share a merge group."""
+        predictions = np.array(rows, dtype=np.float32)
 
-    def test_identical_boxes_merged_into_one_group(self) -> None:
-        """Perfectly overlapping boxes (IoU=1) are merged into a single group."""
-        predictions = np.array(
-            [
-                [0, 0, 10, 10, 0.9],
-                [0, 0, 10, 10, 0.8],
-                [0, 0, 10, 10, 0.7],
-            ],
-            dtype=np.float32,
-        )
-        result = box_non_max_merge(predictions, iou_threshold=0.5)
-        assert len(result) == 1
-        assert len(result[0]) == 3
+        result = box_non_max_merge(predictions, iou_threshold=iou_threshold)
 
-    def test_two_distinct_clusters(self) -> None:
-        """Two groups of overlapping boxes produce exactly two merge groups."""
-        predictions = np.array(
-            [
-                [0, 0, 10, 10, 0.9],
-                [1, 1, 11, 11, 0.85],
-                [50, 50, 60, 60, 0.8],
-                [51, 51, 61, 61, 0.75],
-            ],
-            dtype=np.float32,
-        )
-        result = box_non_max_merge(predictions, iou_threshold=0.3)
-        assert len(result) == 2
-        group_sizes = sorted(len(g) for g in result)
-        assert group_sizes == [2, 2]
+        assert sorted(len(group) for group in result) == expected_sizes
 
-    def test_6col_different_class_ids_not_merged(self) -> None:
-        """Identical boxes with different class_ids stay in separate groups."""
-        predictions = np.array(
-            [
-                [0, 0, 10, 10, 0.9, 0],
-                [0, 0, 10, 10, 0.8, 1],
-            ],
-            dtype=np.float32,
-        )
-        result = box_non_max_merge(predictions, iou_threshold=0.5)
-        assert len(result) == 2
-        assert all(len(g) == 1 for g in result)
 
-    def test_6col_same_class_id_merged(self) -> None:
-        """Identical boxes with the same class_id are merged into one group."""
-        predictions = np.array(
-            [
-                [0, 0, 10, 10, 0.9, 0],
-                [0, 0, 10, 10, 0.8, 0],
-            ],
-            dtype=np.float32,
-        )
-        result = box_non_max_merge(predictions, iou_threshold=0.5)
-        assert len(result) == 1
-        assert len(result[0]) == 2
+def _disjoint_tied_boxes() -> np.ndarray:
+    """Build twenty disjoint equal-score boxes of one class, right to left."""
+    x_min = np.arange(20)[::-1] * 20.0
+    return np.column_stack(
+        [
+            x_min,
+            np.zeros(20),
+            x_min + 10.0,
+            np.full(20, 10.0),
+            np.full(20, 0.5),
+            np.zeros(20),
+        ]
+    )
 
 
 class TestBoxWeightedBoxFusion:
@@ -1438,6 +1437,30 @@ class TestBoxWeightedBoxFusion:
                 ),
                 id="overlap-equal-to-threshold-keeps-boxes-apart",
             ),
+            # A zero-confidence box is accepted and joins without moving the cluster.
+            pytest.param(
+                np.array(
+                    [
+                        [0.0, 0.0, 10.0, 10.0, 0.8, 0.0],
+                        [1.0, 1.0, 11.0, 11.0, 0.0, 0.0],
+                    ]
+                ),
+                0.5,
+                np.array([[0.0, 0.0, 10.0, 10.0, 0.4, 0.0]]),
+                id="zero-confidence-box-adds-no-weight",
+            ),
+            pytest.param(
+                np.array(
+                    [
+                        [0.0, 0.0, 10.0, 10.0, 0.9, 0.0],
+                        [1.0, 1.0, 11.0, 11.0, 0.8, 0.0],
+                    ],
+                    dtype=np.float32,
+                ),
+                0.5,
+                np.array([[0.8 / 1.7, 0.8 / 1.7, 17.8 / 1.7, 17.8 / 1.7, 0.85, 0.0]]),
+                id="float32-input-fuses-to-weighted-box-and-mean-score",
+            ),
         ],
     )
     def test_fuses_same_class_boxes_and_preserves_other_predictions(
@@ -1543,48 +1566,90 @@ class TestBoxWeightedBoxFusion:
         np.testing.assert_allclose(result, expected)
 
     @pytest.mark.parametrize("num_models", [0, -1, 2.0, True])
-    def test_rejects_num_models_that_is_not_positive_integer(
-        self, num_models: int
-    ) -> None:
+    def test_rejects_num_models_is_not_positive_integer(self, num_models: int) -> None:
         """A zero, negative, float or bool model count raises even for empty input."""
         predictions = np.empty((0, 6))
         with pytest.raises(ValueError, match="num_models must be a positive integer"):
             _box_weighted_box_fusion(predictions, num_models=num_models)
 
-    def test_tied_classes_come_back_in_ascending_class_id(self) -> None:
-        """Equal-score boxes of different classes come back in ascending class id."""
-        predictions = np.array(
-            [
-                [40.0, 0.0, 50.0, 10.0, 0.5, 2.0],
-                [0.0, 0.0, 10.0, 10.0, 0.5, 0.0],
-                [20.0, 0.0, 30.0, 10.0, 0.5, 1.0],
-            ]
-        )
-        expected_result = np.array(
-            [
-                [0.0, 0.0, 10.0, 10.0, 0.5, 0.0],
-                [20.0, 0.0, 30.0, 10.0, 0.5, 1.0],
-                [40.0, 0.0, 50.0, 10.0, 0.5, 2.0],
-            ]
-        )
+    @pytest.mark.parametrize(
+        ("predictions", "expected_result"),
+        [
+            # Equal-score boxes of different classes come back in ascending class id.
+            pytest.param(
+                np.array(
+                    [
+                        [40.0, 0.0, 50.0, 10.0, 0.5, 2.0],
+                        [0.0, 0.0, 10.0, 10.0, 0.5, 0.0],
+                        [20.0, 0.0, 30.0, 10.0, 0.5, 1.0],
+                    ]
+                ),
+                np.array(
+                    [
+                        [0.0, 0.0, 10.0, 10.0, 0.5, 0.0],
+                        [20.0, 0.0, 30.0, 10.0, 0.5, 1.0],
+                        [40.0, 0.0, 50.0, 10.0, 0.5, 2.0],
+                    ]
+                ),
+                id="tied-classes-ordered-by-class-id",
+            ),
+            # Twenty disjoint equal-score boxes of one class keep input order.
+            pytest.param(
+                _disjoint_tied_boxes(),
+                _disjoint_tied_boxes(),
+                id="tied-boxes-of-one-class-keep-input-order",
+            ),
+            # Scores that tie only once rounded to float32 still order by class id.
+            pytest.param(
+                np.array(
+                    [
+                        [0.0, 0.0, 10.0, 10.0, 0.5, 1.0],
+                        [
+                            0.0,
+                            0.0,
+                            10.0,
+                            10.0,
+                            np.nextafter(np.float32(0.5), np.float32(1.0)),
+                            1.0,
+                        ],
+                        [50.0, 50.0, 60.0, 60.0, 0.5, 0.0],
+                    ],
+                    dtype=np.float32,
+                ),
+                np.array(
+                    [
+                        [50.0, 50.0, 60.0, 60.0, 0.5, 0.0],
+                        [0.0, 0.0, 10.0, 10.0, 0.5, 1.0],
+                    ],
+                    dtype=np.float32,
+                ),
+                id="float32-rounded-ties-keep-class-order",
+            ),
+            # Degenerate boxes with equal corners are accepted and returned unfused.
+            pytest.param(
+                np.array(
+                    [
+                        [0.0, 0.0, 0.0, 10.0, 0.9, 0.0],
+                        [0.0, 0.0, 10.0, 0.0, 0.8, 0.0],
+                    ]
+                ),
+                np.array(
+                    [
+                        [0.0, 0.0, 0.0, 10.0, 0.9, 0.0],
+                        [0.0, 0.0, 10.0, 0.0, 0.8, 0.0],
+                    ]
+                ),
+                id="zero-width-and-zero-height-boxes-kept",
+            ),
+        ],
+    )
+    def test_returns_exact_rows_in_stable_order(
+        self, predictions: np.ndarray, expected_result: np.ndarray
+    ) -> None:
+        """Fusion output matches expected rows bit for bit, ties ordered stably."""
         result = _box_weighted_box_fusion(predictions, iou_threshold=0.5)
-        assert np.array_equal(result, expected_result)
 
-    def test_tied_boxes_of_one_class_keep_input_order(self) -> None:
-        """Twenty disjoint equal-score boxes of one class come back in input order."""
-        x_min = np.arange(20)[::-1] * 20.0
-        predictions = np.column_stack(
-            [
-                x_min,
-                np.zeros(20),
-                x_min + 10.0,
-                np.full(20, 10.0),
-                np.full(20, 0.5),
-                np.zeros(20),
-            ]
-        )
-        result = _box_weighted_box_fusion(predictions, iou_threshold=0.5)
-        assert np.array_equal(result, predictions)
+        assert np.array_equal(result, expected_result)
 
     @pytest.mark.parametrize("confidence", [-0.5, np.nan, np.inf, -np.inf])
     def test_rejects_negative_or_non_finite_confidence(self, confidence: float) -> None:
@@ -1597,17 +1662,6 @@ class TestBoxWeightedBoxFusion:
         )
         with pytest.raises(ValueError, match="must be finite and non-negative"):
             _box_weighted_box_fusion(predictions, iou_threshold=0.5)
-
-    def test_zero_confidence_box_adds_no_weight_to_cluster(self) -> None:
-        """A zero-confidence box is accepted and joins without moving the cluster."""
-        predictions = np.array(
-            [
-                [0.0, 0.0, 10.0, 10.0, 0.8, 0.0],
-                [1.0, 1.0, 11.0, 11.0, 0.0, 0.0],
-            ]
-        )
-        result = _box_weighted_box_fusion(predictions, iou_threshold=0.5)
-        assert np.allclose(result, [[0.0, 0.0, 10.0, 10.0, 0.4, 0.0]])
 
     @pytest.mark.parametrize(
         "predictions",
@@ -1700,43 +1754,6 @@ class TestBoxWeightedBoxFusion:
         )[:box_count]
         result = _box_weighted_box_fusion(predictions, iou_threshold=0.5)
         assert result.dtype == expected_dtype
-
-    def test_float32_input_fuses_to_weighted_box_and_mean_score(self) -> None:
-        """Float32 input fuses to the confidence-weighted box and the mean score."""
-        predictions = np.array(
-            [
-                [0.0, 0.0, 10.0, 10.0, 0.9, 0.0],
-                [1.0, 1.0, 11.0, 11.0, 0.8, 0.0],
-            ],
-            dtype=np.float32,
-        )
-        expected_result = np.array(
-            [[0.8 / 1.7, 0.8 / 1.7, 17.8 / 1.7, 17.8 / 1.7, 0.85, 0.0]]
-        )
-        result = _box_weighted_box_fusion(predictions, iou_threshold=0.5)
-        assert np.allclose(result, expected_result)
-
-    def test_float32_scores_tied_after_rounding_keep_class_order(self) -> None:
-        """Scores that tie only once rounded to float32 still come back by class id."""
-        score = np.float32(0.5)
-        score_above = np.nextafter(score, np.float32(1.0))
-        predictions = np.array(
-            [
-                [0.0, 0.0, 10.0, 10.0, score, 1.0],
-                [0.0, 0.0, 10.0, 10.0, score_above, 1.0],
-                [50.0, 50.0, 60.0, 60.0, score, 0.0],
-            ],
-            dtype=np.float32,
-        )
-        expected_result = np.array(
-            [
-                [50.0, 50.0, 60.0, 60.0, 0.5, 0.0],
-                [0.0, 0.0, 10.0, 10.0, 0.5, 1.0],
-            ],
-            dtype=np.float32,
-        )
-        result = _box_weighted_box_fusion(predictions, iou_threshold=0.5)
-        assert np.array_equal(result, expected_result)
 
     @pytest.mark.parametrize(
         ("predictions", "expected_result"),
@@ -1855,19 +1872,6 @@ class TestBoxWeightedBoxFusion:
         ):
             _box_weighted_box_fusion(predictions, iou_threshold=0.5)
 
-    def test_keeps_zero_width_and_zero_height_boxes(self) -> None:
-        """Degenerate boxes with equal corners are accepted and returned unfused."""
-        predictions = np.array(
-            [
-                [0.0, 0.0, 0.0, 10.0, 0.9, 0.0],
-                [0.0, 0.0, 10.0, 0.0, 0.8, 0.0],
-            ]
-        )
-
-        result = _box_weighted_box_fusion(predictions, iou_threshold=0.5)
-
-        assert np.array_equal(result, predictions)
-
 
 class TestBoxWeightedFusionClusters:
     """The private cluster kernel reports which fused row each input row joined."""
@@ -1911,17 +1915,59 @@ class TestBoxWeightedFusionClusters:
 
         assert np.array_equal(labels, [0, 2, 1])
 
-    def test_without_class_ids_fuses_across_classes(self) -> None:
-        """Passing no class ids puts overlapping boxes of any class in one cluster."""
-        boxes = np.array([[0, 0, 10, 10], [1, 1, 11, 11]], dtype=np.float64)
-        scores = np.array([0.9, 0.8])
+    @pytest.mark.parametrize(
+        ("rows", "scores", "iou_threshold", "kwargs", "expected_scores", "labels"),
+        [
+            # Passing no class ids puts overlapping boxes of any class in one cluster.
+            pytest.param(
+                [[0, 0, 10, 10], [1, 1, 11, 11]],
+                [0.9, 0.8],
+                0.5,
+                {},
+                [0.85],
+                [0, 0],
+                id="no-class-ids-fuse-across-classes",
+            ),
+            # A second box of the same source starts its own cluster.
+            pytest.param(
+                [[0, 0, 10, 10], [1, 1, 11, 11], [0, 0, 10, 10]],
+                [0.9, 0.8, 0.6],
+                0.5,
+                {"sources": np.array([0, 0, 1])},
+                [0.8, 0.75],
+                [1, 0, 1],
+                id="sources-keep-one-box-per-source",
+            ),
+            # A full best cluster does not hide an eligible runner-up.
+            pytest.param(
+                [[0, 0, 10, 10], [5, 0, 15, 10], [1, 0, 11, 10]],
+                [0.9, 0.8, 0.7],
+                0.4,
+                {"sources": np.array([0, 1, 0])},
+                [0.9, 0.75],
+                [0, 1, 1],
+                id="source-eligibility-checked-before-best-cluster",
+            ),
+        ],
+    )
+    def test_reports_fused_scores_and_row_labels(
+        self,
+        rows: list[list[int]],
+        scores: list[float],
+        iou_threshold: float,
+        kwargs: dict[str, Any],
+        expected_scores: list[float],
+        labels: list[int],
+    ) -> None:
+        """Eligible overlapping rows share a cluster and report its mean score."""
+        boxes = np.array(rows, dtype=np.float64)
 
-        _, fused_scores, labels = _box_weighted_fusion_clusters(
-            boxes, scores, None, 0.5, OverlapMetric.IOU
+        _, fused_scores, result_labels = _box_weighted_fusion_clusters(
+            boxes, np.array(scores), None, iou_threshold, OverlapMetric.IOU, **kwargs
         )
 
-        assert np.allclose(fused_scores, [0.85])
-        assert np.array_equal(labels, [0, 0])
+        assert np.allclose(fused_scores, expected_scores)
+        assert np.array_equal(result_labels, labels)
 
     def test_output_dtype_applies_to_boxes_and_scores(self) -> None:
         """The fused boxes and scores come back in the requested dtype."""
@@ -1934,34 +1980,6 @@ class TestBoxWeightedFusionClusters:
 
         assert fused_boxes.dtype == np.float32
         assert fused_scores.dtype == np.float32
-
-    def test_sources_keep_one_box_per_source_in_a_cluster(self) -> None:
-        """A second box of the same source starts its own cluster."""
-        boxes = np.array(
-            [[0, 0, 10, 10], [1, 1, 11, 11], [0, 0, 10, 10]], dtype=np.float64
-        )
-        scores = np.array([0.9, 0.8, 0.6])
-        sources = np.array([0, 0, 1])
-
-        _, fused_scores, labels = _box_weighted_fusion_clusters(
-            boxes, scores, None, 0.5, OverlapMetric.IOU, sources=sources
-        )
-
-        assert np.allclose(fused_scores, [0.8, 0.75])
-        assert np.array_equal(labels, [1, 0, 1])
-
-    def test_sources_check_eligibility_before_picking_the_best_cluster(self) -> None:
-        """A full best cluster does not hide an eligible runner-up."""
-        boxes = np.array([[0, 0, 10, 10], [5, 0, 15, 10], [1, 0, 11, 10]], dtype=float)
-        scores = np.array([0.9, 0.8, 0.7])
-        sources = np.array([0, 1, 0])
-
-        _, fused_scores, labels = _box_weighted_fusion_clusters(
-            boxes, scores, None, 0.4, OverlapMetric.IOU, sources=sources
-        )
-
-        assert np.allclose(fused_scores, [0.9, 0.75])
-        assert np.array_equal(labels, [0, 1, 1])
 
     def test_uniform_box_weights_average_boxes_without_changing_scores(self) -> None:
         """Uniform weights give the plain mean box and the same mean score."""
@@ -1980,7 +1998,7 @@ class TestBoxWeightedFusionClusters:
         assert np.allclose(uniform_scores, [0.5])
         assert np.array_equal(uniform_scores, confidence_scores)
 
-    def test_uniform_box_weights_survive_a_subnormal_seed_score(self) -> None:
+    def test_uniform_box_weights_survive_subnormal_seed_score(self) -> None:
         """A subnormal score with uniform weights neither overflows nor gives NaN."""
         boxes = np.array([[0, 0, 10, 10], [1, 1, 11, 11]], dtype=np.float64)
         scores = np.array([1e-310, 1e-310])
@@ -2089,7 +2107,7 @@ def test_groups_only_overlapping_detections(
 class TestMaskNonMaxMergeDenseInputs:
     """Dense inputs of mask NMM keep their values and shape contract on any NumPy."""
 
-    def test_float_mask_values_are_kept_in_the_first_overlap_step(self) -> None:
+    def test_float_mask_values_are_kept_in_first_overlap_step(self) -> None:
         """Non-bool masks keep their raw values in the first overlap step."""
         masks = np.zeros((2, 1, 4), dtype=np.float32)
         masks[0] = 0.6
@@ -2107,7 +2125,7 @@ class TestMaskNonMaxMergeDenseInputs:
             pytest.param((3, 2, 3, 2), id="four-dimensional"),
         ],
     )
-    def test_rejects_masks_that_are_not_3d(self, shape: tuple[int, ...]) -> None:
+    def test_rejects_masks_are_not_3d(self, shape: tuple[int, ...]) -> None:
         """Boolean masks that are not (N, H, W) raise, as they do on the matmul path."""
         masks = np.ones(shape, dtype=bool)
         predictions = np.array(
@@ -2137,7 +2155,7 @@ def _corners_of(xyxy: Sequence[Sequence[float]]) -> np.ndarray:
 class TestOrientedBoxWeightedFusionClusters:
     """The oriented cluster kernel mirrors the axis-aligned one on unrotated boxes."""
 
-    def test_labels_and_scores_match_the_axis_aligned_kernel(self) -> None:
+    def test_labels_and_scores_match_axis_aligned_kernel(self) -> None:
         """Two classes with tied scores give the same rows and labels as the boxes."""
         xyxy = [[0, 0, 10, 10], [1, 1, 11, 11], [0, 0, 10, 10], [50, 50, 60, 60]]
         scores = np.array([0.9, 0.8, 0.9, 0.9])
@@ -2158,7 +2176,7 @@ class TestOrientedBoxWeightedFusionClusters:
         assert np.allclose(fused_scores, expected_scores)
         assert np.array_equal(labels, expected_labels)
 
-    def test_one_box_per_source_in_a_cluster(self) -> None:
+    def test_one_box_per_source_in_cluster(self) -> None:
         """A box never joins a cluster that already holds a box of its source."""
         corners = _corners_of([[0, 0, 10, 10], [1, 1, 11, 11], [2, 2, 12, 12]])
         scores = np.array([0.9, 0.8, 0.7])
@@ -2171,7 +2189,7 @@ class TestOrientedBoxWeightedFusionClusters:
         assert labels[0] != labels[1]
         assert labels[2] in (labels[0], labels[1])
 
-    def test_uniform_weights_average_the_extents_but_keep_the_score(self) -> None:
+    def test_uniform_weights_average_extents_but_keep_score(self) -> None:
         """Uniform box weights give the plain mean box, leaving the score unchanged."""
         corners = _corners_of([[0, 0, 10, 10], [2, 0, 12, 10]])
         scores = np.array([0.9, 0.1])

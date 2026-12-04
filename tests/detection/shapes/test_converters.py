@@ -177,7 +177,7 @@ class TestXywhToXyxy:
         assert result.shape == (0, 4)
         assert result.dtype == np.dtype(expected_dtype)
 
-    def test_keeps_the_full_crop(self) -> None:
+    def test_keeps_full_crop(self) -> None:
         """A valid uint8 box yields its full 100-pixel-wide public image crop."""
         image = np.arange(80 * 320, dtype=np.uint16).astype(np.uint8).reshape(80, 320)
         xywh = np.array([[200, 20, 100, 40]], dtype=np.uint8)
@@ -187,7 +187,7 @@ class TestXywhToXyxy:
         np.testing.assert_array_equal(crop, image[20:60, 200:300])
         assert crop.shape == (40, 100)
 
-    def test_matches_the_expected_box_overlap(self) -> None:
+    def test_matches_expected_box_overlap(self) -> None:
         """Public IoU sees the converted uint8 box as the expected rectangle."""
         xywh = np.array([[200, 20, 100, 40]], dtype=np.uint8)
         expected = np.array([[200, 20, 300, 60]], dtype=np.int64)
@@ -361,37 +361,59 @@ def test_xyxy_to_xcycarh(xyxy: np.ndarray, expected_result: np.ndarray) -> None:
     np.testing.assert_allclose(result, expected_result)
 
 
-class TestXyxyToXcycarhIntegerPrecision:
-    @pytest.mark.parametrize("dtype", [np.int8, np.int16, np.int32, np.int64])
-    def test_signed_span_does_not_overflow(self, dtype: type) -> None:
-        """A valid box spanning both signs retains its center and ratio."""
-        limit = np.iinfo(dtype).max
-        boxes: npt.NDArray[Any] = np.array(
-            [[-limit, -limit, limit, limit]], dtype=dtype
-        )
+@pytest.mark.parametrize(
+    ("dtype", "box", "expected"),
+    [
+        # Valid box spanning both signs retains its center and ratio.
+        pytest.param(
+            np.int8,
+            [-127, -127, 127, 127],
+            [0, 0, 1, 254.0],
+            id="int8-signed-full-span",
+        ),
+        pytest.param(
+            np.int16,
+            [-32767, -32767, 32767, 32767],
+            [0, 0, 1, 65534.0],
+            id="int16-signed-full-span",
+        ),
+        pytest.param(
+            np.int32,
+            [-(2**31 - 1), -(2**31 - 1), 2**31 - 1, 2**31 - 1],
+            [0, 0, 1, float(2**32 - 2)],
+            id="int32-signed-full-span",
+        ),
+        pytest.param(
+            np.int64,
+            [-(2**63 - 1), -(2**63 - 1), 2**63 - 1, 2**63 - 1],
+            [0, 0, 1, float(2**64 - 2)],
+            id="int64-signed-full-span",
+        ),
+        # Widths and heights retain unit precision above float64's exact range.
+        pytest.param(
+            np.uint64,
+            [2**63, 2**63, 2**63 + 2, 2**63 + 4],
+            [float(2**63 + 1), float(2**63 + 2), 0.5, 4],
+            id="uint64-small-extent-at-large-origin",
+        ),
+        # Zero-height integer box keeps the documented zero-ratio behavior.
+        pytest.param(
+            np.int8,
+            [-100, 10, 100, 10],
+            [0, 10, 0, 0],
+            id="int8-zero-height-zero-ratio",
+        ),
+    ],
+)
+def test_xyxy_to_xcycarh_keeps_exact_integer_measurements(
+    dtype: type[np.integer], box: list[int], expected: list[float]
+) -> None:
+    """Extreme integer boxes yield exact centers, aspect ratios and heights."""
+    boxes: npt.NDArray[Any] = np.array([box], dtype=dtype)
 
-        result = xyxy_to_xcycarh(boxes)
+    result = xyxy_to_xcycarh(boxes)
 
-        np.testing.assert_array_equal(result, [[0, 0, 1, float(2 * int(limit))]])
-
-    def test_small_extent_at_large_unsigned_origin(self) -> None:
-        """Widths and heights retain unit precision above float64's exact range."""
-        origin = 2**63
-        boxes = np.array([[origin, origin, origin + 2, origin + 4]], dtype=np.uint64)
-
-        result = xyxy_to_xcycarh(boxes)
-
-        np.testing.assert_array_equal(
-            result, [[float(origin + 1), float(origin + 2), 0.5, 4]]
-        )
-
-    def test_zero_height_still_has_zero_aspect_ratio(self) -> None:
-        """A zero-height integer box keeps the documented zero-ratio behavior."""
-        boxes = np.array([[-100, 10, 100, 10]], dtype=np.int8)
-
-        result = xyxy_to_xcycarh(boxes)
-
-        np.testing.assert_array_equal(result, [[0, 10, 0, 0]])
+    np.testing.assert_array_equal(result, [expected])
 
 
 @pytest.mark.parametrize(
@@ -1332,41 +1354,25 @@ def test_polygon_to_mask_accepts_list_of_vertices() -> None:
     np.testing.assert_array_equal(list_mask, ndarray_mask)
 
 
-def test_polygon_to_mask_empty_vertices_returns_zeros() -> None:
-    """An empty vertex list returns an all-zero mask of the requested size."""
-    mask = polygon_to_mask([], resolution_wh=(8, 8))
-    assert mask.shape == (8, 8)
-    assert mask.dtype == np.uint8
-    assert mask.sum() == 0
-
-
-def test_polygon_to_mask_empty_ndarray_returns_zeros() -> None:
-    """An empty (0, 2) ndarray returns an all-zero mask, not just an empty list.
-
-    Every internal caller passes ndarrays, so this pins the shape the literal `[]` test
-    above does not cover.
-    """
-    mask = polygon_to_mask(np.empty((0, 2)), resolution_wh=(8, 8))
-    assert mask.shape == (8, 8)
-    assert mask.sum() == 0
-
-
 @pytest.mark.parametrize(
     "polygon",
     [
+        pytest.param([], id="empty-vertex-list"),
+        # Every internal caller passes ndarrays, so this pins the (0, 2) shape the
+        # literal `[]` case does not cover.
+        pytest.param(np.empty((0, 2)), id="empty-ndarray"),
+        # A 1- or 2-vertex "polygon" encloses no area; without the
+        # MIN_POLYGON_POINT_COUNT guard it drew a stray pixel or a bare line instead
+        # of the documented empty result.
         pytest.param(np.array([[3, 3]]), id="single-vertex"),
         pytest.param(np.array([[3, 3], [5, 5]]), id="two-vertices"),
     ],
 )
-def test_polygon_to_mask_degenerate_polygon_returns_zeros(
-    polygon: npt.NDArray[np.number],
-) -> None:
-    """Fewer than MIN_POLYGON_POINT_COUNT vertices return an all-zero mask.
-
-    A 1- or 2-vertex "polygon" encloses no area; without this guard it drew a stray
-    pixel or a bare line instead of the documented empty result.
-    """
+def test_polygon_to_mask_without_area_returns_zeros(polygon: Any) -> None:
+    """Empty or degenerate polygons return an all-zero mask of the requested size."""
     mask = polygon_to_mask(polygon, resolution_wh=(8, 8))
+    assert mask.shape == (8, 8)
+    assert mask.dtype == np.uint8
     assert mask.sum() == 0
 
 
@@ -1427,40 +1433,58 @@ def test_polygon_to_mask_rejects_malformed_input(polygon: Any, match: str) -> No
 # ---------------------------------------------------------------------------
 
 
-def test_mask_to_polygons_empty_mask_returns_empty_list() -> None:
-    """An all-False mask produces no polygons."""
-    mask = np.zeros((20, 20), dtype=bool)
+def _region_mask(
+    shape: tuple[int, int],
+    filled: list[tuple[slice, slice]],
+    cleared: tuple[tuple[slice, slice], ...] = (),
+) -> npt.NDArray[np.bool_]:
+    """Build boolean mask with `filled` regions set and `cleared` regions unset."""
+    mask = np.zeros(shape, dtype=bool)
+    for region in filled:
+        mask[region] = True
+    for region in cleared:
+        mask[region] = False
+    return mask
+
+
+@pytest.mark.parametrize(
+    ("mask", "expected_count"),
+    [
+        pytest.param(_region_mask((20, 20), []), 0, id="all-false-mask"),
+        pytest.param(
+            _region_mask((20, 20), [(slice(4, 16), slice(4, 16))]),
+            1,
+            id="single-connected-region",
+        ),
+        pytest.param(
+            _region_mask(
+                (30, 60),
+                [(slice(2, 8), slice(2, 8)), (slice(2, 8), slice(30, 36))],
+            ),
+            2,
+            id="two-disconnected-blobs",
+        ),
+        # Outer contour plus one polygon for the hole.
+        pytest.param(
+            _region_mask(
+                (20, 20),
+                [(slice(2, 18), slice(2, 18))],
+                cleared=((slice(7, 13), slice(7, 13)),),
+            ),
+            2,
+            id="hole-contour-as-extra-polygon",
+        ),
+    ],
+)
+def test_mask_to_polygons_returns_one_polygon_per_contour(
+    mask: npt.NDArray[np.bool_], expected_count: int
+) -> None:
+    """Each mask contour becomes one (N, 2) polygon in returned list."""
     result = mask_to_polygons(mask)
-    assert result == []
 
-
-def test_mask_to_polygons_single_region() -> None:
-    """A mask with one connected region produces exactly one polygon."""
-    mask = np.zeros((20, 20), dtype=bool)
-    mask[4:16, 4:16] = True
-    result = mask_to_polygons(mask)
-    assert len(result) == 1
-    assert result[0].shape[1] == 2
-
-
-def test_mask_to_polygons_two_regions() -> None:
-    """A mask with two disconnected blobs produces two polygons."""
-    mask = np.zeros((30, 60), dtype=bool)
-    mask[2:8, 2:8] = True
-    mask[2:8, 30:36] = True
-    result = mask_to_polygons(mask)
-    assert len(result) == 2
-
-
-def test_mask_to_polygons_returns_hole_contour_as_extra_polygon() -> None:
-    """A mask with a hole yields the outer contour plus one polygon for the hole."""
-    mask = np.zeros((20, 20), dtype=bool)
-    mask[2:18, 2:18] = True
-    mask[7:13, 7:13] = False
-
-    result = mask_to_polygons(mask)
-
-    assert len(result) == 2
+    assert isinstance(result, list)
+    assert len(result) == expected_count
+    assert all(polygon.shape[1] == 2 for polygon in result)
 
 
 def test_mask_to_polygons_polygon_to_mask_round_trip() -> None:

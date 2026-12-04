@@ -1,4 +1,5 @@
 import warnings
+from collections.abc import Callable
 from threading import Lock
 from typing import Any
 
@@ -44,7 +45,7 @@ class TestMeanAverageRecallResultParity:
             result.small_objects.recall_per_class, np.ones((3, 1, 10))
         )
 
-    def test_oriented_target_with_area_and_no_corners_is_a_miss(self) -> None:
+    def test_oriented_target_with_area_and_no_corners_is_miss(self) -> None:
         """An area-only oriented target yields zero recall."""
         boxes = np.array([[0, 0, 10, 10]], dtype=np.float32)
         class_id = np.array([0])
@@ -572,8 +573,7 @@ def complex_scenario_predictions() -> list[np.ndarray]:
     ]
 
 
-@pytest.fixture
-def two_class_two_image_detections() -> tuple[list[Detections], list[Detections]]:
+def _two_class_two_image_detections() -> tuple[list[Detections], list[Detections]]:
     """Scenario: 2 images, each with one perfect detection per class.
 
     The most confident class differs between the images, so an image-wide
@@ -611,8 +611,7 @@ def two_class_two_image_detections() -> tuple[list[Detections], list[Detections]
     return predictions, targets
 
 
-@pytest.fixture
-def three_class_single_image_detections() -> tuple[list[Detections], list[Detections]]:
+def _three_class_single_image_detections() -> tuple[list[Detections], list[Detections]]:
     """Scenario: 1 image with 3 classes, one perfect detection per class.
 
     An image-wide detection limit would count only the most confident of them,
@@ -740,32 +739,23 @@ def test_single_perfect_detection() -> None:
     np.testing.assert_almost_equal(result.recall_scores, expected, decimal=6)
 
 
-@pytest.mark.parametrize("ignore_field", [ISCROWD_DATA_FIELD, "ignore"])
-def test_crowd_or_ignored_target_is_not_counted_as_a_miss(ignore_field: str) -> None:
+@pytest.mark.parametrize(
+    ("ignore_field", "target_class_ids"),
+    [
+        pytest.param(ISCROWD_DATA_FIELD, [0, 0], id="crowd-target"),
+        pytest.param("ignore", [0, 0], id="ignored-target"),
+        # A class whose every target is a crowd region does not score zero recall.
+        pytest.param(ISCROWD_DATA_FIELD, [0, 1], id="class-with-only-crowd-targets"),
+    ],
+)
+def test_crowd_or_ignored_target_is_not_counted_as_miss(
+    ignore_field: str, target_class_ids: list[int]
+) -> None:
     """A COCO ignore region (crowd or ignore flag) is left out of recall."""
     targets = Detections(
         xyxy=np.array([[0, 0, 50, 50], [100, 0, 200, 100]], dtype=np.float32),
-        class_id=np.array([0, 0], dtype=np.int32),
+        class_id=np.array(target_class_ids, dtype=np.int32),
         data={ignore_field: np.array([0, 1])},
-    )
-    predictions = Detections(
-        xyxy=np.array([[0, 0, 50, 50]], dtype=np.float32),
-        confidence=np.array([0.9], dtype=np.float32),
-        class_id=np.array([0], dtype=np.int32),
-    )
-    metric = MeanAverageRecall(metric_target=MetricTarget.BOXES)
-
-    result = metric.update(predictions, targets).compute()
-
-    np.testing.assert_almost_equal(result.recall_scores, [1.0, 1.0, 1.0])
-
-
-def test_class_with_only_crowd_targets_is_left_out_of_the_mean() -> None:
-    """A class whose every target is a crowd region does not score zero recall."""
-    targets = Detections(
-        xyxy=np.array([[0, 0, 50, 50], [100, 0, 200, 100]], dtype=np.float32),
-        class_id=np.array([0, 1], dtype=np.int32),
-        data={ISCROWD_DATA_FIELD: np.array([0, 1])},
     )
     predictions = Detections(
         xyxy=np.array([[0, 0, 50, 50]], dtype=np.float32),
@@ -964,34 +954,11 @@ def test_complex_integration_scenario(
     np.testing.assert_allclose(result.recall_scores, reference.stats[6:9], atol=1e-6)
 
 
-def test_mar_at_k_applies_limit_per_class_across_images(
-    two_class_two_image_detections: tuple[list[Detections], list[Detections]],
-) -> None:
-    """`mAR @ K` keeps the top detection of each class in each image, as COCO does."""
-    predictions, targets = two_class_two_image_detections
-    metric = MeanAverageRecall(metric_target=MetricTarget.BOXES)
+def _two_targets_per_class_detections() -> tuple[Detections, Detections]:
+    """Scenario: 1 image, 2 classes with two perfect detections each.
 
-    result = metric.update(predictions, targets).compute()
-
-    reference = evaluate_detections(predictions, targets)
-    np.testing.assert_allclose(result.recall_scores, reference.stats[6:9])
-
-
-def test_mar_at_k_applies_limit_per_class_within_one_image(
-    three_class_single_image_detections: tuple[Detections, Detections],
-) -> None:
-    """With one detection per class in one image, `mAR @ 1` already reaches 1.0."""
-    predictions, targets = three_class_single_image_detections
-    metric = MeanAverageRecall(metric_target=MetricTarget.BOXES)
-
-    result = metric.update(predictions, targets).compute()
-
-    reference = evaluate_detections(predictions, targets)
-    np.testing.assert_allclose(result.recall_scores, reference.stats[6:9])
-
-
-def test_mar_at_k_limits_each_class_separately_in_one_image() -> None:
-    """`mAR @ 1` keeps one detection per class, so classes with two targets get half."""
+    `mAR @ 1` keeps one detection per class, so classes with two targets get half.
+    """
     boxes = np.array(
         [[0, 0, 10, 10], [20, 20, 30, 30], [100, 0, 110, 10], [120, 20, 130, 30]],
         dtype=np.float32,
@@ -1003,16 +970,14 @@ def test_mar_at_k_limits_each_class_separately_in_one_image() -> None:
         confidence=np.array([0.9, 0.8, 0.7, 0.6], dtype=np.float32),
         class_id=class_ids,
     )
-    metric = MeanAverageRecall(metric_target=MetricTarget.BOXES)
-
-    result = metric.update(predictions, targets).compute()
-
-    reference = evaluate_detections(predictions, targets)
-    np.testing.assert_allclose(result.recall_scores, reference.stats[6:9])
+    return predictions, targets
 
 
-def test_mar_at_k_ranks_tied_confidences_in_input_order() -> None:
-    """Equal-confidence predictions rank in input order, as COCO's stable sort does."""
+def _tied_confidence_detections() -> tuple[Detections, Detections]:
+    """Scenario: equal-confidence predictions rank in input order.
+
+    COCO's stable sort keeps this order.
+    """
     # Two score levels in an irregular order; NumPy's default sort reorders these ties.
     confidence = np.full(24, 0.5, dtype=np.float32)
     confidence[[5, 6, 8, 9, 11, 12, 13, 15, 20]] = 0.9
@@ -1028,15 +993,14 @@ def test_mar_at_k_ranks_tied_confidences_in_input_order() -> None:
         confidence=confidence,
         class_id=np.zeros(24, dtype=np.int32),
     )
-
-    result = MeanAverageRecall().update(predictions, targets).compute()
-
-    reference = evaluate_detections(predictions, targets)
-    np.testing.assert_allclose(result.recall_scores, reference.stats[6:9])
+    return predictions, targets
 
 
-def test_mar_matching_follows_confidence_order_when_iou_order_disagrees() -> None:
-    """The higher-confidence prediction claims its best eligible target first."""
+def _confidence_against_iou_detections() -> tuple[Detections, Detections]:
+    """Scenario: confidence order disagrees with IoU order.
+
+    The higher-confidence prediction claims its best eligible target first.
+    """
     targets = Detections(
         xyxy=np.array([[0, 0, 10, 10], [8, 0, 18, 10]], dtype=np.float32),
         class_id=np.array([0, 0], dtype=np.int32),
@@ -1046,8 +1010,48 @@ def test_mar_matching_follows_confidence_order_when_iou_order_disagrees() -> Non
         confidence=np.array([0.9, 0.8], dtype=np.float32),
         class_id=np.array([0, 0], dtype=np.int32),
     )
+    return predictions, targets
 
-    result = MeanAverageRecall().update(predictions, targets).compute()
+
+@pytest.mark.parametrize(
+    ("build_detections", "metric_options"),
+    [
+        pytest.param(
+            _two_class_two_image_detections,
+            {"metric_target": MetricTarget.BOXES},
+            id="per-class-across-images",
+        ),
+        pytest.param(
+            _three_class_single_image_detections,
+            {"metric_target": MetricTarget.BOXES},
+            id="per-class-within-one-image",
+        ),
+        pytest.param(
+            _two_targets_per_class_detections,
+            {"metric_target": MetricTarget.BOXES},
+            id="two-targets-per-class-in-one-image",
+        ),
+        pytest.param(
+            _tied_confidence_detections, {}, id="tied-confidences-in-input-order"
+        ),
+        pytest.param(
+            _confidence_against_iou_detections,
+            {},
+            id="confidence-order-against-iou-order",
+        ),
+    ],
+)
+def test_mar_at_k_matches_coco_ranking(
+    build_detections: Callable[
+        [], tuple[Detections | list[Detections], Detections | list[Detections]]
+    ],
+    metric_options: dict[str, Any],
+) -> None:
+    """`mAR @ K` limits and ranks predictions per class and image, as COCO does."""
+    predictions, targets = build_detections()
+    metric = MeanAverageRecall(**metric_options)
+
+    result = metric.update(predictions, targets).compute()
 
     reference = evaluate_detections(predictions, targets)
     np.testing.assert_allclose(result.recall_scores, reference.stats[6:9])
@@ -1062,7 +1066,7 @@ def test_mar_matching_follows_confidence_order_when_iou_order_disagrees() -> Non
         pytest.param([5], [0], id="single-prediction"),
     ],
 )
-def test_rank_within_class_counts_predictions_of_the_same_class(
+def test_rank_within_class_counts_predictions_of_same_class(
     sorted_class_ids: list[int], expected_ranks: list[int]
 ) -> None:
     """Each prediction is ranked only among predictions of its own class."""

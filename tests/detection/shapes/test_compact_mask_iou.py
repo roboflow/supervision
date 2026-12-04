@@ -8,6 +8,8 @@ These tests verify that:
   and produce the same keep-set as when given equivalent dense arrays.
 """
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 
@@ -103,35 +105,38 @@ class TestCompactMaskIouBatch:
         assert result.shape == (2, 2)
         np.testing.assert_allclose(np.diag(result), [1.0, 1.0], atol=1e-9)
 
-    def test_matches_dense_random(self) -> None:
-        """compact_mask_iou_batch must be numerically identical to dense IoU."""
-        rng = np.random.default_rng(0)
-        img_h, img_w = 30, 30
-        masks_a = rng.integers(0, 2, size=(5, img_h, img_w)).astype(bool)
-        masks_b = rng.integers(0, 2, size=(4, img_h, img_w)).astype(bool)
+    @pytest.mark.parametrize(
+        ("seed", "side", "count_a", "count_b", "build_compact", "metric_args"),
+        [
+            pytest.param(0, 30, 5, 4, _cm_from_masks, (), id="full-image-boxes"),
+            # Tight bounding boxes (mask_to_xyxy) must still be accurate.
+            pytest.param(1, 40, 4, 3, _cm_tight, (), id="tight-boxes"),
+            # IOS = intersection / min(area_a, area_b).
+            pytest.param(
+                2, 25, 3, 3, _cm_from_masks, (OverlapMetric.IOS,), id="ios-metric"
+            ),
+        ],
+    )
+    def test_matches_dense_reference_on_random_masks(
+        self,
+        seed: int,
+        side: int,
+        count_a: int,
+        count_b: int,
+        build_compact: Callable[[np.ndarray, tuple[int, int]], CompactMask],
+        metric_args: tuple[OverlapMetric, ...],
+    ) -> None:
+        """compact_mask_iou_batch must be numerically identical to dense overlap."""
+        rng = np.random.default_rng(seed)
+        masks_a = rng.integers(0, 2, size=(count_a, side, side)).astype(bool)
+        masks_b = rng.integers(0, 2, size=(count_b, side, side)).astype(bool)
+        cm_a = build_compact(masks_a, (side, side))
+        cm_b = build_compact(masks_b, (side, side))
 
-        cm_a = _cm_from_masks(masks_a, (img_h, img_w))
-        cm_b = _cm_from_masks(masks_b, (img_h, img_w))
+        compact_result = compact_mask_iou_batch(cm_a, cm_b, *metric_args)
 
-        compact_result = compact_mask_iou_batch(cm_a, cm_b)
-        dense_result = _dense_iou(masks_a, masks_b)
-
-        assert compact_result.shape == (5, 4)
-        np.testing.assert_allclose(compact_result, dense_result, atol=1e-9)
-
-    def test_matches_dense_with_tight_bboxes(self) -> None:
-        """Using tight bounding boxes (mask_to_xyxy) must still be accurate."""
-        rng = np.random.default_rng(1)
-        img_h, img_w = 40, 40
-        masks_a = rng.integers(0, 2, size=(4, img_h, img_w)).astype(bool)
-        masks_b = rng.integers(0, 2, size=(3, img_h, img_w)).astype(bool)
-
-        cm_a = _cm_tight(masks_a, (img_h, img_w))
-        cm_b = _cm_tight(masks_b, (img_h, img_w))
-
-        compact_result = compact_mask_iou_batch(cm_a, cm_b)
-        dense_result = _dense_iou(masks_a, masks_b)
-
+        dense_result = _dense_iou(masks_a, masks_b, *metric_args)
+        assert compact_result.shape == (count_a, count_b)
         np.testing.assert_allclose(compact_result, dense_result, atol=1e-9)
 
     def test_partial_overlap(self) -> None:
@@ -152,21 +157,6 @@ class TestCompactMaskIouBatch:
         # inter=20, union=50+50-20=80 → IoU=0.25
         assert result[0, 0] == pytest.approx(0.25, abs=1e-9)
         np.testing.assert_allclose(result, _dense_iou(masks_a, masks_b), atol=1e-9)
-
-    def test_ios_metric(self) -> None:
-        """IOS = intersection / min(area_a, area_b) must match dense reference."""
-        rng = np.random.default_rng(2)
-        img_h, img_w = 25, 25
-        masks_a = rng.integers(0, 2, size=(3, img_h, img_w)).astype(bool)
-        masks_b = rng.integers(0, 2, size=(3, img_h, img_w)).astype(bool)
-
-        cm_a = _cm_from_masks(masks_a, (img_h, img_w))
-        cm_b = _cm_from_masks(masks_b, (img_h, img_w))
-
-        compact_result = compact_mask_iou_batch(cm_a, cm_b, OverlapMetric.IOS)
-        dense_result = _dense_iou(masks_a, masks_b, OverlapMetric.IOS)
-
-        np.testing.assert_allclose(compact_result, dense_result, atol=1e-9)
 
     def test_all_false_masks(self) -> None:
         """Zero-area masks should produce IoU = 0, not NaN."""

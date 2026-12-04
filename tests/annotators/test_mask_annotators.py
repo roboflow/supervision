@@ -1,8 +1,9 @@
 """Tests for mask and polygon annotators, including BGRA/single-channel paths."""
 
 from collections.abc import Callable
-from typing import NoReturn
-from unittest.mock import patch
+from functools import partial
+from typing import Any, NoReturn
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import numpy.typing as npt
@@ -38,22 +39,38 @@ from supervision.draw.color import Color
 from tests.helpers import _create_detections, assert_image_mostly_same
 
 
+@pytest.mark.parametrize(
+    ("annotator_factory", "detections"),
+    [
+        pytest.param(MaskAnnotator, Detections.empty(), id="mask-empty"),
+        pytest.param(
+            partial(MaskAnnotator, color_lookup=ColorLookup.INDEX),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            id="mask-without-masks",
+        ),
+        pytest.param(PolygonAnnotator, Detections.empty(), id="polygon-empty"),
+        pytest.param(
+            partial(PolygonAnnotator, color_lookup=ColorLookup.INDEX),
+            _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0]),
+            id="polygon-without-masks",
+        ),
+    ],
+)
+def test_nothing_to_draw_leaves_scene_unchanged(
+    annotator_factory: Callable[..., Any],
+    detections: Detections,
+    test_image: np.ndarray,
+) -> None:
+    """Empty or mask-less detections leave the scene unchanged."""
+    annotator = annotator_factory()
+
+    result = annotator.annotate(scene=test_image.copy(), detections=detections)
+
+    assert np.array_equal(test_image, result)
+
+
 class TestMaskAnnotator:
     """Tests for MaskAnnotator class."""
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = MaskAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_without_masks(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no masks."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = MaskAnnotator(color_lookup=ColorLookup.INDEX)
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
 
     def test_annotate_with_single_mask(
         self, test_image: np.ndarray, test_mask: np.ndarray
@@ -224,7 +241,10 @@ class TestMaskAnnotator:
         assert len(call_count) == 0, "addWeighted called for all-false masks"
 
     @pytest.mark.parametrize("compact_masks", [False, True])
-    def test_empty_mask_does_not_expand_blend(self, compact_masks: bool) -> None:
+    @patch.object(cv2, "addWeighted", wraps=cv2.addWeighted)
+    def test_empty_mask_does_not_expand_blend(
+        self, blend: MagicMock, compact_masks: bool
+    ) -> None:
         """An empty full-frame mask does not enlarge a sparse mask's blend region."""
         scene = np.zeros((60, 80, 3), dtype=np.uint8)
         masks = np.zeros((2, 60, 80), dtype=bool)
@@ -238,8 +258,7 @@ class TestMaskAnnotator:
         detections = Detections(xyxy=xyxy, mask=mask)
         annotator = MaskAnnotator(color=Color.RED, color_lookup=ColorLookup.INDEX)
 
-        with patch.object(cv2, "addWeighted", wraps=cv2.addWeighted) as blend:
-            result = annotator.annotate(scene=scene, detections=detections)
+        result = annotator.annotate(scene=scene, detections=detections)
 
         blend.assert_called_once()
         assert blend.call_args.args[0].shape == (5, 5, 3)
@@ -305,20 +324,6 @@ class TestMaskAnnotator:
 
 class TestPolygonAnnotator:
     """Tests for PolygonAnnotator class."""
-
-    def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no detections."""
-        detections = Detections.empty()
-        annotator = PolygonAnnotator()
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
-
-    def test_annotate_without_masks(self, test_image: np.ndarray) -> None:
-        """Test that annotate method returns unmodified image when no masks."""
-        detections = _create_detections(xyxy=[[10, 10, 90, 90]], class_id=[0])
-        annotator = PolygonAnnotator(color_lookup=ColorLookup.INDEX)
-        result = annotator.annotate(scene=test_image.copy(), detections=detections)
-        assert np.array_equal(test_image, result)
 
     def test_annotate_with_single_mask(
         self, test_image: np.ndarray, test_mask: np.ndarray
