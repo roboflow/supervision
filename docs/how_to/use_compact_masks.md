@@ -18,6 +18,8 @@ Instance segmentation models return one boolean mask per object, and `sv.Detecti
 
 `CompactMask` stores only what each object needs: the run-length encoding of its bounding-box crop plus the crop offset. The boxes are already in `Detections.xyxy`, so no extra input is required. The same 8.3 GB shrinks to roughly **2 MB**, and because operations work on crops instead of full frames, they get faster as well.
 
+For a walkthrough from index masks and dense stacks to compact masks, including the calls that silently decode back to dense arrays, read the blog post [Crops, Not Canvases: How CompactMask Stops Instance Segmentation From Running Out of Memory](https://medium.com/towards-artificial-intelligence/crops-not-canvases-how-compactmask-stops-instance-segmentation-from-running-out-of-memory-65f1e7333598).
+
 ### Headline results
 
 <!-- keep in sync: examples/compact_mask/README.md, "Summary" table (FHD-200-50%-v600) and "Sample results (macOS, Apple M4 Max, REPS=4)" matrix (min/max ranges, 8192×8192 figures). When either changes, update the other. -->
