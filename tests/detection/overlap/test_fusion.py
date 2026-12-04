@@ -245,9 +245,26 @@ class TestSeededShortcut:
         assert visits == [0, 1]
         assert calls == [0]
 
+    def test_sparse_tail_yields_only_the_rows_that_join(self) -> None:
+        """Many joins in one cluster never force a visit to a row that cannot join."""
+        rows = np.arange(4096, dtype=np.intp)
+        labels = np.full(len(rows), -1, dtype=np.int64)
+        eligible: np.ndarray = rows % 10 == 5
+
+        def can_join(cluster: int, start: int) -> np.ndarray:
+            """Keep every tenth row eligible."""
+            return eligible[start:]
+
+        visits = []
+        for row in _fusion._rows_with_open_cluster(rows, 1, can_join, labels):
+            labels[row] = 0
+            visits.append(row)
+
+        np.testing.assert_array_equal(visits, rows[eligible])
+
     def test_matching_tail_bounds_eligibility_work(self) -> None:
-        """Matching every row caps cache work before falling back to row matching."""
-        rows = np.arange(128, dtype=np.intp)
+        """A tail in which every row joins stops refreshing within a linear bound."""
+        rows = np.arange(4096, dtype=np.intp)
         labels = np.zeros(len(rows), dtype=np.int64)
         suffix_sizes: list[int] = []
 
@@ -260,7 +277,8 @@ class TestSeededShortcut:
         visits = list(_fusion._rows_with_open_cluster(rows, 1, can_join, labels))
 
         np.testing.assert_array_equal(visits, rows)
-        assert sum(suffix_sizes) <= 2 * len(rows)
+        allowance = len(rows) * (_fusion._SEEDED_SHORTCUT_CALL_PAIRS + 1) // 4
+        assert sum(suffix_sizes) <= len(rows) + allowance
 
     @pytest.mark.parametrize("overlap_metric", [OverlapMetric.IOU, OverlapMetric.IOS])
     @pytest.mark.parametrize(
