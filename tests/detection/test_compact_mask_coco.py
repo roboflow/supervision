@@ -37,8 +37,8 @@ def _mask(shape: tuple[int, int], pattern: str) -> np.ndarray:
 
 def _rle(mask: np.ndarray, kind: str = "str") -> dict[str, Any]:
     """Encode a fixture into one of the supported COCO count representations."""
-    counts = sv.mask_to_rle(mask, compressed=kind != "list")
-    if kind == "bytes":
+    counts: list[int] | str | bytes = sv.mask_to_rle(mask, compressed=kind != "list")
+    if kind == "bytes" and isinstance(counts, str):
         counts = counts.encode()
     return {"size": list(mask.shape), "counts": counts}
 
@@ -266,6 +266,27 @@ class TestCompactMaskToCocoRle:
         assert encoded == [{"size": [4, 5], "counts": [9, 1, 10]}]
 
     @pytest.mark.parametrize(
+        "offset",
+        [
+            pytest.param((5, 0), id="past-right"),
+            pytest.param((0, 4), id="past-bottom"),
+            pytest.param((-1, 0), id="negative-x"),
+            pytest.param((0, -1), id="negative-y"),
+        ],
+    )
+    def test_rejects_crop_outside_canvas(self, offset: tuple[int, int]) -> None:
+        """A crop outside the image canvas cannot be exported."""
+        compact = sv.CompactMask(
+            [np.array([0, 1], dtype=np.int32)],
+            np.array([[1, 1]], dtype=np.int32),
+            np.array([offset], dtype=np.int32),
+            (4, 5),
+        )
+
+        with pytest.raises(ValueError, match="fit inside the image canvas"):
+            compact.to_coco_rle()
+
+    @pytest.mark.parametrize(
         "build",
         [
             pytest.param(
@@ -360,36 +381,49 @@ class TestDetectionsFromReducedRle:
         np.testing.assert_array_equal(actual.xyxy, expected.xyxy)
         np.testing.assert_array_equal(actual.mask.to_dense(), expected.mask)
 
-    def test_keeps_masks_beyond_run_space_ceiling(self) -> None:
-        """A frame wider than 32768 pixels resizes RLE densely and keeps all masks."""
-        width = 32769
+    @pytest.mark.parametrize(
+        ("rle_shape", "image_shape"),
+        [
+            pytest.param((1, 2), (1, 32769), id="wide-image"),
+            pytest.param((2, 1), (32769, 1), id="tall-image"),
+            pytest.param((1, 32769), (2, 4), id="wide-rle-grid"),
+            pytest.param((32769, 1), (2, 4), id="tall-rle-grid"),
+        ],
+    )
+    def test_keeps_masks_beyond_run_space_ceiling(
+        self, rle_shape: tuple[int, int], image_shape: tuple[int, int]
+    ) -> None:
+        """A side above 32768 on the grid or image resizes densely and keeps masks."""
         rle_prediction = {
-            "x": 1,
+            "x": 0.5,
             "y": 0.5,
-            "width": 2,
+            "width": 1,
             "height": 1,
             "class": "object",
             "class_id": 0,
             "confidence": 0.9,
-            "rle": {"size": [1, 2], "counts": [0, 2]},
+            "rle": {
+                "size": list(rle_shape),
+                "counts": [0, rle_shape[0] * rle_shape[1]],
+            },
         }
         polygon_prediction = {
-            "x": 6,
+            "x": 0.5,
             "y": 0.5,
-            "width": 4,
+            "width": 1,
             "height": 1,
             "class": "object",
             "class_id": 0,
             "confidence": 0.8,
             "points": [
-                {"x": 4, "y": 0},
-                {"x": 8, "y": 0},
-                {"x": 8, "y": 1},
-                {"x": 4, "y": 1},
+                {"x": 0, "y": 0},
+                {"x": 1, "y": 0},
+                {"x": 1, "y": 1},
+                {"x": 0, "y": 1},
             ],
         }
         result = {
-            "image": {"height": 1, "width": width},
+            "image": {"height": image_shape[0], "width": image_shape[1]},
             "predictions": [rle_prediction, polygon_prediction],
         }
         expected = sv.Detections.from_inference(result)
@@ -397,7 +431,7 @@ class TestDetectionsFromReducedRle:
         actual = sv.Detections.from_inference(result, compact_masks=True)
 
         assert isinstance(actual.mask, sv.CompactMask)
-        assert actual.mask.shape == (2, 1, width)
+        assert actual.mask.shape == (2, *image_shape)
         np.testing.assert_array_equal(actual.mask.to_dense(), expected.mask)
 
     def test_preserves_mask_annotation(self) -> None:
