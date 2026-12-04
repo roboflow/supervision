@@ -433,6 +433,20 @@ def filtered_color_png(
 
 
 class TestFallbackColorPngRead:
+    def test_color_read_discards_low_bytes_and_reorders_channels(
+        self, tmp_path: Path
+    ) -> None:
+        """Color reads return the high bytes in BGR order without alpha."""
+        rgb = np.array([[[256, 32768, 65535, 129]]], dtype=np.uint16)
+        path = tmp_path / "rgba16.png"
+        path.write_bytes(_encode_png_16bit_color(rgb))
+
+        actual = _imread(str(path), _IMREAD_COLOR)
+
+        assert actual is not None
+        assert actual.dtype == np.uint8
+        np.testing.assert_array_equal(actual, [[[255, 128, 1]]])
+
     @pytest.mark.parametrize("channels", [3, 4])
     def test_round_trips_sixteen_bit_samples(
         self, tmp_path: Path, channels: int
@@ -485,6 +499,23 @@ class TestFallbackColorPngRead:
         encoded[region] = replacement
 
         actual = _decode_png_16bit_color(bytes(encoded))
+
+        assert actual is None
+
+    def test_declines_nonconsecutive_idat_chunks(self) -> None:
+        """Reject split image data when an ancillary chunk interrupts the stream."""
+        header = struct.pack(">IIBBBBB", 1, 1, 16, 2, 0, 0, 0)
+        payload = zlib.compress(b"\0" * 7)
+        encoded = (
+            _PNG_SIGNATURE
+            + _png_chunk(b"IHDR", header)
+            + _png_chunk(b"IDAT", payload[:4])
+            + _png_chunk(b"tEXt", b"Title\0example")
+            + _png_chunk(b"IDAT", payload[4:])
+            + _png_chunk(b"IEND", b"")
+        )
+
+        actual = _decode_png_16bit_color(encoded)
 
         assert actual is None
 

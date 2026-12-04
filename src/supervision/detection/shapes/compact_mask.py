@@ -38,6 +38,7 @@ from supervision.detection.shapes.converters import (
     polygon_to_mask,
     polygon_to_xyxy,
 )
+from supervision.image.ops import _true_bounds
 
 #: Foreground runs summed per ``np.add.reduceat`` call in ``CompactMask.area``.
 #: Keeps its int64 copy near 512 KiB (more only for a single mask with more runs)
@@ -362,13 +363,11 @@ def _dense_union(
             canvas[oy : oy + crop_h, ox : ox + crop_w] |= local
             del local
 
-    rows = np.flatnonzero(canvas.any(axis=1))
-    if len(rows) == 0:
+    bounds = _true_bounds(canvas)
+    if bounds is None:
         return _empty_union(image_shape)
-    cols = np.flatnonzero(canvas.any(axis=0))
-    y0, y1 = int(rows[0]), int(rows[-1])
-    x0, x1 = int(cols[0]), int(cols[-1])
-    tight = canvas[y0 : y1 + 1, x0 : x1 + 1]
+    x0, y0, x1, y1 = bounds
+    tight = canvas[y0:y1, x0:x1]
     return CompactMask(
         [_mask_to_rle_counts(tight)],
         np.array([[tight.shape[0], tight.shape[1]]], dtype=np.int32),
@@ -1031,22 +1030,16 @@ class CompactMask:
         for mask_idx in range(num_masks):
             # Clip padded masks to the requested canvas before scanning bounds.
             mask = np.asarray(masks[mask_idx, :img_h, :img_w], dtype=np.bool_)
-            scan_h, scan_w = mask.shape
-            row_any = np.asarray(mask.any(axis=1))
-            if not row_any.any():
+            bounds = _true_bounds(mask)
+            if bounds is None:
                 rles.append(empty_rle.copy())
                 crop_shapes_list.append((1, 1))
                 offsets_list.append((0, 0))
                 continue
-            y1 = int(row_any.argmax())
-            y2 = scan_h - 1 - int(row_any[::-1].argmax())
-            band = mask[y1 : y2 + 1]
-            col_any = np.asarray(band.any(axis=0))
-            x1 = int(col_any.argmax())
-            x2 = scan_w - 1 - int(col_any[::-1].argmax())
-            crop = band[:, x1 : x2 + 1]
+            x1, y1, x2, y2 = bounds
+            crop = mask[y1:y2, x1:x2]
             rles.append(_mask_to_rle_counts(crop))
-            crop_shapes_list.append((y2 - y1 + 1, x2 - x1 + 1))
+            crop_shapes_list.append((y2 - y1, x2 - x1))
             offsets_list.append((x1, y1))
 
         return cls(

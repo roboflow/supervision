@@ -852,6 +852,76 @@ class VertexEllipseOutlineAnnotator(_BaseVertexEllipseAnnotator):
                 )
 
 
+def _blend_ellipse_halo(
+    color_canvas: npt.NDArray[np.uint8],
+    composite: npt.NDArray[np.float32],
+    bgra: npt.NDArray[np.uint8] | None,
+    region_alpha: tuple[tuple[slice, slice], npt.NDArray[np.float32]],
+    color: Color,
+) -> None:
+    """Blend a halo's regional alpha into the color and optional BGRA canvases.
+
+    Example:
+        ```pycon
+        >>> canvas = np.zeros((1, 1, 3), dtype=np.uint8)
+        >>> composite = canvas.astype(np.float32)
+        >>> region_alpha = (np.s_[:, :], np.full((1, 1), 0.5, dtype=np.float32))
+        >>> _blend_ellipse_halo(canvas, composite, None, region_alpha, Color.RED)
+        >>> composite.tolist()
+        [[[0.0, 0.0, 127.5]]]
+
+        ```
+    """
+    region, scaled_alpha = region_alpha
+    color_bgr = color.as_bgr()
+    pixel = np.array(_color_for_canvas(color_bgr, color_canvas), dtype=np.float32)
+    roi = composite[region]
+    alpha_3 = scaled_alpha[:, :, np.newaxis]
+    roi[:] = roi * (1 - alpha_3) + pixel * alpha_3
+    if bgra is not None:
+        # Preserve the old floor so sub-byte coverage has no effect.
+        alpha = np.where(alpha_3 * 255 >= 1, alpha_3, 0)
+        if alpha.any():
+            bgra[region] = _composite_over_bgra(
+                bgra[region], np.array(color_bgr, dtype=np.uint8), alpha
+            )
+
+
+def _write_ellipse_halo(
+    canvas: npt.NDArray[np.uint8],
+    color_canvas: npt.NDArray[np.uint8],
+    composite: npt.NDArray[np.float32],
+    opaque: npt.NDArray[np.bool_] | None,
+    bgra: npt.NDArray[np.uint8] | None,
+) -> None:
+    """Write the color blend and any touched translucent pixels to the scene.
+
+    Example:
+        ```pycon
+        >>> canvas = np.zeros((1, 1), dtype=np.uint8)
+        >>> composite = np.full((1, 1, 1), 127.5, dtype=np.float32)
+        >>> _write_ellipse_halo(canvas, canvas, composite, None, None)
+        >>> canvas.tolist()
+        [[127]]
+
+        ```
+    """
+    blended = composite.astype(np.uint8).reshape(color_canvas.shape)
+    if opaque is None:
+        np.copyto(color_canvas, blended)
+        return
+    if bgra is not None:
+        # Hidden RGB cannot decide whether a fully transparent pixel is drawn.
+        changed = np.any(blended != color_canvas, axis=-1)
+        transparent = canvas[..., 3] == 0
+        alpha_changed = bgra[..., 3] != canvas[..., 3]
+        touched = ~opaque & np.where(
+            transparent, bgra[..., 3] > 0, changed | alpha_changed
+        )
+        np.copyto(canvas, bgra, where=touched[..., None])
+    np.copyto(color_canvas, blended, where=opaque[..., None])
+
+
 class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
     """Draws filled covariance ellipses with a radial fade: full opacity at the center,
     smoothly falling off to zero at the ellipse boundary.  The falloff follows a power
@@ -951,75 +1021,78 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
 
         for level in self._iter_ellipse_params(key_points):
             for center, axis_lengths, angle, _sigma, color in level:
-                ax, ay = axis_lengths
-                if ax == 0 or ay == 0:
-                    continue
-
-                # `ax` runs along `angle`, not along the image x axis, so the region
-                # must cover the rotated ellipse's bounding box or a vertical or
-                # diagonal ellipse is cut off.
-                pad = 2
-                cos_t, sin_t = np.cos(np.radians(angle)), np.sin(np.radians(angle))
-                roi_half_w = int(np.ceil(np.hypot(ax * cos_t, ay * sin_t))) + pad
-                roi_half_h = int(np.ceil(np.hypot(ax * sin_t, ay * cos_t))) + pad
-                cx, cy = center
-
-                x_min = max(cx - roi_half_w, 0)
-                x_max = min(cx + roi_half_w, w)
-                y_min = max(cy - roi_half_h, 0)
-                y_max = min(cy + roi_half_h, h)
-                if x_min >= x_max or y_min >= y_max:
-                    continue
-
-                ys = np.arange(y_min, y_max, dtype=np.float32) - cy
-                xs = np.arange(x_min, x_max, dtype=np.float32) - cx
-                grid_x, grid_y = np.meshgrid(xs, ys)
-
-                angle_rad = np.radians(-angle)
-                cos_a = np.cos(angle_rad)
-                sin_a = np.sin(angle_rad)
-                rx = grid_x * cos_a - grid_y * sin_a
-                ry = grid_x * sin_a + grid_y * cos_a
-
-                dist_sq = (rx / ax) ** 2 + (ry / ay) ** 2
-                inside = dist_sq <= 1.0
-
-                falloff = np.zeros_like(dist_sq)
-                falloff[inside] = (1.0 - dist_sq[inside]) ** self._DECAY
-
-                scaled_alpha = falloff * self.opacity
-
-                region = (slice(y_min, y_max), slice(x_min, x_max))
-                color_bgr = color.as_bgr()
-                pixel = np.array(
-                    _color_for_canvas(color_bgr, color_canvas), dtype=np.float32
+                region_alpha = self._ellipse_halo_alpha(
+                    center, axis_lengths, angle, (h, w)
                 )
-                roi = composite[region]
-                alpha_3 = scaled_alpha[:, :, np.newaxis]
-                roi[:] = roi * (1 - alpha_3) + pixel * alpha_3
-                if bgra is not None:
-                    # Preserve the old floor so sub-byte coverage has no effect.
-                    alpha = np.where(alpha_3 * 255 >= 1, alpha_3, 0)
-                    if alpha.any():
-                        bgra[region] = _composite_over_bgra(
-                            bgra[region], np.array(color_bgr, dtype=np.uint8), alpha
-                        )
+                if region_alpha is not None:
+                    _blend_ellipse_halo(
+                        color_canvas, composite, bgra, region_alpha, color
+                    )
 
-        blended = composite.astype(np.uint8).reshape(color_canvas.shape)
-        if opaque is None:
-            np.copyto(color_canvas, blended)
-            return scene
-        if bgra is not None:
-            # Hidden RGB cannot decide whether a fully transparent pixel is drawn.
-            changed = np.any(blended != color_canvas, axis=-1)
-            transparent = canvas[..., 3] == 0
-            alpha_changed = bgra[..., 3] != canvas[..., 3]
-            touched = ~opaque & np.where(
-                transparent, bgra[..., 3] > 0, changed | alpha_changed
-            )
-            np.copyto(canvas, bgra, where=touched[..., None])
-        np.copyto(color_canvas, blended, where=opaque[..., None])
+        _write_ellipse_halo(canvas, color_canvas, composite, opaque, bgra)
         return scene
+
+    def _ellipse_halo_alpha(
+        self,
+        center: tuple[int, int],
+        axis_lengths: tuple[int, int],
+        angle: float,
+        canvas_hw: tuple[int, int],
+    ) -> tuple[tuple[slice, slice], npt.NDArray[np.float32]] | None:
+        """Return the clipped region and radial alpha for a drawable ellipse.
+
+        Example:
+            ```pycon
+            >>> annotator = VertexEllipseHaloAnnotator(opacity=0.5)
+            >>> region, alpha = annotator._ellipse_halo_alpha(
+            ...     (5, 5), (2, 1), 0, (10, 10)
+            ... )
+            >>> float(alpha.max())
+            0.5
+
+            ```
+        """
+        ax, ay = axis_lengths
+        if ax == 0 or ay == 0:
+            return None
+
+        # `ax` runs along `angle`, not along the image x axis, so the region
+        # must cover the rotated ellipse's bounding box or a vertical or
+        # diagonal ellipse is cut off.
+        pad = 2
+        cos_t, sin_t = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+        roi_half_w = int(np.ceil(np.hypot(ax * cos_t, ay * sin_t))) + pad
+        roi_half_h = int(np.ceil(np.hypot(ax * sin_t, ay * cos_t))) + pad
+        cx, cy = center
+        h, w = canvas_hw
+
+        x_min = max(cx - roi_half_w, 0)
+        x_max = min(cx + roi_half_w, w)
+        y_min = max(cy - roi_half_h, 0)
+        y_max = min(cy + roi_half_h, h)
+        if x_min >= x_max or y_min >= y_max:
+            return None
+
+        ys = np.arange(y_min, y_max, dtype=np.float32) - cy
+        xs = np.arange(x_min, x_max, dtype=np.float32) - cx
+        grid_x, grid_y = np.meshgrid(xs, ys)
+
+        angle_rad = np.radians(-angle)
+        cos_a = np.cos(angle_rad)
+        sin_a = np.sin(angle_rad)
+        rx = grid_x * cos_a - grid_y * sin_a
+        ry = grid_x * sin_a + grid_y * cos_a
+
+        dist_sq = (rx / ax) ** 2 + (ry / ay) ** 2
+        inside = dist_sq <= 1.0
+
+        falloff = np.zeros_like(dist_sq)
+        falloff[inside] = (1.0 - dist_sq[inside]) ** self._DECAY
+
+        scaled_alpha = falloff * self.opacity
+
+        region = (slice(y_min, y_max), slice(x_min, x_max))
+        return region, scaled_alpha
 
 
 VertexEllipseAnnotator = VertexEllipseAreaAnnotator

@@ -65,6 +65,7 @@ from supervision.image.ops import (
     _match_overlay_to_scene_channels,
     _opacity_alpha,
     _overlay_image,
+    _true_bounds,
     _uint16_to_uint8_rounded,
     crop_image,
     letterbox_image,
@@ -699,16 +700,11 @@ def _paint_masks_by_area(
             mask = mask[origin_y : origin_y + canvas_h, origin_x : origin_x + canvas_w]
             # Restrict indexing to the mask's tight foreground bbox so dense masks
             # avoid scanning the entire canvas per detection.
-            row_any = np.asarray(mask.any(axis=1))
-            if not row_any.any():
+            bounds = _true_bounds(mask)
+            if bounds is None:
                 continue
-            my1 = int(row_any.argmax())
-            my2 = canvas_h - int(row_any[::-1].argmax())
-            band = mask[my1:my2]
-            col_any = np.asarray(band.any(axis=0))
-            mx1 = int(col_any.argmax())
-            mx2 = canvas_w - int(col_any[::-1].argmax())
-            crop = band[:, mx1:mx2]
+            mx1, my1, mx2, my2 = bounds
+            crop = mask[my1:my2, mx1:mx2]
             canvas[my1:my2, mx1:mx2][crop] = pixel_value
             if union is not None:
                 union[my1:my2, mx1:mx2] |= crop
@@ -1149,6 +1145,36 @@ class HaloAnnotator(BaseAnnotator):
             return scene
         if detections.mask is None:
             return scene
+
+        colored_mask, gray = self._blur_masks(scene, detections, custom_color_lookup)
+        self._blend_strips(scene, colored_mask, gray)
+        return scene
+
+    def _blur_masks(
+        self,
+        scene: npt.NDArray[np.uint8],
+        detections: Detections,
+        custom_color_lookup: npt.NDArray[np.int_] | None,
+    ) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]]:
+        """Return the halo colors and luminance outside the detection masks.
+
+        Compute luminance from all three color channels before taking the blue channel
+        as the halo color on grayscale scenes.
+
+        Example:
+            ```pycon
+            >>> scene = np.zeros((3, 4, 3), dtype=np.uint8)
+            >>> detections = Detections(
+            ...     xyxy=np.array([[1, 1, 2, 2]]),
+            ...     mask=np.zeros((1, 3, 4), dtype=bool),
+            ...     class_id=np.array([0]),
+            ... )
+            >>> colors, luminance = HaloAnnotator()._blur_masks(scene, detections, None)
+            >>> colors.shape, luminance.shape
+            ((3, 4, 3), (3, 4))
+
+            ```
+        """
         is_gray = _is_single_channel(scene)
         mask_shape = (*scene.shape[:2], 3) if is_gray else scene.shape
         colored_mask = np.zeros(mask_shape, dtype=np.uint8)
@@ -1166,10 +1192,31 @@ class HaloAnnotator(BaseAnnotator):
         gray = cv2.cvtColor(colored_mask, cv2.COLOR_BGR2GRAY)
         if is_gray:
             colored_mask = colored_mask[..., :1].reshape(scene.shape)
+        return colored_mask, gray
+
+    def _blend_strips(
+        self,
+        scene: npt.NDArray[np.uint8],
+        colored_mask: npt.NDArray[np.uint8],
+        gray: npt.NDArray[np.uint8],
+    ) -> None:
+        """Blend the halo in place using luminance for coverage in each strip.
+
+        Example:
+            ```pycon
+            >>> scene = np.full((1, 1, 3), 12, dtype=np.uint8)
+            >>> colored_mask = np.zeros_like(scene)
+            >>> gray = np.zeros((1, 1), dtype=np.uint8)
+            >>> HaloAnnotator()._blend_strips(scene, colored_mask, gray)
+            >>> scene.tolist()
+            [[[12, 12, 12]]]
+
+            ```
+        """
         gray_max = gray.max()
         if gray_max == 0:
             # no halo to draw (e.g. empty masks); leave the scene untouched
-            return scene
+            return
         # Blend in horizontal row strips to avoid allocating full-frame float64
         # 3-channel temporaries while preserving exact arithmetic and skipping
         # rows with zero halo intensity.
@@ -1201,7 +1248,6 @@ class HaloAnnotator(BaseAnnotator):
                     blended_strip[translucent] = composited[translucent]
                 blended_strip[..., 3][~translucent] = 255
             scene[start:stop] = blended_strip
-        return scene
 
 
 class EllipseAnnotator(BaseAnnotator):
@@ -3040,8 +3086,25 @@ class HeatMapAnnotator(BaseAnnotator):
         if not isinstance(scene, np.ndarray):
             return scene
         height, width = scene.shape[:2]
-        if self.heat_mask is None or self.heat_mask.shape != (height, width):
-            self.heat_mask = np.zeros((height, width), dtype=np.float32)
+        shape = (height, width)
+        heat_mask = self._accumulate_heat(shape, detections)
+        mask2d = heat_mask > 0
+        bounds = _true_bounds(mask2d)
+        if bounds is None:
+            return scene
+
+        max_val = heat_mask.max()
+        heat_bgr_roi = self._colorize_heat(heat_mask, max_val, shape, bounds)
+        self._blend_heat(scene, heat_bgr_roi, mask2d, bounds)
+        return scene
+
+    def _accumulate_heat(
+        self, shape: tuple[int, int], detections: Detections
+    ) -> npt.NDArray[np.float32]:
+        """Add the union of discs at the detection anchors to the running heat."""
+        height, width = shape
+        if self.heat_mask is None or self.heat_mask.shape != shape:
+            self.heat_mask = np.zeros(shape, dtype=np.float32)
 
         anchors = detections.get_anchors_coordinates(self.position)
         if len(anchors) > 0:
@@ -3064,20 +3127,18 @@ class HeatMapAnnotator(BaseAnnotator):
                         thickness=-1,
                     )
                 self.heat_mask[ry1:ry2, rx1:rx2] += mask_roi
+        return self.heat_mask
 
-        heat_mask = self.heat_mask
-        max_val = heat_mask.max()
-        if max_val <= 0:
-            return scene
-
-        mask2d = heat_mask > 0
-        row_any = np.asarray(mask2d.any(axis=1))
-        hy1 = int(row_any.argmax())
-        hy2 = height - int(row_any[::-1].argmax())
-        col_any = np.asarray(mask2d[hy1:hy2].any(axis=0))
-        hx1 = int(col_any.argmax())
-        hx2 = width - int(col_any[::-1].argmax())
-
+    def _colorize_heat(
+        self,
+        heat_mask: npt.NDArray[np.float32],
+        max_val: np.float32,
+        shape: tuple[int, int],
+        bounds: tuple[int, int, int, int],
+    ) -> npt.NDArray[np.uint8]:
+        """Color the active heat with HSV rounding based on the full frame width."""
+        height, width = shape
+        hx1, hy1, hx2, hy2 = bounds
         # Keep float32 division before multiplication to preserve exact hue rounding.
         heat_hue = (
             self.low_hue - heat_mask / max_val * (self.low_hue - self.top_hue)
@@ -3103,6 +3164,17 @@ class HeatMapAnnotator(BaseAnnotator):
             hsv[..., 0] = heat_hue
             heat_bgr = cast(npt.NDArray[np.uint8], cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR))
             heat_bgr_roi = heat_bgr[hy1:hy2, hx1:hx2]
+        return heat_bgr_roi
+
+    def _blend_heat(
+        self,
+        scene: npt.NDArray[np.uint8],
+        heat_bgr_roi: npt.NDArray[np.uint8],
+        mask2d: npt.NDArray[np.bool_],
+        bounds: tuple[int, int, int, int],
+    ) -> None:
+        """Blend active heat in place using the scene's channel layout."""
+        hx1, hy1, hx2, hy2 = bounds
         scene_roi: npt.NDArray[np.uint8] = scene[hy1:hy2, hx1:hx2]
         mask2d_roi = mask2d[hy1:hy2, hx1:hx2]
 
@@ -3110,7 +3182,7 @@ class HeatMapAnnotator(BaseAnnotator):
             alpha = _opacity_alpha(scene_roi.shape[:2], self.opacity)
             blended_roi = _composite_over_bgra(scene_roi, heat_bgr_roi, alpha)
             scene_roi[mask2d_roi] = blended_roi[mask2d_roi]
-            return scene
+            return
 
         heat_overlay_roi = _match_overlay_to_scene_channels(
             overlay=heat_bgr_roi, roi=scene_roi
@@ -3125,7 +3197,6 @@ class HeatMapAnnotator(BaseAnnotator):
             0,
         )
         scene_roi[mask2d_roi] = blended_pixels.reshape(scene_roi[mask2d_roi].shape)
-        return scene
 
 
 class PixelateAnnotator(BaseAnnotator):
