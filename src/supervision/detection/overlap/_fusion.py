@@ -9,6 +9,7 @@ and source weights. The mask kernel, which reuses the driver, lives in
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator
 from fractions import Fraction
 from typing import Any, Literal
@@ -256,6 +257,10 @@ _SEEDED_SHORTCUT_MAX_CELLS = 10_000_000
 #: same time inside a call. It prices a skipped row against a cache refresh.
 _SEEDED_SHORTCUT_CALL_PAIRS = 400
 
+#: Most clusters that a box is compared with in Python floats under IoU. Up to
+#: about this many, that is faster than one NumPy call, whose fixed cost dominates.
+_SCALAR_MATCH_MAX_CLUSTERS = 32
+
 
 def _validate_can_seed(
     can_seed: npt.ArrayLike | None, box_count: int
@@ -457,10 +462,12 @@ def _best_matching_cluster(
 ) -> int:
     """Pick the cluster a box should join during Weighted Box Fusion.
 
-    The box is compared with every cluster's current fused box in one batched
-    overlap computation, and the cluster with the highest overlap wins (the first
-    one on ties). The box joins it only when that overlap is strictly greater than
-    ``iou_threshold``, as in the WBF paper and its reference implementation.
+    The box is compared with every cluster's current fused box, and the cluster
+    with the highest overlap wins (the first one on ties). The box joins it only
+    when that overlap is strictly greater than ``iou_threshold``, as in the WBF
+    paper and its reference implementation. A few clusters are compared under IoU
+    in Python floats and any other case in one batched NumPy call, with the same
+    result.
 
     Args:
         fused_boxes: Current fused boxes of the existing clusters, shape `(k, 4)`
@@ -478,8 +485,69 @@ def _best_matching_cluster(
     """
     if len(fused_boxes) == 0:
         return -1
+    if (
+        overlap_metric == OverlapMetric.IOU
+        and len(fused_boxes) <= _SCALAR_MATCH_MAX_CLUSTERS
+    ):
+        allowed = None if eligible is None else eligible.tolist()
+        return _best_iou_cluster_in_floats(
+            fused_boxes.tolist(), box.tolist(), iou_threshold, allowed
+        )
     overlaps = _box_overlap_one_to_many(fused_boxes, box, overlap_metric)
     return _pick_cluster(overlaps, iou_threshold, eligible)
+
+
+def _best_iou_cluster_in_floats(
+    fused_boxes: list[list[float]],
+    box: list[float],
+    iou_threshold: float,
+    eligible: list[bool] | None = None,
+) -> int:
+    """Pick the cluster of highest IoU with a box, one Python float at a time.
+
+    It runs the float64 operations of
+    :func:`~supervision.detection.overlap._fusion._box_overlap_one_to_many` in the
+    same order, so it picks the same cluster.
+
+    Args:
+        fused_boxes: Current fused box of every cluster, `[x1, y1, x2, y2]` each.
+        box: The candidate box in the same format.
+        iou_threshold: IoU that the best match must strictly exceed.
+        eligible: Optional flag per cluster of whether the box may join it.
+
+    Returns:
+        Index of the cluster to join, the first one on ties, or `-1` when no
+            eligible IoU exceeds `iou_threshold`.
+
+    Examples:
+        ```pycon
+        >>> clusters = [[0.0, 0.0, 10.0, 10.0], [1.0, 0.0, 11.0, 10.0]]
+        >>> _best_iou_cluster_in_floats(clusters, [1.0, 0.0, 11.0, 10.0], 0.5)
+        1
+        >>> _best_iou_cluster_in_floats(
+        ...     clusters, [1.0, 0.0, 11.0, 10.0], 0.5, eligible=[True, False]
+        ... )
+        0
+
+        ```
+    """
+    x_min, y_min, x_max, y_max = box
+    box_area = (x_max - x_min) * (y_max - y_min)
+    best_cluster, best_overlap = -1, -1.0
+    for cluster, (left, top, right, bottom) in enumerate(fused_boxes):
+        if eligible is not None and not eligible[cluster]:
+            continue
+        width = min(right, x_max) - max(left, x_min)
+        height = min(bottom, y_max) - max(top, y_min)
+        overlap = 0.0
+        if width > 0.0 and height > 0.0:
+            intersection = width * height
+            union = (right - left) * (bottom - top) + box_area - intersection
+            if union > 0.0:
+                overlap = intersection / union
+        if overlap > best_overlap:
+            best_cluster, best_overlap = cluster, overlap
+    return best_cluster if best_overlap > iou_threshold else -1
 
 
 def _pick_cluster(
@@ -571,20 +639,21 @@ def _fuse_single_class_boxes(
     box_count = len(boxes_float)
     box_clusters = np.full(box_count, -1, dtype=np.int64)
     fused_boxes = np.empty((box_count, 4), dtype=np.float64)
-    cluster_origins = np.empty((box_count, 4), dtype=np.float64)
-    # int32 matches the exponent dtype of np.frexp and the C int that np.ldexp
-    # accepts on every platform, including Windows where C long is 32-bit.
-    cluster_exponents = np.zeros(box_count, dtype=np.int32)
-    weighted_offset_sums = np.zeros((box_count, 4), dtype=np.float64)
-    offset_sums = np.zeros((box_count, 4), dtype=np.float64)
+    # Running sums per cluster, one entry per cluster. A join changes only a few
+    # numbers, which Python floats do several times faster than NumPy, with the
+    # same float64 results.
+    cluster_origins: list[list[float]] = []
+    cluster_exponents: list[int] = []
+    weighted_offset_sums: list[list[float]] = []
+    offset_sums: list[list[float]] = []
     # The score accumulator drives the mean score; the geometry accumulator drives
     # the fused box. They hold the same numbers for confidence weights, so that
     # default stays bit-identical, and differ for uniform weights, where the box
     # weight is 1 and must not change the score.
-    weight_sums = np.zeros(box_count, dtype=np.float64)
-    geometry_weight_sums = np.zeros(box_count, dtype=np.float64)
+    weight_sums: list[float] = []
+    geometry_weight_sums: list[float] = []
     uniform_boxes = box_weights == "uniform"
-    cluster_sizes = np.zeros(box_count, dtype=np.int64)
+    cluster_sizes: list[int] = []
     cluster_count = 0
     if sources is None:
         source_codes = None
@@ -686,7 +755,7 @@ def _fuse_single_class_boxes(
 
     for box_index in visits():
         box = boxes_float[box_index]
-        score = scores_float[box_index]
+        score = float(scores_float[box_index])
         eligible = None
         if source_in_cluster is not None and source_codes is not None:
             eligible = ~source_in_cluster[:cluster_count, source_codes[box_index]]
@@ -702,17 +771,22 @@ def _fuse_single_class_boxes(
             # whose overlap equals the threshold is not tipped over it by
             # rounding in the weighted average.
             fused_boxes[cluster] = box
-            cluster_origins[cluster] = box
+            cluster_origins.append(box.tolist())
             # The first box has the cluster's highest score, so scaling every
             # member by this power of two keeps all weights within [0, 1) and
             # their sums finite even for scores near the float64 limit. A zero
             # score gives exponent 0, leaving all-zero clusters unscaled.
-            cluster_exponents[cluster] = np.frexp(score)[1]
+            cluster_exponents.append(math.frexp(score)[1])
+            weighted_offset_sums.append([0.0] * 4)
+            offset_sums.append([0.0] * 4)
+            weight_sums.append(0.0)
+            geometry_weight_sums.append(0.0)
+            cluster_sizes.append(0)
 
         box_clusters[box_index] = cluster
         if source_in_cluster is not None and source_codes is not None:
             source_in_cluster[cluster, source_codes[box_index]] = True
-        weight = np.ldexp(score, -cluster_exponents[cluster])
+        weight = math.ldexp(score, -cluster_exponents[cluster])
         weight_sums[cluster] += weight
         factor = 1.0
         # The seed has the highest score. A zero total means the entire cluster
@@ -746,25 +820,33 @@ def _fuse_single_class_boxes(
         # Sum offsets from the cluster's first box instead of absolute
         # coordinates: with large coordinates the absolute sums lose low bits,
         # which would shift a cluster of identical boxes and split it.
-        offset = box - cluster_origins[cluster]
-        weighted_offset_sums[cluster] += geometry_weight * offset
-        offset_sums[cluster] += offset
+        origin = cluster_origins[cluster]
+        weighted_sum, plain_sum = weighted_offset_sums[cluster], offset_sums[cluster]
+        for axis, coordinate in enumerate(box.tolist()):
+            offset = coordinate - origin[axis]
+            weighted_sum[axis] += geometry_weight * offset
+            plain_sum[axis] += offset
         if cluster_sizes[cluster] == 1:
             continue
 
         # Fall back to a plain average when the weights sum to zero (all-zero
         # scores), so the weighted mean stays defined instead of dividing by 0.
         if geometry_weight_sums[cluster] > 0:
-            mean_offset = weighted_offset_sums[cluster] / geometry_weight_sums[cluster]
+            totals, divisor = weighted_sum, geometry_weight_sums[cluster]
         else:
-            mean_offset = offset_sums[cluster] / cluster_sizes[cluster]
-        fused_boxes[cluster] = cluster_origins[cluster] + mean_offset
+            totals, divisor = plain_sum, float(cluster_sizes[cluster])
+        fused_boxes[cluster] = [
+            start + total / divisor for start, total in zip(origin, totals)
+        ]
 
-    sizes = cluster_sizes[:cluster_count]
+    sizes = np.array(cluster_sizes, dtype=np.int64)
     # Every weight is below 1, so their mean is too, and undoing the scale keeps
     # the score within the float64 range even for the largest finite scores.
+    # int32 is the C int that np.ldexp accepts on every platform, including
+    # Windows where C long is 32-bit.
     mean_scores = np.ldexp(
-        weight_sums[:cluster_count] / sizes, cluster_exponents[:cluster_count]
+        np.array(weight_sums, dtype=np.float64) / sizes,
+        np.array(cluster_exponents, dtype=np.int32),
     )
     return fused_boxes[:cluster_count], mean_scores, sizes, box_clusters
 
@@ -881,7 +963,9 @@ def _fuse_by_class(
     Shared by the axis-aligned, oriented and mask fusion: `fuse_single_class` fuses
     the rows of one class and returns `(fused_geometry, mean_scores, cluster_sizes,
     box_clusters)`. The fused rows are cast, concatenated and stably sorted by
-    descending fused score, and `labels` is remapped to the sorted rows.
+    descending fused score, and `labels` is remapped to the sorted rows. With
+    `can_seed`, the kernel is not run for a class in which no row may seed: it
+    can open no cluster, so all of its rows are left out.
 
     With `source_weights` the kernel receives each row's source weight, scaled so the
     largest is 1, as an extra argument that multiplies the member weight, and the
@@ -929,9 +1013,15 @@ def _fuse_by_class(
     geometry_per_class: list[npt.NDArray[np.float64]] = []
     scores_per_class: list[npt.NDArray[np.float64]] = []
     # Cluster index across all classes, in class-then-creation order, per input row.
-    cluster_of_box = np.empty(box_count, dtype=np.int64)
+    cluster_of_box = np.full(box_count, -1, dtype=np.int64)
     cluster_offset = 0
-    for class_position in range(len(unique_class_ids)):
+    fused_classes = np.arange(len(unique_class_ids))
+    if can_seed is not None:
+        # One class still runs when none has a seed, because its empty result
+        # gives the outputs their shapes.
+        seeded_classes = np.unique(class_positions[can_seed])
+        fused_classes = seeded_classes if len(seeded_classes) else fused_classes[:1]
+    for class_position in fused_classes:
         in_class = np.flatnonzero(class_positions == class_position)
         class_sources = None if sources is None else sources[in_class]
         class_factors = (
