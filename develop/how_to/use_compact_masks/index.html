@@ -3858,6 +3858,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="why-use-compact-masks">Why Use Compact Masks<a class="headerlink" href="#why-use-compact-masks" title="Permanent link">&para;</a></h2>
 <p>Instance segmentation models return one boolean mask per object, and <code>sv.Detections</code> stores them as a stacked <code>(N, H, W)</code> array. That array scales with the <strong>whole image</strong> for every object, however small the object is. A 4K frame with 1,000 detections needs <code>1000 × 3840 × 2160</code> bytes, about <strong>8.3 GB</strong>, and many pipelines fail with <code>MemoryError</code> before the first frame is annotated. Aerial and satellite tiles, crowd scenes and sliced inference all hit this wall.</p>
 <p><code>CompactMask</code> stores only what each object needs: the run-length encoding of its bounding-box crop plus the crop offset. The boxes are already in <code>Detections.xyxy</code>, so no extra input is required. The same 8.3 GB shrinks to roughly <strong>2 MB</strong>, and because operations work on crops instead of full frames, they get faster as well.</p>
+<p>For a walkthrough from index masks and dense stacks to compact masks, including the calls that silently decode back to dense arrays, read the blog post <a href="https://medium.com/towards-artificial-intelligence/crops-not-canvases-how-compactmask-stops-instance-segmentation-from-running-out-of-memory-65f1e7333598">Crops, Not Canvases: How CompactMask Stops Instance Segmentation From Running Out of Memory</a>.</p>
 <h3 id="headline-results">Headline results<a class="headerlink" href="#headline-results" title="Permanent link">&para;</a></h3>
 <!-- keep in sync: examples/compact_mask/README.md, "Summary" table (FHD-200-50%-v600) and "Sample results (macOS, Apple M4 Max, REPS=4)" matrix (min/max ranges, 8192×8192 figures). When either changes, update the other. -->
 
@@ -4430,7 +4431,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 15:05:16 UTC">December 4, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 4, 2026 17:52:42 UTC">December 4, 2026</span>
   </span>
 
     
