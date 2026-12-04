@@ -229,6 +229,39 @@ def test_source_weights_without_num_models_raises() -> None:
 class TestSeededShortcut:
     """Skipping late rows that can join nothing changes no result."""
 
+    def test_rejected_visit_does_not_refresh_a_cluster(self) -> None:
+        """A yielded row can be rejected without invalidating later eligibility."""
+        rows = np.arange(2, dtype=np.intp)
+        labels = np.full(2, -1, dtype=np.int64)
+        calls: list[int] = []
+
+        def can_join(cluster: int, start: int) -> np.ndarray:
+            """Record each refreshed cluster and keep all rows eligible."""
+            calls.append(cluster)
+            return np.ones(len(rows) - start, dtype=bool)
+
+        visits = list(_fusion._rows_with_open_cluster(rows, 1, can_join, labels))
+
+        assert visits == [0, 1]
+        assert calls == [0]
+
+    def test_matching_tail_bounds_eligibility_work(self) -> None:
+        """Matching every row caps cache work before falling back to row matching."""
+        rows = np.arange(128, dtype=np.intp)
+        labels = np.zeros(len(rows), dtype=np.int64)
+        suffix_sizes: list[int] = []
+
+        def can_join(cluster: int, start: int) -> np.ndarray:
+            """Record the number of row comparisons in each cache refresh."""
+            size = len(rows) - start
+            suffix_sizes.append(size)
+            return np.ones(size, dtype=bool)
+
+        visits = list(_fusion._rows_with_open_cluster(rows, 1, can_join, labels))
+
+        np.testing.assert_array_equal(visits, rows)
+        assert sum(suffix_sizes) <= 2 * len(rows)
+
     @pytest.mark.parametrize("overlap_metric", [OverlapMetric.IOU, OverlapMetric.IOS])
     @pytest.mark.parametrize(
         "variant",

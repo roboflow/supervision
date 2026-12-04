@@ -2537,8 +2537,8 @@ class Detections:
             source_weights: One positive finite weight per input, in the order of
                 the positional arguments, or `None`; see
                 :meth:`~supervision.detection.core.Detections.with_fusion`.
-            can_seed: One boolean per detection of whether it may start a cluster,
-                over the detections of all inputs in argument order, or `None`; see
+            can_seed: One Boolean per detection across all inputs in argument
+                order, or `None` to let every detection seed. See
                 :meth:`~supervision.detection.core.Detections.with_fusion`.
 
         Returns:
@@ -2639,6 +2639,8 @@ class Detections:
                 )
             aligned_detections.metadata = metadata
             aligned.append(aligned_detections)
+        # Keep the original call binding for subclasses with legacy overrides.
+        seed_option = {} if can_seed is None else {"can_seed": can_seed}
         return cls.merge(aligned).with_fusion(
             threshold,
             class_agnostic,
@@ -2648,7 +2650,7 @@ class Detections:
             sources,
             box_weights,
             source_weights,
-            can_seed=can_seed,
+            **seed_option,
         )
 
     def get_anchors_coordinates(self, anchor: Position) -> npt.NDArray[np.generic]:
@@ -3536,8 +3538,8 @@ class Detections:
         their boxes, WBF replaces each cluster of
         overlapping detections with one detection whose box is the
         confidence-weighted average of the cluster and whose confidence is the
-        cluster's mean confidence. This keeps information from every detection
-        and typically localizes boxes better when combining several models or
+        cluster's mean confidence. By default every detection contributes, which
+        typically improves box localization when combining several models or
         test-time augmentations. Based on Solovyev et al., "Weighted Boxes
         Fusion: Ensembling boxes from different object detection models" (2019).
 
@@ -3545,8 +3547,9 @@ class Detections:
         `class_agnostic=True`). They are visited in descending confidence order
         and compared with each cluster's current fused geometry. A detection
         joins the cluster with the highest overlap when that overlap is strictly
-        greater than `threshold`. Otherwise it starts a new cluster. As the
-        fused geometry changes, a detection can join a cluster even if its
+        greater than `threshold`. Otherwise it starts a new cluster if eligible
+        to seed, or is omitted. As the fused geometry changes, a detection can
+        join a cluster even if its
         overlap with the highest-confidence member alone is too low.
 
         !!! warning
@@ -3570,8 +3573,8 @@ class Detections:
         equally. The winner's mask is used if no pixel survives. Under default
         weighting, with no source weights, two members of unequal confidence give
         the winner's mask, and equal confidence gives their union. The fused `xyxy`
-        averages the members' boxes using the same effective weights. A detection
-        that joins no cluster keeps its mask and `xyxy`. This extends published WBF,
+        averages the members' boxes using the same effective weights. A singleton
+        cluster keeps its seed's mask and `xyxy`. This extends published WBF,
         which fuses boxes only. With `overlap_on="box"` clustering uses box overlap
         and a fused detection carries
         the union of its members' masks, as
@@ -3584,8 +3587,8 @@ class Detections:
         and the fused box is the rectangle whose per-axis extremes are the
         confidence-weighted means of the members' extremes, rotated back. The fused
         corners go to `data["xyxyxyxy"]` in the input's layout (`(N, 4, 2)` or
-        `(N, 8)`) as float64, and `xyxy` is their envelope. A detection that
-        joins no cluster keeps its corners and `xyxy` to the precision of their
+        `(N, 8)`) as float64, and `xyxy` is their envelope. A singleton cluster
+        keeps its seed's corners and `xyxy` to the precision of their
         output dtypes. Its overlap is computed from the rotated polygons
         in float32, so a detection whose overlap sits
         within rounding of `threshold` can cluster differently from the
@@ -3648,16 +3651,18 @@ class Detections:
                 a source that missed the object still counts. The largest weight
                 can be at most `2**100` times the smallest. Equal weights give the
                 same result as none. Defaults to `None`.
-            can_seed: One boolean per detection of whether it may start a cluster.
-                Detections are visited in descending confidence order; one that may
-                not seed joins a cluster as usual if one qualifies at its turn, and
-                is otherwise left out of the result. Use it when only detections
-                above a confidence can matter, such as the rows above a score
-                threshold of many test-time augmentation passes: the low-confidence
-                rows still count in the clusters they join, but start none, which
-                makes fusion of axis-aligned boxes much faster when few rows may
-                seed. A fused confidence is never above its seed's, up to rounding,
-                so a cluster that a row below a score threshold would have started
+            can_seed: One value per detection indicating whether it may start a
+                cluster. For nonempty input, `np.asarray(can_seed)` must infer a
+                one-dimensional array with Boolean dtype. Detections are
+                visited in descending confidence order. A non-seed joins a cluster
+                if one qualifies at its turn and is otherwise left out. Use the
+                mask when only detections above a score cutoff can seed, such as
+                in test-time augmentation. Lower-confidence rows still contribute
+                to any clusters they join. For
+                axis-aligned boxes, this can speed up workloads where most late
+                rows match no cluster. A fused confidence is never above its
+                seed's, up to rounding, so a cluster that a row below a score
+                threshold would have started
                 could not have passed that threshold. Because the clusters
                 that low rows would have started are absent, a low row can join a
                 different cluster than without the mask, so results for two masks
@@ -3682,7 +3687,8 @@ class Detections:
                 detection or is given without `num_models`, or `source_weights` is
                 given without `sources`, or is not one finite positive weight per
                 source within the allowed ratio.
-            ValueError: If `can_seed` is not one boolean per detection.
+            ValueError: If `can_seed` does not have one value per detection in one
+                dimension, or its inferred dtype is not Boolean for nonempty input.
             ValueError: If oriented-box coordinates do not have shape `(N, 4, 2)` or
                 `(N, 8)`, or have nonfinite values.
             ValueError: If the detections carry both masks and oriented-box
@@ -3998,8 +4004,10 @@ class Detections:
                 produced it; a cluster holds at most one detection per source.
             box_weights: Member weighting, `"confidence"` or `"uniform"`.
             source_weights: One positive weight per source id; requires `sources`.
-            can_seed: One boolean per detection of whether it may start a cluster;
-                a row left out is in no group.
+            can_seed: One Boolean per detection indicating whether it may start a
+                cluster, as in
+                :meth:`~supervision.detection.core.Detections.with_fusion`.
+                A row left out is in no group.
 
         Returns:
             One list of row indices per fused detection, in the order of the rows of

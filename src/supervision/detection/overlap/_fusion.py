@@ -267,6 +267,13 @@ def _validate_can_seed(
 
     Raises:
         ValueError: If `can_seed` is not one boolean per box.
+
+    Examples:
+        ```pycon
+        >>> _validate_can_seed([True, False], 2).tolist()
+        [True, False]
+
+        ```
     """
     if can_seed is None:
         return None
@@ -292,7 +299,9 @@ def _rows_with_open_cluster(
     The overlaps of all rows with all clusters are computed per cluster in one call.
     After a yielded row has joined, only the column of its cluster is computed again,
     because no other cluster has moved. A row that can join nothing at its turn is
-    skipped, exactly as when every row is matched one by one.
+    skipped, exactly as when every row is matched one by one. For a dense tail,
+    the iterator falls back to visiting every remaining row once cache scans
+    would exceed the number of row-cluster pairs in the initial table.
 
     Args:
         rows: The remaining rows, in visit order.
@@ -303,14 +312,40 @@ def _rows_with_open_cluster(
             for the next row.
 
     Yields:
-        The next row that can join a cluster.
+        The next eligible row while using the cache, then the remaining rows in
+            order if it falls back to ordinary matching.
+
+    Examples:
+        With one cluster and two rows, only row 1 is eligible:
+
+        ```pycon
+        >>> rows = np.arange(2, dtype=np.intp)
+        >>> labels = np.full(2, -1, dtype=np.int64)
+        >>> eligible = np.array([False, True])
+        >>> for row in _rows_with_open_cluster(
+        ...     rows, 1, lambda cluster, start: eligible[start:], labels
+        ... ):
+        ...     labels[row] = 0
+        >>> labels.tolist()
+        [-1, 0]
+
+        ```
     """
     joinable = np.zeros((len(rows), cluster_count), dtype=bool)
     # Joinable clusters per row, so finding the next row is a scan of one array.
     open_counts = np.zeros(len(rows), dtype=np.int64)
 
     def update(cluster: int, start: int) -> None:
-        """Recompute which rows from `start` on may join `cluster`."""
+        """Recompute which rows from `start` on may join `cluster`.
+
+        Args:
+            cluster: Index of the cluster whose eligibility changed.
+            start: First unvisited position in the tail.
+
+        Examples:
+            Use `update(0, 0)` to initialize the counts for every row in the
+            first column.
+        """
         column = can_join(cluster, start)
         open_counts[start:] += column
         open_counts[start:] -= joinable[start:, cluster]
@@ -319,7 +354,15 @@ def _rows_with_open_cluster(
     for cluster in range(cluster_count):
         update(cluster, 0)
     position = 0
+    scan_budget = len(rows) * cluster_count
     while position < len(rows):
+        # Each suffix scan can cause at most one equally sized refresh. Bound
+        # both by the cost of ordinary matching against the fixed cluster set.
+        remaining = len(rows) - position
+        if remaining > scan_budget:
+            yield from rows[position:]
+            return
+        scan_budget -= remaining
         waiting = open_counts[position:] > 0
         first = int(waiting.argmax())
         if not waiting[first]:
@@ -328,7 +371,11 @@ def _rows_with_open_cluster(
         row = rows[position]
         yield row
         position += 1
-        update(int(row_clusters[row]), position)
+        # A cached candidate can be rejected by the ordinary matcher, for
+        # example when argmax selects an overlap that overflowed to NaN.
+        cluster = int(row_clusters[row])
+        if cluster >= 0 and position < len(rows):
+            update(cluster, position)
 
 
 def _box_overlap_one_to_many(
@@ -584,7 +631,16 @@ def _fuse_single_class_boxes(
         seeding_end = int(seed_positions[-1]) + 1 if len(seed_positions) else 0
 
     def visits() -> Iterator[np.intp]:
-        """Yield the rows to match, skipping late ones that can join nothing."""
+        """Yield the rows to match in confidence order.
+
+        Yields:
+            Rows through the last seed, followed by late candidates or the
+                unvisited suffix if the cache stops paying off.
+
+        Examples:
+            When only the first row can seed, it is yielded directly. The
+            remaining rows can be skipped if none overlaps its cluster.
+        """
         yield from visit_order[:seeding_end]
         late = visit_order[seeding_end:]
         if cluster_count == 0:
@@ -598,7 +654,19 @@ def _fuse_single_class_boxes(
         late_codes = None if source_codes is None else source_codes[late]
 
         def can_join(cluster: int, start: int) -> npt.NDArray[np.bool_]:
-            """Return whether each late row from `start` on may join `cluster`."""
+            """Find late rows whose overlap and source allow a match.
+
+            Args:
+                cluster: Index of an existing cluster.
+                start: First position in the late-row array to compare.
+
+            Returns:
+                Boolean array aligned with the suffix starting at `start`.
+
+            Examples:
+                A row above the overlap threshold is excluded when its source
+                has already contributed to the cluster.
+            """
             # IoU and IoS are symmetric, so the cluster takes the one box's place.
             overlaps = _box_overlap_one_to_many(
                 late_boxes[start:], fused_boxes[cluster], overlap_metric
@@ -748,7 +816,8 @@ def _box_weighted_fusion_clusters(
     Returns:
         A tuple `(fused_boxes, fused_scores, labels)` with shapes `(m, 4)`, `(m,)`
             and `(n,)`, sorted by descending fused score. `labels[i]` is the row,
-            in the returned arrays, of the cluster that input box `i` joined.
+            in the returned arrays, of the cluster that input box `i` joined, or
+            `-1` when the box was left out.
     """
     if box_weights not in ("confidence", "uniform"):
         raise ValueError(
@@ -1225,7 +1294,8 @@ def _oriented_box_weighted_fusion_clusters(
         A tuple `(fused_corners, fused_scores, labels)` with shapes `(m, 4, 2)`,
             `(m,)` and `(n,)`, sorted by descending fused score. A cluster of one
             box has its input corners, as float64. `labels[i]` is the row, in the
-            returned arrays, of the cluster that input box `i` joined.
+            returned arrays, of the cluster that input box `i` joined, or `-1`
+            when the box was left out.
     """
     if box_weights not in ("confidence", "uniform"):
         raise ValueError(

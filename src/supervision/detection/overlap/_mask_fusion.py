@@ -676,9 +676,9 @@ def _mask_weighted_fusion_clusters(
     Returns:
         A tuple `(fused_xyxy, fused_scores, labels, fused_masks)`. The first two have
             shapes `(m, 4)` and `(m,)` and are sorted by descending fused score;
-            `labels[i]` is the returned row of the cluster that input `i` joined;
-            `fused_masks[r]` is the fused mask of row `r`, or `None` when that
-            cluster holds a single mask.
+            `labels[i]` is the returned row of the cluster that input `i` joined,
+            or `-1` when the row was left out. `fused_masks[r]` is the fused mask of
+            row `r`, or `None` when that cluster holds a single mask.
     """
     if box_weights not in ("confidence", "uniform"):
         raise ValueError(

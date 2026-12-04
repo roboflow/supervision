@@ -1818,16 +1818,62 @@ def _assert_same_detections(first: Detections, second: Detections) -> None:
 class TestCanSeed:
     """`can_seed` limits which detections may start a cluster."""
 
+    def test_fuse_without_mask_supports_the_previous_override_signature(self) -> None:
+        """An inherited fuse call binds to an override written before can_seed."""
+
+        class LegacyDetections(Detections):
+            """Use the with_fusion signature from before can_seed was added."""
+
+            def with_fusion(  # type: ignore[override]
+                self,
+                threshold: float = 0.5,
+                class_agnostic: bool = False,
+                overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
+                overlap_on: OverlapOn | str | None = None,
+                num_models: int | None = None,
+                sources: npt.ArrayLike | None = None,
+                box_weights: FusionBoxWeights | str = FusionBoxWeights.CONFIDENCE,
+                source_weights: npt.ArrayLike | None = None,
+            ) -> Detections:
+                """Delegate using the previous positional argument layout."""
+                return super().with_fusion(
+                    threshold,
+                    class_agnostic,
+                    overlap_metric,
+                    overlap_on,
+                    num_models,
+                    sources,
+                    box_weights,
+                    source_weights,
+                )
+
+        detections = LegacyDetections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=float),
+            confidence=np.array([0.75]),
+            class_id=np.array([0]),
+        )
+
+        fused = LegacyDetections.fuse(detections)
+
+        np.testing.assert_array_equal(fused.confidence, [0.75])
+
     @pytest.mark.parametrize("kind", _GEOMETRIES)
-    def test_a_row_that_may_not_seed_joins_or_is_left_out(self, kind: str) -> None:
-        """A low row joins an existing cluster; one that matches none is in none."""
+    def test_non_seeds_count_in_confidence_only_when_matched(self, kind: str) -> None:
+        """A matched non-seed contributes to the fused confidence."""
         detections = _fusion_detections(kind, _SEEDED_RECTANGLES, _SEEDED_CONFIDENCE)
 
         fused = detections.with_fusion(can_seed=_SEEDS)
+
+        np.testing.assert_allclose(np.asarray(fused.confidence), [0.8, 0.7])
+
+    @pytest.mark.parametrize("kind", _GEOMETRIES)
+    def test_non_seeds_appear_in_groups_only_when_matched(self, kind: str) -> None:
+        """A matched non-seed joins a group and the unmatched one is absent."""
+        detections = _fusion_detections(kind, _SEEDED_RECTANGLES, _SEEDED_CONFIDENCE)
+
         groups = detections.fusion_groups(can_seed=_SEEDS)
 
         assert groups == [[1], [0, 2]]
-        np.testing.assert_allclose(np.asarray(fused.confidence), [0.8, 0.7])
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
     @pytest.mark.parametrize(
@@ -1844,10 +1890,10 @@ class TestCanSeed:
             ),
         ],
     )
-    def test_a_row_left_out_changes_no_cluster(
+    def test_removing_an_unmatched_row_preserves_these_clusters(
         self, kind: str, options: dict[str, Any]
     ) -> None:
-        """The result equals fusing the detections without the row left out."""
+        """For these ordinary-sized inputs, both variants produce the same result."""
         detections = _fusion_detections(kind, _SEEDED_RECTANGLES, _SEEDED_CONFIDENCE)
         without = detections.select(np.array([0, 1, 2]))
         reduced = dict(options)
@@ -1961,7 +2007,23 @@ class TestCanSeed:
             assert fused.mask.shape == (0, 30, 30)
         if kind == "oriented":
             assert np.shape(fused.data[ORIENTED_BOX_COORDINATES]) == (0, 4, 2)
-        assert detections.fusion_groups(can_seed=nothing, overlap_on=overlap_on) == []
+
+    @pytest.mark.parametrize("kind", _GEOMETRIES)
+    @pytest.mark.parametrize("overlap_on", [None, "box"])
+    @pytest.mark.parametrize("count", [1, 4])
+    def test_no_seed_gives_no_groups(
+        self, kind: str, overlap_on: str | None, count: int
+    ) -> None:
+        """Valid detections with no permitted seed are in no group."""
+        detections = _fusion_detections(
+            kind, _SEEDED_RECTANGLES[:count], _SEEDED_CONFIDENCE[:count]
+        )
+
+        groups = detections.fusion_groups(
+            can_seed=np.zeros(count, dtype=bool), overlap_on=overlap_on
+        )
+
+        assert groups == []
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
     def test_a_class_without_a_seed_disappears(self, kind: str) -> None:
@@ -2016,10 +2078,17 @@ class TestCanSeed:
         with pytest.raises(ValueError, match="can_seed must be one boolean"):
             detections.with_fusion(can_seed=can_seed)
 
-    def test_empty_detections_check_the_length_too(self) -> None:
-        """A mask for rows that do not exist is rejected, an empty one accepted."""
+    def test_empty_detections_accept_an_empty_mask(self) -> None:
+        """An empty Boolean sequence is a valid mask for zero input rows."""
         empty = Detections.empty()
 
-        assert len(empty.with_fusion(can_seed=[])) == 0
+        fused = empty.with_fusion(can_seed=[])
+
+        assert len(fused) == 0
+
+    def test_empty_detections_reject_a_nonempty_mask(self) -> None:
+        """A mask for rows that do not exist is rejected."""
+        empty = Detections.empty()
+
         with pytest.raises(ValueError, match="can_seed must be one boolean"):
-            empty.with_fusion(can_seed=np.array([True]))
+            empty.with_fusion(can_seed=[True])

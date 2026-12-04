@@ -91,7 +91,7 @@ fused = fused[fused.confidence > threshold]
 
 The other detections still join a cluster when one qualifies, so they count in its box and confidence, and are otherwise left out of the result and of `fusion_groups`. The booleans follow the detections of all inputs in argument order.
 
-When few detections may seed, fusion of axis-aligned boxes is much faster. Masks and oriented boxes accept the argument too. Because the clusters of weak detections are missing, a weak detection can join a different cluster than it would without `can_seed`, so the result is close to, but not always the same as, fusing everything and filtering afterwards.
+Axis-aligned fusion can be faster when most late detections do not match an existing cluster. Masks and oriented boxes accept the argument too. Because the clusters of weak detections are missing, a weak detection can join a different cluster than it would without `can_seed`, so the result is close to, but not always the same as, fusing everything and filtering afterwards.
 
 ## Tune the Fusion
 
