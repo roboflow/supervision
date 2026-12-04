@@ -1032,6 +1032,10 @@ def draw_text(
         ... )
         >>> scene.shape
         (100, 100, 3)
+        >>> transparent = np.zeros((100, 100, 4), dtype=np.uint8)
+        >>> result = draw_text(transparent, "A", Point(50, 50))
+        >>> bool(result[..., 3].any())
+        True
 
         ```
     """
@@ -1047,7 +1051,10 @@ def draw_text(
     def put_glyphs(
         destination: _UInt8Image, origin: tuple[int, int], color: tuple[int, ...]
     ) -> None:
-        """Rasterize the configured text into a scene or a glyph coverage mask."""
+        """Rasterize configured glyphs on a scene or coverage mask.
+
+        See the BGRA example in :func:`~supervision.draw.primitives.draw_text`.
+        """
         cv2.putText(
             img=destination,
             text=text,

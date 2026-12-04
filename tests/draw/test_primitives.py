@@ -413,6 +413,25 @@ class TestMapToDrawingCoordinates:
 
 class TestDrawImageSceneLayouts:
     @pytest.mark.parametrize(
+        ("opacity", "expected"),
+        [
+            pytest.param(0.0, (0, 0, 0), id="invisible"),
+            pytest.param(0.5, (100, 50, 1), id="half-opacity"),
+            pytest.param(1.0, (200, 100, 1), id="opaque"),
+        ],
+    )
+    def test_resized_overlay_uses_quantized_opacity(
+        self, opacity: float, expected: tuple[int, int, int]
+    ) -> None:
+        """Resize a single pixel and apply opacity to every destination pixel."""
+        scene = np.zeros((2, 2, 3), dtype=np.uint8)
+        overlay = np.array([[[200, 100, 1]]], dtype=np.uint8)
+
+        result = draw_image(scene, overlay, opacity=opacity, rect=Rect(0, 0, 2, 2))
+
+        np.testing.assert_array_equal(result, np.full((2, 2, 3), expected, np.uint8))
+
+    @pytest.mark.parametrize(
         "scene_shape", [pytest.param((6, 8), id="2d"), pytest.param((6, 8, 1), id="3d")]
     )
     def test_grayscale_scene_receives_image_luminance(
@@ -649,6 +668,15 @@ class TestDrawOnBgraScene:
                 np.broadcast_to(Color.RED.as_bgr(), (int(drawn.sum()), 3)),
                 atol=1,
             )
+
+    def test_clipped_text_updates_transparent_scene(self) -> None:
+        """Glyphs clipped at the left edge still update the BGRA scene."""
+        scene = np.zeros((40, 40, 4), dtype=np.uint8)
+
+        result = draw_text(scene, "A", Point(0, 20), Color.RED, text_scale=1.0)
+
+        assert result[..., 3].any()
+        assert not result[:, 30:, 3].any()
 
     @pytest.mark.skipif(
         not cv2._IS_CV2_AVAILABLE,

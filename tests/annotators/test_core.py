@@ -983,6 +983,47 @@ class TestTraceAnnotatorPendingTracks:
 class TestAnnotatorRoiAndStripOptimizations:
     """Tests covering ROI blending, strip halo, trace caching, and heatmap LUT."""
 
+    def test_halo_empty_mask_keeps_scene_unchanged(self) -> None:
+        """An empty detection mask leaves every scene pixel unchanged."""
+        scene = np.full((130, 8, 3), 42, dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 1, 1]], dtype=np.float32),
+            mask=np.zeros((1, 130, 8), dtype=bool),
+            class_id=np.array([0]),
+        )
+
+        result = HaloAnnotator(kernel_size=3).annotate(scene.copy(), detections)
+
+        np.testing.assert_array_equal(result, scene)
+
+    def test_heatmap_accumulates_across_frames(self) -> None:
+        """Repeated frames add heat to the same positions."""
+        annotator = HeatMapAnnotator(radius=2)
+        detections = _create_detections(xyxy=[[3, 3, 7, 7]])
+        first = np.zeros((12, 12, 3), dtype=np.uint8)
+        annotator.annotate(first.copy(), detections)
+        assert annotator.heat_mask is not None
+        previous = annotator.heat_mask.copy()
+        assert previous[7, 5] == 1
+
+        annotator.annotate(first.copy(), detections)
+
+        np.testing.assert_array_equal(annotator.heat_mask, previous * 2)
+
+    def test_heatmap_resets_on_resolution_change(self) -> None:
+        """A new frame size starts a fresh heat mask."""
+        annotator = HeatMapAnnotator(radius=2)
+        detections = _create_detections(xyxy=[[3, 3, 7, 7]])
+        annotator.annotate(np.zeros((12, 12, 3), dtype=np.uint8), detections)
+        assert annotator.heat_mask is not None
+        previous = annotator.heat_mask.copy()
+        assert previous[7, 5] == 1
+
+        annotator.annotate(np.zeros((14, 14, 3), dtype=np.uint8), detections)
+
+        np.testing.assert_array_equal(annotator.heat_mask[:12, :12], previous)
+        assert annotator.heat_mask.shape == (14, 14)
+
     @pytest.mark.parametrize("channels", [3, 4])
     def test_halo_annotator_spans_multiple_strips_with_empty_middle(
         self, channels: int

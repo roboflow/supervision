@@ -1160,6 +1160,20 @@ class HaloAnnotator(BaseAnnotator):
 
         Compute luminance from all three color channels before taking the blue channel
         as the halo color on grayscale scenes.
+
+        Example:
+            ```pycon
+            >>> scene = np.zeros((3, 4, 3), dtype=np.uint8)
+            >>> detections = Detections(
+            ...     xyxy=np.array([[1, 1, 2, 2]]),
+            ...     mask=np.zeros((1, 3, 4), dtype=bool),
+            ...     class_id=np.array([0]),
+            ... )
+            >>> colors, luminance = HaloAnnotator()._blur_masks(scene, detections, None)
+            >>> colors.shape, luminance.shape
+            ((3, 4, 3), (3, 4))
+
+            ```
         """
         is_gray = _is_single_channel(scene)
         mask_shape = (*scene.shape[:2], 3) if is_gray else scene.shape

@@ -433,6 +433,20 @@ def filtered_color_png(
 
 
 class TestFallbackColorPngRead:
+    def test_color_read_discards_low_bytes_and_reorders_channels(
+        self, tmp_path: Path
+    ) -> None:
+        """Color reads return the high bytes in BGR order without alpha."""
+        rgb = np.array([[[256, 32768, 65535, 129]]], dtype=np.uint16)
+        path = tmp_path / "rgba16.png"
+        path.write_bytes(_encode_png_16bit_color(rgb))
+
+        actual = _imread(str(path), _IMREAD_COLOR)
+
+        assert actual is not None
+        assert actual.dtype == np.uint8
+        np.testing.assert_array_equal(actual, [[[255, 128, 1]]])
+
     @pytest.mark.parametrize("channels", [3, 4])
     def test_round_trips_sixteen_bit_samples(
         self, tmp_path: Path, channels: int
