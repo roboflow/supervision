@@ -1,4 +1,3 @@
-import warnings
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -774,32 +773,6 @@ class TestDetectionDatasetAdd:
         assert len(dataset) == 0
         assert dataset.annotations == {}
 
-    def test_add_rejects_in_memory_dataset(self) -> None:
-        """Datasets holding deprecated in-memory images cannot be extended."""
-        with pytest.warns(SupervisionWarnings, match="deprecated"):
-            dataset = DetectionDataset(
-                classes=["dog"],
-                images={"img1.png": _create_image(fill_value=1)},
-                annotations={
-                    "img1.png": _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[0])
-                },
-            )
-
-        with pytest.raises(ValueError, match="in-memory images"):
-            dataset.add(
-                "img2.png", _create_detections(xyxy=[[5, 5, 20, 20]], class_id=[0])
-            )
-
-        assert dataset.classes == ["dog"]
-        assert dataset.image_paths == ["img1.png"]
-        assert dataset.annotations == {
-            "img1.png": _create_detections(
-                xyxy=[[0, 0, 10, 10]],
-                class_id=[0],
-                data={CLASS_NAME_DATA_FIELD: np.array(["dog"])},
-            )
-        }
-
     def test_added_images_export_and_reload_as_yolo(self, tmp_path: Path) -> None:
         """Images added from disk export to YOLO and load back with their boxes."""
         dataset = DetectionDataset.empty(classes=["cat", "dog"])
@@ -865,121 +838,25 @@ class TestDetectionDatasetAdd:
         )
 
 
-class TestDetectionDatasetInMemoryImages:
-    """Verify DetectionDataset keeps dict-provided images in memory (DAT-01)."""
+@pytest.mark.parametrize(
+    "images",
+    [
+        pytest.param({}, id="empty"),
+        pytest.param({"img1.png": _create_image(fill_value=1)}, id="one-image"),
+    ],
+)
+def test_detection_dataset_rejects_dict_images(
+    images: dict[str, npt.NDArray[np.uint8]],
+) -> None:
+    """A dict of in-memory images raises instead of silently dropping the pixels."""
+    annotations = {path: Detections.empty() for path in images}
 
-    @staticmethod
-    def _build_dataset(
-        images: dict[str, npt.NDArray[np.uint8]],
-    ) -> DetectionDataset:
-        annotations = {
-            path: _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[0])
-            for path in images
-        }
-        return DetectionDataset(classes=["dog"], images=images, annotations=annotations)
-
-    def test_getitem_returns_in_memory_image(self) -> None:
-        """Indexing a dict-constructed dataset returns the in-memory array."""
-        image = _create_image(fill_value=7)
-        dataset = self._build_dataset({"imgX.jpg": image})
-
-        image_path, loaded_image, _ = dataset[0]
-
-        assert image_path == "imgX.jpg"
-        np.testing.assert_array_equal(loaded_image, image)
-
-    def test_len_counts_in_memory_images(self) -> None:
-        """`len` of a dict-constructed dataset equals the number of provided images."""
-        images = {
-            "img1.jpg": _create_image(fill_value=1),
-            "img2.jpg": _create_image(fill_value=2),
-        }
-
-        dataset = self._build_dataset(images)
-
-        assert len(dataset) == 2
-
-    def test_merge_preserves_in_memory_pixel_access(self) -> None:
-        """Merging two in-memory datasets keeps pixel access without re-warning."""
-        image_1 = _create_image(fill_value=10)
-        image_2 = _create_image(fill_value=20)
-        with pytest.warns(SupervisionWarnings, match="deprecated"):
-            ds_1 = self._build_dataset({"img1.jpg": image_1})
-        with pytest.warns(SupervisionWarnings, match="deprecated"):
-            ds_2 = self._build_dataset({"img2.jpg": image_2})
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", SupervisionWarnings)
-            merged = DetectionDataset.merge([ds_1, ds_2])
-
-        assert len(merged) == 2
-        _, loaded_1, _ = merged[0]
-        _, loaded_2, _ = merged[1]
-        np.testing.assert_array_equal(loaded_1, image_1)
-        np.testing.assert_array_equal(loaded_2, image_2)
-
-    def test_split_preserves_in_memory_pixel_access_without_warning(self) -> None:
-        """Splitting an in-memory dataset keeps pixel access without re-warning."""
-        image_1 = _create_image(fill_value=11)
-        image_2 = _create_image(fill_value=22)
-        with pytest.warns(SupervisionWarnings, match="deprecated"):
-            dataset = self._build_dataset({"img1.jpg": image_1, "img2.jpg": image_2})
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", SupervisionWarnings)
-            train, test = dataset.split(split_ratio=0.5, shuffle=False)
-
-        assert train.image_paths == ["img1.jpg"]
-        assert test.image_paths == ["img2.jpg"]
-        _, loaded_train, _ = train[0]
-        _, loaded_test, _ = test[0]
-        np.testing.assert_array_equal(loaded_train, image_1)
-        np.testing.assert_array_equal(loaded_test, image_2)
-
-    def test_iteration_yields_in_memory_images(self) -> None:
-        """Iteration yields (path, image, annotation) with correct pixels."""
-        images = {
-            "img1.jpg": _create_image(fill_value=1),
-            "img2.jpg": _create_image(fill_value=2),
-        }
-        dataset = self._build_dataset(images)
-
-        entries = list(dataset)
-
-        assert [path for path, _, _ in entries] == ["img1.jpg", "img2.jpg"]
-        for image_path, loaded_image, annotation in entries:
-            np.testing.assert_array_equal(loaded_image, images[image_path])
-            assert annotation is dataset.annotations[image_path]
-
-    def test_dict_input_emits_deprecation_warning(self) -> None:
-        """Passing a dict of images emits the SupervisionWarnings deprecation notice."""
-        with pytest.warns(SupervisionWarnings, match="deprecated"):
-            self._build_dataset({"img1.jpg": _create_image(fill_value=3)})
-
-    def test_eq_reflexive_in_memory(self) -> None:
-        """In-memory dataset equals itself (reflexive __eq__ via pixel comparison)."""
-        images = {
-            "img1.jpg": _create_image(fill_value=1),
-            "img2.jpg": _create_image(fill_value=2),
-        }
-        dataset = self._build_dataset(images)
-
-        assert dataset == dataset
-
-    def test_eq_same_pixels_returns_true(self) -> None:
-        """Two in-memory datasets with identical images and annotations are equal."""
-        images = {"img1.jpg": _create_image(fill_value=5)}
-        ds_a = self._build_dataset(images)
-        ds_b = self._build_dataset(dict(images))
-
-        assert ds_a == ds_b
-
-    def test_eq_different_pixels_returns_false(self) -> None:
-        """In-memory datasets with different pixel data are not equal."""
-        ds_a = self._build_dataset({"img1.jpg": _create_image(fill_value=1)})
-        ds_b = self._build_dataset({"img1.jpg": _create_image(fill_value=2)})
-
-        assert ds_a != ds_b
+    with pytest.raises(TypeError, match=r"removed in `0\.33\.0`"):
+        DetectionDataset(
+            classes=["dog"],
+            images=images,  # type: ignore[arg-type]
+            annotations=annotations,
+        )
 
 
 @pytest.mark.parametrize(
@@ -1073,9 +950,8 @@ class TestDatasetEqualityContracts:
             pytest.param((4, 4), id="grayscale"),
         ],
     )
-    @pytest.mark.parametrize("dataset_type", ["detection", "classification"])
     def test_in_memory_images_of_different_shapes(
-        self, dataset_type: str, second_shape: tuple[int, ...]
+        self, second_shape: tuple[int, ...]
     ) -> None:
         """In-memory images of different shapes compare image by image."""
         images = {
@@ -1086,15 +962,8 @@ class TestDatasetEqualityContracts:
 
         def build(
             images: dict[str, npt.NDArray[np.uint8]],
-        ) -> DetectionDataset | ClassificationDataset:
-            """Build the parametrized dataset type from in-memory images."""
-            if dataset_type == "detection":
-                with pytest.warns(SupervisionWarnings, match="deprecated"):
-                    return DetectionDataset(
-                        classes=["dog"],
-                        images=images,
-                        annotations={path: Detections.empty() for path in images},
-                    )
+        ) -> ClassificationDataset:
+            """Build a classification dataset from in-memory images."""
             annotations = {
                 path: Classifications(class_id=np.array([0])) for path in images
             }

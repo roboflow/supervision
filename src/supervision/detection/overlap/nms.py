@@ -29,7 +29,6 @@ from supervision.detection.shapes.compact_mask import CompactMask, _compact_mask
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,
-    warn_deprecated,
 )
 
 _Candidate = TypeVar("_Candidate")
@@ -687,9 +686,8 @@ def mask_non_max_merge(
     predictions: npt.NDArray[np.floating],
     masks: npt.NDArray[Any] | CompactMask,
     iou_threshold: float = 0.5,
-    *args: Any,
+    *,
     overlap_metric: OverlapMetric = OverlapMetric.IOU,
-    mask_dimension: int = 640,
 ) -> list[list[int]]:
     """Perform Non-Maximum Merging (NMM) on segmentation predictions.
 
@@ -704,10 +702,7 @@ def mask_non_max_merge(
         iou_threshold: The intersection-over-union threshold
             to use for non-maximum merging.
         overlap_metric: Metric used to compute the degree of overlap
-            between pairs of masks (e.g., IoU, IoS).
-        mask_dimension: Deprecated in `0.30.0`, removed in `0.33.0`. No longer
-            used; the parameter is silently ignored. Passing `mask_dimension`
-            positionally emits a deprecation warning.
+            between pairs of masks (e.g., IoU, IoS). Keyword-only.
 
     Returns:
         A list of groups of prediction indices. Each inner list contains
@@ -718,7 +713,6 @@ def mask_non_max_merge(
     Raises:
         ValueError: If `iou_threshold` is not within the closed range
             from `0` to `1`.
-        TypeError: If more than five positional arguments are passed.
 
     Examples:
         ```pycon
@@ -737,30 +731,6 @@ def mask_non_max_merge(
     """
 
     _validate_iou_threshold(iou_threshold)
-    if len(args) > 2:
-        raise TypeError(
-            "mask_non_max_merge accepts at most five positional arguments. "
-            "Pass overlap_metric and mask_dimension by keyword."
-        )
-    if args:
-        warn_deprecated(
-            "Passing `overlap_metric` or `mask_dimension` positionally to "
-            "`mask_non_max_merge` is deprecated in `0.30.0` and will be removed "
-            "in `0.33.0`. Pass them by keyword instead."
-        )
-        first = args[0]
-        if isinstance(first, OverlapMetric):
-            overlap_metric = first
-        else:
-            mask_dimension = cast(int, first)
-        if len(args) == 2:
-            second = args[1]
-            if isinstance(first, OverlapMetric):
-                mask_dimension = cast(int, second)
-            else:
-                overlap_metric = cast(OverlapMetric, second)
-
-    del mask_dimension
 
     def group_within(global_indices: npt.NDArray[np.int_]) -> list[list[int]]:
         if isinstance(masks, CompactMask):
