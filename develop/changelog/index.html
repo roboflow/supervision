@@ -4807,7 +4807,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>sv.PolygonZone.occupancy_ratio</code> now accepts an optional <code>coord_transform</code> parameter matching the existing API on <code>trigger</code>. When provided, each detection's footprint is mapped into the zone's reference frame via <code>coord_transform.rel_to_abs</code> before the pixel intersection is computed, so occupancy can be measured correctly when the camera has moved between frames. Bounding boxes and oriented boxes are both transformed corner-by-corner and rasterized as polygons. Segmentation masks raise <code>NotImplementedError</code> when a transform is given; drop the mask to fall back to oriented boxes or bounding boxes, or warp the mask into the zone's reference frame first. (<a href="https://github.com/roboflow/supervision/pull/3120">#3120</a>)</p>
 </li>
 <li>
-<p><code>sv.Detections.from_inference</code> parses native <code>oriented-object-detection</code> responses into ordered float corners, frozen class heading capabilities and stable detection IDs. Native NMS preserves selected rows; native NMM retains the highest-confidence contributor's exact shape and front instead of attaching its heading to a refitted rectangle. <code>oriented-object-detection</code> payloads missing <code>class_heading</code> or a non-empty string <code>detection_id</code> per prediction, or whose <code>class_heading</code> values are not bools or whose per-prediction <code>heading</code> disagrees with them, now raise <code>ValueError</code> instead of taking the generic path. <code>sv.InferenceSlicer</code> updates supplied image-dimensions metadata to the full-image frame alongside the translated geometry and retains native metadata and typed arrays when every tile is empty. (<a href="https://github.com/roboflow/supervision/pull/2835">#2835</a>)</p>
+<p><code>sv.Detections.from_inference</code> parses native <code>oriented-object-detection</code> responses into ordered float corners, frozen class heading capabilities and stable detection IDs. Native NMS preserves selected rows; native NMM retains the highest-confidence contributor's exact shape and front instead of attaching its heading to a refitted rectangle. <code>oriented-object-detection</code> payloads that carry <code>class_heading</code> raise <code>ValueError</code> when its values are not bools, a per-prediction <code>heading</code> disagrees with them or a prediction lacks a non-empty string <code>detection_id</code>. Payloads without <code>class_heading</code> still take the generic path, now with a deprecation warning; that fallback is deprecated in <code>supervision-0.33.0</code> and removed in <code>supervision-0.36.0</code>. A missing <code>predictions</code> field returns empty detections on that path. <code>sv.InferenceSlicer</code> updates supplied image-dimensions metadata to the full-image frame alongside the translated geometry and retains native metadata and typed arrays when every tile is empty. (<a href="https://github.com/roboflow/supervision/pull/2835">#2835</a>, <a href="https://github.com/roboflow/supervision/pull/3156">#3156</a>)</p>
 </li>
 <li>
 <p>Compact-mask NMM uses a bounded dense union for fragmented, mixed-complexity and shallow wide masks, including full-image crops within the pixel budget. Candidate unions also avoid copying matched RLE buffers. This reduces temporary memory while preserving detection grouping, mask pixels and metadata. (<a href="https://github.com/roboflow/supervision/pull/3117">#3117</a>)</p>
@@ -7498,7 +7498,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 5, 2026 00:48:25 UTC">December 5, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 5, 2026 00:56:41 UTC">December 5, 2026</span>
   </span>
 
     
@@ -7550,7 +7550,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog.md" class="md-author md-author--more">
-            +36
+            +35
           </a>
         
       
