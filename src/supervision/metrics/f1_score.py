@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -20,6 +21,7 @@ from supervision.metrics._confusion_matrix import (
 )
 from supervision.metrics.core import (
     AveragingMethod,
+    ConfidenceThresholdResult,
     MetricResult,
     MetricTarget,
     PlotDetails,
@@ -148,6 +150,79 @@ class F1Score(_ConfusionMatrixMetric["F1ScoreResult"]):
         result.large_objects = large
 
         return result
+
+    def optimize_confidence_threshold(
+        self,
+        iou_threshold: float = 0.5,
+        thresholds: Sequence[float] | npt.NDArray[np.floating] | None = None,
+    ) -> ConfidenceThresholdResult:
+        """Find the confidence cutoff maximizing accumulated F1 score.
+
+        Args:
+            iou_threshold: IoU matching threshold in ``(0, 1]``. Defaults to
+                ``0.5``.
+            thresholds: Optional candidate confidence cutoffs. When ``None``,
+                every distinct finite observed prediction confidence is evaluated
+                (crowd/ignore predictions included), or ``[0.0]`` when there is
+                none. Non-finite confidences are never candidates: a NaN
+                prediction is never kept, ``+inf`` is kept at every cutoff and
+                ``-inf`` never.
+
+        Returns:
+            :class:`~supervision.metrics.core.ConfidenceThresholdResult` with
+            the optimal cutoff, score curve, and per-class thresholds.
+
+        Raises:
+            ValueError: If ``iou_threshold`` is a boolean, non-numeric, outside
+                ``(0, 1]`` or rounds to 0 in float32; if ``thresholds`` is empty,
+                of boolean dtype, not 1-D or non-finite; if non-empty predictions
+                lack ``class_id`` or ``confidence``; if targets are non-empty and
+                they or the predictions, even empty ones, lack ``class_id``; or if
+                non-empty predictions or targets lack masks under
+                :attr:`~supervision.metrics.core.MetricTarget.MASKS`, or oriented
+                corners shaped ``(N, 4, 2)`` under
+                :attr:`~supervision.metrics.core.MetricTarget.ORIENTED_BOUNDING_BOXES`.
+
+        Note:
+            The sweep keeps one target-by-prediction IoU matrix per stored image
+            until it returns, so its memory grows with ``targets * predictions``
+            summed over all images.
+
+            The score at a cutoff matches
+            :meth:`~supervision.metrics.f1_score.F1Score.compute`, run on the
+            predictions with ``confidence >= cutoff``, at the same IoU level for
+            ``WEIGHTED`` and ``MICRO`` averaging. Under ``MACRO`` it can differ for
+            a class with no scored targets whose kept predictions are all
+            crowd/ignore-absorbed at ``iou_threshold``.
+
+        Example:
+            ```pycon
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> from supervision.metrics import F1Score
+            >>> predictions = sv.Detections(
+            ...     xyxy=np.array([[0, 0, 10, 10], [50, 50, 60, 60]]),
+            ...     confidence=np.array([0.9, 0.3]),
+            ...     class_id=np.array([0, 0]),
+            ... )
+            >>> targets = sv.Detections(
+            ...     xyxy=np.array([[0, 0, 10, 10]]),
+            ...     class_id=np.array([0]),
+            ... )
+            >>> opt = (
+            ...     F1Score()
+            ...     .update(predictions, targets)
+            ...     .optimize_confidence_threshold()
+            ... )
+            >>> round(opt.threshold, 2), round(opt.score, 2)
+            (0.9, 1.0)
+
+            ```
+        """
+        return self._optimize_confidence_threshold(
+            iou_threshold=iou_threshold,
+            thresholds=thresholds,
+        )
 
     def _score_from_confusion_matrix(
         self, confusion_matrix: npt.NDArray[np.float64]

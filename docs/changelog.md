@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- Added confidence threshold optimization via `optimize_confidence_threshold()` on `sv.metrics.F1Score`, `sv.metrics.Precision`, and `sv.metrics.Recall`, returning a `sv.metrics.ConfidenceThresholdResult` with the optimal global cutoff, per-class optimal cutoffs, threshold sweep curve, `.to_pandas()`, and `.plot()`. Supports boxes, masks (including `CompactMask`), and oriented bounding boxes across all averaging methods. ([#3145](https://github.com/roboflow/supervision/pull/3145))
+
 - The OpenCV development dependency groups are capped below 5.1. CI compares the `supervision._cv2` fallbacks against OpenCV 5.0, and parity with 5.1 is still pending. On macOS arm64, `uint8` bilinear resize and encoding of boolean images differ from OpenCV 5.1. ([#3158](https://github.com/roboflow/supervision/pull/3158))
 
 - Added `return_groups` to `sv.Detections.with_fusion` and `sv.Detections.fuse`: with `True`, they return the fused detections together with the input rows behind each one, as `sv.Detections.fusion_groups` lists them, from one clustering run instead of two. It is `False` by default. ([#3157](https://github.com/roboflow/supervision/pull/3157))
