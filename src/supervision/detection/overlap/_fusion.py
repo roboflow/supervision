@@ -975,7 +975,8 @@ def _fuse_by_class(
     the sum never exceeds the largest member score and stays finite.
 
     Args:
-        geometry: Validated boxes `(n, 4)` or corners `(n, 4, 2)` with `n >= 1`.
+        geometry: Validated boxes `(n, 4)`, corners `(n, 4, 2)`, or mask row IDs
+            `(n,)`, with `n >= 1`.
         scores: Validated confidence scores, shape `(n,)`.
         categories: Class ids, shape `(n,)`, or `None` to fuse across classes.
         iou_threshold: Overlap that a box must strictly exceed to join a cluster.
@@ -1003,6 +1004,15 @@ def _fuse_by_class(
         categories = np.zeros(box_count)
     else:
         _validate_fusion_class_ids(categories)
+    if can_seed is not None and not np.any(can_seed):
+        # Mask fusion passes row IDs but its kernel returns axis-aligned boxes.
+        empty_shape = (0, 4) if geometry.ndim == 1 else (0, *geometry.shape[1:])
+        return (
+            np.empty(empty_shape, dtype=geometry_dtype),
+            np.empty(0, dtype=score_dtype),
+            np.full(box_count, -1, dtype=np.int64),
+            np.empty(0, dtype=np.intp),
+        )
     unique_class_ids, class_positions = np.unique(categories, return_inverse=True)
     source_factors = None
     factor_total = 1.0
@@ -1017,10 +1027,7 @@ def _fuse_by_class(
     cluster_offset = 0
     fused_classes = np.arange(len(unique_class_ids))
     if can_seed is not None:
-        # One class still runs when none has a seed, because its empty result
-        # gives the outputs their shapes.
-        seeded_classes = np.unique(class_positions[can_seed])
-        fused_classes = seeded_classes if len(seeded_classes) else fused_classes[:1]
+        fused_classes = np.unique(class_positions[can_seed])
     for class_position in fused_classes:
         in_class = np.flatnonzero(class_positions == class_position)
         class_sources = None if sources is None else sources[in_class]

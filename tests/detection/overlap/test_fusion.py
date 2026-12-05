@@ -14,6 +14,7 @@ from supervision.detection.overlap._fusion import (
     _box_weighted_fusion_clusters,
     _oriented_box_weighted_fusion_clusters,
 )
+from supervision.detection.overlap._mask_fusion import _mask_weighted_fusion_clusters
 from supervision.detection.overlap.iou import OverlapMetric, _box_overlap_float64
 
 
@@ -508,6 +509,62 @@ class TestSeedlessClasses:
 
         assert class_sizes == [2]
         assert labels[[0, 3, 4, 5]].tolist() == [-1, -1, -1, -1]
+
+    @pytest.mark.parametrize(
+        ("geometry_shape", "expected_shape"),
+        [
+            pytest.param((2,), (0, 4), id="mask-row-ids"),
+            pytest.param((2, 4), (0, 4), id="boxes"),
+            pytest.param((2, 4, 2), (0, 4, 2), id="oriented-boxes"),
+        ],
+    )
+    def test_all_seedless_classes_skip_kernel(
+        self, geometry_shape: tuple[int, ...], expected_shape: tuple[int, ...]
+    ) -> None:
+        """All-false seeds return empty outputs without calling the class kernel."""
+
+        def unexpected_kernel(*args: Any, **kwargs: Any) -> Any:
+            """Fail if the driver invokes the class kernel."""
+            raise AssertionError("seedless class kernel was called")
+
+        geometry, scores, labels, order = _fusion._fuse_by_class(
+            np.zeros(geometry_shape),
+            np.array([0.9, 0.8]),
+            np.array([0, 1]),
+            0.5,
+            OverlapMetric.IOU,
+            None,
+            np.float32,
+            np.float64,
+            None,
+            "confidence",
+            unexpected_kernel,
+            can_seed=np.array([False, False]),
+        )
+
+        assert geometry.shape == expected_shape
+        assert geometry.dtype == np.float64
+        assert scores.shape == (0,)
+        assert scores.dtype == np.float32
+        np.testing.assert_array_equal(labels, [-1, -1])
+        assert order.shape == (0,)
+
+    def test_seedless_masks_return_empty_boxes_and_masks(self) -> None:
+        """All-false mask seeds return empty boxes and leave every row out."""
+        boxes, scores, labels, masks = _mask_weighted_fusion_clusters(
+            np.array([[0.0, 0.0, 2.0, 2.0], [1.0, 1.0, 3.0, 3.0]]),
+            np.array([0.9, 0.8]),
+            np.array([0, 1]),
+            0.5,
+            OverlapMetric.IOU,
+            np.ones((2, 4, 4), dtype=bool),
+            can_seed=np.array([False, False]),
+        )
+
+        assert boxes.shape == (0, 4)
+        assert scores.shape == (0,)
+        np.testing.assert_array_equal(labels, [-1, -1])
+        assert masks == []
 
     @pytest.mark.parametrize("geometry", ["boxes", "oriented"])
     @pytest.mark.parametrize(
