@@ -31,7 +31,7 @@ For a walkthrough from index masks and dense stacks to compact masks, including 
 
 <!-- keep in sync: examples/compact_mask/README.md, "Summary" table (FHD-200-50%-v600) and "Sample results (macOS, Apple M4 Max, REPS=4)" matrix (min/max ranges, 8192×8192 figures). When either changes, update the other. -->
 
-Measured on an Apple M4 Max, with every result checked to be pixel-identical to the dense path. The first table is a hard case: 200 objects on a 1920×1080 frame, each mask filling about 50% of the frame, with complex 600-vertex outlines. Sparser scenes and larger images do better.
+Measured on an Apple M4 Max. Every executed benchmark check matched the dense path; mask IoU is checked on the first 10 masks of each scenario only, within `1e-4`. The first table is a hard case: 200 objects on a 1920×1080 frame, each mask filling about 50% of the frame, with complex 600-vertex outlines. Sparser scenes and larger images do better.
 
 | Operation                      | Dense     | Compact      | Gain       |
 | ------------------------------ | --------- | ------------ | ---------- |
