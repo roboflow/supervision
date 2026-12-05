@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.process_video` raises `ValueError` when the input and output paths refer to the same file, preserving the source video. ([#3165](https://github.com/roboflow/supervision/pull/3165))
+
 - `sv.scale_image` preserves exactly represented fractional dimensions just below an integer instead of rounding them up, and accepts fractional NumPy scalar factors with NumPy 1.x. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
 - `sv.PolygonZone.occupancy_ratio` preserves the pixel boundary of a transformed box even when its finite coordinates are too large for pixel-sized differences in `float64`. ([#3160](https://github.com/roboflow/supervision/pull/3160))
