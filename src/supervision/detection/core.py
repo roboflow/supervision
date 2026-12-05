@@ -107,7 +107,10 @@ from supervision.detection.shapes.converters import (
 from supervision.detection.shapes.masks import (
     calculate_masks_centroids,
 )
-from supervision.detection.shapes.native_obb import _parse_native_obb_result
+from supervision.detection.shapes.native_obb import (
+    _is_native_obb_result,
+    _parse_native_obb_result,
+)
 from supervision.geometry.core import Position
 from supervision.utils.internal import (
     SupervisionWarnings,
@@ -896,11 +899,14 @@ class Detections:
                 direction is the native front axis; ordered width and height are
                 never canonicalized. Frozen capabilities are retained in
                 `metadata["class_heading"]`. Missing direction is an error.
+                A response without a `class_heading` key is parsed as ordinary
+                detections with a deprecation warning; this fallback is removed in
+                `0.36.0`.
 
         Raises:
-            ValueError: If an `oriented-object-detection` response has no
-                `class_heading` dict of class names to booleans, or a prediction
-                `heading` is not the boolean that its class maps to.
+            ValueError: If an `oriented-object-detection` response carries a
+                `class_heading` that is not a dict of class names to booleans, or
+                a prediction `heading` is not the boolean that its class maps to.
             ValueError: If native `predictions` is not a list (or tuple) of
                 objects, or a native prediction lacks `class`, `class_id`,
                 `confidence`, `obb` or a non-empty string `detection_id`.
@@ -935,10 +941,7 @@ class Detections:
             roboflow_result = roboflow_result.dict(exclude_none=True, by_alias=True)
         elif hasattr(roboflow_result, "json"):
             roboflow_result = roboflow_result.json()
-        if (
-            isinstance(roboflow_result, dict)
-            and roboflow_result.get("task_type") == "oriented-object-detection"
-        ):
+        if isinstance(roboflow_result, dict) and _is_native_obb_result(roboflow_result):
             (
                 native_xyxy,
                 native_confidence,
