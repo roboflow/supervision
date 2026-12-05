@@ -7,23 +7,23 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- `sv.InferenceSlicer` drops tracker IDs before merging when only some non-empty tiles provide them and warns once per slicer instance.
+- `sv.InferenceSlicer` drops tracker IDs before merging when only some non-empty tiles provide them and warns once per slicer instance. ([#3159](https://github.com/roboflow/supervision/pull/3159))
 
-- `sv.Detections.with_nms`, `sv.Detections.with_nmm` and `sv.Detections.with_soft_nms` no longer treat two integer `class_id` values above `2**53` as one class when comparing masks or oriented boxes.
+- `sv.Detections.with_nms`, `sv.Detections.with_nmm` and `sv.Detections.with_soft_nms` no longer treat two integer `class_id` values above `2**53` as one class when comparing masks or oriented boxes. ([#3159](https://github.com/roboflow/supervision/pull/3159))
 
-- `sv.CompactMask.from_coco_rle(..., resize=True)` and the run-space resize in `sv.Detections.from_inference(..., compact_masks=True)` merge adjacent sampled runs before copying them into target columns and expand those columns in blocks to limit temporary memory for fragmented masks.
+- `sv.CompactMask.from_coco_rle(..., resize=True)` and the run-space resize in `sv.Detections.from_inference(..., compact_masks=True)` merge adjacent sampled runs before copying them into target columns and expand those columns in blocks to limit temporary memory for fragmented masks. ([#3159](https://github.com/roboflow/supervision/pull/3159))
 
-- `sv.mask_iou_batch` and mask NMS/NMM preserve exact union pixel counts in float32 through `2**24` pixels per mask, including cases above `2**23` where adding the input areas first could round the count. Larger masks use float64 counts.
+- `sv.mask_iou_batch` and mask NMS/NMM preserve exact union pixel counts in float32 through `2**24` pixels per mask, including cases above `2**23` where adding the input areas first could round the count. Larger masks use float64 counts. ([#3159](https://github.com/roboflow/supervision/pull/3159))
 
-- `sv.mask_iou_batch` with bit-packed boolean masks counts the column index of the detection masks toward `memory_limit` and no longer makes a third packed copy while reducing them.
+- `sv.mask_iou_batch` with bit-packed boolean masks counts the column index of the detection masks toward `memory_limit` and no longer makes a third packed copy while reducing them. ([#3159](https://github.com/roboflow/supervision/pull/3159))
 
-- Union of `sv.CompactMask` groups checks the exact foreground interval count before taking the dense path, so sparse masks such as a single line in a loose crop can stay in run space.
+- Union of `sv.CompactMask` groups checks the exact foreground interval count before taking the dense path, so sparse masks such as a single line in a loose crop can stay in run space. ([#3159](https://github.com/roboflow/supervision/pull/3159))
 
-- `sv.InferenceSlicer` on a windowed raster no longer returns a tile as `metadata["source_image"]`, and a callback that reuses its native oriented-box result and changes its `class_heading` map in place now raises the conflict error.
+- `sv.InferenceSlicer` on a windowed raster no longer returns a tile as `metadata["source_image"]`, and a callback that reuses its native oriented-box result and changes its `class_heading` map in place now raises the conflict error. ([#3159](https://github.com/roboflow/supervision/pull/3159))
 
-- Native `oriented-object-detection` responses whose `class_heading` has a non-string class name now raise `ValueError`.
+- Native `oriented-object-detection` responses whose `class_heading` has a non-string class name now raise `ValueError`. ([#3159](https://github.com/roboflow/supervision/pull/3159))
 
-- `sv.Detections.from_inference(..., compact_masks=True)` preserves masks from image-sized RLE on sides longer than 32768 pixels by decoding them densely and compacting the full-frame result.
+- `sv.Detections.from_inference(..., compact_masks=True)` preserves masks from image-sized RLE on sides longer than 32768 pixels by decoding them densely and compacting the full-frame result. ([#3159](https://github.com/roboflow/supervision/pull/3159))
 
 - Added `return_groups` to `sv.Detections.with_fusion` and `sv.Detections.fuse`: with `True`, they return the fused detections together with the input rows behind each one, as `sv.Detections.fusion_groups` lists them, from one clustering run instead of two. It is `False` by default. ([#3157](https://github.com/roboflow/supervision/pull/3157))
 
