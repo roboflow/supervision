@@ -363,6 +363,9 @@ def box_iou_batch(
     `boxes_detection` pairs. Returns a matrix of overlap values in range
     `[0, 1]`, matching each box from the first batch to each from the second.
 
+    Bounding boxes whose summed areas overflow `float64`, such as squares with
+    side lengths near `1e154`, are unsupported and can produce unreliable IoU scores.
+
     Args:
         boxes_true: Array of reference boxes in
             shape `(N, 4)` as `(x_min, y_min, x_max, y_max)`.

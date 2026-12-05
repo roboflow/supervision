@@ -1,3 +1,5 @@
+"""Test tiled inference and translation of per-tile detections."""
+
 import threading
 import warnings
 from collections.abc import Callable
@@ -8,7 +10,11 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from supervision.config import ORIENTED_BOX_COORDINATES, SOURCE_IMAGE_METADATA_FIELD
+from supervision.config import (
+    NATIVE_OBB_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
+    SOURCE_IMAGE_METADATA_FIELD,
+)
 from supervision.detection.core import Detections
 from supervision.detection.inference.inference_slicer import (
     InferenceSlicer,
@@ -16,6 +22,90 @@ from supervision.detection.inference.inference_slicer import (
 )
 from supervision.detection.overlap.iou import OverlapFilter
 from supervision.utils.internal import SupervisionWarnings
+
+
+@pytest.fixture(params=["axis-aligned", "native-obb"])
+def tracker_tile(request: pytest.FixtureRequest) -> Detections:
+    """Provide one detection in either geometry for the tracker ID test."""
+    if request.param == "axis-aligned":
+        return Detections(xyxy=np.array([[4, 5, 12, 11]]))
+    return Detections.from_inference(
+        {
+            "task_type": "oriented-object-detection",
+            "class_heading": {"plane": True},
+            "image": {"width": 32, "height": 32},
+            "predictions": [
+                {
+                    "obb": [8.0, 8.0, 8.0, 6.0, 0.0],
+                    "class": "plane",
+                    "class_id": 7,
+                    "confidence": 0.8,
+                    "heading": True,
+                    "detection_id": "plane-0",
+                }
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("second_tracker_id", "expected_tracker_ids"),
+    [
+        pytest.param(None, None, id="mixed-ids"),
+        pytest.param(22, [11, 22], id="uniform-presence-with-empty-tile"),
+    ],
+)
+def test_inference_slicer_tracker_ids(
+    tracker_tile: Detections,
+    second_tracker_id: int | None,
+    expected_tracker_ids: list[int] | None,
+) -> None:
+    """Mixed IDs warn once while uniform IDs survive an empty tile."""
+    image = np.zeros((32, 96, 3), dtype=np.uint8)
+    image[:, 32:64, 0] = 1
+    image[:, 64:, 0] = 2
+    first = tracker_tile
+    second = first[:]
+    empty = first[:0]
+    first.tracker_id = np.array([11])
+    second.tracker_id = (
+        None if second_tracker_id is None else np.array([second_tracker_id])
+    )
+    tiles = [first, second, empty]
+
+    def callback(tile: np.ndarray) -> Detections:
+        """Return the retained detections associated with this tile."""
+        return tiles[int(tile[0, 0, 0])]
+
+    slicer = InferenceSlicer(
+        callback=callback,
+        slice_wh=32,
+        overlap_wh=0,
+        overlap_filter=OverlapFilter.KEEP_ALL,
+    )
+    warning_message = (
+        "InferenceSlicer dropped tracker IDs because some non-empty slices "
+        "did not provide tracker_id."
+    )
+    expected_warnings = (
+        [(SupervisionWarnings, warning_message)] if expected_tracker_ids is None else []
+    )
+
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("always", SupervisionWarnings)
+        results = [slicer(image) for _ in range(2)]
+
+    assert [len(result) for result in results] == [2, 2]
+    assert [
+        None if result.tracker_id is None else result.tracker_id.tolist()
+        for result in results
+    ] == [expected_tracker_ids] * 2
+    assert [result.metadata.get(NATIVE_OBB_DATA_FIELD) for result in results] == [
+        first.metadata.get(NATIVE_OBB_DATA_FIELD)
+    ] * 2
+    observed_warnings = [(item.category, str(item.message)) for item in recorded]
+    assert observed_warnings == expected_warnings
+    np.testing.assert_array_equal(first.tracker_id, [11])
 
 
 @pytest.fixture

@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.InferenceSlicer` drops tracker IDs before merging when only some non-empty tiles provide them and warns once per slicer instance.
+
 - `sv.Detections.with_nms`, `sv.Detections.with_nmm` and `sv.Detections.with_soft_nms` no longer treat two integer `class_id` values above `2**53` as one class when comparing masks or oriented boxes.
 
 - `sv.CompactMask.from_coco_rle(..., resize=True)` and the run-space resize in `sv.Detections.from_inference(..., compact_masks=True)` merge adjacent sampled runs before copying them into target columns and expand those columns in blocks to limit temporary memory for fragmented masks.
