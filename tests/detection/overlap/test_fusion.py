@@ -14,6 +14,7 @@ from supervision.detection.overlap._fusion import (
     _box_weighted_fusion_clusters,
     _oriented_box_weighted_fusion_clusters,
 )
+from supervision.detection.overlap._mask_fusion import _mask_weighted_fusion_clusters
 from supervision.detection.overlap.iou import OverlapMetric, _box_overlap_float64
 
 
@@ -390,6 +391,215 @@ class TestSeededShortcut:
         for shortcut, every_row in zip(*results):
             np.testing.assert_array_equal(shortcut, every_row)
         assert np.any(results[0][2] < 0)
+
+
+class TestMatchingInPythonFloats:
+    """Comparing few clusters in Python floats picks what the NumPy call picks."""
+
+    @pytest.mark.parametrize(
+        "box",
+        [
+            pytest.param((0.0, 0.0, 10.0, 10.0), id="tie-between-identical-clusters"),
+            pytest.param((10.0, 0.0, 20.0, 10.0), id="touching-edge"),
+            pytest.param((100.0, 100.0, 110.0, 110.0), id="disjoint"),
+            pytest.param((5.0, 5.0, 5.0, 5.0), id="zero-area-point"),
+            pytest.param((0.0, 0.0, 1e200, 1e200), id="overflowing-area"),
+        ],
+    )
+    @pytest.mark.parametrize("iou_threshold", [0.0, 0.5, 1.0])
+    @pytest.mark.parametrize(
+        "eligible",
+        [
+            pytest.param(None, id="all-eligible"),
+            pytest.param((False, True, True, True), id="first-full"),
+            pytest.param((False, False, False, False), id="none-eligible"),
+        ],
+    )
+    def test_picks_the_same_cluster_on_edge_cases(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        box: tuple[float, float, float, float],
+        iou_threshold: float,
+        eligible: tuple[bool, ...] | None,
+    ) -> None:
+        """Ties, empty intersections, overflow and full clusters give the same pick."""
+        clusters = np.array(
+            [
+                [0.0, 0.0, 10.0, 10.0],
+                [0.0, 0.0, 10.0, 10.0],
+                [5.0, 5.0, 5.0, 5.0],
+                [0.0, 0.0, 1e200, 1e200],
+            ]
+        )
+        candidate = np.array(box)
+        allowed = None if eligible is None else np.array(eligible)
+
+        picks = []
+        for max_clusters in (0, len(clusters)):
+            monkeypatch.setattr(_fusion, "_SCALAR_MATCH_MAX_CLUSTERS", max_clusters)
+            with np.errstate(over="ignore", invalid="ignore"):
+                picks.append(
+                    _fusion._best_matching_cluster(
+                        clusters, candidate, iou_threshold, OverlapMetric.IOU, allowed
+                    )
+                )
+
+        assert picks[0] == picks[1]
+
+    @pytest.mark.parametrize("box_weights", ["confidence", "uniform"])
+    @pytest.mark.parametrize("seed", range(6))
+    def test_fuses_the_same_as_the_numpy_call(
+        self, monkeypatch: pytest.MonkeyPatch, box_weights: str, seed: int
+    ) -> None:
+        """Clusters, boxes and scores are bit-identical whichever way boxes match."""
+        rng = np.random.default_rng(seed)
+        objects = rng.uniform(0, 200, (12, 2))
+        corners = objects[rng.integers(0, 12, 240)] + rng.normal(0, 2, (240, 2))
+        boxes = np.hstack([corners, corners + rng.uniform(25, 35, (240, 2))])
+        scores = rng.uniform(0, 1, 240)
+        sources = rng.integers(0, 8, 240)
+
+        results = []
+        for max_clusters in (0, len(boxes)):
+            monkeypatch.setattr(_fusion, "_SCALAR_MATCH_MAX_CLUSTERS", max_clusters)
+            results.append(
+                _box_weighted_fusion_clusters(
+                    boxes,
+                    scores,
+                    None,
+                    0.5,
+                    OverlapMetric.IOU,
+                    num_models=8,
+                    sources=sources,
+                    box_weights=box_weights,  # type: ignore[arg-type]
+                )
+            )
+
+        for numpy_result, float_result in zip(*results):
+            np.testing.assert_array_equal(float_result, numpy_result)
+
+
+class TestSeedlessClasses:
+    """A class in which no row may seed is left out without being fused."""
+
+    def test_kernel_runs_only_for_classes_with_a_seed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Classes without a seed never reach the single-class kernel."""
+        kernel = _fusion._fuse_single_class_boxes
+        class_sizes: list[int] = []
+
+        def record(boxes: np.ndarray, *args: Any, **kwargs: Any) -> Any:
+            """Note the size of every class that is fused."""
+            class_sizes.append(len(boxes))
+            return kernel(boxes, *args, **kwargs)
+
+        monkeypatch.setattr(_fusion, "_fuse_single_class_boxes", record)
+        categories = np.array([0, 1, 1, 2, 2, 2])
+        can_seed = np.array([False, True, False, False, False, False])
+
+        _, _, labels = _box_weighted_fusion_clusters(
+            _random_boxes(6, seed=0),
+            np.linspace(0.9, 0.4, 6),
+            categories,
+            0.5,
+            OverlapMetric.IOU,
+            can_seed=can_seed,
+        )
+
+        assert class_sizes == [2]
+        assert labels[[0, 3, 4, 5]].tolist() == [-1, -1, -1, -1]
+
+    @pytest.mark.parametrize(
+        ("geometry_shape", "expected_shape"),
+        [
+            pytest.param((2,), (0, 4), id="mask-row-ids"),
+            pytest.param((2, 4), (0, 4), id="boxes"),
+            pytest.param((2, 4, 2), (0, 4, 2), id="oriented-boxes"),
+        ],
+    )
+    def test_all_seedless_classes_skip_kernel(
+        self, geometry_shape: tuple[int, ...], expected_shape: tuple[int, ...]
+    ) -> None:
+        """All-false seeds return empty outputs without calling the class kernel."""
+
+        def unexpected_kernel(*args: Any, **kwargs: Any) -> Any:
+            """Fail if the driver invokes the class kernel."""
+            raise AssertionError("seedless class kernel was called")
+
+        geometry, scores, labels, order = _fusion._fuse_by_class(
+            np.zeros(geometry_shape),
+            np.array([0.9, 0.8]),
+            np.array([0, 1]),
+            0.5,
+            OverlapMetric.IOU,
+            None,
+            np.float32,
+            np.float64,
+            None,
+            "confidence",
+            unexpected_kernel,
+            can_seed=np.array([False, False]),
+        )
+
+        assert geometry.shape == expected_shape
+        assert geometry.dtype == np.float64
+        assert scores.shape == (0,)
+        assert scores.dtype == np.float32
+        np.testing.assert_array_equal(labels, [-1, -1])
+        assert order.shape == (0,)
+
+    def test_seedless_masks_return_empty_boxes_and_masks(self) -> None:
+        """All-false mask seeds return empty boxes and leave every row out."""
+        boxes, scores, labels, masks = _mask_weighted_fusion_clusters(
+            np.array([[0.0, 0.0, 2.0, 2.0], [1.0, 1.0, 3.0, 3.0]]),
+            np.array([0.9, 0.8]),
+            np.array([0, 1]),
+            0.5,
+            OverlapMetric.IOU,
+            np.ones((2, 4, 4), dtype=bool),
+            can_seed=np.array([False, False]),
+        )
+
+        assert boxes.shape == (0, 4)
+        assert scores.shape == (0,)
+        np.testing.assert_array_equal(labels, [-1, -1])
+        assert masks == []
+
+    @pytest.mark.parametrize("geometry", ["boxes", "oriented"])
+    @pytest.mark.parametrize(
+        "seeded_class",
+        [
+            pytest.param(None, id="no-class-seeded"),
+            pytest.param(1, id="middle-class-seeded"),
+        ],
+    )
+    def test_equals_fusing_only_the_seeded_classes(
+        self, geometry: str, seeded_class: int | None
+    ) -> None:
+        """Seedless classes are left out and change nothing in the others."""
+        boxes = np.tile([[0.0, 0.0, 10.0, 10.0]], (9, 1))
+        scores = np.linspace(0.9, 0.1, 9)
+        categories = np.repeat([0, 1, 2], 3)
+        can_seed = categories == seeded_class
+        kernel: Any = _box_weighted_fusion_clusters
+        if geometry == "oriented":
+            boxes = boxes[:, [[0, 1], [2, 1], [2, 3], [0, 3]]]
+            kernel = _oriented_box_weighted_fusion_clusters
+        kept = np.flatnonzero(can_seed)
+
+        fused, fused_scores, labels = kernel(
+            boxes, scores, categories, 0.5, OverlapMetric.IOU, can_seed=can_seed
+        )
+        expected = kernel(
+            boxes[kept], scores[kept], categories[kept], 0.5, OverlapMetric.IOU
+        )
+
+        assert fused.shape == (len(expected[1]), *boxes.shape[1:])
+        np.testing.assert_array_equal(fused, expected[0])
+        np.testing.assert_array_equal(fused_scores, expected[1])
+        np.testing.assert_array_equal(labels[kept], expected[2])
+        assert np.all(labels[~can_seed] == -1)
 
 
 class TestRowsLeftOutOfOtherPaths:
