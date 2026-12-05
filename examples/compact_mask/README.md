@@ -89,7 +89,7 @@ Crop RLE's `.crop()` method powers the `MaskAnnotator` optimisation — it never
 
 | Format              | Strategy                              | N=1 000    |
 | ------------------- | ------------------------------------- | ---------- |
-| Dense (current)     | All pairs, 640² pixel AND             | ~10 000 ms |
+| Dense (current)     | All pairs, full-resolution pixels     | ~10 000 ms |
 | Local Crop + Offset | Bbox pre-filter → pixel IoU           | **~5 ms**  |
 | Crop RLE            | Bbox pre-filter → expand intersection | ~15 ms     |
 
@@ -254,13 +254,16 @@ Dense `mask_iou_batch` on N=200, FHD:
 
 ```python
 # detection/overlap/iou.py — _mask_iou_batch_split
-intersection_area = np.logical_and(masks_true[:, None], masks_detection).sum(
-    axis=(2, 3)
+true_flat = masks_true.reshape(masks_true.shape[0], pixels).astype(
+    count_dtype, copy=False
 )
-# shape (200, 200, 1080, 1920) — ~80 billion boolean ops
-# .sum(axis=(2,3)) for intersection counts
-# memory_limit splits this into chunks capped at 5 GB scratch
+detection_flat = masks_detection.reshape(masks_detection.shape[0], pixels).astype(
+    count_dtype, copy=False
+)
+intersection_area = true_flat @ detection_flat.T  # one (N, M) float matrix product
 ```
+
+At FHD with N=200, each flattened mask set has shape `(200, 2073600)` in `float32`. `memory_limit` (default 5 GB) is compared with an estimate of the working buffers, so it is not a hard cap: the output and a minimum one-row chunk may exceed it. When the float copies are estimated not to fit, boolean masks use bit-packed counting on NumPy 2.0 or newer, and other inputs process `masks_true` in chunks. This 200-mask FHD case fits the default limit and uses the single matrix product.
 
 Compact `compact_mask_iou_batch` — three layered optimisations:
 
@@ -310,7 +313,7 @@ At FHD-200-50%-v600, dense IoU takes 723.86 ms; compact takes 19.16 ms — a **3
 | Bbox pre-filter at sparse fill       | 25x            |
 | Sub-crop vs full frame per pair      | ~200x          |
 | Area from RLE, not `sum(axis=(1,2))` | ~10x           |
-| No 5 GB scratch allocation           | latency        |
+| No full-frame float copies of masks  | latency        |
 | **Measured range**                   | **15x – 697x** |
 
 At 20% fill the gaps close — more pairs overlap, larger crops — speedup drops toward the lower end of the range.
@@ -326,7 +329,7 @@ Both dense and compact paths now call `mask_iou_batch(masks, masks)` directly, c
 ious = mask_iou_batch(masks, masks, overlap_metric)
 ```
 
-`mask_iou_batch` dispatches internally: when passed a `CompactMask` it calls `compact_mask_iou_batch`, applying all three IoU optimisations (bbox pre-filter, sub-crop decode, crop caching). When passed a dense ndarray it runs the chunked pixel-AND path.
+`mask_iou_batch` dispatches internally: when passed a `CompactMask` it calls `compact_mask_iou_batch`, applying all three IoU optimisations (bbox pre-filter, sub-crop decode, crop caching). When passed a dense ndarray it runs the dense path described above (float matrix product, bit-packed counting or chunking, depending on `memory_limit`).
 
 All three IoU optimisations apply to the compact path:
 
@@ -629,7 +632,7 @@ Dense timing is skipped automatically when the dense IoU/NMS array would exceed 
 - **Area x / Filter x / Annot x / IoU x / NMS x / Merge x / Offset x / Centroids x / Resize x** — compact speedup over dense for each operation
 - **†** — dense IoU+NMS skipped (dense array > 1 GB); compact still runs and is timed
 
-Ten representative scenarios out of the 54 in the matrix; the full per-scenario tables are printed by the benchmark script and saved to `results_<timestamp>.csv` / `.jsonl` next to it. Every executed check passes in all 54 scenarios: pixel-perfect annotation, exact area, lossless `to_dense()` roundtrip, and matching IoU, merge, offset, centroids and resize results. Dense NMS does not run in the 18 † scenarios (4K-200 and SAT-200), so NMS outputs are compared only in the other 36; IoU is compared on a small subset where its dense timing is skipped.
+Ten representative scenarios out of the 54 in the matrix; the full per-scenario tables are printed by the benchmark script and saved to `results_<timestamp>.csv` / `.jsonl` next to it. Every executed check passes in all 54 scenarios: pixel-perfect annotation, exact area, lossless `to_dense()` roundtrip, and matching IoU (first 10 masks of each scenario only, absolute tolerance `1e-4`), merge, offset, centroids and resize results. Dense NMS does not run in the 18 † scenarios (4K-200 and SAT-200), so NMS outputs are compared only in the other 36.
 
 ### Sample results — YOLO loading
 

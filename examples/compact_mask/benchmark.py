@@ -465,7 +465,7 @@ def stage_iou(
     compact_mask: CompactMask,
     iou_dense_skipped: bool,
 ) -> tuple[float, float, bool | None]:
-    """Time pairwise self-IoU using dense (N,H,W) AND and compact crop filter.
+    """Time pairwise self-IoU on dense (N,H,W) masks and on compact crops.
 
     Correctness is checked on the first 10 masks only to keep it fast, regardless of
     whether full dense IoU timing is skipped.
@@ -501,11 +501,8 @@ def stage_nms(
 ) -> tuple[float, float, bool | None, int]:
     """Time mask NMS.
 
-    Dense resizes to 640 before IoU; compact uses exact crop IoU.
-        Compact NMS is strictly more accurate than dense: it computes pixel-level IoU
-        directly on the full-resolution RLE crops instead of a lossy 640px-downsampled
-        approximation.  For pairs whose true IoU is very close to the 0.5 threshold,
-        the resize step in the dense path can flip a keep/suppress decision.
+    Both paths compute exact IoU on the original, unresized masks: dense on full
+    frames, compact on RLE crops.
 
         ``n_diff`` counts detections whose decision differs between the two paths.
         ``nms_ok`` is True when ``n_diff == 0``.

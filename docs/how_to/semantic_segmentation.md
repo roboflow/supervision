@@ -10,7 +10,7 @@ date_modified: 2026-11-26
 
 # Load Semantic Segmentation Results
 
-A semantic segmentation model labels every pixel with a class, such as *road*, *building* or *sky*, and does not separate two people standing side by side. Models return this as one dense map of shape `(H, W)` that holds a class id per pixel. supervision turns that map into [sv.Detections][supervision.detection.core.Detections] with **one detection per class present in the image by default**. Each detection has a mask over every pixel of its class, the tight box around that mask and the class name in `detections.data["class_name"]`.
+A semantic segmentation model labels every pixel with a class, such as *road*, *building* or *sky*, and does not separate two people standing side by side. Models return this as one dense map of shape `(H, W)` that holds a class id per pixel. supervision turns that map into [sv.Detections][supervision.detection.core.Detections] with **one detection per retained class present in the image by default**. Some loaders leave out the background class; see [Choose What Counts as Background](#choose-what-counts-as-background). Each detection has a mask over every pixel of its class, the tight box around that mask and the class name in `detections.data["class_name"]`.
 
 For a side-by-side comparison of several models on one image, see the [semantic segmentation cookbook](../notebooks/semantic-segmentation.ipynb).
 
@@ -88,9 +88,9 @@ image = sv.pillow_to_cv2(pil_image)
 
 ## Split a Class into Separate Patches
 
-By default every pixel of a class shares one detection, even when the class shows up in several places. Three lakes become one `water` detection whose box spans the land between them and whose `area` adds the lakes together, so `len(detections)` counts classes, not lakes.
+By default every pixel of a retained class shares one detection, even when the class shows up in several places. Three lakes become one `water` detection whose box spans the land between them and whose `area` adds the lakes together, so `len(detections)` counts classes, not lakes.
 
-![Animation of a class map with three separate water patches: by default supervision returns one detection of 52 pixels with a single box over the whole scene, and with split_components=True it returns three detections of 26, 12 and 14 pixels, each with a tight box](../assets/semantic-split-components.svg){ align=center width="760" }
+![Animation of a class map with three separate water patches: by default supervision returns one detection of 52 pixels with a single box spanning all three patches, and with split_components=True it returns three detections of 26, 12 and 14 pixels, each with a tight box](../assets/semantic-split-components.svg){ align=center width="760" }
 
 Call [from_semantic_segmentation][supervision.detection.core.Detections.from_semantic_segmentation] directly with `split_components=True` to get one detection per 8-connected patch. Each patch keeps its class name and gets its own mask, tight box, area and, when a confidence map is present, mean `confidence`. Pixels that touch only at a corner belong to the same patch.
 
@@ -107,6 +107,17 @@ patches = sv.Detections.from_semantic_segmentation(
 )
 assert merged.area.tolist() == [3]
 assert patches.area.tolist() == [2, 1]
+```
+
+The boxes hold inclusive pixel bounds: `x_max` and `y_max` are the last column and row of the mask, so the one-pixel patch above has the box `[3, 0, 3, 0]`. [crop_image][supervision.image.ops.crop_image] treats them as exclusive endpoints, so add `1` to both before cropping:
+
+```python
+scene = np.zeros((*label_map.shape, 3), dtype=np.uint8)
+box = patches.xyxy[1]
+
+assert box.tolist() == [3, 0, 3, 0]
+assert sv.crop_image(scene, box).size == 0
+assert sv.crop_image(scene, box + np.array([0, 0, 1, 1])).shape == (1, 1, 3)
 ```
 
 Keep the default when you want per-class coverage, such as the share of the image that is sky. Split when each patch is a thing to count or measure, such as flooded areas or fields.

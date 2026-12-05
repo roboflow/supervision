@@ -29,7 +29,6 @@ Create an RF-DETR model instance and download the source video. The model will p
 ```python
 import numpy as np
 import supervision as sv
-import cv2
 
 from rfdetr import RFDETRMedium
 from supervision.assets import VideoAssets, download_assets
@@ -55,7 +54,7 @@ iterator = iter(generator)
 
 frame = next(iterator)
 
-cv2.imwrite("first_frame.png", frame)
+sv.cv2_to_pillow(frame).save("first_frame.png")
 ```
 
 PolygonZone will give you NumPy arrays that you can use with supervision to count objects in zones.
@@ -102,7 +101,7 @@ box_annotators = [
 
 ## Run Inference
 
-We can run inference on a video using the [sv.process_video](https://supervision.roboflow.com/utils/video/#process_video) function. This function accepts a callback that runs inference on each frame and compiles the results into a video.
+We can run inference on a video using the [sv.process_video](../utils/video.md#supervision.video.process.process_video) function. This function accepts a callback that runs inference on each frame and compiles the results into a video.
 
 Below, we can call our RF-DETR model, annotate predictions and zones, then save the results to a file called `result.mp4`.
 
