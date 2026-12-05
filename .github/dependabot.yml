@@ -24,3 +24,9 @@ updates:
     commit-message:
       prefix: ⬆️
     target-branch: "develop"
+    ignore:
+      # Widen together with the `supervision._cv2` fallbacks.
+      - dependency-name: "opencv-python"
+        versions: [">=5.1"]
+      - dependency-name: "opencv-python-headless"
+        versions: [">=5.1"]
