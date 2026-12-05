@@ -165,6 +165,9 @@ plugins:
   - mike:
       canonical_version: latest
   - search
+  - redirects:
+      # Map old Markdown paths relative to docs_dir to new ones for whole pages only, not #anchor sections.
+      redirect_maps: {}
   - mkdocs-jupyter:
       kernel_name: python3
       execute: false
