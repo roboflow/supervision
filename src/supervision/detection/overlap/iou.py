@@ -62,8 +62,8 @@ class OverlapFilter(Enum):
             detections that overlap by more than a set threshold will be discarded,
             except for the one with the highest confidence.
         NON_MAX_MERGE: Merge detections with non-max merging. This means,
-            detections that overlap by more than a set threshold will be merged
-            into a single detection.
+            detections whose overlap is positive and at least a set threshold will
+            be merged into a single detection.
     """
 
     KEEP_ALL = "keep_all"
@@ -362,6 +362,9 @@ def box_iou_batch(
     (intersection-over-smaller-area) metrics for all `boxes_true` and
     `boxes_detection` pairs. Returns a matrix of overlap values in range
     `[0, 1]`, matching each box from the first batch to each from the second.
+
+    Bounding boxes whose summed areas overflow `float64`, such as squares with
+    side lengths near `1e154`, are unsupported and can produce unreliable IoU scores.
 
     Args:
         boxes_true: Array of reference boxes in
@@ -825,9 +828,12 @@ def oriented_box_iou_batch(
     the configured `overlap_metric`.
 
     Overlap areas are computed exactly via convex-polygon intersection, gated by
-    a cheap axis-aligned envelope pre-filter — no rasterization is involved, so
-    the result is exact (free of pixel-quantization error) and independent of the
-    coordinate magnitudes.
+    a cheap axis-aligned envelope pre-filter. No rasterization is involved, so
+    the result is free of pixel-quantization error and independent of the
+    coordinate magnitudes. It is not bit-exact: each pair's corners are rounded
+    to float32 in a local frame before the intersection, while the polygon areas
+    use the input coordinates, so identical float64 boxes can score slightly
+    below `1.0`. Compare scores with thresholds that leave a float32 margin.
 
     `boxes_true` and `boxes_detection` are expected to be in
     `((x1, y1), (x2, y2), (x3, y3), (x4, y4))` format.
@@ -1229,7 +1235,8 @@ def compact_mask_iou_batch(
         area_a_i = count_dtype(areas_a[idx_a])
         area_b_j = count_dtype(areas_b[idx_b])
         if overlap_metric == OverlapMetric.IOU:
-            denominator = area_a_i + area_b_j - inter
+            # Subtract first, as the dense path does, so float32 never rounds.
+            denominator = area_a_i + (area_b_j - inter)
         else:
             denominator = min(area_a_i, area_b_j)
         overlap = inter / denominator if denominator > 0 else 0.0
@@ -1461,7 +1468,11 @@ def _overlap_from_areas(
         Pairwise overlap of shape `(N, M)`.
     """
     if overlap_metric == OverlapMetric.IOU:
-        union_area = masks_true_area[:, None] + masks_detection_area - intersection_area
+        # The union never exceeds the exactly counted pixels, but the sum of two
+        # areas can, and float32 rounds it above 2**24; subtract first.
+        union_area = masks_true_area[:, None] + (
+            masks_detection_area - intersection_area
+        )
         ious = np.divide(
             intersection_area,
             union_area,
@@ -1516,11 +1527,11 @@ def _mask_iou_batch_packed(
     word_bytes = ((pixels + 63) // 64) * 8
 
     # Fixed buffers: packing the detections peaks at the packed words plus their
-    # padded copy, and the reduced detection words stay beside the originals. A
-    # strided batch only needs a spatial copy when its two spatial strides cannot
-    # form a flat view.
+    # padded copy, and the reduced detection words stay beside the originals with
+    # the int64 index of their non-empty columns. A strided batch only needs a
+    # spatial copy when its two spatial strides cannot form a flat view.
     packed_detection_bytes = detection_count * word_bytes
-    fixed_bytes = 2 * packed_detection_bytes + detection_count * 8
+    fixed_bytes = 2 * packed_detection_bytes + detection_count * 8 + word_bytes
     height, width = masks_detection.shape[1:]
     if (
         height > 1
@@ -1550,7 +1561,8 @@ def _mask_iou_batch_packed(
     detection_area = _count_pixels(packed_words).astype(count_dtype)
     # Reduce the detections to their non-empty words once, not once per chunk.
     detection_columns = np.flatnonzero(packed_words.any(axis=0))
-    detection_words = np.ascontiguousarray(packed_words[:, detection_columns])
+    # `take` returns C order; fancy indexing would return F order and need a copy.
+    detection_words = np.take(packed_words, detection_columns, axis=1)
     # Self-overlap (NMS) compares one stack with itself: slice its packed words
     # instead of packing every chunk again.
     packed_true = packed_words if masks_true is masks_detection else None

@@ -72,6 +72,45 @@ def _rle_area(rle: npt.NDArray[np.int32]) -> int:
     return int(np.sum(rle[1::2]))
 
 
+def _foreground_column_spans(
+    rle: npt.NDArray[np.int32], crop_height: int
+) -> tuple[
+    npt.NDArray[np.int64],
+    npt.NDArray[np.int64],
+    npt.NDArray[np.int64],
+    npt.NDArray[np.int64],
+]:
+    """Return each non-empty foreground run with the columns it spans.
+
+    Args:
+        rle: F-order run lengths of a crop, starting with background.
+        crop_height: Height of the crop.
+
+    Returns:
+        Flat start, exclusive flat stop, first column and number of columns of
+        every non-empty foreground run.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.compact_mask import (
+        ...     _foreground_column_spans,
+        ... )
+        >>> spans = _foreground_column_spans(np.array([1, 4, 1], dtype=np.int32), 3)
+        >>> [span.tolist() for span in spans]
+        [[1], [5], [0], [2]]
+
+        ```
+    """
+    ends = np.cumsum(rle, dtype=np.int64)
+    starts, stops = ends[:-1:2], ends[1::2]
+    nonempty = stops > starts
+    starts, stops = starts[nonempty], stops[nonempty]
+    first_columns = starts // crop_height
+    counts = (stops - 1) // crop_height - first_columns + 1
+    return starts, stops, first_columns, counts
+
+
 def _rle_to_column_intervals(
     rle: npt.NDArray[np.int32],
     crop_height: int,
@@ -101,15 +140,10 @@ def _rle_to_column_intervals(
 
         ```
     """
-    ends = np.cumsum(rle, dtype=np.int64)
-    starts, stops = ends[:-1:2], ends[1::2]
-    nonempty = stops > starts
-    starts, stops = starts[nonempty], stops[nonempty]
+    starts, stops, first_columns, counts = _foreground_column_spans(rle, crop_height)
     if len(starts) == 0:
         return np.empty((0, 3), dtype=np.int64)
 
-    first_columns = starts // crop_height
-    counts = (stops - 1) // crop_height - first_columns + 1
     run_indices = np.repeat(np.arange(len(starts)), counts)
     within_run = np.arange(int(counts.sum())) - np.repeat(
         np.cumsum(counts) - counts, counts
@@ -164,6 +198,46 @@ def _rle_counts_int32(counts: npt.NDArray[np.int64]) -> npt.NDArray[np.int32]:
     return np.array(split_counts, dtype=np.int32)
 
 
+def _run_bounds(
+    starts: npt.NDArray[np.integer],
+    stops: npt.NDArray[np.integer],
+    apart: npt.NDArray[np.bool_] | None = None,
+) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]]:
+    """Flag the sorted intervals that open and close each run of abutting intervals.
+
+    An interval continues the previous run when it starts exactly where that one
+    stops, unless ``apart`` flags it; a merged run keeps the start of its first
+    interval and the stop of its last.
+
+    Args:
+        starts: Start of each interval, sorted ascending.
+        stops: Exclusive stop of each interval.
+        apart: Optional flags, one per interval after the first, that force the
+            interval to open a new run.
+
+    Returns:
+        Masks selecting the run starts from ``starts`` and the run stops from
+        ``stops``.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.compact_mask import _run_bounds
+        >>> opens, closes = _run_bounds(np.array([0, 2, 5]), np.array([2, 4, 6]))
+        >>> opens.tolist(), closes.tolist()
+        ([True, False, True], [False, True, True])
+
+        ```
+    """
+    opens = np.ones(len(starts), dtype=bool)
+    opens[1:] = starts[1:] != stops[:-1]
+    if apart is not None:
+        opens[1:] |= apart
+    closes = np.ones(len(starts), dtype=bool)
+    closes[:-1] = opens[1:]
+    return opens, closes
+
+
 def _intervals_to_rle_counts(
     starts: npt.NDArray[np.int64],
     stops: npt.NDArray[np.int64],
@@ -199,12 +273,7 @@ def _intervals_to_rle_counts(
 
         ```
     """
-    # An interval opens a new foreground run unless it starts exactly where the
-    # previous one stops; a merged run keeps the stop of its last interval.
-    opens_run = np.ones(len(starts), dtype=bool)
-    opens_run[1:] = starts[1:] != stops[:-1]
-    closes_run = np.ones(len(starts), dtype=bool)
-    closes_run[:-1] = opens_run[1:]
+    opens_run, closes_run = _run_bounds(starts, stops)
     starts, stops = starts[opens_run], stops[closes_run]
 
     counts = np.empty(2 * len(starts) + 1, dtype=np.int64)
@@ -253,7 +322,7 @@ def _validate_uniform_image_shape(
 
 #: Interval extraction holds several int64 arrays per foreground column interval.
 #: Estimate work from RLE runs plus crop widths, including column-crossing runs,
-#: with each mask's estimate capped by its foreground pixel count.
+#: then count each mask's exact intervals when that estimate trips.
 #: Interval work allowed per union-bbox pixel before the dense fallback is used.
 #: The value was chosen conservatively from a cost estimate, not a measured
 #: crossover. Compare against the union canvas, so simple overlapping masks cannot
@@ -322,10 +391,10 @@ def _should_union_densely(
     simple overlapping masks must not hide a fragmented member's interval cost.
     Crop widths bound the additional splits when a foreground run crosses columns.
     The first pass reads only RLE lengths and crop shapes, so it costs O(number of
-    masks). Only when that estimate reaches the threshold does a second pass cap each
-    mask's estimate by its foreground pixel count, since every emitted interval
-    holds at least one foreground pixel. That pass sums RLE values without decoding
-    any pixels, so a loose, sparse crop is not mistaken for fragmentation.
+    masks). Only when that estimate reaches the threshold does a second pass count
+    each mask's exact foreground column intervals from its run boundaries, without
+    decoding any pixels, so a loose crop with few intervals, such as one line
+    inside a wide box, is not mistaken for fragmentation.
 
     Examples:
         ```pycon
@@ -349,16 +418,20 @@ def _should_union_densely(
         return False
     threshold = _DENSE_FALLBACK_WORK_PER_BBOX_PIXEL * bbox_area
     total_runs = sum(len(rle) for cm in masks_list for rle in cm._rles)
-    column_splits = sum(int(cm._crop_shapes[:, 1].sum()) for cm in masks_list)
+    # int64 because the platform integer is int32 on Windows with NumPy 1.x.
+    column_splits = sum(
+        int(cm._crop_shapes[:, 1].sum(dtype=np.int64)) for cm in masks_list
+    )
     if total_runs + column_splits < threshold:
         return False
 
-    # The cheap estimate tripped: tighten it per mask before committing to dense.
-    bounded_work = 0
+    # The cheap estimate tripped: count the exact intervals before going dense.
+    interval_work = 0
     for cm in masks_list:
         for rle, shape in zip(cm._rles, cm._crop_shapes):
-            bounded_work += min(len(rle) + int(shape[1]), _rle_area(rle))
-        if bounded_work >= threshold:
+            spans = _foreground_column_spans(rle, int(shape[0]))[3]
+            interval_work += int(spans.sum())
+        if interval_work >= threshold:
             return True
     return False
 
@@ -819,6 +892,10 @@ _MAX_IMAGE_DIMENSION: int = 32768
 # path inside from_coco_rle instead of the pure-Python column-split loop.
 # Crossover measured at ~8-16 K px (128x128); threshold set at 128x128 = 16 384.
 _SMALL_IMAGE_DENSE_THRESHOLD: int = 128 * 128
+#: Foreground intervals one block of a run-space resize expands at once. Each
+#: interval holds about ten int64 temporaries, so a block stays near 5 MiB beside
+#: the int32 output, however fragmented the resized mask is.
+_RESIZE_BLOCK_INTERVALS: int = 1 << 16
 
 
 def _nearest_source_index(src_size: int, dst_size: int) -> npt.NDArray[np.int32]:
@@ -851,14 +928,21 @@ def _resize_rle_counts(
     Maps foreground column intervals through the row and column maps of
     :func:`~supervision.detection.shapes.compact_mask._nearest_source_index`, so
     the result equals the backend's ``INTER_NEAREST`` resize pixel for pixel, as
-    in :meth:`~supervision.detection.shapes.compact_mask.CompactMask.resize`. Work
-    and memory scale with the output runs plus the target height and width;
-    neither the source nor the target image is allocated.
+    in :meth:`~supervision.detection.shapes.compact_mask.CompactMask.resize`.
+    Source foreground runs are expanded into column intervals before sampling, so
+    work and temporary memory also depend on source fragmentation. Neither image
+    is allocated. Target columns are expanded in blocks of about
+    :data:`~supervision.detection.shapes.compact_mask._RESIZE_BLOCK_INTERVALS`
+    intervals and written into one int32 buffer, bounding target-expansion
+    temporaries even when every output pixel starts a run.
 
     Args:
         counts: F-order run lengths covering the whole source image.
         source_shape: ``(height, width)`` of the source image.
-        target_shape: ``(height, width)`` of the target image.
+        target_shape: ``(height, width)`` of the target image. Its area must fit
+            int32, which the
+            :data:`~supervision.detection.shapes.compact_mask._MAX_IMAGE_DIMENSION`
+            side limit guarantees.
 
     Returns:
         Canonical int32 F-order run lengths covering the whole target image.
@@ -887,17 +971,118 @@ def _resize_rle_counts(
     columns = intervals[sampled, 0]
     row_starts, row_stops = row_starts[sampled], row_stops[sampled]
 
+    # A downscale can skip the background rows between two intervals of one source
+    # column. Merge the ranges that then abut, so each target column copies only
+    # the runs it really has instead of one interval per sampled source run.
+    opens, closes = _run_bounds(row_starts, row_stops, columns[1:] != columns[:-1])
+    columns = columns[opens]
+    row_starts, row_stops = row_starts[opens], row_stops[closes]
+
     # Intervals stay sorted by source column, so each target column copies the
     # contiguous block of intervals from the source column it samples, in order.
     first = np.searchsorted(columns, col_src, side="left")
     sizes = np.searchsorted(columns, col_src, side="right") - first
-    picks = np.repeat(first - np.cumsum(sizes) + sizes, sizes) + np.arange(
-        int(sizes.sum())
-    )
-    origins = np.repeat(np.arange(target_w, dtype=np.int64) * target_h, sizes)
-    return _intervals_to_rle_counts(
-        origins + row_starts[picks], origins + row_stops[picks], target_h * target_w
-    )
+    ends = np.cumsum(sizes)
+    resized = _RleCountsWriter(2 * int(ends[-1]) + target_w + 1)
+    block_start = 0
+    while block_start < target_w:
+        done = int(ends[block_start - 1]) if block_start else 0
+        block_stop = int(
+            np.searchsorted(ends, done + _RESIZE_BLOCK_INTERVALS, side="right")
+        )
+        # A column with more intervals than the budget still forms a block.
+        block_stop = max(block_stop, block_start + 1)
+        block_sizes = sizes[block_start:block_stop]
+        picks = np.repeat(
+            first[block_start:block_stop] - np.cumsum(block_sizes) + block_sizes,
+            block_sizes,
+        ) + np.arange(int(block_sizes.sum()))
+        origins = np.repeat(
+            np.arange(block_stop - block_start, dtype=np.int64) * target_h,
+            block_sizes,
+        )
+        resized.append(
+            _intervals_to_rle_counts(
+                origins + row_starts[picks],
+                origins + row_stops[picks],
+                (block_stop - block_start) * target_h,
+            )
+        )
+        block_start = block_stop
+    return resized.finish()
+
+
+class _RleCountsWriter:
+    """Join the counts of consecutive pixel ranges into one canonical RLE buffer.
+
+    Every appended part starts with a background run, possibly empty, and covers the
+    pixels right after the previous part. A run that continues across the seam is
+    held open in :attr:`last` until the next part shows whether it grows, so the
+    result has no empty interior run. Each run must fit int32.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.compact_mask import _RleCountsWriter
+        >>> writer = _RleCountsWriter(capacity=6)
+        >>> writer.append(np.array([1, 2], dtype=np.int32))
+        >>> writer.append(np.array([0, 3, 4], dtype=np.int32))
+        >>> writer.finish().tolist()
+        [1, 5, 4]
+
+        ```
+    """
+
+    def __init__(self, capacity: int) -> None:
+        """Allocate room for at most ``capacity`` counts.
+
+        Args:
+            capacity: Upper bound on the joined counts; the sum over parts of their
+                lengths, plus one, always suffices.
+        """
+        self.counts = np.empty(capacity, dtype=np.int32)
+        self.size = 0
+        self.last = 0
+        self.last_is_foreground = False
+
+    def append(self, part: npt.NDArray[np.int32]) -> None:
+        """Add the canonical counts of the next pixel range, merging at the seam.
+
+        Args:
+            part: Non-empty counts starting with a background run.
+        """
+        head, body = int(part[0]), part[1:]
+        if self.last_is_foreground and head == 0:
+            # The part opens with foreground, which extends the held run.
+            head, body = int(body[0]), body[1:]
+        elif self.last_is_foreground:
+            self._write_last()
+            self.last, self.last_is_foreground = 0, False
+        self.last += head
+        if len(body) == 0:
+            return
+        self._write_last()
+        self.counts[self.size : self.size + len(body) - 1] = body[:-1]
+        self.size += len(body) - 1
+        # Runs alternate, so the held run switches type after an odd body.
+        self.last = int(body[-1])
+        self.last_is_foreground ^= len(body) % 2 == 1
+
+    def finish(self) -> npt.NDArray[np.int32]:
+        """Write the held run and return the joined counts.
+
+        Returns:
+            int32 counts; a copy when most of the buffer went unused, so a short
+            result does not keep the whole buffer alive.
+        """
+        self._write_last()
+        joined = self.counts[: self.size]
+        return joined if 2 * self.size >= len(self.counts) else joined.copy()
+
+    def _write_last(self) -> None:
+        """Write the held run to the buffer."""
+        self.counts[self.size] = self.last
+        self.size += 1
 
 
 def _resize_crop(

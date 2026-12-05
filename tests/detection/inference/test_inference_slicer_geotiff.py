@@ -7,6 +7,7 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 
+from supervision.config import SOURCE_IMAGE_METADATA_FIELD
 from supervision.detection.core import Detections
 from supervision.detection.inference.inference_slicer import InferenceSlicer
 
@@ -68,6 +69,30 @@ class _ConcurrencyCheckDataset:
 
 
 RasterDatasetFactory = Callable[..., _FakeRasterDataset]
+
+
+def _empty_native_obb_tile(tile: np.ndarray) -> Detections:
+    """Return an empty native OBB result that carries its tile as `source_image`."""
+    detections = Detections.from_inference(
+        {
+            "task_type": "oriented-object-detection",
+            "class_heading": {"plane": True},
+            "image": {"height": tile.shape[0], "width": tile.shape[1]},
+            "predictions": [],
+        }
+    )
+    detections.metadata[SOURCE_IMAGE_METADATA_FIELD] = tile
+    return detections
+
+
+def _box_tile(tile: np.ndarray) -> Detections:
+    """Return one box that carries its tile as `source_image`."""
+    return Detections(
+        xyxy=np.array([[0, 0, 10, 10]], dtype=float),
+        confidence=np.array([0.9]),
+        class_id=np.array([0]),
+        metadata={SOURCE_IMAGE_METADATA_FIELD: tile},
+    )
 
 
 def _sortable(detections: Detections) -> np.ndarray:
@@ -287,6 +312,26 @@ class TestInferenceSlicerGeoTIFF:
         slicer(dataset)
 
         assert tile_count[0] == 1
+
+    @pytest.mark.parametrize(
+        "callback",
+        [
+            pytest.param(_empty_native_obb_tile, id="empty-native-obb"),
+            pytest.param(_box_tile, id="box"),
+        ],
+    )
+    def test_single_tile_raster_result_carries_no_source_image(
+        self,
+        fn_make_raster_dataset: RasterDatasetFactory,
+        callback: TileCallback,
+    ) -> None:
+        """A raster result never returns a tile as its full-image `source_image`."""
+        dataset = fn_make_raster_dataset(np.zeros((64, 64, 3), dtype=np.uint8))
+        slicer = InferenceSlicer(callback=callback, slice_wh=64, overlap_wh=0)
+
+        result = slicer(dataset)
+
+        assert SOURCE_IMAGE_METADATA_FIELD not in result.metadata
 
     def test_compact_masks_with_windowed_raster(
         self, fn_make_raster_dataset: RasterDatasetFactory

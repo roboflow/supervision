@@ -6,11 +6,12 @@ import warnings
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from typing import Any
 
 import numpy as np
 import pytest
 
-from supervision.detection.overlap import iou
+from supervision.detection.overlap import iou, nms
 from supervision.detection.overlap._fusion import (
     _box_weighted_box_fusion,
 )
@@ -31,6 +32,7 @@ from supervision.detection.overlap.nms import (
     mask_non_max_merge,
     oriented_box_non_max_merge,
 )
+from supervision.detection.shapes.compact_mask import CompactMask
 from tests.helpers import _generate_random_boxes
 
 
@@ -1190,6 +1192,39 @@ def _reference_jaccard_loop(
     return out
 
 
+#: Nested mask areas above 2**23 whose float32 sum rounds but whose union does not.
+_INNER_AREA, _OUTER_AREA = 2**23 + 1, 2**23 + 2
+
+
+def test_overlap_from_areas_keeps_float32_union_exact() -> None:
+    """Nested float32 areas above 2**23 divide by their exact union."""
+    intersection = np.array([[_INNER_AREA]], dtype=np.float32)
+
+    result = iou._overlap_from_areas(
+        intersection,
+        np.array([_INNER_AREA], dtype=np.float32),
+        np.array([_OUTER_AREA], dtype=np.float32),
+    )
+
+    assert result[0, 0] == np.float32(_INNER_AREA) / np.float32(_OUTER_AREA)
+
+
+def test_compact_mask_iou_keeps_float32_union_exact() -> None:
+    """Nested compact masks above 2**23 pixels divide by their exact union."""
+    total = 4096 * 4096
+    masks = CompactMask.from_coco_rle(
+        [
+            {"size": [4096, 4096], "counts": [0, area, total - area]}
+            for area in (_INNER_AREA, _OUTER_AREA)
+        ],
+        image_shape=(4096, 4096),
+    )
+
+    result = mask_iou_batch(masks[:1], masks[1:])
+
+    assert result[0, 0] == np.float32(_INNER_AREA) / np.float32(_OUTER_AREA)
+
+
 class TestBoxIouBatchWithJaccard:
     """Verify the vectorized COCO-style Jaccard IoU batch."""
 
@@ -1738,6 +1773,8 @@ class TestBitPackedMaskOverlap:
         )
 
         original = iou.mask_iou_batch
+        original_packed = iou._mask_iou_batch_packed
+        packed_runs: list[int] = []
 
         def packed_overlap(
             masks_true: np.ndarray,
@@ -1747,7 +1784,14 @@ class TestBitPackedMaskOverlap:
             """Run the overlap with a limit that no float copy fits."""
             return original(masks_true, masks_detection, overlap_metric, memory_limit=0)
 
-        monkeypatch.setattr(iou, "mask_iou_batch", packed_overlap)
+        def counted_packed(*args: Any, **kwargs: Any) -> np.ndarray:
+            """Record a run of the packed driver, then delegate to it."""
+            packed_runs.append(len(args[0]))
+            return original_packed(*args, **kwargs)
+
+        # The suppression kernels call the binding imported into `nms`.
+        monkeypatch.setattr(nms, "mask_iou_batch", packed_overlap)
+        monkeypatch.setattr(iou, "_mask_iou_batch_packed", counted_packed)
         keep = _mask_non_max_suppression(
             predictions, masks, 0.3, overlap_metric=overlap_metric
         )
@@ -1755,8 +1799,16 @@ class TestBitPackedMaskOverlap:
             predictions, masks, overlap_metric=overlap_metric
         )
 
+        assert packed_runs == [12, 12]
         np.testing.assert_array_equal(keep, expected_keep)
         np.testing.assert_array_equal(scores, expected_scores)
+
+    def test_warns_when_column_index_pushes_detections_past_limit(self) -> None:
+        """One 1 MiB packed mask needs over 4 MiB with its column index, so it warns."""
+        masks = np.ones((1, 2048, 4096), dtype=bool)
+
+        with pytest.warns(UserWarning, match="exceed memory_limit"):
+            iou._mask_iou_batch_packed(masks, masks, OverlapMetric.IOU, 4)
 
     def test_mask_iou_batch_budgets_packed_masks(self) -> None:
         """Bool masks whose float copies exceed memory_limit run without a warning."""

@@ -303,6 +303,7 @@ class TestNativeOBBInference:
             None,
             pytest.param([True], id="non-mapping"),
             pytest.param({"plane": True, "stone": 1}, id="non-boolean-capability"),
+            pytest.param({"plane": True, 7: False}, id="non-string-class-name"),
             pytest.param({"stone": False}, id="missing-predicted-class"),
             pytest.param({"plane": False}, id="contradictory-heading"),
         ],
@@ -704,6 +705,25 @@ class TestNativeOBBInferenceSlicer:
             overlap_wh=0,
             overlap_filter=overlap_filter,
         )
+
+        with pytest.raises(ValueError, match="class_heading"):
+            slicer(_marked_image(_TILE_OFFSETS[:2]))
+
+    def test_rejects_class_heading_changed_in_place_by_reused_result(self) -> None:
+        """A reused result whose map a later tile flips in place still conflicts."""
+        reused = sv.Detections.from_inference(
+            _tile_response({"plane": True, "stone": False}, [])
+        )
+        tiles: list[np.ndarray] = []
+
+        def predict(tile: np.ndarray) -> sv.Detections:
+            """Return the reused result, flipping its map after the first tile."""
+            if tiles:
+                reused.metadata[CLASS_HEADING_METADATA_FIELD]["plane"] = False
+            tiles.append(tile)
+            return reused
+
+        slicer = sv.InferenceSlicer(callback=predict, slice_wh=64, overlap_wh=0)
 
         with pytest.raises(ValueError, match="class_heading"):
             slicer(_marked_image(_TILE_OFFSETS[:2]))

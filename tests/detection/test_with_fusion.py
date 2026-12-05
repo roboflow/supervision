@@ -512,12 +512,13 @@ class TestWithFusionOrientedBoxes:
         assert expected.confidence is not None
         np.testing.assert_allclose(result.confidence, expected.confidence)
 
-    def test_threshold_tie_follows_float32_polygon_overlap(self) -> None:
+    def test_threshold_tie_follows_float32_corner_rounding(self) -> None:
         """A pair whose overlap equals the threshold in float64 fuses as oriented boxes.
 
-        Oriented overlap runs in float32 polygon arithmetic, so a pair that the axis-
-        aligned float64 path leaves apart (overlap equal to the threshold) can end just
-        above it. The fusion of the two paths is only equal away from ties.
+        Oriented overlap rounds each pair's local corner coordinates to float32 before
+        clipping them in float64, so a pair that the axis-aligned float64 path leaves
+        apart (overlap equal to the threshold) can end just above it. The fusion of the
+        two paths is only equal away from ties.
         """
         xyxy = np.array([[27.2, 0.1, 41.8, 47.8], [36.5, 1.7, 43.9, 9.8]])
         threshold = 0.06017408855809258
@@ -566,8 +567,11 @@ class TestWithFusionOrientedBoxes:
         )
         detections = _oriented(corners, [0.9, 0.7, 0.5])
 
-        fused = detections.with_fusion().data[ORIENTED_BOX_COORDINATES][0]
+        result = detections.with_fusion()
 
+        assert len(result) == 1
+        fused = result.data[ORIENTED_BOX_COORDINATES][0]
+        assert not np.allclose(fused, corners[0])
         edges = np.roll(fused, -1, axis=0) - fused
         dots = (edges * np.roll(edges, -1, axis=0)).sum(axis=1)
         np.testing.assert_allclose(dots, 0, atol=1e-9)
