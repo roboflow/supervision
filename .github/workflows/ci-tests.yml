@@ -127,7 +127,7 @@ jobs:
 
       - name: 📌 Pin dependencies to their declared minimum versions
         # Python 3.12 only parses pyproject.toml; the package itself installs on 3.10 below.
-        run: uv run --no-project --python 3.12 .github/scripts/pin_minimum_dependencies.py > minimum-requirements.txt
+        run: uv run --no-project --python 3.12 --with packaging .github/scripts/pin_minimum_dependencies.py > minimum-requirements.txt
 
       - name: 🚀 Install test dependencies
         # The dev group cannot resolve next to the minimum pins (some tools need newer

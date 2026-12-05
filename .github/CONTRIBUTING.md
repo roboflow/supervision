@@ -107,7 +107,7 @@ uv run pytest
 Stage the files you changed and use a conventional commit message, `<type>[optional scope]: <description>`:
 
 ```bash
-git add <changed files>
+git add src/supervision/path/to/file.py tests/path/to/test_file.py  # replace with the files you changed
 git commit -m "feat: add line counter functionality"
 git push -u origin <prefix>/<short-description>
 ```
