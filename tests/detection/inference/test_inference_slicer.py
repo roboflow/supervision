@@ -65,8 +65,8 @@ def test_inference_slicer_tracker_ids(
     image[:, 32:64, 0] = 1
     image[:, 64:, 0] = 2
     first = tracker_tile
-    second = first[:]
-    empty = first[:0]
+    second = first.select(slice(None))
+    empty = first.select(slice(0))
     first.tracker_id = np.array([11])
     second.tracker_id = (
         None if second_tracker_id is None else np.array([second_tracker_id])
