@@ -849,10 +849,12 @@ class Detections:
                     each prediction encodes its mask:
 
                     - Native size-matched COCO-RLE (the RLE `size` equals the
-                      image size) is **cropped to the detector bounding box**
-                      (`xyxy`). For instance-segmentation models the detector
-                      box may not tightly bound the mask, so pixels beyond the
-                      box boundary are silently dropped.
+                      image size) with sides at most 32768 pixels is **cropped
+                      to the detector bounding box** (`xyxy`). For instance-
+                      segmentation models the detector box may not tightly bound
+                      the mask, so pixels beyond the box boundary are silently
+                      dropped. Larger grids are decoded densely and compacted
+                      full-frame without a box crop.
                     - Polygon-derived masks (`points`) are cropped to the
                       axis-aligned bounds of their rounded vertices, clipped
                       to the image. Every filled polygon pixel is retained.

@@ -928,13 +928,13 @@ def _resize_rle_counts(
     Maps foreground column intervals through the row and column maps of
     :func:`~supervision.detection.shapes.compact_mask._nearest_source_index`, so
     the result equals the backend's ``INTER_NEAREST`` resize pixel for pixel, as
-    in :meth:`~supervision.detection.shapes.compact_mask.CompactMask.resize`. Work
-    scales with the output runs plus the target height and width; neither the
-    source nor the target image is allocated. Target columns are expanded in
-    blocks of about
+    in :meth:`~supervision.detection.shapes.compact_mask.CompactMask.resize`.
+    Source foreground runs are expanded into column intervals before sampling, so
+    work and temporary memory also depend on source fragmentation. Neither image
+    is allocated. Target columns are expanded in blocks of about
     :data:`~supervision.detection.shapes.compact_mask._RESIZE_BLOCK_INTERVALS`
-    intervals and written into one int32 buffer, so memory beyond the output stays
-    bounded even when every output pixel starts a run.
+    intervals and written into one int32 buffer, bounding target-expansion
+    temporaries even when every output pixel starts a run.
 
     Args:
         counts: F-order run lengths covering the whole source image.
