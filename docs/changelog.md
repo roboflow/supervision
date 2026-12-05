@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `resize_masks` no longer loses 1 pixel on an axis whose exact resized size is a whole number. A `(N, 480, 704)` mask stack with `max_dimension=480` now becomes `(N, 327, 480)` instead of `(N, 327, 479)`, so the longest axis reaches the limit. The size is now calculated with integer arithmetic, as `sv.resize_image` does since [#2952](https://github.com/roboflow/supervision/pull/2952). ([#3167](https://github.com/roboflow/supervision/pull/3167))
+
 - `sv.scale_image` preserves exactly represented fractional dimensions just below an integer instead of rounding them up, and accepts fractional NumPy scalar factors with NumPy 1.x. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
 - `sv.PolygonZone.occupancy_ratio` preserves the pixel boundary of a transformed box even when its finite coordinates are too large for pixel-sized differences in `float64`. ([#3160](https://github.com/roboflow/supervision/pull/3160))

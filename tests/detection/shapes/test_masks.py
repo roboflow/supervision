@@ -240,6 +240,32 @@ class TestResizeMasks:
         assert result[0].all()
         assert not result[1].any()
 
+    @pytest.mark.parametrize(
+        ("batch_size", "shape", "max_dimension", "expected_shape"),
+        [
+            pytest.param(2, (480, 704), 480, (327, 480), id="longest-axis"),
+            pytest.param(2, (704, 480), 480, (480, 327), id="longest-axis-tall"),
+            pytest.param(2, (360, 640), 224, (126, 224), id="shorter-axis"),
+            pytest.param(0, (480, 704), 480, (327, 480), id="empty-batch"),
+        ],
+    )
+    def test_keeps_exact_whole_dimensions(
+        self,
+        batch_size: int,
+        shape: tuple[int, int],
+        max_dimension: int,
+        expected_shape: tuple[int, int],
+    ) -> None:
+        """Each axis gets `axis * max_dimension // longest_axis` pixels."""
+        masks = np.zeros((batch_size, *shape), dtype=bool)
+        masks[:, 0, 0] = masks[:, -1, -1] = True
+        expected = np.zeros((batch_size, *expected_shape), dtype=bool)
+        expected[:, 0, 0] = expected[:, -1, -1] = True
+
+        result = resize_masks(masks, max_dimension=max_dimension)
+
+        np.testing.assert_array_equal(result, expected)
+
 
 @pytest.mark.parametrize(
     ("masks", "offset", "resolution_wh", "expected_result", "exception"),

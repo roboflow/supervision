@@ -309,17 +309,20 @@ def resize_masks(
     Returns:
         Array of resized masks.
     """
-    max_height: int = masks.shape[1]
-    max_width: int = masks.shape[2]
-    scale = min(1.0, max_dimension / max_height, max_dimension / max_width)
-    if scale == 1.0:
+    height, width = masks.shape[1:]
+    longest = max(height, width)
+    if max_dimension >= longest:
         return masks
 
-    new_height = max(1, int(scale * max_height))
-    new_width = max(1, int(scale * max_width))
+    # Scale with integer products, not a float ratio. `480 / 704 * 704` is
+    # 479.99999999999994, so `int()` dropped a pixel from an axis whose exact
+    # size is whole, including the longest axis that should reach the limit.
+    limit = int(max_dimension)
+    new_height = max(1, height * limit // longest)
+    new_width = max(1, width * limit // longest)
 
-    x = np.linspace(0, max_width - 1, new_width).astype(int)
-    y = np.linspace(0, max_height - 1, new_height).astype(int)
+    x = np.linspace(0, width - 1, new_width).astype(int)
+    y = np.linspace(0, height - 1, new_height).astype(int)
     xv, yv = np.meshgrid(x, y)
 
     resized_masks = masks[:, yv, xv]
