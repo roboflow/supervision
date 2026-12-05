@@ -337,6 +337,37 @@ class TestUnionDenseFallback:
 
         assert result is expected
 
+    def test_should_union_densely_counts_one_interval_per_line_crop(self) -> None:
+        """Loose crops holding one full-height line each stay on the interval path.
+
+        Each 64x64 crop costs 64 decoded pixels per column in the dense path but yields
+        one interval, so 32 of them stay far below 64 * 64 / 16 intervals.
+        """
+        dense = np.zeros((32, 64, 64), dtype=bool)
+        dense[np.arange(32), :, np.arange(32)] = True
+        boxes = np.tile([0, 0, 63, 63], (32, 1)).astype(np.float32)
+        compact = CompactMask.from_dense(dense, boxes, (64, 64))
+
+        result = _should_union_densely([compact], bbox_width=64, bbox_height=64)
+
+        assert result is False
+
+    def test_should_union_densely_sums_crop_widths_without_overflow(self) -> None:
+        """128 crops of width 2**24 reach dense even where int32 sums would wrap."""
+        rles = [np.array([0, 2**24], dtype=np.int32) for _ in range(128)]
+        compact = CompactMask(
+            rles,
+            np.tile([1, 2**24], (128, 1)).astype(np.int32),
+            np.zeros((128, 2), dtype=np.int32),
+            (1, 2**24),
+        )
+        int32_widths = compact._crop_shapes[:, 1].sum(dtype=np.int32)
+
+        result = _should_union_densely([compact], bbox_width=2**24, bbox_height=1)
+
+        assert int32_widths < 0
+        assert result is True
+
     def test_should_union_densely_accepts_bounded_full_image_bbox(self) -> None:
         """A bounded full-image checkerboard avoids expensive interval expansion."""
         compact = self._make_compact("checkerboard", size=40)
@@ -371,14 +402,14 @@ class TestUnionDenseFallback:
     def test_should_union_densely_threshold_is_inclusive(
         self, area_offset: int, expected: bool
     ) -> None:
-        """Estimated work equal to the threshold goes dense; one pixel more stays.
+        """Interval work equal to the threshold goes dense; one pixel more stays.
 
-        With the ratio patched to 1 the threshold equals the bbox area, and the solid
-        crop's estimate (RLE length plus crop width) is its own tight bound, so both the
-        cheap pass and the bounded pass sit exactly on the threshold at offset 0.
+        With the ratio patched to 1 the threshold equals the bbox area. The solid crop
+        yields one interval per column, so the exact count sits on the threshold at
+        offset 0, while the cheap pass (RLE length plus crop width) exceeds it.
         """
         compact = self._make_compact("solid", size=40)
-        work = len(compact._rles[0]) + int(compact._crop_shapes[0, 1])
+        work = int(compact._crop_shapes[0, 1])
 
         result = _should_union_densely(
             [compact], bbox_width=work + area_offset, bbox_height=1

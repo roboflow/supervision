@@ -212,8 +212,10 @@ def _mask_soft_non_max_suppression(
 ) -> npt.NDArray[np.floating]:
     """Perform Soft-NMS on segmentation predictions and return decayed scores.
 
-    Each confidence is rescaled by `exp(-iou**2 / sigma)` for every higher-scoring,
-    same-category overlap. IoU is computed exactly on the full-resolution masks for both
+    Each confidence is rescaled by `exp(-iou**2 / sigma)` for every same-category
+    mask with positive overlap selected before it; masks are selected by highest
+    current score, so of two equal scores the first decays the other. IoU is
+    computed exactly on the full-resolution masks for both
     dense and :class:`~supervision.detection.shapes.compact_mask.CompactMask` inputs.
     The behaviour of the deprecated public
     :func:`~supervision.detection.overlap.nms.mask_soft_non_max_suppression`.
@@ -706,9 +708,10 @@ def mask_non_max_merge(
 
     Returns:
         A list of groups of prediction indices. Each inner list contains
-            the indices of predictions whose masks overlap above `iou_threshold`
-            according to the chosen `overlap_metric`, and should be merged or
-            kept together as a single detection by non-maximum merging.
+            the indices of predictions whose masks have a positive overlap of at
+            least `iou_threshold` according to the chosen `overlap_metric`, and
+            should be merged or kept together as a single detection by
+            non-maximum merging.
 
     Raises:
         ValueError: If `iou_threshold` is not within the closed range

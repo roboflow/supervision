@@ -1028,10 +1028,11 @@ def from_google_gemini_2_0(
     Parse and scale bounding boxes from Google Gemini style
     [JSON output](https://ai.google.dev/gemini-api/docs/vision?lang=python).
 
-    The JSON is expected to be enclosed in triple backticks with the format:
+    The JSON is expected to be enclosed in triple backticks with the format, where
+    `box_2d` is `[y_min, x_min, y_max, x_max]` normalized to 0-1000:
         ```json
         [
-            {"box_2d": [x1, y1, x2, y2], "label": "some class name"},
+            {"box_2d": [y1, x1, y2, x2], "label": "some class name"},
             ...
         ]
         ```
@@ -1105,11 +1106,12 @@ def from_google_gemini_2_5(
     Parse and scale bounding boxes and masks from Google Gemini 2.5 style
     [JSON output](https://ai.google.dev/gemini-api/docs/vision?lang=python).
 
-    The JSON is expected to be enclosed in triple backticks with the format:
+    The JSON is expected to be enclosed in triple backticks with the format, where
+    `box_2d` is `[y_min, x_min, y_max, x_max]` normalized to 0-1000:
         ```json
         [
             {
-                "box_2d": [x1, y1, x2, y2],
+                "box_2d": [y1, x1, y2, x2],
                 "mask": "data:image/png;base64,...",
                 "label": "some class name",
                 "confidence": 0.95,

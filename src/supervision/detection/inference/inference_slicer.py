@@ -152,6 +152,11 @@ def move_detections(
     }
     # Copy before updating so the caller's metadata dict is never mutated.
     moved_metadata = dict(detections.metadata)
+    class_heading = moved_metadata.get(CLASS_HEADING_METADATA_FIELD)
+    if isinstance(class_heading, dict):
+        # Slices are compared on this map only after every callback has run, so
+        # snapshot it before a callback reusing its result can change it in place.
+        moved_metadata[CLASS_HEADING_METADATA_FIELD] = dict(class_heading)
     if resolution_wh is not None and IMAGE_DIMENSIONS_METADATA_FIELD in moved_metadata:
         moved_metadata[IMAGE_DIMENSIONS_METADATA_FIELD] = list(resolution_wh[::-1])
     if ORIENTED_BOX_COORDINATES in moved_data:
@@ -617,8 +622,9 @@ class InferenceSlicer:
         Because the source image is restored wholesale, it is removed from every
         slice up front: leaving it in would make the lenient merge — and every
         downstream merge group of ``NON_MAX_MERGE`` — compare whole image arrays
-        only to overwrite the result afterwards. Slices of a windowed raster keep
-        the key, since nothing restores it for them.
+        only to overwrite the result afterwards. Slices of a windowed raster drop
+        the key too, and nothing restores it, so their result never exposes a tile
+        as the full image.
 
         Args:
             detections_list: Per-slice detections in full-image coordinates.
@@ -645,13 +651,13 @@ class InferenceSlicer:
         ):
             metadata_slices = detections_list
 
-        restorable = not _is_windowed_raster(image)
         had_source_image = False
-        if restorable:
-            for d in metadata_slices:
-                if SOURCE_IMAGE_METADATA_FIELD in d.metadata:
-                    del d.metadata[SOURCE_IMAGE_METADATA_FIELD]
-                    had_source_image = True
+        for d in metadata_slices:
+            if SOURCE_IMAGE_METADATA_FIELD in d.metadata:
+                del d.metadata[SOURCE_IMAGE_METADATA_FIELD]
+                had_source_image = True
+        # A windowed raster has no full in-memory image to restore.
+        had_source_image = had_source_image and not _is_windowed_raster(image)
 
         merged_metadata, dropped_keys = merge_metadata_lenient(
             [d.metadata for d in metadata_slices]

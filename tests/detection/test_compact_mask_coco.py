@@ -1,5 +1,6 @@
 """Reduced-grid COCO RLE resizing and compact mask export."""
 
+import tracemalloc
 from collections.abc import Callable
 from typing import Any
 from unittest.mock import patch
@@ -41,6 +42,28 @@ def _rle(mask: np.ndarray, kind: str = "str") -> dict[str, Any]:
     if kind == "bytes" and isinstance(counts, str):
         counts = counts.encode()
     return {"size": list(mask.shape), "counts": counts}
+
+
+def _alternating_rows_counts(height: int) -> np.ndarray:
+    """Return the counts of a one-column mask whose even rows are foreground."""
+    mask = np.zeros((height, 1), dtype=bool)
+    mask[::2] = True
+    return np.array(_rle(mask, "list")["counts"], dtype=np.int32)
+
+
+def _peak_traced_bytes(function: Callable[[], np.ndarray]) -> tuple[np.ndarray, int]:
+    """Run a call and return its result with the peak memory it allocated."""
+    was_tracing = tracemalloc.is_tracing()
+    tracemalloc.start()
+    baseline, _ = tracemalloc.get_traced_memory()
+    tracemalloc.reset_peak()
+    try:
+        result = function()
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        if not was_tracing:
+            tracemalloc.stop()
+    return result, peak - baseline
 
 
 def _response(mask: np.ndarray, shape: tuple[int, int], kind: str) -> dict[str, Any]:
@@ -232,6 +255,64 @@ class TestCompactMaskFromCocoRleResize:
 
         np.testing.assert_array_equal(result.to_dense(), expected.to_dense())
         np.testing.assert_array_equal(result.offsets, expected.offsets)
+
+
+class TestResizeRleCounts:
+    """Run-space resizing keeps exact counts and memory close to its output."""
+
+    def test_rows_joined_by_downscale_stay_below_dense_mask(self) -> None:
+        """A downscale that joins every foreground row never expands per row."""
+        counts = _alternating_rows_counts(2048)
+
+        result, peak = _peak_traced_bytes(
+            lambda: compact_mask._resize_rle_counts(counts, (2048, 1), (1024, 1024))
+        )
+
+        assert result.tolist() == [0, 1024 * 1024]
+        assert peak < 1024 * 1024
+
+    def test_fragmented_output_peak_stays_near_output(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Blocks of target columns keep temporaries small beside a large output."""
+        monkeypatch.setattr(compact_mask, "_RESIZE_BLOCK_INTERVALS", 4096)
+        counts = _alternating_rows_counts(1024)
+
+        result, peak = _peak_traced_bytes(
+            lambda: compact_mask._resize_rle_counts(counts, (1024, 1), (1024, 1024))
+        )
+
+        np.testing.assert_array_equal(result, np.r_[0, np.ones(1024 * 1024)])
+        assert peak < 2 * result.nbytes
+
+    @pytest.mark.parametrize(
+        "pattern", ["empty", "full", "edge", "checkerboard", "fragmented"]
+    )
+    @pytest.mark.parametrize(
+        "target",
+        [pytest.param((29, 37), id="upscale"), pytest.param((5, 7), id="downscale")],
+    )
+    @pytest.mark.parametrize("block_intervals", [1, 2, 3])
+    def test_block_seams_keep_canonical_counts(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        pattern: str,
+        target: tuple[int, int],
+        block_intervals: int,
+    ) -> None:
+        """Any block size gives the counts of the dense nearest-neighbor resize."""
+        monkeypatch.setattr(compact_mask, "_RESIZE_BLOCK_INTERVALS", block_intervals)
+        mask = _mask((12, 16), pattern)
+        expected = cv2.resize(
+            mask.astype(np.uint8),
+            (target[1], target[0]),
+            interpolation=cv2.INTER_NEAREST,
+        ).astype(bool)
+        counts = np.array(_rle(mask, "list")["counts"], dtype=np.int32)
+
+        result = compact_mask._resize_rle_counts(counts, (12, 16), target)
+
+        assert result.tolist() == sv.mask_to_rle(expected, compressed=False)
 
 
 class TestCompactMaskFromCocoRleWithoutBoxes:
@@ -443,12 +524,14 @@ class TestDetectionsFromReducedRle:
             pytest.param((2, 1), (32769, 1), id="tall-image"),
             pytest.param((1, 32769), (2, 4), id="wide-rle-grid"),
             pytest.param((32769, 1), (2, 4), id="tall-rle-grid"),
+            pytest.param((1, 32769), (1, 32769), id="wide-image-sized-rle"),
+            pytest.param((32769, 1), (32769, 1), id="tall-image-sized-rle"),
         ],
     )
     def test_keeps_masks_beyond_run_space_ceiling(
         self, rle_shape: tuple[int, int], image_shape: tuple[int, int]
     ) -> None:
-        """A side above 32768 on the grid or image resizes densely and keeps masks."""
+        """A side above 32768 on the grid or image decodes densely and keeps masks."""
         rle_prediction = {
             "x": 0.5,
             "y": 0.5,
