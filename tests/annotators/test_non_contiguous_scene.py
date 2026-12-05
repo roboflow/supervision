@@ -341,7 +341,7 @@ class TestAnnotateTouchedRegion:
         not cv2._IS_CV2_AVAILABLE,
         reason="the NumPy backend's circles allocate their own buffers",
     )
-    def test_shapes_over_half_the_frame_copy_the_frame_once(self) -> None:
+    def test_shapes_over_half_frame_copy_frame_once(self) -> None:
         """Regions covering half of the frame fall back to one whole-frame copy."""
         # given
         view = np.zeros((240, 320, 3), dtype=np.uint8)[..., ::-1]
@@ -633,7 +633,7 @@ class TestAnnotateViewLateFailure:
     @pytest.mark.skipif(
         not cv2._IS_CV2_AVAILABLE, reason="stubs OpenCV's rectangle drawing"
     )
-    def test_failure_drawing_a_later_region_restores_written_regions(
+    def test_failure_drawing_later_region_restores_written_regions(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A draw failing after earlier regions were written leaves the view as is."""

@@ -1,5 +1,6 @@
 """Tests for `Detections.merge` and its OBB/group helpers."""
 
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 
@@ -407,12 +408,57 @@ class TestMergeMixedMasks:
         dense_det.mask = cm
         return dense_det
 
-    def test_mixed_result_is_compact_mask(self) -> None:
-        """Merge([dense, compact]) returns a CompactMask, not ndarray."""
-        det_dense = self._make_dense_det([[5, 5, 15, 15]])
-        det_compact = self._make_compact_det([[20, 20, 35, 35]])
-        result = Detections.merge([det_dense, det_compact])
-        assert isinstance(result.mask, CompactMask)
+    @pytest.mark.parametrize(
+        (
+            "first_factory",
+            "first_xyxy",
+            "second_factory",
+            "second_xyxy",
+            "mask_type",
+        ),
+        [
+            pytest.param(
+                _make_dense_det,
+                [[5, 5, 15, 15]],
+                _make_compact_det,
+                [[20, 20, 35, 35]],
+                CompactMask,
+                id="mixed-returns-compact",
+            ),
+            # All-dense merge is backward compatible: output stays ndarray.
+            pytest.param(
+                _make_dense_det,
+                [[0, 0, 10, 10]],
+                _make_dense_det,
+                [[15, 15, 25, 25]],
+                np.ndarray,
+                id="all-dense-stays-ndarray",
+            ),
+            pytest.param(
+                _make_compact_det,
+                [[0, 0, 10, 10]],
+                _make_compact_det,
+                [[15, 15, 25, 25]],
+                CompactMask,
+                id="all-compact-stays-compact",
+            ),
+        ],
+    )
+    def test_merged_mask_container_follows_inputs(
+        self,
+        first_factory: Callable[..., Detections],
+        first_xyxy: list[list[int]],
+        second_factory: Callable[..., Detections],
+        second_xyxy: list[list[int]],
+        mask_type: type,
+    ) -> None:
+        """Any CompactMask input yields CompactMask; dense inputs stay ndarray."""
+        first = first_factory(self, first_xyxy)
+        second = second_factory(self, second_xyxy)
+
+        result = Detections.merge([first, second])
+
+        assert isinstance(result.mask, mask_type)
 
     def test_mixed_pixel_parity_with_all_dense(self) -> None:
         """Merge([dense, compact]) produces the same pixels as merge([dense, dense])."""
@@ -503,20 +549,6 @@ class TestMergeMixedMasks:
         det_dense = Detections(xyxy=xyxy, mask=masks_dense, class_id=np.array([1]))
         with pytest.raises(ValueError, match="image_shape"):
             Detections.merge([det_compact, det_dense])
-
-    def test_all_dense_unchanged(self) -> None:
-        """All-dense merge is backward compatible: output stays ndarray."""
-        det_a = self._make_dense_det([[0, 0, 10, 10]])
-        det_b = self._make_dense_det([[15, 15, 25, 25]])
-        result = Detections.merge([det_a, det_b])
-        assert isinstance(result.mask, np.ndarray)
-
-    def test_all_compact_unchanged(self) -> None:
-        """All-compact merge output is still CompactMask (no regression)."""
-        det_a = self._make_compact_det([[0, 0, 10, 10]])
-        det_b = self._make_compact_det([[15, 15, 25, 25]])
-        result = Detections.merge([det_a, det_b])
-        assert isinstance(result.mask, CompactMask)
 
     def test_mixed_dense_out_of_box_pixels_dropped(self) -> None:
         """Dense True pixels outside xyxy box are dropped after mixed merge.

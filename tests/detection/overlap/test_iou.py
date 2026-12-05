@@ -1378,7 +1378,7 @@ class TestBitPackedMaskOverlap:
             pytest.param(np.float32, bool, id="float32-bool"),
         ],
     )
-    def test_non_bool_pairs_keep_the_matmul_path(
+    def test_non_bool_pairs_keep_matmul_path(
         self,
         dtype_true: type,
         dtype_detection: type,
@@ -1413,27 +1413,56 @@ class TestBitPackedMaskOverlap:
         ]
         np.testing.assert_array_equal(result, np.ones((3, 500)))
 
-    def test_packed_detection_above_limit_warns(self) -> None:
+    @pytest.mark.parametrize(
+        ("build_masks", "memory_limit", "expected"),
+        [
+            pytest.param(
+                lambda: (
+                    np.zeros((1, 128, 128), dtype=bool),
+                    np.zeros((600, 128, 128), dtype=bool),
+                ),
+                1,
+                np.zeros((1, 600)),
+                id="packed-batch-exceeds-limit",
+            ),
+            # 5 packed masks take 640 KiB, below the 1 MiB limit, but packing them
+            # and keeping the reduced copy beside them needs about 1.3 MiB.
+            pytest.param(
+                lambda: (
+                    np.ones((1, 1024, 1024), dtype=bool),
+                    np.ones((5, 1024, 1024), dtype=bool),
+                ),
+                1,
+                np.ones((1, 5)),
+                id="floor-counts-pack-and-reduced-copies",
+            ),
+            # A required detection reshape copy counts toward the warning floor.
+            pytest.param(
+                lambda: (
+                    np.ones((1, 1024, 1024), dtype=bool),
+                    np.ones((5, 1024, 1024), dtype=bool).transpose(0, 2, 1),
+                ),
+                4,
+                np.ones((1, 5)),
+                id="floor-counts-noncontiguous-reshape-copy",
+            ),
+        ],
+    )
+    def test_packed_detection_batch_above_limit_warns(
+        self,
+        build_masks: Callable[[], tuple[np.ndarray, np.ndarray]],
+        memory_limit: int,
+        expected: np.ndarray,
+    ) -> None:
         """A packed detection batch exceeding the limit still reports its floor."""
-        masks_true = np.zeros((1, 128, 128), dtype=bool)
-        masks_detection = np.zeros((600, 128, 128), dtype=bool)
+        masks_true, masks_detection = build_masks()
 
         with pytest.warns(UserWarning, match="exceed"):
-            result = mask_iou_batch(masks_true, masks_detection, memory_limit=1)
+            result = mask_iou_batch(
+                masks_true, masks_detection, memory_limit=memory_limit
+            )
 
-        np.testing.assert_array_equal(result, np.zeros((1, 600)))
-
-    def test_floor_counts_pack_and_reduced_copies_of_the_detections(self) -> None:
-        """The warning floor covers the detections' pack and reduced copies, not one."""
-        masks_true = np.ones((1, 1024, 1024), dtype=bool)
-        # 5 packed masks take 640 KiB, below the 1 MiB limit, but packing them and
-        # keeping the reduced copy beside them needs about 1.3 MiB.
-        masks_detection = np.ones((5, 1024, 1024), dtype=bool)
-
-        with pytest.warns(UserWarning, match="exceed"):
-            result = mask_iou_batch(masks_true, masks_detection, memory_limit=1)
-
-        np.testing.assert_array_equal(result, np.ones((1, 5)))
+        np.testing.assert_array_equal(result, expected)
 
     def test_strided_detection_view_below_limit_does_not_warn(
         self, recwarn: pytest.WarningsRecorder
@@ -1447,16 +1476,6 @@ class TestBitPackedMaskOverlap:
         assert not [
             warning for warning in recwarn if issubclass(warning.category, UserWarning)
         ]
-        np.testing.assert_array_equal(result, np.ones((1, 5)))
-
-    def test_noncontiguous_detection_copy_above_limit_warns(self) -> None:
-        """A required detection reshape copy counts toward the warning floor."""
-        masks_true = np.ones((1, 1024, 1024), dtype=bool)
-        masks_detection = np.ones((5, 1024, 1024), dtype=bool).transpose(0, 2, 1)
-
-        with pytest.warns(UserWarning, match="exceed"):
-            result = mask_iou_batch(masks_true, masks_detection, memory_limit=4)
-
         np.testing.assert_array_equal(result, np.ones((1, 5)))
 
     def test_chunked_masks_pack_detections_once(
@@ -1485,7 +1504,7 @@ class TestBitPackedMaskOverlap:
         assert true_pack_count > 1
         np.testing.assert_array_equal(result, np.ones((100, 500)))
 
-    def test_self_overlap_packs_the_stack_once(
+    def test_self_overlap_packs_stack_once(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Comparing a stack with itself slices its packed words for every chunk."""
@@ -1550,7 +1569,7 @@ class TestBitPackedMaskOverlap:
         assert result.dtype == expected.dtype
         np.testing.assert_array_equal(result, expected)
 
-    def test_chunks_with_a_remainder_match_the_float_path(
+    def test_chunks_with_remainder_match_float_path(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Several chunks of random masks and a short last chunk keep exact IoU."""
@@ -1583,9 +1602,7 @@ class TestBitPackedMaskOverlap:
             pytest.param("read-only", id="read-only"),
         ],
     )
-    def test_memory_layouts_of_random_masks_match_the_float_path(
-        self, layout: str
-    ) -> None:
+    def test_memory_layouts_of_random_masks_match_float_path(self, layout: str) -> None:
         """Views and unusual memory layouts give the same overlaps as a plain copy."""
         rng = np.random.default_rng(11)
         dense = rng.random((12, 20, 30)) > 0.6
@@ -1662,7 +1679,7 @@ class TestBitPackedMaskOverlap:
 
         assert result == expected
 
-    def test_mask_non_max_merge_grows_the_candidate_with_each_merge(self) -> None:
+    def test_mask_non_max_merge_grows_candidate_with_each_merge(self) -> None:
         """A mask that overlaps only the union of two merged masks joins their group."""
         masks = np.zeros((3, 1, 16), dtype=bool)
         masks[0, 0, 0:6] = True

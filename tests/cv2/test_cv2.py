@@ -97,7 +97,7 @@ def test_facade_routes_resize_calls_to_opencv() -> None:
     )
 
 
-def test_facade_does_not_hide_a_breaking_opencv_import() -> None:
+def test_facade_does_not_hide_breaking_opencv_import() -> None:
     """Raise when cv2 imports but no longer exposes a required symbol."""
     code = """
 import sys

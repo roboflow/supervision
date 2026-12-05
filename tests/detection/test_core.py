@@ -304,7 +304,7 @@ def test_detections_scalar_data_select_preserves_scalar_data() -> None:
         pytest.param([np.True_, np.False_, np.True_], [0, 2], id="numpy-bool-elements"),
     ],
 )
-def test_detections_select_boolean_list_data_follows_the_mask(
+def test_detections_select_boolean_list_data_follows_mask(
     index: list[bool], expected_rows: list[int]
 ) -> None:
     """A list of booleans selects the same rows from list data as from arrays."""
@@ -835,46 +835,62 @@ class TestDetectionsIntegerAnchors:
 
         assert result.dtype == np.float64
 
-    @pytest.mark.parametrize("dtype", [np.int16, np.int64])
     @pytest.mark.parametrize(
-        ("anchor", "expected"),
+        ("dtype", "xyxy", "anchor", "expected"),
         [
-            pytest.param(Position.TOP_LEFT, [1, 2], id="top-left"),
-            pytest.param(Position.BOTTOM_RIGHT, [4, 7], id="bottom-right"),
+            # Corner anchors skip midpoint path.
+            pytest.param(
+                np.int16, [1, 2, 4, 7], Position.TOP_LEFT, [1, 2], id="int16-top-left"
+            ),
+            pytest.param(
+                np.int64, [1, 2, 4, 7], Position.TOP_LEFT, [1, 2], id="int64-top-left"
+            ),
+            pytest.param(
+                np.int16,
+                [1, 2, 4, 7],
+                Position.BOTTOM_RIGHT,
+                [4, 7],
+                id="int16-bottom-right",
+            ),
+            pytest.param(
+                np.int64,
+                [1, 2, 4, 7],
+                Position.BOTTOM_RIGHT,
+                [4, 7],
+                id="int64-bottom-right",
+            ),
+            # Floating-point boxes still average in their own dtype.
+            pytest.param(
+                np.float32,
+                [1, 2, 4, 7],
+                Position.CENTER,
+                [2.5, 4.5],
+                id="float32-center",
+            ),
+            pytest.param(
+                np.float16,
+                [32000, 0, 64000, 10],
+                Position.CENTER,
+                [48000, 5],
+                id="float16-large-box-finite-center",
+            ),
         ],
     )
-    def test_corner_anchor_keeps_integer_dtype(
-        self, dtype: type[np.integer], anchor: Position, expected: list[int]
+    def test_anchor_keeps_input_dtype(
+        self,
+        dtype: type[np.number],
+        xyxy: list[int],
+        anchor: Position,
+        expected: list[float],
     ) -> None:
-        """Corner anchors skip the midpoint path and keep the input dtype."""
-        detections = Detections(xyxy=np.array([[1, 2, 4, 7]], dtype=dtype))
+        """Integer corner and floating midpoint anchors stay finite in input dtype."""
+        detections = Detections(xyxy=np.array([xyxy], dtype=dtype))
 
         result = detections.get_anchors_coordinates(anchor)
 
         assert result.dtype == dtype
-        np.testing.assert_array_equal(result, [expected])
-
-    def test_float_midpoint_keeps_float_dtype(self) -> None:
-        """Floating-point boxes still average in their own dtype."""
-        detections = Detections(xyxy=np.array([[1, 2, 4, 7]], dtype=np.float32))
-
-        result = detections.get_anchors_coordinates(Position.CENTER)
-
-        assert result.dtype == np.float32
-        np.testing.assert_array_equal(result, [[2.5, 4.5]])
-
-    def test_large_float16_box_keeps_finite_center_anchor(self) -> None:
-        """Large float16 boxes return their exact finite center anchor."""
-        detections = Detections(
-            xyxy=np.array([[32000, 0, 64000, 10]], dtype=np.float16)
-        )
-
-        result = detections.get_anchors_coordinates(Position.CENTER)
-
-        expected = np.array([[48000, 5]], dtype=np.float16)
-        assert result.dtype == np.float16
         assert np.isfinite(result).all()
-        np.testing.assert_array_equal(result, expected)
+        np.testing.assert_array_equal(result, [expected])
 
     def test_oriented_anchor_with_integer_xyxy_uses_rotated_body(self) -> None:
         """OBB data still wins over the integer midpoint path for `xyxy`."""
@@ -1184,43 +1200,46 @@ class TestGetAnchorsCenterOfMassEmptyMask:
         np.testing.assert_array_equal(anchors, [[float(2**63 + 2**19), 1.0]])
 
     @pytest.mark.parametrize("compact", [False, True])
-    def test_empty_mask_anchored_at_box_center(self, compact: bool) -> None:
-        """A single empty mask is anchored at its box center, not at (0, 0)."""
-        xyxy = np.array([[40, 20, 60, 50]], dtype=np.float32)
-        masks = np.zeros((1, *_EMPTY_MASK_IMAGE_SHAPE), dtype=bool)
+    @pytest.mark.parametrize(
+        ("xyxy", "masks", "expected"),
+        [
+            # Single empty mask is anchored at its box center, not at (0, 0).
+            pytest.param(
+                np.array([[40, 20, 60, 50]], dtype=np.float32),
+                np.zeros((1, *_EMPTY_MASK_IMAGE_SHAPE), dtype=bool),
+                [[50, 35]],
+                id="single-empty-mask",
+            ),
+            # Non-empty masks keep their centroids; only empty one uses its box.
+            pytest.param(
+                _EMPTY_MASK_XYXY,
+                _make_masks_with_one_empty(),
+                [[25, 15], [50, 35], [53, 42]],
+                id="mixed-batch",
+            ),
+            pytest.param(
+                _EMPTY_MASK_XYXY,
+                np.zeros((3, *_EMPTY_MASK_IMAGE_SHAPE), dtype=bool),
+                [[24.5, 14.5], [50, 35], [52.5, 41.5]],
+                id="all-empty-batch",
+            ),
+        ],
+    )
+    def test_empty_masks_anchored_at_box_centers(
+        self,
+        xyxy: np.ndarray,
+        masks: np.ndarray,
+        expected: list[list[float]],
+        compact: bool,
+    ) -> None:
+        """Empty dense or compact masks fall back to their own box centers."""
         detections = Detections(
             xyxy=xyxy, mask=_make_mask_container(masks, xyxy, compact)
         )
 
         anchors = detections.get_anchors_coordinates(Position.CENTER_OF_MASS)
 
-        np.testing.assert_array_equal(anchors, [[50, 35]])
-
-    @pytest.mark.parametrize("compact", [False, True])
-    def test_mixed_batch_only_replaces_empty_masks(self, compact: bool) -> None:
-        """Non-empty masks keep their centroids; only the empty one uses its box."""
-        masks = _make_masks_with_one_empty()
-        detections = Detections(
-            xyxy=_EMPTY_MASK_XYXY,
-            mask=_make_mask_container(masks, _EMPTY_MASK_XYXY, compact),
-        )
-
-        anchors = detections.get_anchors_coordinates(Position.CENTER_OF_MASS)
-
-        np.testing.assert_array_equal(anchors, [[25, 15], [50, 35], [53, 42]])
-
-    @pytest.mark.parametrize("compact", [False, True])
-    def test_all_empty_batch_uses_box_centers(self, compact: bool) -> None:
-        """A batch where every mask is empty is anchored at all box centers."""
-        masks = np.zeros((3, *_EMPTY_MASK_IMAGE_SHAPE), dtype=bool)
-        detections = Detections(
-            xyxy=_EMPTY_MASK_XYXY,
-            mask=_make_mask_container(masks, _EMPTY_MASK_XYXY, compact),
-        )
-
-        anchors = detections.get_anchors_coordinates(Position.CENTER_OF_MASS)
-
-        np.testing.assert_array_equal(anchors, [[24.5, 14.5], [50, 35], [52.5, 41.5]])
+        np.testing.assert_array_equal(anchors, expected)
 
     @pytest.mark.parametrize("compact", [False, True])
     def test_empty_mask_anchors_use_floating_dtype(self, compact: bool) -> None:
@@ -1339,22 +1358,47 @@ class TestDetectionsArea:
         assert area.dtype == np.float32
 
     @pytest.mark.parametrize(
-        ("width", "height", "angle_deg", "expected_area"),
+        ("quads", "expected_areas"),
         [
-            pytest.param(20, 10, 0, 200.0, id="axis-aligned"),
-            pytest.param(20, 10, 45, 200.0, id="45-deg rotation"),
-            pytest.param(20, 10, 30, 200.0, id="30-deg rotation"),
-            pytest.param(20, 10, -60, 200.0, id="negative rotation"),
+            pytest.param(
+                [_rotated_rect(50, 50, 20, 10, 0)], [200.0], id="axis-aligned"
+            ),
+            pytest.param(
+                [_rotated_rect(50, 50, 20, 10, 45)], [200.0], id="45-deg-rotation"
+            ),
+            pytest.param(
+                [_rotated_rect(50, 50, 20, 10, 30)], [200.0], id="30-deg-rotation"
+            ),
+            pytest.param(
+                [_rotated_rect(50, 50, 20, 10, -60)], [200.0], id="negative-rotation"
+            ),
+            # Four coinciding corners: shoelace formula must not produce NaN or
+            # negative value.
+            pytest.param(
+                [np.full((4, 2), 5.0, dtype=np.float32)],
+                [0.0],
+                id="degenerate-coinciding-corners",
+            ),
+            # Guards against shoelace reduction collapsing across boxes instead of
+            # along per-box corner axis; rotation must not change area.
+            pytest.param(
+                [
+                    _rotated_rect(50, 50, 20, 10, 0),
+                    _rotated_rect(100, 100, 20, 10, 45),
+                    _rotated_rect(150, 150, 30, 5, 30),
+                ],
+                [200.0, 200.0, 150.0],
+                id="batched-boxes",
+            ),
         ],
     )
-    def test_uses_oriented_box_corners_when_present(
-        self, width: float, height: float, angle_deg: float, expected_area: float
+    def test_oriented_box_area_follows_rotated_body(
+        self, quads: list[np.ndarray], expected_areas: list[float]
     ) -> None:
-        """Area equals the rotated body's area regardless of rotation, not the AABB."""
-        quad = _rotated_rect(50, 50, width, height, angle_deg)
-        detections = _make_obb_detections([quad], [0.9], [0])
+        """Area equals each rotated body's area regardless of rotation, not AABB."""
+        detections = _make_obb_detections(quads, [0.9] * len(quads), [0] * len(quads))
 
-        assert np.allclose(detections.area, [expected_area])
+        assert np.allclose(detections.area, expected_areas)
 
     def test_falls_back_to_box_area_without_obb_data(self) -> None:
         """Without ORIENTED_BOX_COORDINATES, area mirrors box_area (AABB)."""
@@ -1391,29 +1435,6 @@ class TestDetectionsArea:
         )
 
         assert detections.area.shape == (0,)
-
-    def test_degenerate_oriented_box_has_zero_area(self) -> None:
-        """An OBB whose four corners coincide has zero area — the shoelace formula must
-        not produce NaN or a negative value."""
-        quad = np.full((4, 2), 5.0, dtype=np.float32)
-        detections = _make_obb_detections([quad], [0.9], [0])
-
-        assert np.allclose(detections.area, [0.0])
-
-    def test_handles_batched_oriented_boxes(self) -> None:
-        """Multiple OBBs in one `Detections` each get their own correct area.
-
-        Guards against the shoelace reduction collapsing across boxes instead of along
-        the per-box corner axis.
-        """
-        quads = [
-            _rotated_rect(50, 50, 20, 10, 0),  # 200
-            _rotated_rect(100, 100, 20, 10, 45),  # 200 (rotation must not change it)
-            _rotated_rect(150, 150, 30, 5, 30),  # 150
-        ]
-        detections = _make_obb_detections(quads, [0.9, 0.9, 0.9], [0, 0, 0])
-
-        assert np.allclose(detections.area, [200.0, 200.0, 150.0])
 
     @pytest.mark.parametrize(
         "bad_shape",
@@ -1614,51 +1635,70 @@ class TestDetectionsBoxAspectRatio:
         np.testing.assert_array_equal(detections.xyxy, original_xyxy)
 
     @pytest.mark.parametrize(
-        "dtype",
+        ("dtype", "xyxy", "expected"),
         [
-            pytest.param(np.int64, id="int64"),
-            pytest.param(np.uint64, id="uint64"),
+            # One-unit widths above float64 coordinate precision remain nonzero.
+            pytest.param(
+                np.int64,
+                [[2**53, 2**53, 2**53 + 1, 2**53 + 2]],
+                [0.5],
+                id="int64-narrow-box-at-large-origin",
+            ),
+            pytest.param(
+                np.uint64,
+                [[2**53, 2**53, 2**53 + 1, 2**53 + 2]],
+                [0.5],
+                id="uint64-narrow-box-at-large-origin",
+            ),
+            # Regular and zero-height boxes keep NaN sentinels.
+            pytest.param(
+                np.int32,
+                [[0, 0, 6, 2], [0, 0, 6, 0]],
+                [3.0, np.nan],
+                id="int32-zero-height-nan",
+            ),
+            pytest.param(
+                np.uint32,
+                [[0, 0, 6, 2], [0, 0, 6, 0]],
+                [3.0, np.nan],
+                id="uint32-zero-height-nan",
+            ),
+            pytest.param(
+                np.float16,
+                [[0, 0, 6, 2], [0, 0, 6, 0]],
+                [3.0, np.nan],
+                id="float16-zero-height-nan",
+            ),
+            pytest.param(
+                np.float32,
+                [[0, 0, 6, 2], [0, 0, 6, 0]],
+                [3.0, np.nan],
+                id="float32-zero-height-nan",
+            ),
+            pytest.param(
+                np.float64,
+                [[0, 0, 6, 2], [0, 0, 6, 0]],
+                [3.0, np.nan],
+                id="float64-zero-height-nan",
+            ),
+            # Floating corners retain their coordinate dtype's subtraction rounding.
+            pytest.param(
+                np.float32,
+                [[-(2**24), 0, 1, 1]],
+                [16777216.0],
+                id="float32-subtraction-rounding",
+            ),
         ],
     )
-    def test_preserves_narrow_boxes_at_large_origins(self, dtype: type) -> None:
-        """One-unit widths above float64 coordinate precision remain nonzero."""
-        origin = 2**53
-        detections = Detections(
-            xyxy=np.array([[origin, origin, origin + 1, origin + 2]], dtype=dtype)
-        )
+    def test_keeps_exact_float64_ratios(
+        self, dtype: type[np.number], xyxy: list[list[int]], expected: list[float]
+    ) -> None:
+        """Aspect ratios stay exact float64 values, with NaN for zero height."""
+        detections = Detections(xyxy=np.array(xyxy, dtype=dtype))
 
         aspect_ratios = detections.box_aspect_ratio
 
-        np.testing.assert_array_equal(aspect_ratios, [0.5])
-
-    @pytest.mark.parametrize(
-        "dtype",
-        [
-            pytest.param(np.int32, id="int32"),
-            pytest.param(np.uint32, id="uint32"),
-            pytest.param(np.float16, id="float16"),
-            pytest.param(np.float32, id="float32"),
-            pytest.param(np.float64, id="float64"),
-        ],
-    )
-    def test_zero_height_is_nan(self, dtype: type) -> None:
-        """Regular and zero-height boxes keep float64 ratios and NaN sentinels."""
-        detections = Detections(
-            xyxy=np.array([[0, 0, 6, 2], [0, 0, 6, 0]], dtype=dtype)
-        )
-
-        aspect_ratios = detections.box_aspect_ratio
-
-        np.testing.assert_array_equal(aspect_ratios, [3.0, np.nan])
-        assert aspect_ratios.dtype == np.float64
-
-    def test_preserves_float32_subtraction_rounding(self) -> None:
-        """Floating corners retain their coordinate dtype's subtraction rounding."""
-        detections = Detections(xyxy=np.array([[-(2**24), 0, 1, 1]], dtype=np.float32))
-
-        aspect_ratios = detections.box_aspect_ratio
-
-        np.testing.assert_array_equal(aspect_ratios, [16777216.0])
+        np.testing.assert_array_equal(aspect_ratios, expected)
         assert aspect_ratios.dtype == np.float64
 
     def test_empty_boxes_return_empty_ratios(self) -> None:
@@ -1709,7 +1749,7 @@ class TestDetectionsXyxyValidation:
         "box_non_max_merge",
     ],
 )
-def test_name_is_the_public_function(name: str) -> None:
+def test_name_is_public_function(name: str) -> None:
     """Importing the name from the core module returns the public function."""
     import supervision as sv
     from supervision.detection import core

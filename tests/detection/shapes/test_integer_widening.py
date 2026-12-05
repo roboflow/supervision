@@ -113,7 +113,7 @@ class TestExactIntegersToArray:
         np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize("overflow", [_INT64_BOUNDS[0] - 1, _INT64_BOUNDS[1] + 1])
-    def test_out_of_range_value_converts_the_whole_array_to_float64(
+    def test_out_of_range_value_converts_whole_array_to_float64(
         self, overflow: int
     ) -> None:
         """Overflow on either side rounds all results to float64 once."""
@@ -125,7 +125,7 @@ class TestExactIntegersToArray:
         assert result.dtype == expected.dtype
         np.testing.assert_array_equal(result, expected)
 
-    def test_exact_scalar_overflow_returns_a_zero_dimensional_array(self) -> None:
+    def test_exact_scalar_overflow_returns_zero_dimensional_array(self) -> None:
         """A scalar sum outside int64 still returns an array with float64 dtype."""
         value = _INT64_BOUNDS[1] + 1
 

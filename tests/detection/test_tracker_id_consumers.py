@@ -112,7 +112,7 @@ class TestLineZoneTrackerIds:
             )
         ],
     )
-    def test_fractional_ids_can_count_a_crossing_within_one_frame(
+    def test_fractional_ids_can_count_crossing_within_one_frame(
         self, tracker_ids: npt.NDArray[np.float64]
     ) -> None:
         """Pin the current false crossing from two fractional IDs sharing one key."""
@@ -193,7 +193,7 @@ class TestSmootherTrackerIds:
         np.testing.assert_array_equal(result.xyxy, detections.xyxy[expected_rows])
         np.testing.assert_array_equal(result.tracker_id, tracker_ids[expected_rows])
 
-    def test_missing_ids_warn_and_return_the_original_frame(self) -> None:
+    def test_missing_ids_warn_and_return_original_frame(self) -> None:
         """A nonempty frame without tracker IDs is returned without caching rows."""
         smoother = DetectionsSmoother()
         detections = _frame(None)
@@ -210,7 +210,7 @@ class TestSmootherTrackerIds:
         "tracker_ids",
         [pytest.param(np.array([3.2, 3.7]), id="contract-pending-fractions-first-row")],
     )
-    def test_fractional_ids_share_one_history_and_keep_the_first_row(
+    def test_fractional_ids_share_one_history_and_keep_first_row(
         self, tracker_ids: npt.NDArray[np.float64]
     ) -> None:
         """Pin the current first-row result for fractions with one integer key."""
@@ -232,7 +232,7 @@ class TestSmootherTrackerIds:
             )
         ],
     )
-    def test_nan_raises_after_caching_the_first_row(
+    def test_nan_raises_after_caching_first_row(
         self, tracker_ids: npt.NDArray[np.float64]
     ) -> None:
         """Pin the current NaN error and the earlier row that remains cached."""

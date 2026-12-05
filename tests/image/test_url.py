@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
 import pytest
@@ -219,12 +219,12 @@ class TestLoadImageFromUrl:
                 cache_dir=tmp_path,
             )
 
-    def test_rejects_non_http_url(self) -> None:
+    @patch("supervision.io.file.requests.get")
+    def test_rejects_non_http_url(self, get: MagicMock) -> None:
         """Non-HTTP URLs are rejected before making a request."""
         # given
-        with patch("supervision.io.file.requests.get") as get:
-            # when / then
-            with pytest.raises(ValueError, match="HTTP"):
-                load_image_from_url("file:///tmp/image.jpg")
+        # when / then
+        with pytest.raises(ValueError, match="HTTP"):
+            load_image_from_url("file:///tmp/image.jpg")
 
         get.assert_not_called()

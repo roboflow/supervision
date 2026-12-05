@@ -227,19 +227,46 @@ def test_run_callback_warns_when_detections_outside_slice_bounds() -> None:
         slicer(image)
 
 
-def test_run_callback_warns_only_once_for_out_of_bounds_detections() -> None:
-    """Test that the out-of-bounds warning is only emitted once even across multiple
-    slices."""
+@pytest.mark.parametrize(
+    ("image_size", "box", "slicer_arguments", "expected_warning_count"),
+    [
+        # One warning even though every one of the multiple slices is out of bounds.
+        pytest.param(256, [0, 0, 128, 128], {}, 1, id="out-of-bounds-warns-once"),
+        pytest.param(128, [0, 0, 10, 10], {}, 0, id="inside-slice-bounds"),
+        # 512x512 / 64 slice -> 64 slices; all 4 threads see out-of-bounds detections,
+        # so one warning shows the threading.Lock makes the check-and-set atomic.
+        pytest.param(
+            512,
+            [0, 0, 128, 128],
+            {"thread_workers": 4},
+            1,
+            id="multiple-threads-warn-once",
+        ),
+        # x2=64, y2=64 on a 64x64 slice touches the edge without exceeding it
+        # (boundary is exclusive: > not >=).
+        pytest.param(128, [0, 0, 64, 64], {}, 0, id="exactly-at-slice-boundary"),
+    ],
+)
+def test_run_callback_out_of_bounds_warning_count(
+    image_size: int,
+    box: list[int],
+    slicer_arguments: dict[str, Any],
+    expected_warning_count: int,
+) -> None:
+    """The out-of-bounds warning fires once per slicer, and only past slice bounds."""
 
-    def out_of_bounds_callback(_: np.ndarray) -> Detections:
+    def callback(_: np.ndarray) -> Detections:
+        """Return the same box for every 64x64 slice."""
         return Detections(
-            xyxy=np.array([[0, 0, 128, 128]], dtype=float),
+            xyxy=np.array([box], dtype=float),
             confidence=np.array([0.9]),
             class_id=np.array([0]),
         )
 
-    image = np.zeros((256, 256, 3), dtype=np.uint8)
-    slicer = InferenceSlicer(callback=out_of_bounds_callback, slice_wh=64, overlap_wh=0)
+    image = np.zeros((image_size, image_size, 3), dtype=np.uint8)
+    slicer = InferenceSlicer(
+        callback=callback, slice_wh=64, overlap_wh=0, **slicer_arguments
+    )
 
     with warnings.catch_warnings(record=True) as recorded_warnings:
         warnings.simplefilter("always")
@@ -251,34 +278,7 @@ def test_run_callback_warns_only_once_for_out_of_bounds_detections() -> None:
         if issubclass(w.category, SupervisionWarnings)
         and "outside the slice bounds" in str(w.message)
     ]
-    assert len(out_of_bounds_warnings) == 1
-
-
-def test_run_callback_no_warning_when_detections_inside_slice_bounds() -> None:
-    """Test that no warning is emitted when callback returns detections within the slice
-    bounds."""
-
-    def in_bounds_callback(_: np.ndarray) -> Detections:
-        return Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=float),
-            confidence=np.array([0.9]),
-            class_id=np.array([0]),
-        )
-
-    image = np.zeros((128, 128, 3), dtype=np.uint8)
-    slicer = InferenceSlicer(callback=in_bounds_callback, slice_wh=64, overlap_wh=0)
-
-    with warnings.catch_warnings(record=True) as recorded_warnings:
-        warnings.simplefilter("always")
-        slicer(image)
-
-    out_of_bounds_warnings = [
-        w
-        for w in recorded_warnings
-        if issubclass(w.category, SupervisionWarnings)
-        and "outside the slice bounds" in str(w.message)
-    ]
-    assert len(out_of_bounds_warnings) == 0
+    assert len(out_of_bounds_warnings) == expected_warning_count
 
 
 def test_run_callback_warns_when_detections_have_negative_coordinates() -> None:
@@ -301,67 +301,6 @@ def test_run_callback_warns_when_detections_have_negative_coordinates() -> None:
 
     with pytest.warns(SupervisionWarnings, match="outside the slice bounds"):
         slicer(image)
-
-
-def test_run_callback_warns_only_once_with_multiple_threads() -> None:
-    """Test that exactly one warning fires even with thread_workers > 1, validating that
-    the threading.Lock makes the check-and-set atomic."""
-
-    def out_of_bounds_callback(_: np.ndarray) -> Detections:
-        return Detections(
-            xyxy=np.array([[0, 0, 128, 128]], dtype=float),
-            confidence=np.array([0.9]),
-            class_id=np.array([0]),
-        )
-
-    # 512x512 / 64 slice -> 64 slices; all 4 threads will see out-of-bounds detections
-    image = np.zeros((512, 512, 3), dtype=np.uint8)
-    slicer = InferenceSlicer(
-        callback=out_of_bounds_callback,
-        slice_wh=64,
-        overlap_wh=0,
-        thread_workers=4,
-    )
-
-    with warnings.catch_warnings(record=True) as recorded_warnings:
-        warnings.simplefilter("always")
-        slicer(image)
-
-    out_of_bounds_warnings = [
-        w
-        for w in recorded_warnings
-        if issubclass(w.category, SupervisionWarnings)
-        and "outside the slice bounds" in str(w.message)
-    ]
-    assert len(out_of_bounds_warnings) == 1
-
-
-def test_run_callback_no_warning_for_detection_exactly_at_slice_boundary() -> None:
-    """Test that a detection whose coordinates exactly equal the slice dimensions does
-    not trigger the warning (boundary is exclusive: > not >=)."""
-
-    def at_boundary_callback(_: np.ndarray) -> Detections:
-        # x2=64, y2=64 on a 64x64 slice — touching the edge but not exceeding it
-        return Detections(
-            xyxy=np.array([[0, 0, 64, 64]], dtype=float),
-            confidence=np.array([0.9]),
-            class_id=np.array([0]),
-        )
-
-    image = np.zeros((128, 128, 3), dtype=np.uint8)
-    slicer = InferenceSlicer(callback=at_boundary_callback, slice_wh=64, overlap_wh=0)
-
-    with warnings.catch_warnings(record=True) as recorded_warnings:
-        warnings.simplefilter("always")
-        slicer(image)
-
-    out_of_bounds_warnings = [
-        w
-        for w in recorded_warnings
-        if issubclass(w.category, SupervisionWarnings)
-        and "outside the slice bounds" in str(w.message)
-    ]
-    assert len(out_of_bounds_warnings) == 0
 
 
 def test_run_callback_does_not_rewarn_on_second_call() -> None:
@@ -761,7 +700,7 @@ class TestInferenceSlicerBatch:
         with pytest.warns(SupervisionWarnings, match="outside the slice bounds"):
             slicer(image)
 
-    def test_move_detections_returns_a_copy(self) -> None:
+    def test_move_detections_returns_copy(self) -> None:
         """move_detections must not mutate the caller's Detections object."""
         detections = Detections(
             xyxy=np.array([[1.0, 2.0, 3.0, 4.0]], dtype=np.float32),
@@ -1051,7 +990,7 @@ class TestInferenceSlicerMetadata:
         assert "source_image" in detections.metadata
         assert np.array_equal(detections.metadata["source_image"], image)
 
-    def test_restored_source_image_is_the_caller_array(self) -> None:
+    def test_restored_source_image_is_caller_array(self) -> None:
         """The restored source image is the caller's array itself, not a copy."""
         rng = np.random.default_rng(3)
         image = rng.integers(0, 255, (300, 300, 3), dtype=np.uint8)

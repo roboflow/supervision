@@ -42,7 +42,7 @@ def _paint(fused: _FusedMask, shape: tuple[int, int]) -> np.ndarray:
 class TestMaskWeightedFusionClusters:
     """The mask cluster kernel mirrors the box kernel's ordering and bookkeeping."""
 
-    def test_labels_and_scores_match_the_box_kernel_on_rectangles(self) -> None:
+    def test_labels_and_scores_match_box_kernel_on_rectangles(self) -> None:
         """Rectangular masks cluster exactly like their boxes, across two classes."""
         rectangles = [(0, 0, 10, 10), (1, 1, 11, 11), (0, 0, 10, 10), (30, 30, 40, 40)]
         masks = _rect_masks((50, 50), rectangles)
@@ -79,7 +79,7 @@ class TestMaskWeightedFusionClusters:
         assert fused_masks[labels[2]] is None
 
     @pytest.mark.parametrize("seed", range(5))
-    def test_compact_masks_give_the_dense_result(self, seed: int) -> None:
+    def test_compact_masks_give_dense_result(self, seed: int) -> None:
         """`CompactMask` and dense inputs produce identical clusters and masks."""
         rng = np.random.default_rng(seed)
         rectangles = []
@@ -116,7 +116,7 @@ class TestMaskWeightedFusionClusters:
                     _paint(dense_mask, (100, 100)), _paint(compact_mask, (100, 100))
                 )
 
-    def test_one_mask_per_source_in_a_cluster(self) -> None:
+    def test_one_mask_per_source_in_cluster(self) -> None:
         """A mask never joins a cluster that already holds a mask of its source."""
         rectangles = [(0, 0, 10, 10), (1, 1, 11, 11), (2, 2, 12, 12)]
         masks = _rect_masks((20, 20), rectangles)
@@ -133,7 +133,7 @@ class TestMaskWeightedFusionClusters:
 
         assert labels[0] != labels[1]
 
-    def test_uniform_weights_average_the_boxes_but_keep_the_score(self) -> None:
+    def test_uniform_weights_average_boxes_but_keep_score(self) -> None:
         """Uniform weights give the plain mean box, leaving the mean score alone."""
         rectangles = [(0, 0, 10, 10), (2, 0, 12, 10)]
         masks = _rect_masks((20, 20), rectangles)
@@ -220,7 +220,7 @@ class TestMaskWeightedFusionClusters:
 class TestMaskCluster:
     """A cluster keeps a vote over the union of its members' crops."""
 
-    def test_fused_mask_falls_back_to_the_seed_when_no_pixel_survives(self) -> None:
+    def test_fused_mask_falls_back_to_seed_when_no_pixel_survives(self) -> None:
         """If every pixel has under half the weight, the seed's mask is used."""
         seed = np.ones((2, 2), dtype=bool)
         cluster = _MaskCluster.start(seed, 0, 0, 0.4)
@@ -233,7 +233,7 @@ class TestMaskCluster:
         assert not cluster.fused[:, 2:].any()
         assert cluster.area == 4
 
-    def test_buffer_grows_to_the_union_of_the_member_bounds(self) -> None:
+    def test_buffer_grows_to_union_of_member_bounds(self) -> None:
         """Adding a member outside the bounds extends the vote buffer in place."""
         cluster = _MaskCluster.start(np.ones((2, 2), dtype=bool), 5, 5, 1.0)
 
@@ -315,7 +315,7 @@ class TestMaskFusionEdgeCases:
 
         assert len(set(labels.tolist())) == expected_clusters
 
-    def test_a_zero_score_member_joins_without_voting(self) -> None:
+    def test_zero_score_member_joins_without_voting(self) -> None:
         """A member with score zero adds no vote, so the fused mask is unchanged."""
         rectangles = [(2, 2, 12, 12)] * 3
         masks = _rect_masks((20, 20), rectangles)

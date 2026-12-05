@@ -209,22 +209,6 @@ class TestLoadCreatemlAnnotations:
         np.testing.assert_array_equal(detections.class_id, np.array([0], dtype=int))
         assert len(annotations[str(tmp_path / "b.jpg")]) == 0
 
-    def test_rejects_duplicate_resolved_image_paths(self, tmp_path: Path) -> None:
-        """Aliases for the same file resolve to one canonical CreateML entry."""
-        annotations_path = tmp_path / "annotations.json"
-        (tmp_path / "nested").mkdir()
-        payload = [
-            {"image": "a.jpg", "annotations": []},
-            {"image": "nested/../a.jpg", "annotations": []},
-        ]
-        annotations_path.write_text(json.dumps(payload))
-
-        with pytest.raises(ValueError, match="duplicate entries for image"):
-            load_createml_annotations(
-                images_directory_path=str(tmp_path),
-                annotations_path=str(annotations_path),
-            )
-
     def test_rejects_unresolvable_image_path(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -244,19 +228,6 @@ class TestLoadCreatemlAnnotations:
         monkeypatch.setattr(Path, "resolve", fake_resolve)
 
         with pytest.raises(ValueError, match="invalid path"):
-            load_createml_annotations(
-                images_directory_path=str(tmp_path),
-                annotations_path=str(annotations_path),
-            )
-
-    def test_rejects_image_path_resolving_to_directory(self, tmp_path: Path) -> None:
-        """CreateML loader rejects entries that resolve to a directory."""
-        annotations_path = tmp_path / "annotations.json"
-        (tmp_path / "nested").mkdir()
-        payload = [{"image": "nested", "annotations": []}]
-        annotations_path.write_text(json.dumps(payload))
-
-        with pytest.raises(ValueError, match="directory"):
             load_createml_annotations(
                 images_directory_path=str(tmp_path),
                 annotations_path=str(annotations_path),
@@ -359,16 +330,31 @@ class TestLoadCreatemlAnnotations:
                 "duplicate",
                 id="duplicate-image-entry",
             ),
+            # Aliases for one file resolve to one canonical CreateML entry.
+            pytest.param(
+                [
+                    {"image": "a.jpg", "annotations": []},
+                    {"image": "nested/../a.jpg", "annotations": []},
+                ],
+                "duplicate entries for image",
+                id="duplicate-resolved-image-path",
+            ),
+            pytest.param(
+                [{"image": "nested", "annotations": []}],
+                "directory",
+                id="image-path-resolves-to-directory",
+            ),
         ],
     )
-    def test_raises_on_malformed_json(
+    def test_raises_on_invalid_payload(
         self,
         tmp_path: Path,
         payload: dict[str, Any] | list[Any],
         match: str,
     ) -> None:
-        """Raises ValueError for malformed JSON: bad root, missing key, duplicate."""
+        """Raises ValueError for bad root, missing key, duplicate or directory entry."""
         annotations_path = tmp_path / "annotations.json"
+        (tmp_path / "nested").mkdir()
         annotations_path.write_text(json.dumps(payload))
 
         with pytest.raises(ValueError, match=match):
@@ -468,7 +454,7 @@ class TestCreatemlBoxExtent:
             pytest.param(-40, -40, id="negative-both"),
         ],
     )
-    def test_rejects_a_negative_box_extent(self, width: int, height: int) -> None:
+    def test_rejects_negative_box_extent(self, width: int, height: int) -> None:
         """A negative extent puts x_min past x_max once corners are formed."""
         annotations = [
             {
@@ -497,7 +483,7 @@ class TestCreatemlBoxExtent:
             ),
         ],
     )
-    def test_loads_a_zero_box_extent(
+    def test_loads_zero_box_extent(
         self, width: float, height: float, expected_xyxy: list[float]
     ) -> None:
         """A zero extent is degenerate but valid, so it must keep loading."""
@@ -514,7 +500,7 @@ class TestCreatemlBoxExtent:
 
         assert result.xyxy[0].tolist() == expected_xyxy
 
-    def test_exports_a_reversed_box_with_ordered_corners(self) -> None:
+    def test_exports_reversed_box_with_ordered_corners(self) -> None:
         """Export must not write a box the loader would refuse to read back."""
         detections = Detections(
             xyxy=np.array([[70, 70, 30, 30]], dtype=np.float32),
