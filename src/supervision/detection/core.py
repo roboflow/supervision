@@ -2316,27 +2316,10 @@ class Detections:
               mask is :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
             * Mixed dense `ndarray` +
               :class:`~supervision.detection.shapes.compact_mask.CompactMask` inputs →
-              dense masks are converted to
-              :class:`~supervision.detection.shapes.compact_mask.CompactMask` via
-              :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_dense`;
               result is :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
-              No full
+              Compact crops for dense masks follow each mask's foreground bounds and
+              preserve every true pixel, including those outside `xyxy`. No full
               `(N, H, W)` stack is allocated.
-
-              !!! warning "Lossy conversion"
-
-                  :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_dense`
-                  crops each dense mask to its detection bounding box (`xyxy`). **True
-                  pixels outside the bounding box are silently discarded.** This matches
-                  the behaviour of
-                  :meth:`~supervision.detection.core.Detections.from_inference` with
-                  `compact_masks=True`. If pixel-perfect preservation is required,
-                  ensure all inputs are already
-                  :class:`~supervision.detection.shapes.compact_mask.CompactMask` or use
-                  the all-dense path (no
-                  :class:`~supervision.detection.shapes.compact_mask.CompactMask`
-                  inputs).
-
             * All inputs carry dense `ndarray` → result is `ndarray` (backward
               compatible).
             * :meth:`~supervision.detection.core.Detections.with_nms` preserves
@@ -2434,6 +2417,7 @@ class Detections:
         xyxy = np.vstack([d.xyxy for d in detections_list])
 
         def stack_mask_or_none() -> npt.NDArray[np.generic] | CompactMask | None:
+            """Merge masks according to their input types, preserving foreground."""
             masks = [d.mask for d in detections_list]
             if all(m is None for m in masks):
                 return None
@@ -2458,7 +2442,7 @@ class Detections:
                 )
             image_shape: tuple[int, int] = next(iter(compact_image_shapes))
             compact_list: list[CompactMask] = []
-            for d, m in zip(detections_list, masks):
+            for m in masks:
                 if isinstance(m, CompactMask):
                     compact_list.append(m)
                 else:
@@ -2469,7 +2453,7 @@ class Detections:
                             f"CompactMask image_shape {image_shape}."
                         )
                     compact_list.append(
-                        CompactMask.from_dense(dense, d.xyxy, image_shape)
+                        CompactMask._from_dense_tight(dense, image_shape)
                     )
             return CompactMask.merge(compact_list)
 
@@ -2667,18 +2651,10 @@ class Detections:
             oriented_shape = np.asarray(
                 nonempty[0].data[ORIENTED_BOX_COORDINATES]
             ).shape[1:]
-        convert_dense = keep_mask and any(
-            isinstance(d.mask, CompactMask) for d in nonempty
-        )
         metadata, _ = merge_metadata_lenient([d.metadata for d in nonempty])
         aligned = []
         for item in nonempty:
-            # The lossless conversion uses actual foreground bounds. Mixed-mask
-            # merge would otherwise crop dense masks to their detector boxes.
-            if convert_dense and isinstance(item.mask, np.ndarray):
-                aligned_detections = item.to_compact_masks()
-            else:
-                aligned_detections = copy(item)
+            aligned_detections = copy(item)
             if not keep_mask:
                 aligned_detections.mask = None
             if not keep_confidence:

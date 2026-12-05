@@ -23,7 +23,7 @@ Which box bounds the crop depends on how you create the compact mask:
 - [Detections.to_compact_masks][supervision.detection.core.Detections.to_compact_masks] bounds each crop by the mask's foreground, so pixels outside `Detections.xyxy` are kept.
 - [CompactMask.from_dense][supervision.detection.shapes.compact_mask.CompactMask.from_dense] crops to the boxes you pass, and drops pixels outside them.
 - [CompactMask.from_coco_rle][supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle] crops to `xyxy` when you pass it. By default it keeps the full canvas with zero offsets and preserves all foreground. Memory follows the runs of the whole frame, and work on a decoded crop covers the full image.
-- [Detections.merge][supervision.detection.core.Detections.merge] of dense and compact masks crops each dense mask to its `xyxy` box in the same way.
+- [Detections.merge][supervision.detection.core.Detections.merge] of dense and compact masks bounds each dense mask crop by its foreground, keeping pixels outside its `xyxy` box.
 - Parsers depend on the mask encoding; see [Parse Inference Results](#parse-inference-results).
 
 For a walkthrough from index masks and dense stacks to compact masks, including the calls that silently decode back to dense arrays, read the blog post [Crops, Not Canvases: How CompactMask Stops Instance Segmentation From Running Out of Memory](https://medium.com/towards-artificial-intelligence/crops-not-canvases-how-compactmask-stops-instance-segmentation-from-running-out-of-memory-65f1e7333598).

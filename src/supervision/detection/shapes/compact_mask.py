@@ -3,11 +3,14 @@
 Dense ``(N, H, W)`` boolean masks use O(N·H·W) memory, which becomes
 prohibitive for aerial imagery (e.g. 1000 objects x 4K image ~ 8.3 GB).
 :class:`~supervision.detection.shapes.compact_mask.CompactMask` stores each mask as a
-run-length encoding of its bounding-box crop, reducing typical usage to tens of
+run-length encoding of its crop, reducing typical usage to tens of
 MB.
 
-The bounding boxes (``xyxy``) already present in ``Detections`` serve as the crop
-boundaries, so no extra metadata is required from the caller.
+Each mask stores its own crop offset and shape.
+:meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_dense` uses
+caller-supplied boxes to select crops, while
+:meth:`~supervision.detection.core.Detections.to_compact_masks` uses the bounds
+of each dense mask's foreground.
 
 CompactMask reduces memory footprint but does not improve computational speed. The
 ingestion path (base48 decode, column split, RLE trim) is Python-level and is typically
