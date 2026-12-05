@@ -675,8 +675,7 @@ class TestNativeOBBInferenceSlicer:
         tiles: list[np.ndarray] = []
 
         def predict(tile: np.ndarray) -> sv.Detections:
-            """Return one reused native result, flipping its map after the first
-            tile."""
+            """Return the reused result, flipping its map after the first tile."""
             if tiles:
                 reused.metadata[CLASS_HEADING_METADATA_FIELD]["plane"] = False
             tiles.append(tile)

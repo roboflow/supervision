@@ -7,6 +7,22 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.Detections.with_nms`, `sv.Detections.with_nmm` and `sv.Detections.with_soft_nms` no longer treat two integer `class_id` values above `2**53` as one class when comparing masks or oriented boxes.
+
+- `sv.CompactMask.from_coco_rle(..., resize=True)` and the run-space resize in `sv.Detections.from_inference(..., compact_masks=True)` merge adjacent sampled runs before copying them into target columns and expand those columns in blocks to limit temporary memory for fragmented masks.
+
+- `sv.mask_iou_batch` and mask NMS/NMM preserve exact union pixel counts in float32 through `2**24` pixels per mask, including cases above `2**23` where adding the input areas first could round the count. Larger masks use float64 counts.
+
+- `sv.mask_iou_batch` with bit-packed boolean masks counts the column index of the detection masks toward `memory_limit` and no longer makes a third packed copy while reducing them.
+
+- Union of `sv.CompactMask` groups checks the exact foreground interval count before taking the dense path, so sparse masks such as a single line in a loose crop can stay in run space.
+
+- `sv.InferenceSlicer` on a windowed raster no longer returns a tile as `metadata["source_image"]`, and a callback that reuses its native oriented-box result and changes its `class_heading` map in place now raises the conflict error.
+
+- Native `oriented-object-detection` responses whose `class_heading` has a non-string class name now raise `ValueError`.
+
+- `sv.Detections.from_inference(..., compact_masks=True)` preserves masks from image-sized RLE on sides longer than 32768 pixels by decoding them densely and compacting the full-frame result.
+
 - **Breaking**: removed the APIs scheduled for removal in `0.33.0`. `sv.mask_non_max_merge` no longer accepts `mask_dimension`, and `overlap_metric` is keyword-only. `sv.DetectionDataset` no longer accepts `images` as a `Dict[str, np.ndarray]` and raises `TypeError`; pass a list of image paths instead. `sv.ClassificationDataset` is not affected. See [deprecated](deprecated.md). ([#3154](https://github.com/roboflow/supervision/pull/3154))
 
 - `sv.Detections.from_inference(..., compact_masks=True)` now resizes size-mismatched COCO RLE directly in run space, with the same pixels as the dense path, instead of decoding and re-encoding a full-image mask; grids with a side above 32768 pixels keep the dense resize. `sv.CompactMask.from_coco_rle()` now accepts an omitted `xyxy`, which keeps the whole canvas without a box crop, and `resize=True` for RLE grids that differ from `image_shape`. Added `sv.CompactMask.to_coco_rle()` for COCO export with crop offsets preserved and, on images below `2**31` pixels, the same counts `pycocotools` encodes. Nearest-neighbor downsampling can drop foreground pixels on both the compact and the dense path. The dense default and native image-sized compact crop policy are unchanged. These changes avoid dense pixel allocations. On synthetic 20-mask responses, size-mismatched compact parsing ran 3.1× to 25.3× faster than in `0.32.0`, and image-sized compact parsing took the same time. ([#2696](https://github.com/roboflow/supervision/pull/2696))
