@@ -26,7 +26,7 @@ _SINGLE_ORIENTED_BOX = np.array(
 )
 
 
-class _NoUfuncArray(np.ndarray[Any, np.dtype[np.float64]]):
+class _NoUfuncArray(np.ndarray):
     """Represent an array subclass that disables NumPy ufuncs."""
 
     __array_ufunc__ = None  # type: ignore[assignment]
