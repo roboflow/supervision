@@ -7,6 +7,22 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.scale_image` preserves exactly represented fractional dimensions just below an integer instead of rounding them up, and accepts fractional NumPy scalar factors with NumPy 1.x. ([#3160](https://github.com/roboflow/supervision/pull/3160))
+
+- `sv.PolygonZone.occupancy_ratio` preserves the pixel boundary of a transformed box even when its finite coordinates are too large for pixel-sized differences in `float64`. ([#3160](https://github.com/roboflow/supervision/pull/3160))
+
+- With the PyAV fallback, `sv.get_video_frames_generator` and `sv.process_video` now raise `RuntimeError` when the capture records a decoder error while seeking, reading, or skipping frames, with the original error in the exception cause chain. Decoder errors during a separate frame-count scan can still propagate directly. ([#3160](https://github.com/roboflow/supervision/pull/3160))
+
+- With the OpenCV 5.0 backend, a negative `text_scale` now raises `ValueError` in `sv.draw_text` and annotators that pass label text to OpenCV, preventing a possible Python process abort. The guard applies only to OpenCV 5.0. ([#3160](https://github.com/roboflow/supervision/pull/3160))
+
+- `sv.PolygonZone.occupancy_ratio` with a `coord_transform` no longer discards a sheared or perspective-mapped box solely because the difference between finite corner coordinates overflows `float64`. ([#3160](https://github.com/roboflow/supervision/pull/3160))
+
+- `sv.PolygonZone.occupancy_ratio` with a `coord_transform` accumulates row spans one transformed quadrilateral at a time, reducing temporary row-span storage for many sheared boxes. ([#3160](https://github.com/roboflow/supervision/pull/3160))
+
+- Without OpenCV, `sv.draw_image` and other unchanged-mode reads from file paths buffer the full file only after Pillow recognizes it as PNG, so Pillow can reject a non-image file without buffering it first. ([#3160](https://github.com/roboflow/supervision/pull/3160))
+
+- `supervision.detection.line_zone` again exposes `cross_product` during its deprecation window. ([#3160](https://github.com/roboflow/supervision/pull/3160))
+
 - `sv.InferenceSlicer` drops tracker IDs before merging when only some non-empty tiles provide them and warns once per slicer instance. ([#3159](https://github.com/roboflow/supervision/pull/3159))
 
 - `sv.Detections.with_nms`, `sv.Detections.with_nmm` and `sv.Detections.with_soft_nms` no longer treat two integer `class_id` values above `2**53` as one class when comparing masks or oriented boxes. ([#3159](https://github.com/roboflow/supervision/pull/3159))

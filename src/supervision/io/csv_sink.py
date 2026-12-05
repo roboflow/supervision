@@ -48,7 +48,9 @@ class CSVSink:
         example an embedding or the corners of an oriented box) is written as a
         JSON list, as :class:`~supervision.io.json_sink.JSONSink` does,
         so it can be read back with
-        ``json.loads``.
+        ``json.loads``. An array JSON cannot represent, such as one of complex
+        numbers or a circular object array, is written as NumPy's text form
+        instead.
 
         Built-in columns (`x_min`, `y_min`, `x_max`, `y_max`, `class_id`,
         `confidence`, and `tracker_id`) are reserved. Rename additional fields
@@ -165,7 +167,8 @@ class CSVSink:
             value: Value of one cell in a detection row.
 
         Returns:
-            A JSON string for an ``np.ndarray`` with ``ndim > 0``, otherwise
+            A JSON string for an ``np.ndarray`` with ``ndim > 0`` that JSON can
+            represent, otherwise
             ``value`` unchanged.
         """
         if isinstance(value, np.ndarray) and value.ndim > 0:

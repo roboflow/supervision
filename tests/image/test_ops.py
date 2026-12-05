@@ -421,6 +421,37 @@ class TestScaleImage:
         # then
         assert result.shape == (719, 1279, 3)
 
+    @pytest.mark.parametrize(
+        "factor",
+        [
+            pytest.param(np.float16(0.5), id="float16"),
+            pytest.param(np.float32(0.5), id="float32"),
+        ],
+    )
+    def test_fractional_numpy_scale_factor(
+        self, factor: np.float16 | np.float32
+    ) -> None:
+        """Fractional NumPy scalar factors scale each dimension without error."""
+        # given
+        image = np.zeros((9, 13, 3), dtype=np.uint8)
+
+        # when
+        result = scale_image(image=image, scale_factor=cast(float, factor))
+
+        # then
+        assert result.shape == (4, 6, 3)
+
+    def test_truncates_exact_product_one_step_below_integer(self) -> None:
+        """An exact product one binary64 step below a whole pixel is truncated."""
+        # given
+        image = np.zeros((2, 2, 3), dtype=np.uint8)
+
+        # when
+        result = scale_image(image=image, scale_factor=0.9999999999999999)
+
+        # then
+        assert result.shape == (1, 1, 3)
+
 
 def test_letterbox_image_for_extreme_aspect_ratio() -> None:
     """A strip too thin to scale into the target still fills the target resolution."""

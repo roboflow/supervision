@@ -16,10 +16,12 @@ from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.zones.polygon_zone import (
     _boxes_union_mask,
     _polygons_union_mask,
+    _quads_union_mask,
 )
 from tests.helpers import (
     _ConstantTransform,
     _create_detections,
+    _HugeShearTransform,
     _NanBeyondX,
     _ScaleTransform,
     _ShearXTransform,
@@ -2098,11 +2100,13 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
                 id="out-of-int32-box-scaled-into-range",
             ),
             # A shear fills the actual parallelogram, not its bounding box.
-            # _ShearXTransform(factor=-1) maps rel_to_abs as x' = x + y. The box
-            # [0,0,20,80] gets inclusive corners [0,0],[19,0],[19,79],[0,79]; after
-            # the shear each of the 80 rows has 20 filled pixels: 1600 / 10000 = 0.16.
-            # The axis-aligned bounding box of the transformed corners spans x 0-98,
-            # y 0-79, giving 7920 pixels, so the polygon shape, not the bbox, is used.
+            # _ShearXTransform(factor=-1) maps rel_to_abs as x' = x + y, so the box
+            # [0,0,20,80] maps to corners [0,0],[20,0],[100,80],[80,80]. Pixel (x, y)
+            # is covered when (x + 1, y + 1) is inside, so row y covers columns
+            # y + 1 to y + 20: 80 rows of 20 pixels, 1600 / 10000 = 0.16. The
+            # bounding box of the mapped corners would cover far more, so the
+            # polygon shape, not the bbox, is used. The column offset is checked by
+            # test_shear_starts_each_row_one_column_right.
             pytest.param(
                 [0.0, 0.0, 20.0, 80.0],
                 _ShearXTransform(-1.0),
@@ -2124,6 +2128,49 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
         ratio = zone.occupancy_ratio(detections, coord_transform=coord_transform)
 
         assert ratio == pytest.approx(expected)
+
+    def test_shear_starts_each_row_one_column_right(self) -> None:
+        """A sheared box covers columns y + 1 to y + 20 on row y, not y to y + 19."""
+        # Inside the 20x20 zone, row y keeps columns y + 1 to 19, which is 190 of
+        # 400 pixels; a footprint one column further left would cover 210.
+        zone = sv.PolygonZone(np.array([[0, 0], [19, 0], [19, 19], [0, 19]]))
+        detections = sv.Detections(xyxy=np.array([[0.0, 0.0, 20.0, 80.0]]))
+
+        ratio = zone.occupancy_ratio(detections, coord_transform=_ShearXTransform(-1.0))
+
+        assert ratio == pytest.approx(190 / 400)
+
+    def test_oriented_corners_beyond_int32_scaled_into_range(self) -> None:
+        """The int32 limit applies to mapped oriented corners, not to the input."""
+        # 2**40 overflows int32, but mapped by 2**-32 the corners span [0, 256],
+        # which covers the whole zone.
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        side = 2.0**40
+        corners = np.array([[[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]]])
+        detections = sv.Detections(
+            xyxy=np.array([[0.0, 0.0, side, side]]),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        ratio = zone.occupancy_ratio(
+            detections, coord_transform=_ScaleTransform(2.0**-32)
+        )
+
+        assert ratio == pytest.approx(1.0)
+
+    def test_huge_mapped_corners_still_cover_zone(self) -> None:
+        """A finite mapping whose edge lengths overflow float64 still covers the
+        zone."""
+        # The sheared corners reach about +-1.5e308, finite, while the first edge
+        # spans about 2e308, beyond float64.
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        detections = sv.Detections(xyxy=np.array([[0.0, 0.0, 100.0, 100.0]]))
+
+        ratio = zone.occupancy_ratio(
+            detections, coord_transform=_HugeShearTransform(2e306)
+        )
+
+        assert ratio == pytest.approx(1.0)
 
     def test_shift_gives_same_result_regardless_of_starting_position(self) -> None:
         """Two boxes shifted to the same place give the same ratio."""
@@ -2222,6 +2269,25 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
 
         with pytest.raises(NotImplementedError, match="segmentation masks"):
             zone.occupancy_ratio(detections, coord_transform=_ShiftTransform(10, 0))
+
+    @pytest.mark.parametrize("compact", [False, True])
+    def test_raises_for_masks_filtered_to_empty_with_transform(
+        self, compact: bool
+    ) -> None:
+        """Detections filtered to none still carry masks, so the transform raises."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        masks = np.zeros((2, 100, 100), dtype=bool)
+        masks[0, :, :50] = True
+        masks[1, :, 50:] = True
+        xyxy = np.array([[0.0, 0.0, 50.0, 100.0], [50.0, 0.0, 100.0, 100.0]])
+        mask: npt.NDArray[np.bool_] | CompactMask = masks
+        if compact:
+            mask = CompactMask.from_dense(masks, xyxy, image_shape=(100, 100))
+        filtered = sv.Detections(xyxy=xyxy, mask=mask)[np.array([False, False])]
+        assert isinstance(filtered, sv.Detections)
+
+        with pytest.raises(NotImplementedError, match="segmentation masks"):
+            zone.occupancy_ratio(filtered, coord_transform=_ShiftTransform(10, 0))
 
     def test_rejects_transform_returning_wrong_shape(self) -> None:
         """A transform returning the wrong number of points raises ValueError."""
@@ -2359,3 +2425,25 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
         )
 
         assert ratio_identity == pytest.approx(ratio_no_transform)
+
+
+def test_huge_sheared_quad_preserves_diagonal_boundary() -> None:
+    """A partially covering huge quadrilateral retains its diagonal boundary."""
+    # given
+    magnitude = 1e308
+    quad = np.array(
+        [
+            [
+                [-magnitude, -magnitude],
+                [magnitude, magnitude],
+                [magnitude / 2, 1.5 * magnitude],
+                [-1.5 * magnitude, -magnitude / 2],
+            ]
+        ]
+    )
+
+    # when
+    mask = _quads_union_mask(quad, (100, 100))
+
+    # then
+    assert mask.sum() == 5050

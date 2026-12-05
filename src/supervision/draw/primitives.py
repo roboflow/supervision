@@ -364,7 +364,10 @@ def _draw_shapes(
     unchanged.
 
     Raises:
-        ValueError: If `scene` is a view whose pixels may share memory.
+        ValueError: If `scene` is a view OpenCV cannot draw into whose pixels may
+            share memory. A view OpenCV draws into directly, such as rows that
+            overlap while pixels and channels within each row stay in order, is
+            drawn in place and not rejected.
 
     Example:
         ```pycon
@@ -1019,6 +1022,10 @@ def draw_text(
 
     Returns:
         The input scene with the text drawn on it.
+
+    Raises:
+        ValueError: If `text_scale` is negative and OpenCV 5.0 is installed, since
+            its text layout can abort the process at a negative scale.
 
     Examples:
         ```pycon
