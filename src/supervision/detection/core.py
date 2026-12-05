@@ -4106,13 +4106,15 @@ class Detections:
         """
         Return the input row indexes grouped into each fused detection.
 
-        Takes the same arguments as
-        :meth:`~supervision.detection.core.Detections.with_fusion` and clusters the
-        detections the same way, so `groups[i]` holds the rows of this object that
+        Takes the same clustering arguments as
+        :meth:`~supervision.detection.core.Detections.with_fusion` (excluding
+        `return_groups`) and clusters detections the same way, so `groups[i]` holds
+        the rows of this object that
         became row `i` of the fused result. Use it to combine the members yourself,
         for example to vote the masks of a cluster at another resolution. When you
-        also need the fused detections, call `with_fusion(return_groups=True)`,
-        which clusters once for both.
+        also need the fused detections, call
+        :meth:`~supervision.detection.core.Detections.with_fusion` with
+        `return_groups=True` to cluster once for both.
 
         Each group starts with the cluster's highest-confidence member, the one
         whose `class_id`, `tracker_id` and `data` the fused detection takes, then
@@ -4189,6 +4191,18 @@ class Detections:
 
         Returns:
             One list per fused row, its members in the order fusion visits them.
+
+        Examples:
+            ```pycon
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> detections = sv.Detections(
+            ...     xyxy=np.zeros((3, 4)), confidence=np.array([0.8, 0.9, 0.7])
+            ... )
+            >>> detections._fusion_member_rows(np.array([0, 0, -1]), 1)
+            [[1, 0]]
+
+            ```
         """
         if fused_count == 0:
             return []

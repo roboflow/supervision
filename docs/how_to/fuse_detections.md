@@ -131,7 +131,7 @@ fused = merged.with_fusion(num_models=2, sources=sources)
 
 ## Combine the Members Yourself
 
-[fusion_groups][supervision.detection.core.Detections.fusion_groups] returns, for each fused detection, the indices of the input rows that were fused into it. It takes the same arguments as `with_fusion` and clusters the detections the same way. Use it to fuse something `supervision` does not fuse for you, such as masks at another resolution or extra fields:
+[fusion_groups][supervision.detection.core.Detections.fusion_groups] returns, for each fused detection, the indices of the input rows that were fused into it. It takes the same clustering arguments as `with_fusion` (excluding `return_groups`) and clusters the detections the same way. Use it to fuse something `supervision` does not fuse for you, such as masks at another resolution or extra fields:
 
 ```python
 groups = merged.fusion_groups(num_models=2, sources=sources)
