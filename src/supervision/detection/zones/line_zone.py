@@ -639,6 +639,8 @@ class LineZoneAnnotator:
         Raises:
             ValueError: If `coord_transform` does not return one point per input
                 point.
+            ValueError: If OpenCV needs a copy of the frame view and its strides
+                cannot establish that its pixels occupy disjoint memory.
 
         Example:
             ```pycon
@@ -1104,6 +1106,10 @@ class LineZoneAnnotatorMulticlass:
 
         Returns:
             The image with the table drawn on it.
+
+        Raises:
+            ValueError: If OpenCV needs a copy of the frame view and its strides
+                cannot establish that its pixels occupy disjoint memory.
         """
         if line_zone_labels is None:
             line_zone_labels = [f"Line {i + 1}:" for i in range(len(line_zones))]
