@@ -11,8 +11,10 @@ and leaves the processed video without audio. Used by: The package-level video A
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from queue import Full, Queue
 
 import numpy as np
@@ -65,7 +67,8 @@ def process_video(
 
     Args:
         source_path: Path to the input video file.
-        target_path: Path where the processed video will be saved.
+        target_path: Path where the processed video will be saved. It must
+            refer to a different file from `source_path`.
         callback: Function called for
             each frame, accepting the frame as a numpy array and its zero-based index,
             returning the processed frame.
@@ -92,6 +95,7 @@ def process_video(
         None
 
     Raises:
+        ValueError: If `source_path` and `target_path` refer to the same file.
         RuntimeError: If the reader thread fails to open or decode the source
             video, raised as `RuntimeError(f"Reader thread raised: {exc!r}")`
             from the reader exception. A decoder error recorded by the PyAV
@@ -126,6 +130,13 @@ def process_video(
         )
         ```
     """
+    # A new output does not exist yet. Leave path errors to the reader or writer.
+    with suppress(OSError):
+        if os.path.samefile(source_path, target_path):
+            raise ValueError(
+                "source_path and target_path must refer to different files."
+            )
+
     video_info = VideoInfo.from_video_path(video_path=source_path)
     video_total_frames = video_info.total_frames or 0
     total_frames = video_total_frames
