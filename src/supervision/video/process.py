@@ -71,7 +71,9 @@ def process_video(
             returning the processed frame.
         max_frames: Optional maximum number of frames to process.
             If None, the entire video is processed (default). A value larger
-            than the number of frames in the video processes the whole video.
+            than the frame count the container reports processes that many
+            frames, which is the whole video unless the count underestimates
+            it, as it can for variable frame rate videos.
         prefetch: Maximum number of frames buffered by the reader thread.
             Controls memory use; default is 32.
         writer_buffer: Maximum number of frames buffered before writing.

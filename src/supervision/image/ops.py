@@ -14,6 +14,7 @@ primitives.
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 from typing import Any, cast
 
 import numpy as np
@@ -366,11 +367,25 @@ def _resize_linear(
 
 
 def _scaled_image_dimension(size: int, scale_factor: float) -> int:
-    """Truncate the scaled dimension to at least one pixel."""
+    """Truncate the scaled dimension to at least one pixel.
+
+    Example:
+        ```pycon
+        >>> _scaled_image_dimension(720, 0.7), _scaled_image_dimension(2, 1 - 2**-53)
+        (504, 1)
+
+        ```
+    """
     scaled = size * scale_factor
-    # Recover an integer one binary64 step above a fractional product.
-    # Preserve multiplication and truncation for other NumPy scalar precisions.
-    if isinstance(scaled, float) and not scaled.is_integer():
+    # Recover an integer one binary64 step above a fractional product, but only
+    # when the multiplication rounded: an exact product such as 2 * (1 - 2**-53)
+    # is genuinely fractional. Preserve multiplication and truncation for other
+    # NumPy scalar precisions.
+    if (
+        isinstance(scaled, float)
+        and not scaled.is_integer()
+        and Fraction(size) * Fraction(scale_factor) != Fraction(scaled)
+    ):
         scaled = math.nextafter(scaled, math.inf)
     return max(1, int(scaled))
 
@@ -393,7 +408,9 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     Note:
         Each axis is truncated to at least one pixel. A fractional binary64
-        product immediately below an integer is corrected to that integer.
+        product immediately below an integer is corrected to that integer when
+        the multiplication rounded it there, so a factor within one binary64
+        step of `1.0` can leave a small image unchanged.
         A uint8 BGRA image whose alpha varies is interpolated with alpha-weighted
         colors, so the color hidden under a transparent pixel does not bleed into
         its visible neighbors.

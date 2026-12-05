@@ -94,8 +94,8 @@ def get_video_frames_generator(
         end: Indicates the ending position at which video
             should stop generating frames. If None, video will be read to the end.
             A zero or negative frame count reported by the container means the
-            count is unknown: `end` is not checked and reading stops at the
-            stream end.
+            count is unknown: `end` is not checked against it, and reading stops
+            at `end` or at the stream end, whichever comes first.
         iterative_seek: If True, the generator will seek to the
             `start` frame by grabbing each frame, which is much slower. This is a
             workaround for videos that don't open at all when you set the `start` value.

@@ -281,6 +281,27 @@ class _ScaleTransform:
         return points * self.factor
 
 
+class _HugeShearTransform:
+    """A shear about `(50, 50)` scaled by `factor`, to reach huge finite coordinates."""
+
+    def __init__(self, factor: float) -> None:
+        """Store the scale from current-frame to reference-frame coordinates."""
+        self.factor = factor
+
+    def abs_to_rel(self, points: np.ndarray) -> np.ndarray:
+        """Map reference-frame points to the current frame."""
+        points = np.asarray(points, dtype=np.float64)
+        y = points[:, 1] / self.factor
+        x = points[:, 0] / self.factor - 0.5 * y
+        return np.stack([x + 50.0, y + 50.0], axis=1)
+
+    def rel_to_abs(self, points: np.ndarray) -> np.ndarray:
+        """Map current-frame points to the reference frame."""
+        centered = np.asarray(points, dtype=np.float64) - 50.0
+        x = (centered[:, 0] + 0.5 * centered[:, 1]) * self.factor
+        return np.stack([x, centered[:, 1] * self.factor], axis=1)
+
+
 class _InPlaceShiftTransform:
     """A shift that adds `(dx, dy)` to the points array it is given, in place."""
 

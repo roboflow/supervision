@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import warnings
 from typing import Any
 
@@ -145,7 +146,6 @@ if _IS_CV2_AVAILABLE:
         fillPoly,
         flip,
         getPerspectiveTransform,
-        getTextSize,
         imdecode,
         imencode,
         intersectConvexConvex,
@@ -154,7 +154,6 @@ if _IS_CV2_AVAILABLE:
         merge,
         perspectiveTransform,
         polylines,
-        putText,
         rectangle,
         resize,
         split,
@@ -162,8 +161,63 @@ if _IS_CV2_AVAILABLE:
     from cv2 import (
         findContours as _find_contours_impl,
     )
+    from cv2 import (
+        getTextSize as _native_get_text_size,
+    )
+    from cv2 import (
+        putText as _native_put_text,
+    )
 
     BACKEND_NAME = "opencv"
+
+    #: Whether the installed OpenCV can abort the interpreter when it lays out text at
+    #: a negative scale, as OpenCV 5.0 does for some strings in every Hershey font.
+    _NEGATIVE_TEXT_SCALE_ABORTS = (
+        re.match(r"5\.0(\.|$)", getattr(cv2, "__version__", "")) is not None
+    )
+
+    def _reject_aborting_text_scale(font_scale: float) -> None:
+        """Raise before OpenCV 5.0 lays out text at a negative scale.
+
+        The abort happens inside OpenCV, depends on the string and kills the whole
+        process, so no input check can tell which negative scales are safe.
+        """
+        if _NEGATIVE_TEXT_SCALE_ABORTS and font_scale < 0:
+            raise ValueError(
+                f"A negative text scale ({font_scale}) can abort the process with "
+                f"OpenCV {cv2.__version__}, so it is rejected. Pass a non-negative "
+                "text scale, or use another OpenCV version."
+            )
+
+    def getTextSize(text: str, fontFace: int, fontScale: float, thickness: int) -> Any:
+        """Measure text like `cv2.getTextSize`, rejecting scales that abort OpenCV."""
+        _reject_aborting_text_scale(fontScale)
+        return _native_get_text_size(text, fontFace, fontScale, thickness)
+
+    def putText(
+        img: Any,
+        text: str,
+        org: Any,
+        fontFace: int,
+        fontScale: float,
+        color: Any,
+        thickness: int = 1,
+        lineType: int = LINE_8,
+        bottomLeftOrigin: bool = False,
+    ) -> Any:
+        """Draw text like `cv2.putText`, rejecting scales that abort OpenCV."""
+        _reject_aborting_text_scale(fontScale)
+        return _native_put_text(
+            img,
+            text,
+            org,
+            fontFace,
+            fontScale,
+            color,
+            thickness,
+            lineType,
+            bottomLeftOrigin,
+        )
 
     def _is_non_ascii_windows_path(filename: str) -> bool:
         """Return whether OpenCV would read the path in the ANSI code page."""

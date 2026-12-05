@@ -177,7 +177,7 @@ def _iou_matrix_for_target(
     box_iou: Callable[
         [npt.NDArray[np.number], npt.NDArray[np.number]], npt.NDArray[np.float32]
     ] = box_iou_batch,
-) -> npt.NDArray[np.float32]:
+) -> npt.NDArray[np.floating[Any]]:
     """Compute pairwise IoU for one image using the selected geometry.
 
     Args:
@@ -188,7 +188,8 @@ def _iou_matrix_for_target(
             function remains available for tracking invocations.
 
     Returns:
-        A matrix with one row per target and one column per prediction.
+        A matrix with one row per target and one column per prediction, `float32`
+        for boxes and oriented boxes and `float64` for masks.
 
     Raises:
         ValueError:
@@ -210,10 +211,7 @@ def _iou_matrix_for_target(
             cast(npt.NDArray[np.number], prediction_contents),
         )
     if metric_target == MetricTarget.MASKS:
-        return cast(
-            npt.NDArray[np.float32],
-            mask_iou_batch(target_contents, prediction_contents),
-        )
+        return mask_iou_batch(target_contents, prediction_contents)
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
         # OBB target never yields CompactMask; narrow for mypy.
         # The float32 cast matches `box_iou_batch`: the thresholds
@@ -418,7 +416,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         self,
         target_contents: npt.NDArray[Any] | CompactMask,
         prediction_contents: npt.NDArray[Any] | CompactMask,
-    ) -> npt.NDArray[np.float32]:
+    ) -> npt.NDArray[np.floating[Any]]:
         """Compute the pairwise target-by-prediction IoU matrix for one image."""
         return _iou_matrix_for_target(
             self._metric_target,
@@ -438,7 +436,9 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         """Validate one image, compute its IoU at most once, and append per-size stats.
 
         Computing all requested size buckets per image lets the IoU matrix be released
-        immediately before advancing, keeping memory O(1 image) rather than O(dataset).
+        immediately before advancing, keeping IoU scratch memory O(1 image) rather than
+        O(dataset). The per-size match statistics appended here still grow with the
+        dataset until the final accumulation.
         """
         # Always validate target/prediction contents before empty-side branches so
         # maskless detections under `MetricTarget.MASKS` still raise on background

@@ -147,11 +147,10 @@ def _quad_row_spans(
     width, height = resolution_wh
     no_spans = np.empty(0, dtype=np.intp)
     start, end = quad, np.roll(quad, -1, axis=0)
-    with np.errstate(over="ignore", invalid="ignore"):
-        delta = end - start
-    # Edges longer than float64 can hold would give NaN crossings below.
-    if not np.isfinite(delta).all():
-        return no_spans, no_spans, no_spans
+    # Half-length edges stay finite for any finite corners, where full lengths can
+    # overflow. Halving is exact, and the crossings below only use the ratio of
+    # an edge's run to its rise, so they are the same as with full lengths.
+    delta = end / 2 - start / 2
     # Only canvas rows are visited, so far-away corners cost nothing. Row y is
     # sampled when y + 1 lies in (top, bottom], that is y in [floor(top),
     # floor(bottom)), clipped before casting so huge corners need no int range.
@@ -211,8 +210,7 @@ def _quads_union_mask(
     scanned row by row with
     :func:`~supervision.detection.zones.polygon_zone._quad_row_spans`, which
     applies the same rule, so both paths agree on rectangles. Quadrilaterals
-    without area, with a non-finite corner or with an edge too long for
-    ``float64`` cover nothing.
+    without area or with a non-finite corner cover nothing.
 
     Args:
         quads: Corners of shape ``(N, 4, 2)`` in ``x``, ``y`` pixels, in drawing
@@ -236,13 +234,16 @@ def _quads_union_mask(
     rectangles = quads[rectangle]
     boxes = np.concatenate([rectangles.min(axis=1), rectangles.max(axis=1)], axis=1)
     canvas = _boxes_union_mask(boxes, resolution_wh)
-    spans = [_quad_row_spans(quad, resolution_wh) for quad in quads[~rectangle]]
-    if spans:
-        rows, starts, stops = (np.concatenate(parts) for parts in zip(*spans))
+    other_quads = quads[~rectangle]
+    if len(other_quads):
         # Same difference-array union as `_boxes_union_mask`, one row at a time.
+        # Each quad's spans are added as soon as they are found, so only one
+        # quad's spans are held at a time instead of every quad's.
         coverage = np.zeros((height, width + 1), dtype=np.int32)
-        np.add.at(coverage, (rows, starts), 1)
-        np.add.at(coverage, (rows, stops), -1)
+        for quad in other_quads:
+            rows, starts, stops = _quad_row_spans(quad, resolution_wh)
+            np.add.at(coverage, (rows, starts), 1)
+            np.add.at(coverage, (rows, stops), -1)
         canvas |= np.cumsum(coverage, axis=1)[:, :width] > 0
     return canvas
 
@@ -1162,9 +1163,14 @@ class PolygonZone:
         rotation or perspective, covers each pixel ``(x, y)`` whose corner
         ``(x + 1, y + 1)`` lies inside it, the rule that box truncation follows.
         Oriented boxes are transformed corner-by-corner and filled as without a
-        transform. Segmentation masks cannot be warped
-        here: drop the mask from ``detections`` to fall back to bounding boxes, or
-        warp it into the zone's reference frame before calling this method.
+        transform. Only the four mapped corners are used, so a perspective
+        transform must keep each footprint on one side of its horizon: a box
+        that crosses it still has four finite corners, and the shape filled
+        between them covers pixels the projected box never reaches.
+        Segmentation masks cannot be warped
+        here: drop the mask from ``detections`` to fall back to oriented boxes
+        (if present) or bounding boxes, or warp it into the zone's reference frame
+        before calling this method.
 
         The detections must be in the pixel coordinates of the frame the zone's
         polygon was drawn on (or the current frame when ``coord_transform`` is
