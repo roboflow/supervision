@@ -20,26 +20,26 @@ These features are phased out due to better alternatives or potential issues in 
 
 Deprecated in `supervision-0.33.0`, removed in `supervision-0.36.0`. Module paths are relative to `supervision`.
 
-| Old module                         | New module                                                                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `detection.utils.boxes`            | `detection.shapes.boxes`                                                                                                                                |
-| `detection.utils.converters`       | `detection.shapes.converters`                                                                                                                           |
-| `detection.utils.masks`            | `detection.shapes.masks`                                                                                                                                |
-| `detection.utils.polygons`         | `detection.shapes.polygons`                                                                                                                             |
-| `detection.compact_mask`           | `detection.shapes.compact_mask`                                                                                                                         |
-| `detection.utils.iou`              | `detection.overlap.iou`                                                                                                                                 |
-| `detection.utils.nms`              | `detection.overlap.nms`                                                                                                                                 |
-| `detection.utils.matching`         | `detection.overlap.matching`                                                                                                                            |
-| `detection.line_zone`              | `detection.zones.line_zone`                                                                                                                             |
-| `detection.tools.polygon_zone`     | `detection.zones.polygon_zone`                                                                                                                          |
-| `detection.vlm`                    | `detection.inference.vlm`                                                                                                                               |
-| `detection.utils.vlms`             | `detection.inference.vlms`                                                                                                                              |
-| `detection.tools.inference_slicer` | `detection.inference.inference_slicer`                                                                                                                  |
-| `detection.tools.transformers`     | `detection.inference.transformers`                                                                                                                      |
-| `detection.tools.smoother`         | `detection.smoother`                                                                                                                                    |
-| `detection.tools.csv_sink`         | `io.csv_sink`                                                                                                                                           |
-| `detection.tools.json_sink`        | `io.json_sink`                                                                                                                                          |
-| `detection.utils.internal`         | split: connector helpers in `detection.inference.adapters`, merge and data helpers in `detection._data`, `cross_product` in `detection.zones.line_zone` |
+| Old module                         | New module                                                                                                                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `detection.utils.boxes`            | `detection.shapes.boxes`                                                                                                                                                       |
+| `detection.utils.converters`       | `detection.shapes.converters`                                                                                                                                                  |
+| `detection.utils.masks`            | `detection.shapes.masks`                                                                                                                                                       |
+| `detection.utils.polygons`         | `detection.shapes.polygons`                                                                                                                                                    |
+| `detection.compact_mask`           | `detection.shapes.compact_mask`                                                                                                                                                |
+| `detection.utils.iou`              | `detection.overlap.iou`                                                                                                                                                        |
+| `detection.utils.nms`              | `detection.overlap.nms`                                                                                                                                                        |
+| `detection.utils.matching`         | `detection.overlap.matching`                                                                                                                                                   |
+| `detection.line_zone`              | `detection.zones.line_zone`                                                                                                                                                    |
+| `detection.tools.polygon_zone`     | `detection.zones.polygon_zone`                                                                                                                                                 |
+| `detection.vlm`                    | `detection.inference.vlm`                                                                                                                                                      |
+| `detection.utils.vlms`             | `detection.inference.vlms`                                                                                                                                                     |
+| `detection.tools.inference_slicer` | `detection.inference.inference_slicer`                                                                                                                                         |
+| `detection.tools.transformers`     | `detection.inference.transformers`                                                                                                                                             |
+| `detection.tools.smoother`         | `detection.smoother`                                                                                                                                                           |
+| `detection.tools.csv_sink`         | `io.csv_sink`                                                                                                                                                                  |
+| `detection.tools.json_sink`        | `io.json_sink`                                                                                                                                                                 |
+| `detection.utils.internal`         | split: connector helpers in `detection.inference.adapters`, merge and data helpers are now internal with no public replacement, `cross_product` in `detection.zones.line_zone` |
 
 The legacy module paths let 0.33.0 resolve moved objects such as `sv.VLM` when loading older pickles. Pickles that reference a new path such as `supervision.detection.inference.vlm` require 0.33.0 or later.
 
