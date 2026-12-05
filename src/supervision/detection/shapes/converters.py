@@ -629,11 +629,10 @@ def _delta_encode(counts: list[int]) -> list[int]:
 def is_compressed_rle(rle: object) -> bool:
     """Return ``True`` if ``rle`` is a COCO compressed RLE (``str`` or ``bytes``).
 
-    Use this to branch between the compressed-string pipeline
-    (:func:`~supervision.detection.shapes.converters._base48_decode` →
-    :func:`~supervision.detection.shapes.converters._delta_decode`) and the
-    uncompressed integer-list / array pipeline before calling
-    :func:`~supervision.detection.shapes.converters.rle_to_mask`.
+    Use this to tell compressed counts from an uncompressed integer list or array.
+    :func:`~supervision.detection.shapes.converters.rle_to_mask` accepts both
+    forms, and decodes ``bytes`` to text before reading compressed counts, so pass
+    either form to it directly.
 
     Args:
         rle: Candidate RLE value to inspect.

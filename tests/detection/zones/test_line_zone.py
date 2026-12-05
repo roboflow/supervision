@@ -584,7 +584,7 @@ def test_line_zone_one_detection(
     expected_crossed_in: list[bool],
     expected_crossed_out: list[bool],
 ) -> None:
-    """One tracked box crosses per frame as anchors and threshold options dictate."""
+    """Per-frame in and out crossing flags of one tracked box match expectations."""
     line_zone = LineZone(start=vector.start, end=vector.end, **zone_options)
 
     crossed_in_list = []

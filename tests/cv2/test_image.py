@@ -656,6 +656,27 @@ def test_fallback_image_io_returns_none_for_missing_file(tmp_path: Path) -> None
     assert _imread(str(tmp_path / "missing.png"), _IMREAD_COLOR) is None
 
 
+def test_fallback_unchanged_read_rejects_non_image_without_buffering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unchanged read rejects a non-image file before reading all of its bytes."""
+    # given
+    path = tmp_path / "not-an-image.bin"
+    path.write_bytes(b"\0" * 1024)
+
+    def fail_on_buffering(source: Any) -> bytes:
+        """Fail the test if the whole file is buffered."""
+        raise AssertionError(f"buffered {source!r} before Pillow identified it")
+
+    monkeypatch.setattr("supervision._cv2._image._read_source_bytes", fail_on_buffering)
+
+    # when
+    result = _imread(str(path), _IMREAD_UNCHANGED)
+
+    # then
+    assert result is None
+
+
 @pytest.mark.parametrize(
     ("pixels", "flags", "opencv_flags"),
     [

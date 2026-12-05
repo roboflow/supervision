@@ -71,7 +71,9 @@ def process_video(
             returning the processed frame.
         max_frames: Optional maximum number of frames to process.
             If None, the entire video is processed (default). A value larger
-            than the number of frames in the video processes the whole video.
+            than the frame count the container reports processes that many
+            frames, which is the whole video unless the count underestimates
+            it, as it can for variable frame rate videos.
         prefetch: Maximum number of frames buffered by the reader thread.
             Controls memory use; default is 32.
         writer_buffer: Maximum number of frames buffered before writing.
@@ -92,11 +94,16 @@ def process_video(
     Raises:
         RuntimeError: If the reader thread fails to open or decode the source
             video, raised as `RuntimeError(f"Reader thread raised: {exc!r}")`
-            from the original exception.
+            from the reader exception. A decoder error recorded by the PyAV
+            fallback is retained in the exception cause chain.
         RuntimeError: If writing a processed frame to `target_path` fails, raised
             as `RuntimeError(f"Writer thread raised: {exc!r}")` from the original
             exception. Exceptions raised by `callback` are re-raised unchanged.
         TypeError: If `callback` returns `None` instead of the processed frame.
+
+    Note:
+        If OpenCV reports a decode failure as end of stream, processing ends
+        silently.
 
     Example:
         ```python

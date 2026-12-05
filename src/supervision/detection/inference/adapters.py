@@ -162,14 +162,6 @@ def _resolve_rle_mask(
 ) -> tuple[npt.NDArray[np.bool_] | CompactMask | None, dict[str, Any] | None]:
     """Resolve one RLE prediction into (mask, compact_pending).
 
-    Returns ``(dense_mask, None)`` when ``compact_masks=False``.
-    Returns ``(compact_mask, None)`` for size-mismatched compact RLE whose source
-    and image sides are all within the run-space resize ceiling; larger grids
-    return ``(dense_mask, None)`` from the dense resize instead.
-    Returns ``(None, rle_data)`` when ``compact_masks=True`` and the RLE size
-    matches, deferring the item to the post-loop batch call.
-    Returns ``(None, None)`` on decode failure (caller should skip mask).
-
     Args:
         rle_data: Validated COCO RLE dict with ``"size"`` and ``"counts"`` keys.
         image_height: Full-image height in pixels.
@@ -178,19 +170,21 @@ def _resolve_rle_mask(
             size-matched RLE, or a resized compact mask for other grids.
 
     Returns:
-        A 2-tuple ``(mask, pending)`` where at most one element is
-        non-``None``.
+        ``(dense_mask, None)`` when compact output is disabled or any RLE or
+        image side exceeds the run-space ceiling, for both size-matched and
+        size-mismatched grids. For compact output within the ceiling, returns
+        ``(compact_mask, None)`` after resizing or ``(None, rle_data)`` to defer
+        a size-matched grid to the post-loop batch call. Returns
+        ``(None, None)`` on decode failure so the caller can skip the mask.
     """
     try:
         h, w = rle_data["size"]
-        if compact_masks and (h, w) == (image_height, image_width):
-            # Sizes match; defer to the post-loop CompactMask.from_coco_rle call.
-            return None, rle_data
-        # The run-space resize rejects sides above its ceiling; such grids keep the
-        # dense decode and resize below, which the caller compacts full-frame.
-        if compact_masks and (
-            max(h, w, image_height, image_width) <= _MAX_IMAGE_DIMENSION
-        ):
+        within_ceiling = max(h, w, image_height, image_width) <= _MAX_IMAGE_DIMENSION
+        # Both compact decode paths enforce the ceiling. For larger grids, the
+        # caller compacts the dense result full-frame.
+        if compact_masks and within_ceiling:
+            if (h, w) == (image_height, image_width):
+                return None, rle_data
             compact = CompactMask.from_coco_rle(
                 [rle_data], image_shape=(image_height, image_width), resize=True
             )
@@ -488,7 +482,7 @@ def process_roboflow_result(
             confidence.append(prediction["confidence"])
             if compact_masks:
                 if compact_mask is not None:
-                    # Resized RLE is already on the target image grid.
+                    # The mask is already on the target image grid.
                     _polygon_compact_map[xyxy_idx] = compact_mask
                 else:
                     # Main COCO-RLE path: (h, w) == image size; defer to batch.

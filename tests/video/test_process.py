@@ -1186,7 +1186,8 @@ def test_process_video_preserve_audio_calls_mux(
 ) -> None:
     """Verify that process_video calls _mux_audio when preserve_audio=True.
 
-    Scenario: Processing a video with preserve_audio=True and ffmpeg available.
+    Scenario: Processing a video with preserve_audio=True, with the PyAV muxer
+    replaced by a mock.
     Expected: _mux_audio is called exactly once with the correct source and target
     paths, confirming the audio muxing step is triggered after frame writing completes.
     """

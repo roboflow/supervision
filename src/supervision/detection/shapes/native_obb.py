@@ -91,10 +91,10 @@ def _integer(value: Any, field: str) -> int:
 
 
 def _frozen_class_heading(result: Mapping[str, Any]) -> dict[Any, bool]:
-    """Return the frozen class-name to front-capability map of a response."""
+    """Return the frozen map of string class names to boolean front capabilities."""
     class_heading = result.get(CLASS_HEADING_METADATA_FIELD)
     if not isinstance(class_heading, dict) or any(
-        type(v) is not bool for v in class_heading.values()
+        not isinstance(k, str) or type(v) is not bool for k, v in class_heading.items()
     ):
         raise ValueError(
             "Native OBB responses require frozen class_heading capabilities"

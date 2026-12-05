@@ -766,9 +766,11 @@ def _read_pil_source(source: Any, flags: int) -> npt.NDArray[Any] | None:
     from PIL import Image
 
     values: npt.NDArray[Any]
+    is_path = isinstance(source, (str, bytes, os.PathLike))
     try:
         data = b""
-        if flags == _IMREAD_UNCHANGED:
+        if flags == _IMREAD_UNCHANGED and not is_path:
+            # A stream is read once, so Pillow and the PNG decoder see the same bytes.
             data = _read_source_bytes(source)
             source = io.BytesIO(data)
 
@@ -777,6 +779,10 @@ def _read_pil_source(source: Any, flags: int) -> npt.NDArray[Any] | None:
             if flags == _IMREAD_GRAYSCALE:
                 values = _read_grayscale_pil_image(image)
             elif flags == _IMREAD_UNCHANGED:
+                if is_path and image.format == "PNG":
+                    # Only a PNG needs its raw bytes, and only once Pillow has
+                    # accepted its header, so other files are never buffered.
+                    data = _read_source_bytes(source)
                 values = _read_unchanged_pil_image(image, data)
             else:
                 values = _read_color_pil_image(image)

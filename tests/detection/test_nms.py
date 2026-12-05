@@ -420,6 +420,21 @@ def test_narrow_boxes_at_large_64bit_integer_origin(
     np.testing.assert_array_equal(result.xyxy, boxes[:1])
 
 
+@pytest.mark.parametrize("kind", ["box", "dense-mask", "compact-mask", "obb"])
+@pytest.mark.parametrize("method", ["with_nms", "with_nmm", "with_soft_nms"])
+def test_class_ids_beyond_float64_integer_range_stay_distinct(
+    kind: str, method: str
+) -> None:
+    """Identical boxes of classes `2**53` and `2**53 + 1` neither suppress nor merge."""
+    detections = _make_rectangle_detections(kind, [[0, 0, 10, 10], [0, 0, 10, 10]])
+    detections.class_id = np.array([2**53, 2**53 + 1], dtype=np.int64)
+
+    result = getattr(detections, method)()
+
+    np.testing.assert_array_equal(result.class_id, detections.class_id)
+    np.testing.assert_array_equal(result.confidence, detections.confidence)
+
+
 def _make_rectangle_detections(kind: str, rectangles: list[list[int]]) -> Detections:
     """Build same-class detections of `kind` from `[x1, y1, x2, y2]` pixel rectangles.
 
