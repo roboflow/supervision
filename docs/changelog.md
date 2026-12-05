@@ -7,17 +7,17 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- With the PyAV fallback, `sv.get_video_frames_generator` and `sv.process_video` now raise `RuntimeError` when the decoder reports an error, with the original error in the exception cause chain.
+- With the PyAV fallback, `sv.get_video_frames_generator` and `sv.process_video` now raise `RuntimeError` when the decoder reports an error, with the original error in the exception cause chain. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
-- With the OpenCV 5.0 backend, a negative `text_scale` now raises `ValueError` in `sv.draw_text` and annotators that pass label text to OpenCV, preventing a possible Python process abort. The guard applies only to OpenCV 5.0.
+- With the OpenCV 5.0 backend, a negative `text_scale` now raises `ValueError` in `sv.draw_text` and annotators that pass label text to OpenCV, preventing a possible Python process abort. The guard applies only to OpenCV 5.0. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
-- `sv.PolygonZone.occupancy_ratio` with a `coord_transform` no longer discards a sheared or perspective-mapped box solely because the difference between finite corner coordinates overflows `float64`.
+- `sv.PolygonZone.occupancy_ratio` with a `coord_transform` no longer discards a sheared or perspective-mapped box solely because the difference between finite corner coordinates overflows `float64`. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
-- `sv.PolygonZone.occupancy_ratio` with a `coord_transform` accumulates row spans one transformed quadrilateral at a time, reducing temporary row-span storage for many sheared boxes.
+- `sv.PolygonZone.occupancy_ratio` with a `coord_transform` accumulates row spans one transformed quadrilateral at a time, reducing temporary row-span storage for many sheared boxes. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
-- Without OpenCV, `sv.draw_image` and other unchanged-mode reads from file paths buffer the full file only after Pillow recognizes it as PNG, so Pillow can reject a non-image file without buffering it first.
+- Without OpenCV, `sv.draw_image` and other unchanged-mode reads from file paths buffer the full file only after Pillow recognizes it as PNG, so Pillow can reject a non-image file without buffering it first. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
-- `supervision.detection.line_zone` again exposes `cross_product` during its deprecation window.
+- `supervision.detection.line_zone` again exposes `cross_product` during its deprecation window. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
 - Added `return_groups` to `sv.Detections.with_fusion` and `sv.Detections.fuse`: with `True`, they return the fused detections together with the input rows behind each one, as `sv.Detections.fusion_groups` lists them, from one clustering run instead of two. It is `False` by default. ([#3157](https://github.com/roboflow/supervision/pull/3157))
 
