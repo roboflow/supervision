@@ -2279,13 +2279,14 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
         masks[0, :, :50] = True
         masks[1, :, 50:] = True
         xyxy = np.array([[0.0, 0.0, 50.0, 100.0], [50.0, 0.0, 100.0, 100.0]])
-        mask = masks
+        mask: npt.NDArray[np.bool_] | CompactMask = masks
         if compact:
             mask = CompactMask.from_dense(masks, xyxy, image_shape=(100, 100))
-        detections = sv.Detections(xyxy=xyxy, mask=mask)[np.array([False, False])]
+        filtered = sv.Detections(xyxy=xyxy, mask=mask)[np.array([False, False])]
+        assert isinstance(filtered, sv.Detections)
 
         with pytest.raises(NotImplementedError, match="segmentation masks"):
-            zone.occupancy_ratio(detections, coord_transform=_ShiftTransform(10, 0))
+            zone.occupancy_ratio(filtered, coord_transform=_ShiftTransform(10, 0))
 
     def test_rejects_transform_returning_wrong_shape(self) -> None:
         """A transform returning the wrong number of points raises ValueError."""

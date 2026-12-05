@@ -7,6 +7,16 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- With the OpenCV 5.0 backend, a negative `text_scale` now raises `ValueError` in `sv.draw_text` and annotators that pass label text to OpenCV, preventing a possible Python process abort. The guard applies only to OpenCV 5.0.
+
+- `sv.PolygonZone.occupancy_ratio` with a `coord_transform` no longer discards a sheared or perspective-mapped box solely because the difference between finite corner coordinates overflows `float64`.
+
+- `sv.PolygonZone.occupancy_ratio` with a `coord_transform` accumulates row spans one transformed quadrilateral at a time, reducing temporary row-span storage for many sheared boxes.
+
+- Without OpenCV, `sv.draw_image` and other unchanged-mode reads from file paths buffer the full file only after Pillow recognizes it as PNG, so Pillow can reject a non-image file without buffering it first.
+
+- `supervision.detection.line_zone` again exposes `cross_product` during its deprecation window.
+
 - **Breaking**: removed the APIs scheduled for removal in `0.33.0`. `sv.mask_non_max_merge` no longer accepts `mask_dimension`, and `overlap_metric` is keyword-only. `sv.DetectionDataset` no longer accepts `images` as a `Dict[str, np.ndarray]` and raises `TypeError`; pass a list of image paths instead. `sv.ClassificationDataset` is not affected. See [deprecated](deprecated.md). ([#3154](https://github.com/roboflow/supervision/pull/3154))
 
 - `sv.Detections.from_inference(..., compact_masks=True)` now resizes size-mismatched COCO RLE directly in run space, with the same pixels as the dense path, instead of decoding and re-encoding a full-image mask; grids with a side above 32768 pixels keep the dense resize. `sv.CompactMask.from_coco_rle()` now accepts an omitted `xyxy`, which keeps the whole canvas without a box crop, and `resize=True` for RLE grids that differ from `image_shape`. Added `sv.CompactMask.to_coco_rle()` for COCO export with crop offsets preserved and, on images below `2**31` pixels, the same counts `pycocotools` encodes. Nearest-neighbor downsampling can drop foreground pixels on both the compact and the dense path. The dense default and native image-sized compact crop policy are unchanged. These changes avoid dense pixel allocations. On synthetic 20-mask responses, size-mismatched compact parsing ran 3.1× to 25.3× faster than in `0.32.0`, and image-sized compact parsing took the same time. ([#2696](https://github.com/roboflow/supervision/pull/2696))
