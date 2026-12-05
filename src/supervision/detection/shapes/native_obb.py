@@ -26,6 +26,23 @@ def _is_native_obb_result(result: Mapping[str, Any]) -> bool:
     An `oriented-object-detection` response without a `class_heading` key keeps the
     ordinary parser it used before native parsing existed, with a warning. A response
     that carries the key is held to the full native contract.
+
+    Args:
+        result: Inference response to classify.
+
+    Returns:
+        Whether the response requires native oriented-box parsing.
+
+    Example:
+        ```pycon
+        >>> _is_native_obb_result({"task_type": "object-detection"})
+        False
+        >>> _is_native_obb_result(
+        ...     {"task_type": "oriented-object-detection", "class_heading": {}}
+        ... )
+        True
+
+        ```
     """
     if result.get("task_type") != "oriented-object-detection":
         return False

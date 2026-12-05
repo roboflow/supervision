@@ -7,6 +7,7 @@ import pytest
 import supervision as sv
 from supervision.config import (
     CLASS_HEADING_METADATA_FIELD,
+    CLASS_NAME_DATA_FIELD,
     DETECTION_ID_DATA_FIELD,
     HEADING_DATA_FIELD,
     IMAGE_DIMENSIONS_METADATA_FIELD,
@@ -272,6 +273,19 @@ class TestNativeOBBInference:
 
         np.testing.assert_allclose(detections.xyxy, [[40.0, 45.0, 60.0, 55.0]])
         assert CLASS_HEADING_METADATA_FIELD not in detections.metadata
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_legacy_response_without_predictions_returns_empty(self) -> None:
+        """An absent predictions field yields empty detections without mutation."""
+        response = {"task_type": "oriented-object-detection"}
+
+        detections = sv.Detections.from_inference(response)
+
+        assert len(detections) == 0
+        assert np.asarray(detections.data[CLASS_NAME_DATA_FIELD]).shape == (0,)
+        assert response == {"task_type": "oriented-object-detection"}
 
     def test_missing_image_is_tolerated_without_dimensions(self) -> None:
         """A response without ``image`` parses and records no image dimensions."""
