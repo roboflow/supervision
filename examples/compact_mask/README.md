@@ -279,7 +279,7 @@ bbox_overlap: npt.NDArray[np.bool_] = (ix1 <= ix2) & (iy1 <= iy2)
 
 At 5% fill, two random masks overlap with probability ~4%. ~96% of the N² pairs get IoU = 0 for free — no pixel work at all.
 
-**2. Sub-crop decode — compare only the intersection region**
+**2. Compare only the intersection region**
 
 ```python
 ox_a, oy_a = int(x1a[i]), int(y1a[i])
@@ -329,16 +329,16 @@ Both dense and compact paths now call `mask_iou_batch(masks, masks)` directly, c
 ious = mask_iou_batch(masks, masks, overlap_metric)
 ```
 
-`mask_iou_batch` dispatches internally: when passed a `CompactMask` it calls `compact_mask_iou_batch`, applying all three IoU optimisations (bbox pre-filter, sub-crop decode, crop caching). When passed a dense ndarray it runs the dense path described above (float matrix product, bit-packed counting or chunking, depending on `memory_limit`).
+`mask_iou_batch` dispatches internally: when passed a `CompactMask` it calls `compact_mask_iou_batch`, applying all three IoU optimisations (bbox pre-filter, sub-crop comparison, crop caching). When passed a dense ndarray it runs the dense path described above (float matrix product, bit-packed counting or chunking, depending on `memory_limit`).
 
 All three IoU optimisations apply to the compact path:
 
-| Factor                                | Reduction          |
-| ------------------------------------- | ------------------ |
-| Bbox pre-filter eliminates most pairs | 25x at sparse fill |
-| Sub-crop decode for remaining pairs   | ~200x              |
-| Area from RLE, not pixel sum          | ~10x               |
-| **Measured range**                    | **15x – 369x**     |
+| Factor                                  | Reduction          |
+| --------------------------------------- | ------------------ |
+| Bbox pre-filter eliminates most pairs   | 25x at sparse fill |
+| Sub-crop comparison for remaining pairs | ~200x              |
+| Area from RLE, not pixel sum            | ~10x               |
+| **Measured range**                      | **15x – 369x**     |
 
 At FHD-200-50%-v600, dense NMS takes 500.13 ms; compact takes 22.20 ms — a **23x speedup**. Dense IoU/NMS is skipped for scenarios above 1 GB (4K-200 and SAT-200 tiers); compact NMS still runs on those.
 
@@ -532,7 +532,7 @@ Run on any machine — no GPU or real model required:
 uv run python examples/compact_mask/benchmark.py
 ```
 
-`--section yolo` runs only the YOLO loading comparison (it needs `vision-synth`: `uv run --with vision-synth python examples/compact_mask/benchmark.py --section yolo`) and `--section matrix` only the synthetic matrix. For a focused benchmark of the Roboflow inference-result parser API (no GPU needed, but it downloads supervision assets and runs a real model), run:
+`--section yolo` runs only the YOLO loading comparison on Linux or macOS with `vision-synth` installed. Use `uv run --with vision-synth python examples/compact_mask/benchmark.py --section yolo`. `--section matrix` runs only the synthetic matrix. For a focused benchmark of the Roboflow inference-result parser API (no GPU needed, but it downloads supervision assets and runs a real model), run:
 
 ```bash
 uv run python examples/compact_mask/bench_inference_api.py
@@ -632,7 +632,7 @@ Dense timing is skipped automatically when the dense IoU/NMS array would exceed 
 - **Area x / Filter x / Annot x / IoU x / NMS x / Merge x / Offset x / Centroids x / Resize x** — compact speedup over dense for each operation
 - **†** — dense IoU+NMS skipped (dense array > 1 GB); compact still runs and is timed
 
-Ten representative scenarios out of the 54 in the matrix; the full per-scenario tables are printed by the benchmark script and saved to `results_<timestamp>.csv` / `.jsonl` next to it. Every executed check passes in all 54 scenarios: pixel-perfect annotation, exact area, lossless `to_dense()` roundtrip, and matching IoU (first 10 masks of each scenario only, absolute tolerance `1e-4`), merge, offset, centroids and resize results. Dense NMS does not run in the 18 † scenarios (4K-200 and SAT-200), so NMS outputs are compared only in the other 36.
+Ten representative scenarios out of the 54 in the matrix; the full per-scenario tables are printed by the benchmark script and saved to `results_<timestamp>.csv` / `.jsonl` next to it. Across all 54 scenarios, the checks that ran found pixel-perfect annotation, matching area (`np.allclose`), lossless `to_dense()` roundtrips, matching IoU (first 10 masks of each scenario only, absolute tolerance `1e-4`), matching merged areas (`np.allclose`), identical offset and resize pixels and centroids within 1 pixel. Filtering is timed without a comparison. Dense NMS does not run in the 18 † scenarios (4K-200 and SAT-200), so NMS outputs are compared only in the other 36.
 
 ### Sample results — YOLO loading
 

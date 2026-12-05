@@ -128,6 +128,8 @@ Two limits follow from how semantic maps work. Objects of the same class that to
 patches = patches[patches.area >= 2]
 ```
 
+Each patch of a dense result holds its own full-image boolean mask, allocated before filtering. The masks alone take about 21 GiB for a 1500×1500 map with 10,000 patches. For fragmented maps, pass `compact_masks=True` together with `split_components=True`. See [Keep Memory Low with Compact Masks](#keep-memory-low-with-compact-masks).
+
 ## Choose What Counts as Background
 
 [from_semantic_segmentation][supervision.detection.core.Detections.from_semantic_segmentation] leaves out class id `0` by default, because models served by Roboflow Inference use it for background. [from_inference][supervision.detection.core.Detections.from_inference] uses the same default.
@@ -182,7 +184,7 @@ coverage = detections.area / (image.shape[0] * image.shape[1])
 
 ### Paint the Raw Class Map
 
-When you only need the colours, skip `Detections` and paint the `(H, W)` class map directly with [LabelMapAnnotator][supervision.annotators.label_map.LabelMapAnnotator]. It holds one array the size of the image instead of one mask per class, and it colours class `i` with palette colour `i`, as `MaskAnnotator` does. Class id `0` stays unpainted by default, so the scene shows through the background. This example uses `label_map` from the **Class map** tab above, which must have the scene's height and width.
+When you only need the colours, skip `Detections` and paint the `(H, W)` class map directly with [LabelMapAnnotator][supervision.annotators.label_map.LabelMapAnnotator]. It builds no mask per class and uses only a few temporary arrays the size of the image, however many classes there are. It colours class `i` with palette colour `i`, as `MaskAnnotator` does. Class id `0` stays unpainted by default, so the scene shows through the background. This example uses `label_map` from the **Class map** tab above, which must have the scene's height and width.
 
 ```python
 label_map_annotator = sv.LabelMapAnnotator(opacity=0.6)

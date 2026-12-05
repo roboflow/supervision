@@ -1270,15 +1270,18 @@ def run_yolo_loading(strict: bool = False) -> None:
     """Compare dense and compact ``from_yolo`` loading and print a summary table.
 
     Args:
-        strict: Exit with status 1 instead of skipping when ``vision-synth`` is
-            missing, so an explicit ``--section yolo`` request never reports success
-            without results.
+        strict: Exit with status 1 when ``vision-synth`` or the POSIX ``resource``
+            module is missing, so an explicit ``--section yolo`` request only
+            reports success when it runs the comparison.
     """
     if resource is None:
-        console.print(
-            "[yellow]YOLO loading section skipped: it needs the POSIX 'resource' "
-            "module to read peak RSS; run it on Linux or macOS.[/yellow]"
+        message = (
+            "YOLO loading section needs the POSIX 'resource' module to read peak "
+            "RSS; run it on Linux or macOS."
         )
+        if strict:
+            raise SystemExit(message)
+        console.print(f"[yellow]{message} Skipping.[/yellow]")
         return
     if importlib.util.find_spec("synth_datasets") is None:
         message = (

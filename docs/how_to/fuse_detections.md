@@ -22,7 +22,7 @@ All three remove duplicate detections of one object. They differ in what happens
 | `with_nmm`             | boxes (and masks) united        | a combination of the group's confidences                          | pieces of one object, such as objects cut by tile borders |
 | `with_fusion` / `fuse` | averaged into one box           | the cluster mean; with `fuse`, a model that missed counts as zero | several models or TTA passes                              |
 
-Native oriented boxes, parsed by `from_inference` from an `oriented-object-detection` response, are the exception for `with_nmm`: it returns the highest-confidence observed box unchanged, so area covered only by the other members is not part of the result.
+For native oriented boxes parsed by `from_inference` from an `oriented-object-detection` response, `with_nmm` returns the highest-confidence observed detection unchanged. It keeps that detection's box and confidence, so the result excludes any area covered only by the other members.
 
 The `fuse` behavior in the table also applies to `with_fusion` when you pass `sources` and `num_models`. A bare `with_fusion()` averages the members of each cluster and does not penalize a missed model. With `num_models` but no `sources`, it counts detections rather than models, so two overlapping boxes from one model can stand in for a model that missed.
 
@@ -117,7 +117,31 @@ if len(fused):
 
 The other detections still join a cluster when one qualifies, so they count in its box and confidence, and are otherwise left out of the result and of `fusion_groups`. The booleans follow the detections of all inputs in argument order.
 
-Axis-aligned fusion can be faster when most late detections do not match an existing cluster. Masks and oriented boxes accept the argument too. Because the clusters of weak detections are missing, a weak detection can join a different cluster than it would without `can_seed`, so the result is close to, but not always the same as, fusing everything and filtering afterwards.
+Axis-aligned fusion can be faster when most late detections do not match an existing cluster. Masks and oriented boxes accept the argument too. With `can_seed`, a weak detection can join a different cluster because it cannot start its own. The choice of seeds can therefore change which detections survive filtering.
+
+```python
+import numpy as np
+import supervision as sv
+
+pass_a = sv.Detections(
+    xyxy=np.array([[0, 0, 100, 100], [40, 0, 140, 100]], dtype=float),
+    confidence=np.array([0.7, 0.5]),
+    class_id=np.array([0, 0]),
+)
+pass_b = sv.Detections(
+    xyxy=np.array([[25, 0, 125, 100]], dtype=float),
+    confidence=np.array([0.5]),
+    class_id=np.array([0]),
+)
+
+everything = sv.Detections.fuse(pass_a, pass_b)
+everything[everything.confidence > 0.5].confidence.tolist()
+# []
+
+seeded = sv.Detections.fuse(pass_a, pass_b, can_seed=np.array([True, False, False]))
+seeded[seeded.confidence > 0.5].confidence.round(2).tolist()
+# [0.6]
+```
 
 ## Tune the Fusion
 
@@ -134,7 +158,7 @@ fused = sv.Detections.fuse(
 )
 ```
 
-- `threshold`: how much two boxes must overlap, measured against the current fused box, to join one cluster. Raise it to keep nearby objects apart, lower it to merge sloppier boxes. Defaults to `0.5`.
+- `threshold`: the overlap a detection must strictly exceed to join a cluster. The calculation uses the cluster's current fused mask when detections carry masks and `overlap_on` is `None` (the default) or `"mask"`. Otherwise it uses the current fused box. Raise it to keep nearby objects apart, lower it to merge sloppier boxes. Defaults to `0.5`.
 - `class_agnostic`: with `True`, detections of different classes can fuse and `class_id` is ignored. Defaults to `False`, so each class is fused on its own.
 - `box_weights`: `"confidence"` (the default, as in the Weighted Box Fusion paper) averages the boxes by confidence. `"uniform"` gives every box of a cluster the same weight before `source_weights` apply: a plain mean when they are unset, a source-weighted mean when they are set. Test-time augmentation passes of one model are usually averaged with `"uniform"`.
 - `source_weights`: one positive number per input, in the order of the arguments. A source with weight `2.0` counts twice as much as one with `1.0` in the box average and in the confidence. Use it to trust a stronger model more. The weights are relative, so `[2.0, 1.0]` and `[1.0, 0.5]` give the same result. The exception to the box average is a cluster whose confidences are all zero: its boxes are averaged equally, whatever the source weights and `box_weights`.
@@ -164,7 +188,7 @@ groups = merged.fusion_groups(num_models=2, sources=sources)
 # [[0, 2], [3], [1]]
 ```
 
-`groups[i]` belongs to row `i` of the fused result. The first index of every group is its most confident member, the one whose `class_id` and `data` the fused detection takes.
+`groups[i]` belongs to row `i` of the fused result. The first index of every group is its most confident member, the one whose `class_id` and `data` the fused detection takes. With oriented boxes, `data["xyxyxyxy"]` is the exception. It holds the fused corners.
 
 When you need both, pass `return_groups=True` to `with_fusion` or `fuse`. The detections are clustered once and you get the fused result together with its groups. With `fuse`, the indices number the detections of all inputs in argument order:
 
@@ -186,7 +210,7 @@ Fusion does not support a `Detections` that carries both masks and oriented boxe
 
 ### What is the difference between `with_nms`, `with_nmm` and `with_fusion`?
 
-`with_nms` keeps the best box of each group of overlapping boxes. `with_nmm` unions the group into one box, except for native oriented boxes, where it returns the highest-confidence observed box. `with_fusion` averages the group into one box with the mean confidence of its members; given `sources`, a source that missed the object counts as zero.
+`with_nms` keeps the best box of each group of overlapping boxes. `with_nmm` unions the group into one box, except for native oriented boxes, where it returns the highest-confidence observed detection with its own box and confidence. `with_fusion` averages the group into one box with the mean confidence of its members; given `sources`, a source that missed the object counts as zero.
 
 ### Should I use `with_fusion` on the output of one model?
 

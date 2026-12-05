@@ -504,9 +504,8 @@ If you are running the segmentation model [`sv.MaskAnnotator`](https://supervisi
         outputs = model(**inputs)
 
     width, height = image.size
-    target_size = torch.tensor([[height, width]])
-    results = processor.post_process_segmentation(
-        outputs=outputs, target_sizes=target_size
+    results = processor.post_process_panoptic_segmentation(
+        outputs=outputs, target_sizes=[(height, width)]
     )[0]
     detections = sv.Detections.from_transformers(
         transformers_results=results, id2label=model.config.id2label
