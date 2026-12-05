@@ -3343,10 +3343,15 @@ class Detections:
                 after validating the `overlap_on` value.
 
         Raises:
-            ValueError: If `confidence` is None or contains NaN.
+            ValueError: If `confidence` is None.
             ValueError: If `class_id` is None and class_agnostic is False.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.
+
+        Warns:
+            SupervisionWarnings: If any confidence score is NaN. Passing NaN
+                scores is deprecated in `0.33.0` and will raise `ValueError`
+                from `0.36.0`. Remove or replace NaN scores.
         """
         overlap_on = None if overlap_on is None else OverlapOn.from_value(overlap_on)
 
@@ -3423,11 +3428,16 @@ class Detections:
                 after validating the `overlap_on` value.
 
         Raises:
-            ValueError: If `confidence` is None or contains NaN.
+            ValueError: If `confidence` is None.
             ValueError: If `class_id` is None and class_agnostic is False.
             ValueError: If `sigma` is not greater than `0`.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.
+
+        Warns:
+            SupervisionWarnings: If any confidence score is NaN. Passing NaN
+                scores is deprecated in `0.33.0` and will raise `ValueError`
+                from `0.36.0`. Remove or replace NaN scores.
 
         Example:
             Two identical boxes show that Soft-NMS decays the lower score but
@@ -3539,7 +3549,7 @@ class Detections:
             Conflicting class heading capabilities are rejected.
 
         Raises:
-            ValueError: If `confidence` is None or contains NaN.
+            ValueError: If `confidence` is None.
             ValueError: If `class_id` is None and class_agnostic is False.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.
@@ -3551,6 +3561,11 @@ class Detections:
                 `data["heading"]`, has no `class_id` (required for native groups
                 even when `class_agnostic=True`), or gives one `class_id`
                 conflicting heading capabilities.
+
+        Warns:
+            SupervisionWarnings: If any confidence score is NaN. Passing NaN
+                scores is deprecated in `0.33.0` and will raise `ValueError`
+                from `0.36.0`. Remove or replace NaN scores.
 
         ![non-max-merging](https://media.roboflow.com/supervision-docs/non-max-merging.png){ align=center width="800" }
         """  # noqa: E501 // docs

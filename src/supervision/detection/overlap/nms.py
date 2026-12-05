@@ -29,6 +29,7 @@ from supervision.detection.shapes.compact_mask import CompactMask, _compact_mask
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,
+    warn_deprecated,
 )
 
 _Candidate = TypeVar("_Candidate")
@@ -130,11 +131,30 @@ def _array_kernel_deprecation(replacement: str, note: str = "") -> str:
     return " ".join(part for part in (template, _CLASSLESS_ARRAY_NOTE, note) if part)
 
 
-def _validate_nms_confidence(scores: npt.NDArray[np.number]) -> None:
-    """Reject NaN confidence before ranking detections."""
-    # Self-comparison detects NaN even in object arrays of numeric scores.
+def _warn_on_nan_confidence(scores: npt.NDArray[np.number]) -> None:
+    """Warn when confidence contains NaN before ranking detections.
+
+    Args:
+        scores: Confidence scores to check.
+
+    Example:
+        ```pycon
+        >>> from warnings import catch_warnings, simplefilter
+        >>> with catch_warnings(record=True) as caught:
+        ...     simplefilter("always")
+        ...     _warn_on_nan_confidence(np.array([0.9, np.nan]))
+        >>> str(caught[0].message).startswith("NaN confidence")
+        True
+
+        ```
+    """
+    # Self-comparison handles object scores. A base array bypasses ufunc overrides.
+    scores = np.asarray(scores)
     if np.not_equal(scores, scores).any():
-        raise ValueError("confidence must not contain NaN.")
+        warn_deprecated(
+            "NaN confidence in NMS, Soft-NMS and NMM is deprecated in `0.33.0` and "
+            "will raise `ValueError` from `0.36.0`. Remove or replace NaN scores."
+        )
 
 
 def _mask_non_max_suppression(
@@ -201,8 +221,10 @@ def mask_non_max_suppression(
 ) -> npt.NDArray[np.bool_]:
     """Perform Non-Maximum Suppression (NMS) on segmentation predictions.
 
-    Raises:
-        ValueError: If any confidence score is NaN.
+    Warns:
+        SupervisionWarnings: If any confidence score is NaN. Passing NaN scores
+            is deprecated in `0.33.0` and will raise `ValueError` from
+            `0.36.0`. Remove or replace NaN scores.
     """
     return void(  # type: ignore[no-any-return]
         predictions, masks, iou_threshold, overlap_metric, mask_dimension
@@ -267,8 +289,10 @@ def mask_soft_non_max_suppression(
 ) -> npt.NDArray[np.floating]:
     """Perform Soft Non-Maximum Suppression (Soft-NMS) on segmentation predictions.
 
-    Raises:
-        ValueError: If any confidence score is NaN.
+    Warns:
+        SupervisionWarnings: If any confidence score is NaN. Passing NaN scores
+            is deprecated in `0.33.0` and will raise `ValueError` from
+            `0.36.0`. Remove or replace NaN scores.
     """
     return void(  # type: ignore[no-any-return]
         predictions, masks, sigma, overlap_metric, mask_dimension
@@ -280,7 +304,7 @@ def _sort_for_nms(
     categories: npt.NDArray[np.number] | None,
 ) -> tuple[npt.NDArray[np.int_], npt.NDArray[np.number]]:
     """Sort indices by descending score and align category IDs for NMS."""
-    _validate_nms_confidence(scores)
+    _warn_on_nan_confidence(scores)
     sort_index = np.flip(scores.argsort())
     if categories is None:
         sorted_categories: npt.NDArray[np.number] = np.zeros(len(scores), dtype=np.intp)
@@ -301,7 +325,7 @@ def _prepare_predictions_for_nms(
     if columns == 5:
         predictions = np.c_[predictions, np.zeros(rows)]
     scores = predictions[:, 4]
-    _validate_nms_confidence(scores)
+    _warn_on_nan_confidence(scores)
     sort_index = np.flip(scores.argsort())
     predictions = predictions[sort_index]
     categories = predictions[:, 5]
@@ -454,8 +478,10 @@ def box_non_max_suppression(
 ) -> npt.NDArray[np.bool_]:
     """Perform Non-Maximum Suppression (NMS) on object detection predictions.
 
-    Raises:
-        ValueError: If any confidence score is NaN.
+    Warns:
+        SupervisionWarnings: If any confidence score is NaN. Passing NaN scores
+            is deprecated in `0.33.0` and will raise `ValueError` from
+            `0.36.0`. Remove or replace NaN scores.
     """
     return void(predictions, iou_threshold, overlap_metric)  # type: ignore[no-any-return]
 
@@ -532,8 +558,10 @@ def box_soft_non_max_suppression(
 ) -> npt.NDArray[np.floating]:
     """Perform Soft Non-Maximum Suppression (Soft-NMS) on object detection predictions.
 
-    Raises:
-        ValueError: If any confidence score is NaN.
+    Warns:
+        SupervisionWarnings: If any confidence score is NaN. Passing NaN scores
+            is deprecated in `0.33.0` and will raise `ValueError` from
+            `0.36.0`. Remove or replace NaN scores.
     """
     return void(predictions, sigma, overlap_metric)  # type: ignore[no-any-return]
 
@@ -728,7 +756,11 @@ def mask_non_max_merge(
     Raises:
         ValueError: If `iou_threshold` is not within the closed range
             from `0` to `1`.
-        ValueError: If any confidence score is NaN.
+
+    Warns:
+        SupervisionWarnings: If any confidence score is NaN. Passing NaN scores
+            is deprecated in `0.33.0` and will raise `ValueError` from
+            `0.36.0`. Remove or replace NaN scores.
 
     Examples:
         ```pycon
@@ -828,8 +860,8 @@ def _non_max_merge_by_categories(
     categories: npt.NDArray[np.number] | None,
     group_within: Callable[[npt.NDArray[np.int_]], list[list[int]]],
 ) -> list[list[int]]:
-    """Validate confidence and map NMM groups from local to global indices."""
-    _validate_nms_confidence(scores)
+    """Map NMM groups from local to global indices after checking for NaN scores."""
+    _warn_on_nan_confidence(scores)
     if categories is None:
         global_indices = np.arange(len(scores), dtype=int)
         return [
@@ -968,7 +1000,11 @@ def box_non_max_merge(
     Raises:
         ValueError: If `iou_threshold` is not within the closed range
             from `0` to `1`.
-        ValueError: If any confidence score is NaN.
+
+    Warns:
+        SupervisionWarnings: If any confidence score is NaN. Passing NaN scores
+            is deprecated in `0.33.0` and will raise `ValueError` from
+            `0.36.0`. Remove or replace NaN scores.
 
     Examples:
         ```pycon
@@ -1101,8 +1137,10 @@ def oriented_box_non_max_suppression(
 ) -> npt.NDArray[np.bool_]:
     """Perform Non-Maximum Suppression on oriented bounding box predictions.
 
-    Raises:
-        ValueError: If any confidence score is NaN.
+    Warns:
+        SupervisionWarnings: If any confidence score is NaN. Passing NaN scores
+            is deprecated in `0.33.0` and will raise `ValueError` from
+            `0.36.0`. Remove or replace NaN scores.
     """
     return void(  # type: ignore[no-any-return]
         predictions, oriented_boxes, iou_threshold, overlap_metric
@@ -1162,8 +1200,10 @@ def oriented_box_soft_non_max_suppression(
 ) -> npt.NDArray[np.floating]:
     """Perform Soft Non-Maximum Suppression on oriented bounding box predictions.
 
-    Raises:
-        ValueError: If any confidence score is NaN.
+    Warns:
+        SupervisionWarnings: If any confidence score is NaN. Passing NaN scores
+            is deprecated in `0.33.0` and will raise `ValueError` from
+            `0.36.0`. Remove or replace NaN scores.
     """
     return void(  # type: ignore[no-any-return]
         predictions, oriented_boxes, sigma, overlap_metric
@@ -1240,7 +1280,11 @@ def oriented_box_non_max_merge(
         ValueError: If ``predictions`` and ``oriented_boxes`` have
             mismatched lengths.
         ValueError: If ``predictions`` or ``oriented_boxes`` has an invalid shape.
-        ValueError: If any confidence score is NaN.
+
+    Warns:
+        SupervisionWarnings: If any confidence score is NaN. Passing NaN scores
+            is deprecated in `0.33.0` and will raise `ValueError` from
+            `0.36.0`. Remove or replace NaN scores.
 
     Examples:
         ```pycon
