@@ -238,8 +238,9 @@ class JSONSink:
                 return value if replaced is item else replaced
             return value
         if isinstance(value, np.ndarray):
+            # Array subclasses may opt out of ufuncs but still support tolist().
             if value.dtype.kind in "biu" or (
-                value.dtype.kind == "f" and np.isfinite(value).all()
+                value.dtype.kind == "f" and np.isfinite(np.asarray(value)).all()
             ):
                 return value
             converted = value.tolist()

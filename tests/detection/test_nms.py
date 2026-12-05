@@ -1,7 +1,6 @@
 """Tests for `Detections.with_nms`, `with_soft_nms` and `with_nmm`."""
 
 from collections.abc import Callable
-from contextlib import ExitStack as DoesNotRaise
 from dataclasses import replace
 from typing import Any
 
@@ -692,7 +691,6 @@ class TestDetectionsWithNMM:
             "overlap_metric",
             "expected_corners",
             "expected_confidence",
-            "exception",
         ),
         [
             pytest.param(
@@ -707,7 +705,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[10, 10], [51, 10], [51, 31], [10, 31]]],
                 [0.875],
-                DoesNotRaise(),
                 id="axis-aligned-merge",
             ),
             pytest.param(
@@ -722,7 +719,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[39.39, 32.32], [72.68, 65.61], [65.61, 72.68], [32.32, 39.39]]],
                 [0.85],
-                DoesNotRaise(),
                 id="rotated-45deg-merge",
             ),
             pytest.param(
@@ -738,7 +734,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[0, 0], [30, 0], [30, 15], [0, 15]]],
                 [0.8],
-                DoesNotRaise(),
                 id="three-group-merge",
             ),
             pytest.param(
@@ -752,7 +747,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[10, 10], [50, 10], [50, 30], [10, 30]]],
                 [0.9],
-                DoesNotRaise(),
                 id="single-passthrough",
             ),
             pytest.param(
@@ -767,7 +761,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[0, 0], [35, 0], [35, 25], [0, 25]]],
                 [0.85],
-                DoesNotRaise(),
                 id="class-agnostic",
             ),
             pytest.param(
@@ -782,7 +775,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOS,
                 [[[0, 0], [40, 0], [40, 30], [0, 30]]],
                 [0.885714],
-                DoesNotRaise(),
                 id="ios-metric",
             ),
             pytest.param(
@@ -797,7 +789,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[43.65, 20.99], [81.56, 42.88], [62.12, 76.56], [24.21, 54.68]]],
                 [0.813652],
-                DoesNotRaise(),
                 id="mixed-angle-merge",
             ),
             pytest.param(
@@ -817,7 +808,6 @@ class TestDetectionsWithNMM:
                     [[200, 200], [245, 200], [245, 225], [200, 225]],
                 ],
                 [0.8, 0.725],
-                DoesNotRaise(),
                 id="two-separate-groups",
             ),
             pytest.param(
@@ -838,78 +828,59 @@ class TestDetectionsWithNMM:
                     [[5, 10], [25, 10], [25, 10], [5, 10]],
                 ],
                 [0.9, 0.7],
-                DoesNotRaise(),
                 id="degenerate-collinear-obb",
             ),
             pytest.param(
-                None,
+                [[0, 0, 30, 0, 30, 20, 0, 20], [5, 5, 35, 5, 35, 25, 5, 25]],
                 [0.9, 0.8],
                 [0, 0],
                 0.4,
                 False,
                 OverlapMetric.IOU,
-                None,
-                None,
-                pytest.raises(ValueError, match="corners must have shape"),
-                id="flat-n8-raises",
+                [[0, 0, 35, 0, 35, 25, 0, 25]],
+                [0.85],
+                id="flat-n8-merge",
             ),
         ],
     )
     def test_obb_nmm_merge(
         self,
-        corners: list[list[list[float]]] | None,
+        corners: list[list[float]] | list[list[list[float]]],
         confidence: list[float],
         class_ids: list[int],
         iou_threshold: float,
         class_agnostic: bool,
         overlap_metric: OverlapMetric,
-        expected_corners: list[list[list[float]]] | None,
-        expected_confidence: list[float] | None,
-        exception: DoesNotRaise,
+        expected_corners: list[list[float]] | list[list[list[float]]],
+        expected_confidence: list[float],
     ) -> None:
-        """OBB NMM produces correct geometry and confidence."""
-        if corners is None:
-            xyxy = np.array(
-                [[0, 0, 30, 20], [5, 5, 35, 25]],
-                dtype=np.float32,
-            )
-            flat = np.array(
-                [
-                    [0, 0, 30, 0, 30, 20, 0, 20],
-                    [5, 5, 35, 5, 35, 25, 5, 25],
-                ],
-                dtype=np.float32,
-            )
-            detections = Detections(
-                xyxy=xyxy,
-                confidence=np.array(confidence, dtype=np.float32),
-                class_id=np.array(class_ids),
-                data={ORIENTED_BOX_COORDINATES: flat},
-            )
-        else:
-            corner_arrays = [np.array(corner, dtype=np.float32) for corner in corners]
-            detections = _make_obb_detections(corner_arrays, confidence, class_ids)
+        """OBB NMM merges geometry and confidence while preserving corner layout."""
+        input_corners = np.array(corners, dtype=np.float32)
+        detections = Detections(
+            xyxy=sv.xyxyxyxy_to_xyxy(input_corners.reshape(-1, 4, 2)),
+            confidence=np.array(confidence, dtype=np.float32),
+            class_id=np.array(class_ids),
+            data={ORIENTED_BOX_COORDINATES: input_corners},
+        )
+        overlap_on = "box" if input_corners.ndim == 2 else None
 
-        with exception:
-            result = detections.with_nmm(
-                threshold=iou_threshold,
-                class_agnostic=class_agnostic,
-                overlap_metric=overlap_metric,
-            )
+        result = detections.with_nmm(
+            threshold=iou_threshold,
+            class_agnostic=class_agnostic,
+            overlap_metric=overlap_metric,
+            overlap_on=overlap_on,
+        )
 
-            assert expected_confidence is not None
-            assert expected_corners is not None
-            assert len(result) == len(expected_confidence)
-            assert result.confidence is not None
-            for i, exp_c in enumerate(expected_confidence):
-                assert result.confidence[i] == pytest.approx(exp_c, abs=1e-3)
-            result_corners = result.data[ORIENTED_BOX_COORDINATES]
-            expected_corner_array = np.array(expected_corners, dtype=np.float32)
-            assert np.allclose(
-                result_corners,
-                expected_corner_array,
-                atol=0.5,
-            )
+        assert len(result) == len(expected_confidence)
+        assert result.confidence is not None
+        np.testing.assert_allclose(
+            result.confidence, expected_confidence, rtol=0, atol=1e-3
+        )
+        result_corners = result.data[ORIENTED_BOX_COORDINATES]
+        expected_corner_array = np.array(expected_corners, dtype=np.float32)
+        assert isinstance(result_corners, np.ndarray)
+        assert result_corners.shape == expected_corner_array.shape
+        assert np.allclose(result_corners, expected_corner_array, atol=0.5)
 
     def test_obb_nmm_matches_aabb_for_axis_aligned(self) -> None:
         """Axis-aligned OBB NMM produces same envelope as AABB NMM."""

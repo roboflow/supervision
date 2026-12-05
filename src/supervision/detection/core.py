@@ -3547,8 +3547,10 @@ class Detections:
             (``data[ORIENTED_BOX_COORDINATES]``), each merge group's output OBB
             is the tightest rectangle at the winner's orientation enclosing all
             corners contributed by every detection in the group. The winner is
-            the highest-confidence detection in the group. The axis-aligned
-            ``xyxy`` field is updated to the tight bounding box of that rect.
+            the highest-confidence detection in the group. The output corners
+            keep the winner's layout: `(N, 4, 2)` or flat `(N, 8)`. The
+            axis-aligned ``xyxy`` field is updated to the tight bounding box of
+            that rect.
             For zero-rotation OBBs this equals the axis-aligned union exactly;
             for rotated OBBs the merged rect inherits the winner's rotation angle.
             Groups of size 1 keep the original OBB unchanged.
@@ -3565,6 +3567,8 @@ class Detections:
             ValueError: If `class_id` is None and class_agnostic is False.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.
+            ValueError: If oriented boxes have a shape other than `(N, 4, 2)`
+                or `(N, 8)` when used for overlap or merged in an ordinary group.
             ValueError: If a merge group of two or more overlapping detections
                 contains native Inference OBB rows (`data["native_obb"]`) and
                 mixes them with ordinary rows, lacks `data["xyxyxyxy"]` or
@@ -4510,8 +4514,9 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
     highest-confidence detection is the
     "winner" whose class_id, tracker_id, and data fields are preserved. Native
     OBB groups retain that exact observed winner, including its front and
-    confidence. Ordinary groups union their boxes and area-weight confidence;
-    box extents are widened before subtraction to keep weights finite and
+    confidence. Ordinary groups union their boxes and area-weight confidence.
+    Merged oriented corners keep the winner's `(1, 4, 2)` or `(1, 8)` layout.
+    Box extents are widened before subtraction to keep weights finite and
     avoid integer wraparound. Multi-member axis-aligned unions retain the
     common integer dtype or the common floating dtype widened to at least
     float32. Other dtypes produce float32 unions. Singleton groups are unchanged.
@@ -4596,13 +4601,19 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
     if has_obb:
         corners_list = []
         for det in detections:
-            c = np.asarray(det.data[ORIENTED_BOX_COORDINATES])
-            if c.ndim != 3 or c.shape[1:] != (4, 2):
-                raise ValueError(f"corners must have shape (N, 4, 2); got {c.shape}")
-            corners_list.append(c[0].reshape(4, 2))
+            corners = np.asarray(det.data[ORIENTED_BOX_COORDINATES])
+            if corners.shape[1:] not in ((4, 2), (8,)):
+                raise ValueError(
+                    f"corners must have shape (N, 4, 2) or (N, 8); got {corners.shape}"
+                )
+            corners_list.append(corners[0].reshape(4, 2))
         merged_corners = _merge_obb_corners(corners_list)
         xyxy = xyxyxyxy_to_xyxy(merged_corners[np.newaxis])
-        data = {**winner.data, ORIENTED_BOX_COORDINATES: merged_corners[np.newaxis]}
+        winner_shape = np.asarray(winner.data[ORIENTED_BOX_COORDINATES]).shape
+        data = {
+            **winner.data,
+            ORIENTED_BOX_COORDINATES: merged_corners.reshape(winner_shape),
+        }
     else:
         # Preserve integer coordinates and widen low-precision floating unions.
         union_dtype = all_xyxy.dtype
