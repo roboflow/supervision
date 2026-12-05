@@ -116,7 +116,9 @@ class JSONSink:
         is broadcast to all rows.
         NumPy scalars such as ``np.int64`` and ``np.float32`` are serialized as
         JSON numbers. Scalars with no Python equivalent, such as ``np.longdouble``,
-        raise ``TypeError``. NumPy arrays are serialized as JSON arrays.
+        raise ``TypeError``. NumPy arrays are serialized as JSON arrays. A
+        zero-dimensional array such as ``np.array(7)`` has no length, so it is
+        broadcast to every row and written as its single value.
         Non-finite floats (``NaN``, ``inf``, ``-inf``) are written as ``null``,
         so the file stays valid JSON for strict parsers.
 
