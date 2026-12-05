@@ -90,12 +90,20 @@ class TestFallbackBlurUint8:
     """8-bit box blur with OpenCV's integer window sums and rounding."""
 
     @pytest.mark.parametrize(
-        "ksize",
-        [pytest.param((2, 1), id="horizontal"), pytest.param((1, 2), id="vertical")],
+        ("shape", "value", "ksize"),
+        [
+            # Maximum-valued pixels must survive a saturating fixed-point product.
+            pytest.param((40, 40, 3), 255, (2, 1), id="white-horizontal"),
+            pytest.param((40, 40, 3), 255, (1, 2), id="white-vertical"),
+            # BlurAnnotator can blur a small crop with a huge kernel.
+            pytest.param((100, 100, 3), 77, (2001, 2001), id="kernel-exceeds-image"),
+        ],
     )
-    def test_two_pixel_white_windows_stay_white(self, ksize: tuple[int, int]) -> None:
-        """Preserve maximum-valued pixels when the fixed-point product saturates."""
-        source = np.full((40, 40, 3), 255, dtype=np.uint8)
+    def test_constant_image_stays_constant(
+        self, shape: tuple[int, ...], value: int, ksize: tuple[int, int]
+    ) -> None:
+        """Blurring a constant image returns it unchanged, no OpenCV needed."""
+        source = np.full(shape, value, dtype=np.uint8)
 
         blurred = _blur(source, ksize)
 
@@ -151,15 +159,6 @@ class TestFallbackBlurUint8:
             expected = cv2.blur(source, (kernel_width, kernel_height))
 
             np.testing.assert_array_equal(blurred, expected)
-
-    def test_kernel_much_larger_than_image_keeps_constant_image(self) -> None:
-        """Blur a small crop with a huge kernel, as BlurAnnotator can, no OpenCV
-        needed."""
-        source = np.full((100, 100, 3), 77, dtype=np.uint8)
-
-        blurred = _blur(source, (2001, 2001))
-
-        np.testing.assert_array_equal(blurred, source)
 
     @_requires_opencv
     def test_large_kernel_stays_within_one_level_of_opencv(self) -> None:
@@ -555,26 +554,37 @@ class TestPerspectiveTransform:
         np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=0)
 
     @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-    def test_identity_matrix_zeroes_non_finite_points(
-        self, dtype: type[np.floating[Any]]
-    ) -> None:
-        """Map NaN and infinite points to the origin under the affine identity."""
-        points = np.array([[[np.nan, 1]], [[np.inf, 1]]], dtype=dtype)
-
-        projected = _perspective_transform(points, np.eye(3))
-
-        np.testing.assert_array_equal(projected, np.zeros_like(points))
-
-    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-    def test_projective_matrix_keeps_ieee_result_for_infinite_w(
-        self, dtype: type[np.floating[Any]]
+    @pytest.mark.parametrize(
+        ("matrix_rows", "point_rows", "expected_rows"),
+        [
+            # NaN and infinite points map to the origin under the affine identity.
+            pytest.param(
+                [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+                [[[np.nan, 1]], [[np.inf, 1]]],
+                [[[0, 0]], [[0, 0]]],
+                id="affine-identity",
+            ),
+            # With w = x + 1, (nan, 1) and (1, inf) give NaN w, while (inf, 1) gives
+            # infinite w, so inf * (1 / inf) evaluates to NaN.
+            pytest.param(
+                [[1, 0, 0], [0, 1, 0], [1, 0, 1]],
+                [[[np.nan, 1]], [[1, np.inf]], [[np.inf, 1]]],
+                [[[0, 0]], [[0, 0]], [[np.nan, np.nan]]],
+                id="projective-infinite-w",
+            ),
+        ],
+    )
+    def test_non_finite_points_follow_opencv_w_handling(
+        self,
+        matrix_rows: list[list[int]],
+        point_rows: list[list[list[float]]],
+        expected_rows: list[list[list[float]]],
+        dtype: type[np.floating[Any]],
     ) -> None:
         """Zero points with NaN w but keep IEEE NaN for infinite w, like OpenCV."""
-        # With w = x + 1, (nan, 1) and (1, inf) give NaN w, while (inf, 1) gives
-        # infinite w, so inf * (1 / inf) evaluates to NaN.
-        matrix = np.array([[1, 0, 0], [0, 1, 0], [1, 0, 1]], dtype=np.float64)
-        points = np.array([[[np.nan, 1]], [[1, np.inf]], [[np.inf, 1]]], dtype=dtype)
-        expected = np.array([[[0, 0]], [[0, 0]], [[np.nan, np.nan]]], dtype=dtype)
+        matrix = np.array(matrix_rows, dtype=np.float64)
+        points = np.array(point_rows, dtype=dtype)
+        expected = np.array(expected_rows, dtype=dtype)
 
         projected = _perspective_transform(points, matrix)
 

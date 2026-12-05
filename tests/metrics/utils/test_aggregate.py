@@ -135,23 +135,36 @@ def _make_mar_result(
 class TestAggregateMetricResults:
     """Tests for the aggregate_metric_results function."""
 
-    def test_empty_list_raises(self) -> None:
-        """Empty input raises ValueError."""
-        with pytest.raises(ValueError, match="must not be empty"):
-            aggregate_metric_results([])
-
-    def test_mixed_types_raises(self) -> None:
-        """Mixing different result types raises TypeError."""
-        f1 = _make_f1_result()
-        precision = _make_precision_result()
-        with pytest.raises(TypeError, match="same type"):
-            aggregate_metric_results([f1, precision])
-
-    def test_model_names_length_mismatch_raises(self) -> None:
-        """model_names with wrong length raises ValueError."""
-        f1 = _make_f1_result()
-        with pytest.raises(ValueError, match="model_names length"):
-            aggregate_metric_results([f1], model_names=["a", "b"])
+    @pytest.mark.parametrize(
+        ("results", "model_names", "error_type", "match"),
+        [
+            pytest.param([], None, ValueError, "must not be empty", id="empty-list"),
+            pytest.param(
+                [_make_f1_result(), _make_precision_result()],
+                None,
+                TypeError,
+                "same type",
+                id="mixed-types",
+            ),
+            pytest.param(
+                [_make_f1_result()],
+                ["a", "b"],
+                ValueError,
+                "model_names length",
+                id="model-names-length-mismatch",
+            ),
+        ],
+    )
+    def test_invalid_input_raises(
+        self,
+        results: list[MetricResult],
+        model_names: list[str] | None,
+        error_type: type[Exception],
+        match: str,
+    ) -> None:
+        """Results and model names which cannot be combined are rejected."""
+        with pytest.raises(error_type, match=match):
+            aggregate_metric_results(results, model_names=model_names)
 
     def test_basic_aggregation(self) -> None:
         """Two F1 results produce a DataFrame with two rows."""
@@ -307,23 +320,36 @@ class TestPlotAggregateMetricResults:
         assert [text.get_text() for text in ax.texts] == ["-0.50", "0.00"]
         plt.close(plt.gcf())
 
-    def test_empty_list_raises(self) -> None:
-        """Empty input raises ValueError."""
-        with pytest.raises(ValueError, match="must not be empty"):
-            plot_aggregate_metric_results([])
-
-    def test_mixed_types_raises(self) -> None:
-        """Mixing different result types raises TypeError."""
-        f1 = _make_f1_result()
-        precision = _make_precision_result()
-        with pytest.raises(TypeError, match="same type"):
-            plot_aggregate_metric_results([f1, precision])
-
-    def test_model_names_length_mismatch_raises(self) -> None:
-        """model_names with wrong length raises ValueError."""
-        f1 = _make_f1_result()
-        with pytest.raises(ValueError, match="model_names length"):
-            plot_aggregate_metric_results([f1], model_names=["a", "b"])
+    @pytest.mark.parametrize(
+        ("results", "model_names", "error_type", "match"),
+        [
+            pytest.param([], None, ValueError, "must not be empty", id="empty-list"),
+            pytest.param(
+                [_make_f1_result(), _make_precision_result()],
+                None,
+                TypeError,
+                "same type",
+                id="mixed-types",
+            ),
+            pytest.param(
+                [_make_f1_result()],
+                ["a", "b"],
+                ValueError,
+                "model_names length",
+                id="model-names-length-mismatch",
+            ),
+        ],
+    )
+    def test_invalid_input_raises(
+        self,
+        results: list[MetricResult],
+        model_names: list[str] | None,
+        error_type: type[Exception],
+        match: str,
+    ) -> None:
+        """Results and model names which cannot be plotted together are rejected."""
+        with pytest.raises(error_type, match=match):
+            plot_aggregate_metric_results(results, model_names=model_names)
 
     @patch("matplotlib.pyplot.show")
     def test_plot_skips_show_by_default(self, mock_show: MagicMock) -> None:
@@ -378,45 +404,34 @@ class TestPlotAggregateMetricResults:
             )
 
     @pytest.mark.parametrize(
-        ("metric_target", "averaging_method"),
+        ("first", "second"),
         [
             pytest.param(
-                MetricTarget.BOXES,
-                AveragingMethod.MACRO,
+                _make_f1_result(),
+                _make_f1_result(averaging_method=AveragingMethod.MACRO),
                 id="averaging-method",
             ),
             pytest.param(
-                MetricTarget.MASKS,
-                AveragingMethod.WEIGHTED,
+                _make_f1_result(),
+                _make_f1_result(metric_target=MetricTarget.MASKS),
                 id="metric-target",
+            ),
+            pytest.param(
+                _make_map_result(metric_target=MetricTarget.BOXES),
+                _make_map_result(metric_target=MetricTarget.MASKS),
+                id="map-metric-target",
+            ),
+            pytest.param(
+                _make_map_result(is_class_agnostic=False),
+                _make_map_result(is_class_agnostic=True),
+                id="map-class-agnostic",
             ),
         ],
     )
     def test_configuration_mismatch_raises(
-        self, metric_target: MetricTarget, averaging_method: AveragingMethod
+        self, first: MetricResult, second: MetricResult
     ) -> None:
         """Incompatible plot configurations raise instead of sharing a title."""
-        first = _make_f1_result()
-        second = _make_f1_result(
-            metric_target=metric_target, averaging_method=averaging_method
-        )
-
-        with pytest.raises(ValueError, match="Plot configuration mismatch"):
-            plot_aggregate_metric_results([first, second])
-
-    def test_map_target_mismatch_raises(self) -> None:
-        """MAP results with different targets cannot be combined."""
-        first = _make_map_result(metric_target=MetricTarget.BOXES)
-        second = _make_map_result(metric_target=MetricTarget.MASKS)
-
-        with pytest.raises(ValueError, match="Plot configuration mismatch"):
-            plot_aggregate_metric_results([first, second])
-
-    def test_map_class_agnostic_mismatch_raises(self) -> None:
-        """MAP results with different class handling cannot be combined."""
-        first = _make_map_result(is_class_agnostic=False)
-        second = _make_map_result(is_class_agnostic=True)
-
         with pytest.raises(ValueError, match="Plot configuration mismatch"):
             plot_aggregate_metric_results([first, second])
 
@@ -463,29 +478,39 @@ class TestGetPlotDetails:
             + [LEGACY_COLOR_PALETTE[4]] * 2
         )
 
-    def test_map_plot_details(self) -> None:
-        """MeanAveragePrecisionResult returns 3 labels without sizes."""
-        r = _make_map_result()
-        details = r._get_plot_details(include_object_sizes=False)
-        assert details.labels == ["mAP@50:95", "mAP@50", "mAP@75"]
+    @pytest.mark.parametrize(
+        ("result", "expected_labels"),
+        [
+            pytest.param(
+                _make_map_result(), ["mAP@50:95", "mAP@50", "mAP@75"], id="map"
+            ),
+            pytest.param(
+                _make_precision_result(),
+                ["Precision@50", "Precision@75"],
+                id="precision",
+            ),
+            pytest.param(
+                _make_recall_result(), ["Recall@50", "Recall@75"], id="recall"
+            ),
+            pytest.param(
+                _make_mar_result(), ["mAR @ 1", "mAR @ 10", "mAR @ 100"], id="mar"
+            ),
+        ],
+    )
+    def test_labels_overall_scores_without_object_sizes(
+        self,
+        result: (
+            MeanAveragePrecisionResult
+            | PrecisionResult
+            | RecallResult
+            | MeanAverageRecallResult
+        ),
+        expected_labels: list[str],
+    ) -> None:
+        """Plot details without sizes label only overall scores of each result."""
+        details = result._get_plot_details(include_object_sizes=False)
 
-    def test_precision_plot_details(self) -> None:
-        """PrecisionResult returns 2 labels without sizes."""
-        r = _make_precision_result()
-        details = r._get_plot_details(include_object_sizes=False)
-        assert details.labels == ["Precision@50", "Precision@75"]
-
-    def test_recall_plot_details(self) -> None:
-        """RecallResult returns 2 labels without sizes."""
-        r = _make_recall_result()
-        details = r._get_plot_details(include_object_sizes=False)
-        assert details.labels == ["Recall@50", "Recall@75"]
-
-    def test_mar_plot_details(self) -> None:
-        """MeanAverageRecallResult returns 3 labels without sizes."""
-        r = _make_mar_result()
-        details = r._get_plot_details(include_object_sizes=False)
-        assert details.labels == ["mAR @ 1", "mAR @ 10", "mAR @ 100"]
+        assert details.labels == expected_labels
 
     def test_mar_with_object_sizes(self) -> None:
         """MAR plot details append all three values for an available size bucket."""

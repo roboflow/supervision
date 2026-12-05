@@ -159,7 +159,7 @@ class TestConfusionMatrixMetricIgnoreRegions:
         ],
     )
     @pytest.mark.parametrize("ignore_field", [ISCROWD_DATA_FIELD, "ignore"])
-    def test_ignore_region_is_not_counted_as_a_miss(
+    def test_ignore_region_is_not_counted_as_miss(
         self,
         metric_class: type[Recall | F1Score],
         scores_field: str,

@@ -147,3 +147,17 @@ class TestPinMinimum:
     ) -> None:
         """Selected (or all) lower bounds become exact pins; the rest stay as is."""
         assert pin_minimum(requirement, selected) == expected
+
+    @pytest.mark.parametrize(
+        "requirement",
+        [
+            pytest.param("example>=1,!=1", id="excluded"),
+            pytest.param("example>=1,!=1.0.*", id="excluded-wildcard"),
+            pytest.param("example>=1,>1", id="strict-bound"),
+            pytest.param("example>=1,>=2", id="higher-second-bound"),
+        ],
+    )
+    def test_rejects_excluded_minimum(self, requirement: str) -> None:
+        """A minimum that the full requirement excludes is not pinned."""
+        with pytest.raises(ValueError, match="is excluded by"):
+            pin_minimum(requirement, set())

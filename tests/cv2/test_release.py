@@ -49,7 +49,7 @@ def _normalize_whitespace(text: str) -> str:
     return " ".join(text.split())
 
 
-def test_release_docs_explain_the_opencv_migration() -> None:
+def test_release_docs_explain_opencv_migration() -> None:
     """Keep the no-OpenCV install and ambient-backend migration discoverable."""
     faq = (PROJECT_ROOT / "docs" / "faq.md").read_text(encoding="utf-8")
     changelog = (PROJECT_ROOT / "docs" / "changelog.md").read_text(encoding="utf-8")

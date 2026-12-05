@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -10,6 +11,14 @@ from supervision.key_points.angles import JointAngle
 from supervision.key_points.annotators import BaseKeyPointAnnotator
 from supervision.utils.internal import SupervisionWarnings
 from tests.helpers import assert_image_mostly_same
+
+
+def _float32_key_points(
+    xy: list[list[list[float]]] | np.ndarray, visible: list[list[bool]] | None = None
+) -> sv.KeyPoints:
+    """Build float32 key points with optional visibility mask."""
+    visibility = None if visible is None else np.array(visible)
+    return sv.KeyPoints(xy=np.array(xy, dtype=np.float32), visible=visibility)
 
 
 class TestThreeCoordinateKeyPointAnnotators:
@@ -93,154 +102,64 @@ class TestVertexAnnotator:
     which is essential for human pose estimation or similar tasks.
     """
 
-    def test_annotate_with_default_parameters(
-        self, scene: np.ndarray, sample_key_points: sv.KeyPoints
+    @pytest.mark.parametrize(
+        "key_points",
+        [
+            pytest.param(
+                _float32_key_points([[[50.0, 50.0]]], visible=[[False]]),
+                id="visible-false",
+            ),
+            pytest.param(_float32_key_points([[[np.nan, np.nan]]]), id="nan"),
+            pytest.param(_float32_key_points([[[np.inf, np.inf]]]), id="inf"),
+            pytest.param(_float32_key_points([[[-np.inf, -np.inf]]]), id="-inf"),
+            # A pose estimator commonly resolves only one of the two axes, so this
+            # pins the realistic partial failure, not only both axes non-finite.
+            pytest.param(
+                _float32_key_points([[[np.nan, 50.0]]]), id="one-axis-non-finite"
+            ),
+            # `[0, 0]` is the undetected-keypoint sentinel. Pins the pre-existing
+            # `np.allclose(point, 0)` guard so a future change to the non-finite
+            # check does not accidentally drop this unrelated behavior.
+            pytest.param(
+                _float32_key_points([[[0.0, 0.0]]]), id="zero-coordinate-sentinel"
+            ),
+            pytest.param(
+                _float32_key_points(np.full((2, 3, 2), np.nan)),
+                id="all-non-finite-multi-detection",
+            ),
+        ],
+    )
+    def test_vertex_without_drawable_point_leaves_scene_unchanged(
+        self, scene: np.ndarray, key_points: sv.KeyPoints
     ) -> None:
-        """Verify that VertexAnnotator correctly draws keypoints with default
-        parameters.
-
-        Scenario: Annotating a scene using default vertex parameters.
-        Expected: Scene is modified, showing keypoints at their detected locations.
-        """
-        annotator = sv.VertexAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=sample_key_points)
-
-        # Check that the scene has been modified
-        similarity_threshold = 0.8 if _cv2.BACKEND_NAME == "opencv" else 0.75
-        assert_image_mostly_same(
-            original=scene,
-            annotated=result,
-            similarity_threshold=similarity_threshold,
-        )
-
-    def test_annotate_with_custom_color_and_radius(
-        self, scene: np.ndarray, sample_key_points: sv.KeyPoints
-    ) -> None:
-        """Verify that VertexAnnotator respects custom color and radius settings.
-
-        Scenario: Annotating a scene with user-specified color and radius.
-        Expected: Scene is modified according to custom style, allowing users to
-        distinguish keypoints more clearly or match specific branding.
-        """
-        color = sv.Color.RED
-        radius = 5
-        annotator = sv.VertexAnnotator(color=color, radius=radius)
-        result = annotator.annotate(scene=scene.copy(), key_points=sample_key_points)
-
-        similarity_threshold = 0.7 if _cv2.BACKEND_NAME == "opencv" else 0.65
-        # Check that the scene has been modified
-        assert_image_mostly_same(
-            original=scene,
-            annotated=result,
-            similarity_threshold=similarity_threshold,
-        )
-
-    def test_annotate_empty_key_points(
-        self, scene: np.ndarray, empty_key_points: sv.KeyPoints
-    ) -> None:
-        """Verify that VertexAnnotator handles empty keypoints without modifying the
-        scene.
-
-        Scenario: Annotating a scene with no key points detected.
-        Expected: Original scene is returned untouched, preventing phantom annotations.
-        """
-        annotator = sv.VertexAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=empty_key_points)
-
-        # Should return the original scene unchanged
-        assert np.array_equal(result, scene)
-
-    def test_visible_false_skips_vertex(self, scene: np.ndarray) -> None:
-        """Vertices marked not visible are not drawn."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[50.0, 50.0]]], dtype=np.float32),
-            visible=np.array([[False]]),
-        )
+        """Hidden, non-finite and sentinel vertices are skipped without raising."""
         annotator = sv.VertexAnnotator(radius=10)
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert np.array_equal(result, scene)
 
-    def test_visible_true_draws_vertex(self, scene: np.ndarray) -> None:
-        """Vertices marked visible are drawn."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[50.0, 50.0]]], dtype=np.float32),
-            visible=np.array([[True]]),
-        )
+    @pytest.mark.parametrize(
+        "key_points",
+        [
+            pytest.param(
+                _float32_key_points([[[50.0, 50.0]]], visible=[[True]]),
+                id="visible-true",
+            ),
+            pytest.param(
+                _float32_key_points([[[50.0, 50.0]]]), id="visible-none-draws-all"
+            ),
+            pytest.param(
+                _float32_key_points([[[np.nan, np.nan], [50.0, 50.0]]]),
+                id="finite-neighbour-of-non-finite",
+            ),
+        ],
+    )
+    def test_drawable_vertex_changes_scene(
+        self, scene: np.ndarray, key_points: sv.KeyPoints
+    ) -> None:
+        """Visible, finite vertices are drawn, even next to non-finite ones."""
         annotator = sv.VertexAnnotator(radius=10)
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert not np.array_equal(result, scene)
-
-    def test_visible_none_draws_all(self, scene: np.ndarray) -> None:
-        """When visible is None all vertices are drawn."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[50.0, 50.0]]], dtype=np.float32),
-        )
-        annotator = sv.VertexAnnotator(radius=10)
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert not np.array_equal(result, scene)
-
-    @pytest.mark.parametrize("missing_coordinate", [np.nan, np.inf, -np.inf])
-    def test_non_finite_vertex_is_skipped(
-        self, scene: np.ndarray, missing_coordinate: float
-    ) -> None:
-        """A vertex with a non-finite coordinate is skipped, not drawn."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[missing_coordinate, missing_coordinate]]], dtype=np.float32),
-        )
-        annotator = sv.VertexAnnotator(radius=10)
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert np.array_equal(result, scene)
-
-    def test_non_finite_vertex_does_not_hide_finite_ones(
-        self, scene: np.ndarray
-    ) -> None:
-        """A non-finite vertex is skipped while its finite neighbours still draw."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[np.nan, np.nan], [50.0, 50.0]]], dtype=np.float32),
-        )
-        annotator = sv.VertexAnnotator(radius=10)
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert not np.array_equal(result, scene)
-
-    def test_partial_non_finite_vertex_is_skipped(self, scene: np.ndarray) -> None:
-        """A vertex with one finite axis and one non-finite axis is skipped.
-
-        A pose estimator commonly resolves only one of the two axes, so this pins the
-        realistic partial-failure case rather than only the both-axes-non-finite case
-        covered elsewhere.
-        """
-        key_points = sv.KeyPoints(
-            xy=np.array([[[np.nan, 50.0]]], dtype=np.float32),
-        )
-        annotator = sv.VertexAnnotator(radius=10)
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert np.array_equal(result, scene)
-
-    def test_zero_coordinate_vertex_is_skipped(self, scene: np.ndarray) -> None:
-        """A `[0, 0]` keypoint is treated as an undetected-keypoint sentinel and
-        skipped.
-
-        Pins the pre-existing `np.allclose(point, 0)` guard so a future change to the
-        non-finite check does not accidentally drop this unrelated behavior.
-        """
-        key_points = sv.KeyPoints(
-            xy=np.array([[[0.0, 0.0]]], dtype=np.float32),
-        )
-        annotator = sv.VertexAnnotator(radius=10)
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert np.array_equal(result, scene)
-
-    def test_all_non_finite_multi_detection_draws_nothing(
-        self, scene: np.ndarray
-    ) -> None:
-        """A fully non-finite, multi-detection, multi-point array draws nothing and does
-        not raise."""
-        key_points = sv.KeyPoints(
-            xy=np.full((2, 3, 2), np.nan, dtype=np.float32),
-        )
-        annotator = sv.VertexAnnotator(radius=10)
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert np.array_equal(result, scene)
 
 
 class TestEdgeAnnotator:
@@ -250,123 +169,81 @@ class TestEdgeAnnotator:
     forming skeletons that help users interpret spatial relationships.
     """
 
-    def test_annotate_with_default_parameters(
-        self, scene: np.ndarray, sample_key_points: sv.KeyPoints
+    @pytest.mark.parametrize(
+        ("key_points", "edges"),
+        [
+            pytest.param(
+                _float32_key_points(
+                    [[[10.0, 10.0], [90.0, 90.0]]], visible=[[True, False]]
+                ),
+                [(1, 2)],
+                id="endpoint-not-visible",
+            ),
+            pytest.param(
+                _float32_key_points([[[10.0, 10.0], [np.nan, np.nan]]]),
+                [(1, 2)],
+                id="nan-endpoint",
+            ),
+            pytest.param(
+                _float32_key_points([[[10.0, 10.0], [np.inf, np.inf]]]),
+                [(1, 2)],
+                id="inf-endpoint",
+            ),
+            pytest.param(
+                _float32_key_points([[[10.0, 10.0], [-np.inf, -np.inf]]]),
+                [(1, 2)],
+                id="negative-inf-endpoint",
+            ),
+            pytest.param(
+                _float32_key_points(np.full((2, 3, 2), np.nan)),
+                [(1, 2), (2, 3)],
+                id="all-non-finite-multi-detection",
+            ),
+        ],
+    )
+    def test_edge_without_drawable_endpoints_leaves_scene_unchanged(
+        self,
+        scene: np.ndarray,
+        key_points: sv.KeyPoints,
+        edges: list[tuple[int, int]],
     ) -> None:
-        """Verify correctly draw skeleton edges with default parameters.
-
-        Scenario: Annotating a scene with default skeleton (e.g., COCO).
-        Expected: Skeleton edges are drawn between corresponding keypoints.
-        """
-        annotator = sv.EdgeAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=sample_key_points)
-
-        # Check that the scene has been modified
-        assert_image_mostly_same(
-            original=scene, annotated=result, similarity_threshold=0.7
-        )
-
-    def test_annotate_with_custom_edges(
-        self, scene: np.ndarray, sample_key_points: sv.KeyPoints
-    ) -> None:
-        """Verify that EdgeAnnotator respects custom-defined skeleton structures.
-
-        Scenario: Annotating a scene with a custom-defined skeleton structure.
-        Expected: Only the specified connections are drawn, giving users flexibility
-        for non-standard keypoint models.
-        """
-        edges = [(1, 2), (2, 3)]
+        """Edges with hidden or non-finite endpoints are skipped without raising."""
         annotator = sv.EdgeAnnotator(edges=edges)
-        result = annotator.annotate(scene=scene.copy(), key_points=sample_key_points)
-
-        # Check that the scene has been modified
-        assert_image_mostly_same(
-            original=scene, annotated=result, similarity_threshold=0.8
-        )
-
-    def test_annotate_empty_key_points(
-        self, scene: np.ndarray, empty_key_points: sv.KeyPoints
-    ) -> None:
-        """Verify that EdgeAnnotator handles empty keypoints without modifying the
-        scene.
-
-        Scenario: Annotating a scene with no key points for edge drawing.
-        Expected: Original scene is returned untouched.
-        """
-        annotator = sv.EdgeAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=empty_key_points)
-
-        # Should return the original scene unchanged
-        assert np.array_equal(result, scene)
-
-    def test_visible_false_skips_edge(self, scene: np.ndarray) -> None:
-        """Edges with an endpoint marked not visible are not drawn."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[10.0, 10.0], [90.0, 90.0]]], dtype=np.float32),
-            visible=np.array([[True, False]]),
-        )
-        annotator = sv.EdgeAnnotator(edges=[(1, 2)])
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert np.array_equal(result, scene)
 
-    def test_visible_true_draws_edge(self, scene: np.ndarray) -> None:
-        """Edges with both endpoints visible are drawn."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[10.0, 10.0], [90.0, 90.0]]], dtype=np.float32),
-            visible=np.array([[True, True]]),
-        )
-        annotator = sv.EdgeAnnotator(edges=[(1, 2)])
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert not np.array_equal(result, scene)
-
-    @pytest.mark.parametrize("missing_coordinate", [np.nan, np.inf, -np.inf])
-    def test_edge_with_non_finite_endpoint_is_skipped(
-        self, scene: np.ndarray, missing_coordinate: float
-    ) -> None:
-        """An edge is skipped when either endpoint carries a non-finite coordinate."""
-        key_points = sv.KeyPoints(
-            xy=np.array(
-                [[[10.0, 10.0], [missing_coordinate, missing_coordinate]]],
-                dtype=np.float32,
+    @pytest.mark.parametrize(
+        ("key_points", "edges"),
+        [
+            pytest.param(
+                _float32_key_points(
+                    [[[10.0, 10.0], [90.0, 90.0]]], visible=[[True, True]]
+                ),
+                [(1, 2)],
+                id="both-endpoints-visible",
             ),
-        )
-        annotator = sv.EdgeAnnotator(edges=[(1, 2)])
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert np.array_equal(result, scene)
-
-    def test_non_finite_endpoint_does_not_hide_finite_edges(
-        self, scene: np.ndarray
-    ) -> None:
-        """Edges between finite endpoints still draw next to a non-finite keypoint."""
-        key_points = sv.KeyPoints(
-            xy=np.array(
-                [[[10.0, 10.0], [90.0, 90.0], [np.nan, np.nan]]], dtype=np.float32
+            pytest.param(
+                _float32_key_points([[[10.0, 10.0], [90.0, 90.0], [np.nan, np.nan]]]),
+                [(1, 2), (2, 3)],
+                id="finite-edge-next-to-non-finite-point",
             ),
-        )
-        annotator = sv.EdgeAnnotator(edges=[(1, 2), (2, 3)])
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert not np.array_equal(result, scene)
-
-    def test_non_finite_z_does_not_hide_finite_xy(self, scene: np.ndarray) -> None:
-        """Edges use finite x/y coordinates even when depth is non-finite."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[10.0, 10.0, np.nan], [90.0, 90.0, 1.0]]], dtype=np.float32),
-        )
-        annotator = sv.EdgeAnnotator(edges=[(1, 2)])
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert not np.array_equal(result, scene)
-
-    def test_all_non_finite_multi_detection_draws_nothing(
-        self, scene: np.ndarray
+            pytest.param(
+                _float32_key_points([[[10.0, 10.0, np.nan], [90.0, 90.0, 1.0]]]),
+                [(1, 2)],
+                id="non-finite-depth-with-finite-xy",
+            ),
+        ],
+    )
+    def test_drawable_edge_changes_scene(
+        self,
+        scene: np.ndarray,
+        key_points: sv.KeyPoints,
+        edges: list[tuple[int, int]],
     ) -> None:
-        """A fully non-finite, multi-detection, multi-point array draws nothing and does
-        not raise."""
-        key_points = sv.KeyPoints(
-            xy=np.full((2, 3, 2), np.nan, dtype=np.float32),
-        )
-        annotator = sv.EdgeAnnotator(edges=[(1, 2), (2, 3)])
+        """Edges between visible endpoints with finite x/y are drawn."""
+        annotator = sv.EdgeAnnotator(edges=edges)
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert np.array_equal(result, scene)
+        assert not np.array_equal(result, scene)
 
     @pytest.mark.parametrize(
         "edges",
@@ -410,41 +287,6 @@ class TestVertexEllipseAnnotator:
     """Verify that VertexEllipseAnnotator draws filled semi-transparent covariance
     ellipses around keypoints."""
 
-    def test_annotate_with_covariance_data(
-        self, scene: np.ndarray, sample_key_points: sv.KeyPoints
-    ) -> None:
-        """Scenario: Annotating keypoints with per-point covariance matrices.
-
-        Expected: Scene is modified with filled ellipses at keypoint locations.
-        """
-        covariance = np.tile(
-            np.eye(2, dtype=np.float32),
-            (*sample_key_points.xy.shape[:2], 1, 1),
-        )
-        covariance[..., 0, 0] = 25.0
-        covariance[..., 1, 1] = 9.0
-        sample_key_points.data["covariance"] = covariance
-
-        annotator = sv.VertexEllipseAnnotator(
-            sigma=[1.0, 2.0], color=[sv.Color.GREEN, sv.Color.RED]
-        )
-        result = annotator.annotate(scene=scene.copy(), key_points=sample_key_points)
-
-        assert result.shape == scene.shape
-        assert not np.array_equal(result, scene)
-
-    def test_annotate_empty_key_points(
-        self, scene: np.ndarray, empty_key_points: sv.KeyPoints
-    ) -> None:
-        """Scenario: Annotating a scene with no keypoints.
-
-        Expected: Original scene is returned untouched.
-        """
-        annotator = sv.VertexEllipseAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=empty_key_points)
-
-        assert np.array_equal(result, scene)
-
     def test_annotate_missing_covariance_data_raises(
         self, scene: np.ndarray, sample_key_points: sv.KeyPoints
     ) -> None:
@@ -470,31 +312,6 @@ class TestVertexEllipseAnnotator:
         with pytest.raises(ValueError, match="Expected covariance shape"):
             annotator.annotate(scene=scene.copy(), key_points=sample_key_points)
 
-    def test_visible_false_skips_keypoint(self, scene: np.ndarray) -> None:
-        """Not-visible keypoints produce no ellipses."""
-        cov = np.array([[[[25.0, 0.0], [0.0, 9.0]]]], dtype=np.float32)
-        key_points_hidden = sv.KeyPoints(
-            xy=np.array([[[20.0, 20.0]]], dtype=np.float32),
-            visible=np.array([[False]]),
-            data={"covariance": cov},
-        )
-        key_points_visible = sv.KeyPoints(
-            xy=np.array([[[20.0, 20.0]]], dtype=np.float32),
-            visible=np.array([[True]]),
-            data={"covariance": cov},
-        )
-        annotator = sv.VertexEllipseAnnotator()
-
-        result_hidden = annotator.annotate(
-            scene=scene.copy(), key_points=key_points_hidden
-        )
-        result_visible = annotator.annotate(
-            scene=scene.copy(), key_points=key_points_visible
-        )
-
-        assert np.array_equal(result_hidden, scene)
-        assert not np.array_equal(result_visible, scene)
-
     def test_max_axis_caps_large_eigenvalue(self, scene: np.ndarray) -> None:
         """Large covariance with max_axis still produces a bounded ellipse."""
         large_cov = np.array([[[[1e6, 0.0], [0.0, 1e6]]]], dtype=np.float32)
@@ -508,21 +325,6 @@ class TestVertexEllipseAnnotator:
 
         assert result.shape == scene.shape
         assert not np.array_equal(result, scene)
-
-    @pytest.mark.parametrize("missing_coordinate", [np.nan, np.inf, -np.inf])
-    def test_non_finite_vertex_is_skipped(
-        self, scene: np.ndarray, missing_coordinate: float
-    ) -> None:
-        """An ellipse anchored to a non-finite keypoint is skipped, not drawn."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[missing_coordinate, missing_coordinate]]], dtype=np.float32),
-            data={
-                "covariance": np.tile(np.eye(2, dtype=np.float32) * 25, (1, 1, 1, 1))
-            },
-        )
-        annotator = sv.VertexEllipseAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert np.array_equal(result, scene)
 
     @pytest.mark.parametrize(
         ("kwargs", "match"),
@@ -541,13 +343,102 @@ class TestVertexEllipseAnnotator:
             sv.VertexEllipseAnnotator(**kwargs)
 
 
-class TestVertexEllipseOutlineAnnotator:
-    """Tests for VertexEllipseOutlineAnnotator (stroke-only rings)."""
+_COVARIANCE_ANNOTATOR_CLASSES = [
+    pytest.param(sv.VertexEllipseAnnotator, id="filled-ellipse"),
+    # Stroke-only rings.
+    pytest.param(sv.VertexEllipseOutlineAnnotator, id="outline"),
+    # Blurred glow effect.
+    pytest.param(sv.VertexEllipseHaloAnnotator, id="halo"),
+]
 
-    def test_annotate_draws_outlines(
-        self, scene: np.ndarray, sample_key_points: sv.KeyPoints
+
+@pytest.mark.parametrize(
+    ("annotator_class", "kwargs", "similarity_threshold"),
+    [
+        # Default vertex parameters show keypoints at detected locations.
+        pytest.param(
+            sv.VertexAnnotator,
+            {},
+            0.8 if _cv2.BACKEND_NAME == "opencv" else 0.75,
+            id="vertex-default-parameters",
+        ),
+        # Custom style lets users distinguish keypoints or match branding.
+        pytest.param(
+            sv.VertexAnnotator,
+            {"color": sv.Color.RED, "radius": 5},
+            0.7 if _cv2.BACKEND_NAME == "opencv" else 0.65,
+            id="vertex-custom-color-and-radius",
+        ),
+        # Default skeleton (e.g. COCO) edges join corresponding keypoints.
+        pytest.param(sv.EdgeAnnotator, {}, 0.7, id="edge-default-parameters"),
+        # Only specified connections are drawn, for non-standard keypoint models.
+        pytest.param(
+            sv.EdgeAnnotator,
+            {"edges": [(1, 2), (2, 3)]},
+            0.8,
+            id="edge-custom-edges",
+        ),
+    ],
+)
+def test_annotate_sample_key_points_keeps_scene_mostly_same(
+    annotator_class: Callable[..., BaseKeyPointAnnotator],
+    kwargs: dict[str, Any],
+    similarity_threshold: float,
+    scene: np.ndarray,
+    sample_key_points: sv.KeyPoints,
+) -> None:
+    """Annotating sample key points modifies scene within expected similarity."""
+    annotator = annotator_class(**kwargs)
+
+    result = annotator.annotate(scene=scene.copy(), key_points=sample_key_points)
+
+    assert_image_mostly_same(
+        original=scene, annotated=result, similarity_threshold=similarity_threshold
+    )
+
+
+@pytest.mark.parametrize(
+    "annotator_class",
+    [
+        pytest.param(sv.VertexAnnotator, id="vertex"),
+        pytest.param(sv.EdgeAnnotator, id="edge"),
+        *_COVARIANCE_ANNOTATOR_CLASSES,
+    ],
+)
+def test_annotate_empty_key_points_leaves_scene_unchanged(
+    annotator_class: type[BaseKeyPointAnnotator],
+    scene: np.ndarray,
+    empty_key_points: sv.KeyPoints,
+) -> None:
+    """Scene without key points is returned untouched, with no phantom drawing."""
+    annotator = annotator_class()
+
+    result = annotator.annotate(scene=scene.copy(), key_points=empty_key_points)
+
+    assert np.array_equal(result, scene)
+
+
+class TestCovarianceEllipseAnnotators:
+    """Tests shared by filled, outline and halo covariance ellipse annotators."""
+
+    @pytest.mark.parametrize(
+        ("annotator_class", "extra_kwargs"),
+        [
+            pytest.param(sv.VertexEllipseAnnotator, {}, id="filled-ellipse"),
+            pytest.param(
+                sv.VertexEllipseOutlineAnnotator, {"thickness": 2}, id="outline"
+            ),
+            pytest.param(sv.VertexEllipseHaloAnnotator, {}, id="halo"),
+        ],
+    )
+    def test_covariance_data_draws_ellipses(
+        self,
+        scene: np.ndarray,
+        sample_key_points: sv.KeyPoints,
+        annotator_class: Callable[..., BaseKeyPointAnnotator],
+        extra_kwargs: dict[str, Any],
     ) -> None:
-        """Covariance data produces outline rings on the scene."""
+        """Per-point covariance matrices produce ellipses at keypoint locations."""
         covariance = np.tile(
             np.eye(2, dtype=np.float32),
             (*sample_key_points.xy.shape[:2], 1, 1),
@@ -556,27 +447,19 @@ class TestVertexEllipseOutlineAnnotator:
         covariance[..., 1, 1] = 9.0
         sample_key_points.data["covariance"] = covariance
 
-        annotator = sv.VertexEllipseOutlineAnnotator(
-            sigma=[1.0, 2.0],
-            color=[sv.Color.GREEN, sv.Color.RED],
-            thickness=2,
+        annotator = annotator_class(
+            sigma=[1.0, 2.0], color=[sv.Color.GREEN, sv.Color.RED], **extra_kwargs
         )
         result = annotator.annotate(scene=scene.copy(), key_points=sample_key_points)
 
         assert result.shape == scene.shape
         assert not np.array_equal(result, scene)
 
-    def test_annotate_empty_key_points(
-        self, scene: np.ndarray, empty_key_points: sv.KeyPoints
+    @pytest.mark.parametrize("annotator_class", _COVARIANCE_ANNOTATOR_CLASSES)
+    def test_hidden_keypoint_draws_nothing_unlike_visible_one(
+        self, scene: np.ndarray, annotator_class: type[BaseKeyPointAnnotator]
     ) -> None:
-        """Empty key points leave the scene unchanged."""
-        annotator = sv.VertexEllipseOutlineAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=empty_key_points)
-
-        assert np.array_equal(result, scene)
-
-    def test_visible_false_skips_keypoint(self, scene: np.ndarray) -> None:
-        """A hidden key point draws no outline rings."""
+        """Not-visible keypoint produces no ellipse; visible one does."""
         cov = np.array([[[[25.0, 0.0], [0.0, 9.0]]]], dtype=np.float32)
         key_points_hidden = sv.KeyPoints(
             xy=np.array([[[20.0, 20.0]]], dtype=np.float32),
@@ -588,7 +471,7 @@ class TestVertexEllipseOutlineAnnotator:
             visible=np.array([[True]]),
             data={"covariance": cov},
         )
-        annotator = sv.VertexEllipseOutlineAnnotator()
+        annotator = annotator_class()
 
         result_hidden = annotator.annotate(
             scene=scene.copy(), key_points=key_points_hidden
@@ -600,19 +483,22 @@ class TestVertexEllipseOutlineAnnotator:
         assert np.array_equal(result_hidden, scene)
         assert not np.array_equal(result_visible, scene)
 
+    @pytest.mark.parametrize("annotator_class", _COVARIANCE_ANNOTATOR_CLASSES)
     @pytest.mark.parametrize("missing_coordinate", [np.nan, np.inf, -np.inf])
     def test_non_finite_vertex_is_skipped(
-        self, scene: np.ndarray, missing_coordinate: float
+        self,
+        scene: np.ndarray,
+        missing_coordinate: float,
+        annotator_class: type[BaseKeyPointAnnotator],
     ) -> None:
-        """An ellipse outline anchored to a non-finite keypoint is skipped, not
-        drawn."""
+        """Ellipse anchored to non-finite keypoint is skipped, not drawn."""
         key_points = sv.KeyPoints(
             xy=np.array([[[missing_coordinate, missing_coordinate]]], dtype=np.float32),
             data={
                 "covariance": np.tile(np.eye(2, dtype=np.float32) * 25, (1, 1, 1, 1))
             },
         )
-        annotator = sv.VertexEllipseOutlineAnnotator()
+        annotator = annotator_class()
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert np.array_equal(result, scene)
 
@@ -639,26 +525,59 @@ def _halo_key_points() -> sv.KeyPoints:
 class TestVertexEllipseHaloAnnotator:
     """Tests for VertexEllipseHaloAnnotator (blurred glow effect)."""
 
-    def test_annotate_draws_halo(
-        self, scene: np.ndarray, sample_key_points: sv.KeyPoints
-    ) -> None:
-        """Covariance data produces a halo on the scene."""
-        covariance = np.tile(
-            np.eye(2, dtype=np.float32),
-            (*sample_key_points.xy.shape[:2], 1, 1),
+    def test_clipped_halo_composites_at_scene_corner(self) -> None:
+        """A clipped halo increases alpha at the corner and leaves distant pixels."""
+        background = np.array([30, 70, 110, 96], dtype=np.uint8)
+        scene = np.tile(background, (12, 12, 1))
+        key_points = sv.KeyPoints(
+            xy=np.array([[[1.0, 1.0]]]),
+            data={"covariance": np.array([[[[16.0, 0.0], [0.0, 16.0]]]])},
         )
-        covariance[..., 0, 0] = 25.0
-        covariance[..., 1, 1] = 9.0
-        sample_key_points.data["covariance"] = covariance
-
         annotator = sv.VertexEllipseHaloAnnotator(
-            sigma=[1.0, 2.0],
-            color=[sv.Color.GREEN, sv.Color.RED],
+            sigma=1.0, color=sv.Color(r=240, g=180, b=120), opacity=0.5
         )
-        result = annotator.annotate(scene=scene.copy(), key_points=sample_key_points)
 
-        assert result.shape == scene.shape
-        assert not np.array_equal(result, scene)
+        result = annotator.annotate(scene=scene, key_points=key_points)
+
+        assert result[1, 1, 3] == 176
+        np.testing.assert_array_equal(result[-1, -1], background)
+
+    def test_matching_color_increases_translucent_alpha(self) -> None:
+        """Composite a matching halo color without losing the alpha increase."""
+        scene = np.tile(np.array([120, 180, 240, 96], dtype=np.uint8), (12, 12, 1))
+        key_points = sv.KeyPoints(
+            xy=np.array([[[5.0, 5.0]]]),
+            data={"covariance": np.array([[[[16.0, 0.0], [0.0, 16.0]]]])},
+        )
+        annotator = sv.VertexEllipseHaloAnnotator(
+            sigma=1.0, color=sv.Color(r=240, g=180, b=120), opacity=0.5
+        )
+
+        result = annotator.annotate(scene=scene, key_points=key_points)
+
+        np.testing.assert_array_equal(result[5, 7], [120, 180, 240, 141])
+
+    def test_composites_halo_over_translucent_pixel(self) -> None:
+        """Blend the radial halo over a translucent pixel using straight alpha."""
+        background = np.array([30, 70, 110, 96], dtype=np.uint8)
+        scene = np.tile(background, (12, 12, 1))
+        key_points = sv.KeyPoints(
+            xy=np.array([[[5.0, 5.0]]]),
+            data={"covariance": np.array([[[[16.0, 0.0], [0.0, 16.0]]]])},
+        )
+        color = sv.Color(r=240, g=180, b=120)
+        annotator = sv.VertexEllipseHaloAnnotator(sigma=1.0, color=color, opacity=0.5)
+        source_alpha = 0.5 * (1 - (2 / 4) ** 2) ** 2
+        background_weight = (1 - source_alpha) * int(background[3]) / 255
+        output_alpha = source_alpha + background_weight
+        output_bgr = (
+            source_alpha * np.array(color.as_bgr()) + background_weight * background[:3]
+        ) / output_alpha
+        expected = np.rint([*output_bgr, output_alpha * 255]).astype(np.uint8)
+
+        result = annotator.annotate(scene=scene, key_points=key_points)
+
+        np.testing.assert_array_equal(result[5, 7], expected)
 
     @pytest.mark.parametrize("channel_axis", [False, True])
     def test_grayscale_matches_color_scene(self, channel_axis: bool) -> None:
@@ -713,55 +632,6 @@ class TestVertexEllipseHaloAnnotator:
 
         assert result is scene
 
-    def test_annotate_empty_key_points(
-        self, scene: np.ndarray, empty_key_points: sv.KeyPoints
-    ) -> None:
-        """Empty key points leave the scene unchanged."""
-        annotator = sv.VertexEllipseHaloAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=empty_key_points)
-
-        assert np.array_equal(result, scene)
-
-    def test_visible_false_skips_keypoint(self, scene: np.ndarray) -> None:
-        """A hidden key point draws no halo."""
-        cov = np.array([[[[25.0, 0.0], [0.0, 9.0]]]], dtype=np.float32)
-        key_points_hidden = sv.KeyPoints(
-            xy=np.array([[[20.0, 20.0]]], dtype=np.float32),
-            visible=np.array([[False]]),
-            data={"covariance": cov},
-        )
-        key_points_visible = sv.KeyPoints(
-            xy=np.array([[[20.0, 20.0]]], dtype=np.float32),
-            visible=np.array([[True]]),
-            data={"covariance": cov},
-        )
-        annotator = sv.VertexEllipseHaloAnnotator()
-
-        result_hidden = annotator.annotate(
-            scene=scene.copy(), key_points=key_points_hidden
-        )
-        result_visible = annotator.annotate(
-            scene=scene.copy(), key_points=key_points_visible
-        )
-
-        assert np.array_equal(result_hidden, scene)
-        assert not np.array_equal(result_visible, scene)
-
-    @pytest.mark.parametrize("missing_coordinate", [np.nan, np.inf, -np.inf])
-    def test_non_finite_vertex_is_skipped(
-        self, scene: np.ndarray, missing_coordinate: float
-    ) -> None:
-        """A halo anchored to a non-finite keypoint is skipped, not drawn."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[missing_coordinate, missing_coordinate]]], dtype=np.float32),
-            data={
-                "covariance": np.tile(np.eye(2, dtype=np.float32) * 25, (1, 1, 1, 1))
-            },
-        )
-        annotator = sv.VertexEllipseHaloAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert np.array_equal(result, scene)
-
     @pytest.mark.parametrize(
         ("covariance", "probe_xy"),
         [
@@ -770,7 +640,7 @@ class TestVertexEllipseHaloAnnotator:
             pytest.param([[200.5, 199.5], [199.5, 200.5]], (57, 57), id="diagonal"),
         ],
     )
-    def test_halo_reaches_along_the_major_axis(
+    def test_halo_reaches_along_major_axis(
         self,
         scene: np.ndarray,
         covariance: list[list[float]],
@@ -802,66 +672,55 @@ class TestVertexLabelAnnotator:
 
         assert np.any(result != scene)
 
-    @pytest.mark.parametrize("missing_coordinate", [np.nan, np.inf, -np.inf])
+    @pytest.mark.parametrize(
+        "key_points",
+        [
+            pytest.param(_float32_key_points([[[np.nan, np.nan]]]), id="nan"),
+            pytest.param(_float32_key_points([[[np.inf, np.inf]]]), id="inf"),
+            pytest.param(_float32_key_points([[[-np.inf, -np.inf]]]), id="-inf"),
+            pytest.param(
+                _float32_key_points(np.full((2, 3, 2), np.nan)),
+                id="all-non-finite-multi-detection",
+            ),
+        ],
+    )
     def test_non_finite_vertex_is_skipped(
-        self, scene: np.ndarray, missing_coordinate: float
+        self, scene: np.ndarray, key_points: sv.KeyPoints
     ) -> None:
-        """A label anchored to a non-finite keypoint is skipped, not drawn."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[missing_coordinate, missing_coordinate]]], dtype=np.float32),
-        )
+        """Labels anchored to non-finite keypoints are skipped without raising."""
         annotator = sv.VertexLabelAnnotator()
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert np.array_equal(result, scene)
 
-    def test_non_finite_vertex_does_not_hide_finite_labels(
-        self, scene: np.ndarray
+    @pytest.mark.parametrize(
+        "key_points",
+        [
+            pytest.param(
+                _float32_key_points([[[np.nan, np.nan], [50.0, 50.0]]]),
+                id="finite-neighbour-of-non-finite",
+            ),
+            # With `visible` set, the zero-coordinate sentinel branch never runs (it
+            # is an `elif` on `visible is None`), so this pins that the finiteness
+            # check still applies on its own and is not bypassed alongside it.
+            pytest.param(
+                _float32_key_points(
+                    [[[np.nan, np.nan], [50.0, 50.0]]], visible=[[True, True]]
+                ),
+                id="non-finite-skipped-with-visible-set",
+            ),
+            pytest.param(
+                _float32_key_points([[[50.0, 50.0, np.nan]]]),
+                id="non-finite-depth-with-finite-xy",
+            ),
+        ],
+    )
+    def test_drawable_label_changes_scene(
+        self, scene: np.ndarray, key_points: sv.KeyPoints
     ) -> None:
-        """Labels on finite keypoints still draw next to a non-finite keypoint."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[np.nan, np.nan], [50.0, 50.0]]], dtype=np.float32),
-        )
+        """Labels on keypoints with finite x/y still draw beside non-finite values."""
         annotator = sv.VertexLabelAnnotator()
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert not np.array_equal(result, scene)
-
-    def test_non_finite_vertex_skipped_when_visible_is_set(
-        self, scene: np.ndarray
-    ) -> None:
-        """A non-finite keypoint is skipped even when `visible` is explicitly set.
-
-        When `visible` is provided, the zero-coordinate sentinel branch never runs (it
-        is an `elif` on `visible is None`), so this pins that the finiteness check still
-        applies on its own and is not accidentally bypassed alongside it.
-        """
-        key_points = sv.KeyPoints(
-            xy=np.array([[[np.nan, np.nan], [50.0, 50.0]]], dtype=np.float32),
-            visible=np.array([[True, True]]),
-        )
-        annotator = sv.VertexLabelAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert not np.array_equal(result, scene)
-
-    def test_non_finite_z_does_not_hide_finite_xy(self, scene: np.ndarray) -> None:
-        """Labels use finite x/y coordinates even when depth is non-finite."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[50.0, 50.0, np.nan]]], dtype=np.float32),
-        )
-        annotator = sv.VertexLabelAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert not np.array_equal(result, scene)
-
-    def test_all_non_finite_multi_detection_draws_nothing(
-        self, scene: np.ndarray
-    ) -> None:
-        """A fully non-finite, multi-detection, multi-point array draws nothing and does
-        not raise."""
-        key_points = sv.KeyPoints(
-            xy=np.full((2, 3, 2), np.nan, dtype=np.float32),
-        )
-        annotator = sv.VertexLabelAnnotator()
-        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
-        assert np.array_equal(result, scene)
 
     @pytest.mark.parametrize(
         ("labels", "points_count", "class_id", "expected"),
@@ -1059,70 +918,69 @@ class TestVertexAnnotatorColorLookup:
             result[50, 50], _LOOKUP_PALETTE.colors[expected_slot].as_bgr()
         )
 
-    def test_annotate_class_lookup_raises_when_class_id_none(
-        self, scene: np.ndarray
-    ) -> None:
-        """CLASS strategy raises ValueError when key_points.class_id is None."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[30.0, 30.0], [50.0, 50.0]]], dtype=np.float32),
-        )
-        annotator = sv.VertexAnnotator(
-            color=sv.ColorPalette.DEFAULT,
-            color_lookup=sv.ColorLookup.CLASS,
-        )
 
-        with pytest.raises(ValueError, match="class_id"):
-            annotator.annotate(scene=scene.copy(), key_points=key_points)
+@pytest.mark.parametrize(
+    ("color_lookup", "expected_slots"),
+    [
+        pytest.param(sv.ColorLookup.INDEX, [0, 0, 1, 1], id="index"),
+        pytest.param(sv.ColorLookup.CLASS, [3, 3, 5, 5], id="class"),
+        pytest.param(sv.ColorLookup.KEYPOINT, [0, 1, 0, 1], id="keypoint"),
+    ],
+)
+def test_edge_annotator_each_edge_gets_its_lookup_color(
+    scene: np.ndarray, color_lookup: sv.ColorLookup, expected_slots: list[int]
+) -> None:
+    """Every edge is drawn in the palette color its lookup selects.
 
-
-class TestEdgeAnnotatorColorLookup:
-    """Verify EdgeAnnotator maps each ColorLookup strategy to the right color."""
-
-    @pytest.mark.parametrize(
-        ("color_lookup", "expected_slots"),
-        [
-            pytest.param(sv.ColorLookup.INDEX, [0, 0, 1, 1], id="index"),
-            pytest.param(sv.ColorLookup.CLASS, [3, 3, 5, 5], id="class"),
-            pytest.param(sv.ColorLookup.KEYPOINT, [0, 1, 0, 1], id="keypoint"),
-        ],
+    For ``KEYPOINT`` an edge takes the color of its first (start) keypoint.
+    """
+    annotator = sv.EdgeAnnotator(
+        color=_LOOKUP_PALETTE,
+        thickness=3,
+        edges=[(1, 2), (2, 3)],
+        color_lookup=color_lookup,
     )
-    def test_each_edge_gets_its_lookup_color(
-        self, scene: np.ndarray, color_lookup: sv.ColorLookup, expected_slots: list[int]
-    ) -> None:
-        """Every edge is drawn in the palette color its lookup selects.
 
-        For ``KEYPOINT`` an edge takes the color of its first (start) keypoint.
-        """
-        annotator = sv.EdgeAnnotator(
-            color=_LOOKUP_PALETTE,
-            thickness=3,
-            edges=[(1, 2), (2, 3)],
-            color_lookup=color_lookup,
-        )
+    result = annotator.annotate(scene=scene.copy(), key_points=_lookup_key_points(3))
 
-        result = annotator.annotate(
-            scene=scene.copy(), key_points=_lookup_key_points(3)
-        )
+    assert np.array_equal(
+        _sample(result, _EDGE_MIDPOINTS), _palette_bgr(expected_slots)
+    )
 
-        assert np.array_equal(
-            _sample(result, _EDGE_MIDPOINTS), _palette_bgr(expected_slots)
-        )
 
-    def test_annotate_class_lookup_raises_when_class_id_none(
-        self, scene: np.ndarray
-    ) -> None:
-        """CLASS strategy raises ValueError when key_points.class_id is None."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[10.0, 10.0], [80.0, 10.0]]], dtype=np.float32),
-        )
-        annotator = sv.EdgeAnnotator(
-            color=sv.ColorPalette.DEFAULT,
-            edges=[(1, 2)],
-            color_lookup=sv.ColorLookup.CLASS,
-        )
+@pytest.mark.parametrize(
+    ("annotator_class", "extra_kwargs", "xy"),
+    [
+        pytest.param(
+            sv.VertexAnnotator, {}, [[[30.0, 30.0], [50.0, 50.0]]], id="vertex"
+        ),
+        pytest.param(
+            sv.EdgeAnnotator,
+            {"edges": [(1, 2)]},
+            [[[10.0, 10.0], [80.0, 10.0]]],
+            id="edge",
+        ),
+        pytest.param(
+            sv.VertexLabelAnnotator, {}, [[[30.0, 30.0], [50.0, 50.0]]], id="label"
+        ),
+    ],
+)
+def test_annotate_class_lookup_raises_when_class_id_none(
+    scene: np.ndarray,
+    annotator_class: Callable[..., BaseKeyPointAnnotator],
+    extra_kwargs: dict[str, Any],
+    xy: list[list[list[float]]],
+) -> None:
+    """CLASS strategy raises ValueError when key_points.class_id is None."""
+    key_points = _float32_key_points(xy)
+    annotator = annotator_class(
+        color=sv.ColorPalette.DEFAULT,
+        color_lookup=sv.ColorLookup.CLASS,
+        **extra_kwargs,
+    )
 
-        with pytest.raises(ValueError, match="class_id"):
-            annotator.annotate(scene=scene.copy(), key_points=key_points)
+    with pytest.raises(ValueError, match="class_id"):
+        annotator.annotate(scene=scene.copy(), key_points=key_points)
 
 
 class TestVertexLabelAnnotatorColorLookup:
@@ -1172,21 +1030,6 @@ class TestVertexLabelAnnotatorColorLookup:
             np.array_equal(_crop(result, anchor), _crop(reference, anchor))
             for anchor, reference in zip(_LABEL_ANCHORS, references)
         )
-
-    def test_annotate_class_lookup_raises_when_class_id_none(
-        self, scene: np.ndarray
-    ) -> None:
-        """CLASS strategy raises ValueError when key_points.class_id is None."""
-        key_points = sv.KeyPoints(
-            xy=np.array([[[30.0, 30.0], [50.0, 50.0]]], dtype=np.float32),
-        )
-        annotator = sv.VertexLabelAnnotator(
-            color=sv.ColorPalette.DEFAULT,
-            color_lookup=sv.ColorLookup.CLASS,
-        )
-
-        with pytest.raises(ValueError, match="class_id"):
-            annotator.annotate(scene=scene.copy(), key_points=key_points)
 
 
 class TestVertexLabelAnnotatorColorList:
@@ -1280,7 +1123,7 @@ class TestJointAngleAnnotator:
             pytest.param(135.0, -135.0, 180.0, id="obtuse-left"),
         ],
     )
-    def test_draws_arc_inside_the_joint(
+    def test_draws_arc_inside_joint(
         self,
         scene: np.ndarray,
         heading_start: float,
@@ -1328,7 +1171,7 @@ class TestJointAngleAnnotator:
         assert _patch_at(result, np.radians(bisector), 20.0).any()
         assert not _patch_at(result, np.radians(bisector + 180.0), 20.0).any()
 
-    def test_draws_every_joint_of_a_skeleton(self, scene: np.ndarray) -> None:
+    def test_draws_every_joint_of_skeleton(self, scene: np.ndarray) -> None:
         """Each requested joint of one skeleton gets its own arc on its own bisector."""
         xy = np.array(
             [[[90.0, 50.0], [50.0, 50.0], [50.0, 10.0], [10.0, 50.0]]],
@@ -1372,7 +1215,7 @@ class TestJointAngleAnnotator:
             pytest.param(90.0, 150.0, 120.0, id="down-left"),
         ],
     )
-    def test_label_is_centred_on_the_interior_bisector(
+    def test_label_is_centred_on_interior_bisector(
         self,
         scene: np.ndarray,
         heading_start: float,
@@ -1397,7 +1240,7 @@ class TestJointAngleAnnotator:
             atol=0.05,
         )
 
-    def test_label_text_carries_the_degree_sign(
+    def test_label_text_carries_degree_sign(
         self, scene: np.ndarray, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The label reads like 90° and never a bare number that could mean radians."""
@@ -1456,7 +1299,7 @@ class TestJointAngleAnnotator:
         assert np.hypot(rows - 50, cols - 50).max() < 70
 
     @pytest.mark.parametrize("show_value", [False, True])
-    def test_label_is_drawn_beyond_the_arc(
+    def test_label_is_drawn_beyond_arc(
         self, scene: np.ndarray, show_value: bool
     ) -> None:
         """The value label sits on the bisector outside the arc, only when shown."""

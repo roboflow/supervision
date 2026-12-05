@@ -126,38 +126,34 @@ print(json.dumps({"matches": matches, "peak_bytes": peak_bytes}))
 
         reader.__exit__.assert_called_once()
 
+    @patch("builtins.open", mock_open(read_data=b"test content"))
+    @patch("os.path.exists", MagicMock(return_value=True))
     def test_file_exists_matching_hash(self) -> None:
         """Test is_md5_hash_matching when file exists and hash matches."""
-        test_content = b"test content"
         test_hash = "9473fdd0d880a43c21b7778d34872157"  # MD5 of "test content"
 
-        with (
-            patch("builtins.open", mock_open(read_data=test_content)),
-            patch("os.path.exists", return_value=True),
-        ):
-            assert is_md5_hash_matching("dummy_file", test_hash)
+        assert is_md5_hash_matching("dummy_file", test_hash)
 
+    @patch("builtins.open", mock_open(read_data=b"test content"))
+    @patch("os.path.exists", MagicMock(return_value=True))
     def test_file_exists_not_matching_hash(self) -> None:
         """Test is_md5_hash_matching when file exists but hash doesn't match."""
-        test_content = b"test content"
         wrong_hash = "wrong_hash"
 
-        with (
-            patch("builtins.open", mock_open(read_data=test_content)),
-            patch("os.path.exists", return_value=True),
-        ):
-            assert not is_md5_hash_matching("dummy_file", wrong_hash)
+        assert not is_md5_hash_matching("dummy_file", wrong_hash)
 
+    @patch("os.path.exists", MagicMock(return_value=False))
     def test_file_not_exists(self) -> None:
         """Test is_md5_hash_matching when file doesn't exist."""
-        with patch("os.path.exists", return_value=False):
-            assert not is_md5_hash_matching("nonexistent_file", "some_hash")
+        assert not is_md5_hash_matching("nonexistent_file", "some_hash")
 
 
 class TestDownloadAssets:
     @pytest.mark.parametrize("custom_directory", [False, True])
+    @patch("supervision.io.file.requests.get")
     def test_valid_cache_skips_download(
         self,
+        network: MagicMock,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         custom_directory: bool,
@@ -184,8 +180,7 @@ class TestDownloadAssets:
         cached_path = str(cache_directory / filename)
         expected_result = cached_path if custom_directory else filename
 
-        with patch("supervision.io.file.requests.get") as network:
-            result = download_assets(VideoAssets.VEHICLES, directory=directory)
+        result = download_assets(VideoAssets.VEHICLES, directory=directory)
 
         assert result == expected_result
         network.assert_not_called()
@@ -228,26 +223,50 @@ class TestDownloadAssets:
         mock_logger.warning.assert_called_once_with("File corrupted. Re-downloading...")
         mock_remove.assert_called_once_with(filename)
 
+    @pytest.mark.parametrize(
+        ("asset", "filename", "expected_hash"),
+        [
+            pytest.param(
+                "vehicles.mp4",
+                "vehicles.mp4",
+                "8155ff4e4de08cfa25f39de96483f918",
+                id="filename-string",
+            ),
+            pytest.param(
+                VideoAssets.VEHICLES,
+                VideoAssets.VEHICLES.filename,
+                MEDIA_ASSETS[VideoAssets.VEHICLES.filename][1],
+                id="video-enum",
+            ),
+            pytest.param(
+                ImageAssets.SOCCER,
+                ImageAssets.SOCCER.filename,
+                MEDIA_ASSETS[ImageAssets.SOCCER.filename][1],
+                id="image-enum",
+            ),
+        ],
+    )
     @patch("supervision.assets.downloader.logger")
     @patch("supervision.assets.downloader._download_asset")
     @patch("supervision.assets.downloader.is_md5_hash_matching", return_value=True)
     @patch("pathlib.Path.exists", return_value=False)
-    def test_download_new_file(
+    def test_downloads_missing_asset_and_verifies_hash(
         self,
         mock_exists: MagicMock,
         mock_md5: MagicMock,
         mock_download: MagicMock,
         mock_logger: MagicMock,
+        asset: str | VideoAssets | ImageAssets,
+        filename: str,
+        expected_hash: str,
     ) -> None:
-        """Test download_assets verifies a freshly downloaded file."""
-        filename = "vehicles.mp4"
-
-        result = download_assets(filename)
+        """Download a missing asset, given by name or enum, and verify its MD5."""
+        result = download_assets(asset)
 
         assert result == filename
         mock_logger.info.assert_called_with("Downloading %s assets", filename)
         mock_download.assert_called_once_with(filename, Path.cwd() / filename)
-        mock_md5.assert_called_once_with(filename, "8155ff4e4de08cfa25f39de96483f918")
+        mock_md5.assert_called_once_with(filename, expected_hash)
 
     @patch("supervision.assets.downloader.logger")
     @patch("os.remove")
@@ -361,53 +380,3 @@ class TestDownloadAssets:
 
         assert "Invalid asset" in str(exc_info.value)
         assert "vehicles.mp4" in str(exc_info.value)
-
-    @patch("supervision.assets.downloader.logger")
-    @patch("supervision.assets.downloader._download_asset")
-    @patch("supervision.assets.downloader.is_md5_hash_matching", return_value=True)
-    @patch("pathlib.Path.exists", return_value=False)
-    def test_with_video_enum(
-        self,
-        mock_exists: MagicMock,
-        mock_md5: MagicMock,
-        mock_download: MagicMock,
-        mock_logger: MagicMock,
-    ) -> None:
-        """Test download_assets with VideoAssets enum."""
-        asset = VideoAssets.VEHICLES
-
-        result = download_assets(asset)
-
-        assert result == asset.filename
-        mock_logger.info.assert_called_with("Downloading %s assets", asset.filename)
-        mock_download.assert_called_once_with(
-            asset.filename, Path.cwd() / asset.filename
-        )
-        mock_md5.assert_called_once_with(
-            asset.filename, MEDIA_ASSETS[asset.filename][1]
-        )
-
-    @patch("supervision.assets.downloader.logger")
-    @patch("supervision.assets.downloader._download_asset")
-    @patch("supervision.assets.downloader.is_md5_hash_matching", return_value=True)
-    @patch("pathlib.Path.exists", return_value=False)
-    def test_with_image_enum(
-        self,
-        mock_exists: MagicMock,
-        mock_md5: MagicMock,
-        mock_download: MagicMock,
-        mock_logger: MagicMock,
-    ) -> None:
-        """Test download_assets with ImageAssets enum."""
-        asset = ImageAssets.SOCCER
-
-        result = download_assets(asset)
-
-        assert result == asset.filename
-        mock_logger.info.assert_called_with("Downloading %s assets", asset.filename)
-        mock_download.assert_called_once_with(
-            asset.filename, Path.cwd() / asset.filename
-        )
-        mock_md5.assert_called_once_with(
-            asset.filename, MEDIA_ASSETS[asset.filename][1]
-        )

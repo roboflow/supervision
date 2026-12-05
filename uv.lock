@@ -4773,8 +4773,8 @@ docs = [
     { name = "mkdocstrings-python", specifier = ">=2,<3" },
 ]
 mediapipe-reference = [{ name = "mediapipe", marker = "python_full_version < '3.13'", specifier = ">=0.10.35,<0.11" }]
-opencv-python = [{ name = "opencv-python", specifier = ">=5,<5.2" }]
-opencv-python-headless = [{ name = "opencv-python-headless", specifier = ">=5,<5.2" }]
+opencv-python = [{ name = "opencv-python", specifier = ">=5,<5.1" }]
+opencv-python-headless = [{ name = "opencv-python-headless", specifier = ">=5,<5.1" }]
 test = [
     { name = "pytest", specifier = ">=7.2.2,<10" },
     { name = "pytest-cov", specifier = ">=4,<8" },

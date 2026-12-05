@@ -113,7 +113,7 @@ class TestVlmFiniteBoxes:
             pytest.param({"box_2d": None, "label": "dog"}, id="null-box"),
         ],
     )
-    def test_keeps_only_the_valid_sibling(self, vlm: VLM, bad_item: object) -> None:
+    def test_keeps_only_valid_sibling(self, vlm: VLM, bad_item: object) -> None:
         """A malformed item does not discard or alter its valid sibling."""
         result = _box_response(
             vlm, [bad_item, {"box_2d": [100, 200, 300, 400], "label": "cat"}]
@@ -133,7 +133,7 @@ class TestVlmFiniteBoxes:
     @pytest.mark.parametrize(
         "vlm", [pytest.param(vlm, id=vlm.value) for vlm in _GEMINI_MODELS]
     )
-    def test_keeps_only_the_box_that_stays_finite_after_scaling(self, vlm: VLM) -> None:
+    def test_keeps_only_box_stays_finite_after_scaling(self, vlm: VLM) -> None:
         """Finite input can overflow during rescaling and only that box is dropped."""
         result = _box_response(
             vlm,
@@ -166,7 +166,7 @@ class TestVlmFiniteBoxes:
         pytest.param(["z"], [], [], id="all-labels-filtered-out"),
     ],
 )
-def test_vlm_class_ids_class_ids_follow_the_selected_order(
+def test_vlm_class_ids_class_ids_follow_selected_order(
     vlm: VLM,
     classes: list[str] | None,
     expected_ids: list[int],

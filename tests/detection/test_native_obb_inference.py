@@ -7,6 +7,7 @@ import pytest
 import supervision as sv
 from supervision.config import (
     CLASS_HEADING_METADATA_FIELD,
+    CLASS_NAME_DATA_FIELD,
     DETECTION_ID_DATA_FIELD,
     HEADING_DATA_FIELD,
     IMAGE_DIMENSIONS_METADATA_FIELD,
@@ -245,6 +246,47 @@ class TestNativeOBBInference:
         with pytest.raises(ValueError, match=rf"(?i){field}"):
             sv.Detections.from_inference(response)
 
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_response_without_class_heading_parses_as_ordinary_detections(
+        self,
+    ) -> None:
+        """A payload predating ``class_heading`` keeps the ordinary parser."""
+        response = {
+            "task_type": "oriented-object-detection",
+            "image": {"width": 101, "height": 79},
+            "predictions": [
+                {
+                    "x": 50.0,
+                    "y": 50.0,
+                    "width": 20.0,
+                    "height": 10.0,
+                    "confidence": 0.9,
+                    "class": "plane",
+                    "class_id": 7,
+                }
+            ],
+        }
+
+        detections = sv.Detections.from_inference(response)
+
+        np.testing.assert_allclose(detections.xyxy, [[40.0, 45.0, 60.0, 55.0]])
+        assert CLASS_HEADING_METADATA_FIELD not in detections.metadata
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_legacy_response_without_predictions_returns_empty(self) -> None:
+        """An absent predictions field yields empty detections without mutation."""
+        response = {"task_type": "oriented-object-detection"}
+
+        detections = sv.Detections.from_inference(response)
+
+        assert len(detections) == 0
+        assert np.asarray(detections.data[CLASS_NAME_DATA_FIELD]).shape == (0,)
+        assert response == {"task_type": "oriented-object-detection"}
+
     def test_missing_image_is_tolerated_without_dimensions(self) -> None:
         """A response without ``image`` parses and records no image dimensions."""
         response = _response()
@@ -261,6 +303,7 @@ class TestNativeOBBInference:
             None,
             pytest.param([True], id="non-mapping"),
             pytest.param({"plane": True, "stone": 1}, id="non-boolean-capability"),
+            pytest.param({"plane": True, 7: False}, id="non-string-class-name"),
             pytest.param({"stone": False}, id="missing-predicted-class"),
             pytest.param({"plane": False}, id="contradictory-heading"),
         ],
@@ -424,7 +467,7 @@ class TestNativeOBBInference:
             pytest.param([0.9, 0.6], 0, id="first-row-wins"),
         ],
     )
-    def test_nms_retains_the_selected_observed_front(
+    def test_nms_retains_selected_observed_front(
         self, confidences: list[float], winner: int
     ) -> None:
         """Rotated NMS selects one row with its original direction and identity."""
@@ -662,6 +705,25 @@ class TestNativeOBBInferenceSlicer:
             overlap_wh=0,
             overlap_filter=overlap_filter,
         )
+
+        with pytest.raises(ValueError, match="class_heading"):
+            slicer(_marked_image(_TILE_OFFSETS[:2]))
+
+    def test_rejects_class_heading_changed_in_place_by_reused_result(self) -> None:
+        """A reused result whose map a later tile flips in place still conflicts."""
+        reused = sv.Detections.from_inference(
+            _tile_response({"plane": True, "stone": False}, [])
+        )
+        tiles: list[np.ndarray] = []
+
+        def predict(tile: np.ndarray) -> sv.Detections:
+            """Return the reused result, flipping its map after the first tile."""
+            if tiles:
+                reused.metadata[CLASS_HEADING_METADATA_FIELD]["plane"] = False
+            tiles.append(tile)
+            return reused
+
+        slicer = sv.InferenceSlicer(callback=predict, slice_wh=64, overlap_wh=0)
 
         with pytest.raises(ValueError, match="class_heading"):
             slicer(_marked_image(_TILE_OFFSETS[:2]))

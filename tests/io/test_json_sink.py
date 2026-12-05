@@ -649,9 +649,7 @@ class TestJSONSinkReservedFields:
         with pytest.raises(ValueError, match="confidence, x_min"):
             sv.JSONSink.parse_detection_data(detections, {"x_min": 999})
 
-    def test_custom_data_can_override_an_ordinary_extra_field(
-        self, tmp_path: Any
-    ) -> None:
+    def test_custom_data_can_override_ordinary_extra_field(self, tmp_path: Any) -> None:
         """Custom values retain precedence for non-reserved metadata fields."""
         path = tmp_path / "metadata.json"
         detections = sv.Detections(
@@ -747,19 +745,41 @@ class TestJSONSinkNonFiniteValues:
 
         assert _load_strict(file_name)[0]["x_max"] is None
 
-    def test_non_finite_dict_keys_stay_string_keys(self, tmp_path: Any) -> None:
-        """Non-finite float keys are written as the string keys json always used."""
+    @pytest.mark.parametrize(
+        ("key", "value", "expected"),
+        [
+            # Non-finite float keys are written as string keys json always used.
+            pytest.param(
+                "meta",
+                {float("nan"): 1.5, float("inf"): 2, float("-inf"): 3, 2.5: 4},
+                {"NaN": 1.5, "Infinity": 2, "-Infinity": 3, "2.5": 4},
+                id="non-finite-dict-keys-stay-string-keys",
+            ),
+            pytest.param(
+                "value",
+                np.array([{"scores": [1.0, np.nan]}, "label"], dtype=object),
+                [{"scores": [1.0, None]}, "label"],
+                id="nan-nested-in-object-array-becomes-null",
+            ),
+            pytest.param(
+                "record",
+                np.array([(1.0, np.nan)], dtype=[("a", "f8"), ("b", "f8")])[0],
+                [1.0, None],
+                id="nan-field-of-structured-scalar-becomes-null",
+            ),
+        ],
+    )
+    def test_non_finite_parts_of_containers_keep_json_strict(
+        self, tmp_path: Any, key: str, value: Any, expected: Any
+    ) -> None:
+        """Non-finite keys, nested items and record fields yield strict JSON."""
         file_name = str(tmp_path / "output.json")
         detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
-        custom_data = {
-            "meta": {float("nan"): 1.5, float("inf"): 2, float("-inf"): 3, 2.5: 4}
-        }
 
         with sv.JSONSink(file_name) as sink:
-            sink.append(detections, custom_data=custom_data)
+            sink.append(detections, custom_data={key: value})
 
-        row = _load_strict(file_name)[0]
-        assert row["meta"] == {"NaN": 1.5, "Infinity": 2, "-Infinity": 3, "2.5": 4}
+        assert _load_strict(file_name)[0][key] == expected
 
     def test_finite_values_unchanged(self, tmp_path: Any) -> None:
         """Finite numbers, booleans, strings and None are written as before."""
@@ -823,19 +843,6 @@ class TestJSONSinkNonFiniteValues:
         assert sanitized is rows
         assert sanitized[0]["value"] is value
 
-    def test_object_array_nested_non_finite_values_become_null(
-        self, tmp_path: Any
-    ) -> None:
-        """Sanitize non-finite values nested inside an object array."""
-        file_name = str(tmp_path / "output.json")
-        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
-        value = np.array([{"scores": [1.0, np.nan]}, "label"], dtype=object)
-
-        with sv.JSONSink(file_name) as sink:
-            sink.append(detections, custom_data={"value": value})
-
-        assert _load_strict(file_name)[0]["value"] == [{"scores": [1.0, None]}, "label"]
-
     def test_late_non_finite_value_leaves_one_valid_document(
         self, tmp_path: Any
     ) -> None:
@@ -855,22 +862,6 @@ class TestJSONSinkNonFiniteValues:
         assert len(rows) == 21 * len(detections)
         assert rows[0]["angle"] == 1.5
         assert rows[-1]["angle"] is None
-
-    def test_structured_scalar_with_non_finite_field_becomes_null(
-        self, tmp_path: Any
-    ) -> None:
-        """A non-finite field of a NumPy structured scalar is written as null."""
-        # given
-        file_name = str(tmp_path / "output.json")
-        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
-        record = np.array([(1.0, np.nan)], dtype=[("a", "f8"), ("b", "f8")])[0]
-
-        # when
-        with sv.JSONSink(file_name) as sink:
-            sink.append(detections, custom_data={"record": record})
-
-        # then
-        assert _load_strict(file_name)[0]["record"] == [1.0, None]
 
     def test_long_double_raises_type_error(self, tmp_path: Any) -> None:
         """A NumPy long double, which has no JSON form, raises TypeError on write."""

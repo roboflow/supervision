@@ -1,6 +1,8 @@
 """Tests for `Detections.with_nms`, `with_soft_nms` and `with_nmm`."""
 
+from collections.abc import Callable
 from contextlib import ExitStack as DoesNotRaise
+from typing import Any
 
 import numpy as np
 import pytest
@@ -27,7 +29,7 @@ from tests.detection.helpers import _make_obb_detections, _rotated_rect
         "oriented_box_soft_non_max_suppression",
     ],
 )
-def test_legacy_overlap_kernel_is_a_direct_alias(name: str) -> None:
+def test_legacy_overlap_kernel_is_direct_alias(name: str) -> None:
     """An existing import from detection.core resolves to the original kernel."""
     expected = getattr(nms, name)
 
@@ -74,39 +76,59 @@ class TestDetectionsOverlapValidation:
             getattr(detections, method)(threshold=0.5)
 
 
+def _masked_edge_touching_obb_detections() -> Detections:
+    """Build edge-touching oriented boxes which also carry two identical masks."""
+    quad_a = _rotated_rect(0, 0, 10 * np.sqrt(2), 10 * np.sqrt(2), 45)
+    quad_b = _rotated_rect(10, 10, 10 * np.sqrt(2), 10 * np.sqrt(2), 45)
+    detections = _make_obb_detections([quad_a, quad_b], [0.9, 0.8], [0, 0])
+    detections.mask = np.ones((2, 4, 4), dtype=bool)
+    return detections
+
+
 class TestDetectionsWithSoftNms:
     """`Detections.with_soft_nms` — decay semantics, dispatch, non-mutation."""
 
-    def test_requires_confidence(self) -> None:
-        """Missing confidence raises a descriptive `ValueError`."""
-        detections = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            class_id=np.array([0], dtype=int),
-        )
-
-        with pytest.raises(ValueError, match="Detections confidence must be given"):
-            detections.with_soft_nms()
-
-    def test_requires_class_id_when_not_class_agnostic(self) -> None:
-        """Missing class IDs raise a descriptive `ValueError`."""
-        detections = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            confidence=np.array([0.9], dtype=np.float32),
-        )
-
-        with pytest.raises(ValueError, match="Detections class_id must be given"):
-            detections.with_soft_nms()
-
-    def test_rejects_non_positive_sigma(self) -> None:
-        """`sigma` must be strictly greater than 0."""
-        detections = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            confidence=np.array([0.9], dtype=np.float32),
-            class_id=np.array([0], dtype=int),
-        )
-
-        with pytest.raises(ValueError, match="sigma"):
-            detections.with_soft_nms(sigma=0)
+    @pytest.mark.parametrize(
+        ("detections", "options", "message"),
+        [
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    class_id=np.array([0], dtype=int),
+                ),
+                {},
+                "Detections confidence must be given",
+                id="missing-confidence",
+            ),
+            # Class IDs are required when not class agnostic.
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    confidence=np.array([0.9], dtype=np.float32),
+                ),
+                {},
+                "Detections class_id must be given",
+                id="missing-class-id",
+            ),
+            # `sigma` must be strictly greater than 0.
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    confidence=np.array([0.9], dtype=np.float32),
+                    class_id=np.array([0], dtype=int),
+                ),
+                {"sigma": 0},
+                "sigma",
+                id="non-positive-sigma",
+            ),
+        ],
+    )
+    def test_rejects_invalid_input(
+        self, detections: Detections, options: dict[str, Any], message: str
+    ) -> None:
+        """Missing required fields or invalid sigma raise descriptive `ValueError`."""
+        with pytest.raises(ValueError, match=message):
+            detections.with_soft_nms(**options)
 
     def test_returns_self_for_empty_detections(self) -> None:
         """Empty input short-circuits without dispatching to Soft-NMS."""
@@ -133,17 +155,70 @@ class TestDetectionsWithSoftNms:
         assert result.confidence is not None
         np.testing.assert_almost_equal(result.confidence, [0.07176137, 0.9], decimal=5)
 
-    def test_box_path_class_agnostic(self) -> None:
-        """`class_agnostic=True` skips the class_id requirement for boxes."""
-        detections = Detections(
-            xyxy=np.array([[10, 10, 40, 40], [15, 15, 40, 40]], dtype=np.float32),
-            confidence=np.array([0.8, 0.9], dtype=np.float32),
-        )
-
-        result = detections.with_soft_nms(sigma=0.2, class_agnostic=True)
+    @pytest.mark.parametrize(
+        ("detections", "options", "expected_confidence", "decimal"),
+        [
+            # `class_agnostic=True` skips class_id requirement for boxes.
+            pytest.param(
+                Detections(
+                    xyxy=np.array(
+                        [[10, 10, 40, 40], [15, 15, 40, 40]], dtype=np.float32
+                    ),
+                    confidence=np.array([0.8, 0.9], dtype=np.float32),
+                ),
+                {"sigma": 0.2, "class_agnostic": True},
+                [0.07176137, 0.9],
+                5,
+                id="class-agnostic-boxes",
+            ),
+            # Single class-agnostic mask detection is left undecayed (no peer).
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 4, 4]], dtype=np.float32),
+                    confidence=np.array([0.8], dtype=np.float32),
+                    mask=np.pad(
+                        np.ones((1, 2, 2), dtype=bool), ((0, 0), (0, 2), (0, 2))
+                    ),
+                ),
+                {"sigma": 0.5, "class_agnostic": True},
+                [0.8],
+                5,
+                id="class-agnostic-single-mask",
+            ),
+            # OBBs whose rotated bodies overlap are still decayed.
+            pytest.param(
+                _make_obb_detections(
+                    [_rotated_rect(50, 50, 100, 10, 30)] * 2, [0.9, 0.8], [0, 0]
+                ),
+                {"sigma": 0.5},
+                [0.9, 0.10826823],
+                4,
+                id="overlapping-obbs",
+            ),
+            # With both mask and OBB corners, mask IoU drives decay.
+            pytest.param(
+                _masked_edge_touching_obb_detections(),
+                {"sigma": 0.5},
+                [0.9, 0.10826823],
+                4,
+                id="mask-over-oriented-box",
+            ),
+        ],
+    )
+    def test_decays_confidence_by_selected_geometry(
+        self,
+        detections: Detections,
+        options: dict[str, Any],
+        expected_confidence: list[float],
+        decimal: int,
+    ) -> None:
+        """Overlap on selected geometry decides how far confidence decays."""
+        result = detections.with_soft_nms(**options)
 
         assert result.confidence is not None
-        np.testing.assert_almost_equal(result.confidence, [0.07176137, 0.9], decimal=5)
+        np.testing.assert_almost_equal(
+            result.confidence, expected_confidence, decimal=decimal
+        )
 
     def test_mask_path_dispatch(self) -> None:
         """Mask data present routes through `mask_soft_non_max_suppression`."""
@@ -161,21 +236,6 @@ class TestDetectionsWithSoftNms:
         assert result.confidence is not None
         np.testing.assert_almost_equal(result.confidence, [0.9, 0.10826823], decimal=5)
         assert result.mask is not detections.mask
-
-    def test_single_mask_self_decay_class_agnostic(self) -> None:
-        """A single class-agnostic mask detection is left undecayed (no peer)."""
-        masks = np.zeros((1, 4, 4), dtype=bool)
-        masks[:, :2, :2] = True
-        detections = Detections(
-            xyxy=np.array([[0, 0, 4, 4]], dtype=np.float32),
-            confidence=np.array([0.8], dtype=np.float32),
-            mask=masks,
-        )
-
-        result = detections.with_soft_nms(sigma=0.5, class_agnostic=True)
-
-        assert result.confidence is not None
-        np.testing.assert_almost_equal(result.confidence, [0.8], decimal=5)
 
     def test_score_threshold_filters_to_subset(self) -> None:
         """`score_threshold` drops decayed detections, producing a real subset."""
@@ -202,28 +262,6 @@ class TestDetectionsWithSoftNms:
         assert result.confidence is not None
         np.testing.assert_almost_equal(result.confidence, [0.9, 0.8], decimal=4)
         assert len(detections.with_soft_nms(sigma=0.5, score_threshold=0.79)) == 2
-
-    def test_overlapping_obbs_are_decayed(self) -> None:
-        """OBBs whose rotated bodies overlap are still decayed."""
-        quad = _rotated_rect(50, 50, 100, 10, 30)
-        detections = _make_obb_detections([quad, quad], [0.9, 0.8], [0, 0])
-
-        result = detections.with_soft_nms(sigma=0.5)
-
-        assert result.confidence is not None
-        np.testing.assert_almost_equal(result.confidence, [0.9, 0.10826823], decimal=4)
-
-    def test_mask_takes_precedence_over_oriented_box(self) -> None:
-        """With both a mask and OBB corners, the mask IoU drives the decay."""
-        quad_a = _rotated_rect(0, 0, 10 * np.sqrt(2), 10 * np.sqrt(2), 45)
-        quad_b = _rotated_rect(10, 10, 10 * np.sqrt(2), 10 * np.sqrt(2), 45)
-        detections = _make_obb_detections([quad_a, quad_b], [0.9, 0.8], [0, 0])
-        detections.mask = np.ones((2, 4, 4), dtype=bool)
-
-        result = detections.with_soft_nms(sigma=0.5)
-
-        assert result.confidence is not None
-        np.testing.assert_almost_equal(result.confidence, [0.9, 0.10826823], decimal=4)
 
     def test_none_score_threshold_keeps_all_detections(self) -> None:
         """Default `score_threshold=None` never drops a detection."""
@@ -380,6 +418,21 @@ def test_narrow_boxes_at_large_64bit_integer_origin(
     assert len(result) == 1
     assert result.xyxy.dtype == dtype
     np.testing.assert_array_equal(result.xyxy, boxes[:1])
+
+
+@pytest.mark.parametrize("kind", ["box", "dense-mask", "compact-mask", "obb"])
+@pytest.mark.parametrize("method", ["with_nms", "with_nmm", "with_soft_nms"])
+def test_class_ids_beyond_float64_integer_range_stay_distinct(
+    kind: str, method: str
+) -> None:
+    """Identical boxes of classes `2**53` and `2**53 + 1` neither suppress nor merge."""
+    detections = _make_rectangle_detections(kind, [[0, 0, 10, 10], [0, 0, 10, 10]])
+    detections.class_id = np.array([2**53, 2**53 + 1], dtype=np.int64)
+
+    result = getattr(detections, method)()
+
+    np.testing.assert_array_equal(result.class_id, detections.class_id)
+    np.testing.assert_array_equal(result.confidence, detections.confidence)
 
 
 def _make_rectangle_detections(kind: str, rectangles: list[list[int]]) -> Detections:
@@ -716,7 +769,7 @@ class TestDetectionsWithNMM:
                 False,
                 OverlapMetric.IOU,
                 # A zero-area (collinear) OBB scores IoU 0 (see
-                # test_degenerate_boxes_score_zero), so it cannot group and the
+                # test_scores_zero_without_body_overlap), so it cannot group and the
                 # two detections are not merged.
                 [
                     [[0, 0], [30, 0], [30, 20], [0, 20]],
@@ -1219,22 +1272,63 @@ class TestOverlapOn:
 
     @pytest.mark.parametrize("method", ["with_nms", "with_nmm"])
     @pytest.mark.parametrize(
-        ("overlap_on", "expected_len"),
+        ("build_detections", "overlap_on", "expected_len"),
         [
-            (None, 2),
-            ("mask", 2),
-            ("MASK", 2),
-            (OverlapOn.MASK, 2),
-            ("box", 1),
-            ("BOX", 1),
-            (OverlapOn.BOX, 1),
+            # Disjoint masks inside overlapping boxes: mask overlap keeps both
+            # detections, box overlap collapses them.
+            pytest.param(_disjoint_mask_detections, None, 2, id="disjoint-masks-auto"),
+            pytest.param(
+                _disjoint_mask_detections, "mask", 2, id="disjoint-masks-mask"
+            ),
+            pytest.param(
+                _disjoint_mask_detections, "MASK", 2, id="disjoint-masks-upper-mask"
+            ),
+            pytest.param(
+                _disjoint_mask_detections,
+                OverlapOn.MASK,
+                2,
+                id="disjoint-masks-enum-mask",
+            ),
+            pytest.param(_disjoint_mask_detections, "box", 1, id="disjoint-masks-box"),
+            pytest.param(
+                _disjoint_mask_detections, "BOX", 1, id="disjoint-masks-upper-box"
+            ),
+            pytest.param(
+                _disjoint_mask_detections,
+                OverlapOn.BOX,
+                1,
+                id="disjoint-masks-enum-box",
+            ),
+            # Crossed oriented boxes both survive, as box overlap is oriented.
+            pytest.param(_x_pattern_obb_detections, None, 2, id="crossed-obb-auto"),
+            pytest.param(_x_pattern_obb_detections, "box", 2, id="crossed-obb-box"),
+            pytest.param(
+                _x_pattern_obb_detections,
+                OverlapOn.BOX,
+                2,
+                id="crossed-obb-enum-box",
+            ),
+            # Only oriented overlap keeps both when masks and envelopes coincide.
+            pytest.param(
+                _masked_x_pattern_obb_detections, None, 1, id="masked-obb-auto"
+            ),
+            pytest.param(
+                _masked_x_pattern_obb_detections, "mask", 1, id="masked-obb-mask"
+            ),
+            pytest.param(
+                _masked_x_pattern_obb_detections, "box", 2, id="masked-obb-box"
+            ),
         ],
     )
-    def test_selects_overlap_geometry(
-        self, method: str, overlap_on: OverlapOn | str | None, expected_len: int
+    def test_overlap_geometry_determines_survivors(
+        self,
+        method: str,
+        build_detections: Callable[[], Detections],
+        overlap_on: OverlapOn | str | None,
+        expected_len: int,
     ) -> None:
-        """Mask overlap keeps both detections, box overlap collapses them."""
-        detections = _disjoint_mask_detections()
+        """`overlap_on` geometry decides how many detections survive."""
+        detections = build_detections()
 
         result = getattr(detections, method)(threshold=0.5, overlap_on=overlap_on)
 
@@ -1276,37 +1370,6 @@ class TestOverlapOn:
         np.testing.assert_array_equal(
             result.mask, (detections.mask[0] | detections.mask[1])[None]
         )
-
-    @pytest.mark.parametrize("method", ["with_nms", "with_nmm"])
-    @pytest.mark.parametrize("overlap_on", [None, "box", OverlapOn.BOX])
-    def test_oriented_overlap_is_used_for_obb_data(
-        self, method: str, overlap_on: OverlapOn | str | None
-    ) -> None:
-        """Crossed oriented boxes both survive, as box overlap is oriented."""
-        detections = _x_pattern_obb_detections()
-
-        result = getattr(detections, method)(threshold=0.5, overlap_on=overlap_on)
-
-        assert len(result) == 2
-
-    @pytest.mark.parametrize("method", ["with_nms", "with_nmm"])
-    @pytest.mark.parametrize(
-        ("overlap_on", "expected_count"),
-        [
-            pytest.param(None, 1, id="auto-uses-mask"),
-            pytest.param("mask", 1, id="mask-ignores-boxes"),
-            pytest.param("box", 2, id="box-uses-oriented-boxes"),
-        ],
-    )
-    def test_mixed_geometry_selection_keeps_expected_detections(
-        self, method: str, overlap_on: str | None, expected_count: int
-    ) -> None:
-        """Only oriented overlap keeps both when masks and envelopes coincide."""
-        detections = _masked_x_pattern_obb_detections()
-
-        result = getattr(detections, method)(threshold=0.5, overlap_on=overlap_on)
-
-        assert len(result) == expected_count
 
     @pytest.mark.parametrize(
         ("overlap_on", "overlap"),

@@ -275,19 +275,6 @@ class TestKeyPointsAsDetectionsKeepsFields:
         assert names == ["left", "right"]
 
 
-def test_key_points_as_detections_ignores_missing_keypoints() -> None:
-    """A [0, 0] keypoint is treated as missing and excluded from the box."""
-    key_points = _create_key_points(
-        xy=[[[0, 0], [10, 20], [30, 40]]],
-        confidence=[[0.0, 0.8, 0.6]],
-        class_id=[0],
-    )
-
-    detections = key_points.as_detections()
-
-    assert np.array_equal(detections.xyxy, np.array([[10, 20, 30, 40]]))
-
-
 def test_key_points_as_detections_uses_detection_confidence() -> None:
     """detection_confidence is preferred over the keypoint-confidence mean."""
     key_points = _create_key_points(
@@ -301,19 +288,6 @@ def test_key_points_as_detections_uses_detection_confidence() -> None:
 
     assert detections.confidence is not None
     assert np.allclose(detections.confidence, np.array([0.95], dtype=np.float32))
-
-
-def test_key_points_as_detections_selected_keypoint_indices() -> None:
-    """Only the selected keypoints contribute to the bounding box."""
-    key_points = _create_key_points(
-        xy=[[[0, 0], [10, 20], [30, 40], [100, 100]]],
-        confidence=[[0.5, 0.8, 0.6, 0.9]],
-        class_id=[0],
-    )
-
-    detections = key_points.as_detections(selected_keypoint_indices=[1, 2])
-
-    assert np.array_equal(detections.xyxy, np.array([[10, 20, 30, 40]]))
 
 
 def test_key_points_as_detections_confidence_over_selected_indices() -> None:
@@ -377,27 +351,59 @@ def test_key_points_as_detections_ignores_invisible_keypoints(
 
 
 @pytest.mark.parametrize(
-    "selected_keypoint_indices",
+    ("xy", "confidence", "as_detections_kwargs", "expected_xyxy"),
     [
-        pytest.param(np.array([0, 1]), id="numpy-array"),
-        pytest.param(iter([0, 1]), id="generator"),
-        pytest.param((0, 1), id="tuple"),
+        # A [0, 0] keypoint is treated as missing and excluded from the box.
+        pytest.param(
+            [[[0, 0], [10, 20], [30, 40]]],
+            [[0.0, 0.8, 0.6]],
+            {},
+            [[10, 20, 30, 40]],
+            id="zero-keypoint-treated-as-missing",
+        ),
+        pytest.param(
+            [[[0, 0], [10, 20], [30, 40], [100, 100]]],
+            [[0.5, 0.8, 0.6, 0.9]],
+            {"selected_keypoint_indices": [1, 2]},
+            [[10, 20, 30, 40]],
+            id="only-selected-keypoints-contribute",
+        ),
+        # `selected_keypoint_indices` accepts any Iterable[int] container type.
+        pytest.param(
+            [[[10, 10], [20, 20], [30, 15]]],
+            None,
+            {"selected_keypoint_indices": np.array([0, 1])},
+            [[10, 10, 20, 20]],
+            id="numpy-array-indices",
+        ),
+        pytest.param(
+            [[[10, 10], [20, 20], [30, 15]]],
+            None,
+            {"selected_keypoint_indices": iter([0, 1])},
+            [[10, 10, 20, 20]],
+            id="generator-indices",
+        ),
+        pytest.param(
+            [[[10, 10], [20, 20], [30, 15]]],
+            None,
+            {"selected_keypoint_indices": (0, 1)},
+            [[10, 10, 20, 20]],
+            id="tuple-indices",
+        ),
     ],
 )
-def test_key_points_as_detections_index_container_types(
-    selected_keypoint_indices: Iterable[int],
+def test_key_points_as_detections_boxes_contributing_keypoints(
+    xy: list[list[list[float]]],
+    confidence: list[list[float]] | None,
+    as_detections_kwargs: dict[str, Iterable[int]],
+    expected_xyxy: list[list[int]],
 ) -> None:
-    """selected_keypoint_indices accepts any Iterable[int] container type."""
-    key_points = _create_key_points(
-        xy=[[[10, 10], [20, 20], [30, 15]]],
-        class_id=[0],
-    )
+    """Box spans only present keypoints chosen by `selected_keypoint_indices`."""
+    key_points = _create_key_points(xy=xy, confidence=confidence, class_id=[0])
 
-    detections = key_points.as_detections(
-        selected_keypoint_indices=selected_keypoint_indices,
-    )
+    detections = key_points.as_detections(**as_detections_kwargs)
 
-    assert np.array_equal(detections.xyxy, np.array([[10, 10, 20, 20]]))
+    assert np.array_equal(detections.xyxy, np.array(expected_xyxy))
 
 
 def test_key_points_as_detections_empty_indices_selects_all() -> None:
