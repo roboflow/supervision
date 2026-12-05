@@ -136,7 +136,10 @@ def measure(
 
 
 def stored_mib(mask: CompactMask | np.ndarray) -> float:
-    """Return the bytes held by a mask collection in MiB, excluding Python objects."""
+    """Return the logical bytes of a mask collection in MiB, excluding Python objects.
+
+    Compact RLE buffers are counted once per mask, even when masks share one.
+    """
     if isinstance(mask, CompactMask):
         nbytes = (
             sum(rle.nbytes for rle in mask._rles)

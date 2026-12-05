@@ -46,7 +46,10 @@ class DetectionsSmoother:
           requires the `tracker_id` for each detection. Refer to
           [Roboflow Trackers](https://trackers.roboflow.com/latest/) for
           information on integrating tracking into your inference pipeline.
-        - This class is not compatible with segmentation models.
+        - Only box geometry and `confidence` are smoothed. A mask is not averaged:
+            each track keeps the mask from its most recent non-empty frame, which
+            may not align with the smoothed box. When any returned track lacks a
+            mask, the combined result has no masks.
         - When detections in a frame disagree on confidence presence — some tracks
           carry confidence scores and others do not — `confidence` is set to `None`
           for all smoothed detections in that frame.

@@ -324,7 +324,7 @@ Use NumPy-style boolean indexing: `detections[detections.class_id == 0]` for cla
 
 ### Can I filter by box aspect ratio or dimensions?
 
-Yes. Use `detections.box_aspect_ratio` for aspect ratio filtering. If you need explicit box dimensions, compute them from `detections.xyxy` as `width = detections.xyxy[:, 2] - detections.xyxy[:, 0]` and `height = detections.xyxy[:, 3] - detections.xyxy[:, 1]`.
+Yes. Use `detections.box_aspect_ratio` for aspect ratio filtering. If you need explicit box dimensions, widen the coordinates first, so narrow integer types cannot overflow: `xyxy = detections.xyxy.astype(float)`, then `width = xyxy[:, 2] - xyxy[:, 0]` and `height = xyxy[:, 3] - xyxy[:, 1]`.
 
 ### How do I remove duplicate detections (NMS) from my results?
 

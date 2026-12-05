@@ -114,8 +114,11 @@ class JSONSink:
         detections.data) has the same length as the detection count, each
         element is written to the corresponding detection row; any other value
         is broadcast to all rows.
-        NumPy scalars (e.g. ``np.int64``, ``np.float32``) are serialized as
-        JSON numbers; NumPy arrays are serialized as JSON arrays.
+        NumPy scalars such as ``np.int64`` and ``np.float32`` are serialized as
+        JSON numbers. Scalars with no Python equivalent, such as ``np.longdouble``,
+        raise ``TypeError``. NumPy arrays are serialized as JSON arrays. A
+        zero-dimensional array such as ``np.array(7)`` has no length, so it is
+        broadcast to every row and written as its single value.
         Non-finite floats (``NaN``, ``inf``, ``-inf``) are written as ``null``,
         so the file stays valid JSON for strict parsers.
 

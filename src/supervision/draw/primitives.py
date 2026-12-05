@@ -1252,7 +1252,7 @@ def draw_image(
         image: Image to draw, either a file path or an already-loaded image array.
             A 2-D grayscale image is not accepted, whether it is passed as an array
             or read from a path; convert it to BGR first, for example with
-            `cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)`. A 16-bit image read from a
+            `np.repeat(image[..., None], 3, axis=2)`. A 16-bit image read from a
             path is scaled down to the 8 bits of the scene.
         opacity: Opacity of the image to be drawn.
         rect: Rectangle specifying where to draw the image.

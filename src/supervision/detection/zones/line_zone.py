@@ -103,10 +103,14 @@ class LineZone:
             to outside.
         in_count_per_class: Number of objects of each class that have
             crossed the line from outside to inside, keyed by `class_id`
-            (`int` for classified detections, `None` for unclassified ones).
+            (`int`, or `None` for detections without a `class_id`). All detections
+            without a `class_id` share the `None` key, even when `data` gives them
+            different class names.
         out_count_per_class: Number of objects of each class that have
             crossed the line from inside to outside, keyed by `class_id`
-            (`int` for classified detections, `None` for unclassified ones).
+            (`int`, or `None` for detections without a `class_id`). All detections
+            without a `class_id` share the `None` key, even when `data` gives them
+            different class names.
 
     Example:
         ```pycon
@@ -635,6 +639,8 @@ class LineZoneAnnotator:
         Raises:
             ValueError: If `coord_transform` does not return one point per input
                 point.
+            ValueError: If OpenCV needs a copy of the frame view and its strides
+                cannot establish that its pixels occupy disjoint memory.
 
         Example:
             ```pycon
@@ -1022,8 +1028,10 @@ class LineZoneAnnotatorMulticlass:
     """Draw per-class crossing counts for one or more
     :class:`~supervision.detection.zones.line_zone.LineZone` instances.
 
-    The annotator renders a table with one row per line zone and one column per class
-    observed by the zones.
+    The annotator draws one text table that stacks the line zones vertically. Each zone
+    label is followed by `In:` and `Out:` sections with one `class: count` line per
+    class. A direction with no crossings is omitted. Counts under the `None` key are
+    labelled `None`.
     """
 
     def __init__(
@@ -1098,6 +1106,10 @@ class LineZoneAnnotatorMulticlass:
 
         Returns:
             The image with the table drawn on it.
+
+        Raises:
+            ValueError: If OpenCV needs a copy of the frame view and its strides
+                cannot establish that its pixels occupy disjoint memory.
         """
         if line_zone_labels is None:
             line_zone_labels = [f"Line {i + 1}:" for i in range(len(line_zones))]
