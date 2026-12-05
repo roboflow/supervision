@@ -417,7 +417,7 @@ def process_roboflow_result(
 
         ```
     """
-    if not roboflow_result["predictions"]:
+    if not roboflow_result.get("predictions"):
         return (
             np.empty((0, 4), dtype=np.float64),
             np.empty(0, dtype=np.float64),

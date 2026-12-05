@@ -367,7 +367,7 @@ class TestWithFusion:
     ) -> None:
         """Out-of-range `threshold` and `num_models` raise `ValueError`."""
         with pytest.raises(ValueError, match=match):
-            _pair().with_fusion(**{keyword: value})  # type: ignore[arg-type]
+            _pair().with_fusion(**{keyword: value})  # type: ignore[call-overload]
 
 
 class TestWithFusionGeometry:
@@ -1268,7 +1268,7 @@ class TestWithFusionSources:
     ) -> None:
         """Ids must be integers in `[0, num_models)`, one per detection."""
         with pytest.raises(ValueError, match=message):
-            _pair().with_fusion(**kwargs)  # type: ignore[arg-type]
+            _pair().with_fusion(**kwargs)  # type: ignore[call-overload]
 
     def test_sources_of_empty_detections_are_still_checked(self) -> None:
         """An empty input still rejects a `sources` array that is not empty."""
@@ -1482,7 +1482,7 @@ class TestWithFusionSourceWeights:
         }
 
         groups = detections.fusion_groups(**options)  # type: ignore[arg-type]
-        fused = detections.with_fusion(**options)  # type: ignore[arg-type]
+        fused = detections.with_fusion(**options)  # type: ignore[call-overload]
 
         assert groups == [[0, 1, 2, 3]]
         np.testing.assert_array_equal(np.asarray(fused.mask), [[[True, True, False]]])
@@ -1546,7 +1546,7 @@ class TestWithFusionSourceWeights:
         options.update(kwargs)
 
         with pytest.raises(ValueError, match=message):
-            _pair().with_fusion(**options)  # type: ignore[arg-type]
+            _pair().with_fusion(**options)  # type: ignore[call-overload]
 
 
 class TestFusionGroups:
@@ -1603,7 +1603,7 @@ class TestFusionGroups:
         )
 
         groups = detections.fusion_groups(**options)  # type: ignore[arg-type]
-        fused = detections.with_fusion(**options)  # type: ignore[arg-type]
+        fused = detections.with_fusion(**options)  # type: ignore[call-overload]
 
         assert len(groups) == len(fused)
         assert fused.tracker_id is not None
@@ -1819,7 +1819,7 @@ class TestDetectionsFuse:
     def test_non_detections_argument_raises_with_hint(self, argument: object) -> None:
         """A list or a positional option is rejected, naming how to unpack a list."""
         with pytest.raises(TypeError, match=r"fuse\(\*detections_list\)"):
-            Detections.fuse(Detections.empty(), argument)  # type: ignore[arg-type]
+            Detections.fuse(Detections.empty(), argument)  # type: ignore[call-overload]
 
 
 #: Two objects the seeds cover, a low second view of the first one, and a low row
@@ -1839,6 +1839,79 @@ def _assert_same_detections(first: Detections, second: Detections) -> None:
     assert first.data.keys() == second.data.keys()
     for key in first.data:
         np.testing.assert_array_equal(first.data[key], second.data[key])
+
+
+class TestReturnGroups:
+    """`return_groups` gives the fused detections and their groups from one run."""
+
+    @pytest.mark.parametrize("kind", _GEOMETRIES)
+    @pytest.mark.parametrize(
+        "can_seed",
+        [
+            pytest.param(None, id="every-row-seeds"),
+            pytest.param((True, False, False), id="one-seed"),
+            pytest.param((False, False, False), id="no-seed"),
+        ],
+    )
+    def test_equals_the_two_separate_calls(
+        self, kind: str, can_seed: tuple[bool, ...] | None
+    ) -> None:
+        """The pair is what `with_fusion` and `fusion_groups` return one by one."""
+        detections = _fusion_detections(kind, _TWO_MODELS, [0.9, 0.5, 0.7])
+        options: dict[str, Any] = {"num_models": 2, "sources": [0, 1, 0]}
+        if can_seed is not None:
+            options["can_seed"] = np.array(can_seed)
+
+        fused, groups = detections.with_fusion(return_groups=True, **options)
+
+        _assert_same_detections(fused, detections.with_fusion(**options))
+        assert groups == detections.fusion_groups(**options)
+        assert len(groups) == len(fused)
+
+    def test_clusters_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Asking for the groups does not run the clustering a second time."""
+        original = Detections._fusion_clusters
+        runs: list[int] = []
+
+        def record(detections: Detections, *args: Any) -> Any:
+            """Note every clustering run."""
+            runs.append(len(detections))
+            return original(detections, *args)
+
+        monkeypatch.setattr(Detections, "_fusion_clusters", record)
+
+        Detections.fuse(_pair(), _pair(), return_groups=True)
+
+        assert runs == [4]
+
+    def test_fuse_numbers_rows_across_all_inputs(self) -> None:
+        """Group indices run over the inputs in argument order, empty ones included."""
+        first = _fusion_detections(
+            "box", [(0, 0, 10, 10), (20, 20, 30, 30)], [0.9, 0.4]
+        )
+        second = _fusion_detections("box", [(20, 20, 30, 30)], [0.8])
+
+        fused, groups = Detections.fuse(
+            first, Detections.empty(), second, return_groups=True
+        )
+
+        assert groups == [[2, 1], [0]]
+        _assert_same_detections(
+            fused, Detections.fuse(first, Detections.empty(), second)
+        )
+
+    @pytest.mark.parametrize("entry_point", ["with_fusion", "fuse"])
+    def test_empty_input_gives_empty_groups(self, entry_point: str) -> None:
+        """Empty detections come back with an empty list of groups."""
+        empty = Detections.empty()
+
+        if entry_point == "fuse":
+            fused, groups = Detections.fuse(empty, empty, return_groups=True)
+        else:
+            fused, groups = empty.with_fusion(return_groups=True)
+
+        assert len(fused) == 0
+        assert groups == []
 
 
 class TestCanSeed:
