@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -158,9 +159,7 @@ def failing_fallback_video(
     """Make the fallback decoder fail after reading three real MPEG-4 frames."""
     source_path = tmp_path / "source.mp4"
     _write_video(source_path, list(range(10)))
-    decode_error = av.error.InvalidDataError(
-        av.error.ErrorType.INVALIDDATA.value, "test decode failure"
-    )
+    decode_error = av.error.InvalidDataError(errno.EINVAL, "test decode failure")
 
     def fail_on_fourth(frames: Iterator[av.VideoFrame]) -> Iterator[av.VideoFrame]:
         """Decode the first three frames, then raise the decoder error."""

@@ -174,7 +174,18 @@ class _VideoCapture:
 
     @property
     def error(self) -> Exception | None:
-        """Return the exception recorded while opening or decoding the video."""
+        """Return the exception recorded while opening or decoding the video.
+
+        Returns:
+            The recorded exception, or `None` if no error has been recorded.
+
+        Example:
+            ```python
+            capture = _VideoCapture("video.mp4")
+            error = capture.error
+            capture.release()
+            ```
+        """
         return self._error
 
     def _frame_count(self) -> int:

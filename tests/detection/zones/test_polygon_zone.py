@@ -16,6 +16,7 @@ from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.zones.polygon_zone import (
     _boxes_union_mask,
     _polygons_union_mask,
+    _quads_union_mask,
 )
 from tests.helpers import (
     _ConstantTransform,
@@ -2424,3 +2425,25 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
         )
 
         assert ratio_identity == pytest.approx(ratio_no_transform)
+
+
+def test_huge_sheared_quad_preserves_diagonal_boundary() -> None:
+    """A partially covering huge quadrilateral retains its diagonal boundary."""
+    # given
+    magnitude = 1e308
+    quad = np.array(
+        [
+            [
+                [-magnitude, -magnitude],
+                [magnitude, magnitude],
+                [magnitude / 2, 1.5 * magnitude],
+                [-1.5 * magnitude, -magnitude / 2],
+            ]
+        ]
+    )
+
+    # when
+    mask = _quads_union_mask(quad, (100, 100))
+
+    # then
+    assert mask.sum() == 5050

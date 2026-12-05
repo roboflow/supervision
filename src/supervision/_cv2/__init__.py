@@ -181,6 +181,17 @@ if _IS_CV2_AVAILABLE:
 
         The abort happens inside OpenCV, depends on the string and kills the whole
         process, so no input check can tell which negative scales are safe.
+
+        Args:
+            font_scale: Scale passed to OpenCV text layout.
+
+        Raises:
+            ValueError: If the scale is negative with OpenCV 5.0.
+
+        Example:
+            ```python
+            _reject_aborting_text_scale(1.0)
+            ```
         """
         if _NEGATIVE_TEXT_SCALE_ABORTS and font_scale < 0:
             raise ValueError(
@@ -190,7 +201,25 @@ if _IS_CV2_AVAILABLE:
             )
 
     def getTextSize(text: str, fontFace: int, fontScale: float, thickness: int) -> Any:
-        """Measure text like `cv2.getTextSize`, rejecting scales that abort OpenCV."""
+        """Measure text while rejecting scales that can abort OpenCV.
+
+        Args:
+            text: Text to measure.
+            fontFace: OpenCV font identifier.
+            fontScale: Font scale factor.
+            thickness: Stroke thickness.
+
+        Returns:
+            OpenCV's text size and baseline.
+
+        Raises:
+            ValueError: If the scale is negative with OpenCV 5.0.
+
+        Example:
+            ```python
+            size, baseline = getTextSize("Hello", FONT_HERSHEY_SIMPLEX, 1.0, 1)
+            ```
+        """
         _reject_aborting_text_scale(fontScale)
         return _native_get_text_size(text, fontFace, fontScale, thickness)
 
@@ -205,7 +234,30 @@ if _IS_CV2_AVAILABLE:
         lineType: int = LINE_8,
         bottomLeftOrigin: bool = False,
     ) -> Any:
-        """Draw text like `cv2.putText`, rejecting scales that abort OpenCV."""
+        """Draw text in place while rejecting scales that can abort OpenCV.
+
+        Args:
+            img: Image to modify.
+            text: Text to draw.
+            org: Text origin in pixels.
+            fontFace: OpenCV font identifier.
+            fontScale: Font scale factor.
+            color: Text color.
+            thickness: Stroke thickness.
+            lineType: OpenCV line type.
+            bottomLeftOrigin: Whether the origin is at the image's bottom left.
+
+        Returns:
+            The image with text drawn in place.
+
+        Raises:
+            ValueError: If the scale is negative with OpenCV 5.0.
+
+        Example:
+            ```python
+            putText(image, "Hello", (0, 20), FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 0))
+            ```
+        """
         _reject_aborting_text_scale(fontScale)
         return _native_put_text(
             img,

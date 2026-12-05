@@ -7,7 +7,11 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
-- With the PyAV fallback, `sv.get_video_frames_generator` and `sv.process_video` now raise `RuntimeError` when the decoder reports an error, with the original error in the exception cause chain. ([#3160](https://github.com/roboflow/supervision/pull/3160))
+- `sv.scale_image` preserves exactly represented fractional dimensions just below an integer instead of rounding them up, and accepts fractional NumPy scalar factors with NumPy 1.x. ([#3160](https://github.com/roboflow/supervision/pull/3160))
+
+- `sv.PolygonZone.occupancy_ratio` preserves the pixel boundary of a transformed box even when its finite coordinates are too large for pixel-sized differences in `float64`. ([#3160](https://github.com/roboflow/supervision/pull/3160))
+
+- With the PyAV fallback, `sv.get_video_frames_generator` and `sv.process_video` now raise `RuntimeError` when the capture records a decoder error while seeking, reading, or skipping frames, with the original error in the exception cause chain. Decoder errors during a separate frame-count scan can still propagate directly. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
 - With the OpenCV 5.0 backend, a negative `text_scale` now raises `ValueError` in `sv.draw_text` and annotators that pass label text to OpenCV, preventing a possible Python process abort. The guard applies only to OpenCV 5.0. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 

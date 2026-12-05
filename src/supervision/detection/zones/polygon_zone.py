@@ -1,5 +1,6 @@
 from collections import Counter
 from collections.abc import Iterable
+from fractions import Fraction
 from typing import Any, cast
 
 import numpy as np
@@ -181,6 +182,15 @@ def _quad_row_spans(
         exact_x = low_x + (sample_y - low_y) * run_x / rise_or_one
         bounded_x = low_x + (sample_y - low_y) / rise_or_one * run_x
     crossing_x = np.where(np.isfinite(exact_x), exact_x, bounded_x)
+    # At this magnitude binary64 cannot retain a one-pixel row offset. Compute
+    # affected crossings exactly before clipping, so cancellation cannot move a
+    # boundary across the canvas. Ordinary coordinates keep the vectorized path.
+    large_edge = np.maximum(np.abs(start), np.abs(end)).max(axis=1) >= 2**52
+    for row_index, edge_index in zip(*np.nonzero(active & large_edge)):
+        x0, y0 = (Fraction(float(value)) for value in start[edge_index])
+        x1, y1 = (Fraction(float(value)) for value in end[edge_index])
+        x = x0 + (int(rows[row_index]) + 1 - y0) * (x1 - x0) / (y1 - y0)
+        crossing_x[row_index, edge_index] = max(0, min(width, x // 1))
     crossings = np.where(active, crossing_x, np.inf)
     crossings.sort(axis=1)
     # Even-odd: the interior lies between the 1st and 2nd and the 3rd and 4th

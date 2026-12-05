@@ -25,7 +25,21 @@ logger = _get_logger(__name__)
 
 
 def _raise_on_decode_error(video: cv2.VideoCapture, source_path: str) -> None:
-    """Raise a stored fallback decoder error after a capture operation fails."""
+    """Raise a stored fallback decoder error after a capture operation fails.
+
+    Args:
+        video: Capture whose last operation failed.
+        source_path: Path used to identify the video in an error message.
+
+    Raises:
+        RuntimeError: If the fallback capture recorded an error.
+
+    Example:
+        ```python
+        if not capture.grab():
+            _raise_on_decode_error(capture, source_path)
+        ```
+    """
     if isinstance(video, _VideoCapture):
         error = video.error
         if error is not None:

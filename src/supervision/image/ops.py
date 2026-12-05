@@ -384,7 +384,7 @@ def _scaled_image_dimension(size: int, scale_factor: float) -> int:
     if (
         isinstance(scaled, float)
         and not scaled.is_integer()
-        and Fraction(size) * Fraction(scale_factor) != Fraction(scaled)
+        and Fraction(size) * Fraction(float(scale_factor)) != Fraction(scaled)
     ):
         scaled = math.nextafter(scaled, math.inf)
     return max(1, int(scaled))
