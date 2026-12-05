@@ -3367,7 +3367,7 @@ class Detections:
                 after validating the `overlap_on` value.
 
         Raises:
-            ValueError: If `confidence` is None and class_agnostic is False.
+            ValueError: If `confidence` is None or contains NaN.
             ValueError: If `class_id` is None and class_agnostic is False.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.
@@ -3447,7 +3447,7 @@ class Detections:
                 after validating the `overlap_on` value.
 
         Raises:
-            ValueError: If `confidence` is None.
+            ValueError: If `confidence` is None or contains NaN.
             ValueError: If `class_id` is None and class_agnostic is False.
             ValueError: If `sigma` is not greater than `0`.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
@@ -3561,7 +3561,7 @@ class Detections:
             Conflicting class heading capabilities are rejected.
 
         Raises:
-            ValueError: If `confidence` is None.
+            ValueError: If `confidence` is None or contains NaN.
             ValueError: If `class_id` is None and class_agnostic is False.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.

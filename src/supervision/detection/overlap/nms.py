@@ -130,6 +130,13 @@ def _array_kernel_deprecation(replacement: str, note: str = "") -> str:
     return " ".join(part for part in (template, _CLASSLESS_ARRAY_NOTE, note) if part)
 
 
+def _validate_nms_confidence(scores: npt.NDArray[np.number]) -> None:
+    """Reject NaN confidence before ranking detections."""
+    # Self-comparison detects NaN even in object arrays of numeric scores.
+    if np.not_equal(scores, scores).any():
+        raise ValueError("confidence must not contain NaN.")
+
+
 def _mask_non_max_suppression(
     predictions: npt.NDArray[np.floating],
     masks: npt.NDArray[Any] | CompactMask,
@@ -154,17 +161,11 @@ def _mask_non_max_suppression(
         A boolean array, `True` for each prediction that survives.
     """
     _validate_iou_threshold(iou_threshold)
-    rows, columns = predictions.shape
-
-    if columns == 5:
-        predictions = np.c_[predictions, np.zeros(rows)]
-
-    sort_index = predictions[:, 4].argsort()[::-1]
-    predictions = predictions[sort_index]
+    sort_index, _, categories = _prepare_predictions_for_nms(predictions)
     masks = masks[sort_index]
 
     ious = mask_iou_batch(masks, masks, overlap_metric)
-    categories = predictions[:, 5]
+    rows = len(predictions)
 
     keep = np.ones(rows, dtype=bool)
     for row_idx in range(rows):
@@ -198,7 +199,11 @@ def mask_non_max_suppression(
     overlap_metric: OverlapMetric = OverlapMetric.IOU,
     mask_dimension: int = 640,
 ) -> npt.NDArray[np.bool_]:
-    """Perform Non-Maximum Suppression (NMS) on segmentation predictions."""
+    """Perform Non-Maximum Suppression (NMS) on segmentation predictions.
+
+    Raises:
+        ValueError: If any confidence score is NaN.
+    """
     return void(  # type: ignore[no-any-return]
         predictions, masks, iou_threshold, overlap_metric, mask_dimension
     )
@@ -231,17 +236,10 @@ def _mask_soft_non_max_suppression(
         The decayed confidence scores, in the order of `predictions`.
     """
     _validate_sigma(sigma)
-    rows, columns = predictions.shape
-
-    if columns == 5:
-        predictions = np.c_[predictions, np.zeros(rows)]
-
-    sort_index = predictions[:, 4].argsort()[::-1]
-    predictions = predictions[sort_index]
+    sort_index, predictions, categories = _prepare_predictions_for_nms(predictions)
     masks = masks[sort_index]
 
     ious = mask_iou_batch(masks, masks, overlap_metric)
-    categories = predictions[:, 5]
 
     decayed = _soft_nms_decay_from_iou_matrix(
         ious, categories, predictions[:, 4], sigma
@@ -267,7 +265,11 @@ def mask_soft_non_max_suppression(
     overlap_metric: OverlapMetric = OverlapMetric.IOU,
     mask_dimension: int = 640,
 ) -> npt.NDArray[np.floating]:
-    """Perform Soft Non-Maximum Suppression (Soft-NMS) on segmentation predictions."""
+    """Perform Soft Non-Maximum Suppression (Soft-NMS) on segmentation predictions.
+
+    Raises:
+        ValueError: If any confidence score is NaN.
+    """
     return void(  # type: ignore[no-any-return]
         predictions, masks, sigma, overlap_metric, mask_dimension
     )
@@ -278,6 +280,7 @@ def _sort_for_nms(
     categories: npt.NDArray[np.number] | None,
 ) -> tuple[npt.NDArray[np.int_], npt.NDArray[np.number]]:
     """Sort indices by descending score and align category IDs for NMS."""
+    _validate_nms_confidence(scores)
     sort_index = np.flip(scores.argsort())
     if categories is None:
         sorted_categories: npt.NDArray[np.number] = np.zeros(len(scores), dtype=np.intp)
@@ -297,7 +300,9 @@ def _prepare_predictions_for_nms(
     rows, columns = predictions.shape
     if columns == 5:
         predictions = np.c_[predictions, np.zeros(rows)]
-    sort_index = np.flip(predictions[:, 4].argsort())
+    scores = predictions[:, 4]
+    _validate_nms_confidence(scores)
+    sort_index = np.flip(scores.argsort())
     predictions = predictions[sort_index]
     categories = predictions[:, 5]
     return sort_index, predictions, categories
@@ -447,7 +452,11 @@ def box_non_max_suppression(
     iou_threshold: float = 0.5,
     overlap_metric: OverlapMetric = OverlapMetric.IOU,
 ) -> npt.NDArray[np.bool_]:
-    """Perform Non-Maximum Suppression (NMS) on object detection predictions."""
+    """Perform Non-Maximum Suppression (NMS) on object detection predictions.
+
+    Raises:
+        ValueError: If any confidence score is NaN.
+    """
     return void(predictions, iou_threshold, overlap_metric)  # type: ignore[no-any-return]
 
 
@@ -521,8 +530,11 @@ def box_soft_non_max_suppression(
     sigma: float = 0.5,
     overlap_metric: OverlapMetric = OverlapMetric.IOU,
 ) -> npt.NDArray[np.floating]:
-    """Perform Soft Non-Maximum Suppression (Soft-NMS) on object detection
-    predictions."""
+    """Perform Soft Non-Maximum Suppression (Soft-NMS) on object detection predictions.
+
+    Raises:
+        ValueError: If any confidence score is NaN.
+    """
     return void(predictions, sigma, overlap_metric)  # type: ignore[no-any-return]
 
 
@@ -716,6 +728,7 @@ def mask_non_max_merge(
     Raises:
         ValueError: If `iou_threshold` is not within the closed range
             from `0` to `1`.
+        ValueError: If any confidence score is NaN.
 
     Examples:
         ```pycon
@@ -811,13 +824,14 @@ def _group_overlapping_masks_pairwise(
 
 
 def _non_max_merge_by_categories(
-    row_count: int,
+    scores: npt.NDArray[np.number],
     categories: npt.NDArray[np.number] | None,
     group_within: Callable[[npt.NDArray[np.int_]], list[list[int]]],
 ) -> list[list[int]]:
-    """Dispatch NMM grouping per category and map indices back globally."""
+    """Validate confidence and map NMM groups from local to global indices."""
+    _validate_nms_confidence(scores)
     if categories is None:
-        global_indices = np.arange(row_count, dtype=int)
+        global_indices = np.arange(len(scores), dtype=int)
         return [
             global_indices[group].tolist() for group in group_within(global_indices)
         ]
@@ -849,7 +863,7 @@ def _non_max_merge_per_category(
     instead of per-category iteration.
     """
     categories = None if predictions.shape[1] == 5 else predictions[:, 5]
-    return _non_max_merge_by_categories(len(predictions), categories, group_within)
+    return _non_max_merge_by_categories(predictions[:, 4], categories, group_within)
 
 
 def _group_overlapping_box_arrays(
@@ -926,7 +940,7 @@ def _box_non_max_merge_from_arrays(
             overlap_metric=overlap_metric,
         )
 
-    return _non_max_merge_by_categories(len(boxes), categories, group_within)
+    return _non_max_merge_by_categories(scores, categories, group_within)
 
 
 def box_non_max_merge(
@@ -954,6 +968,7 @@ def box_non_max_merge(
     Raises:
         ValueError: If `iou_threshold` is not within the closed range
             from `0` to `1`.
+        ValueError: If any confidence score is NaN.
 
     Examples:
         ```pycon
@@ -1084,7 +1099,11 @@ def oriented_box_non_max_suppression(
     iou_threshold: float = 0.5,
     overlap_metric: OverlapMetric = OverlapMetric.IOU,
 ) -> npt.NDArray[np.bool_]:
-    """Perform Non-Maximum Suppression on oriented bounding box predictions."""
+    """Perform Non-Maximum Suppression on oriented bounding box predictions.
+
+    Raises:
+        ValueError: If any confidence score is NaN.
+    """
     return void(  # type: ignore[no-any-return]
         predictions, oriented_boxes, iou_threshold, overlap_metric
     )
@@ -1141,7 +1160,11 @@ def oriented_box_soft_non_max_suppression(
     sigma: float = 0.5,
     overlap_metric: OverlapMetric = OverlapMetric.IOU,
 ) -> npt.NDArray[np.floating]:
-    """Perform Soft Non-Maximum Suppression on oriented bounding box predictions."""
+    """Perform Soft Non-Maximum Suppression on oriented bounding box predictions.
+
+    Raises:
+        ValueError: If any confidence score is NaN.
+    """
     return void(  # type: ignore[no-any-return]
         predictions, oriented_boxes, sigma, overlap_metric
     )
@@ -1217,6 +1240,7 @@ def oriented_box_non_max_merge(
         ValueError: If ``predictions`` and ``oriented_boxes`` have
             mismatched lengths.
         ValueError: If ``predictions`` or ``oriented_boxes`` has an invalid shape.
+        ValueError: If any confidence score is NaN.
 
     Examples:
         ```pycon

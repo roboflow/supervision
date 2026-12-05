@@ -2,11 +2,14 @@
 
 from collections.abc import Callable
 from contextlib import ExitStack as DoesNotRaise
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
+import supervision as sv
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection import core
 from supervision.detection.core import (
@@ -39,7 +42,35 @@ def test_legacy_overlap_kernel_is_direct_alias(name: str) -> None:
 
 
 class TestDetectionsOverlapValidation:
-    """`with_nms` and `with_nmm` require confidence and class IDs by default."""
+    """Validate confidence and class IDs for suppression and merging."""
+
+    @pytest.mark.parametrize("kind", ["box", "dense-mask", "compact-mask", "obb"])
+    @pytest.mark.parametrize("class_agnostic", [False, True])
+    @pytest.mark.parametrize("method", ["with_nms", "with_soft_nms", "with_nmm"])
+    def test_rejects_nan_confidence(
+        self, method: str, kind: str, class_agnostic: bool
+    ) -> None:
+        """A NaN confidence raises for overlapping detections in either class mode."""
+        rectangles = [[0, 0, 10, 10], [0, 0, 10, 10]]
+        detections = replace(
+            _make_rectangle_detections(kind, rectangles),
+            confidence=np.array([np.nan, 0.8]),
+        )
+
+        with pytest.raises(ValueError, match=r"(?i)confidence.*nan|nan.*confidence"):
+            getattr(detections, method)(class_agnostic=class_agnostic)
+
+    @pytest.mark.parametrize("method", ["with_nms", "with_soft_nms", "with_nmm"])
+    def test_keeps_infinite_confidences_for_disjoint_boxes(self, method: str) -> None:
+        """Disjoint detections retain both signs of infinity in their confidence."""
+        rectangles = [[0, 0, 10, 10], [10, 0, 20, 10]]
+        detections = _make_rectangle_detections("box", rectangles)
+        detections.confidence = np.array([-np.inf, np.inf])
+
+        result: Detections = getattr(detections, method)()
+
+        assert result.confidence is not None
+        np.testing.assert_array_equal(np.sort(result.confidence), [-np.inf, np.inf])
 
     @pytest.mark.parametrize(
         "method",
@@ -74,6 +105,37 @@ class TestDetectionsOverlapValidation:
 
         with pytest.raises(ValueError, match="Detections class_id must be given"):
             getattr(detections, method)(threshold=0.5)
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+@pytest.mark.parametrize("columns", [5, 6])
+@pytest.mark.parametrize(
+    "algorithm", ["non_max_suppression", "soft_non_max_suppression", "non_max_merge"]
+)
+@pytest.mark.parametrize(
+    ("geometry", "extra_args"),
+    [
+        pytest.param("box", (), id="box"),
+        pytest.param("mask", (np.ones((1, 10, 10), dtype=bool),), id="mask"),
+        pytest.param(
+            "oriented_box",
+            (np.array([[[0, 0], [10, 0], [10, 10], [0, 10]]], dtype=np.float32),),
+            id="oriented-box",
+        ),
+    ],
+)
+def test_array_overlap_rejects_nan_confidence(
+    algorithm: str,
+    geometry: str,
+    extra_args: tuple[npt.NDArray[Any], ...],
+    columns: int,
+) -> None:
+    """A NaN confidence raises even for a single prediction with or without a class."""
+    predictions = np.array([[0, 0, 10, 10, np.nan, 0]])[:, :columns]
+    kernel = getattr(sv, f"{geometry}_{algorithm}")
+
+    with pytest.raises(ValueError, match=r"(?i)confidence.*nan|nan.*confidence"):
+        kernel(predictions, *extra_args)
 
 
 def _masked_edge_touching_obb_detections() -> Detections:
