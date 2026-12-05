@@ -7,19 +7,20 @@ timing reports frame size, detection count, mask area ratio, and
 ``MaskAnnotator`` speedup from ROI-only blending.
 
 Run with:
-    uv run python examples/compact_mask/benchmark.py
+    uv run --with-requirements examples/compact_mask/requirements.txt \\
+        python examples/compact_mask/benchmark.py
 
 ``--section`` selects what runs: ``matrix`` is the synthetic dense-vs-compact
 scenario matrix, ``yolo`` measures ``DetectionDataset.from_yolo`` loading with and
-without ``compact_masks=True``, and ``all`` (default) runs both. For example,
-``uv run python examples/compact_mask/benchmark.py --section yolo`` skips the matrix.
+without ``compact_masks=True``, and ``all`` (default) runs both. Append
+``--section yolo`` to the command above to skip the matrix.
 
 No GPU or real model is required — everything is synthesized with NumPy.
 Mask complexity is controlled by ``num_vertices``: random polygons with more
 vertices produce jaggier boundaries and more RLE runs per row.
 
 The YOLO section generates 16 images with 8 small polygons each using the
-``vision-synth`` package (``uv run --with vision-synth python ...``), loads them in
+``vision-synth`` package (listed in ``requirements.txt``), loads them in
 three fresh processes per mode, and reports mask buffer bytes, load time and peak RSS.
 Peak RSS comes from the POSIX ``resource`` module, so that section is skipped on
 platforms without it, such as Windows. Peak RSS includes interpreter, import and input
@@ -35,7 +36,6 @@ import gc
 import importlib.util
 import json
 import math
-import shutil
 import statistics
 import subprocess
 import sys
@@ -74,10 +74,8 @@ except ImportError:  # Windows has no POSIX resource module
 
 # Width of the summary table; section rules and tables share it so they line up.
 REPORT_WIDTH = 258
-console = Console(
-    width=min(REPORT_WIDTH, shutil.get_terminal_size((REPORT_WIDTH, 24)).columns),
-    force_terminal=True,
-)
+# Fixed width: a narrow terminal wraps the lines, while clamping cut summary columns.
+console = Console(width=REPORT_WIDTH, force_terminal=True)
 
 REPETITIONS = 4
 # How many reps to run concurrently in time_reps. Each thread times itself
@@ -1286,8 +1284,8 @@ def run_yolo_loading(strict: bool = False) -> None:
     if importlib.util.find_spec("synth_datasets") is None:
         message = (
             "YOLO loading section needs the 'vision-synth' package; run it with "
-            "`uv run --with vision-synth python examples/compact_mask/benchmark.py "
-            "--section yolo`."
+            "`uv run --with-requirements examples/compact_mask/requirements.txt "
+            "python examples/compact_mask/benchmark.py --section yolo`."
         )
         if strict:
             raise SystemExit(message)
