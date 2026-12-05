@@ -405,10 +405,10 @@ def test_xyxy_to_xcycarh(xyxy: np.ndarray, expected_result: np.ndarray) -> None:
         ),
     ],
 )
-def test_xyxy_to_xcycarh_keeps_exact_integer_measurements(
+def test_xyxy_to_xcycarh_measures_integer_boxes_without_overflow(
     dtype: type[np.integer], box: list[int], expected: list[float]
 ) -> None:
-    """Extreme integer boxes yield exact centers, aspect ratios and heights."""
+    """Extreme integer boxes never overflow or wrap; results round once to float64."""
     boxes: npt.NDArray[Any] = np.array([box], dtype=dtype)
 
     result = xyxy_to_xcycarh(boxes)
@@ -1368,8 +1368,10 @@ def test_polygon_to_mask_accepts_list_of_vertices() -> None:
         pytest.param(np.array([[3, 3], [5, 5]]), id="two-vertices"),
     ],
 )
-def test_polygon_to_mask_without_area_returns_zeros(polygon: Any) -> None:
-    """Empty or degenerate polygons return an all-zero mask of the requested size."""
+def test_polygon_to_mask_with_fewer_than_three_vertices_returns_zeros(
+    polygon: Any,
+) -> None:
+    """Polygons of fewer than three vertices return an all-zero mask of that size."""
     mask = polygon_to_mask(polygon, resolution_wh=(8, 8))
     assert mask.shape == (8, 8)
     assert mask.dtype == np.uint8
@@ -1476,10 +1478,10 @@ def _region_mask(
         ),
     ],
 )
-def test_mask_to_polygons_returns_one_polygon_per_contour(
+def test_mask_to_polygons_returns_one_polygon_per_contour_of_three_points(
     mask: npt.NDArray[np.bool_], expected_count: int
 ) -> None:
-    """Each mask contour becomes one (N, 2) polygon in returned list."""
+    """Each contour of at least three points becomes one (N, 2) polygon."""
     result = mask_to_polygons(mask)
 
     assert isinstance(result, list)

@@ -849,10 +849,12 @@ class Detections:
                     each prediction encodes its mask:
 
                     - Native size-matched COCO-RLE (the RLE `size` equals the
-                      image size) is **cropped to the detector bounding box**
-                      (`xyxy`). For instance-segmentation models the detector
-                      box may not tightly bound the mask, so pixels beyond the
-                      box boundary are silently dropped.
+                      image size) with sides at most 32768 pixels is **cropped
+                      to the detector bounding box** (`xyxy`). For instance-
+                      segmentation models the detector box may not tightly bound
+                      the mask, so pixels beyond the box boundary are silently
+                      dropped. Larger grids are decoded densely and compacted
+                      full-frame without a box crop.
                     - Polygon-derived masks (`points`) are cropped to the
                       axis-aligned bounds of their rounded vertices, clipped
                       to the image. Every filled polygon pixel is retained.
@@ -3311,7 +3313,9 @@ class Detections:
     ) -> npt.NDArray[np.floating]:
         """Stack xyxy + confidence (+ class_id) for NMS/NMM/Soft-NMS dispatch.
 
-        Callers must already have verified `self.confidence is not None`.
+        Integer class IDs are stacked as their dense ranks, which the kernels compare
+        exactly as they would the IDs, while the stacked dtype stays the one the IDs
+        give. Callers must already have verified `self.confidence is not None`.
         """
         categories = self._resolve_nms_categories(class_agnostic, operation_name)
         confidence = cast(np.ndarray, self.confidence).reshape(-1, 1)
@@ -3320,10 +3324,13 @@ class Detections:
                 npt.NDArray[np.floating],
                 np.hstack((self.xyxy, confidence)),
             )
-        return cast(
-            npt.NDArray[np.floating],
-            np.hstack((self.xyxy, confidence, categories.reshape(-1, 1))),
-        )
+        predictions = np.hstack((self.xyxy, confidence, categories.reshape(-1, 1)))
+        if np.issubdtype(categories.dtype, np.integer):
+            # Float64 rounds 64-bit IDs above 2**53, so distinct classes could
+            # compare equal. Ranks stay below the detection count and below the
+            # distinct values of the ID dtype, so the stacked float holds them.
+            predictions[:, -1] = np.unique(categories, return_inverse=True)[1]
+        return cast(npt.NDArray[np.floating], predictions)
 
     def with_nms(
         self,
@@ -3398,8 +3405,11 @@ class Detections:
         Unlike :meth:`~supervision.detection.core.Detections.with_nms`, which
         discards overlapping detections outright,
         Soft-NMS keeps every detection and instead rescales its confidence by
-        `score *= exp(-overlap**2 / sigma)` for each higher-scoring, same-category
-        overlap. The selected `overlap_metric` supplies the overlap value and
+        `score *= exp(-overlap**2 / sigma)` for each same-category detection with
+        positive overlap that is selected before it. Detections are selected one
+        at a time by highest current score, so of two equal scores the one
+        selected first decays the other. The selected `overlap_metric` supplies
+        the overlap value and
         defaults to IoU. By default (`score_threshold=None`) nothing is dropped — the
         method only rescales confidence, despite the "suppression" name; pass
         `score_threshold` to additionally filter the decayed scores into a real
@@ -3654,7 +3664,8 @@ class Detections:
         Unlike :meth:`~supervision.detection.core.Detections.with_nms`, which
         discards overlapping detections, and
         :meth:`~supervision.detection.core.Detections.with_nmm`, which unions
-        their boxes, WBF replaces each cluster of
+        their boxes (for native oriented boxes it keeps the highest-confidence
+        observed box instead), WBF replaces each cluster of
         overlapping detections with one detection whose box is the
         confidence-weighted average of the cluster and whose confidence is the
         cluster's mean confidence. By default every detection contributes, which
@@ -3708,8 +3719,9 @@ class Detections:
         corners go to `data["xyxyxyxy"]` in the input's layout (`(N, 4, 2)` or
         `(N, 8)`) as float64, and `xyxy` is their envelope. A singleton cluster
         keeps its seed's corners and `xyxy` to the precision of their
-        output dtypes. Its overlap is computed from the rotated polygons
-        in float32, so a detection whose overlap sits
+        output dtypes. Its overlap is computed from the rotated polygons after
+        rounding their local corner coordinates to float32, so a detection
+        whose overlap sits
         within rounding of `threshold` can cluster differently from the
         axis-aligned path.
 

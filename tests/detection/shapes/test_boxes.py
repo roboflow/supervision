@@ -884,13 +884,17 @@ def test_obb_polygon_area_is_exact_at_large_origins(
     height: int,
     expected: float,
 ) -> None:
-    """Area of integer boxes stays exact at large coordinate origins."""
+    """Area of integer boxes stays exact at large coordinate origins.
+
+    The corners start at the far corner, so the offsets from the first corner are
+    negative and unsigned inputs must avoid wrapping.
+    """
     corners = np.array(
         [
-            [x_origin, y_origin],
-            [x_origin + width, y_origin],
             [x_origin + width, y_origin + height],
             [x_origin, y_origin + height],
+            [x_origin, y_origin],
+            [x_origin + width, y_origin],
         ],
         dtype=dtype,
     )

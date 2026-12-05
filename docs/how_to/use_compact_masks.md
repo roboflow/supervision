@@ -145,9 +145,9 @@ assert isinstance(detections.mask, CompactMask)
 
     With `compact_masks=True`, the crop depends on how each prediction encodes its mask:
 
-    - Native COCO-RLE masks whose `size` matches the image are cropped to the detector bounding box (`xyxy`). Pixels outside the box are silently dropped.
+    - Native COCO-RLE masks whose `size` matches the image and whose sides are at most 32768 pixels are cropped to the detector bounding box (`xyxy`). Pixels outside the box are silently dropped. Larger grids are decoded densely and compacted full-frame without a box crop.
     - Polygon masks (`points`) are cropped to the bounds of their rounded vertices, clipped to the image. Every filled polygon pixel is kept.
-    - COCO-RLE masks of another size are resized directly in RLE space and kept full-frame, without a box crop.
+    - COCO-RLE masks of another size are kept full-frame without a box crop. They are resized directly in RLE space when the RLE grid and image sides are at most 32768 pixels; otherwise they are decoded and resized densely before compaction.
 
     Only the first path drops pixels that the dense decode keeps. For RLE masks that extend beyond the reported bounding box, use the default `compact_masks=False` (dense decode) to keep the pixels outside the box. Size-mismatched RLE is resized with nearest-neighbor sampling on both paths, so downsampling can drop foreground pixels with either setting.
 
