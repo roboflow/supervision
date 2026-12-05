@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- Added `return_groups` to `sv.Detections.with_fusion` and `sv.Detections.fuse`: with `True`, they return the fused detections together with the input rows behind each one, as `sv.Detections.fusion_groups` lists them, from one clustering run instead of two. It is `False` by default. ([#3157](https://github.com/roboflow/supervision/pull/3157))
+
 - Weighted Box Fusion of axis-aligned boxes in `sv.Detections.with_fusion`, `sv.Detections.fusion_groups` and `sv.Detections.fuse` is faster, and returns the same results bit for bit. With `can_seed`, it also skips the work for a class in which no detection may seed, whose detections are all left out anyway; this applies to boxes, oriented boxes and masks. On 8-view test-time augmentation passes of RF-DETR Nano on 12 COCO images, `sv.Detections.fuse` took 0.8 ms instead of 2.2 ms per image with `can_seed` at score threshold 0.5, and 19 ms instead of 29 ms at 0.001, on one machine. ([#3155](https://github.com/roboflow/supervision/pull/3155))
 
 - **Breaking**: removed the APIs scheduled for removal in `0.33.0`. `sv.mask_non_max_merge` no longer accepts `mask_dimension`, and `overlap_metric` is keyword-only. `sv.DetectionDataset` no longer accepts `images` as a `Dict[str, np.ndarray]` and raises `TypeError`; pass a list of image paths instead. `sv.ClassificationDataset` is not affected. See [deprecated](deprecated.md). ([#3154](https://github.com/roboflow/supervision/pull/3154))
