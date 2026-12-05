@@ -344,26 +344,6 @@ class TestCompactMaskRowSelection:
                 ),
             ),
             pytest.param(
-                np.array([[0], [2]]),
-                DeprecationWarning,
-                "Conversion of an array with ndim > 0 to a scalar",
-                id="two-dimensional-int-numpy-deprecation",
-                marks=pytest.mark.skipif(
-                    not "1.25.0" <= _NUMPY_VERSION < "2.4.0",
-                    reason="NumPy deprecated this conversion from 1.25 through 2.3",
-                ),
-            ),
-            pytest.param(
-                np.array([[0], [2]]),
-                TypeError,
-                "only 0-dimensional arrays",
-                id="two-dimensional-int-type-error",
-                marks=pytest.mark.skipif(
-                    _NUMPY_VERSION < "2.4.0",
-                    reason="NumPy permits this scalar conversion before 2.4",
-                ),
-            ),
-            pytest.param(
                 5, IndexError, "index 5 is out of bounds", id="row-out-of-range"
             ),
         ],
@@ -377,20 +357,25 @@ class TestCompactMaskRowSelection:
         with pytest.raises(error, match=match):
             original[cast(Index1D, index)]
 
-    @pytest.mark.skipif(
-        _NUMPY_VERSION >= "1.25.0", reason="NumPy deprecated this scalar conversion"
+    @pytest.mark.parametrize(
+        "index",
+        [
+            pytest.param(np.array([[0], [2]]), id="integer-array"),
+            pytest.param(np.array([[True], [False], [True]]), id="boolean-array"),
+            pytest.param([[0], [2]], id="nested-integer-list"),
+            pytest.param([[True], [False], [True]], id="nested-boolean-list"),
+            pytest.param([[0], [1, 2]], id="ragged-integer-list"),
+            pytest.param(np.empty((0, 1, 1), dtype=int), id="empty-three-dimensional"),
+        ],
     )
-    def test_column_indices_select_rows_with_nested_offsets(self) -> None:
-        """A two-dimensional integer index currently keeps an extra offset axis."""
+    def test_rejects_multidimensional_indices(self, index: object) -> None:
+        """Row index arrays and lists must be one-dimensional."""
         original = _compact_masks()
-        index = np.array([[0], [2]])
-        expected_offsets = np.array([[[1, 0]], [[4, 3]]])
 
-        result = original[index]
-
-        assert isinstance(result, CompactMask)
-        assert len(result) == 2
-        np.testing.assert_array_equal(result.offsets, expected_offsets)
+        with pytest.raises(
+            IndexError, match="CompactMask row index arrays must be one-dimensional"
+        ):
+            original[cast(Index1D, index)]
 
 
 class TestKeyPointsRowSelection:

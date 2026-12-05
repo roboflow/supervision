@@ -835,13 +835,13 @@ def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
 
     Args:
         counts: COCO compressed counts (``str`` or ``bytes``), or uncompressed
-            integer run lengths.
+            whole run lengths.
 
     Returns:
         One-dimensional ``int32`` run-length array.
 
     Raises:
-        ValueError: If counts cannot be decoded into non-negative run lengths.
+        ValueError: If counts cannot be decoded into non-negative whole run lengths.
 
     Examples:
         ```pycon
@@ -860,7 +860,24 @@ def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
             decoded_counts = _delta_decode(_base48_decode(counts))
             counts_arr = np.array(decoded_counts, dtype=np.int32)
         else:
-            # Convert to int64 first, then range-check against int32 bounds before
+            # Validate floats before an integer cast can truncate them.
+            uncast_counts = np.asarray(counts)
+            if uncast_counts.dtype.kind == "f":
+                if not np.all(
+                    np.isfinite(uncast_counts)
+                    & (uncast_counts == np.trunc(uncast_counts))
+                ):
+                    raise ValueError("COCO RLE counts must be finite whole numbers.")
+            elif uncast_counts.dtype.kind in "OSUc":
+                # Preserve the original scalar types in heterogeneous sequences.
+                if any(
+                    isinstance(count, (float, np.floating))
+                    and (not np.isfinite(count) or count != np.trunc(count))
+                    for count in np.asarray(counts, dtype=object).flat
+                ):
+                    raise ValueError("COCO RLE counts must be finite whole numbers.")
+
+            # Convert to int64, then range-check against int32 bounds before
             # narrowing. A direct int32 cast wraps silently on some numpy versions
             # and raises on others; this makes overflow detection deterministic.
             counts_arr64 = np.asarray(counts, dtype=np.int64)
@@ -1505,7 +1522,7 @@ class CompactMask:
         Args:
             rles: Sequence of COCO RLE dictionaries. Each dictionary must contain
                 ``"size"`` as ``[height, width]`` and ``"counts"`` as compressed
-                counts (``str`` or ``bytes``) or uncompressed integer run lengths.
+                counts (``str`` or ``bytes``) or uncompressed whole run lengths.
             xyxy: Bounding boxes of shape ``(N, 4)`` in ``[x1, y1, x2, y2]``
                 format, in ``image_shape`` coordinates. Max coordinates follow
                 supervision's inclusive convention. ``None`` keeps full-frame masks
@@ -2019,7 +2036,7 @@ class CompactMask:
 
         * ``int`` or 0-d integer ``ndarray`` → dense ``(H, W)`` bool array (for
           annotators, iterators).
-        * ``slice | list | ndarray`` with at least one dimension → new
+        * A slice, one-dimensional list, or one-dimensional array → new
           :class:`~supervision.detection.shapes.compact_mask.CompactMask` (for
           filtering).
 
@@ -2033,6 +2050,9 @@ class CompactMask:
             index, or a new
             :class:`~supervision.detection.shapes.compact_mask.CompactMask` for all
             other index types.
+
+        Raises:
+            IndexError: If a row index array or list has more than one dimension.
 
         Examples:
             ```pycon
@@ -2069,6 +2089,17 @@ class CompactMask:
                 self._offsets[index].copy(),
                 self._image_shape,
             )
+
+        # Reject nested selectors before boolean conversion can discard dimensions.
+        if (isinstance(index, np.ndarray) and index.ndim > 1) or (
+            isinstance(index, list)
+            and any(
+                isinstance(item, (list, tuple, range))
+                or (isinstance(item, np.ndarray) and item.ndim > 0)
+                for item in index
+            )
+        ):
+            raise IndexError("CompactMask row index arrays must be one-dimensional.")
 
         # Boolean selectors and fancy index → convert to integer positions first.
         if isinstance(index, np.ndarray) and index.dtype == bool:
