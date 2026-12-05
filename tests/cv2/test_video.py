@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from collections.abc import Iterator
+from itertools import islice
 from pathlib import Path
+from unittest.mock import patch
 
 import av
 import numpy as np
 import pytest
 from scipy import ndimage
 
-from supervision import _cv2
+from supervision import _cv2, get_video_frames_generator, process_video
 from supervision._cv2._video import (
     _mux_audio,
     _opencv_encoder_options,
@@ -146,6 +149,127 @@ def test_public_video_reader_handles_audio_before_video(
     assert info.resolution_wh == (16, 16)
     assert len(frames) == 2
     assert [float(frame.mean()) for frame in frames] == pytest.approx([20, 60], abs=4)
+
+
+@pytest.fixture
+def failing_fallback_video(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[str, av.error.InvalidDataError]:
+    """Make the fallback decoder fail after reading three real MPEG-4 frames."""
+    source_path = tmp_path / "source.mp4"
+    _write_video(source_path, list(range(10)))
+    decode_error = av.error.InvalidDataError(
+        av.error.ErrorType.INVALIDDATA.value, "test decode failure"
+    )
+
+    def fail_on_fourth(frames: Iterator[av.VideoFrame]) -> Iterator[av.VideoFrame]:
+        """Decode the first three frames, then raise the decoder error."""
+        yield from islice(frames, 3)
+        raise decode_error
+
+    class FailingCapture(_VideoCapture):
+        """Inject a failure at the PyAV iterator boundary."""
+
+        def __init__(self, source: str) -> None:
+            """Open the fallback capture and wrap its decoder iterator."""
+            super().__init__(source)
+            assert self._frames is not None
+            self._frames = fail_on_fourth(self._frames)
+
+    monkeypatch.setattr(_cv2, "VideoCapture", FailingCapture)
+    return str(source_path), decode_error
+
+
+class TestFallbackVideoDecodeError:
+    """Verify that video consumers surface stored fallback decoder errors."""
+
+    @pytest.mark.parametrize(
+        ("start", "end", "stride", "iterative_seek", "prefetch"),
+        [
+            pytest.param(0, None, 1, False, 0, id="read"),
+            pytest.param(0, 4, 4, False, 0, id="stride-grab-at-range-end"),
+            pytest.param(4, None, 1, False, 0, id="position-seek"),
+            pytest.param(4, None, 1, True, 0, id="iterative-seek"),
+            pytest.param(12, None, 1, False, 0, id="seek-past-frame-count"),
+            pytest.param(0, None, 1, False, 2, id="prefetch"),
+        ],
+    )
+    def test_frame_generator_raises(
+        self,
+        failing_fallback_video: tuple[str, av.error.InvalidDataError],
+        start: int,
+        end: int | None,
+        stride: int,
+        iterative_seek: bool,
+        prefetch: int,
+    ) -> None:
+        """Surface the original decoder error from each route through the generator."""
+        source_path, decode_error = failing_fallback_video
+        frames = get_video_frames_generator(
+            source_path,
+            start=start,
+            end=end,
+            stride=stride,
+            iterative_seek=iterative_seek,
+            prefetch=prefetch,
+        )
+
+        with patch.object(
+            _VideoCapture, "read", autospec=True, side_effect=_VideoCapture.read
+        ) as read:
+            with pytest.raises(
+                RuntimeError, match="Failed to decode video"
+            ) as exc_info:
+                list(frames)
+
+        error = exc_info.value.__cause__ if prefetch else exc_info.value
+        assert isinstance(error, RuntimeError)
+        assert error.__cause__ is decode_error
+        assert read.call_count == 4
+
+    def test_capture_read_returns_failure(
+        self, failing_fallback_video: tuple[str, av.error.InvalidDataError]
+    ) -> None:
+        """Return the OpenCV-shaped failure tuple on a direct fallback read."""
+        source_path, _ = failing_fallback_video
+        capture = _cv2.VideoCapture(source_path)
+        try:
+            assert capture.set(_cv2.CAP_PROP_POS_FRAMES, 3)
+
+            result = capture.read()
+        finally:
+            capture.release()
+
+        assert result == (False, None)
+
+    def test_process_video_raises(
+        self,
+        failing_fallback_video: tuple[str, av.error.InvalidDataError],
+        tmp_path: Path,
+    ) -> None:
+        """Surface the decoder error through the processing reader thread."""
+        source_path, decode_error = failing_fallback_video
+        target_path = str(tmp_path / "target.mp4")
+
+        with pytest.raises(RuntimeError, match="Reader thread raised") as exc_info:
+            process_video(source_path, target_path, callback=lambda frame, _: frame)
+
+        error = exc_info.value.__cause__
+        assert isinstance(error, RuntimeError)
+        assert error.__cause__ is decode_error
+
+
+def test_fallback_frame_generator_stops_at_normal_eof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Return all frames and stop normally when the fallback decoder reaches EOF."""
+    source_path = tmp_path / "source.mp4"
+    _write_video(source_path, [0, 40, 80])
+    monkeypatch.setattr(_cv2, "VideoCapture", _VideoCapture)
+
+    frames = list(get_video_frames_generator(str(source_path)))
+
+    assert len(frames) == 3
 
 
 #: Skips tests that tag a display rotation, which PyAV offers from 17.1.

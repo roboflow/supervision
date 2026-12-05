@@ -94,11 +94,16 @@ def process_video(
     Raises:
         RuntimeError: If the reader thread fails to open or decode the source
             video, raised as `RuntimeError(f"Reader thread raised: {exc!r}")`
-            from the original exception.
+            from the reader exception. A decoder error recorded by the PyAV
+            fallback is retained in the exception cause chain.
         RuntimeError: If writing a processed frame to `target_path` fails, raised
             as `RuntimeError(f"Writer thread raised: {exc!r}")` from the original
             exception. Exceptions raised by `callback` are re-raised unchanged.
         TypeError: If `callback` returns `None` instead of the processed frame.
+
+    Note:
+        If OpenCV reports a decode failure as end of stream, processing ends
+        silently.
 
     Example:
         ```python

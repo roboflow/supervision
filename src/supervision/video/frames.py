@@ -18,9 +18,18 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
+from supervision._cv2._video import _VideoCapture
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
+
+
+def _raise_on_decode_error(video: cv2.VideoCapture, source_path: str) -> None:
+    """Raise a stored fallback decoder error after a capture operation fails."""
+    if isinstance(video, _VideoCapture):
+        error = video.error
+        if error is not None:
+            raise RuntimeError(f"Failed to decode video at {source_path}") from error
 
 
 def _validate_and_setup_video(
@@ -62,9 +71,10 @@ def _validate_and_setup_video(
             for _ in range(start):
                 success = video.grab()
                 if not success:
+                    _raise_on_decode_error(video, source_path)
                     break
-        else:
-            video.set(cv2.CAP_PROP_POS_FRAMES, start)
+        elif not video.set(cv2.CAP_PROP_POS_FRAMES, start):
+            _raise_on_decode_error(video, source_path)
     except BaseException:
         try:
             video.release()
@@ -124,6 +134,9 @@ def get_video_frames_generator(
             Wrapped in `RuntimeError` when `prefetch` > 0.
         ValueError: If `stride` is less than 1, raised on first iteration.
         ValueError: If `prefetch` is negative, raised on first iteration.
+        RuntimeError: If the PyAV fallback records a decoder error while
+            seeking, reading, or skipping frames. The original error is retained
+            in the exception cause chain.
         RuntimeError: If `prefetch` is greater than 0 and the background reader
             thread encounters a decode/open error, raised as
             `RuntimeError(f"Reader thread raised: {item!r}") from item`. Errors are
@@ -133,6 +146,9 @@ def get_video_frames_generator(
             cleanup failure is logged and the original decoding error is preserved.
 
     Note:
+        If OpenCV reports a decode failure as end of stream, iteration ends
+        silently.
+
         For live camera streams, use `cv2.VideoCapture` with an integer device
         index directly.
         :func:`~supervision.video.frames.get_video_frames_generator` is designed
@@ -195,6 +211,7 @@ def get_video_frames_generator(
         while end is None or frame_position < end:
             success, frame = video.read()
             if not success:
+                _raise_on_decode_error(video, source_path)
                 break
             if frame is not None:
                 yield cast(npt.NDArray[np.uint8], frame)
@@ -204,6 +221,7 @@ def get_video_frames_generator(
             for _ in range(skip_count):
                 success = video.grab()
                 if not success:
+                    _raise_on_decode_error(video, source_path)
                     break
             frame_position += stride
     except Exception:

@@ -172,6 +172,11 @@ class _VideoCapture:
         """Return whether the underlying video file is open for reading."""
         return self._opened
 
+    @property
+    def error(self) -> Exception | None:
+        """Return the exception recorded while opening or decoding the video."""
+        return self._error
+
     def _frame_count(self) -> int:
         """Return the stream count, decoding a second handle if metadata lacks it."""
         if self._frame_count_cache is not None:

@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- With the PyAV fallback, `sv.get_video_frames_generator` and `sv.process_video` now raise `RuntimeError` when the decoder reports an error, with the original error in the exception cause chain.
+
 - With the OpenCV 5.0 backend, a negative `text_scale` now raises `ValueError` in `sv.draw_text` and annotators that pass label text to OpenCV, preventing a possible Python process abort. The guard applies only to OpenCV 5.0.
 
 - `sv.PolygonZone.occupancy_ratio` with a `coord_transform` no longer discards a sheared or perspective-mapped box solely because the difference between finite corner coordinates overflows `float64`.
