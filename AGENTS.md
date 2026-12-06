@@ -143,7 +143,6 @@ Ongoing changes stay under `## Unreleased` in `docs/changelog.md` until a releas
 2. An entry that spans several topics goes to its primary topic, with a link to the others. Never copy an entry to two pages.
 3. Add the release to the `## Releases` list in `docs/changelog.md`: version, date in italics, the topic title in bold (the H1 of the GitHub release body without its `vX.Y.Z:` prefix, if it has one), and a link to the version's tag page, `/releases/tag/<version>` under <https://github.com/roboflow/supervision/releases>. A new `X.Y.0` minor goes at the top. A patch or post release (`X.Y.Z`, `X.Y.0.postN`) is nested one level under the row of its `X.Y.0` minor, oldest first (a new patch goes last in its group), after any note lines of that minor.
 4. Empty `## Unreleased`, keeping its HTML comment.
-5. Run `uv run pre-commit run check-changelog --all-files`. It fails on an Unreleased entry without a valid topic label, a release missing from the index or with a wrong link, and a topic page that repeats a release or lists releases out of order.
 
 **Extending `Detections`**: store metadata in `detections.data` as `np.ndarray` aligned with `xyxy`; define the key as a constant in `config.py` (e.g. `CLASS_NAME_DATA_FIELD`, `ORIENTED_BOX_COORDINATES`).
 
