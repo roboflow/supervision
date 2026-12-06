@@ -107,10 +107,7 @@ from supervision.detection.shapes.converters import (
 from supervision.detection.shapes.masks import (
     calculate_masks_centroids,
 )
-from supervision.detection.shapes.native_obb import (
-    _is_native_obb_result,
-    _parse_native_obb_result,
-)
+from supervision.detection.shapes.native_obb import _try_parse_native_obb_result
 from supervision.geometry.core import Position
 from supervision.utils.internal import (
     SupervisionWarnings,
@@ -900,28 +897,18 @@ class Detections:
                 screen because the image y axis points down. The positive first-edge
                 direction is the native front axis; ordered width and height are
                 never canonicalized. Frozen capabilities are retained in
-                `metadata["class_heading"]`. Missing direction is an error.
-                A response without a `class_heading` key is parsed as ordinary
-                detections with a deprecation warning; this fallback is removed in
-                `0.36.0`.
+                `metadata["class_heading"]`. Native validation requires an
+                explicit direction capability. An `oriented-object-detection`
+                response without `class_heading` or with a native validation
+                error is parsed as ordinary detections, without ordered corners
+                or headings. Both fallbacks are deprecated in `0.33.0` and will
+                be removed in `0.36.0`.
 
-        Raises:
-            ValueError: If an `oriented-object-detection` response carries a
-                `class_heading` that is not a dict of class names to booleans, or
-                a prediction `heading` is not the boolean that its class maps to.
-            ValueError: If native `predictions` is not a list (or tuple) of
-                objects, or a native prediction lacks `class`, `class_id`,
-                `confidence`, `obb` or a non-empty string `detection_id`.
-            ValueError: If a native `class` is not a string, `obb` is not five
-                finite numbers with positive width and height, `confidence` is
-                not one finite number in `[0, 1]`, or, when every native
-                prediction carries `tracker_id`, one cannot convert to an
-                integer.
-            ValueError: If a native `class_id` is not an integer within the
-                int64 range (booleans and fractions are rejected), or one
-                `class_id` names two different classes.
-            ValueError: If a native `image` is not an object with positive
-                integer `height` and `width`.
+        Warns:
+            SupervisionWarnings: If an `oriented-object-detection` response lacks
+                `class_heading` or fails native oriented-box validation. For a
+                validation failure, the warning includes the original error and
+                the response will raise `ValueError` from `0.36.0`.
 
         Example:
             ```python
@@ -943,7 +930,12 @@ class Detections:
             roboflow_result = roboflow_result.dict(exclude_none=True, by_alias=True)
         elif hasattr(roboflow_result, "json"):
             roboflow_result = roboflow_result.json()
-        if isinstance(roboflow_result, dict) and _is_native_obb_result(roboflow_result):
+        native_obb = (
+            _try_parse_native_obb_result(roboflow_result)
+            if isinstance(roboflow_result, dict)
+            else None
+        )
+        if native_obb is not None:
             (
                 native_xyxy,
                 native_confidence,
@@ -951,7 +943,7 @@ class Detections:
                 native_tracker_id,
                 native_data,
                 native_metadata,
-            ) = _parse_native_obb_result(roboflow_result)
+            ) = native_obb
             return cls(
                 xyxy=native_xyxy,
                 confidence=native_confidence,
@@ -2316,27 +2308,10 @@ class Detections:
               mask is :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
             * Mixed dense `ndarray` +
               :class:`~supervision.detection.shapes.compact_mask.CompactMask` inputs →
-              dense masks are converted to
-              :class:`~supervision.detection.shapes.compact_mask.CompactMask` via
-              :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_dense`;
               result is :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
-              No full
+              Compact crops for dense masks follow each mask's foreground bounds and
+              preserve every true pixel, including those outside `xyxy`. No full
               `(N, H, W)` stack is allocated.
-
-              !!! warning "Lossy conversion"
-
-                  :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_dense`
-                  crops each dense mask to its detection bounding box (`xyxy`). **True
-                  pixels outside the bounding box are silently discarded.** This matches
-                  the behaviour of
-                  :meth:`~supervision.detection.core.Detections.from_inference` with
-                  `compact_masks=True`. If pixel-perfect preservation is required,
-                  ensure all inputs are already
-                  :class:`~supervision.detection.shapes.compact_mask.CompactMask` or use
-                  the all-dense path (no
-                  :class:`~supervision.detection.shapes.compact_mask.CompactMask`
-                  inputs).
-
             * All inputs carry dense `ndarray` → result is `ndarray` (backward
               compatible).
             * :meth:`~supervision.detection.core.Detections.with_nms` preserves
@@ -2434,6 +2409,7 @@ class Detections:
         xyxy = np.vstack([d.xyxy for d in detections_list])
 
         def stack_mask_or_none() -> npt.NDArray[np.generic] | CompactMask | None:
+            """Merge masks according to their input types, preserving foreground."""
             masks = [d.mask for d in detections_list]
             if all(m is None for m in masks):
                 return None
@@ -2458,7 +2434,7 @@ class Detections:
                 )
             image_shape: tuple[int, int] = next(iter(compact_image_shapes))
             compact_list: list[CompactMask] = []
-            for d, m in zip(detections_list, masks):
+            for m in masks:
                 if isinstance(m, CompactMask):
                     compact_list.append(m)
                 else:
@@ -2469,7 +2445,7 @@ class Detections:
                             f"CompactMask image_shape {image_shape}."
                         )
                     compact_list.append(
-                        CompactMask.from_dense(dense, d.xyxy, image_shape)
+                        CompactMask._from_dense_tight(dense, image_shape)
                     )
             return CompactMask.merge(compact_list)
 
@@ -2667,18 +2643,10 @@ class Detections:
             oriented_shape = np.asarray(
                 nonempty[0].data[ORIENTED_BOX_COORDINATES]
             ).shape[1:]
-        convert_dense = keep_mask and any(
-            isinstance(d.mask, CompactMask) for d in nonempty
-        )
         metadata, _ = merge_metadata_lenient([d.metadata for d in nonempty])
         aligned = []
         for item in nonempty:
-            # The lossless conversion uses actual foreground bounds. Mixed-mask
-            # merge would otherwise crop dense masks to their detector boxes.
-            if convert_dense and isinstance(item.mask, np.ndarray):
-                aligned_detections = item.to_compact_masks()
-            else:
-                aligned_detections = copy(item)
+            aligned_detections = copy(item)
             if not keep_mask:
                 aligned_detections.mask = None
             if not keep_confidence:
@@ -3367,10 +3335,15 @@ class Detections:
                 after validating the `overlap_on` value.
 
         Raises:
-            ValueError: If `confidence` is None and class_agnostic is False.
+            ValueError: If `confidence` is None.
             ValueError: If `class_id` is None and class_agnostic is False.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.
+
+        Warns:
+            SupervisionWarnings: If any confidence score is NaN. Passing NaN
+                scores is deprecated in `0.33.0` and will raise `ValueError`
+                from `0.36.0`. Remove or replace NaN scores.
         """
         overlap_on = None if overlap_on is None else OverlapOn.from_value(overlap_on)
 
@@ -3452,6 +3425,11 @@ class Detections:
             ValueError: If `sigma` is not greater than `0`.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.
+
+        Warns:
+            SupervisionWarnings: If any confidence score is NaN. Passing NaN
+                scores is deprecated in `0.33.0` and will raise `ValueError`
+                from `0.36.0`. Remove or replace NaN scores.
 
         Example:
             Two identical boxes show that Soft-NMS decays the lower score but
@@ -3547,8 +3525,10 @@ class Detections:
             (``data[ORIENTED_BOX_COORDINATES]``), each merge group's output OBB
             is the tightest rectangle at the winner's orientation enclosing all
             corners contributed by every detection in the group. The winner is
-            the highest-confidence detection in the group. The axis-aligned
-            ``xyxy`` field is updated to the tight bounding box of that rect.
+            the highest-confidence detection in the group. The output corners
+            keep the winner's layout: `(N, 4, 2)` or flat `(N, 8)`. The
+            axis-aligned ``xyxy`` field is updated to the tight bounding box of
+            that rect.
             For zero-rotation OBBs this equals the axis-aligned union exactly;
             for rotated OBBs the merged rect inherits the winner's rotation angle.
             Groups of size 1 keep the original OBB unchanged.
@@ -3565,12 +3545,19 @@ class Detections:
             ValueError: If `class_id` is None and class_agnostic is False.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.
+            ValueError: If oriented boxes have a shape other than `(N, 4, 2)`
+                or `(N, 8)` when used for overlap or merged in an ordinary group.
             ValueError: If a merge group of two or more overlapping detections
                 contains native Inference OBB rows (`data["native_obb"]`) and
                 mixes them with ordinary rows, lacks `data["xyxyxyxy"]` or
                 `data["heading"]`, has no `class_id` (required for native groups
                 even when `class_agnostic=True`), or gives one `class_id`
                 conflicting heading capabilities.
+
+        Warns:
+            SupervisionWarnings: If any confidence score is NaN. Passing NaN
+                scores is deprecated in `0.33.0` and will raise `ValueError`
+                from `0.36.0`. Remove or replace NaN scores.
 
         ![non-max-merging](https://media.roboflow.com/supervision-docs/non-max-merging.png){ align=center width="800" }
         """  # noqa: E501 // docs
@@ -4510,8 +4497,9 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
     highest-confidence detection is the
     "winner" whose class_id, tracker_id, and data fields are preserved. Native
     OBB groups retain that exact observed winner, including its front and
-    confidence. Ordinary groups union their boxes and area-weight confidence;
-    box extents are widened before subtraction to keep weights finite and
+    confidence. Ordinary groups union their boxes and area-weight confidence.
+    Merged oriented corners keep the winner's `(1, 4, 2)` or `(1, 8)` layout.
+    Box extents are widened before subtraction to keep weights finite and
     avoid integer wraparound. Multi-member axis-aligned unions retain the
     common integer dtype or the common floating dtype widened to at least
     float32. Other dtypes produce float32 unions. Singleton groups are unchanged.
@@ -4596,13 +4584,19 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
     if has_obb:
         corners_list = []
         for det in detections:
-            c = np.asarray(det.data[ORIENTED_BOX_COORDINATES])
-            if c.ndim != 3 or c.shape[1:] != (4, 2):
-                raise ValueError(f"corners must have shape (N, 4, 2); got {c.shape}")
-            corners_list.append(c[0].reshape(4, 2))
+            corners = np.asarray(det.data[ORIENTED_BOX_COORDINATES])
+            if corners.shape[1:] not in ((4, 2), (8,)):
+                raise ValueError(
+                    f"corners must have shape (N, 4, 2) or (N, 8); got {corners.shape}"
+                )
+            corners_list.append(corners[0].reshape(4, 2))
         merged_corners = _merge_obb_corners(corners_list)
         xyxy = xyxyxyxy_to_xyxy(merged_corners[np.newaxis])
-        data = {**winner.data, ORIENTED_BOX_COORDINATES: merged_corners[np.newaxis]}
+        winner_shape = np.asarray(winner.data[ORIENTED_BOX_COORDINATES]).shape
+        data = {
+            **winner.data,
+            ORIENTED_BOX_COORDINATES: merged_corners.reshape(winner_shape),
+        }
     else:
         # Preserve integer coordinates and widen low-precision floating unions.
         union_dtype = all_xyxy.dtype

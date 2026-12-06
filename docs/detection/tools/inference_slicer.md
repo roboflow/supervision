@@ -43,12 +43,16 @@ with rasterio.open("RGB.byte.tif") as dataset:
 print(len(detections))
 ```
 
-GeoTIFF inputs must use a projected coordinate reference system. Reproject geographic rasters before passing them to `InferenceSlicer`.
+GeoTIFF inputs with a geographic coordinate reference system raise `ValueError`; reproject them to a projected one before passing them to `InferenceSlicer`. Datasets with a projected coordinate reference system, or with none, are accepted.
+
+<a id="supervision.detection.tools.inference_slicer.WindowedRasterDataset"></a>
 
 <div class="md-typeset">
     <h2><a href="#supervision.detection.inference.inference_slicer.WindowedRasterDataset">WindowedRasterDataset</a></h2>
 </div>
 
 :::supervision.detection.inference.inference_slicer.WindowedRasterDataset
+
+<a id="supervision.detection.tools.inference_slicer.InferenceSlicer"></a>
 
 :::supervision.detection.inference.inference_slicer.InferenceSlicer
