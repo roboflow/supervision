@@ -550,32 +550,27 @@ class TestMergeMixedMasks:
         with pytest.raises(ValueError, match="image_shape"):
             Detections.merge([det_compact, det_dense])
 
-    def test_mixed_dense_out_of_box_pixels_dropped(self) -> None:
-        """Dense True pixels outside xyxy box are dropped after mixed merge.
-
-        from_dense crops each dense mask to its xyxy bounding box — a documented lossy
-        conversion. This test asserts the drop rather than treating it as a regression.
-        """
-        h, w = self.IMG_SHAPE
-        xyxy = [[5, 5, 15, 15]]
-        masks = np.zeros((1, h, w), dtype=bool)
-        masks[0, 5:16, 5:16] = True  # pixels inside the box
-        masks[0, 0, 0] = True  # pixel OUTSIDE the box
-
-        det_dense = Detections(
-            xyxy=np.array(xyxy, dtype=np.float32),
-            mask=masks,
-            confidence=np.array([0.9], dtype=np.float32),
-            class_id=np.array([0]),
+    @pytest.mark.parametrize("compact_first", [False, True])
+    def test_preserves_all_mixed_mask_pixels(self, compact_first: bool) -> None:
+        """Mixed merges keep out-of-box pixels, in-box pixels, and empty masks."""
+        dense = self._make_dense_det(
+            [[25, 25, 34, 34], [4, 4, 10, 10], [0, 0, 9, 9]], fill_boxes=False
         )
-        det_compact = self._make_compact_det([[20, 20, 35, 35]])
+        dense_masks = np.asarray(dense.mask)
+        dense_masks[0, 40:45, 40:45] = True
+        dense_masks[1, 6:9, 6:9] = True
+        compact_box = [[19, 15, 22, 17]]
+        compact = self._make_compact_det(compact_box)
+        compact_pixels = np.asarray(self._make_dense_det(compact_box).mask)
+        detections = [compact, dense] if compact_first else [dense, compact]
+        masks = [dense_masks, compact_pixels]
+        masks = masks[::-1] if compact_first else masks
+        expected = np.concatenate(masks)
 
-        result = Detections.merge([det_dense, det_compact])
+        result = Detections.merge(detections)
 
         assert isinstance(result.mask, CompactMask)
-        result_dense = result.mask.to_dense()
-        assert result_dense[0, 10, 10], "in-box pixel preserved"
-        assert not result_dense[0, 0, 0], "out-of-box pixel dropped"
+        np.testing.assert_array_equal(result.mask.to_dense(), expected)
 
     def test_empty_compact_mask_detections_merge_returns_no_mask(self) -> None:
         """Merge on empty CompactMask-carrying Detections returns mask=None."""

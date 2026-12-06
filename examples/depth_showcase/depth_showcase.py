@@ -198,11 +198,13 @@ def blend_range(
     if not depth_map.valid_mask.any():
         return previous
     low, high = sv.DepthClipRange.from_depth_maps([depth_map]).display_range
-    if previous is None:
-        return low, high
-    return weight * previous[0] + (1 - weight) * low, weight * previous[1] + (
-        1 - weight
-    ) * high
+    if previous is not None:
+        low = weight * previous[0] + (1 - weight) * low
+        high = weight * previous[1] + (1 - weight) * high
+    # Treat a range that rounds to one float32 value as flat.
+    if np.float32(low) >= np.float32(high):
+        high = low
+    return low, high
 
 
 def run_model(
@@ -250,9 +252,12 @@ def run_model(
             frame_index += 1
             if fixed_range is None:
                 running_range = blend_range(running_range, depth_map)
+            display_range: str | sv.DepthClipRange = fixed_range or "auto"
+            if fixed_range is None and running_range is not None:
+                display_range = sv.DepthClipRange(display_range=running_range)
             annotator = sv.DepthAnnotator(
                 colormap=colormap,
-                display_range=fixed_range or running_range or "auto",
+                display_range=display_range,
                 opacity=opacity,
             )
             frame = annotator.annotate(frame, depth_map)
