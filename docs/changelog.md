@@ -17,8 +17,6 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Masks and key points**: added new cookbook **Pose Augmentation with Left/Right Keypoint Remapping**, showing how a horizontal flip on `sv.KeyPoints` mirrors coordinates without relabeling left/right landmarks, and how to fix the row order after flipping with `albumentations`. ([#2537](https://github.com/roboflow/supervision/pull/2537))
-
 ## Releases
 
 Each release links to its GitHub release page.
