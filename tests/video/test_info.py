@@ -1,7 +1,7 @@
 """Tests for video metadata and frame-rate estimation."""
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import av
 import numpy as np
@@ -151,11 +151,11 @@ class TestVideoInfoFrameRate:
         assert video_info.fps == pytest.approx(480.0, rel=0.01)
         assert video_info.total_frames == 40
 
+    @patch("supervision.video.info._measure_fps")
     def test_does_not_decode_frames_for_plausible_rate(
-        self, dummy_video_path: str
+        self, measure_fps: MagicMock, dummy_video_path: str
     ) -> None:
         """A 25 fps video is read from metadata alone, without sampling frames."""
-        with patch("supervision.video.info._measure_fps") as measure_fps:
-            VideoInfo.from_video_path(dummy_video_path)
+        VideoInfo.from_video_path(dummy_video_path)
 
         measure_fps.assert_not_called()

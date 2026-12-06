@@ -123,17 +123,57 @@ class TestRecall:
         assert len(result.matched_classes) == 1
         assert result.matched_classes[0] == 0
 
-    def test_no_overlap(
-        self, predictions_no_overlap: Detections, targets_no_overlap: Detections
-    ) -> None:
-        """Test recall with predictions that don't overlap with targets."""
-        metric = Recall()
-        result = metric.update(predictions_no_overlap, targets_no_overlap).compute()
+    @pytest.fixture
+    def empty_detections(self) -> Detections:
+        """Detections holding no boxes, for one-sided empty inputs."""
+        return Detections.empty()
 
-        # No overlap means no TP, only FN
-        # TP = 0, FN = 1 -> recall = TP / (TP + FN) = 0 / 1 = 0.0
-        assert result.recall_at_50 == 0.0
-        assert result.recall_at_75 == 0.0
+    @pytest.mark.parametrize(
+        ("predictions_fixture", "targets_fixture", "expected_50", "expected_75"),
+        [
+            # No overlap: TP=0, FN=1 -> recall = 0 / 1 = 0.0
+            pytest.param(
+                "predictions_no_overlap",
+                "targets_no_overlap",
+                0.0,
+                0.0,
+                id="no-overlap",
+            ),
+            # No predictions: TP=0, FN=1 -> recall = 0 / 1 = 0.0
+            pytest.param(
+                "empty_detections", "targets_50_50", 0.0, 0.0, id="empty-predictions"
+            ),
+            # No targets: TP=0, FN=0 -> recall = 0 / 0 = 0
+            pytest.param(
+                "detections_50_50", "empty_detections", 0.0, 0.0, id="empty-targets"
+            ),
+            # IoU = 0.64: TP=1, FN=0 at 0.5; TP=0, FN=1 at 0.75
+            pytest.param(
+                "predictions_iou_064",
+                "targets_iou_064",
+                1.0,
+                0.0,
+                id="iou-between-thresholds",
+            ),
+        ],
+    )
+    def test_scores_at_iou_50_and_75(
+        self,
+        request: pytest.FixtureRequest,
+        predictions_fixture: str,
+        targets_fixture: str,
+        expected_50: float,
+        expected_75: float,
+    ) -> None:
+        """Recall at IoU 0.5 and 0.75 follows matches between both inputs."""
+        predictions = request.getfixturevalue(predictions_fixture)
+        targets = request.getfixturevalue(targets_fixture)
+        metric = Recall()
+
+        result = metric.update(predictions, targets).compute()
+
+        assert result.recall_at_50 == expected_50
+        assert result.recall_at_75 == expected_75
 
     @pytest.mark.parametrize(
         ("method", "expected"),
@@ -383,28 +423,6 @@ class TestRecall:
         assert np.all(result.recall_per_class[1] == 0.0)  # class 1000: no targets
         assert result.recall_at_50 == pytest.approx(0.5)
 
-    def test_empty_predictions(self, targets_50_50: Detections) -> None:
-        """Test recall with empty predictions but existing targets."""
-        predictions = Detections.empty()
-
-        metric = Recall()
-        result = metric.update(predictions, targets_50_50).compute()
-
-        # No predictions means TP = 0, FN = 1 -> recall = 0 / 1 = 0.0
-        assert result.recall_at_50 == 0.0
-        assert result.recall_at_75 == 0.0
-
-    def test_empty_targets(self, detections_50_50: Detections) -> None:
-        """Test recall with predictions but no targets."""
-        targets = Detections.empty()
-
-        metric = Recall()
-        result = metric.update(detections_50_50, targets).compute()
-
-        # No targets means TP = 0, FN = 0 -> recall = 0 / 0 = 0
-        assert result.recall_at_50 == 0.0
-        assert result.recall_at_75 == 0.0
-
     def test_medium_bucket_scores_target_matched_small_prediction(self) -> None:
         """Medium-object recall keeps valid matches even if the prediction is small."""
         predictions = Detections(
@@ -454,18 +472,6 @@ class TestRecall:
         assert len(result.matched_classes) == 2
         assert 0 in result.matched_classes
         assert 1 in result.matched_classes
-
-    def test_different_iou_thresholds(
-        self, predictions_iou_064: Detections, targets_iou_064: Detections
-    ) -> None:
-        """Test recall at different IoU thresholds."""
-        metric = Recall()
-        result = metric.update(predictions_iou_064, targets_iou_064).compute()
-
-        # IoU = 0.64 > 0.5 but < 0.75
-        # Should match at IoU 0.5 but not at 0.75
-        assert result.recall_at_50 == 1.0  # TP=1, FN=0
-        assert result.recall_at_75 == 0.0  # TP=0, FN=1
 
     def test_confidence_ranking(
         self, predictions_confidence_ranking: Detections, targets_50_50: Detections

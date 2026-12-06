@@ -1245,6 +1245,25 @@ class TestFromKosmos2:
                 np.array(["a cat", "a dog"]),
                 id="two-entities-scaled-to-smaller-resolution",
             ),
+            # A phrase grounding several regions must not collapse to its first box.
+            pytest.param(
+                (
+                    "Two cats.",
+                    [("a cat", (4, 8), [(0.1, 0.1, 0.3, 0.3), (0.5, 0.5, 0.7, 0.7)])],
+                ),
+                (100, 100),
+                np.array([[10.0, 10.0, 30.0, 30.0], [50.0, 50.0, 70.0, 70.0]]),
+                np.array(["a cat", "a cat"]),
+                id="one-detection-per-box-of-entity",
+            ),
+            # A box whose corner pairs arrive swapped must come back ordered.
+            pytest.param(
+                ("A cat.", [("a cat", (0, 5), [(0.6, 0.7, 0.2, 0.3)])]),
+                (1000, 1000),
+                np.array([[200.0, 300.0, 600.0, 700.0]]),
+                np.array(["a cat"]),
+                id="transposed-corners-ordered",
+            ),
         ],
     )
     def test_parses_entities(
@@ -1254,31 +1273,13 @@ class TestFromKosmos2:
         expected_xyxy: np.ndarray,
         expected_class_name: np.ndarray,
     ) -> None:
-        """Each grounded entity becomes a detection scaled to the target resolution."""
+        """Each grounded box becomes a detection scaled to the target resolution."""
         detections = Detections.from_vlm(
             vlm=VLM.KOSMOS_2, result=result, resolution_wh=resolution_wh
         )
         assert np.allclose(detections.xyxy, expected_xyxy)
         np.testing.assert_array_equal(
             detections.data[CLASS_NAME_DATA_FIELD], expected_class_name
-        )
-
-    def test_entity_with_several_boxes_yields_one_detection_per_box(self) -> None:
-        """A phrase grounding several regions must not collapse to its first box."""
-        result = (
-            "Two cats.",
-            [("a cat", (4, 8), [(0.1, 0.1, 0.3, 0.3), (0.5, 0.5, 0.7, 0.7)])],
-        )
-
-        detections = Detections.from_vlm(
-            vlm=VLM.KOSMOS_2, result=result, resolution_wh=(100, 100)
-        )
-        assert np.allclose(
-            detections.xyxy,
-            np.array([[10.0, 10.0, 30.0, 30.0], [50.0, 50.0, 70.0, 70.0]]),
-        )
-        np.testing.assert_array_equal(
-            detections.data[CLASS_NAME_DATA_FIELD], np.array(["a cat", "a cat"])
         )
 
     def test_repeated_phrase_shares_one_class_id(self) -> None:
@@ -1345,16 +1346,6 @@ class TestFromKosmos2:
         assert detections.class_id is not None
         assert detections.class_id.dtype == int
 
-    def test_transposed_box_corners_are_ordered(self) -> None:
-        """A box whose corner pairs arrive swapped must come back ordered."""
-        result = ("A cat.", [("a cat", (0, 5), [(0.6, 0.7, 0.2, 0.3)])])
-
-        detections = Detections.from_vlm(
-            vlm=VLM.KOSMOS_2, result=result, resolution_wh=(1000, 1000)
-        )
-
-        assert np.allclose(detections.xyxy, np.array([[200.0, 300.0, 600.0, 700.0]]))
-
     @pytest.mark.parametrize(
         ("result", "kwargs", "exception"),
         [
@@ -1362,13 +1353,13 @@ class TestFromKosmos2:
                 "not a tuple",
                 {"resolution_wh": (100, 100)},
                 pytest.raises(ValueError, match="Invalid VLM result type"),
-                id="result-is-not-a-tuple",
+                id="result-is-not-tuple",
             ),
             pytest.param(
                 ("caption", [], "extra"),
                 {"resolution_wh": (100, 100)},
                 pytest.raises(ValueError, match="caption, entities"),
-                id="result-is-not-a-pair",
+                id="result-is-not-pair",
             ),
             pytest.param(
                 ("A cat.", [("a cat", (0, 5), [(0.1, 0.1, 0.2, 0.2)])]),

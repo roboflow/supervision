@@ -59,7 +59,7 @@ class TestNormalizeHttpUrl:
                 "Unsupported URL scheme",
                 id="data-scheme",
             ),
-            pytest.param("not a url", "Invalid URL", id="not-a-url"),
+            pytest.param("not a url", "Invalid URL", id="not-url"),
             pytest.param("http://", "Invalid URL", id="missing-host"),
             pytest.param(
                 "https://foo\\bar/image.jpg", "Invalid URL", id="backslash-authority"

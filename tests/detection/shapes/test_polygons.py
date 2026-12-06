@@ -372,13 +372,6 @@ class TestMergeMultiSegment:
         np.testing.assert_array_equal(result[p1_end_idx], [10.0, 0.0])
         np.testing.assert_array_equal(result[p1_end_idx + 1], [20.0, 0.0])
 
-    def test_invalid_shape_raises_value_error(self) -> None:
-        """A segment with incorrect dimension or coordinates raises ValueError."""
-        invalid_1d = np.array([0, 0, 10, 10])
-
-        with pytest.raises(ValueError, match="Each segment must have shape \\(N, 2\\)"):
-            merge_multi_segment([invalid_1d])
-
     @pytest.mark.parametrize(
         "dtype",
         [
@@ -418,26 +411,6 @@ class TestMergeMultiSegment:
         assert result.dtype == np.int64
 
     @pytest.mark.parametrize(
-        ("integer_x", "float_first"),
-        [
-            pytest.param(2**53 + 1, False, id="positive-integer-first"),
-            pytest.param(2**53 + 1, True, id="positive-integer-second"),
-            pytest.param(-(2**53) - 1, False, id="negative-integer-first"),
-            pytest.param(-(2**53) - 1, True, id="negative-integer-second"),
-        ],
-    )
-    def test_rejects_large_integer_origin_with_float_segment(
-        self, integer_x: int, float_first: bool
-    ) -> None:
-        """Mixed dtypes reject integer coordinates outside the exact float64 range."""
-        p1 = np.array([[integer_x, 0]], dtype=np.int64)
-        p2 = np.array([[2**53, 0]], dtype=np.float64)
-        segments: list[npt.NDArray[np.number]] = [p2, p1] if float_first else [p1, p2]
-
-        with pytest.raises(ValueError, match="Mixed integer and floating segments"):
-            merge_multi_segment(segments)
-
-    @pytest.mark.parametrize(
         ("dtype", "origin"),
         [
             pytest.param(np.int64, -(2**63), id="int64-minimum-origin"),
@@ -460,26 +433,80 @@ class TestMergeMultiSegment:
         assert result.dtype == dtype
 
     @pytest.mark.parametrize(
-        ("x1", "x2", "y2"),
+        ("segments", "message"),
         [
-            pytest.param(0, 2**25 + 1, 0, id="x-span-too-large"),
-            pytest.param(0, 0, 2**25 + 1, id="y-span-too-large"),
+            # Segment with incorrect dimension or coordinates.
             pytest.param(
-                -(2**63), 2**63 - 1, 0, id="signed-subtraction-would-overflow"
+                [np.array([0, 0, 10, 10])],
+                "Each segment must have shape \\(N, 2\\)",
+                id="one-dimensional-segment",
+            ),
+            # Mixed dtypes reject integer coordinates outside exact float64 range.
+            pytest.param(
+                [
+                    np.array([[2**53 + 1, 0]], dtype=np.int64),
+                    np.array([[2**53, 0]], dtype=np.float64),
+                ],
+                "Mixed integer and floating segments",
+                id="mixed-dtype-positive-integer-first",
+            ),
+            pytest.param(
+                [
+                    np.array([[2**53, 0]], dtype=np.float64),
+                    np.array([[2**53 + 1, 0]], dtype=np.int64),
+                ],
+                "Mixed integer and floating segments",
+                id="mixed-dtype-positive-integer-second",
+            ),
+            pytest.param(
+                [
+                    np.array([[-(2**53) - 1, 0]], dtype=np.int64),
+                    np.array([[2**53, 0]], dtype=np.float64),
+                ],
+                "Mixed integer and floating segments",
+                id="mixed-dtype-negative-integer-first",
+            ),
+            pytest.param(
+                [
+                    np.array([[2**53, 0]], dtype=np.float64),
+                    np.array([[-(2**53) - 1, 0]], dtype=np.int64),
+                ],
+                "Mixed integer and floating segments",
+                id="mixed-dtype-negative-integer-second",
+            ),
+            # Unsupported integer spans raise before lossy distance conversion.
+            pytest.param(
+                [
+                    np.array([[0, 0]], dtype=np.int64),
+                    np.array([[2**25 + 1, 0]], dtype=np.int64),
+                ],
+                "Integer segments must span at most 2\\*\\*25",
+                id="x-span-too-large",
+            ),
+            pytest.param(
+                [
+                    np.array([[0, 0]], dtype=np.int64),
+                    np.array([[0, 2**25 + 1]], dtype=np.int64),
+                ],
+                "Integer segments must span at most 2\\*\\*25",
+                id="y-span-too-large",
+            ),
+            pytest.param(
+                [
+                    np.array([[-(2**63), 0]], dtype=np.int64),
+                    np.array([[2**63 - 1, 0]], dtype=np.int64),
+                ],
+                "Integer segments must span at most 2\\*\\*25",
+                id="signed-subtraction-would-overflow",
             ),
         ],
     )
-    def test_rejects_integer_span_beyond_safe_limit(
-        self, x1: int, x2: int, y2: int
+    def test_rejects_unsupported_segments(
+        self, segments: list[npt.NDArray[np.number]], message: str
     ) -> None:
-        """Unsupported integer spans raise before a lossy distance conversion."""
-        p1 = np.array([[x1, 0]], dtype=np.int64)
-        p2 = np.array([[x2, y2]], dtype=np.int64)
-
-        with pytest.raises(
-            ValueError, match="Integer segments must span at most 2\\*\\*25"
-        ):
-            merge_multi_segment([p1, p2])
+        """Malformed shapes, unsafe mixed dtypes and wide integer spans raise."""
+        with pytest.raises(ValueError, match=message):
+            merge_multi_segment(segments)
 
     def test_no_overflow_uint8_and_large_int32(self) -> None:
         """Nearest pair calculation does not overflow with uint8 or large int32."""

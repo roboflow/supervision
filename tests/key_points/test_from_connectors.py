@@ -168,7 +168,7 @@ class TestFromInferenceOmittedKeypoints:
             np.array(expected_confidence, dtype=np.float32),
         )
 
-    def test_omitted_keypoint_is_left_out_of_the_detection_box(self) -> None:
+    def test_omitted_keypoint_is_left_out_of_detection_box(self) -> None:
         """The empty slot does not stretch the box built by `as_detections`."""
         result = _inference_pose_result(
             [
@@ -323,7 +323,7 @@ class TestFromInferenceOmittedKeypoints:
         np.testing.assert_array_equal(key_points.xy, np.zeros((2, 17, 2)))
 
     @pytest.mark.parametrize("num_keypoints", [0, -1, 2])
-    def test_rejects_keypoint_count_that_cannot_hold_keypoints(
+    def test_rejects_keypoint_count_cannot_hold_keypoints(
         self, num_keypoints: int
     ) -> None:
         """A non-positive count or one below a retained index raises."""
@@ -976,29 +976,26 @@ class TestFromMediapipeHandedness:
             handedness_score.astype(np.float64), np.array([0.98, 0.75])
         )
 
-    def test_omits_handedness_when_absent(self) -> None:
-        """Hand results without handedness keep `class_id` and `data` unset.
-
-        Older callers and partial mocks supply landmarks alone; reading handedness must
-        stay optional rather than raising on the missing attribute.
-        """
-        mediapipe_results = _FakeMediapipeResults(hand_landmarks=_hand_landmarks(1))
-
-        key_points = KeyPoints.from_mediapipe(
-            mediapipe_results, resolution_wh=(100, 200)
-        )
-
-        assert key_points.class_id is None
-        assert HANDEDNESS_SCORE_DATA_FIELD not in key_points.data
-
     @pytest.mark.parametrize(
-        "mediapipe_results",
+        ("mediapipe_results", "resolution_wh"),
         [
+            # Older callers and partial mocks supply landmarks alone; reading
+            # handedness must stay optional rather than raising on the missing
+            # attribute.
+            pytest.param(
+                _FakeMediapipeResults(hand_landmarks=_hand_landmarks(1)),
+                (100, 200),
+                id="handedness-absent",
+            ),
+            # Misaligned or unrecognised handedness is dropped whole, never guessed:
+            # per-hand fallback would silently shift every later `class_id` by one, so
+            # contract is all-or-nothing, emitting both arrays or neither.
             pytest.param(
                 _FakeMediapipeResults(
                     hand_landmarks=_hand_landmarks(2),
                     handedness=[[_FakeMediapipeHandednessCategory("Left", 0.98)]],
                 ),
+                (100, 200),
                 id="fewer-handedness-entries-than-hands",
             ),
             pytest.param(
@@ -1006,39 +1003,30 @@ class TestFromMediapipeHandedness:
                     hand_landmarks=_hand_landmarks(1),
                     handedness=[[_FakeMediapipeHandednessCategory("Middle", 0.98)]],
                 ),
+                (100, 200),
                 id="unrecognised-label",
+            ),
+            # Handedness handling is additive for hand branches only; pose path must
+            # not inherit an empty-but-present data field or class id.
+            pytest.param(
+                _FakeMediapipeResults(
+                    pose_landmarks=_FakeMediapipePose(
+                        landmarks=[_FakeMediapipeLandmark(0.5, 0.75, 0.9)]
+                    )
+                ),
+                (200, 200),
+                id="pose-result-untouched",
             ),
         ],
     )
-    def test_drops_handedness_when_it_cannot_align_with_hands(
-        self, mediapipe_results: _FakeMediapipeResults
+    def test_leaves_class_id_and_handedness_score_unset(
+        self,
+        mediapipe_results: _FakeMediapipeResults,
+        resolution_wh: tuple[int, int],
     ) -> None:
-        """Misaligned or unrecognised handedness is dropped whole, never guessed.
-
-        A per-hand fallback would silently shift every later `class_id` by one, so the
-        contract is all-or-nothing: emit both arrays or neither.
-        """
+        """Without alignable hand handedness, `class_id` and score data stay unset."""
         key_points = KeyPoints.from_mediapipe(
-            mediapipe_results, resolution_wh=(100, 200)
-        )
-
-        assert key_points.class_id is None
-        assert HANDEDNESS_SCORE_DATA_FIELD not in key_points.data
-
-    def test_leaves_pose_results_untouched(self) -> None:
-        """Pose results keep their existing `class_id`/`data` behaviour.
-
-        Handedness handling is additive for hand branches only; this pins that the pose
-        path did not inherit an empty-but-present data field or a class id.
-        """
-        mediapipe_results = _FakeMediapipeResults(
-            pose_landmarks=_FakeMediapipePose(
-                landmarks=[_FakeMediapipeLandmark(0.5, 0.75, 0.9)]
-            )
-        )
-
-        key_points = KeyPoints.from_mediapipe(
-            mediapipe_results, resolution_wh=(200, 200)
+            mediapipe_results, resolution_wh=resolution_wh
         )
 
         assert key_points.class_id is None

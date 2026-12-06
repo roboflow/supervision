@@ -149,7 +149,123 @@ def _square_detections(
     )
 
 
+def _unlabeled_box_pair() -> tuple[Detections, Detections]:
+    """Build one perfectly matching box without any class ID."""
+    predictions = Detections(
+        xyxy=np.array([[0, 0, 10, 10]], dtype=np.float64),
+        confidence=np.array([0.9]),
+    )
+    return predictions, Detections(xyxy=predictions.xyxy.copy())
+
+
+def _crossed_labeling_images() -> tuple[list[Detections], list[Detections]]:
+    """Build two images which label opposite sides of their matching pair."""
+    first_predictions, first_targets = _agnostic_pair(None, 1)
+    second_predictions, second_targets = _agnostic_pair(5, None)
+    return [first_predictions, second_predictions], [first_targets, second_targets]
+
+
+def _multiple_detections_pair() -> tuple[Detections, Detections]:
+    """Build several unlabeled predictions matching differently labeled targets."""
+    xyxy = np.array(
+        [[0, 0, 10, 10], [20, 20, 30, 30], [40, 40, 50, 50]], dtype=np.float64
+    )
+    predictions = Detections(xyxy=xyxy, confidence=np.array([0.9, 0.8, 0.7]))
+    return predictions, Detections(xyxy=xyxy.copy(), class_id=np.array([1, 2, 3]))
+
+
+def _pair_without_confidence() -> tuple[Detections, Detections]:
+    """Build mixed-label matching pair whose predictions lack confidence."""
+    predictions, targets = _agnostic_pair(None, 3)
+    predictions.confidence = None
+    return predictions, targets
+
+
 class TestMeanAveragePrecision:
+    @pytest.mark.parametrize(
+        (
+            "predictions",
+            "targets",
+            "metric_options",
+            "expected_map",
+            "expected_classes",
+        ),
+        [
+            # Unused class mappings do not change all-unlabeled evaluation.
+            pytest.param(
+                *_unlabeled_box_pair(),
+                {"class_agnostic": True, "class_mapping": {0: 4}},
+                1.0,
+                [0],
+                id="agnostic-unlabeled-with-unused-mapping",
+            ),
+            # Images which label opposite sides still share one class in one update.
+            pytest.param(
+                *_crossed_labeling_images(),
+                {"class_agnostic": True},
+                1.0,
+                [-1],
+                id="agnostic-crossed-labeling-across-images",
+            ),
+            # Custom image indices do not change how mixed labeling is normalized.
+            pytest.param(
+                *_crossed_labeling_images(),
+                {"class_agnostic": True, "image_indices": [5, 9]},
+                1.0,
+                [-1],
+                id="agnostic-crossed-labeling-with-image-indices",
+            ),
+            # Labeled but empty predictions do not move unlabeled targets to class -1.
+            pytest.param(
+                Detections.empty(),
+                _agnostic_pair(None, None)[1],
+                {"class_agnostic": True},
+                0.0,
+                [0],
+                id="agnostic-empty-predictions-keep-targets-unlabeled",
+            ),
+            # Without `class_agnostic`, unlabeled predictions stay unmatched.
+            pytest.param(
+                *_agnostic_pair(None, 3),
+                {},
+                0.0,
+                [3],
+                id="class-aware-unlabeled-predictions-unmatched",
+            ),
+            # Several detections per image merge into one class.
+            pytest.param(
+                *_multiple_detections_pair(),
+                {"class_agnostic": True},
+                1.0,
+                [-1],
+                id="agnostic-multiple-detections-with-mixed-labeling",
+            ),
+            # Predictions without confidence still merge into the labeled class.
+            pytest.param(
+                *_pair_without_confidence(),
+                {"class_agnostic": True},
+                1.0,
+                [-1],
+                id="agnostic-mixed-labeling-without-confidence",
+            ),
+        ],
+    )
+    def test_single_update_scores_expected_map_and_classes(
+        self,
+        predictions: Detections | list[Detections],
+        targets: Detections | list[Detections],
+        metric_options: dict[str, Any],
+        expected_map: float,
+        expected_classes: list[int],
+    ) -> None:
+        """Class handling decides score and matched classes for partial labeling."""
+        metric = MeanAveragePrecision(**metric_options)
+
+        result = metric.update(predictions, targets).compute()
+
+        assert result.map50_95 == pytest.approx(expected_map)
+        np.testing.assert_array_equal(result.matched_classes, expected_classes)
+
     @pytest.mark.parametrize(
         ("prediction_class_id", "target_class_id", "class_mapping", "expected_class"),
         [
@@ -199,20 +315,6 @@ class TestMeanAveragePrecision:
         )
         np.testing.assert_array_equal(targets.class_id, original_targets.class_id)
 
-    def test_class_agnostic_unlabeled_inputs_ignore_unused_class_mapping(self) -> None:
-        """Unused class mappings do not change all-unlabeled evaluation."""
-        predictions = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float64),
-            confidence=np.array([0.9]),
-        )
-        targets = Detections(xyxy=predictions.xyxy.copy())
-        metric = MeanAveragePrecision(class_agnostic=True, class_mapping={0: 4})
-
-        result = metric.update(predictions, targets).compute()
-
-        assert result.map50_95 == pytest.approx(1.0)
-        np.testing.assert_array_equal(result.matched_classes, [0])
-
     def test_class_agnostic_normalizes_across_updates(self) -> None:
         """Labeled and unlabeled images share one class across update calls."""
         unlabeled = Detections(
@@ -254,44 +356,6 @@ class TestMeanAveragePrecision:
         np.testing.assert_array_equal(reset_result.matched_classes, [0])
         assert unlabeled_predictions.class_id is None
         assert unlabeled_targets.class_id is None
-
-    def test_class_agnostic_crossed_labeling_across_images(self) -> None:
-        """Images that label opposite sides still share one class in one update."""
-        first_predictions, first_targets = _agnostic_pair(None, 1)
-        second_predictions, second_targets = _agnostic_pair(5, None)
-        metric = MeanAveragePrecision(class_agnostic=True)
-
-        result = metric.update(
-            [first_predictions, second_predictions], [first_targets, second_targets]
-        ).compute()
-
-        assert result.map50_95 == pytest.approx(1.0)
-        np.testing.assert_array_equal(result.matched_classes, [-1])
-
-    def test_class_agnostic_crossed_labeling_with_image_indices(self) -> None:
-        """Custom image indices do not change how mixed labeling is normalized."""
-        first_predictions, first_targets = _agnostic_pair(None, 1)
-        second_predictions, second_targets = _agnostic_pair(5, None)
-        metric = MeanAveragePrecision(class_agnostic=True, image_indices=[5, 9])
-
-        result = metric.update(
-            [first_predictions, second_predictions], [first_targets, second_targets]
-        ).compute()
-
-        assert result.map50_95 == pytest.approx(1.0)
-        np.testing.assert_array_equal(result.matched_classes, [-1])
-
-    def test_class_agnostic_empty_labeled_predictions_keep_targets_unlabeled(
-        self,
-    ) -> None:
-        """Labeled but empty predictions do not move unlabeled targets to class -1."""
-        _, targets = _agnostic_pair(None, None)
-        metric = MeanAveragePrecision(class_agnostic=True)
-
-        result = metric.update(Detections.empty(), targets).compute()
-
-        assert result.map50_95 == pytest.approx(0.0)
-        np.testing.assert_array_equal(result.matched_classes, [0])
 
     @pytest.mark.parametrize(
         "class_id_dtype",
@@ -352,41 +416,6 @@ class TestMeanAveragePrecision:
         result = metric.update(predictions, targets).compute()
 
         assert result.map50_95 == pytest.approx(0.0)
-        np.testing.assert_array_equal(result.matched_classes, [-1])
-
-    def test_class_aware_unlabeled_predictions_stay_unmatched(self) -> None:
-        """Without `class_agnostic`, unlabeled predictions stay unmatched."""
-        predictions, targets = _agnostic_pair(None, 3)
-        metric = MeanAveragePrecision()
-
-        result = metric.update(predictions, targets).compute()
-
-        assert result.map50_95 == pytest.approx(0.0)
-        np.testing.assert_array_equal(result.matched_classes, [3])
-
-    def test_class_agnostic_multiple_detections_with_mixed_labeling(self) -> None:
-        """Several detections per image merge into one class."""
-        xyxy = np.array(
-            [[0, 0, 10, 10], [20, 20, 30, 30], [40, 40, 50, 50]], dtype=np.float64
-        )
-        predictions = Detections(xyxy=xyxy, confidence=np.array([0.9, 0.8, 0.7]))
-        targets = Detections(xyxy=xyxy.copy(), class_id=np.array([1, 2, 3]))
-        metric = MeanAveragePrecision(class_agnostic=True)
-
-        result = metric.update(predictions, targets).compute()
-
-        assert result.map50_95 == pytest.approx(1.0)
-        np.testing.assert_array_equal(result.matched_classes, [-1])
-
-    def test_class_agnostic_mixed_labeling_without_confidence(self) -> None:
-        """Predictions without confidence still merge into the labeled class."""
-        predictions, targets = _agnostic_pair(None, 3)
-        predictions.confidence = None
-        metric = MeanAveragePrecision(class_agnostic=True)
-
-        result = metric.update(predictions, targets).compute()
-
-        assert result.map50_95 == pytest.approx(1.0)
         np.testing.assert_array_equal(result.matched_classes, [-1])
 
     def test_single_perfect_detection(
@@ -784,19 +813,42 @@ class TestMeanAveragePrecision:
 
 class TestMeanAveragePrecisionMasks:
     @pytest.mark.parametrize(
-        ("prediction_rows", "target_rows", "expected_map50"),
+        ("metric_options", "prediction_rows", "target_rows", "expected_map50"),
         [
-            pytest.param(slice(0, 16), slice(0, 16), 1.0, id="matching-masks"),
-            pytest.param(slice(0, 16), slice(16, 32), 0.0, id="disjoint-masks"),
+            pytest.param(
+                {"metric_target": MetricTarget.MASKS},
+                slice(0, 16),
+                slice(0, 16),
+                1.0,
+                id="matching-masks",
+            ),
+            pytest.param(
+                {"metric_target": MetricTarget.MASKS},
+                slice(0, 16),
+                slice(16, 32),
+                0.0,
+                id="disjoint-masks",
+            ),
+            pytest.param(
+                {},
+                slice(0, 16),
+                slice(16, 32),
+                1.0,
+                id="default-boxes-target-ignores-disjoint-masks",
+            ),
         ],
     )
-    def test_map50_follows_mask_overlap(
-        self, prediction_rows: slice, target_rows: slice, expected_map50: float
+    def test_map50_follows_geometry_of_metric_target(
+        self,
+        metric_options: dict[str, Any],
+        prediction_rows: slice,
+        target_rows: slice,
+        expected_map50: float,
     ) -> None:
-        """With MASKS target, map50 must reflect mask IoU, not identical boxes."""
+        """MASKS target reflects mask IoU; default BOXES target ignores masks."""
         predictions = _mask_detections(prediction_rows, confidence=True)
         targets = _mask_detections(target_rows)
-        metric = MeanAveragePrecision(metric_target=MetricTarget.MASKS)
+        metric = MeanAveragePrecision(**metric_options)
 
         result = metric.update([predictions], [targets]).compute()
 
@@ -840,16 +892,6 @@ class TestMeanAveragePrecisionMasks:
         assert result.large_objects is not None
         assert result.small_objects.map50 == pytest.approx(1.0, abs=1e-6)
         assert result.large_objects.map50 == -1
-
-    def test_boxes_target_ignores_masks(self) -> None:
-        """With default BOXES target, disjoint masks must not affect the score."""
-        predictions = _mask_detections(slice(0, 16), confidence=True)
-        targets = _mask_detections(slice(16, 32))
-        metric = MeanAveragePrecision()
-
-        result = metric.update([predictions], [targets]).compute()
-
-        assert result.map50 == pytest.approx(1.0, abs=1e-6)
 
 
 class TestMeanAveragePrecisionOrientedBoundingBoxes:
@@ -1616,7 +1658,7 @@ def test_size_bucket_scores_are_unchanged() -> None:
     assert scores == pytest.approx([0.5418316831683168, 0.7, 0.35, 0.9], abs=1e-6)
 
 
-def test_sizes_outside_the_evaluated_area_ranges_score_sentinel() -> None:
+def test_sizes_outside_evaluated_area_ranges_score_sentinel() -> None:
     """Without the small range, medium keeps its score and small scores -1."""
     # Arrange
     # One medium target and a prediction at IoU 0.82, which matches at the
@@ -1712,7 +1754,7 @@ class TestMeanAveragePrecisionPycocotoolsParity:
         assert result.map50 == 1.0
         assert result.map75 == 1.0
 
-    def test_recall_landing_on_a_recall_threshold_matches_pycocotools(self) -> None:
+    def test_recall_landing_on_recall_threshold_matches_pycocotools(self) -> None:
         """Recall 0.7 of 10 targets samples precision where pycocotools does."""
         targets_xyxy = np.array([[i * 20, 0, i * 20 + 10, 10] for i in range(10)])
         false_positives_xyxy = np.array(
@@ -1736,7 +1778,7 @@ class TestMeanAveragePrecisionPycocotoolsParity:
         assert result.map50 == pytest.approx(reference.stats[1], abs=1e-6)
 
     @pytest.mark.parametrize("prediction_width", [65, 70, 90, 95])
-    def test_iou_landing_on_an_iou_threshold_matches_pycocotools(
+    def test_iou_landing_on_iou_threshold_matches_pycocotools(
         self, prediction_width: int
     ) -> None:
         """An IoU equal to a threshold counts as a match at it, as in pycocotools."""
@@ -1753,7 +1795,7 @@ class TestMeanAveragePrecisionPycocotoolsParity:
         assert result.map50_95 == pytest.approx(reference.stats[0])
 
     @pytest.mark.parametrize("prediction_width", [65, 70, 90, 95])
-    def test_mask_iou_landing_on_an_iou_threshold_matches_pycocotools(
+    def test_mask_iou_landing_on_iou_threshold_matches_pycocotools(
         self, prediction_width: int
     ) -> None:
         """A mask IoU equal to a threshold matches at it, as in pycocotools."""
@@ -1846,7 +1888,7 @@ class TestMeanAveragePrecisionSizeBucketParity:
             pytest.param(96, 9216.0004, id="just-above-medium-limit"),
         ],
     )
-    def test_target_area_near_a_limit_stays_in_one_bucket(
+    def test_target_area_near_limit_stays_in_one_bucket(
         self, side: int, target_area: float
     ) -> None:
         """A target area near 32² or 96² falls in one bucket, not in both."""

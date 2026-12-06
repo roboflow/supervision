@@ -498,17 +498,51 @@ def test_process_roboflow_result_compact_masks_returns_compact_mask() -> None:
     np.testing.assert_array_equal(result[3].to_dense(), TEST_RLE_MASK)
 
 
-def test_process_roboflow_result_compact_masks_matches_resized_dense_rle() -> None:
-    """compact_masks=True should preserve current RLE resize behavior."""
-    roboflow_result = _result(
-        _pred(yx=(2.0, 2.0), size=(4.0, 4.0), rle={"size": [2, 2], "counts": [0, 4]})
-    )
+@pytest.mark.parametrize(
+    "roboflow_result",
+    [
+        # RLE is 2x2 under `rle`; the compact path keeps the dense resize behaviour.
+        pytest.param(
+            _result(
+                _pred(
+                    yx=(2.0, 2.0),
+                    size=(4.0, 4.0),
+                    rle={"size": [2, 2], "counts": [0, 4]},
+                )
+            ),
+            id="rle-size-mismatch",
+        ),
+        # RLE is 2x2; image is 4x4, so the compact path resizes it to the image grid.
+        pytest.param(
+            _result(
+                _pred(
+                    yx=(2.0, 2.0),
+                    size=(4.0, 4.0),
+                    rle_mask={"size": [2, 2], "counts": [0, 4]},
+                )
+            ),
+            id="rle-mask-key-size-mismatch",
+        ),
+        # A valid `rle_mask` is used when `rle` is present but invalid.
+        pytest.param(
+            _result(
+                _pred(rle={"foo": "bar"}, rle_mask={"size": [4, 4], "counts": "52203"})
+            ),
+            id="rle-mask-fallback-for-invalid-rle",
+        ),
+    ],
+)
+def test_process_roboflow_result_compact_masks_match_dense_masks(
+    roboflow_result: dict[str, Any],
+) -> None:
+    """Compact RLE decoding yields the same pixels as the dense path."""
     dense_result = process_roboflow_result(roboflow_result=roboflow_result)
 
     compact_result = process_roboflow_result(
         roboflow_result=roboflow_result, compact_masks=True
     )
 
+    assert isinstance(dense_result[3], np.ndarray)
     assert isinstance(compact_result[3], CompactMask)
     np.testing.assert_array_equal(compact_result[3].to_dense(), dense_result[3])
 
@@ -554,22 +588,6 @@ def test_process_roboflow_result_compact_masks_partial_failure_drops_all_masks()
     assert result[3] is None
     # Both detections preserved in xyxy.
     assert result[0].shape == (2, 4)
-
-
-def test_process_roboflow_result_uses_rle_mask_when_rle_invalid() -> None:
-    """Valid rle_mask should be used when rle is present but invalid."""
-    roboflow_result = _result(
-        _pred(rle={"foo": "bar"}, rle_mask={"size": [4, 4], "counts": "52203"})
-    )
-
-    dense_result = process_roboflow_result(roboflow_result=roboflow_result)
-    compact_result = process_roboflow_result(
-        roboflow_result=roboflow_result, compact_masks=True
-    )
-
-    assert isinstance(dense_result[3], np.ndarray)
-    assert isinstance(compact_result[3], CompactMask)
-    np.testing.assert_array_equal(compact_result[3].to_dense(), dense_result[3])
 
 
 def test_process_roboflow_result_invalid_polygon_is_box_only(
@@ -792,22 +810,3 @@ def test_process_roboflow_result_compact_masks_batch_retry_logs_warning(
     assert "Batch compact RLE decode failed" in caplog.text
     assert result[3] is None
     assert result[0].shape == (3, 4)
-
-
-def test_process_roboflow_result_compact_masks_rle_mask_size_mismatch() -> None:
-    """rle_mask key + size mismatch triggers resize fallback with compact_masks=True."""
-    # RLE is 2x2; image is 4x4 — size mismatch triggers resize fallback.
-    roboflow_result = _result(
-        _pred(
-            yx=(2.0, 2.0),
-            size=(4.0, 4.0),
-            rle_mask={"size": [2, 2], "counts": [0, 4]},
-        )
-    )
-    dense_result = process_roboflow_result(roboflow_result=roboflow_result)
-    compact_result = process_roboflow_result(
-        roboflow_result=roboflow_result, compact_masks=True
-    )
-
-    assert isinstance(compact_result[3], CompactMask)
-    np.testing.assert_array_equal(compact_result[3].to_dense(), dense_result[3])

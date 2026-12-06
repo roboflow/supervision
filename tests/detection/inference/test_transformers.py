@@ -33,38 +33,31 @@ from tests.helpers import _FakeDetachTensor, make_panoptic_png
 # ---------------------------------------------------------------------------
 
 
-class TestPngStringToSegmentationArray:
-    """png_string_to_segmentation_array decodes RGB-encoded panoptic IDs."""
+@pytest.mark.parametrize(
+    "seg_map",
+    [
+        pytest.param(np.array([[1, 2], [3, 0]], dtype=np.uint8), id="rgb-channels"),
+        # RGB panoptic encoding preserves segment IDs beyond one byte.
+        pytest.param(
+            np.array([[1, 257], [513, 0]], dtype=np.uint32), id="segment-ids-above-255"
+        ),
+        # A non-square map shows that output shape is (height, width).
+        pytest.param(
+            np.pad(np.full((2, 2), 7, dtype=np.uint8), ((2, 2), (3, 3))),
+            id="height-width-shape",
+        ),
+    ],
+)
+def test_png_string_to_segmentation_array_decodes_segment_ids(
+    seg_map: np.ndarray,
+) -> None:
+    """RGB-encoded panoptic PNG bytes decode back to the segment id map."""
+    png_bytes = make_panoptic_png(seg_map)
 
-    def test_extracts_rgb_channels_as_segment_ids(self) -> None:
-        """RGBA PNG: RGB channels become the returned label array."""
-        seg_map = np.array([[1, 2], [3, 0]], dtype=np.uint8)
-        png_bytes = make_panoptic_png(seg_map)
+    result = png_string_to_segmentation_array(png_bytes)
 
-        result = png_string_to_segmentation_array(png_bytes)
-
-        np.testing.assert_array_equal(result, seg_map)
-
-    def test_decodes_segment_ids_above_255(self) -> None:
-        """RGB panoptic encoding preserves segment IDs beyond one byte."""
-        seg_map = np.array([[1, 257], [513, 0]], dtype=np.uint32)
-        png_bytes = make_panoptic_png(seg_map)
-
-        result = png_string_to_segmentation_array(png_bytes)
-
-        np.testing.assert_array_equal(result, seg_map)
-
-    def test_returns_array_of_shape_h_w(self) -> None:
-        """Output shape matches the image height and width."""
-        seg_map = np.zeros((6, 8), dtype=np.uint8)
-        seg_map[2:4, 3:5] = 7
-        png_bytes = make_panoptic_png(seg_map)
-
-        result = png_string_to_segmentation_array(png_bytes)
-
-        assert result.shape == (6, 8)
-        assert result[2, 3] == 7
-        assert result[0, 0] == 0
+    assert result.shape == seg_map.shape
+    np.testing.assert_array_equal(result, seg_map)
 
 
 # ---------------------------------------------------------------------------

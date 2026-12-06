@@ -42,6 +42,15 @@ def _dataset(
     )
 
 
+def _key_points_with_empty_visible() -> KeyPoints:
+    """Build a skeleton whose `visible` array was replaced by one without rows."""
+    key_points = KeyPoints(
+        xy=np.zeros((1, 2, 2), dtype=np.float32), class_id=np.array([0])
+    )
+    key_points.visible = np.empty((0, 2), dtype=bool)
+    return key_points
+
+
 class TestKeyPointsDatasetInit:
     """Tests for the checks applied when a keypoint dataset is built."""
 
@@ -53,7 +62,7 @@ class TestKeyPointsDatasetInit:
 
         np.testing.assert_array_equal(names, np.array(["dog"]))
 
-    def test_does_not_mutate_the_annotations_passed_in(self) -> None:
+    def test_does_not_mutate_annotations_passed_in(self) -> None:
         """Annotations are deep-copied, so the caller's objects are untouched."""
         annotation = _key_points()
         KeyPointsDataset(
@@ -76,47 +85,106 @@ class TestKeyPointsDatasetInit:
 
         assert dataset.image_paths == ["a.png"]
 
-    def test_rejects_mismatched_images_and_annotations(self) -> None:
-        """Every image needs an annotation entry and the reverse."""
-        with pytest.raises(ValueError, match="must match"):
+    @pytest.mark.parametrize(
+        ("annotations", "keypoint_count", "match"),
+        [
+            # Every image needs an annotation entry and the reverse.
+            pytest.param(
+                {"b.png": _key_points()}, 2, "must match", id="images-mismatch"
+            ),
+            pytest.param(
+                {"a.png": _key_points(keypoint_count=2)},
+                17,
+                "declares 17",
+                id="foreign-keypoint-count",
+            ),
+            # The message names the offending image and range.
+            pytest.param(
+                {"a.png": _key_points(class_id=4)},
+                2,
+                r"outside the valid range \[0, 0\]",
+                id="class-id-outside-class-list",
+            ),
+            # A float class_id names its image instead of failing inside numpy.
+            pytest.param(
+                {
+                    "a.png": KeyPoints(
+                        xy=np.zeros((1, 2, 2), dtype=np.float32),
+                        class_id=np.array([0.0]),
+                    )
+                },
+                2,
+                "non-integer class_id",
+                id="non-integer-class-id",
+            ),
+            # Non-empty key points without a class id cannot become YOLO pose labels.
+            pytest.param(
+                {"a.png": KeyPoints(xy=np.zeros((1, 2, 2), dtype=np.float32))},
+                2,
+                r"'a\.png' holds 1 skeletons but no",
+                id="skeletons-without-class-id",
+            ),
+        ],
+    )
+    def test_rejects_inconsistent_annotations(
+        self, annotations: dict[str, KeyPoints], keypoint_count: int, match: str
+    ) -> None:
+        """Annotations that disagree with the images, shape or classes are refused."""
+        with pytest.raises(ValueError, match=match):
             KeyPointsDataset(
                 classes=["person"],
                 images=["a.png"],
-                annotations={"b.png": _key_points()},
-                keypoint_count=2,
-            )
-
-    @pytest.mark.parametrize(
-        "keypoint_count",
-        [pytest.param(0, id="zero"), pytest.param(-1, id="negative")],
-    )
-    def test_rejects_a_non_positive_keypoint_count(self, keypoint_count: int) -> None:
-        """A skeleton holds at least one keypoint."""
-        with pytest.raises(ValueError, match="positive integer"):
-            KeyPointsDataset(
-                classes=["person"],
-                images=[],
-                annotations={},
+                annotations=annotations,
                 keypoint_count=keypoint_count,
             )
 
     @pytest.mark.parametrize(
-        "keypoint_count",
-        [pytest.param(True, id="boolean"), pytest.param(2.0, id="float")],
+        ("shape_arguments", "match"),
+        [
+            # A skeleton holds at least one keypoint.
+            pytest.param(
+                {"keypoint_count": 0}, "positive integer", id="zero-keypoint-count"
+            ),
+            pytest.param(
+                {"keypoint_count": -1},
+                "positive integer",
+                id="negative-keypoint-count",
+            ),
+            # A boolean or float keypoint count is refused rather than coerced.
+            pytest.param(
+                {"keypoint_count": True},
+                "positive integer",
+                id="boolean-keypoint-count",
+            ),
+            pytest.param(
+                {"keypoint_count": 2.0}, "positive integer", id="float-keypoint-count"
+            ),
+            # YOLO pose stores two or three values per keypoint, nothing else.
+            pytest.param(
+                {"keypoint_count": 2, "value_dim": 1},
+                "must be 2 or 3",
+                id="value-dim-one",
+            ),
+            pytest.param(
+                {"keypoint_count": 2, "value_dim": 4},
+                "must be 2 or 3",
+                id="value-dim-four",
+            ),
+        ],
     )
-    def test_rejects_a_keypoint_count_that_is_not_an_integer(
-        self, keypoint_count: Any
+    def test_rejects_invalid_keypoint_shape(
+        self, shape_arguments: dict[str, Any], match: str
     ) -> None:
-        """A boolean or float keypoint count is refused rather than coerced."""
-        with pytest.raises(ValueError, match="positive integer"):
+        """A keypoint count or value dimension the format cannot hold is refused."""
+        with pytest.raises(ValueError, match=match):
             KeyPointsDataset(
                 classes=["person"],
                 images=[],
                 annotations={},
-                keypoint_count=keypoint_count,
+                **shape_arguments,
             )
 
-    def test_stores_a_numpy_keypoint_count_as_a_python_int(self) -> None:
+    def test_stores_numpy_keypoint_count_as_python_int(self) -> None:
         """A NumPy integer count is kept as a plain int that YAML writes plainly."""
         dataset = KeyPointsDataset(
             classes=["person"],
@@ -128,60 +196,6 @@ class TestKeyPointsDatasetInit:
 
         assert type(dataset.keypoint_count) is int
         assert type(dataset.value_dim) is int
-
-    @pytest.mark.parametrize("value_dim", [1, 4])
-    def test_rejects_an_unsupported_value_dim(self, value_dim: int) -> None:
-        """YOLO pose stores two or three values per keypoint, nothing else."""
-        with pytest.raises(ValueError, match="must be 2 or 3"):
-            KeyPointsDataset(
-                classes=["person"],
-                images=[],
-                annotations={},
-                keypoint_count=2,
-                value_dim=value_dim,
-            )
-
-    def test_rejects_an_annotation_with_a_foreign_keypoint_count(self) -> None:
-        """An annotation must hold the keypoint count the dataset declares."""
-        with pytest.raises(ValueError, match="declares 17"):
-            KeyPointsDataset(
-                classes=["person"],
-                images=["a.png"],
-                annotations={"a.png": _key_points(keypoint_count=2)},
-                keypoint_count=17,
-            )
-
-    def test_rejects_a_class_id_outside_the_class_list(self) -> None:
-        """A class id with no name names the offending image and range."""
-        with pytest.raises(ValueError, match=r"outside the valid range \[0, 0\]"):
-            _dataset(["a.png"], classes=["person"], class_ids=[4])
-
-    def test_rejects_a_non_integer_class_id(self) -> None:
-        """A float class_id names its image instead of failing inside numpy."""
-        key_points = KeyPoints(
-            xy=np.zeros((1, 2, 2), dtype=np.float32),
-            class_id=np.array([0.0]),
-        )
-
-        with pytest.raises(ValueError, match="non-integer class_id"):
-            KeyPointsDataset(
-                classes=["person"],
-                images=["a.png"],
-                annotations={"a.png": key_points},
-                keypoint_count=2,
-            )
-
-    def test_rejects_skeletons_without_class_id(self) -> None:
-        """Non-empty key points without a class id cannot become YOLO pose labels."""
-        key_points = KeyPoints(xy=np.zeros((1, 2, 2), dtype=np.float32))
-
-        with pytest.raises(ValueError, match=r"'a\.png' holds 1 skeletons but no"):
-            KeyPointsDataset(
-                classes=["person"],
-                images=["a.png"],
-                annotations={"a.png": key_points},
-                keypoint_count=2,
-            )
 
     @pytest.mark.parametrize(
         "annotation",
@@ -239,7 +253,7 @@ class TestKeyPointsDatasetSequence:
 
         assert [path for path, _, _ in dataset] == paths
 
-    def test_getitem_reports_an_unreadable_image(self, tmp_path: Path) -> None:
+    def test_getitem_reports_unreadable_image(self, tmp_path: Path) -> None:
         """A path that is not an image names itself in the error."""
         missing = tmp_path / "missing.png"
         dataset = _dataset([str(missing)])
@@ -293,7 +307,7 @@ class TestKeyPointsDatasetSplit:
             dataset.image_paths
         )
 
-    def test_split_carries_the_shape_forward(self) -> None:
+    def test_split_carries_shape_forward(self) -> None:
         """Both parts keep the keypoint shape of the source dataset."""
         dataset = KeyPointsDataset(
             classes=["person"],
@@ -320,16 +334,14 @@ class TestKeyPointsDatasetSplit:
             pytest.param(float("inf"), id="inf"),
         ],
     )
-    def test_split_rejects_a_ratio_outside_zero_to_one(
-        self, split_ratio: float
-    ) -> None:
+    def test_split_rejects_ratio_outside_zero_to_one(self, split_ratio: float) -> None:
         """A ratio that is not a finite number in [0, 1] raises."""
         dataset = _dataset([f"{i}.png" for i in range(4)])
 
         with pytest.raises(ValueError, match=r"inclusive range \[0, 1\]"):
             dataset.split(split_ratio=split_ratio)
 
-    def test_split_does_not_mutate_the_source(self) -> None:
+    def test_split_does_not_mutate_source(self) -> None:
         """Splitting leaves the original dataset intact."""
         dataset = _dataset([f"{i}.png" for i in range(4)])
 
@@ -362,40 +374,66 @@ class TestKeyPointsDatasetMerge:
 
         assert merged.image_paths == ["a.png", "b.png"]
 
-    def test_merge_rejects_an_empty_list(self) -> None:
-        """There is no dataset to return for an empty input."""
-        with pytest.raises(ValueError, match="empty list"):
-            KeyPointsDataset.merge([])
+    @pytest.mark.parametrize(
+        ("datasets", "match"),
+        [
+            # There is no dataset to return for an empty input.
+            pytest.param([], "empty list", id="empty-list"),
+            # Skeletons of different sizes cannot share one dataset.
+            pytest.param(
+                [
+                    _dataset(["a.png"], keypoint_count=2),
+                    _dataset(["b.png"], keypoint_count=3),
+                ],
+                "different keypoint counts",
+                id="differing-keypoint-counts",
+            ),
+            # Two and three values per keypoint cannot be merged.
+            pytest.param(
+                [
+                    KeyPointsDataset(
+                        classes=["person"],
+                        images=["a.png"],
+                        annotations={"a.png": _key_points()},
+                        keypoint_count=2,
+                        value_dim=2,
+                    ),
+                    KeyPointsDataset(
+                        classes=["person"],
+                        images=["b.png"],
+                        annotations={"b.png": _key_points()},
+                        keypoint_count=2,
+                        value_dim=3,
+                    ),
+                ],
+                "different `value_dim`",
+                id="differing-value-dims",
+            ),
+            # An image appearing in two datasets is ambiguous, so it is an error.
+            pytest.param(
+                [_dataset(["a.png"]), _dataset(["a.png"])],
+                "not unique",
+                id="repeated-image-path",
+            ),
+            # Datasets that disagree on which keypoint is which cannot merge.
+            pytest.param(
+                [
+                    _dataset(["a.png"], flip_idx=[0, 1]),
+                    _dataset(["b.png"], flip_idx=[1, 0]),
+                ],
+                "different `flip_idx`",
+                id="differing-flip-idx",
+            ),
+        ],
+    )
+    def test_merge_rejects_incompatible_datasets(
+        self, datasets: list[KeyPointsDataset], match: str
+    ) -> None:
+        """Inputs that cannot form one consistent dataset are refused."""
+        with pytest.raises(ValueError, match=match):
+            KeyPointsDataset.merge(datasets)
 
-    def test_merge_rejects_differing_keypoint_counts(self) -> None:
-        """Skeletons of different sizes cannot share one dataset."""
-        first = _dataset(["a.png"], keypoint_count=2)
-        second = _dataset(["b.png"], keypoint_count=3)
-
-        with pytest.raises(ValueError, match="different keypoint counts"):
-            KeyPointsDataset.merge([first, second])
-
-    def test_merge_rejects_differing_value_dims(self) -> None:
-        """Datasets storing two and three values per keypoint cannot be merged."""
-        first = KeyPointsDataset(
-            classes=["person"],
-            images=["a.png"],
-            annotations={"a.png": _key_points()},
-            keypoint_count=2,
-            value_dim=2,
-        )
-        second = KeyPointsDataset(
-            classes=["person"],
-            images=["b.png"],
-            annotations={"b.png": _key_points()},
-            keypoint_count=2,
-            value_dim=3,
-        )
-
-        with pytest.raises(ValueError, match="different `value_dim`"):
-            KeyPointsDataset.merge([first, second])
-
-    def test_merge_keeps_an_empty_annotation_without_class_id(self) -> None:
+    def test_merge_keeps_empty_annotation_without_class_id(self) -> None:
         """An empty annotation without class ids has nothing to remap and is kept."""
         empty = KeyPointsDataset(
             classes=["dog"],
@@ -408,11 +446,6 @@ class TestKeyPointsDatasetMerge:
 
         assert merged.image_paths == ["a.png", "b.png"]
         assert len(merged.annotations["b.png"]) == 0
-
-    def test_merge_rejects_a_repeated_image_path(self) -> None:
-        """An image appearing in two datasets is ambiguous, so it is an error."""
-        with pytest.raises(ValueError, match="not unique"):
-            KeyPointsDataset.merge([_dataset(["a.png"]), _dataset(["a.png"])])
 
 
 class TestKeyPointsDatasetExport:
@@ -462,9 +495,7 @@ class TestKeyPointsDatasetExport:
             "0.2",
         ]
 
-    def test_reports_an_unreadable_image_as_the_loader_does(
-        self, tmp_path: Path
-    ) -> None:
+    def test_reports_unreadable_image_as_loader_does(self, tmp_path: Path) -> None:
         """A file that is no image fails with the PIL error the loader raises."""
         image_path = tmp_path / "a.png"
         image_path.write_bytes(b"not an image")
@@ -473,7 +504,7 @@ class TestKeyPointsDatasetExport:
         with pytest.raises(UnidentifiedImageError):
             dataset.as_yolo(annotations_directory_path=str(tmp_path / "labels"))
 
-    def test_rejects_a_replaced_annotation_without_class_id_before_writing(
+    def test_rejects_replaced_annotation_without_class_id_before_writing(
         self, tmp_path: Path
     ) -> None:
         """An annotation swapped in after construction fails with nothing written."""
@@ -494,24 +525,45 @@ class TestKeyPointsDatasetExport:
         assert not output.exists()
 
     @pytest.mark.parametrize(
-        "data",
+        ("replacement", "match"),
         [
             pytest.param(
-                {KEYPOINT_VISIBILITY_DATA_FIELD: np.array([2.0])},
+                KeyPoints(
+                    xy=np.zeros((1, 2, 2), dtype=np.float32),
+                    class_id=np.array([0]),
+                    data={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([2.0])},
+                ),
+                r"b\.png",
                 id="one-dimensional-visibility",
             ),
             pytest.param(
-                {XYXY_DATA_FIELD: np.array([[np.nan, 0.0, 2.0, 2.0]])},
+                KeyPoints(
+                    xy=np.zeros((1, 2, 2), dtype=np.float32),
+                    class_id=np.array([0]),
+                    data={XYXY_DATA_FIELD: np.array([[np.nan, 0.0, 2.0, 2.0]])},
+                ),
+                r"b\.png",
                 id="nan-box",
             ),
             pytest.param(
-                {XYXY_DATA_FIELD: np.array([[-1e308, 0.0, 1e308, 2.0]])},
+                KeyPoints(
+                    xy=np.zeros((1, 2, 2), dtype=np.float32),
+                    class_id=np.array([0]),
+                    data={XYXY_DATA_FIELD: np.array([[-1e308, 0.0, 1e308, 2.0]])},
+                ),
+                r"b\.png",
                 id="overflowing-box-extent",
+            ),
+            # A `visible` array that no longer matches the skeletons fails up front.
+            pytest.param(
+                _key_points_with_empty_visible(),
+                r"b\.png.*visible",
+                id="visible-array-without-rows",
             ),
         ],
     )
-    def test_rejects_malformed_metadata_before_writing(
-        self, tmp_path: Path, data: dict[str, Any]
+    def test_rejects_malformed_replacement_before_writing(
+        self, tmp_path: Path, replacement: KeyPoints, match: str
     ) -> None:
         """Box or visibility data the loader would refuse fails with nothing written."""
         image_paths = []
@@ -519,38 +571,10 @@ class TestKeyPointsDatasetExport:
             Image.new("RGB", (20, 10)).save(tmp_path / name)
             image_paths.append(str(tmp_path / name))
         dataset = _dataset(image_paths)
-        dataset.annotations[image_paths[1]] = KeyPoints(
-            xy=np.zeros((1, 2, 2), dtype=np.float32),
-            class_id=np.array([0]),
-            data=data,
-        )
-        output = tmp_path / "out"
-
-        with pytest.raises(ValueError, match=r"b\.png"):
-            dataset.as_yolo(
-                images_directory_path=str(output / "images"),
-                annotations_directory_path=str(output / "labels"),
-            )
-
-        assert not output.exists()
-
-    def test_rejects_a_replaced_visible_array_before_writing(
-        self, tmp_path: Path
-    ) -> None:
-        """A `visible` array that no longer matches the skeletons fails up front."""
-        image_paths = []
-        for name in ("a.png", "b.png"):
-            Image.new("RGB", (20, 10)).save(tmp_path / name)
-            image_paths.append(str(tmp_path / name))
-        dataset = _dataset(image_paths)
-        replacement = KeyPoints(
-            xy=np.zeros((1, 2, 2), dtype=np.float32), class_id=np.array([0])
-        )
-        replacement.visible = np.empty((0, 2), dtype=bool)
         dataset.annotations[image_paths[1]] = replacement
         output = tmp_path / "out"
 
-        with pytest.raises(ValueError, match=r"b\.png.*visible"):
+        with pytest.raises(ValueError, match=match):
             dataset.as_yolo(
                 images_directory_path=str(output / "images"),
                 annotations_directory_path=str(output / "labels"),
@@ -572,7 +596,7 @@ class TestKeyPointsDatasetExport:
                 [1.0, 2.0],
                 np.array([np.timedelta64(0, "ms")]),
                 "class_id",
-                id="duration-is-not-a-class",
+                id="duration-is-not-class",
             ),
             pytest.param(
                 [1.0, 2.0], np.empty(0, dtype=int), "class_id", id="missing-class-row"
@@ -610,38 +634,31 @@ class TestKeyPointsDatasetExport:
 class TestKeyPointsDatasetFlipIdx:
     """Tests for the `flip_idx` keypoint permutation on the dataset."""
 
-    def test_rejects_a_flip_idx_that_is_not_a_permutation(self) -> None:
-        """A `flip_idx` that would drop or duplicate a joint is refused."""
-        with pytest.raises(ValueError, match="permutation"):
-            KeyPointsDataset(
-                classes=["person"],
-                images=[],
-                annotations={},
-                keypoint_count=3,
-                flip_idx=[0, 1, 1],
-            )
-
     @pytest.mark.parametrize(
-        "flip_idx",
+        ("keypoint_count", "flip_idx"),
         [
-            pytest.param([True, False], id="booleans"),
-            pytest.param([1.0, 0.0], id="floats"),
-            pytest.param(np.array([True, False]), id="boolean-array"),
-            pytest.param(np.array([1.0, 0.0]), id="float-array"),
-            pytest.param([0, 2], id="out-of-range"),
-            pytest.param("10", id="string"),
-            pytest.param(1, id="scalar-integer"),
-            pytest.param(True, id="scalar-boolean"),
+            # A `flip_idx` that would drop or duplicate a joint is refused.
+            pytest.param(3, [0, 1, 1], id="duplicated-joint"),
+            pytest.param(2, [True, False], id="booleans"),
+            pytest.param(2, [1.0, 0.0], id="floats"),
+            pytest.param(2, np.array([True, False]), id="boolean-array"),
+            pytest.param(2, np.array([1.0, 0.0]), id="float-array"),
+            pytest.param(2, [0, 2], id="out-of-range"),
+            pytest.param(2, "10", id="string"),
+            pytest.param(2, 1, id="scalar-integer"),
+            pytest.param(2, True, id="scalar-boolean"),
         ],
     )
-    def test_rejects_a_flip_idx_the_loader_would_refuse(self, flip_idx: Any) -> None:
+    def test_rejects_flip_idx_loader_would_refuse(
+        self, keypoint_count: int, flip_idx: Any
+    ) -> None:
         """Booleans, floats and non-permutations fail here as they fail on reload."""
         with pytest.raises(ValueError, match="permutation"):
             KeyPointsDataset(
                 classes=["person"],
                 images=[],
                 annotations={},
-                keypoint_count=2,
+                keypoint_count=keypoint_count,
                 flip_idx=flip_idx,
             )
 
@@ -653,7 +670,7 @@ class TestKeyPointsDatasetFlipIdx:
             pytest.param((1, 0), id="tuple"),
         ],
     )
-    def test_stores_an_integer_flip_idx_as_python_ints(self, flip_idx: Any) -> None:
+    def test_stores_integer_flip_idx_as_python_ints(self, flip_idx: Any) -> None:
         """NumPy integers are accepted and kept as a list of plain ints."""
         dataset = KeyPointsDataset(
             classes=["person"],
@@ -675,15 +692,7 @@ class TestKeyPointsDatasetFlipIdx:
         assert train.flip_idx == [1, 0]
         assert test.flip_idx == [1, 0]
 
-    def test_merge_rejects_differing_flip_idx(self) -> None:
-        """Datasets that disagree on which keypoint is which cannot merge."""
-        first = _dataset(["a.png"], flip_idx=[0, 1])
-        second = _dataset(["b.png"], flip_idx=[1, 0])
-
-        with pytest.raises(ValueError, match="different `flip_idx`"):
-            KeyPointsDataset.merge([first, second])
-
-    def test_merge_keeps_a_shared_flip_idx(self) -> None:
+    def test_merge_keeps_shared_flip_idx(self) -> None:
         """A permutation common to every input survives the merge."""
         first = _dataset(["a.png"], flip_idx=[1, 0])
         second = _dataset(["b.png"], flip_idx=[1, 0])

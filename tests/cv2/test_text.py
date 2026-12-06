@@ -2,11 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
-from pathlib import Path
-
 import numpy as np
 import pytest
 
@@ -22,6 +17,7 @@ from supervision._cv2.constants import (
     _FONT_HERSHEY_TRIPLEX,
     _FONT_ITALIC,
 )
+from tests.helpers import run_python_source, run_without_opencv
 
 FONT_FACES = [
     pytest.param(_FONT_HERSHEY_SIMPLEX, id="simplex"),
@@ -33,21 +29,6 @@ FONT_FACES = [
     pytest.param(_FONT_HERSHEY_SCRIPT_SIMPLEX, id="script-simplex"),
     pytest.param(_FONT_HERSHEY_SCRIPT_COMPLEX, id="script-complex"),
 ]
-
-
-def _run_without_opencv(source: str) -> subprocess.CompletedProcess[str]:
-    """Run a Python snippet with imports of cv2 blocked."""
-    environment = os.environ.copy()
-    source_path = str(Path(__file__).resolve().parents[2] / "src")
-    environment["PYTHONPATH"] = os.pathsep.join(
-        filter(None, (source_path, environment.get("PYTHONPATH")))
-    )
-    return subprocess.run(
-        [sys.executable, "-c", source],
-        capture_output=True,
-        text=True,
-        env=environment,
-    )
 
 
 class TestGetTextSize:
@@ -196,19 +177,8 @@ class TestFallbackWithoutOpenCV:
 
     def test_facade_text_works_when_opencv_is_blocked(self) -> None:
         """Exercise the facade getTextSize and putText in a cv2-free subprocess."""
-        completed = _run_without_opencv(
+        completed = run_without_opencv(
             """
-import sys
-
-
-class BlockCv2:
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "cv2":
-            raise ModuleNotFoundError("blocked for test")
-        return None
-
-
-sys.meta_path.insert(0, BlockCv2())
 
 import numpy as np
 
@@ -239,19 +209,8 @@ assert np.any(image)
 
     def test_draw_text_consumer_uses_fallback_without_opencv(self) -> None:
         """Exercise the public draw_text consumer in a cv2-free subprocess."""
-        completed = _run_without_opencv(
+        completed = run_without_opencv(
             """
-import sys
-
-
-class BlockCv2:
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "cv2":
-            raise ModuleNotFoundError("blocked for test")
-        return None
-
-
-sys.meta_path.insert(0, BlockCv2())
 
 import numpy as np
 
@@ -277,7 +236,7 @@ assert np.any(image)
 
     def test_font_lookup_does_not_import_matplotlib(self) -> None:
         """Resolve fallback font paths without importing matplotlib at runtime."""
-        completed = _run_without_opencv(
+        completed = run_python_source(
             """
 import sys
 import numpy as np
@@ -295,7 +254,7 @@ assert np.any(image)
 
     def test_font_lookup_respects_configured_matplotlib_weight(self) -> None:
         """Use the configured Matplotlib font face on the first fallback lookup."""
-        completed = _run_without_opencv(
+        completed = run_python_source(
             """
 import matplotlib
 from matplotlib import font_manager

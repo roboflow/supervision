@@ -7,7 +7,7 @@ from pathlib import Path
 from queue import Queue as StdQueue
 from types import SimpleNamespace, TracebackType
 from typing import NoReturn, cast
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import av
 import numpy as np
@@ -1180,31 +1180,33 @@ class TestVideoInfoFrameRate:
         )
 
 
+@patch("supervision.video.process._mux_audio")
 def test_process_video_preserve_audio_calls_mux(
-    dummy_video_path: str, tmp_path: Path
+    mock_mux: MagicMock, dummy_video_path: str, tmp_path: Path
 ) -> None:
     """Verify that process_video calls _mux_audio when preserve_audio=True.
 
-    Scenario: Processing a video with preserve_audio=True and ffmpeg available.
+    Scenario: Processing a video with preserve_audio=True, with the PyAV muxer
+    replaced by a mock.
     Expected: _mux_audio is called exactly once with the correct source and target
     paths, confirming the audio muxing step is triggered after frame writing completes.
     """
     target_path = str(tmp_path / "target_audio.mp4")
 
-    with patch("supervision.video.process._mux_audio") as mock_mux:
-        process_video(
-            source_path=dummy_video_path,
-            target_path=target_path,
-            callback=lambda frame, idx: frame,
-            preserve_audio=True,
-        )
-        mock_mux.assert_called_once_with(
-            source_path=dummy_video_path, video_path=target_path
-        )
+    process_video(
+        source_path=dummy_video_path,
+        target_path=target_path,
+        callback=lambda frame, idx: frame,
+        preserve_audio=True,
+    )
+    mock_mux.assert_called_once_with(
+        source_path=dummy_video_path, video_path=target_path
+    )
 
 
+@patch("supervision.video.process._mux_audio")
 def test_process_video_no_audio_by_default(
-    dummy_video_path: str, tmp_path: Path
+    mock_mux: MagicMock, dummy_video_path: str, tmp_path: Path
 ) -> None:
     """Verify that process_video does not call _mux_audio when preserve_audio=False.
 
@@ -1214,10 +1216,9 @@ def test_process_video_no_audio_by_default(
     """
     target_path = str(tmp_path / "target_no_audio.mp4")
 
-    with patch("supervision.video.process._mux_audio") as mock_mux:
-        process_video(
-            source_path=dummy_video_path,
-            target_path=target_path,
-            callback=lambda frame, idx: frame,
-        )
-        mock_mux.assert_not_called()
+    process_video(
+        source_path=dummy_video_path,
+        target_path=target_path,
+        callback=lambda frame, idx: frame,
+    )
+    mock_mux.assert_not_called()

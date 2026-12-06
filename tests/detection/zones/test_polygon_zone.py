@@ -16,10 +16,12 @@ from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.zones.polygon_zone import (
     _boxes_union_mask,
     _polygons_union_mask,
+    _quads_union_mask,
 )
 from tests.helpers import (
     _ConstantTransform,
     _create_detections,
+    _HugeShearTransform,
     _NanBeyondX,
     _ScaleTransform,
     _ShearXTransform,
@@ -834,7 +836,7 @@ class TestPolygonZoneEntryExit:
                 ["out", "in", None, None, "out"],
                 {"max_absent_frames": 1},
                 (1, 0),
-                id="dropped-while-inside-is-not-an-exit",
+                id="dropped-while-inside-is-not-exit",
             ),
         ],
     )
@@ -893,7 +895,7 @@ class TestPolygonZoneEntryExit:
 
         assert (zone.in_count, zone.out_count) == expected_in_out
 
-    def test_counts_crossings_in_the_reference_frame(self) -> None:
+    def test_counts_crossings_in_reference_frame(self) -> None:
         """With camera motion, crossings are judged where the zone was drawn."""
         zone = sv.PolygonZone(POLYGON)
         zone.trigger(_tracked_frame(["out"], [0]))
@@ -991,7 +993,7 @@ class TestPolygonZoneEntryExit:
         ),
     ],
 )
-def test_failed_mapping_is_not_a_crossing(
+def test_failed_mapping_is_not_crossing(
     sequence: list[str],
     zone_kwargs: dict[str, Any],
     expected_in_out: tuple[int, int],
@@ -1118,7 +1120,7 @@ class TestPolygonZoneUnusableIds:
             pytest.param(np.array([3.5]), id="fractional"),
         ],
     )
-    def test_skips_tracker_ids_that_are_not_integers(
+    def test_skips_tracker_ids_are_not_integers(
         self, tracker_id: npt.NDArray[Any]
     ) -> None:
         """Ids that name no single track are skipped while the frame is still counted.
@@ -1187,7 +1189,7 @@ class TestPolygonZoneUnusableIds:
             ),
         ],
     )
-    def test_unusable_object_id_preserves_the_valid_detection(
+    def test_unusable_object_id_preserves_valid_detection(
         self, unusable_id: object
     ) -> None:
         """An unusable object ID does not acquire a valid track's crossing or dwell."""
@@ -1338,6 +1340,15 @@ class TestPolygonZoneTimeInZone:
                 2.0,
                 id="unconfirmed-exit-keeps-stay",
             ),
+            # A zone that has seen no frames reports no dwell.
+            pytest.param([], {}, np.nan, id="before-any-trigger"),
+            # An entry not yet sustained for the crossing threshold has no dwell.
+            pytest.param(
+                ["out", "in"],
+                {"minimum_crossing_threshold": 2},
+                np.nan,
+                id="unconfirmed-entry",
+            ),
         ],
     )
     def test_counts_frames_of_current_stay(
@@ -1354,17 +1365,42 @@ class TestPolygonZoneTimeInZone:
 
         np.testing.assert_array_equal(dwell, [expected])
 
-    def test_uses_given_timestamps(self) -> None:
-        """Explicit timestamps set the unit, such as seconds."""
+    @pytest.mark.parametrize(
+        ("frames", "expected"),
+        [
+            # Explicit timestamps set the unit, such as seconds.
+            pytest.param(
+                [("out", 10.0), ("in", 10.5), ("in", 12.0)], 1.5, id="seconds-unit"
+            ),
+            # A stay spanning the whole accepted timestamp range has a finite dwell.
+            pytest.param(
+                [
+                    ("in", -np.finfo(np.float64).max / 2),
+                    ("in", np.finfo(np.float64).max / 2),
+                ],
+                np.finfo(np.float64).max,
+                marks=pytest.mark.filterwarnings("error::RuntimeWarning"),
+                id="widest-timestamp-range-stays-finite",
+            ),
+            # Two frames at the same time are not a decreasing clock.
+            pytest.param(
+                [("in", 3.0), ("in", 3.0)], 0.0, id="equal-timestamps-allowed"
+            ),
+        ],
+    )
+    def test_dwell_follows_given_timestamps(
+        self, frames: list[tuple[str, float]], expected: float
+    ) -> None:
+        """Dwell is measured in the unit and span of the explicit timestamps."""
         zone = sv.PolygonZone(POLYGON)
-        for position, timestamp in [("out", 10.0), ("in", 10.5), ("in", 12.0)]:
+        for position, timestamp in frames:
             zone.trigger(_tracked_frame([position], [0]), timestamp=timestamp)
 
         dwell = zone.time_in_zone(_tracked_frame(["in"], [0]))
 
-        np.testing.assert_array_equal(dwell, [1.5])
+        np.testing.assert_array_equal(dwell, [expected])
 
-    def test_aligns_with_the_detections_passed(self) -> None:
+    def test_aligns_with_detections_passed(self) -> None:
         """Each object gets its own dwell, in the order of the detections given."""
         zone = sv.PolygonZone(POLYGON)
         zone.trigger(_tracked_frame(["in", "out"], [0, 0]))
@@ -1399,7 +1435,7 @@ class TestPolygonZoneTimeInZone:
             ),
         ],
     )
-    def test_is_nan_without_a_confirmed_tracker_id(
+    def test_is_nan_without_confirmed_tracker_id(
         self, detections: sv.Detections
     ) -> None:
         """Objects the zone cannot follow have no dwell."""
@@ -1407,14 +1443,6 @@ class TestPolygonZoneTimeInZone:
         zone.trigger(detections)
 
         dwell = zone.time_in_zone(detections)
-
-        np.testing.assert_array_equal(dwell, [np.nan])
-
-    def test_is_nan_before_any_trigger(self) -> None:
-        """A zone that has seen no frames reports no dwell."""
-        zone = sv.PolygonZone(POLYGON)
-
-        dwell = zone.time_in_zone(_tracked_frame(["in"], [0]))
 
         np.testing.assert_array_equal(dwell, [np.nan])
 
@@ -1436,15 +1464,6 @@ class TestPolygonZoneTimeInZone:
         dwell = zone.time_in_zone(detections)
 
         assert dwell.shape == (0,)
-
-    def test_is_nan_for_an_unconfirmed_entry(self) -> None:
-        """An entry not yet sustained for the crossing threshold has no dwell."""
-        zone = sv.PolygonZone(POLYGON, minimum_crossing_threshold=2)
-        _run_sequence(zone, ["out", "in"])
-
-        dwell = zone.time_in_zone(_tracked_frame(["in"], [0]))
-
-        np.testing.assert_array_equal(dwell, [np.nan])
 
     def test_mixes_confirmed_and_unusable_tracker_ids(self) -> None:
         """Dwell stays aligned across confirmed, unconfirmed, NaN and unseen ids."""
@@ -1488,7 +1507,7 @@ class TestPolygonZoneTimeInZone:
         with pytest.raises(ValueError, match=match):
             zone.trigger(_tracked_frame(["in"], [0]), timestamp=last)
 
-    def test_reset_restarts_the_clock(self) -> None:
+    def test_reset_restarts_clock(self) -> None:
         """After reset, frame counting and stays start over."""
         zone = sv.PolygonZone(POLYGON)
         _run_sequence(zone, ["in", "in", "in"])
@@ -1512,30 +1531,7 @@ class TestPolygonZoneTimeInZone:
             zone.time_in_zone(_tracked_frame(["in"], [0])), [0.0]
         )
 
-    @pytest.mark.filterwarnings("error::RuntimeWarning")
-    def test_dwell_across_the_widest_timestamp_range_is_finite(self) -> None:
-        """A stay spanning the whole accepted timestamp range has a finite dwell."""
-        largest = np.finfo(np.float64).max
-        zone = sv.PolygonZone(POLYGON)
-        for timestamp in (-largest / 2, largest / 2):
-            zone.trigger(_tracked_frame(["in"], [0]), timestamp=timestamp)
-
-        dwell = zone.time_in_zone(_tracked_frame(["in"], [0]))
-
-        np.testing.assert_array_equal(dwell, [largest])
-
-    def test_equal_timestamps_are_allowed(self) -> None:
-        """Two frames at the same time are not a decreasing clock."""
-        zone = sv.PolygonZone(POLYGON)
-        zone.trigger(_tracked_frame(["in"], [0]), timestamp=3.0)
-
-        zone.trigger(_tracked_frame(["in"], [0]), timestamp=3.0)
-
-        np.testing.assert_array_equal(
-            zone.time_in_zone(_tracked_frame(["in"], [0])), [0.0]
-        )
-
-    def test_failed_trigger_leaves_the_clock_unchanged(self) -> None:
+    def test_failed_trigger_leaves_clock_unchanged(self) -> None:
         """A frame whose coord_transform raises does not advance dwell."""
         zone = sv.PolygonZone(POLYGON)
         zone.trigger(_tracked_frame(["in"], [0]), timestamp=0.0)
@@ -1632,7 +1628,7 @@ def test_polygons_union_mask_far_above_polygons_match_opencv() -> None:
 
 
 class TestPolygonZoneOccupancyRatio:
-    def test_sparse_compact_masks_do_not_decode_a_huge_union(
+    def test_sparse_compact_masks_do_not_decode_huge_union(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Distant sparse masks do not require decoding their full union rectangle."""
@@ -2094,6 +2090,29 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
                 1.0,
                 id="enclosing-box-after-shift",  # mapped to [-10, -10, 110, 110]
             ),
+            # The int32 limit applies to mapped corners, not to the input box:
+            # 2**40 overflows int32, but mapped by 2**-32 the box is
+            # [0, 0, 256, 256], which covers the whole zone.
+            pytest.param(
+                [0.0, 0.0, 2.0**40, 2.0**40],
+                _ScaleTransform(2.0**-32),
+                1.0,
+                id="out-of-int32-box-scaled-into-range",
+            ),
+            # A shear fills the actual parallelogram, not its bounding box.
+            # _ShearXTransform(factor=-1) maps rel_to_abs as x' = x + y, so the box
+            # [0,0,20,80] maps to corners [0,0],[20,0],[100,80],[80,80]. Pixel (x, y)
+            # is covered when (x + 1, y + 1) is inside, so row y covers columns
+            # y + 1 to y + 20: 80 rows of 20 pixels, 1600 / 10000 = 0.16. The
+            # bounding box of the mapped corners would cover far more, so the
+            # polygon shape, not the bbox, is used. The column offset is checked by
+            # test_shear_starts_each_row_one_column_right.
+            pytest.param(
+                [0.0, 0.0, 20.0, 80.0],
+                _ShearXTransform(-1.0),
+                0.16,
+                id="shear-uses-polygon-shape",
+            ),
         ],
     )
     def test_transform_maps_box_into_zone(
@@ -2110,6 +2129,49 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
 
         assert ratio == pytest.approx(expected)
 
+    def test_shear_starts_each_row_one_column_right(self) -> None:
+        """A sheared box covers columns y + 1 to y + 20 on row y, not y to y + 19."""
+        # Inside the 20x20 zone, row y keeps columns y + 1 to 19, which is 190 of
+        # 400 pixels; a footprint one column further left would cover 210.
+        zone = sv.PolygonZone(np.array([[0, 0], [19, 0], [19, 19], [0, 19]]))
+        detections = sv.Detections(xyxy=np.array([[0.0, 0.0, 20.0, 80.0]]))
+
+        ratio = zone.occupancy_ratio(detections, coord_transform=_ShearXTransform(-1.0))
+
+        assert ratio == pytest.approx(190 / 400)
+
+    def test_oriented_corners_beyond_int32_scaled_into_range(self) -> None:
+        """The int32 limit applies to mapped oriented corners, not to the input."""
+        # 2**40 overflows int32, but mapped by 2**-32 the corners span [0, 256],
+        # which covers the whole zone.
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        side = 2.0**40
+        corners = np.array([[[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]]])
+        detections = sv.Detections(
+            xyxy=np.array([[0.0, 0.0, side, side]]),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        ratio = zone.occupancy_ratio(
+            detections, coord_transform=_ScaleTransform(2.0**-32)
+        )
+
+        assert ratio == pytest.approx(1.0)
+
+    def test_huge_mapped_corners_still_cover_zone(self) -> None:
+        """A finite mapping whose edge lengths overflow float64 still covers the
+        zone."""
+        # The sheared corners reach about +-1.5e308, finite, while the first edge
+        # spans about 2e308, beyond float64.
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        detections = sv.Detections(xyxy=np.array([[0.0, 0.0, 100.0, 100.0]]))
+
+        ratio = zone.occupancy_ratio(
+            detections, coord_transform=_HugeShearTransform(2e306)
+        )
+
+        assert ratio == pytest.approx(1.0)
+
     def test_shift_gives_same_result_regardless_of_starting_position(self) -> None:
         """Two boxes shifted to the same place give the same ratio."""
         zone = sv.PolygonZone(OCCUPANCY_ZONE)
@@ -2125,39 +2187,45 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
 
         assert shifted_ratio == pytest.approx(at_origin_ratio)
 
-    def test_empty_detections_with_transform_return_zero(self) -> None:
-        """Empty detections return 0.0 regardless of the transform."""
-        zone = sv.PolygonZone(OCCUPANCY_ZONE)
-
-        ratio = zone.occupancy_ratio(
-            sv.Detections.empty(), coord_transform=_ShiftTransform(50, 50)
-        )
-
-        assert ratio == 0.0
-
-    def test_constant_transform_collapsing_corners_outside_covers_nothing(
+    @pytest.mark.parametrize(
+        ("detections", "coord_transform"),
+        [
+            # Empty detections return 0.0 regardless of the transform.
+            pytest.param(
+                sv.Detections.empty(), _ShiftTransform(50, 50), id="empty-detections"
+            ),
+            # Detection centered in the zone; the constant transform collapses the
+            # whole footprint to the single point (200, 200), outside the 100x100
+            # zone. Having all corners outside is not enough on its own: a box
+            # surrounding the zone also has every corner outside yet covers it.
+            pytest.param(
+                sv.Detections(xyxy=np.array([[40.0, 40.0, 60.0, 60.0]])),
+                _ConstantTransform(200.0, 200.0),
+                id="corners-collapsed-outside",
+            ),
+            # A degenerate box filtered by _footprint_polygons adds no coverage.
+            pytest.param(
+                sv.Detections(xyxy=np.array([[5.0, 5.0, 5.0, 5.0]])),
+                _ShiftTransform(0, 0),
+                id="zero-size-box",
+            ),
+            # NaN-mapped corners are silently ignored rather than raising.
+            pytest.param(
+                sv.Detections(xyxy=np.array([[40.0, 40.0, 60.0, 60.0]])),
+                _ConstantTransform(np.nan, np.nan),
+                id="non-finite-corners",
+            ),
+        ],
+    )
+    def test_footprint_without_coverage_gives_zero(
         self,
+        detections: sv.Detections,
+        coord_transform: sv.CoordinatesTransformation,
     ) -> None:
-        """A transform collapsing all corners to one outside point covers nothing."""
+        """A mapped footprint covering no zone pixel gives a ratio of 0.0."""
         zone = sv.PolygonZone(OCCUPANCY_ZONE)
-        # Detection centered in the zone; the constant transform collapses the whole
-        # footprint to the single point (200, 200), outside the 100x100 zone. Having
-        # all corners outside is not enough on its own: a box surrounding the zone
-        # also has every corner outside yet covers it.
-        detections = sv.Detections(xyxy=np.array([[40.0, 40.0, 60.0, 60.0]]))
 
-        ratio = zone.occupancy_ratio(
-            detections, coord_transform=_ConstantTransform(200.0, 200.0)
-        )
-
-        assert ratio == 0.0
-
-    def test_zero_size_box_with_transform_gives_zero(self) -> None:
-        """A degenerate box filtered by _footprint_polygons contributes no coverage."""
-        zone = sv.PolygonZone(OCCUPANCY_ZONE)
-        detections = sv.Detections(xyxy=np.array([[5.0, 5.0, 5.0, 5.0]]))
-
-        ratio = zone.occupancy_ratio(detections, coord_transform=_ShiftTransform(0, 0))
+        ratio = zone.occupancy_ratio(detections, coord_transform=coord_transform)
 
         assert ratio == 0.0
 
@@ -2202,6 +2270,25 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
         with pytest.raises(NotImplementedError, match="segmentation masks"):
             zone.occupancy_ratio(detections, coord_transform=_ShiftTransform(10, 0))
 
+    @pytest.mark.parametrize("compact", [False, True])
+    def test_raises_for_masks_filtered_to_empty_with_transform(
+        self, compact: bool
+    ) -> None:
+        """Detections filtered to none still carry masks, so the transform raises."""
+        zone = sv.PolygonZone(OCCUPANCY_ZONE)
+        masks = np.zeros((2, 100, 100), dtype=bool)
+        masks[0, :, :50] = True
+        masks[1, :, 50:] = True
+        xyxy = np.array([[0.0, 0.0, 50.0, 100.0], [50.0, 0.0, 100.0, 100.0]])
+        mask: npt.NDArray[np.bool_] | CompactMask = masks
+        if compact:
+            mask = CompactMask.from_dense(masks, xyxy, image_shape=(100, 100))
+        filtered = sv.Detections(xyxy=xyxy, mask=mask)[np.array([False, False])]
+        assert isinstance(filtered, sv.Detections)
+
+        with pytest.raises(NotImplementedError, match="segmentation masks"):
+            zone.occupancy_ratio(filtered, coord_transform=_ShiftTransform(10, 0))
+
     def test_rejects_transform_returning_wrong_shape(self) -> None:
         """A transform returning the wrong number of points raises ValueError."""
         zone = sv.PolygonZone(OCCUPANCY_ZONE)
@@ -2209,17 +2296,6 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
 
         with pytest.raises(ValueError, match="coord_transform must return"):
             zone.occupancy_ratio(detections, coord_transform=_WrongShapeTransform())
-
-    def test_non_finite_transformed_corners_cover_nothing(self) -> None:
-        """NaN-mapped corners are silently ignored rather than raising."""
-        zone = sv.PolygonZone(OCCUPANCY_ZONE)
-        detections = sv.Detections(xyxy=np.array([[40.0, 40.0, 60.0, 60.0]]))
-
-        ratio = zone.occupancy_ratio(
-            detections, coord_transform=_ConstantTransform(np.nan, np.nan)
-        )
-
-        assert ratio == 0.0
 
     @pytest.mark.parametrize(
         ("xyxy", "expected"),
@@ -2308,19 +2384,6 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
 
         assert ratio == pytest.approx(expected)
 
-    def test_out_of_range_box_scaled_into_range_does_not_raise(self) -> None:
-        """The int32 limit applies to mapped corners, not to the input box."""
-        zone = sv.PolygonZone(OCCUPANCY_ZONE)
-        # 2**40 overflows int32, but mapped by 2**-32 the box is [0, 0, 256, 256],
-        # which covers the whole zone.
-        detections = sv.Detections(xyxy=np.array([[0.0, 0.0, 2.0**40, 2.0**40]]))
-
-        ratio = zone.occupancy_ratio(
-            detections, coord_transform=_ScaleTransform(2.0**-32)
-        )
-
-        assert ratio == pytest.approx(1.0)
-
     def test_multiple_boxes_overlapping_after_transform(self) -> None:
         """Overlapping transformed boxes count their union, not each separately."""
         zone = sv.PolygonZone(OCCUPANCY_ZONE)
@@ -2363,16 +2426,24 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
 
         assert ratio_identity == pytest.approx(ratio_no_transform)
 
-    def test_non_rectangular_transform_uses_polygon_shape(self) -> None:
-        """A shear transform fills the actual parallelogram, not its bounding box."""
-        zone = sv.PolygonZone(OCCUPANCY_ZONE)
-        # _ShearXTransform(factor=-1) maps rel_to_abs as x' = x + y. The box
-        # [0,0,20,80] gets inclusive corners [0,0],[19,0],[19,79],[0,79]; after
-        # the shear each of the 80 rows has 20 filled pixels: 1600 / 10000 = 0.16.
-        # The axis-aligned bounding box of the transformed corners spans x 0-98,
-        # y 0-79, giving 7920 pixels - proving the polygon shape, not the bbox, is used.
-        detections = sv.Detections(xyxy=np.array([[0.0, 0.0, 20.0, 80.0]]))
 
-        ratio = zone.occupancy_ratio(detections, coord_transform=_ShearXTransform(-1.0))
+def test_huge_sheared_quad_preserves_diagonal_boundary() -> None:
+    """A partially covering huge quadrilateral retains its diagonal boundary."""
+    # given
+    magnitude = 1e308
+    quad = np.array(
+        [
+            [
+                [-magnitude, -magnitude],
+                [magnitude, magnitude],
+                [magnitude / 2, 1.5 * magnitude],
+                [-1.5 * magnitude, -magnitude / 2],
+            ]
+        ]
+    )
 
-        assert ratio == pytest.approx(0.16)
+    # when
+    mask = _quads_union_mask(quad, (100, 100))
+
+    # then
+    assert mask.sum() == 5050

@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-import os
+import errno
 import subprocess
 import sys
+from collections.abc import Iterator
+from itertools import islice
 from pathlib import Path
+from unittest.mock import patch
 
 import av
 import numpy as np
 import pytest
 from scipy import ndimage
 
-from supervision import _cv2
+from supervision import _cv2, get_video_frames_generator, process_video
 from supervision._cv2._video import (
     _mux_audio,
     _opencv_encoder_options,
@@ -20,7 +23,11 @@ from supervision._cv2._video import (
     _VideoWriter,
 )
 from supervision.video.info import _video_timing
-from tests.helpers import write_browser_recorded_webm
+from tests.helpers import (
+    run_python_source,
+    run_without_opencv,
+    write_browser_recorded_webm,
+)
 
 
 def _write_video(path: Path, values: list[int], fps: int = 5) -> None:
@@ -145,6 +152,125 @@ def test_public_video_reader_handles_audio_before_video(
     assert [float(frame.mean()) for frame in frames] == pytest.approx([20, 60], abs=4)
 
 
+@pytest.fixture
+def failing_fallback_video(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[str, av.error.InvalidDataError]:
+    """Make the fallback decoder fail after reading three real MPEG-4 frames."""
+    source_path = tmp_path / "source.mp4"
+    _write_video(source_path, list(range(10)))
+    decode_error = av.error.InvalidDataError(errno.EINVAL, "test decode failure")
+
+    def fail_on_fourth(frames: Iterator[av.VideoFrame]) -> Iterator[av.VideoFrame]:
+        """Decode the first three frames, then raise the decoder error."""
+        yield from islice(frames, 3)
+        raise decode_error
+
+    class FailingCapture(_VideoCapture):
+        """Inject a failure at the PyAV iterator boundary."""
+
+        def __init__(self, source: str) -> None:
+            """Open the fallback capture and wrap its decoder iterator."""
+            super().__init__(source)
+            assert self._frames is not None
+            self._frames = fail_on_fourth(self._frames)
+
+    monkeypatch.setattr(_cv2, "VideoCapture", FailingCapture)
+    return str(source_path), decode_error
+
+
+class TestFallbackVideoDecodeError:
+    """Verify that video consumers surface stored fallback decoder errors."""
+
+    @pytest.mark.parametrize(
+        ("start", "end", "stride", "iterative_seek", "prefetch"),
+        [
+            pytest.param(0, None, 1, False, 0, id="read"),
+            pytest.param(0, 4, 4, False, 0, id="stride-grab-at-range-end"),
+            pytest.param(4, None, 1, False, 0, id="position-seek"),
+            pytest.param(4, None, 1, True, 0, id="iterative-seek"),
+            pytest.param(12, None, 1, False, 0, id="seek-past-frame-count"),
+            pytest.param(0, None, 1, False, 2, id="prefetch"),
+        ],
+    )
+    def test_frame_generator_raises(
+        self,
+        failing_fallback_video: tuple[str, av.error.InvalidDataError],
+        start: int,
+        end: int | None,
+        stride: int,
+        iterative_seek: bool,
+        prefetch: int,
+    ) -> None:
+        """Surface the original decoder error from each route through the generator."""
+        source_path, decode_error = failing_fallback_video
+        frames = get_video_frames_generator(
+            source_path,
+            start=start,
+            end=end,
+            stride=stride,
+            iterative_seek=iterative_seek,
+            prefetch=prefetch,
+        )
+
+        with patch.object(
+            _VideoCapture, "read", autospec=True, side_effect=_VideoCapture.read
+        ) as read:
+            with pytest.raises(
+                RuntimeError, match="Failed to decode video"
+            ) as exc_info:
+                list(frames)
+
+        error = exc_info.value.__cause__ if prefetch else exc_info.value
+        assert isinstance(error, RuntimeError)
+        assert error.__cause__ is decode_error
+        assert read.call_count == 4
+
+    def test_capture_read_returns_failure(
+        self, failing_fallback_video: tuple[str, av.error.InvalidDataError]
+    ) -> None:
+        """Return the OpenCV-shaped failure tuple on a direct fallback read."""
+        source_path, _ = failing_fallback_video
+        capture = _cv2.VideoCapture(source_path)
+        try:
+            assert capture.set(_cv2.CAP_PROP_POS_FRAMES, 3)
+
+            result = capture.read()
+        finally:
+            capture.release()
+
+        assert result == (False, None)
+
+    def test_process_video_raises(
+        self,
+        failing_fallback_video: tuple[str, av.error.InvalidDataError],
+        tmp_path: Path,
+    ) -> None:
+        """Surface the decoder error through the processing reader thread."""
+        source_path, decode_error = failing_fallback_video
+        target_path = str(tmp_path / "target.mp4")
+
+        with pytest.raises(RuntimeError, match="Reader thread raised") as exc_info:
+            process_video(source_path, target_path, callback=lambda frame, _: frame)
+
+        error = exc_info.value.__cause__
+        assert isinstance(error, RuntimeError)
+        assert error.__cause__ is decode_error
+
+
+def test_fallback_frame_generator_stops_at_normal_eof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Return all frames and stop normally when the fallback decoder reaches EOF."""
+    source_path = tmp_path / "source.mp4"
+    _write_video(source_path, [0, 40, 80])
+    monkeypatch.setattr(_cv2, "VideoCapture", _VideoCapture)
+
+    frames = list(get_video_frames_generator(str(source_path)))
+
+    assert len(frames) == 3
+
+
 #: Skips tests that tag a display rotation, which PyAV offers from 17.1.
 _requires_display_rotation = pytest.mark.skipif(
     not hasattr(av.video.stream.VideoStream, "set_display_rotation"),
@@ -193,24 +319,6 @@ def _mean_psnr(path: Path, frames: list[np.ndarray]) -> float:
         psnr_values.append(10 * np.log10(255**2 / mse))
     capture.release()
     return float(np.mean(psnr_values))
-
-
-def _run_without_opencv(source: str) -> None:
-    """Run a Python snippet with cv2 imports blocked."""
-    env = os.environ.copy()
-    source_path = str(Path(__file__).resolve().parents[2] / "src")
-    env["PYTHONPATH"] = os.pathsep.join(
-        filter(None, (source_path, env.get("PYTHONPATH")))
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", source],
-        check=False,
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stderr
 
 
 def test_importing_supervision_does_not_eagerly_import_pyav() -> None:
@@ -441,23 +549,21 @@ def test_opencv_encoder_options_match_opencv_rate_control(
     }
 
 
-def test_opencv_encoder_options_leave_libx264_at_its_crf_default() -> None:
-    """H.264 keeps libx264's own CRF 23 rate control, as `cv2.VideoWriter` does."""
-    assert _opencv_encoder_options("libx264", 30.0, (96, 64)) == {}
-
-
 @pytest.mark.parametrize(
     ("codec", "fps", "frame_size"),
     [
+        # H.264 keeps libx264's own CRF 23 rate control, as `cv2.VideoWriter` does.
+        pytest.param("libx264", 30.0, (96, 64), id="libx264-crf-default"),
+        # A bit rate that truncates to zero must set nothing, as it aborts FFmpeg.
         pytest.param("mpeg4", 0.0, (96, 64), id="zero-fps"),
         pytest.param("mjpeg", 0.0, (96, 64), id="zero-fps-mjpeg"),
         pytest.param("mpeg4", 1e-4, (2, 2), id="rate-rounds-to-zero"),
     ],
 )
-def test_opencv_encoder_options_skip_a_zero_bit_rate(
+def test_opencv_encoder_options_set_nothing(
     codec: str, fps: float, frame_size: tuple[int, int]
 ) -> None:
-    """A bit rate that truncates to zero sets nothing, as it aborts FFmpeg."""
+    """No rate control is set for libx264 or for a bit rate truncating to zero."""
     assert _opencv_encoder_options(codec, fps, frame_size) == {}
 
 
@@ -477,7 +583,7 @@ def test_fallback_writer_applies_opencv_encoder_options(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("fps", [0.0, -30.0, float("nan"), float("inf")])
-def test_fallback_writer_rejects_a_frame_rate_that_is_not_positive(
+def test_fallback_writer_rejects_frame_rate_is_not_positive(
     tmp_path: Path, fps: float
 ) -> None:
     """A writer refuses fps <= 0 or non-finite fps and stays closed, as OpenCV does.
@@ -502,7 +608,9 @@ else:
     raise AssertionError("write() must fail on a closed writer")
 writer.release()
 """
-    _run_without_opencv(source)
+    completed = run_python_source(source, timeout=60)
+
+    assert completed.returncode == 0, completed.stderr
 
 
 @pytest.mark.parametrize(
@@ -545,17 +653,6 @@ def test_fallback_video_works_when_opencv_is_blocked(tmp_path: Path) -> None:
     target_path = tmp_path / "target.mp4"
     _write_video(source_path, [0, 40, 80])
     source = f"""
-import sys
-
-
-class BlockCv2:
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "cv2":
-            raise ModuleNotFoundError("blocked for test")
-        return None
-
-
-sys.meta_path.insert(0, BlockCv2())
 from supervision import _cv2
 from supervision.video.frames import get_video_frames_generator
 from supervision.video.info import VideoInfo
@@ -571,7 +668,9 @@ with VideoSink({str(target_path)!r}, info) as sink:
         sink.write_frame(frame)
 assert _cv2.VideoCapture({str(target_path)!r}).isOpened()
 """
-    _run_without_opencv(source)
+    completed = run_without_opencv(source, timeout=60)
+
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_mux_audio_remuxes_first_audio_stream_and_truncates_to_video(

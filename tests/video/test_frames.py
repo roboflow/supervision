@@ -124,35 +124,33 @@ class TestVideoGeneratorSetupCleanup:
         capture.release.assert_called_once_with()
 
 
-def test_get_video_frames_generator(dummy_video_path: str) -> None:
-    """Verify that get_video_frames_generator yields frames with correct shapes.
+@pytest.mark.parametrize(
+    ("stride", "start", "end", "expected_count"),
+    [
+        pytest.param(1, 0, None, 10, id="whole-video"),
+        # Stride skips frames, allowing faster processing of high-FPS videos.
+        pytest.param(2, 0, None, 5, id="stride"),
+        # Only frames within requested range are yielded.
+        pytest.param(1, 2, 5, 3, id="start-end"),
+    ],
+)
+def test_get_video_frames_generator_yields_requested_frames(
+    dummy_video_path: str,
+    stride: int,
+    start: int,
+    end: int | None,
+    expected_count: int,
+) -> None:
+    """Requested frames are yielded as NumPy arrays of source shape."""
+    generator = get_video_frames_generator(
+        dummy_video_path, stride=stride, start=start, end=end
+    )
 
-    Scenario: Iterating over video frames using a generator.
-    Expected: All frames are yielded in order as NumPy arrays with correct shapes,
-    enabling frame-by-frame processing loops.
-    """
-    generator = get_video_frames_generator(dummy_video_path)
     frames = list(generator)
-    assert len(frames) == 10
+
+    assert len(frames) == expected_count
     assert all(isinstance(frame, np.ndarray) for frame in frames)
     assert all(frame.shape == (480, 640, 3) for frame in frames)
-
-
-def test_get_video_frames_generator_prefetch_matches_sync(
-    dummy_video_path: str,
-) -> None:
-    """Verify that the prefetch path yields identical frames to the sync path.
-
-    Scenario: Iterating over a video with prefetch=4 and again with prefetch=0
-        (synchronous) on the same dummy video.
-    Expected: Both generators yield the same number of frames in the same order,
-        with each corresponding frame being pixel-for-pixel identical.
-    """
-    sync_frames = list(get_video_frames_generator(dummy_video_path))
-    prefetched_frames = list(get_video_frames_generator(dummy_video_path, prefetch=4))
-    assert len(prefetched_frames) == len(sync_frames) == 10
-    for a, b in zip(prefetched_frames, sync_frames):
-        assert np.array_equal(a, b)
 
 
 def test_get_video_frames_generator_prefetch_propagates_decode_errors(
@@ -192,23 +190,25 @@ def test_get_video_frames_generator_prefetch_early_termination(
 
 
 @pytest.mark.parametrize(
-    ("stride", "start", "end"),
+    ("prefetch", "stride", "start", "end", "expected_count"),
     [
-        pytest.param(2, 0, None, id="stride2"),
-        pytest.param(1, 2, 7, id="start2_end7"),
-        pytest.param(2, 2, 8, id="stride2_start2_end8"),
+        pytest.param(4, 1, 0, None, 10, id="whole-video"),
+        # prefetch=1 forces reader to block after every frame: maximum backpressure.
+        pytest.param(1, 1, 0, None, 10, id="minimum-queue"),
+        pytest.param(4, 2, 0, None, 5, id="stride2"),
+        pytest.param(4, 1, 2, 7, 5, id="start2_end7"),
+        pytest.param(4, 2, 2, 8, 3, id="stride2_start2_end8"),
     ],
 )
-def test_get_video_frames_generator_prefetch_param_forwarding(
-    dummy_video_path: str, stride: int, start: int, end: int | None
+def test_get_video_frames_generator_prefetch_matches_sync(
+    dummy_video_path: str,
+    prefetch: int,
+    stride: int,
+    start: int,
+    end: int | None,
+    expected_count: int,
 ) -> None:
-    """Prefetch path must forward stride/start/end identically to the sync path.
-
-    Scenario: Using the prefetch path with various stride, start, and end
-        combinations to verify parameters are correctly forwarded.
-    Expected: The prefetch output matches the sync path frame-for-frame for
-        each combination; no frames skipped or duplicated.
-    """
+    """Prefetch path forwards stride/start/end and matches sync path frame for frame."""
     sync_frames = list(
         get_video_frames_generator(
             dummy_video_path, stride=stride, start=start, end=end
@@ -216,26 +216,11 @@ def test_get_video_frames_generator_prefetch_param_forwarding(
     )
     prefetched_frames = list(
         get_video_frames_generator(
-            dummy_video_path, stride=stride, start=start, end=end, prefetch=4
+            dummy_video_path, stride=stride, start=start, end=end, prefetch=prefetch
         )
     )
-    assert len(prefetched_frames) == len(sync_frames)
-    for a, b in zip(prefetched_frames, sync_frames):
-        assert np.array_equal(a, b)
 
-
-def test_get_video_frames_generator_prefetch_minimum_queue(
-    dummy_video_path: str,
-) -> None:
-    """Prefetch=1 creates maximum backpressure; all frames must be returned in order.
-
-    Scenario: Using prefetch=1 forces the reader to block after every decoded
-        frame, maximising producer-consumer synchronisation pressure.
-    Expected: All 10 frames are yielded in the same order as the sync path.
-    """
-    sync_frames = list(get_video_frames_generator(dummy_video_path))
-    prefetched_frames = list(get_video_frames_generator(dummy_video_path, prefetch=1))
-    assert len(prefetched_frames) == len(sync_frames) == 10
+    assert len(prefetched_frames) == len(sync_frames) == expected_count
     for a, b in zip(prefetched_frames, sync_frames):
         assert np.array_equal(a, b)
 
@@ -499,30 +484,6 @@ def test_get_video_frames_generator_prefetch_zero_frame_video(
     frames = list(get_video_frames_generator("dummy", prefetch=4))
 
     assert frames == []
-
-
-def test_get_video_frames_generator_with_stride(dummy_video_path: str) -> None:
-    """Verify that get_video_frames_generator correctly handles the stride parameter.
-
-    Scenario: Iterating over video frames with specified stride (e.g., every 2nd frame).
-    Expected: The generator correctly skips frames according to the stride, allowing
-    for faster processing of high-FPS videos.
-    """
-    generator = get_video_frames_generator(dummy_video_path, stride=2)
-    frames = list(generator)
-    assert len(frames) == 5
-
-
-def test_get_video_frames_generator_with_start_end(dummy_video_path: str) -> None:
-    """Verify that get_video_frames_generator respects start and end frame indices.
-
-    Scenario: Iterating over a specific range of video frames using `start` and `end`.
-    Expected: Only frames within the specified range are yielded, enabling targeted
-    analysis of video segments.
-    """
-    generator = get_video_frames_generator(dummy_video_path, start=2, end=5)
-    frames = list(generator)
-    assert len(frames) == 3
 
 
 @pytest.fixture
