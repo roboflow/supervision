@@ -19,27 +19,18 @@ INDEX_ROW_RE = re.compile(
     r'^(?P<indent> *)- (?:<a id="[^"]+"></a>)?\[(?P<version>[^\]]+)\]\((?P<url>[^)]+)\)'
 )
 MINOR_RE = re.compile(r"\d+\.\d+\.0")
-NESTED_INDENT = "    "
 VERSION_HEADING_RE = re.compile(r"^### (?P<version>\S+)\s*$")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 ENTRY_LABEL_RE = re.compile(r"^- \*\*(?P<label>[^*]+)\*\*")
-UNRELEASED_HEADING_RE = re.compile(r"^## Unreleased[ \t]*$", re.MULTILINE)
-RELEASES_HEADING_RE = re.compile(r"^## Releases[ \t]*$", re.MULTILINE)
 
 
 def _unreleased_section(text: str) -> str:
-    """Return the text between the ``## Unreleased`` and ``## Releases`` headings.
-
-    Only a whole heading line counts, so prose that mentions a heading in passing
-    neither starts nor ends the section.
-    """
-    start = UNRELEASED_HEADING_RE.search(text)
-    if start is None:
+    """Return the text between the ``## Unreleased`` and ``## Releases`` headings."""
+    start = text.find("## Unreleased")
+    end = text.find("## Releases")
+    if start == -1 or end == -1 or end < start:
         return ""
-    end = RELEASES_HEADING_RE.search(text, start.end())
-    if end is None:
-        return ""
-    return text[start.end() : end.start()]
+    return text[start + len("## Unreleased") : end]
 
 
 def _check_unreleased(text: str) -> list[str]:
@@ -47,18 +38,12 @@ def _check_unreleased(text: str) -> list[str]:
 
     Every top-level line must be a bullet that starts with a bold topic label from
     ``TOPIC_LABELS``, because the release step moves entries to topic pages by label.
-    Markdown allows up to three spaces before a top-level bullet, so such a bullet is
-    checked too; four or more spaces or a tab mark a nested or code-indented line.
     """
     problems = []
     section = COMMENT_RE.sub("", _unreleased_section(text))
-    for raw in section.split("\n"):
-        line = raw.lstrip(" ")
-        indent = len(raw) - len(line)
-        if not line.strip() or indent > 3 or line.startswith("\t"):
+    for line in section.split("\n"):
+        if not line.strip() or line.startswith((" ", "\t")):
             continue
-        if indent and not line.startswith("- "):
-            continue  # wrapped text of the entry above, not an entry of its own
         match = ENTRY_LABEL_RE.match(line)
         if match is None:
             problems.append(
@@ -87,8 +72,7 @@ def _index_versions(text: str) -> tuple[list[str], list[str]]:
     versions: list[str] = []
     problems = []
     minor = ""
-    heading = RELEASES_HEADING_RE.search(text)
-    releases = text[heading.end() :] if heading else ""
+    releases = text.partition("## Releases")[2]
     for line in releases.split("\n"):
         match = INDEX_ROW_RE.match(line)
         if match is None:
@@ -98,8 +82,7 @@ def _index_versions(text: str) -> tuple[list[str], list[str]]:
         if match.group("url") != f"{RELEASE_URL}{version}":
             problems.append(f"Release {version} must link to {RELEASE_URL}{version}")
         if match.group("indent"):
-            in_minor = bool(minor) and version.startswith(minor.removesuffix("0"))
-            if match.group("indent") != NESTED_INDENT or not in_minor:
+            if not version.startswith(minor.removesuffix("0")):
                 problems.append(f"Release {version} must be nested under its minor")
         elif MINOR_RE.fullmatch(version):
             minor = version

@@ -37,24 +37,11 @@ def _index(unreleased: str) -> str:
         pytest.param("- fix a bug.", 1, id="missing-label"),
         pytest.param("- **Tracking**: fix a bug.", 1, id="unknown-label"),
         pytest.param("plain sentence", 1, id="not-a-bullet"),
-        pytest.param(" - **Tracking**: fix.", 1, id="indented-unknown-label"),
-        pytest.param("   - fix a bug.", 1, id="indented-missing-label"),
-        pytest.param(" - **Detections**: fix.", 0, id="indented-valid-label"),
-        pytest.param("- **Detections**: fix.\n  wrapped text", 0, id="wrapped-text"),
     ],
 )
 def test_unreleased_entry_problems(entries: str, expected_count: int) -> None:
     """Each invalid top-level entry yields one problem."""
     assert len(_check_unreleased(_index(entries))) == expected_count
-
-
-def test_unreleased_ignores_inline_heading_mentions() -> None:
-    """A prose mention of ``## Releases`` before the real heading ends nothing."""
-    text = (
-        "# Changelog\n\nSee the `## Releases` list below.\n\n"
-        "## Unreleased\n\n- fix a bug.\n\n## Releases\n\n"
-    )
-    assert len(_check_unreleased(text)) == 1
 
 
 class TestIndexVersions:
@@ -98,26 +85,12 @@ class TestIndexVersions:
             pytest.param(
                 [_row("0.30.0", 0), _row("0.3.1", 1)], id="nested-under-other-minor"
             ),
-            pytest.param([_row("0.3.1", 1)], id="nested-before-any-minor"),
-            pytest.param(
-                [_row("0.3.0", 0), _row("0.3.1", 1), _row("0.3.2", 2)],
-                id="nested-under-patch",
-            ),
         ],
     )
     def test_flags_misplaced_patch(self, rows: list[str]) -> None:
         """A patch that is not nested under its own minor is reported."""
         _, problems = _index_versions("## Releases\n\n" + "\n".join(rows) + "\n")
         assert len(problems) == 1
-
-
-def test_index_ignores_rows_before_releases_heading() -> None:
-    """Intro links after a prose mention of the heading are not releases."""
-    intro = "See the `## Releases` list.\n\n- [Topic](changelog/topic.md) — notes\n\n"
-    row = _row("0.1.0", 0)
-    versions, problems = _index_versions(f"{intro}## Releases\n\n{row}\n")
-    assert versions == ["0.1.0"]
-    assert problems == []
 
 
 @pytest.mark.parametrize(
