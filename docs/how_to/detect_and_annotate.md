@@ -35,6 +35,8 @@ First, you'll need to obtain predictions from your object detection or segmentat
 
 To run inference, initialize your chosen model and pass the source image to its predict or infer method. Supervision supports RF-DETR, Roboflow Inference, Ultralytics YOLO, and Hugging Face Transformers -- select the tab matching your framework. RF-DETR already returns a `Detections` instance; the other frameworks return a framework-specific object you will convert to `Detections` in the next step.
 
+Install the package of the framework tab you choose, for example `pip install rfdetr`. The examples read images with OpenCV, which Supervision does not install. See [OpenCV migration](opencv_migration.md).
+
 === "RF-DETR"
 
     ```python
@@ -504,9 +506,8 @@ If you are running the segmentation model [`sv.MaskAnnotator`](https://supervisi
         outputs = model(**inputs)
 
     width, height = image.size
-    target_size = torch.tensor([[height, width]])
-    results = processor.post_process_segmentation(
-        outputs=outputs, target_sizes=target_size
+    results = processor.post_process_panoptic_segmentation(
+        outputs=outputs, target_sizes=[(height, width)]
     )[0]
     detections = sv.Detections.from_transformers(
         transformers_results=results, id2label=model.config.id2label
