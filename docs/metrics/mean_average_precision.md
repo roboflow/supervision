@@ -15,7 +15,7 @@ pip install "supervision[metrics]"
 
 ## Evaluate targets from a PyTorch DataLoader
 
-A DataLoader can return any annotation format defined by its dataset and collate function. Convert each image's annotations to a separate `sv.Detections` object, then pair it with that image's predictions. Ground truth needs `xyxy` boxes and integer `class_id` values; only predictions need confidence scores.
+A DataLoader can return any annotation format defined by its dataset and collate function. Convert each image's annotations to a separate `sv.Detections` object, then pair it with that image's predictions. Ground truth needs `xyxy` boxes and integer `class_id` values. Confidence scores belong to predictions. A prediction without `confidence` is accepted and scored `0.0`. Pass real scores so mAP can rank predictions and decide which ones to keep under the per-image detection limit.
 
 For Hugging Face DETR, `Detections.from_transformers` accepts **post-processed predictions** with `boxes`, `labels`, and `scores`. Training targets instead have `boxes` and `class_labels`. With annotation conversion enabled, their boxes use normalized `(center_x, center_y, width, height)` coordinates. Convert them with `sv.xcycwh_to_xyxy` and scale to the same image dimensions used to post-process predictions. `sv.xywh_to_xyxy` is for boxes whose first two coordinates describe the top-left corner, so it is not the right converter here.
 

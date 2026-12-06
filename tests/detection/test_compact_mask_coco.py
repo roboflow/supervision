@@ -213,6 +213,24 @@ class TestCompactMaskFromCocoRleResize:
                 "Invalid COCO RLE counts",
                 id="run-overflow",
             ),
+            pytest.param(
+                {"size": [2, 2], "counts": [0.5, 4]},
+                "Invalid COCO RLE counts",
+                id="fractional-count",
+            ),
+            pytest.param(
+                {"size": [2, 2], "counts": np.array([0.5, 4], dtype=object)},
+                "Invalid COCO RLE counts",
+                id="fractional-object-count",
+            ),
+            pytest.param(
+                {"size": [2, 2], "counts": np.array([np.inf, 4])},
+                "Invalid COCO RLE counts",
+                id="nonfinite-count",
+                marks=pytest.mark.filterwarnings(
+                    "error:invalid value encountered in cast:RuntimeWarning"
+                ),
+            ),
         ],
     )
     def test_rejects_invalid_rle(self, bad: dict[str, Any], message: str) -> None:
@@ -326,6 +344,14 @@ class TestCompactMaskFromCocoRleWithoutBoxes:
 
         np.testing.assert_array_equal(result.to_dense()[0], mask)
         np.testing.assert_array_equal(result.offsets, [[0, 0]])
+
+    def test_accepts_whole_number_float_counts(self) -> None:
+        """Whole-number float counts decode to the full foreground mask."""
+        rle = {"size": [2, 2], "counts": [0.0, 4.0]}
+
+        result = sv.CompactMask.from_coco_rle([rle], image_shape=(2, 2))
+
+        np.testing.assert_array_equal(result.to_dense(), np.ones((1, 2, 2), dtype=bool))
 
     def test_rejects_other_grid_without_resize(self) -> None:
         """A mismatched RLE size stays an error unless resizing is requested."""
