@@ -129,8 +129,21 @@ ______________________________________________________________________
 - Minimal implementation; type hints and Google docstrings with usage examples.
 - Tests covering new functionality and edge cases (see [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#tests)).
 - Update docstrings and mkdocs entries as needed.
-- Update [docs/changelog.md](docs/changelog.md) for every functional change or bug fix, including user-visible behavior changes. Skip changelog entries for lint-only, type-only, formatting-only, and pure documentation-only changes.
+- Add an entry under `## Unreleased` in [docs/changelog.md](docs/changelog.md) for every functional change or bug fix, including user-visible behavior changes. Skip changelog entries for lint-only, type-only, formatting-only, and pure documentation-only changes. Never write to the topic pages under `docs/changelog/`; only the release step does.
+- Start each entry with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**` or `**Datasets and metrics**`. The label decides which topic page the entry moves to at release.
 - If work has open PR, changelog entry must link that PR (`[#N](https://github.com/roboflow/supervision/pull/N)`), not source issue. PR link only, even if issue exists.
+
+### Releasing
+
+Ongoing changes stay under `## Unreleased` in `docs/changelog.md` until a release is cut. The release owner then triages that section:
+
+1. Move each entry to the topic page in `docs/changelog/` that matches its label, under a new `### <version>` heading at the top of the page. Merge duplicate or closely related entries, and drop entries that were reverted before release.
+   - Entry format on topic pages: `- **<Short label>**: <what changed and what to do>. ([#N](https://github.com/roboflow/supervision/pull/N))`. The label names the change kind (`Added`, `Fixed`, `Changed`, `Removed`, `Deprecated`) or the feature; the PR link is last, in parentheses. Do not lead with the PR link.
+   - Code examples must use APIs that exist in the current codebase. Do not keep an example whose API was later removed or renamed.
+2. An entry that spans several topics goes to its primary topic, with a link to the others. Never copy an entry to two pages.
+3. Add the release to the `## Releases` list in `docs/changelog.md`: version, date, and a link to `https://github.com/roboflow/supervision/releases/tag/<version>`. A new `X.Y.0` minor goes at the top. A patch or post release (`X.Y.Z`, `X.Y.0.postN`) is nested one level under the row of its `X.Y.0` minor, newest first, after any note lines of that minor.
+4. Empty `## Unreleased`, keeping its HTML comment.
+5. Run `uv run pre-commit run check-changelog --all-files`. It fails on an Unreleased entry without a valid topic label, a release missing from the index or with a wrong link, and a topic page that repeats a release or lists releases out of order.
 
 **Extending `Detections`**: store metadata in `detections.data` as `np.ndarray` aligned with `xyxy`; define the key as a constant in `config.py` (e.g. `CLASS_NAME_DATA_FIELD`, `ORIENTED_BOX_COORDINATES`).
 

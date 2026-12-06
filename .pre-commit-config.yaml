@@ -18,6 +18,12 @@ repos:
         entry: python .github/scripts/check_doctest_fences.py
         language: python
         files: ^src/.*\.py$
+      - id: check-changelog
+        name: check changelog
+        entry: python .github/scripts/check_changelog.py
+        language: python
+        files: ^(docs/changelog\.md|docs/changelog/.*\.md|\.github/scripts/check_changelog\.py)$
+        pass_filenames: false
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

@@ -52,7 +52,10 @@ def _normalize_whitespace(text: str) -> str:
 def test_release_docs_explain_opencv_migration() -> None:
     """Keep the no-OpenCV install and ambient-backend migration discoverable."""
     faq = (PROJECT_ROOT / "docs" / "faq.md").read_text(encoding="utf-8")
-    changelog = (PROJECT_ROOT / "docs" / "changelog.md").read_text(encoding="utf-8")
+    changelog = "\n".join(
+        page.read_text(encoding="utf-8")
+        for page in sorted((PROJECT_ROOT / "docs" / "changelog").glob("*.md"))
+    )
     migration = PROJECT_ROOT / "docs" / "how_to" / "opencv_migration.md"
 
     assert _normalize_whitespace("does not install OpenCV") in _normalize_whitespace(
