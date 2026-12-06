@@ -12,8 +12,7 @@ on:
   pull_request_target: # zizmor: ignore[dangerous-triggers] -- Pinned API-only action; no checkout or PR code execution.
     types: [synchronize]
 
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: pr-conflict-labeler-${{ github.ref }}
   cancel-in-progress: true
@@ -21,6 +20,7 @@ concurrency:
 jobs:
   main:
     permissions:
+      contents: read
       pull-requests: write
       issues: write
     timeout-minutes: 10

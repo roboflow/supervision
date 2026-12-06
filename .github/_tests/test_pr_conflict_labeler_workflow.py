@@ -27,12 +27,13 @@ def test_labeler_job_can_write_pull_request_labels(workflows_dir: Path) -> None:
     assert permissions["pull-requests"] == "write"
 
 
-def test_labeler_job_never_gains_contents_access(workflows_dir: Path) -> None:
-    """The ``pull_request_target`` labeler job stays API-only, with no contents scope.
+def test_labeler_job_contents_access_is_read_only(workflows_dir: Path) -> None:
+    """The ``pull_request_target`` labeler job holds at most read access to contents.
 
-    The job runs with a write-capable token on fork PR events, so granting ``contents``
-    would widen what a compromised action could do.
+    The upstream action documents ``contents: read``. The job runs with a write-capable
+    token on fork PR events, so ``contents: write`` would widen what a compromised
+    action could do.
     """
     permissions = _labeler_job_permissions(workflows_dir)
 
-    assert "contents" not in permissions
+    assert permissions.get("contents") == "read"
