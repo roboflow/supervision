@@ -14,6 +14,7 @@ from PIL import Image
 import supervision.annotators.core as annotators_core
 from supervision import _cv2 as cv2
 from supervision.annotators.core import (
+    BackgroundBlurAnnotator,
     BackgroundOverlayAnnotator,
     BlurAnnotator,
     ComparisonAnnotator,
@@ -1128,6 +1129,167 @@ np.testing.assert_array_equal(result, np.full((2, 2, 1, 1), 60, dtype=np.uint8))
         assert result.mode == "L"
         assert result.getpixel((18, 12)) == 200
         assert result.getpixel((2, 2)) == 100
+
+
+def _background_blur_scene(
+    shape: tuple[int, ...] = (40, 50, 3),
+) -> npt.NDArray[np.uint8]:
+    """Build a seeded random scene so blurred and sharp pixels always differ."""
+    return np.random.default_rng(0).integers(0, 256, size=shape, dtype=np.uint8)
+
+
+def _background_blur_detections(with_mask: bool = True) -> Detections:
+    """Build one 20x15 box whose mask covers only the box's left half."""
+    mask = np.zeros((1, 40, 50), dtype=bool)
+    mask[0, 10:25, 10:20] = True
+    return Detections(
+        xyxy=np.array([[10, 10, 30, 25]], dtype=np.float32),
+        mask=mask if with_mask else None,
+        class_id=np.array([0]),
+    )
+
+
+class TestBackgroundBlurAnnotator:
+    """Tests for BackgroundBlurAnnotator class."""
+
+    @pytest.mark.parametrize(
+        ("with_mask", "force_box", "sharp", "blurred"),
+        [
+            pytest.param(
+                True, False, np.s_[10:25, 10:20], np.s_[10:25, 20:30], id="mask"
+            ),
+            pytest.param(
+                True, True, np.s_[10:25, 10:30], np.s_[0:5, :], id="force-box"
+            ),
+            pytest.param(
+                False, False, np.s_[10:25, 10:30], np.s_[0:5, :], id="box-without-mask"
+            ),
+        ],
+    )
+    def test_keeps_detections_sharp_and_blurs_the_rest(
+        self,
+        with_mask: bool,
+        force_box: bool,
+        sharp: tuple[slice, slice],
+        blurred: tuple[slice, slice],
+    ) -> None:
+        """The kept region is untouched and the background equals a box blur."""
+        scene = _background_blur_scene()
+        expected_blur = cv2.blur(scene, (5, 5))
+        annotator = BackgroundBlurAnnotator(kernel_size=5, force_box=force_box)
+
+        result = annotator.annotate(
+            scene=scene.copy(), detections=_background_blur_detections(with_mask)
+        )
+
+        np.testing.assert_array_equal(result[sharp], scene[sharp])
+        np.testing.assert_array_equal(result[blurred], expected_blur[blurred])
+
+    @pytest.mark.parametrize(
+        ("kernel_size", "expected_kernel_size"),
+        [
+            pytest.param(7, 7, id="explicit"),
+            pytest.param(None, 2, id="dynamic-twentieth-of-shorter-side"),
+        ],
+    )
+    def test_no_detections_blur_whole_scene(
+        self, kernel_size: int | None, expected_kernel_size: int
+    ) -> None:
+        """With nothing to keep, the whole scene is background."""
+        scene = _background_blur_scene()
+        expected = cv2.blur(scene, (expected_kernel_size, expected_kernel_size))
+
+        result = BackgroundBlurAnnotator(kernel_size=kernel_size).annotate(
+            scene=scene.copy(), detections=Detections.empty()
+        )
+
+        np.testing.assert_array_equal(result, expected)
+
+    def test_feather_fades_detection_edge_into_background(self) -> None:
+        """Feathered edge pixels lie between sharp and blurred; far pixels don't."""
+        scene = _background_blur_scene()
+        blurred = cv2.blur(scene, (5, 5))
+        low, high = np.minimum(scene, blurred), np.maximum(scene, blurred)
+        edge = np.s_[10:25, 18:22]
+
+        result = BackgroundBlurAnnotator(kernel_size=5, feather=3).annotate(
+            scene=scene.copy(), detections=_background_blur_detections()
+        )
+
+        assert ((result[edge] >= low[edge]) & (result[edge] <= high[edge])).all()
+        assert not np.array_equal(result[edge], scene[edge])
+        assert not np.array_equal(result[edge], blurred[edge])
+        np.testing.assert_array_equal(result[14:21, 13:17], scene[14:21, 13:17])
+        np.testing.assert_array_equal(result[0:5, :], blurred[0:5, :])
+
+    @pytest.mark.parametrize("shape", [(40, 50), (40, 50, 1)])
+    def test_grayscale_scene_keeps_shape(self, shape: tuple[int, ...]) -> None:
+        """Grayscale scenes keep their shape and their detection pixels."""
+        scene = _background_blur_scene(shape)
+
+        result = BackgroundBlurAnnotator(kernel_size=5).annotate(
+            scene=scene.copy(), detections=_background_blur_detections()
+        )
+
+        assert result.shape == shape
+        np.testing.assert_array_equal(result[10:25, 10:20], scene[10:25, 10:20])
+
+    def test_pillow_scene_matches_numpy_scene(self) -> None:
+        """A Pillow image gets the same pixels as its BGR NumPy copy."""
+        bgr = _background_blur_scene()
+        image = Image.fromarray(bgr[..., ::-1].copy())
+        annotator = BackgroundBlurAnnotator(kernel_size=5, feather=2)
+        expected = annotator.annotate(bgr.copy(), _background_blur_detections())
+
+        result = annotator.annotate(image, _background_blur_detections())
+
+        assert isinstance(result, Image.Image)
+        np.testing.assert_array_equal(np.asarray(result)[..., ::-1], expected)
+
+    @pytest.mark.parametrize(
+        ("kernel_size", "feather", "message"),
+        [
+            pytest.param(0, 0, "kernel_size must be >= 1", id="kernel"),
+            pytest.param(None, -1, "feather must be >= 0", id="feather"),
+        ],
+    )
+    def test_invalid_arguments_raise(
+        self, kernel_size: int | None, feather: int, message: str
+    ) -> None:
+        """Invalid sizes are rejected at construction time."""
+        with pytest.raises(ValueError, match=message):
+            BackgroundBlurAnnotator(kernel_size=kernel_size, feather=feather)
+
+    def test_matches_opencv_without_opencv(self, tmp_path: Path) -> None:
+        """The NumPy fallback produces the same pixels as the current backend."""
+        expected_path = tmp_path / "expected.npy"
+        np.save(
+            expected_path,
+            BackgroundBlurAnnotator(kernel_size=5, feather=2).annotate(
+                _background_blur_scene(), _background_blur_detections()
+            ),
+        )
+        source = """
+import numpy as np
+import supervision as sv
+
+scene = np.random.default_rng(0).integers(0, 256, size=(40, 50, 3), dtype=np.uint8)
+mask = np.zeros((1, 40, 50), dtype=bool)
+mask[0, 10:25, 10:20] = True
+detections = sv.Detections(
+    xyxy=np.array([[10, 10, 30, 25]], dtype=np.float32),
+    mask=mask,
+    class_id=np.array([0]),
+)
+result = sv.BackgroundBlurAnnotator(kernel_size=5, feather=2).annotate(
+    scene, detections
+)
+np.testing.assert_array_equal(result, np.load(EXPECTED_PATH))
+""".replace("EXPECTED_PATH", repr(str(expected_path)))
+
+        completed = run_without_opencv(source)
+
+        assert completed.returncode == 0, completed.stderr
 
 
 class TestComparisonAnnotator:

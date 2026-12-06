@@ -10,6 +10,7 @@ import pytest
 from supervision import _cv2 as cv2
 from supervision.annotators.base import BaseAnnotator
 from supervision.annotators.core import (
+    BackgroundBlurAnnotator,
     BackgroundOverlayAnnotator,
     BoxAnnotator,
     BoxCornerAnnotator,
@@ -78,6 +79,7 @@ class TestAnnotatorMaskPolicy:
             pytest.param(TraceAnnotator(), id="trace"),
             pytest.param(BackgroundOverlayAnnotator(), id="overlay"),
             pytest.param(BackgroundOverlayAnnotator(force_box=True), id="overlay-box"),
+            pytest.param(BackgroundBlurAnnotator(), id="background-blur"),
             pytest.param(ComparisonAnnotator(), id="comparison"),
         ],
     )

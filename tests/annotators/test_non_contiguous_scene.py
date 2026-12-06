@@ -43,6 +43,7 @@ ANNOTATORS = [
     pytest.param(sv.TraceAnnotator, id="trace"),
     pytest.param(sv.HeatMapAnnotator, id="heat-map"),
     pytest.param(sv.BackgroundOverlayAnnotator, id="background-overlay"),
+    pytest.param(sv.BackgroundBlurAnnotator, id="background-blur"),
 ]
 
 
@@ -168,6 +169,7 @@ NUMPY_WRITING_ANNOTATORS = [
     pytest.param(sv.MaskAnnotator, id="mask"),
     pytest.param(sv.ColorAnnotator, id="color"),
     pytest.param(sv.BackgroundOverlayAnnotator, id="background-overlay"),
+    pytest.param(sv.BackgroundBlurAnnotator, id="background-blur"),
 ]
 
 VIEW_LAYOUTS = [
@@ -251,11 +253,12 @@ class TestAnnotateViewWithoutFrameCopy:
         # then
         # OpenCV copies a non-contiguous input once when the background overlay blends
         # a BGR scene with `cv2.addWeighted`; this predates the annotate decorator.
-        opencv_input_copy = (
-            view.nbytes
-            if make_annotator is sv.BackgroundOverlayAnnotator and channels == 3
-            else 0
-        )
+        # The background blur reads the whole scene with `cv2.blur`, which copies a
+        # non-contiguous input once for any channel count.
+        opencv_copies_input = (
+            make_annotator is sv.BackgroundOverlayAnnotator and channels == 3
+        ) or make_annotator is sv.BackgroundBlurAnnotator
+        opencv_input_copy = view.nbytes if opencv_copies_input else 0
         # A frame copy by the decorator would add `view.nbytes`; allow a tenth as slack.
         assert view_peak <= contiguous_peak + opencv_input_copy + view.nbytes // 10
 
