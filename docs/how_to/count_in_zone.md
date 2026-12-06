@@ -1,6 +1,6 @@
 ---
 comments: true
-description: Count objects entering a polygon zone in images and video using supervision's PolygonZone — measure throughput and density in any region.
+description: Count objects inside a polygon zone in images and video using supervision's PolygonZone — measure occupancy and density in any region.
 authors:
   - name: Piotr Skalski
     role: Computer Vision Engineer, Roboflow
@@ -29,7 +29,6 @@ Create an RF-DETR model instance and download the source video. The model will p
 ```python
 import numpy as np
 import supervision as sv
-import cv2
 
 from rfdetr import RFDETRMedium
 from supervision.assets import VideoAssets, download_assets
@@ -55,7 +54,7 @@ iterator = iter(generator)
 
 frame = next(iterator)
 
-cv2.imwrite("first_frame.png", frame)
+sv.cv2_to_pillow(frame).save("first_frame.png")
 ```
 
 PolygonZone will give you NumPy arrays that you can use with supervision to count objects in zones.
@@ -102,7 +101,7 @@ box_annotators = [
 
 ## Run Inference
 
-We can run inference on a video using the [sv.process_video](https://supervision.roboflow.com/utils/video/#process_video) function. This function accepts a callback that runs inference on each frame and compiles the results into a video.
+We can run inference on a video using the [sv.process_video](../utils/video.md#supervision.video.process.process_video) function. This function accepts a callback that runs inference on each frame and compiles the results into a video.
 
 Below, we can call our RF-DETR model, annotate predictions and zones, then save the results to a file called `result.mp4`.
 
@@ -158,13 +157,13 @@ for frame in sv.get_video_frames_generator(VIDEO):
 
 Create `sv.PolygonZone` with a polygon defining your region. Call `zone.trigger(detections)` on each frame — it returns a mask of detections inside the zone.
 
-### Can I count objects crossing a line instead of entering a zone?
+### Can I count objects crossing a line instead of objects inside a zone?
 
 Yes. Use `sv.LineZone` — define a start and end point. `zone.trigger(detections)` returns a tuple of two boolean arrays, `(crossed_in, crossed_out)`, indicating which detections crossed the line in each direction. `LineZone` requires `detections.tracker_id`; run a tracker first so the same object can be matched across frames.
 
 ### Can I combine zone counting with tracking?
 
-Yes. You can pass tracker IDs from `ByteTrackTracker` (external `trackers` package; `sv.ByteTrack` was removed as of `supervision-0.31.0`) alongside your detections, but `sv.PolygonZone` still evaluates the zone on each frame and reports which objects are currently inside it. If you want to count each object only once when it first enters the zone, first discard unconfirmed detections with `detections = detections[detections.tracker_id != -1]`, then call `mask = zone.trigger(detections)` and update your set from `detections.tracker_id[mask]`. Use a dedicated entry/crossing counting tool such as `sv.LineZone` when it better matches your use case.
+Yes. You can pass tracker IDs from `ByteTrackTracker` (external `trackers` package; `sv.ByteTrack` was removed as of `supervision-0.31.0`) alongside your detections, but `sv.PolygonZone` still evaluates the zone on each frame and reports which objects are currently inside it. To count entries into the zone, read `zone.in_count` (`supervision>=0.32.0`) after calling `zone.trigger(detections)` on every frame; `zone.out_count` counts exits. Both need `detections.tracker_id`, and an object first seen inside has not entered. If you instead want every distinct object that was ever inside, including those first seen there, discard unconfirmed detections with `detections = detections[detections.tracker_id != -1]`, then call `mask = zone.trigger(detections)` and update a set from `detections.tracker_id[mask]`.
 
 ## Author
 

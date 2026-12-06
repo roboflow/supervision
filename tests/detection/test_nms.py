@@ -1,12 +1,14 @@
 """Tests for `Detections.with_nms`, `with_soft_nms` and `with_nmm`."""
 
 from collections.abc import Callable
-from contextlib import ExitStack as DoesNotRaise
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
+import supervision as sv
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection import core
 from supervision.detection.core import (
@@ -15,7 +17,19 @@ from supervision.detection.core import (
 from supervision.detection.overlap import nms
 from supervision.detection.overlap.iou import OverlapMetric, OverlapOn
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.utils.internal import SupervisionWarnings
 from tests.detection.helpers import _make_obb_detections, _rotated_rect
+
+_SINGLE_MASK = np.ones((1, 10, 10), dtype=bool)
+_SINGLE_ORIENTED_BOX = np.array(
+    [[[0, 0], [10, 0], [10, 10], [0, 10]]], dtype=np.float32
+)
+
+
+class _NoUfuncArray(np.ndarray):
+    """Represent an array subclass that disables NumPy ufuncs."""
+
+    __array_ufunc__ = None  # type: ignore[assignment]
 
 
 @pytest.mark.parametrize(
@@ -39,7 +53,99 @@ def test_legacy_overlap_kernel_is_direct_alias(name: str) -> None:
 
 
 class TestDetectionsOverlapValidation:
-    """`with_nms` and `with_nmm` require confidence and class IDs by default."""
+    """Validate confidence and class IDs for suppression and merging."""
+
+    @pytest.mark.parametrize("kind", ["box", "dense-mask", "compact-mask", "obb"])
+    @pytest.mark.parametrize("class_agnostic", [False, True])
+    @pytest.mark.parametrize(
+        ("method", "expected_boxes", "expected_scores"),
+        [
+            pytest.param("with_nms", [[0, 0, 10, 10]], [np.nan], id="suppress"),
+            pytest.param(
+                "with_soft_nms",
+                [[0, 0, 10, 10], [1, 1, 11, 11]],
+                [np.nan, 0.31670863],
+                id="decay",
+            ),
+            pytest.param("with_nmm", [[0, 0, 11, 11]], [np.nan], id="merge"),
+        ],
+    )
+    def test_warns_and_preserves_nan_confidence_results(
+        self,
+        method: str,
+        expected_boxes: list[list[int]],
+        expected_scores: list[float],
+        kind: str,
+        class_agnostic: bool,
+    ) -> None:
+        """A NaN confidence warns and retains the legacy overlap results."""
+        rectangles = [[0, 0, 10, 10], [1, 1, 11, 11]]
+        detections = replace(
+            _make_rectangle_detections(kind, rectangles),
+            confidence=np.array([np.nan, 0.8]),
+        )
+
+        with pytest.warns(SupervisionWarnings, match="NaN confidence"):
+            result: Detections = getattr(detections, method)(
+                class_agnostic=class_agnostic
+            )
+
+        assert result.confidence is not None
+        np.testing.assert_array_equal(result.xyxy, expected_boxes)
+        np.testing.assert_allclose(result.confidence, expected_scores, rtol=1e-6)
+
+    @pytest.mark.parametrize(
+        ("method", "class_agnostic", "expected_box", "expected_score"),
+        [
+            pytest.param("with_nms", False, [0, 0, 10, 10], 0.9, id="class-aware-nms"),
+            pytest.param("with_nms", True, [0, 0, 10, 10], 0.9, id="agnostic-nms"),
+            pytest.param("with_nmm", False, [0, 0, 11, 11], 0.85, id="nmm"),
+        ],
+    )
+    def test_accepts_confidence_without_ufuncs(
+        self,
+        method: str,
+        class_agnostic: bool,
+        expected_box: list[int],
+        expected_score: float,
+    ) -> None:
+        """Box suppression and merging accept finite confidences without ufuncs."""
+        detections = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [1, 1, 11, 11]], dtype=np.float32),
+            confidence=np.array([0.9, 0.8]).view(_NoUfuncArray),
+            class_id=np.array([0, 0]),
+        )
+
+        result: Detections = getattr(detections, method)(class_agnostic=class_agnostic)
+
+        np.testing.assert_array_equal(result.xyxy, [expected_box])
+        np.testing.assert_allclose(np.asarray(result.confidence), [expected_score])
+
+    def test_warns_for_nan_confidence_without_ufuncs(self) -> None:
+        """A NaN confidence without ufuncs warns and keeps the original NaN row."""
+        detections = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [1, 1, 11, 11]], dtype=np.float32),
+            confidence=np.array([np.nan, 0.8]).view(_NoUfuncArray),
+            class_id=np.array([0, 0]),
+        )
+
+        with pytest.warns(SupervisionWarnings, match="NaN confidence"):
+            result = detections.with_nms()
+
+        np.testing.assert_array_equal(result.xyxy, [[0, 0, 10, 10]])
+        np.testing.assert_array_equal(np.asarray(result.confidence), [np.nan])
+
+    @pytest.mark.parametrize("method", ["with_nms", "with_soft_nms", "with_nmm"])
+    def test_keeps_infinite_confidences_for_disjoint_boxes(self, method: str) -> None:
+        """Disjoint detections retain both signs of infinity in their confidence."""
+        rectangles = [[0, 0, 10, 10], [10, 0, 20, 10]]
+        detections = _make_rectangle_detections("box", rectangles)
+        detections.confidence = np.array([-np.inf, np.inf])
+
+        result: Detections = getattr(detections, method)()
+
+        assert result.confidence is not None
+        np.testing.assert_array_equal(np.sort(result.confidence), [-np.inf, np.inf])
 
     @pytest.mark.parametrize(
         "method",
@@ -74,6 +180,83 @@ class TestDetectionsOverlapValidation:
 
         with pytest.raises(ValueError, match="Detections class_id must be given"):
             getattr(detections, method)(threshold=0.5)
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+@pytest.mark.parametrize("columns", [5, 6])
+@pytest.mark.parametrize(
+    ("algorithm", "expected"),
+    [
+        pytest.param("non_max_suppression", [True], id="suppress"),
+        pytest.param("soft_non_max_suppression", [np.nan], id="decay"),
+        pytest.param("non_max_merge", [[0]], id="merge"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("geometry", "extra_args"),
+    [
+        pytest.param("box", (), id="box"),
+        pytest.param("mask", (_SINGLE_MASK,), id="mask"),
+        pytest.param("oriented_box", (_SINGLE_ORIENTED_BOX,), id="oriented-box"),
+    ],
+)
+def test_array_overlap_warns_and_preserves_nan_confidence_results(
+    algorithm: str,
+    expected: list[bool] | list[float] | list[list[int]],
+    geometry: str,
+    extra_args: tuple[npt.NDArray[Any], ...],
+    columns: int,
+) -> None:
+    """An unclassed or classed NaN prediction warns and keeps its legacy result."""
+    predictions = np.array([[0, 0, 10, 10, np.nan, 0]])[:, :columns]
+    kernel = getattr(sv, f"{geometry}_{algorithm}")
+
+    with pytest.warns(SupervisionWarnings, match="NaN confidence"):
+        result = kernel(predictions, *extra_args)
+
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+@pytest.mark.parametrize(
+    ("kernel", "extra_args", "expected"),
+    [
+        pytest.param("box_non_max_merge", (), [[0]], id="box-nmm"),
+        pytest.param("mask_non_max_merge", (_SINGLE_MASK,), [[0]], id="mask-nmm"),
+        pytest.param(
+            "mask_non_max_suppression", (_SINGLE_MASK,), [True], id="mask-nms"
+        ),
+        pytest.param(
+            "mask_soft_non_max_suppression", (_SINGLE_MASK,), [0.8], id="mask-soft-nms"
+        ),
+        pytest.param(
+            "oriented_box_non_max_merge", (_SINGLE_ORIENTED_BOX,), [[0]], id="obb-nmm"
+        ),
+        pytest.param(
+            "oriented_box_non_max_suppression",
+            (_SINGLE_ORIENTED_BOX,),
+            [True],
+            id="obb-nms",
+        ),
+        pytest.param(
+            "oriented_box_soft_non_max_suppression",
+            (_SINGLE_ORIENTED_BOX,),
+            [0.8],
+            id="obb-soft-nms",
+        ),
+    ],
+)
+def test_array_overlap_accepts_predictions_without_ufuncs(
+    kernel: str,
+    extra_args: tuple[npt.NDArray[Any], ...],
+    expected: list[bool] | list[float] | list[list[int]],
+) -> None:
+    """Array overlap accepts the supported classless inputs without ufuncs."""
+    predictions = np.array([[0, 0, 10, 10, 0.8]]).view(_NoUfuncArray)
+
+    result = getattr(sv, kernel)(predictions, *extra_args)
+
+    np.testing.assert_array_equal(result, expected)
 
 
 def _masked_edge_touching_obb_detections() -> Detections:
@@ -630,7 +813,6 @@ class TestDetectionsWithNMM:
             "overlap_metric",
             "expected_corners",
             "expected_confidence",
-            "exception",
         ),
         [
             pytest.param(
@@ -645,7 +827,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[10, 10], [51, 10], [51, 31], [10, 31]]],
                 [0.875],
-                DoesNotRaise(),
                 id="axis-aligned-merge",
             ),
             pytest.param(
@@ -660,7 +841,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[39.39, 32.32], [72.68, 65.61], [65.61, 72.68], [32.32, 39.39]]],
                 [0.85],
-                DoesNotRaise(),
                 id="rotated-45deg-merge",
             ),
             pytest.param(
@@ -676,7 +856,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[0, 0], [30, 0], [30, 15], [0, 15]]],
                 [0.8],
-                DoesNotRaise(),
                 id="three-group-merge",
             ),
             pytest.param(
@@ -690,7 +869,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[10, 10], [50, 10], [50, 30], [10, 30]]],
                 [0.9],
-                DoesNotRaise(),
                 id="single-passthrough",
             ),
             pytest.param(
@@ -705,7 +883,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[0, 0], [35, 0], [35, 25], [0, 25]]],
                 [0.85],
-                DoesNotRaise(),
                 id="class-agnostic",
             ),
             pytest.param(
@@ -720,7 +897,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOS,
                 [[[0, 0], [40, 0], [40, 30], [0, 30]]],
                 [0.885714],
-                DoesNotRaise(),
                 id="ios-metric",
             ),
             pytest.param(
@@ -735,7 +911,6 @@ class TestDetectionsWithNMM:
                 OverlapMetric.IOU,
                 [[[43.65, 20.99], [81.56, 42.88], [62.12, 76.56], [24.21, 54.68]]],
                 [0.813652],
-                DoesNotRaise(),
                 id="mixed-angle-merge",
             ),
             pytest.param(
@@ -755,7 +930,6 @@ class TestDetectionsWithNMM:
                     [[200, 200], [245, 200], [245, 225], [200, 225]],
                 ],
                 [0.8, 0.725],
-                DoesNotRaise(),
                 id="two-separate-groups",
             ),
             pytest.param(
@@ -776,78 +950,59 @@ class TestDetectionsWithNMM:
                     [[5, 10], [25, 10], [25, 10], [5, 10]],
                 ],
                 [0.9, 0.7],
-                DoesNotRaise(),
                 id="degenerate-collinear-obb",
             ),
             pytest.param(
-                None,
+                [[0, 0, 30, 0, 30, 20, 0, 20], [5, 5, 35, 5, 35, 25, 5, 25]],
                 [0.9, 0.8],
                 [0, 0],
                 0.4,
                 False,
                 OverlapMetric.IOU,
-                None,
-                None,
-                pytest.raises(ValueError, match="corners must have shape"),
-                id="flat-n8-raises",
+                [[0, 0, 35, 0, 35, 25, 0, 25]],
+                [0.85],
+                id="flat-n8-merge",
             ),
         ],
     )
     def test_obb_nmm_merge(
         self,
-        corners: list[list[list[float]]] | None,
+        corners: list[list[float]] | list[list[list[float]]],
         confidence: list[float],
         class_ids: list[int],
         iou_threshold: float,
         class_agnostic: bool,
         overlap_metric: OverlapMetric,
-        expected_corners: list[list[list[float]]] | None,
-        expected_confidence: list[float] | None,
-        exception: DoesNotRaise,
+        expected_corners: list[list[float]] | list[list[list[float]]],
+        expected_confidence: list[float],
     ) -> None:
-        """OBB NMM produces correct geometry and confidence."""
-        if corners is None:
-            xyxy = np.array(
-                [[0, 0, 30, 20], [5, 5, 35, 25]],
-                dtype=np.float32,
-            )
-            flat = np.array(
-                [
-                    [0, 0, 30, 0, 30, 20, 0, 20],
-                    [5, 5, 35, 5, 35, 25, 5, 25],
-                ],
-                dtype=np.float32,
-            )
-            detections = Detections(
-                xyxy=xyxy,
-                confidence=np.array(confidence, dtype=np.float32),
-                class_id=np.array(class_ids),
-                data={ORIENTED_BOX_COORDINATES: flat},
-            )
-        else:
-            corner_arrays = [np.array(corner, dtype=np.float32) for corner in corners]
-            detections = _make_obb_detections(corner_arrays, confidence, class_ids)
+        """OBB NMM merges geometry and confidence while preserving corner layout."""
+        input_corners = np.array(corners, dtype=np.float32)
+        detections = Detections(
+            xyxy=sv.xyxyxyxy_to_xyxy(input_corners.reshape(-1, 4, 2)),
+            confidence=np.array(confidence, dtype=np.float32),
+            class_id=np.array(class_ids),
+            data={ORIENTED_BOX_COORDINATES: input_corners},
+        )
+        overlap_on = "box" if input_corners.ndim == 2 else None
 
-        with exception:
-            result = detections.with_nmm(
-                threshold=iou_threshold,
-                class_agnostic=class_agnostic,
-                overlap_metric=overlap_metric,
-            )
+        result = detections.with_nmm(
+            threshold=iou_threshold,
+            class_agnostic=class_agnostic,
+            overlap_metric=overlap_metric,
+            overlap_on=overlap_on,
+        )
 
-            assert expected_confidence is not None
-            assert expected_corners is not None
-            assert len(result) == len(expected_confidence)
-            assert result.confidence is not None
-            for i, exp_c in enumerate(expected_confidence):
-                assert result.confidence[i] == pytest.approx(exp_c, abs=1e-3)
-            result_corners = result.data[ORIENTED_BOX_COORDINATES]
-            expected_corner_array = np.array(expected_corners, dtype=np.float32)
-            assert np.allclose(
-                result_corners,
-                expected_corner_array,
-                atol=0.5,
-            )
+        assert len(result) == len(expected_confidence)
+        assert result.confidence is not None
+        np.testing.assert_allclose(
+            result.confidence, expected_confidence, rtol=0, atol=1e-3
+        )
+        result_corners = result.data[ORIENTED_BOX_COORDINATES]
+        expected_corner_array = np.array(expected_corners, dtype=np.float32)
+        assert isinstance(result_corners, np.ndarray)
+        assert result_corners.shape == expected_corner_array.shape
+        assert np.allclose(result_corners, expected_corner_array, atol=0.5)
 
     def test_obb_nmm_matches_aabb_for_axis_aligned(self) -> None:
         """Axis-aligned OBB NMM produces same envelope as AABB NMM."""

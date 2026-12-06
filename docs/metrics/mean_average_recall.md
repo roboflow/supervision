@@ -4,7 +4,7 @@ comments: true
 
 # Mean Average Recall
 
-Install the metrics extra before using this API:
+`compute()` and `plot()` work with the base installation. Install the metrics extra for `MeanAverageRecallResult.to_pandas()`.
 
 ```bash
 pip install "supervision[metrics]"

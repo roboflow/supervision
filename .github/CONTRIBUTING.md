@@ -226,7 +226,7 @@ Deprecated APIs must stay for at least **3 minor releases** before removal. For 
 The documentation lives in the `docs` folder and is built with [mkdocs](https://www.mkdocs.org/). To preview it locally:
 
 ```bash
-uv run mkdocs serve
+uv run --group docs mkdocs serve
 ```
 
 Then open `http://127.0.0.1:8000` in your browser.

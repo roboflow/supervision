@@ -7,19 +7,20 @@ timing reports frame size, detection count, mask area ratio, and
 ``MaskAnnotator`` speedup from ROI-only blending.
 
 Run with:
-    uv run python examples/compact_mask/benchmark.py
+    uv run --with-requirements examples/compact_mask/requirements.txt \\
+        python examples/compact_mask/benchmark.py
 
 ``--section`` selects what runs: ``matrix`` is the synthetic dense-vs-compact
 scenario matrix, ``yolo`` measures ``DetectionDataset.from_yolo`` loading with and
-without ``compact_masks=True``, and ``all`` (default) runs both. For example,
-``uv run python examples/compact_mask/benchmark.py --section yolo`` skips the matrix.
+without ``compact_masks=True``, and ``all`` (default) runs both. Append
+``--section yolo`` to the command above to skip the matrix.
 
 No GPU or real model is required — everything is synthesized with NumPy.
 Mask complexity is controlled by ``num_vertices``: random polygons with more
 vertices produce jaggier boundaries and more RLE runs per row.
 
 The YOLO section generates 16 images with 8 small polygons each using the
-``vision-synth`` package (``uv run --with vision-synth python ...``), loads them in
+``vision-synth`` package (listed in ``requirements.txt``), loads them in
 three fresh processes per mode, and reports mask buffer bytes, load time and peak RSS.
 Peak RSS comes from the POSIX ``resource`` module, so that section is skipped on
 platforms without it, such as Windows. Peak RSS includes interpreter, import and input
@@ -35,7 +36,6 @@ import gc
 import importlib.util
 import json
 import math
-import shutil
 import statistics
 import subprocess
 import sys
@@ -74,10 +74,8 @@ except ImportError:  # Windows has no POSIX resource module
 
 # Width of the summary table; section rules and tables share it so they line up.
 REPORT_WIDTH = 258
-console = Console(
-    width=min(REPORT_WIDTH, shutil.get_terminal_size((REPORT_WIDTH, 24)).columns),
-    force_terminal=True,
-)
+# Fixed width: a narrow terminal wraps the lines, while clamping cut summary columns.
+console = Console(width=REPORT_WIDTH, force_terminal=True)
 
 REPETITIONS = 4
 # How many reps to run concurrently in time_reps. Each thread times itself
@@ -465,7 +463,7 @@ def stage_iou(
     compact_mask: CompactMask,
     iou_dense_skipped: bool,
 ) -> tuple[float, float, bool | None]:
-    """Time pairwise self-IoU using dense (N,H,W) AND and compact crop filter.
+    """Time pairwise self-IoU on dense (N,H,W) masks and on compact crops.
 
     Correctness is checked on the first 10 masks only to keep it fast, regardless of
     whether full dense IoU timing is skipped.
@@ -501,11 +499,8 @@ def stage_nms(
 ) -> tuple[float, float, bool | None, int]:
     """Time mask NMS.
 
-    Dense resizes to 640 before IoU; compact uses exact crop IoU.
-        Compact NMS is strictly more accurate than dense: it computes pixel-level IoU
-        directly on the full-resolution RLE crops instead of a lossy 640px-downsampled
-        approximation.  For pairs whose true IoU is very close to the 0.5 threshold,
-        the resize step in the dense path can flip a keep/suppress decision.
+    Both paths compute exact IoU on the original, unresized masks: dense on full
+    frames, compact on RLE crops.
 
         ``n_diff`` counts detections whose decision differs between the two paths.
         ``nms_ok`` is True when ``n_diff == 0``.
@@ -1273,21 +1268,24 @@ def run_yolo_loading(strict: bool = False) -> None:
     """Compare dense and compact ``from_yolo`` loading and print a summary table.
 
     Args:
-        strict: Exit with status 1 instead of skipping when ``vision-synth`` is
-            missing, so an explicit ``--section yolo`` request never reports success
-            without results.
+        strict: Exit with status 1 when ``vision-synth`` or the POSIX ``resource``
+            module is missing, so an explicit ``--section yolo`` request only
+            reports success when it runs the comparison.
     """
     if resource is None:
-        console.print(
-            "[yellow]YOLO loading section skipped: it needs the POSIX 'resource' "
-            "module to read peak RSS; run it on Linux or macOS.[/yellow]"
+        message = (
+            "YOLO loading section needs the POSIX 'resource' module to read peak "
+            "RSS; run it on Linux or macOS."
         )
+        if strict:
+            raise SystemExit(message)
+        console.print(f"[yellow]{message} Skipping.[/yellow]")
         return
     if importlib.util.find_spec("synth_datasets") is None:
         message = (
             "YOLO loading section needs the 'vision-synth' package; run it with "
-            "`uv run --with vision-synth python examples/compact_mask/benchmark.py "
-            "--section yolo`."
+            "`uv run --with-requirements examples/compact_mask/requirements.txt "
+            "python examples/compact_mask/benchmark.py --section yolo`."
         )
         if strict:
             raise SystemExit(message)
