@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- Added new cookbook: **Pose Augmentation with Left/Right Keypoint Remapping**, showing how a horizontal flip on `sv.KeyPoints` mirrors coordinates without relabeling left/right landmarks, and how to fix the row order after flipping with `albumentations`. ([#2537](https://github.com/roboflow/supervision/pull/2537))
+
 - `sv.scale_image` preserves exactly represented fractional dimensions just below an integer instead of rounding them up, and accepts fractional NumPy scalar factors with NumPy 1.x. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
 - `sv.PolygonZone.occupancy_ratio` preserves the pixel boundary of a transformed box even when its finite coordinates are too large for pixel-sized differences in `float64`. ([#3160](https://github.com/roboflow/supervision/pull/3160))
