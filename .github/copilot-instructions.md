@@ -21,10 +21,13 @@ supervision/
 ├── src/
 │   └── supervision/     # Main library code
 │       ├── detection/   # Detection utilities
-│       ├── draw/        # Annotation and visualization
+│       ├── image/       # Image types, conversion, pixel ops, sink/loader, window, notebook
+│       ├── draw/        # Colors and drawing primitives
+│       ├── video/       # Video info, sink, frame generator, processing
+│       ├── io/          # CSV/JSON sinks and file helpers
 │       ├── tracker/     # Object tracking
 │       ├── dataset/     # Dataset management
-│       └── utils/       # Shared utilities
+│       └── utils/       # Internal helpers, iterables, logger
 ├── tests/               # Test suite (mirrors src/supervision/)
 ├── docs/                # MkDocs documentation
 └── examples/            # Usage examples
@@ -77,7 +80,7 @@ ______________________________________________________________________
 - **Linting**: Enforced by `ruff-check` (pre-commit)
 - **Type Hints**: Required on all new code
 - **Docstrings**: Required using [Google Python style](https://google.github.io/styleguide/pyguide.html#383-functions-and-methods)
-  - Must include usage examples with primitive values
+  - Must include usage examples with primitive values (a test needs only a one-line docstring)
   - Serve as runnable documentation
 
 ### Performance
@@ -89,7 +92,7 @@ ______________________________________________________________________
 ### API Design
 
 - Follow existing naming patterns for consistency
-- Maintain backward compatibility unless explicitly breaking
+- Maintain backward compatibility; follow the deprecation policy in [AGENTS.md](../AGENTS.md) to remove or rename public API
 - Prefer functional utilities over complex classes
 
 ______________________________________________________________________
@@ -112,13 +115,13 @@ For new public functions/classes:
 - Google-style docstrings with parameters, returns, exceptions
 - Usage examples in docstrings
 - Entry in appropriate `docs/*.md` file
-- Reference in `mkdocs.yml` navigation
+- Reference in `mkdocs.yml` navigation, where applicable
 
 ______________________________________________________________________
 
 ## 🔍 Pull Request Reviews
 
-When reviewing pull requests or diffs, follow the [code-review skill](skills/code-review/SKILL.md) and the comprehensive [PR Review Guidelines](CONTRIBUTING.md#pr-review-guidelines).
+When reviewing pull requests or diffs, use the [code-review skill](skills/code-review/SKILL.md). Its rules decide what is reported and the outcome; the other sections of this file are guidance for authors, not review rules.
 
 ______________________________________________________________________
 
@@ -133,5 +136,4 @@ ______________________________________________________________________
 ## 🎯 Context-Aware Behavior
 
 - **For general development tasks**: Follow [AGENTS.md](../AGENTS.md)
-- **For pull request reviews**: Follow the [code-review skill](skills/code-review/SKILL.md) and [PR Review Guidelines](CONTRIBUTING.md#pr-review-guidelines)
 - **For detailed processes**: Consult [CONTRIBUTING.md](CONTRIBUTING.md)

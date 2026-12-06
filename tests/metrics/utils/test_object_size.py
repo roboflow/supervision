@@ -14,6 +14,7 @@ from supervision.metrics.utils.object_size import (
     SIZE_THRESHOLDS,
     ObjectSizeCategory,
     get_bbox_size_category,
+    get_detection_areas,
     get_detection_size_category,
     get_mask_size_category,
     get_obb_size_category,
@@ -106,112 +107,154 @@ class TestGetMaskSizeCategory:
             ),
             id="oriented-bounding-box-offset-precision",
         ),
+        # A skinny int64 polygon keeps its exact area category after cancellation.
+        pytest.param(
+            get_obb_size_category,
+            np.array(
+                [[[0, 0], [2**60, 2**60], [2**60 - 1, 2**60 + 1], [-1, 1]]],
+                dtype=np.int64,
+            ),
+            id="oriented-bounding-box-skinny-int64",
+        ),
+        # Float16 coordinates are promoted before shoelace products overflow.
+        pytest.param(
+            get_obb_size_category,
+            np.array(
+                [[[100, 100], [200, 100], [200, 200], [100, 200]]], dtype=np.float16
+            ),
+            id="oriented-bounding-box-float16-products",
+        ),
     ],
 )
-def test_size_category_handles_integer_coordinates(
+def test_size_category_avoids_overflow_and_precision_loss(
     fn_size_category: Callable[[np.ndarray], np.ndarray], coordinates: np.ndarray
 ) -> None:
-    """Integer-coordinate objects avoid overflow and precision loss."""
+    """Integer and float16 coordinates avoid overflow and precision loss."""
     np.testing.assert_array_equal(
         fn_size_category(coordinates), [ObjectSizeCategory.LARGE.value]
     )
 
 
-def test_detection_size_category_preserves_integer_oriented_box_coordinates() -> None:
-    """Detection OBB fallback keeps integer coordinates exact at large offsets."""
-    offset = 2**60
-    oriented_boxes = (
-        np.array([[[0, 0], [100, 0], [100, 100], [0, 100]]], dtype=np.int64) + offset
+@pytest.mark.parametrize(
+    ("detections", "metric_target", "expected_category"),
+    [
+        # OBB fallback keeps integer coordinates exact at large offsets.
+        pytest.param(
+            Detections(
+                xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
+                data={
+                    ORIENTED_BOX_COORDINATES: np.array(
+                        [[[0, 0], [100, 0], [100, 100], [0, 100]]], dtype=np.int64
+                    )
+                    + 2**60
+                },
+            ),
+            MetricTarget.ORIENTED_BOUNDING_BOXES,
+            ObjectSizeCategory.LARGE,
+            id="oriented-box-int64-offset",
+        ),
+        pytest.param(
+            Detections(
+                xyxy=np.array([[0, 0, 2**60, 2**60]], dtype=np.int64),
+                data={
+                    ORIENTED_BOX_COORDINATES: np.array(
+                        [[[0, 0], [2**60, 2**60], [2**60 - 1, 2**60 + 1], [-1, 1]]],
+                        dtype=np.int64,
+                    )
+                },
+            ),
+            MetricTarget.ORIENTED_BOUNDING_BOXES,
+            ObjectSizeCategory.LARGE,
+            id="oriented-box-skinny-int64",
+        ),
+        # Float16 polygon area is calculated without overflow.
+        pytest.param(
+            Detections(
+                xyxy=np.array([[100, 100, 200, 200]], dtype=np.float32),
+                data={
+                    ORIENTED_BOX_COORDINATES: np.array(
+                        [[[100, 100], [200, 100], [200, 200], [100, 200]]],
+                        dtype=np.float16,
+                    )
+                },
+            ),
+            MetricTarget.ORIENTED_BOUNDING_BOXES,
+            ObjectSizeCategory.LARGE,
+            id="oriented-box-float16-products",
+        ),
+        # Explicit area metadata overrides geometry.
+        pytest.param(
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                data={AREA_DATA_FIELD: np.array([2500.0], dtype=np.float32)},
+            ),
+            MetricTarget.BOXES,
+            ObjectSizeCategory.MEDIUM,
+            id="explicit-area-metadata",
+        ),
+        # Geometry remains the fallback when explicit area metadata is absent.
+        pytest.param(
+            Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32)),
+            MetricTarget.BOXES,
+            ObjectSizeCategory.SMALL,
+            id="geometry-without-area-metadata",
+        ),
+    ],
+)
+def test_detection_size_category_follows_area_source(
+    detections: Detections,
+    metric_target: MetricTarget,
+    expected_category: ObjectSizeCategory,
+) -> None:
+    """Detection categories come from exact geometry unless area metadata exists."""
+    result = get_detection_size_category(detections, metric_target)
+
+    np.testing.assert_array_equal(result, [expected_category.value])
+
+
+@pytest.mark.parametrize(
+    ("origin", "width", "height", "expected_category"),
+    [
+        pytest.param(
+            (10**10, 10**10),
+            50.0,
+            50.0,
+            ObjectSizeCategory.MEDIUM.value,
+            id="medium-large-origin",
+        ),
+        pytest.param(
+            (500000, 9000000),
+            31.99999,
+            32.0,
+            ObjectSizeCategory.SMALL.value,
+            id="utm-origin-below-boundary",
+        ),
+    ],
+)
+def test_preserves_rectangle_area_and_category(
+    origin: tuple[int, int],
+    width: float,
+    height: float,
+    expected_category: int,
+) -> None:
+    """Local side lengths determine area without absolute-coordinate products."""
+    corners = (
+        np.array([[[0, 0], [width, 0], [width, height], [0, height]]], dtype=np.float64)
+        + origin
     )
     detections = Detections(
-        xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
-        data={ORIENTED_BOX_COORDINATES: oriented_boxes},
+        xyxy=np.array([[0, 0, width, height]], dtype=np.float64),
+        data={ORIENTED_BOX_COORDINATES: corners},
+    )
+    expected_area = (corners[0, 1, 0] - corners[0, 0, 0]) * (
+        corners[0, 3, 1] - corners[0, 0, 1]
     )
 
-    result = get_detection_size_category(
-        detections, MetricTarget.ORIENTED_BOUNDING_BOXES
-    )
+    areas = get_detection_areas(detections, MetricTarget.ORIENTED_BOUNDING_BOXES)
+    categories = get_obb_size_category(corners)
 
-    np.testing.assert_array_equal(result, [ObjectSizeCategory.LARGE.value])
-
-
-def test_obb_size_category_preserves_int64_skinny_polygon_area() -> None:
-    """A skinny int64 polygon keeps its exact area category after cancellation."""
-    size = 2**60
-    oriented_boxes = np.array(
-        [[[0, 0], [size, size], [size - 1, size + 1], [-1, 1]]], dtype=np.int64
-    )
-
-    result = get_obb_size_category(oriented_boxes)
-
-    np.testing.assert_array_equal(result, [ObjectSizeCategory.LARGE.value])
-
-
-def test_detection_size_category_preserves_int64_skinny_polygon_area() -> None:
-    """Detection OBB categorization preserves exact large integer polygon area."""
-    size = 2**60
-    oriented_boxes = np.array(
-        [[[0, 0], [size, size], [size - 1, size + 1], [-1, 1]]], dtype=np.int64
-    )
-    detections = Detections(
-        xyxy=np.array([[0, 0, size, size]], dtype=np.int64),
-        data={ORIENTED_BOX_COORDINATES: oriented_boxes},
-    )
-
-    result = get_detection_size_category(
-        detections, MetricTarget.ORIENTED_BOUNDING_BOXES
-    )
-
-    np.testing.assert_array_equal(result, [ObjectSizeCategory.LARGE.value])
-
-
-def test_obb_size_category_promotes_float16_area_products() -> None:
-    """Float16 coordinates are promoted before shoelace products overflow."""
-    oriented_boxes = np.array(
-        [[[100, 100], [200, 100], [200, 200], [100, 200]]], dtype=np.float16
-    )
-
-    result = get_obb_size_category(oriented_boxes)
-
-    np.testing.assert_array_equal(result, [ObjectSizeCategory.LARGE.value])
-
-
-def test_detection_size_category_promotes_float16_area_products() -> None:
-    """Detection OBB categorization safely calculates float16 polygon area."""
-    oriented_boxes = np.array(
-        [[[100, 100], [200, 100], [200, 200], [100, 200]]], dtype=np.float16
-    )
-    detections = Detections(
-        xyxy=np.array([[100, 100, 200, 200]], dtype=np.float32),
-        data={ORIENTED_BOX_COORDINATES: oriented_boxes},
-    )
-
-    result = get_detection_size_category(
-        detections, MetricTarget.ORIENTED_BOUNDING_BOXES
-    )
-
-    np.testing.assert_array_equal(result, [ObjectSizeCategory.LARGE.value])
-
-
-def test_detection_size_category_prefers_explicit_area_metadata() -> None:
-    """Explicit area metadata overrides geometry for size categorization."""
-    detections = Detections(
-        xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-        data={AREA_DATA_FIELD: np.array([2500.0], dtype=np.float32)},
-    )
-
-    result = get_detection_size_category(detections, MetricTarget.BOXES)
-
-    np.testing.assert_array_equal(result, [ObjectSizeCategory.MEDIUM.value])
-
-
-def test_detection_size_category_falls_back_without_area_metadata() -> None:
-    """Geometry remains the fallback when explicit area metadata is absent."""
-    detections = Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
-
-    result = get_detection_size_category(detections, MetricTarget.BOXES)
-
-    np.testing.assert_array_equal(result, [ObjectSizeCategory.SMALL.value])
+    np.testing.assert_array_equal(areas, [expected_area])
+    np.testing.assert_array_equal(categories, [expected_category])
 
 
 @pytest.mark.parametrize(

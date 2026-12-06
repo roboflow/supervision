@@ -10,6 +10,8 @@ from typing import Any, SupportsIndex
 import numpy as np
 import numpy.typing as npt
 
+from supervision._cv2._common import _cast_array_like_opencv
+
 _ImageArray = npt.NDArray[Any]
 _Point = tuple[int, int]
 
@@ -31,88 +33,145 @@ _CAP_END = 2
 #: cannot be regenerated exactly from `numpy.sin` on every platform: about half the
 #: entries differ in the last bit.
 _SIN_TABLE = np.array(
-    """
-    0.0000000 0.0174524 0.0348995 0.0523360 0.0697565 0.0871557 0.1045285
-    0.1218693 0.1391731 0.1564345 0.1736482 0.1908090 0.2079117 0.2249511
-    0.2419219 0.2588190 0.2756374 0.2923717 0.3090170 0.3255682 0.3420201
-    0.3583679 0.3746066 0.3907311 0.4067366 0.4226183 0.4383711 0.4539905
-    0.4694716 0.4848096 0.5000000 0.5150381 0.5299193 0.5446390 0.5591929
-    0.5735764 0.5877853 0.6018150 0.6156615 0.6293204 0.6427876 0.6560590
-    0.6691306 0.6819984 0.6946584 0.7071068 0.7193398 0.7313537 0.7431448
-    0.7547096 0.7660444 0.7771460 0.7880108 0.7986355 0.8090170 0.8191520
-    0.8290376 0.8386706 0.8480481 0.8571673 0.8660254 0.8746197 0.8829476
-    0.8910065 0.8987940 0.9063078 0.9135455 0.9205049 0.9271839 0.9335804
-    0.9396926 0.9455186 0.9510565 0.9563048 0.9612617 0.9659258 0.9702957
-    0.9743701 0.9781476 0.9816272 0.9848078 0.9876883 0.9902681 0.9925462
-    0.9945219 0.9961947 0.9975641 0.9986295 0.9993908 0.9998477 1.0000000
-    0.9998477 0.9993908 0.9986295 0.9975641 0.9961947 0.9945219 0.9925462
-    0.9902681 0.9876883 0.9848078 0.9816272 0.9781476 0.9743701 0.9702957
-    0.9659258 0.9612617 0.9563048 0.9510565 0.9455186 0.9396926 0.9335804
-    0.9271839 0.9205049 0.9135455 0.9063078 0.8987940 0.8910065 0.8829476
-    0.8746197 0.8660254 0.8571673 0.8480481 0.8386706 0.8290376 0.8191520
-    0.8090170 0.7986355 0.7880108 0.7771460 0.7660444 0.7547096 0.7431448
-    0.7313537 0.7193398 0.7071068 0.6946584 0.6819984 0.6691306 0.6560590
-    0.6427876 0.6293204 0.6156615 0.6018150 0.5877853 0.5735764 0.5591929
-    0.5446390 0.5299193 0.5150381 0.5000000 0.4848096 0.4694716 0.4539905
-    0.4383711 0.4226183 0.4067366 0.3907311 0.3746066 0.3583679 0.3420201
-    0.3255682 0.3090170 0.2923717 0.2756374 0.2588190 0.2419219 0.2249511
-    0.2079117 0.1908090 0.1736482 0.1564345 0.1391731 0.1218693 0.1045285
-    0.0871557 0.0697565 0.0523360 0.0348995 0.0174524 0.0000000 -0.0174524
-    -0.0348995 -0.0523360 -0.0697565 -0.0871557 -0.1045285 -0.1218693 -0.1391731
-    -0.1564345 -0.1736482 -0.1908090 -0.2079117 -0.2249511 -0.2419219 -0.2588190
-    -0.2756374 -0.2923717 -0.3090170 -0.3255682 -0.3420201 -0.3583679 -0.3746066
-    -0.3907311 -0.4067366 -0.4226183 -0.4383711 -0.4539905 -0.4694716 -0.4848096
-    -0.5000000 -0.5150381 -0.5299193 -0.5446390 -0.5591929 -0.5735764 -0.5877853
-    -0.6018150 -0.6156615 -0.6293204 -0.6427876 -0.6560590 -0.6691306 -0.6819984
-    -0.6946584 -0.7071068 -0.7193398 -0.7313537 -0.7431448 -0.7547096 -0.7660444
-    -0.7771460 -0.7880108 -0.7986355 -0.8090170 -0.8191520 -0.8290376 -0.8386706
-    -0.8480481 -0.8571673 -0.8660254 -0.8746197 -0.8829476 -0.8910065 -0.8987940
-    -0.9063078 -0.9135455 -0.9205049 -0.9271839 -0.9335804 -0.9396926 -0.9455186
-    -0.9510565 -0.9563048 -0.9612617 -0.9659258 -0.9702957 -0.9743701 -0.9781476
-    -0.9816272 -0.9848078 -0.9876883 -0.9902681 -0.9925462 -0.9945219 -0.9961947
-    -0.9975641 -0.9986295 -0.9993908 -0.9998477 -1.0000000 -0.9998477 -0.9993908
-    -0.9986295 -0.9975641 -0.9961947 -0.9945219 -0.9925462 -0.9902681 -0.9876883
-    -0.9848078 -0.9816272 -0.9781476 -0.9743701 -0.9702957 -0.9659258 -0.9612617
-    -0.9563048 -0.9510565 -0.9455186 -0.9396926 -0.9335804 -0.9271839 -0.9205049
-    -0.9135455 -0.9063078 -0.8987940 -0.8910065 -0.8829476 -0.8746197 -0.8660254
-    -0.8571673 -0.8480481 -0.8386706 -0.8290376 -0.8191520 -0.8090170 -0.7986355
-    -0.7880108 -0.7771460 -0.7660444 -0.7547096 -0.7431448 -0.7313537 -0.7193398
-    -0.7071068 -0.6946584 -0.6819984 -0.6691306 -0.6560590 -0.6427876 -0.6293204
-    -0.6156615 -0.6018150 -0.5877853 -0.5735764 -0.5591929 -0.5446390 -0.5299193
-    -0.5150381 -0.5000000 -0.4848096 -0.4694716 -0.4539905 -0.4383711 -0.4226183
-    -0.4067366 -0.3907311 -0.3746066 -0.3583679 -0.3420201 -0.3255682 -0.3090170
-    -0.2923717 -0.2756374 -0.2588190 -0.2419219 -0.2249511 -0.2079117 -0.1908090
-    -0.1736482 -0.1564345 -0.1391731 -0.1218693 -0.1045285 -0.0871557 -0.0697565
-    -0.0523360 -0.0348995 -0.0174524 -0.0000000 0.0174524 0.0348995 0.0523360
-    0.0697565 0.0871557 0.1045285 0.1218693 0.1391731 0.1564345 0.1736482
-    0.1908090 0.2079117 0.2249511 0.2419219 0.2588190 0.2756374 0.2923717
-    0.3090170 0.3255682 0.3420201 0.3583679 0.3746066 0.3907311 0.4067366
-    0.4226183 0.4383711 0.4539905 0.4694716 0.4848096 0.5000000 0.5150381
-    0.5299193 0.5446390 0.5591929 0.5735764 0.5877853 0.6018150 0.6156615
-    0.6293204 0.6427876 0.6560590 0.6691306 0.6819984 0.6946584 0.7071068
-    0.7193398 0.7313537 0.7431448 0.7547096 0.7660444 0.7771460 0.7880108
-    0.7986355 0.8090170 0.8191520 0.8290376 0.8386706 0.8480481 0.8571673
-    0.8660254 0.8746197 0.8829476 0.8910065 0.8987940 0.9063078 0.9135455
-    0.9205049 0.9271839 0.9335804 0.9396926 0.9455186 0.9510565 0.9563048
-    0.9612617 0.9659258 0.9702957 0.9743701 0.9781476 0.9816272 0.9848078
-    0.9876883 0.9902681 0.9925462 0.9945219 0.9961947 0.9975641 0.9986295
-    0.9993908 0.9998477 1.0000000
-    """.split(),
+    (
+        "\n"
+        "    0.0000000 0.0174524 0.0348995 0.0523360 0.0697565 0.0871557 0.1045285\n"
+        "    0.1218693 0.1391731 0.1564345 0.1736482 0.1908090 0.2079117 0.2249511\n"
+        "    0.2419219 0.2588190 0.2756374 0.2923717 0.3090170 0.3255682 0.3420201\n"
+        "    0.3583679 0.3746066 0.3907311 0.4067366 0.4226183 0.4383711 0.4539905\n"
+        "    0.4694716 0.4848096 0.5000000 0.5150381 0.5299193 0.5446390 0.5591929\n"
+        "    0.5735764 0.5877853 0.6018150 0.6156615 0.6293204 0.6427876 0.6560590\n"
+        "    0.6691306 0.6819984 0.6946584 0.7071068 0.7193398 0.7313537 0.7431448\n"
+        "    0.7547096 0.7660444 0.7771460 0.7880108 0.7986355 0.8090170 0.8191520\n"
+        "    0.8290376 0.8386706 0.8480481 0.8571673 0.8660254 0.8746197 0.8829476\n"
+        "    0.8910065 0.8987940 0.9063078 0.9135455 0.9205049 0.9271839 0.9335804\n"
+        "    0.9396926 0.9455186 0.9510565 0.9563048 0.9612617 0.9659258 0.9702957\n"
+        "    0.9743701 0.9781476 0.9816272 0.9848078 0.9876883 0.9902681 0.9925462\n"
+        "    0.9945219 0.9961947 0.9975641 0.9986295 0.9993908 0.9998477 1.0000000\n"
+        "    0.9998477 0.9993908 0.9986295 0.9975641 0.9961947 0.9945219 0.9925462\n"
+        "    0.9902681 0.9876883 0.9848078 0.9816272 0.9781476 0.9743701 0.9702957\n"
+        "    0.9659258 0.9612617 0.9563048 0.9510565 0.9455186 0.9396926 0.9335804\n"
+        "    0.9271839 0.9205049 0.9135455 0.9063078 0.8987940 0.8910065 0.8829476\n"
+        "    0.8746197 0.8660254 0.8571673 0.8480481 0.8386706 0.8290376 0.8191520\n"
+        "    0.8090170 0.7986355 0.7880108 0.7771460 0.7660444 0.7547096 0.7431448\n"
+        "    0.7313537 0.7193398 0.7071068 0.6946584 0.6819984 0.6691306 0.6560590\n"
+        "    0.6427876 0.6293204 0.6156615 0.6018150 0.5877853 0.5735764 0.5591929\n"
+        "    0.5446390 0.5299193 0.5150381 0.5000000 0.4848096 0.4694716 0.4539905\n"
+        "    0.4383711 0.4226183 0.4067366 0.3907311 0.3746066 0.3583679 0.3420201\n"
+        "    0.3255682 0.3090170 0.2923717 0.2756374 0.2588190 0.2419219 0.2249511\n"
+        "    0.2079117 0.1908090 0.1736482 0.1564345 0.1391731 0.1218693 0.1045285\n"
+        "    0.0871557 0.0697565 0.0523360 0.0348995 0.0174524 0.0000000 -0.0174524\n"
+        "    -0.0348995 -0.0523360 -0.0697565 -0."
+        "0871557 -0.1045285 -0.1218693 -0.1391731"
+        "\n"
+        "    -0.1564345 -0.1736482 -0.1908090 -0."
+        "2079117 -0.2249511 -0.2419219 -0.2588190"
+        "\n"
+        "    -0.2756374 -0.2923717 -0.3090170 -0."
+        "3255682 -0.3420201 -0.3583679 -0.3746066"
+        "\n"
+        "    -0.3907311 -0.4067366 -0.4226183 -0."
+        "4383711 -0.4539905 -0.4694716 -0.4848096"
+        "\n"
+        "    -0.5000000 -0.5150381 -0.5299193 -0."
+        "5446390 -0.5591929 -0.5735764 -0.5877853"
+        "\n"
+        "    -0.6018150 -0.6156615 -0.6293204 -0."
+        "6427876 -0.6560590 -0.6691306 -0.6819984"
+        "\n"
+        "    -0.6946584 -0.7071068 -0.7193398 -0."
+        "7313537 -0.7431448 -0.7547096 -0.7660444"
+        "\n"
+        "    -0.7771460 -0.7880108 -0.7986355 -0."
+        "8090170 -0.8191520 -0.8290376 -0.8386706"
+        "\n"
+        "    -0.8480481 -0.8571673 -0.8660254 -0."
+        "8746197 -0.8829476 -0.8910065 -0.8987940"
+        "\n"
+        "    -0.9063078 -0.9135455 -0.9205049 -0."
+        "9271839 -0.9335804 -0.9396926 -0.9455186"
+        "\n"
+        "    -0.9510565 -0.9563048 -0.9612617 -0."
+        "9659258 -0.9702957 -0.9743701 -0.9781476"
+        "\n"
+        "    -0.9816272 -0.9848078 -0.9876883 -0."
+        "9902681 -0.9925462 -0.9945219 -0.9961947"
+        "\n"
+        "    -0.9975641 -0.9986295 -0.9993908 -0."
+        "9998477 -1.0000000 -0.9998477 -0.9993908"
+        "\n"
+        "    -0.9986295 -0.9975641 -0.9961947 -0."
+        "9945219 -0.9925462 -0.9902681 -0.9876883"
+        "\n"
+        "    -0.9848078 -0.9816272 -0.9781476 -0."
+        "9743701 -0.9702957 -0.9659258 -0.9612617"
+        "\n"
+        "    -0.9563048 -0.9510565 -0.9455186 -0."
+        "9396926 -0.9335804 -0.9271839 -0.9205049"
+        "\n"
+        "    -0.9135455 -0.9063078 -0.8987940 -0."
+        "8910065 -0.8829476 -0.8746197 -0.8660254"
+        "\n"
+        "    -0.8571673 -0.8480481 -0.8386706 -0."
+        "8290376 -0.8191520 -0.8090170 -0.7986355"
+        "\n"
+        "    -0.7880108 -0.7771460 -0.7660444 -0."
+        "7547096 -0.7431448 -0.7313537 -0.7193398"
+        "\n"
+        "    -0.7071068 -0.6946584 -0.6819984 -0."
+        "6691306 -0.6560590 -0.6427876 -0.6293204"
+        "\n"
+        "    -0.6156615 -0.6018150 -0.5877853 -0."
+        "5735764 -0.5591929 -0.5446390 -0.5299193"
+        "\n"
+        "    -0.5150381 -0.5000000 -0.4848096 -0."
+        "4694716 -0.4539905 -0.4383711 -0.4226183"
+        "\n"
+        "    -0.4067366 -0.3907311 -0.3746066 -0."
+        "3583679 -0.3420201 -0.3255682 -0.3090170"
+        "\n"
+        "    -0.2923717 -0.2756374 -0.2588190 -0."
+        "2419219 -0.2249511 -0.2079117 -0.1908090"
+        "\n"
+        "    -0.1736482 -0.1564345 -0.1391731 -0."
+        "1218693 -0.1045285 -0.0871557 -0.0697565"
+        "\n"
+        "    -0.0523360 -0.0348995 -0.0174524 -0."
+        "0000000 0.0174524 0.0348995 0.0523360\n"
+        "    0.0697565 0.0871557 0.1045285 0.1218693 0.1391731 0.1564345 0.1736482\n"
+        "    0.1908090 0.2079117 0.2249511 0.2419219 0.2588190 0.2756374 0.2923717\n"
+        "    0.3090170 0.3255682 0.3420201 0.3583679 0.3746066 0.3907311 0.4067366\n"
+        "    0.4226183 0.4383711 0.4539905 0.4694716 0.4848096 0.5000000 0.5150381\n"
+        "    0.5299193 0.5446390 0.5591929 0.5735764 0.5877853 0.6018150 0.6156615\n"
+        "    0.6293204 0.6427876 0.6560590 0.6691306 0.6819984 0.6946584 0.7071068\n"
+        "    0.7193398 0.7313537 0.7431448 0.7547096 0.7660444 0.7771460 0.7880108\n"
+        "    0.7986355 0.8090170 0.8191520 0.8290376 0.8386706 0.8480481 0.8571673\n"
+        "    0.8660254 0.8746197 0.8829476 0.8910065 0.8987940 0.9063078 0.9135455\n"
+        "    0.9205049 0.9271839 0.9335804 0.9396926 0.9455186 0.9510565 0.9563048\n"
+        "    0.9612617 0.9659258 0.9702957 0.9743701 0.9781476 0.9816272 0.9848078\n"
+        "    0.9876883 0.9902681 0.9925462 0.9945219 0.9961947 0.9975641 0.9986295\n"
+        "    0.9993908 0.9998477 1.0000000\n"
+        "    "
+    ).split(),
     dtype=np.float32,
 )
 
 
 def _color_for_image(image: _ImageArray, color: Any) -> Any:
-    """Normalize an OpenCV scalar color to the image channel count."""
+    """Normalize and saturate an OpenCV scalar color to the image channel count."""
     values = np.asarray(color).reshape(-1)
     if image.ndim == 2:
-        return values[0] if values.size else 0
+        val = values[0] if values.size else 0
+        arr = np.asarray([val])
+        return _cast_array_like_opencv(arr, image.dtype)[0]
     channels = image.shape[2]
     if values.size == 0:
         return np.zeros(channels, dtype=image.dtype)
     if values.size < channels:
-        return np.pad(values, (0, channels - values.size))
-    return values[:channels]
+        values = np.pad(values, (0, channels - values.size))
+    else:
+        values = values[:channels]
+    return _cast_array_like_opencv(values, image.dtype)
 
 
 def _paint(image: _ImageArray, mask: npt.NDArray[np.bool_], color: Any) -> _ImageArray:
@@ -734,12 +793,6 @@ def _paint_thin_segments(
     return img
 
 
-def _truncating_divide(numerator: int, denominator: int) -> int:
-    """Divide integers rounding toward zero, as C's `/` does."""
-    quotient = abs(numerator) // abs(denominator)
-    return quotient if (numerator < 0) == (denominator < 0) else -quotient
-
-
 def _clip_line(
     width: int, height: int, first: _Point, second: _Point
 ) -> tuple[bool, _Point, _Point]:
@@ -816,14 +869,14 @@ def _fixed_point_line_pixels(
     if abs(dx) > abs(dy):
         if dx < 0:
             (x1, y1), (x2, y2), dy = (x2, y2), (x1, y1), -dy
-        y_step = _truncating_divide(dy * _XY_ONE, abs(dx) | 1)
+        y_step = _trunc_div(dy * _XY_ONE, abs(dx) | 1)
         steps = np.arange(((x2 - x1) >> _XY_SHIFT) + 1, dtype=np.int64)
         xs = ((x1 + _XY_HALF) >> _XY_SHIFT) + steps
         ys = (y1 + _XY_HALF + steps * y_step) >> _XY_SHIFT
     else:
         if dy < 0:
             (x1, y1), (x2, y2), dx = (x2, y2), (x1, y1), -dx
-        x_step = _truncating_divide(dx * _XY_ONE, abs(dy) | 1)
+        x_step = _trunc_div(dx * _XY_ONE, abs(dy) | 1)
         steps = np.arange(((y2 - y1) >> _XY_SHIFT) + 1, dtype=np.int64)
         xs = (x1 + _XY_HALF + steps * x_step) >> _XY_SHIFT
         ys = ((y1 + _XY_HALF) >> _XY_SHIFT) + steps
@@ -883,9 +936,7 @@ def _fill_convex_fixed_point(
                     start_x, end_x = vertices[start][0], vertices[end][0]
                     rows = end_y - y
                     edge_end[side] = end_y
-                    edge_dx[side] = _truncating_divide(
-                        (end_x - start_x) * 2 + rows, 2 * rows
-                    )
+                    edge_dx[side] = _trunc_div((end_x - start_x) * 2 + rows, 2 * rows)
                     edge_x[side] = start_x
                     edge_index[side] = end
                     break
@@ -917,8 +968,8 @@ def _thick_line_mask(
 ) -> None:
     """Set the pixels of OpenCV's `ThickLine` for an 8-connected `thickness > 1` line.
 
-    OpenCV draws the segment as a quadrilateral `thickness` wide in fixed point and
-    puts a filled disc of radius `(thickness + 1) // 2` on each end selected by `caps`
+    OpenCV draws the segment as a quadrilateral `thickness` wide in fixed point and puts
+    a filled disc of radius `(thickness + 1) // 2` on each end selected by `caps`
     (:data:`_CAP_START`, :data:`_CAP_END`).
     """
     height, width = mask.shape
@@ -1313,6 +1364,22 @@ def _rectangle_mask(
     return mask
 
 
+def _paint_disc_into_image(
+    image: _ImageArray, center: _Point, radius: int, color_value: Any
+) -> None:
+    """Paint OpenCV's filled integer disc directly into `image` without a frame mask."""
+    height, width = image.shape[:2]
+    center_x, center_y = center
+    x_start, x_stop = max(center_x - radius, 0), min(center_x + radius + 1, width)
+    y_start, y_stop = max(center_y - radius, 0), min(center_y + radius + 1, height)
+    if x_start >= x_stop or y_start >= y_stop:
+        return
+    rows = np.arange(y_start, y_stop)[:, np.newaxis] - center_y
+    columns = np.arange(x_start, x_stop)[np.newaxis, :] - center_x
+    disc = rows**2 + columns**2 <= radius * radius
+    image[y_start:y_stop, x_start:x_stop][disc] = color_value
+
+
 def _rectangle(
     img: _ImageArray,
     pt1: Sequence[int | float],
@@ -1336,15 +1403,34 @@ def _rectangle(
     _validate_shift(shift)
     thickness = _bounded_thickness(thickness, "Rectangle")
     first_point, second_point = _point(pt1), _point(pt2)
-    first = (
-        min(first_point[0], second_point[0]),
-        min(first_point[1], second_point[1]),
-    )
-    second = (
-        max(first_point[0], second_point[0]),
-        max(first_point[1], second_point[1]),
-    )
-    return _paint(img, _rectangle_mask(img, first, second, thickness), color)
+    left = min(first_point[0], second_point[0])
+    top = min(first_point[1], second_point[1])
+    right = max(first_point[0], second_point[0])
+    bottom = max(first_point[1], second_point[1])
+
+    height, width = img.shape[:2]
+    color_value = _color_for_image(img, color)
+
+    def fill(x1: int, y1: int, x2: int, y2: int) -> None:
+        """Paint an inclusive box directly into `img`, clipped to frame bounds."""
+        x1, y1 = max(x1, 0), max(y1, 0)
+        x2, y2 = min(x2, width - 1), min(y2, height - 1)
+        if x1 <= x2 and y1 <= y2:
+            img[y1 : y2 + 1, x1 : x2 + 1] = color_value
+
+    if thickness < 0:
+        fill(left, top, right, bottom)
+        return img
+
+    radius = 0 if thickness <= 1 else (thickness + 1) // 2
+    fill(left, top - radius, right, top + radius)
+    fill(left, bottom - radius, right, bottom + radius)
+    fill(left - radius, top, left + radius, bottom)
+    fill(right - radius, top, right + radius, bottom)
+    if radius:
+        for corner in ((left, top), (right, top), (left, bottom), (right, bottom)):
+            _paint_disc_into_image(img, corner, radius, color_value)
+    return img
 
 
 def _circle(
@@ -1520,8 +1606,9 @@ def _ellipse(
 
     Raises:
         TypeError: If `thickness` is not an integer, as in OpenCV.
-        ValueError: If `thickness` exceeds 32767, a rounded semi-axis is negative,
-            or `shift` is nonzero.
+        ValueError: If `thickness` exceeds 32767.
+        ValueError: If a rounded semi-axis is negative.
+        ValueError: If `shift` is nonzero.
 
     Example:
         A filled quarter ellipse includes the center and extends right and down.
@@ -1560,21 +1647,40 @@ def _ellipse(
     arc_start = round(startAngle)
     arc_end = round(endAngle)
     points = _ellipse_fixed_points(center_point, axes_point, angle, arc_start, arc_end)
+    if not points:
+        return img
     height, width = img.shape[:2]
-    mask = np.zeros((height, width), dtype=bool)
+    # Rasterize into the clipped bounding window instead of a full-frame mask.
+    margin = 2 if thickness < 0 else thickness + 2
+    pxs = [(x + _XY_HALF) >> _XY_SHIFT for x, _ in points]
+    pys = [(y + _XY_HALF) >> _XY_SHIFT for _, y in points]
+    if thickness < 0 and arc_end - arc_start < 360:
+        pxs.append(center_point[0])
+        pys.append(center_point[1])
+    x_start = max(min(pxs) - margin, 0)
+    x_stop = min(max(pxs) + margin + 1, width)
+    y_start = max(min(pys) - margin, 0)
+    y_stop = min(max(pys) + margin + 1, height)
+    if x_start >= x_stop or y_start >= y_stop:
+        return img
+
+    dx_fixed = x_start << _XY_SHIFT
+    dy_fixed = y_start << _XY_SHIFT
+    local_points = [(x - dx_fixed, y - dy_fixed) for x, y in points]
+    local_mask = np.zeros((y_stop - y_start, x_stop - x_start), dtype=bool)
     if thickness < 0:
         if arc_end - arc_start >= 360:
-            _fill_convex_fixed_point(mask, points)
+            _fill_convex_fixed_point(local_mask, local_points)
         else:
-            center_fixed = (center_point[0] << _XY_SHIFT, center_point[1] << _XY_SHIFT)
-            _fill_ellipse_arc_mask(mask, points, center_fixed)
-        return _paint(img, mask, color)
-
-    _thick_polyline_mask_fixed_point(mask, points, False, thickness)
-    painted_points = [
-        ((x + _XY_HALF) >> _XY_SHIFT, (y + _XY_HALF) >> _XY_SHIFT) for x, y in points
-    ]
-    return _paint_around(img, mask, color, painted_points, thickness)
+            center_fixed = (
+                (center_point[0] - x_start) << _XY_SHIFT,
+                (center_point[1] - y_start) << _XY_SHIFT,
+            )
+            _fill_ellipse_arc_mask(local_mask, local_points, center_fixed)
+    else:
+        _thick_polyline_mask_fixed_point(local_mask, local_points, False, thickness)
+    img[y_start:y_stop, x_start:x_stop][local_mask] = _color_for_image(img, color)
+    return img
 
 
 def _polylines(
@@ -1599,12 +1705,24 @@ def _polylines(
     _validate_shift(shift)
     thickness = _bounded_thickness(thickness, "Polyline")
     if thickness > 1:
-        mask = np.zeros(img.shape[:2], dtype=bool)
         polylines = [_points(polygon) for polygon in pts]
-        for points in polylines:
-            _thick_polyline_mask(mask, points, isClosed, thickness)
         all_points = [point for points in polylines for point in points]
-        return _paint_around(img, mask, color, all_points, thickness)
+        if not all_points:
+            return img
+        height, width = img.shape[:2]
+        xs = [x for x, _ in all_points]
+        ys = [y for _, y in all_points]
+        margin = thickness + 1
+        x_start, x_stop = max(min(xs) - margin, 0), min(max(xs) + margin + 1, width)
+        y_start, y_stop = max(min(ys) - margin, 0), min(max(ys) + margin + 1, height)
+        if x_start >= x_stop or y_start >= y_stop:
+            return img
+        local_mask = np.zeros((y_stop - y_start, x_stop - x_start), dtype=bool)
+        for points in polylines:
+            local_pts = [(x - x_start, y - y_start) for x, y in points]
+            _thick_polyline_mask(local_mask, local_pts, isClosed, thickness)
+        img[y_start:y_stop, x_start:x_stop][local_mask] = _color_for_image(img, color)
+        return img
 
     # OpenCV's `PolyLine` draws every edge as its own thin line; a closed
     # polyline adds the edge from the last point back to the first.
@@ -1666,8 +1784,8 @@ def _draw_contours(
 
     Raises:
         TypeError: If `thickness` is not an integer, as in OpenCV.
-        ValueError: If `thickness` exceeds OpenCV's maximum of 32767, or if a
-            `hierarchy` is given.
+        ValueError: If `thickness` exceeds OpenCV's maximum of 32767.
+        ValueError: If a `hierarchy` is given.
     """
     del lineType, maxLevel
     thickness = _bounded_thickness(thickness, "Contour")

@@ -19,7 +19,7 @@ from supervision.config import (
     RELATIVE_INVERSE_DATA_FIELD,
 )
 from supervision.depth.readers import _UINT16_MAX, _read_pfm, _read_png16
-from supervision.detection.utils.boxes import clip_boxes
+from supervision.detection.shapes.boxes import clip_boxes
 
 if TYPE_CHECKING:
     from supervision.detection.core import Detections
@@ -240,8 +240,8 @@ class DepthCamera:
 class _Conversion:
     """How a value in the map kind's unit becomes the ranged or coloured scale.
 
-    `reciprocal ? numerator / (x + inner_offset) + outer_offset : x`. Depth grows
-    away from the camera, so for depth the low end of a range is the near, warm end
+    `reciprocal ? numerator / (x + inner_offset) + outer_offset : x`. Depth grows away
+    from the camera, so for depth the low end of a range is the near, warm end
     (`near_is_low`).
     """
 
@@ -322,8 +322,8 @@ def _holds_depth(
 ) -> npt.NDArray[np.bool_]:
     """Return where values of `kind` are depth: finite and `> 0`, or `>= 0` if relative.
 
-    The one statement of the no-depth rule, shared by the full-frame mask, single
-    pixels and the regions `DepthMap.measure_detections` gathers.
+    The one statement of the no-depth rule, shared by the full-frame mask, single pixels
+    and the regions `DepthMap.measure_detections` gathers.
     """
     lowest_ok = values >= 0 if kind is DepthKind.RELATIVE_INVERSE else values > 0
     return np.asarray(np.isfinite(values) & lowest_ok)
@@ -332,9 +332,9 @@ def _holds_depth(
 def _index_map(source: int, target: int) -> npt.NDArray[np.intp]:
     """Return the source index under each target pixel centre (nearest sampling).
 
-    Sampling at pixel centres keeps the scaled map aligned with the scene and lets
-    the valid-depth mask be resampled as plain booleans, which `sv.resize_image`
-    does not offer.
+    Sampling at pixel centres keeps the scaled map aligned with the scene and lets the
+    valid-depth mask be resampled as plain booleans, which `sv.resize_image` does not
+    offer.
     """
     positions = (np.arange(target, dtype=np.float64) + 0.5) * source / target
     return np.minimum(positions.astype(np.intp), source - 1)
@@ -387,8 +387,8 @@ def _pool_axis(keys: npt.NDArray[Any], target: int, axis: int) -> npt.NDArray[An
     """Keep the largest key in each group of source pixels covering a target pixel.
 
     Source pixel `i` belongs to target pixel `floor(i * target / source)`; the groups
-    are contiguous and non-empty when shrinking, so one `reduceat` pools them. A
-    growing axis has nothing to pool and samples the nearest pixel instead.
+    are contiguous and non-empty when shrinking, so one `reduceat` pools them. A growing
+    axis has nothing to pool and samples the nearest pixel instead.
     """
     source = keys.shape[axis]
     if target >= source:
@@ -424,7 +424,7 @@ def _pixel_boxes(
     xyxy: npt.ArrayLike, resolution_wh: tuple[int, int]
 ) -> npt.NDArray[np.int64]:
     """Return `(N, 4)` boxes as whole pixels inside the map, as
-    :func:`~supervision.utils.image.crop_image` does.
+    :func:`~supervision.image.ops.crop_image` does.
 
     Boxes are clipped in float before the cast, so a huge coordinate cannot overflow
     int64. Coordinates must be finite, as
@@ -452,7 +452,7 @@ def _values_under_mask(
     """Return the values under a full-frame mask, or under a crop placed at `offset`.
 
     `offset` is the crop's `(x1, y1)` origin in the map, as
-    :class:`~supervision.detection.compact_mask.CompactMask` gives it.
+    :class:`~supervision.detection.shapes.compact_mask.CompactMask` gives it.
     """
     if offset is not None:
         x_min, y_min = int(offset[0]), int(offset[1])
@@ -547,8 +547,9 @@ class DepthMap:
                 no metric scale for a camera to give, so it takes none.
 
         Raises:
-            ValueError: If the values are not a 2D float array, or the camera is
-                invalid or given for a `relative_inverse` map.
+            ValueError: If the values are not a 2D float array.
+            ValueError: If the camera is invalid or given for a `relative_inverse`
+                map.
         """
         array = np.asarray(values)
         if array.ndim != 2 or array.size == 0:
@@ -648,8 +649,9 @@ class DepthMap:
             A `relative_inverse` :class:`~supervision.depth.core.DepthMap`.
 
         Raises:
-            ValueError: If the result is a list or carries no `normalized_depth`, or
-                the depth is not a decodable single (H, W) map.
+            ValueError: If the result is a list.
+            ValueError: If the result carries no `normalized_depth`.
+            ValueError: If the depth is not a decodable single (H, W) map.
 
         Examples:
             ```python
@@ -708,8 +710,9 @@ class DepthMap:
             A `depth_m` :class:`~supervision.depth.core.DepthMap`.
 
         Raises:
-            ValueError: If the result is a list or carries no depth map, or the depth
-                is not a single (H, W) map.
+            ValueError: If the result is a list.
+            ValueError: If the result carries no depth map.
+            ValueError: If the depth is not a single (H, W) map.
 
         Examples:
             ```python
@@ -765,8 +768,10 @@ class DepthMap:
             A float32 :class:`~supervision.depth.core.DepthMap`.
 
         Raises:
-            ValueError: If the result is a list or has no `predicted_depth`, the depth
-                is not a single (H, W) map, or `kind` names no kind.
+            ValueError: If the result is a list.
+            ValueError: If the result has no `predicted_depth`.
+            ValueError: If the depth is not a single (H, W) map.
+            ValueError: If `kind` names no kind.
 
         Examples:
             ```python
@@ -815,8 +820,9 @@ class DepthMap:
             A float32 :class:`~supervision.depth.core.DepthMap`.
 
         Raises:
-            ValueError: If the file is not a single-channel 16-bit PNG, `scale` is
-                not a usable positive number, or `kind` names no kind.
+            ValueError: If the file is not a single-channel 16-bit PNG.
+            ValueError: If `scale` is not a usable positive number.
+            ValueError: If `kind` names no kind.
 
         Examples:
             ```python
@@ -861,7 +867,8 @@ class DepthMap:
 
         Raises:
             ValueError: If the file is not a valid grayscale PFM (bad header, scale
-                or truncated), or `kind` names no kind.
+                or truncated).
+            ValueError: If `kind` names no kind.
 
         Examples:
             ```python
@@ -884,8 +891,8 @@ class DepthMap:
             A `depth_m` map with float32 values.
 
         Raises:
-            ValueError: If the map is `relative_inverse`, or a disparity map without
-                a camera.
+            ValueError: If the map is `relative_inverse`.
+            ValueError: If the map is a disparity map without a camera.
         """
         if self.kind is DepthKind.DEPTH_M:
             return self
@@ -944,7 +951,8 @@ class DepthMap:
             A new :class:`~supervision.depth.core.DepthMap`.
 
         Raises:
-            ValueError: If the resolution is not positive or the method is unknown.
+            ValueError: If the resolution is not positive.
+            ValueError: If the method is unknown.
 
         Examples:
             ```pycon
@@ -1007,8 +1015,8 @@ class DepthMap:
             A new :class:`~supervision.depth.core.DepthMap`.
 
         Raises:
-            ValueError: If the box is not four finite numbers or does not overlap
-                the map.
+            ValueError: If the box is not four finite numbers.
+            ValueError: If the box does not overlap the map.
 
         Examples:
             ```pycon
@@ -1117,9 +1125,9 @@ class DepthMap:
         """Return the detections with the median depth under each object in `data`.
 
         For each detection, the median of the valid depth pixels inside its mask
-        (dense or :class:`~supervision.detection.compact_mask.CompactMask`) or,
+        (dense or :class:`~supervision.detection.shapes.compact_mask.CompactMask`) or,
         without masks, inside its box (rounded and clipped as in
-        :func:`~supervision.utils.image.crop_image`) is stored in a new `data`
+        :func:`~supervision.image.ops.crop_image`) is stored in a new `data`
         column. The depth is
         in metres, under `"depth_m"`, when the map can give them (a `depth_m` map, or
         a disparity map with a camera), and in the map's own kind otherwise, under
@@ -1153,8 +1161,9 @@ class DepthMap:
             columns) rather than copying them.
 
         Raises:
-            ValueError: If `resolution_wh` is not two positive integers, or the masks
-                do not match the map's size or `resolution_wh`.
+            ValueError:
+                - If `resolution_wh` is not two positive integers.
+                - If the masks do not match the map's size or `resolution_wh`.
 
         Examples:
             ```pycon

@@ -15,16 +15,18 @@ from tqdm.auto import tqdm
 
 from supervision import _cv2 as cv2
 from supervision.dataset.utils import (
+    _check_class_index,
+    _index_class_names,
     approximate_mask_with_polygons,
     check_no_basename_collisions,
 )
 from supervision.detection.core import Detections
-from supervision.detection.utils.converters import (
+from supervision.detection.shapes.converters import (
     mask_to_polygons,
     polygon_to_mask,
     polygon_to_xyxy,
 )
-from supervision.utils.file import list_files_with_extensions
+from supervision.io.file import list_files_with_extensions
 
 
 def object_to_pascal_voc(
@@ -92,17 +94,22 @@ def object_to_pascal_voc(
     ymax.text = str(ymax_value)
 
     if polygon is not None:
-        # Rebind instead of `+= 1`: the caller's polygon must not be shifted.
-        polygon = polygon + 1
-        object_polygon = SubElement(root, "polygon")
-        for index, point in enumerate(polygon, start=1):
-            x_coordinate, y_coordinate = point
-            x = SubElement(object_polygon, f"x{index}")
-            x.text = str(x_coordinate)
-            y = SubElement(object_polygon, f"y{index}")
-            y.text = str(y_coordinate)
+        _append_polygon(root, polygon)
 
     return root
+
+
+def _append_polygon(root: Element, polygon: npt.NDArray[np.number]) -> None:
+    """Append a ``<polygon>`` child to ``root``, shifting vertices to 1-based."""
+    # Rebind instead of `+= 1`: the caller's polygon must not be shifted.
+    polygon = polygon + 1
+    object_polygon = SubElement(root, "polygon")
+    for index, point in enumerate(polygon, start=1):
+        x_coordinate, y_coordinate = point
+        x = SubElement(object_polygon, f"x{index}")
+        x.text = str(x_coordinate)
+        y = SubElement(object_polygon, f"y{index}")
+        y.text = str(y_coordinate)
 
 
 def detections_to_pascal_voc(
@@ -117,8 +124,10 @@ def detections_to_pascal_voc(
     """Converts a :class:`~supervision.detection.core.Detections` object to Pascal VOC
     XML format.
 
-    A mask is written as one polygon object per connected component, with each hole
-    joined to its outer contour by a zero-width seam.
+    A mask is written as one object with one polygon per connected component, which
+    :func:`~supervision.dataset.formats.pascal_voc.load_pascal_voc_annotations`
+    merges back into one mask. Each hole is joined to its outer contour by a
+    zero-width seam.
 
     Args:
         detections: A :class:`~supervision.detection.core.Detections` object
@@ -138,6 +147,10 @@ def detections_to_pascal_voc(
             polygon points to be removed from the input polygon, in the range [0, 1).
     Returns:
         An XML string in Pascal VOC format representing the detections.
+
+    Raises:
+        ValueError: If a detection has a missing or non-integer ``class_id``.
+        ValueError: If any ``class_id`` value is out of range for ``classes``.
 
     Note:
         ``detections`` is never mutated by this function; the source ``xyxy``
@@ -179,7 +192,7 @@ def detections_to_pascal_voc(
     segmented.text = "0"
 
     # Add object elements
-    for xyxy, mask, _, class_id, _, _ in detections:
+    for index, (xyxy, mask, _, class_id, _, _) in enumerate(detections):
         if class_id is None:
             raise ValueError("Detections must include class_id for Pascal VOC export.")
         if not isinstance(class_id, (int, np.integer)):
@@ -187,6 +200,7 @@ def detections_to_pascal_voc(
                 f"Detections class_id must be an integer for Pascal VOC export, "
                 f"got {type(class_id)!r}."
             )
+        _check_class_index(class_id, index, len(classes))
         name = classes[class_id]
         # An empty mask (e.g. a box-only COCO annotation) has no polygon to
         # write, so fall back to the bounding box instead of dropping it.
@@ -202,14 +216,22 @@ def detections_to_pascal_voc(
                 # Preserve area-filtered omissions; only invalid contours fall back.
                 annotation.append(object_to_pascal_voc(xyxy=xyxy, name=name))
                 continue
-            for polygon in polygons:
-                # Contour extrema are outermost mask pixels; the VOC maximum is
-                # the far edge immediately after the last covered pixel.
-                xyxy = polygon_to_xyxy(polygon=polygon) + np.array([0, 0, 1, 1])
-                next_object = object_to_pascal_voc(
-                    xyxy=xyxy, name=name, polygon=polygon
-                )
-                annotation.append(next_object)
+            if not polygons:
+                # Every contour fell outside the area filters: omit the object.
+                continue
+            # One detection stays one object: its disconnected parts become further
+            # <polygon> children, and the box spans all of them. Contour extrema
+            # are outermost mask pixels; the VOC maximum is the far edge
+            # immediately after the last covered pixel.
+            xyxy = polygon_to_xyxy(polygon=np.concatenate(polygons)) + np.array(
+                [0, 0, 1, 1]
+            )
+            next_object = object_to_pascal_voc(
+                xyxy=xyxy, name=name, polygon=polygons[0]
+            )
+            for polygon in polygons[1:]:
+                _append_polygon(next_object, polygon)
+            annotation.append(next_object)
         else:
             next_object = object_to_pascal_voc(xyxy=xyxy, name=name)
             annotation.append(next_object)
@@ -240,7 +262,7 @@ def load_pascal_voc_annotations(
         show_progress: If True, display a progress bar during loading.
 
     Returns:
-        A tuple with a list of class names, a sorted list of paths to images,
+        A tuple with a sorted list of class names, a sorted list of paths to images,
             and a dictionary with image paths as keys and corresponding
             Detections instances as values.
     """
@@ -281,7 +303,19 @@ def load_pascal_voc_annotations(
         )
         annotations[image_path] = annotation
 
-    return classes, image_paths, annotations
+    # Classes are collected in the order they first appear, which depends on
+    # which file each one is in. VOC has no class list, so give ids in sorted
+    # name order instead: train and valid splits that hold the same classes
+    # then get the same class ids.
+    sorted_classes, class_to_index = _index_class_names(classes)
+    if sorted_classes != classes:
+        new_class_ids = np.array(
+            [class_to_index[class_name] for class_name in classes], dtype=int
+        )
+        for detections in annotations.values():
+            detections.class_id = new_class_ids[detections.class_id]
+
+    return sorted_classes, image_paths, annotations
 
 
 def detections_from_xml_obj(
@@ -504,7 +538,7 @@ def save_pascal_voc_annotations(
         >>> from supervision.dataset.formats.pascal_voc import (
         ...     save_pascal_voc_annotations,
         ... )
-        >>> dataset = DetectionDataset(classes=[], images={}, annotations={})
+        >>> dataset = DetectionDataset(classes=[], images=[], annotations={})
         >>> with tempfile.TemporaryDirectory() as tmpdir:
         ...     save_pascal_voc_annotations(dataset, tmpdir)
 

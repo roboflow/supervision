@@ -7,6 +7,7 @@ import platform
 from collections.abc import Callable
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -105,6 +106,30 @@ def test_fallback_copy_make_border_matches_opencv(
     source: np.ndarray, value: int | tuple[int, ...]
 ) -> None:
     """Match OpenCV constant-border padding for scalar and Sequence values."""
+    np.testing.assert_array_equal(
+        _copy_make_border(source, 1, 1, 2, 2, _BORDER_CONSTANT, value),
+        cv2.copyMakeBorder(source, 1, 1, 2, 2, cv2.BORDER_CONSTANT, value=value),
+    )
+
+
+@pytest.mark.parametrize(
+    ("dtype", "value"),
+    [
+        pytest.param(np.uint8, (-10, 300, 50), id="uint8-out-of-bounds-multichannel"),
+        pytest.param(np.uint8, 300, id="uint8-out-of-bounds-scalar"),
+        pytest.param(np.uint8, -10, id="uint8-negative-scalar"),
+        pytest.param(np.uint8, (128.6, 200.2, 0.0), id="uint8-float-multichannel"),
+        pytest.param(np.int8, (-150, 200, 50), id="int8-out-of-bounds"),
+        pytest.param(np.uint16, (-10, 70000, 500), id="uint16-out-of-bounds"),
+        pytest.param(np.float32, (-10.4, 300.6, 50.2), id="float32-values"),
+    ],
+)
+@pytest.mark.parametrize("shape", [(4, 4), (4, 4, 3)])
+def test_fallback_copy_make_border_saturates_and_rounds_like_opencv(
+    dtype: np.dtype[Any], value: Any, shape: tuple[int, ...]
+) -> None:
+    """Saturate out-of-bounds border values and round floats matching OpenCV."""
+    source = np.zeros(shape, dtype=dtype)
     np.testing.assert_array_equal(
         _copy_make_border(source, 1, 1, 2, 2, _BORDER_CONSTANT, value),
         cv2.copyMakeBorder(source, 1, 1, 2, 2, cv2.BORDER_CONSTANT, value=value),
@@ -327,19 +352,94 @@ def test_fallback_convert_scale_abs_matches_opencv() -> None:
     )
 
 
+def test_fallback_convert_scale_abs_preserves_fused_midpoint_offset() -> None:
+    """Keep a tiny offset that changes fused float32 midpoint rounding."""
+    source = np.full((1, 64), 97, dtype=np.uint8)
+
+    actual = _convert_scale_abs(source, 172961 / 2**25, 2.0**-60)
+
+    np.testing.assert_array_equal(actual, np.ones_like(source))
+
+
+def test_fallback_convert_scale_abs_fuses_scale_and_offset() -> None:
+    """Round the scale and offset together before converting to uint8."""
+    source = np.array([[38]], dtype=np.uint8)
+
+    actual = _convert_scale_abs(source, 1.3, 0.1)
+
+    np.testing.assert_array_equal(actual, np.array([[50]], dtype=np.uint8))
+
+
+@pytest.mark.parametrize(
+    ("dtype", "alpha", "beta"),
+    [
+        pytest.param(np.uint8, -1.3, 0.0, id="uint8-negative-alpha"),
+        pytest.param(np.uint8, 2.7, -0.5, id="uint8-negative-beta"),
+        pytest.param(np.uint8, 1.3, 0.1, id="uint8-fused-offset"),
+        pytest.param(np.uint8, 1.7, 0.3, id="uint8-fused-offset-2"),
+        pytest.param(np.int16, 1.3, 0.0, id="int16"),
+        pytest.param(np.float32, -1.3, 0.0, id="float32"),
+        pytest.param(np.float64, 1.3, 0.0, id="float64"),
+    ],
+)
+def test_fallback_convert_scale_abs_rounds_in_float32_like_opencv(
+    dtype: type[np.generic], alpha: float, beta: float
+) -> None:
+    """Round in float32, so `.5` ties in float64 land where OpenCV puts them."""
+    # 95 * 1.3 is 123.5 in float64 but 123.49999 in float32: OpenCV gives 123.
+    # 38 * 1.3 + 0.1 rounds to 50 with OpenCV's fused multiply-add, 49 without it.
+    ties = np.array([95, 190, 90, 195, 170, 38], dtype=np.float64)
+    noise = np.random.default_rng(0).uniform(-300, 300, size=200)
+    source = np.concatenate([ties, noise]).reshape(1, -1)
+    if np.issubdtype(dtype, np.integer):
+        source = np.rint(source)
+        if dtype is np.uint8:
+            source = np.abs(source) % 256
+    source = source.astype(dtype)
+
+    actual = _convert_scale_abs(source, alpha, beta)
+    reference = cv2.convertScaleAbs(source, alpha=alpha, beta=beta)
+    source32 = source.astype(np.float32)
+    fused = source32.astype(np.float64) * np.float64(np.float32(alpha))
+    fused = np.abs((fused + np.float64(np.float32(beta))).astype(np.float32))
+    fused = np.clip(np.rint(fused), 0, 255).astype(np.uint8)
+    separate = np.abs(source32 * np.float32(alpha) + np.float32(beta))
+    separate = np.clip(np.rint(separate), 0, 255).astype(np.uint8)
+
+    # OpenCV may use fused or separate float32 arithmetic depending on its build.
+    np.testing.assert_array_equal(actual, fused)
+    np.testing.assert_array_equal(
+        (reference == fused) | (reference == separate),
+        np.ones_like(source, dtype=bool),
+    )
+
+
 class TestFallbackMean:
-    def test_matches_opencv_for_masked_uint8(self) -> None:
-        """Match OpenCV masked mean semantics for integer images."""
-        source = np.array([[0, 100], [200, 255]], dtype=np.uint8)
-        mask = np.array([[255, 0], [0, 255]], dtype=np.uint8)
-
-        assert _mean(source, mask) == cv2.mean(source, mask)
-
-    def test_preserves_float32_precision(self) -> None:
-        """Retain small values when averaging large float32 pixels."""
-        source = np.array([[1e8, 1, -1e8]], dtype=np.float32)
-
-        assert _mean(source) == cv2.mean(source)
+    @pytest.mark.parametrize(
+        "arguments",
+        [
+            # Masked mean of an integer image.
+            pytest.param(
+                (
+                    np.array([[0, 100], [200, 255]], dtype=np.uint8),
+                    np.array([[255, 0], [0, 255]], dtype=np.uint8),
+                ),
+                id="masked-uint8",
+            ),
+            # Integer sums scale by the reciprocal count, bit for bit like OpenCV.
+            pytest.param((np.full((7, 7), 100, dtype=np.uint8),), id="uint8-7x7"),
+            pytest.param((np.full((7, 7, 3), 100, dtype=np.uint8),), id="bgr-7x7"),
+            pytest.param((np.full((7, 7), -3000, dtype=np.int16),), id="int16-7x7"),
+            # Small values survive averaging with large float32 pixels.
+            pytest.param(
+                (np.array([[1e8, 1, -1e8]], dtype=np.float32),),
+                id="float32-precision",
+            ),
+        ],
+    )
+    def test_matches_opencv_exactly(self, arguments: tuple[np.ndarray, ...]) -> None:
+        """Return exactly OpenCV's mean for integer, masked and float32 inputs."""
+        assert _mean(*arguments) == cv2.mean(*arguments)
 
     def test_preserves_masked_multichannel_float32_precision(self) -> None:
         """Match OpenCV precision for selected pixels in each channel."""
@@ -556,27 +656,63 @@ def test_fallback_image_io_returns_none_for_missing_file(tmp_path: Path) -> None
     assert _imread(str(tmp_path / "missing.png"), _IMREAD_COLOR) is None
 
 
-def test_fallback_image_io_preserves_alpha(tmp_path: Path) -> None:
-    """Preserve alpha channels when reading unchanged images."""
-    alpha = np.array([[[10, 20, 30, 40], [50, 60, 70, 80]]], dtype=np.uint8)
-    alpha_path = tmp_path / "alpha.png"
+def test_fallback_unchanged_read_rejects_non_image_without_buffering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unchanged read rejects a non-image file before reading all of its bytes."""
+    # given
+    path = tmp_path / "not-an-image.bin"
+    path.write_bytes(b"\0" * 1024)
 
-    assert _imwrite(str(alpha_path), alpha)
+    def fail_on_buffering(source: Any) -> bytes:
+        """Fail the test if the whole file is buffered."""
+        raise AssertionError(f"buffered {source!r} before Pillow identified it")
+
+    monkeypatch.setattr("supervision._cv2._image._read_source_bytes", fail_on_buffering)
+
+    # when
+    result = _imread(str(path), _IMREAD_UNCHANGED)
+
+    # then
+    assert result is None
+
+
+@pytest.mark.parametrize(
+    ("pixels", "flags", "opencv_flags"),
+    [
+        # Alpha channels survive an unchanged read.
+        pytest.param(
+            np.array([[[10, 20, 30, 40], [50, 60, 70, 80]]], dtype=np.uint8),
+            _IMREAD_UNCHANGED,
+            cv2.IMREAD_UNCHANGED,
+            id="alpha-unchanged",
+        ),
+        # Sixteen-bit pixel values survive an unchanged read.
+        pytest.param(
+            np.array([[0, 12345], [54321, 65535]], dtype=np.uint16),
+            _IMREAD_UNCHANGED,
+            cv2.IMREAD_UNCHANGED,
+            id="sixteen-bit-unchanged",
+        ),
+        # Color conversion of a sixteen-bit image.
+        pytest.param(
+            np.array([[0, 12345], [54321, 65535]], dtype=np.uint16),
+            _IMREAD_COLOR,
+            cv2.IMREAD_COLOR,
+            id="sixteen-bit-color",
+        ),
+    ],
+)
+def test_fallback_imread_after_imwrite_matches_opencv(
+    tmp_path: Path, pixels: np.ndarray, flags: int, opencv_flags: int
+) -> None:
+    """Read fallback-written PNGs with the same pixels as OpenCV."""
+    image_path = tmp_path / "image.png"
+
+    assert _imwrite(str(image_path), pixels)
     np.testing.assert_array_equal(
-        _imread(str(alpha_path), _IMREAD_UNCHANGED),
-        cv2.imread(str(alpha_path), cv2.IMREAD_UNCHANGED),
-    )
-
-
-def test_fallback_image_io_preserves_sixteen_bit_unchanged(tmp_path: Path) -> None:
-    """Preserve sixteen-bit pixel values when reading unchanged images."""
-    sixteen_bit = np.array([[0, 12345], [54321, 65535]], dtype=np.uint16)
-    sixteen_bit_path = tmp_path / "sixteen-bit.png"
-
-    assert _imwrite(str(sixteen_bit_path), sixteen_bit)
-    np.testing.assert_array_equal(
-        _imread(str(sixteen_bit_path), _IMREAD_UNCHANGED),
-        cv2.imread(str(sixteen_bit_path), cv2.IMREAD_UNCHANGED),
+        _imread(str(image_path), flags),
+        cv2.imread(str(image_path), opencv_flags),
     )
 
 
@@ -903,18 +1039,78 @@ def test_fallback_imwrite_resolves_uppercase_extension_like_lowercase(
     assert uppercase_path.read_bytes() == lowercase_path.read_bytes()
 
 
-def test_fallback_image_io_matches_opencv_color_conversion_for_sixteen_bit(
-    tmp_path: Path,
-) -> None:
-    """Match OpenCV color conversion when reading a sixteen-bit image."""
-    sixteen_bit = np.array([[0, 12345], [54321, 65535]], dtype=np.uint16)
-    sixteen_bit_path = tmp_path / "sixteen-bit.png"
+class TestFallbackSixteenBitImageRead:
+    """Decode the complete uint16 range without rounding its discarded low byte."""
 
-    assert _imwrite(str(sixteen_bit_path), sixteen_bit)
-    np.testing.assert_array_equal(
-        _imread(str(sixteen_bit_path), _IMREAD_COLOR),
-        cv2.imread(str(sixteen_bit_path), cv2.IMREAD_COLOR),
+    @pytest.mark.parametrize(
+        ("image_format", "dtype"),
+        [
+            pytest.param("PNG", "<u2", id="png"),
+            pytest.param("TIFF", "<u2", id="little-endian-tiff"),
+            pytest.param("TIFF", ">u2", id="big-endian-tiff"),
+        ],
     )
+    @pytest.mark.parametrize("flags", [_IMREAD_COLOR, _IMREAD_UNCHANGED])
+    @pytest.mark.parametrize("entrypoint", ["imread", "imdecode"])
+    def test_matches_opencv_for_every_pixel_value(
+        self,
+        tmp_path: Path,
+        image_format: str,
+        dtype: str,
+        flags: int,
+        entrypoint: str,
+    ) -> None:
+        """Match OpenCV values while preserving unchanged storage dtype."""
+        from PIL import Image
+
+        pixels = np.arange(65536, dtype=np.uint16).reshape(256, 256).astype(dtype)
+        image_path = tmp_path / f"sixteen-bit.{image_format.lower()}"
+        Image.fromarray(pixels).save(image_path)
+        encoded = np.frombuffer(image_path.read_bytes(), dtype=np.uint8)
+        with Image.open(image_path) as image:
+            unchanged_dtype = np.asarray(image).dtype
+        if entrypoint == "imread":
+            expected = cv2.imread(str(image_path), flags)
+        else:
+            expected = cv2.imdecode(encoded, flags)
+
+        if entrypoint == "imread":
+            actual = _imread(str(image_path), flags)
+        else:
+            actual = _imdecode(encoded, flags)
+
+        assert actual is not None
+        assert expected is not None
+        if flags == _IMREAD_UNCHANGED:
+            assert actual.dtype == unchanged_dtype
+        else:
+            assert actual.dtype == expected.dtype
+        np.testing.assert_array_equal(actual, expected)
+
+    @pytest.mark.parametrize("entrypoint", ["imread", "imdecode"])
+    def test_preserves_signed_integer_tiff_unchanged(
+        self, tmp_path: Path, entrypoint: str
+    ) -> None:
+        """Leave signed 32-bit TIFF values untouched in unchanged mode."""
+        from PIL import Image
+
+        pixels = np.array([[-(2**31), -1, 0], [129, 65535, 2**31 - 1]], dtype=np.int32)
+        image_path = tmp_path / "signed.tiff"
+        Image.fromarray(pixels).save(image_path)
+        encoded = np.frombuffer(image_path.read_bytes(), dtype=np.uint8)
+        if entrypoint == "imread":
+            expected = cv2.imread(str(image_path), _IMREAD_UNCHANGED)
+        else:
+            expected = cv2.imdecode(encoded, _IMREAD_UNCHANGED)
+
+        if entrypoint == "imread":
+            actual = _imread(str(image_path), _IMREAD_UNCHANGED)
+        else:
+            actual = _imdecode(encoded, _IMREAD_UNCHANGED)
+
+        assert actual is not None
+        assert actual.dtype == pixels.dtype
+        np.testing.assert_array_equal(actual, expected)
 
 
 def _write_png_with_exif_orientation(path: Path, orientation: int) -> None:
@@ -1014,3 +1210,81 @@ class TestFallbackEncoderChannels:
             np.frombuffer(encoded, dtype=np.uint8), cv2.IMREAD_UNCHANGED
         )
         np.testing.assert_array_equal(actual, expected)
+
+
+class TestFallbackEncoderSampleTypes:
+    @pytest.mark.parametrize("channels", [3, 4])
+    @pytest.mark.parametrize(
+        ("height", "width"),
+        [pytest.param(1, 0, id="zero-width"), pytest.param(0, 1, id="zero-height")],
+    )
+    def test_imencode_rejects_empty_sixteen_bit_color_png(
+        self, height: int, width: int, channels: int
+    ) -> None:
+        """Reject empty 16-bit color PNGs without returning encoded data."""
+        image = np.zeros((height, width, channels), dtype=np.uint16)
+
+        success, encoded = _imencode(".png", image)
+
+        assert not success
+        assert encoded is None
+
+    @pytest.mark.parametrize("channels", [3, 4])
+    @pytest.mark.parametrize(
+        ("height", "width"),
+        [pytest.param(1, 0, id="zero-width"), pytest.param(0, 1, id="zero-height")],
+    )
+    def test_imwrite_rejects_empty_sixteen_bit_color_png(
+        self, tmp_path: Path, height: int, width: int, channels: int
+    ) -> None:
+        """Reject empty 16-bit color PNGs without creating a file."""
+        image = np.zeros((height, width, channels), dtype=np.uint16)
+        image_path = tmp_path / "image.png"
+
+        assert not _imwrite(str(image_path), image)
+        assert not image_path.exists()
+
+    @pytest.mark.parametrize(
+        "dtype", [np.uint16, np.int16, np.int32, np.float32, np.float64, np.bool_]
+    )
+    @pytest.mark.parametrize("extension", [".png", ".bmp", ".webp"])
+    @pytest.mark.parametrize("channels", [1, 3])
+    def test_imencode_converts_unsupported_types_like_opencv(
+        self, dtype: type, extension: str, channels: int
+    ) -> None:
+        """Write sample types a format lacks as OpenCV's saturated 8-bit copy."""
+        rng = np.random.default_rng(0)
+        values = rng.uniform(-500, 70000, size=(4, 5, channels))
+        values[0, 0] = 0.5
+        image = (values > 30000) if dtype is np.bool_ else values.astype(dtype)
+        expected = cv2.imdecode(cv2.imencode(extension, image)[1], cv2.IMREAD_UNCHANGED)
+
+        success, encoded = _imencode(extension, image)
+
+        assert success
+        assert encoded is not None
+        actual = cv2.imdecode(encoded, cv2.IMREAD_UNCHANGED)
+        assert (actual.shape, actual.dtype) == (expected.shape, expected.dtype)
+        np.testing.assert_array_equal(actual, expected)
+
+    @pytest.mark.parametrize("channels", [3, 4])
+    def test_imwrite_keeps_sixteen_bit_color_png(
+        self, tmp_path: Path, channels: int
+    ) -> None:
+        """Write 16-bit BGR and BGRA PNGs that OpenCV reads back unchanged."""
+        image = np.random.default_rng(1).integers(
+            0, 65536, size=(3, 7, channels), dtype=np.uint16
+        )
+        image_path = tmp_path / "image.png"
+
+        assert _imwrite(str(image_path), image)
+
+        actual = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
+        assert actual.dtype == np.uint16
+        np.testing.assert_array_equal(actual, image)
+
+    def test_imwrite_reports_failure_for_color_float_tiff(self, tmp_path: Path) -> None:
+        """Return False, not raise, for a color TIFF type Pillow cannot write."""
+        image = np.zeros((2, 2, 3), dtype=np.float32)
+
+        assert not _imwrite(str(tmp_path / "image.tif"), image)

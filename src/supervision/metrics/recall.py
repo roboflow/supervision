@@ -8,7 +8,7 @@ import numpy.typing as npt
 
 from supervision.detection.core import Detections
 from supervision.draw.color import LEGACY_COLOR_PALETTE
-from supervision.metrics._confusion_matrix_metric import (
+from supervision.metrics._confusion_matrix import (
     _ConfusionMatrixMetric,
     _format_result,
     _optional_result_view,
@@ -16,7 +16,7 @@ from supervision.metrics._confusion_matrix_metric import (
     _result_to_pandas,
     _ResultLabels,
     _ResultView,
-    _validate_confusion_matrix,
+    _split_confusion_matrix,
 )
 from supervision.metrics.core import (
     AveragingMethod,
@@ -25,7 +25,6 @@ from supervision.metrics.core import (
     PlotDetails,
     _append_object_size_plot_details,
 )
-from supervision.metrics.utils.object_size import ObjectSizeCategory
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -49,6 +48,14 @@ class Recall(_ConfusionMatrixMetric["RecallResult"]):
 
     Here, `TP` is the number of true positives (correct detections), and `FN` is the
     number of false negatives (missed detections).
+
+    Targets marked as crowd regions in `targets.data["iscrowd"]`, loaded by
+    :meth:`~supervision.dataset.core.DetectionDataset.from_coco`, or marked in
+    `targets.data["ignore"]` are COCO ignore regions, as in
+    :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`: they
+    are not counted as missed objects, and a prediction matched to one is neither a
+    true nor a false positive. A crowd region can absorb any number of predictions,
+    each overlapping it by the share of its own area inside the region.
 
     Examples:
         ```pycon
@@ -163,16 +170,10 @@ class Recall(_ConfusionMatrixMetric["RecallResult"]):
         Returns:
             The recall metric result.
         """
-        result = self._compute(self._predictions_list, self._targets_list)
-        result.small_objects = self._compute(
-            self._predictions_list, self._targets_list, ObjectSizeCategory.SMALL
-        )
-        result.medium_objects = self._compute(
-            self._predictions_list, self._targets_list, ObjectSizeCategory.MEDIUM
-        )
-        result.large_objects = self._compute(
-            self._predictions_list, self._targets_list, ObjectSizeCategory.LARGE
-        )
+        result, small, medium, large = self._compute_all_sizes()
+        result.small_objects = small
+        result.medium_objects = medium
+        result.large_objects = large
 
         return result
 
@@ -216,9 +217,7 @@ class Recall(_ConfusionMatrixMetric["RecallResult"]):
         Returns:
             shape (N, ...), containing the recall for each element.
         """
-        _validate_confusion_matrix(confusion_matrix)
-        true_positives = confusion_matrix[..., 0]
-        false_negatives = confusion_matrix[..., 2]
+        true_positives, _, false_negatives = _split_confusion_matrix(confusion_matrix)
 
         denominator = true_positives + false_negatives
         recall = np.divide(

@@ -85,7 +85,7 @@ class TestFallbackThickLine:
             pytest.param((3, 20), (36, 20), 5, id="odd-thickness-horizontal"),
             pytest.param((20, 2), (20, 37), 4, id="vertical"),
             pytest.param((5, 30), (34, 7), 9, id="steep-and-wide"),
-            pytest.param((18, 18), (18, 18), 6, id="single-point-is-a-disc"),
+            pytest.param((18, 18), (18, 18), 6, id="single-point-is-disc"),
             pytest.param((-11, 34), (63, 2), 18, id="clipped-at-canvas-edges"),
             pytest.param((-30, -5), (70, -2), 12, id="outside-canvas-cap-reaches-in"),
         ],
@@ -184,26 +184,23 @@ class TestFallbackThickLine:
         assert not image[:12].any()
 
 
-class TestClipLine:
-    """Clipping against bounds that cannot contain a pixel."""
+@pytest.mark.parametrize(
+    ("width", "height"),
+    [
+        pytest.param(0, 8, id="zero-width"),
+        pytest.param(8, 0, id="zero-height"),
+    ],
+)
+def test_clip_line_empty_bounds_reject_segment(width: int, height: int) -> None:
+    """Reject an empty clipping rectangle without changing either endpoint."""
+    first, second = (1, 2), (5, 6)
 
-    @pytest.mark.parametrize(
-        ("width", "height"),
-        [
-            pytest.param(0, 8, id="zero-width"),
-            pytest.param(8, 0, id="zero-height"),
-        ],
-    )
-    def test_empty_bounds_reject_segment(self, width: int, height: int) -> None:
-        """Reject an empty clipping rectangle without changing either endpoint."""
-        first, second = (1, 2), (5, 6)
+    result = _clip_line(width, height, first, second)
 
-        result = _clip_line(width, height, first, second)
-
-        assert result == (False, first, second)
+    assert result == (False, first, second)
 
 
-def test_fallback_rectangle_fills_the_requested_region() -> None:
+def test_fallback_rectangle_fills_requested_region() -> None:
     """Fill a rectangle using OpenCV's inclusive corner convention."""
     image = np.zeros((12, 14, 3), dtype=np.uint8)
 
@@ -255,7 +252,7 @@ def test_fallback_rectangle_matches_opencv(
     np.testing.assert_array_equal(actual, expected)
 
 
-def test_fallback_rectangle_border_is_centered_on_the_edges() -> None:
+def test_fallback_rectangle_border_is_centered_on_edges() -> None:
     """Spread a `thickness=2` border one pixel outside and inside each edge."""
     image = np.zeros((80, 100, 3), dtype=np.uint8)
 
@@ -281,7 +278,7 @@ def test_fallback_rectangle_numpy_integer_thickness_matches_python_int() -> None
 
 
 @pytest.mark.parametrize("thickness", [10_000, 32_767])
-def test_fallback_rectangle_huge_thickness_covers_a_small_canvas(
+def test_fallback_rectangle_huge_thickness_covers_small_canvas(
     thickness: int,
 ) -> None:
     """Paint a small canvas without allocating arrays sized by the border radius."""
@@ -386,7 +383,7 @@ def test_fallback_scalar_color_matches_opencv_channel_padding() -> None:
     np.testing.assert_array_equal(actual, expected)
 
 
-def test_fallback_circle_draws_a_filled_disk() -> None:
+def test_fallback_circle_draws_filled_disk() -> None:
     """Fill a circle while keeping pixels outside its radius unchanged."""
     image = np.zeros((15, 15, 3), dtype=np.uint8)
 
@@ -620,7 +617,7 @@ class TestFallbackThinStroke:
         np.testing.assert_array_equal(image, expected)
 
 
-def test_fallback_ellipse_draws_a_rotated_outline() -> None:
+def test_fallback_ellipse_draws_rotated_outline() -> None:
     """Draw a rotated ellipse outline on a multi-channel image."""
     image = np.zeros((24, 24, 3), dtype=np.uint8)
 
@@ -823,27 +820,55 @@ def test_fallback_fill_poly_fills_multiple_channels() -> None:
 
 
 @requires_cv2
-def test_fallback_fill_poly_matches_opencv_for_mask_conversion() -> None:
-    """Fill an integer polygon with the same inclusive mask boundary as OpenCV."""
-    polygon = np.array([[2, 2], [6, 2], [6, 6], [2, 6]], dtype=np.int32)
-    actual = np.zeros((10, 10), dtype=np.uint8)
-    expected = np.zeros((10, 10), dtype=np.uint8)
+@pytest.mark.parametrize(
+    ("polygons", "shape"),
+    [
+        # Same inclusive mask boundary as OpenCV for mask conversion.
+        pytest.param(
+            [((2, 2), (6, 2), (6, 6), (2, 6))], (10, 10), id="mask-conversion-square"
+        ),
+        # Includes the boundary pixel OpenCV paints for a narrow triangle.
+        pytest.param(
+            [((10, 9), (9, 9), (7, 11))], (12, 12), id="narrow-triangle-boundary"
+        ),
+        # Even-odd filling across multiple contours.
+        pytest.param(
+            [((1, 1), (9, 1), (9, 9), (1, 9)), ((3, 3), (7, 3), (7, 7), (3, 7))],
+            (11, 11),
+            id="nested-contours",
+        ),
+        pytest.param(
+            [((70, 34), (28, 68), (0, -21), (67, -23))],
+            (50, 60),
+            id="slanted-edges-leave-three-sides",
+        ),
+        pytest.param(
+            [((22, 89), (16, 1), (-2, 71), (-5, 42))],
+            (50, 60),
+            id="edge-clipped-to-single-point",
+        ),
+        pytest.param(
+            [((73, -5), (79, -14), (50, 88))],
+            (50, 60),
+            id="edge-rejected-beyond-corner",
+        ),
+        pytest.param(
+            [((8, 67), (-6, -30), (-21, 56), (-26, 83), (20, 36))],
+            (50, 60),
+            id="self-intersecting-off-canvas",
+        ),
+    ],
+)
+def test_fallback_fill_poly_matches_opencv(
+    polygons: list[tuple[tuple[int, int], ...]], shape: tuple[int, int]
+) -> None:
+    """Fill integer polygons, inside or leaving the canvas, exactly like OpenCV."""
+    contours = [np.asarray(points, dtype=np.int32) for points in polygons]
+    actual = np.zeros(shape, dtype=np.uint8)
+    expected = np.zeros(shape, dtype=np.uint8)
 
-    _fill_poly(actual, [polygon], color=(1,))
-    cv2.fillPoly(expected, [polygon], color=(1,))
-
-    np.testing.assert_array_equal(actual, expected)
-
-
-@requires_cv2
-def test_fallback_fill_poly_matches_opencv_boundary_pixels() -> None:
-    """Include the boundary pixel OpenCV paints for a narrow triangle."""
-    polygon = np.array([[10, 9], [9, 9], [7, 11]], dtype=np.int32)
-    actual = np.zeros((12, 12), dtype=np.uint8)
-    expected = np.zeros((12, 12), dtype=np.uint8)
-
-    _fill_poly(actual, [polygon], color=(1,))
-    cv2.fillPoly(expected, [polygon], color=(1,))
+    _fill_poly(actual, contours, color=(1,))
+    cv2.fillPoly(expected, contours, color=(1,))
 
     np.testing.assert_array_equal(actual, expected)
 
@@ -873,20 +898,6 @@ def test_fallback_fill_poly_matches_opencv_for_centered_polygons() -> None:
         cv2.fillPoly(expected, [polygon], color=(1,))
 
         np.testing.assert_array_equal(actual, expected)
-
-
-@requires_cv2
-def test_fallback_fill_poly_matches_opencv_for_nested_contours() -> None:
-    """Apply even-odd filling across multiple contours like OpenCV."""
-    outer = np.array([[1, 1], [9, 1], [9, 9], [1, 9]], dtype=np.int32)
-    inner = np.array([[3, 3], [7, 3], [7, 7], [3, 7]], dtype=np.int32)
-    actual = np.zeros((11, 11), dtype=np.uint8)
-    expected = np.zeros((11, 11), dtype=np.uint8)
-
-    _fill_poly(actual, [outer, inner], color=(1,))
-    cv2.fillPoly(expected, [outer, inner], color=(1,))
-
-    np.testing.assert_array_equal(actual, expected)
 
 
 @requires_cv2
@@ -923,42 +934,6 @@ def test_fallback_filled_polygons_match_opencv_when_clipped_and_offset(
     else:
         _draw_contours(actual, [contour], -1, (1,), thickness=-1, offset=offset)
         cv2.drawContours(expected, [contour], -1, (1,), thickness=-1, offset=offset)
-
-    np.testing.assert_array_equal(actual, expected)
-
-
-@requires_cv2
-@pytest.mark.parametrize(
-    "points",
-    [
-        pytest.param(
-            ((70, 34), (28, 68), (0, -21), (67, -23)),
-            id="slanted-edges-leave-three-sides",
-        ),
-        pytest.param(
-            ((22, 89), (16, 1), (-2, 71), (-5, 42)),
-            id="edge-clipped-to-a-single-point",
-        ),
-        pytest.param(
-            ((73, -5), (79, -14), (50, 88)),
-            id="edge-rejected-beyond-a-corner",
-        ),
-        pytest.param(
-            ((8, 67), (-6, -30), (-21, 56), (-26, 83), (20, 36)),
-            id="self-intersecting-off-canvas",
-        ),
-    ],
-)
-def test_fallback_fill_poly_matches_opencv_for_edges_leaving_the_canvas(
-    points: tuple[tuple[int, int], ...],
-) -> None:
-    """Fill polygons whose slanted edges leave the canvas exactly like OpenCV."""
-    polygon = np.asarray(points, dtype=np.int32)
-    actual = np.zeros((50, 60), dtype=np.uint8)
-    expected = np.zeros_like(actual)
-
-    _fill_poly(actual, [polygon], color=(1,))
-    cv2.fillPoly(expected, [polygon], color=(1,))
 
     np.testing.assert_array_equal(actual, expected)
 
@@ -1039,7 +1014,7 @@ class BlockCv2:
 sys.meta_path.insert(0, BlockCv2())
 
 from supervision.draw.color import Color
-from supervision.draw.utils import draw_line
+from supervision.draw.primitives import draw_line
 from supervision.geometry.core import Point
 
 image = np.zeros((12, 12, 3), dtype=np.uint8)
@@ -1060,3 +1035,40 @@ assert np.any(result)
     )
 
     assert completed.returncode == 0, completed.stderr
+
+
+@requires_cv2
+@pytest.mark.parametrize(
+    ("dtype", "color"),
+    [
+        pytest.param(np.uint8, (-10, 300, 50), id="uint8-out-of-bounds-multichannel"),
+        pytest.param(np.uint8, 300, id="uint8-out-of-bounds-scalar"),
+        pytest.param(np.uint8, -10, id="uint8-negative-scalar"),
+        pytest.param(np.uint8, (128.6, 200.2, 0.0), id="uint8-float-multichannel"),
+        pytest.param(np.int8, (-150, 200, 50), id="int8-out-of-bounds"),
+        pytest.param(np.uint16, (-10, 70000, 500), id="uint16-out-of-bounds"),
+        pytest.param(np.float32, (-10.4, 300.6, 50.2), id="float32-values"),
+    ],
+)
+@pytest.mark.parametrize("shape", [(20, 20), (20, 20, 3)])
+def test_fallback_drawing_colors_saturate_and_round_like_opencv(
+    dtype: np.dtype[Any], color: Any, shape: tuple[int, ...]
+) -> None:
+    """Saturate out-of-bounds drawing colors and round floats matching OpenCV."""
+    actual_rect = np.zeros(shape, dtype=dtype)
+    expected_rect = np.zeros(shape, dtype=dtype)
+    _rectangle(actual_rect, (2, 2), (8, 8), color, -1)
+    cv2.rectangle(expected_rect, (2, 2), (8, 8), color, -1)
+    np.testing.assert_array_equal(actual_rect, expected_rect)
+
+    actual_circ = np.zeros(shape, dtype=dtype)
+    expected_circ = np.zeros(shape, dtype=dtype)
+    _circle(actual_circ, (10, 10), 4, color, -1)
+    cv2.circle(expected_circ, (10, 10), 4, color, -1)
+    np.testing.assert_array_equal(actual_circ, expected_circ)
+
+    actual_line = np.zeros(shape, dtype=dtype)
+    expected_line = np.zeros(shape, dtype=dtype)
+    _line(actual_line, (2, 2), (15, 15), color, 1)
+    cv2.line(expected_line, (2, 2), (15, 15), color, 1)
+    np.testing.assert_array_equal(actual_line, expected_line)

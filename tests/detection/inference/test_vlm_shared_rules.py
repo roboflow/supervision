@@ -1,0 +1,291 @@
+"""Characterize the shared box, class ID, and resolution rules of VLM parsers."""
+
+import json
+
+import numpy as np
+import pytest
+
+from supervision.config import CLASS_NAME_DATA_FIELD
+from supervision.detection.core import Detections
+from supervision.detection.inference.vlm import VLM
+
+#: Qwen models share a fenced list of boxes.
+_QWEN_MODELS = (VLM.QWEN_2_5_VL, VLM.QWEN_3_VL)
+
+#: Gemini models with the same finite-box requirement after scaling.
+_GEMINI_MODELS = (
+    VLM.GOOGLE_GEMINI_2_0,
+    VLM.GOOGLE_GEMINI_2_5,
+    VLM.GOOGLE_GEMINI_3_5,
+    VLM.GOOGLE_GEMINI_3_6,
+    VLM.GOOGLE_GEMINI_3_7,
+)
+
+#: Models with resolution handling specific to the sample response.
+_RESOLUTION_EXCEPTIONS = (VLM.FLORENCE_2, VLM.MOONDREAM)
+
+
+def _box_response(vlm: VLM, items: list[object]) -> str:
+    """Encode box items in the model's format, preserving malformed entries."""
+    if vlm in _QWEN_MODELS:
+        qwen_items = [
+            {
+                "bbox_2d" if key == "box_2d" else key: value
+                for key, value in item.items()
+            }
+            if isinstance(item, dict)
+            else item
+            for item in items
+        ]
+        return f"```json\n{json.dumps(qwen_items)}\n```"
+    if vlm in (VLM.GOOGLE_GEMINI_3_6, VLM.GOOGLE_GEMINI_3_7):
+        return json.dumps({"boxes": items})
+    return json.dumps(items)
+
+
+def _labeled_response(vlm: VLM, labels: list[str]) -> str | tuple[str, list[object]]:
+    """Build model-native samples with one valid box per label in input order."""
+    if vlm == VLM.DEEPSEEK_VL_2:
+        return "".join(
+            f"<|ref|>{label}<|/ref|><|det|>[[100, 200, 300, 400]]<|/det|>"
+            for label in labels
+        )
+    if vlm == VLM.KOSMOS_2:
+        entities: list[object] = [
+            (label, (i * 2, i * 2 + 1), [(0.1, 0.2, 0.3, 0.4)])
+            for i, label in enumerate(labels)
+        ]
+        return " ".join(labels), entities
+    return _box_response(
+        vlm, [{"box_2d": [100, 200, 300, 400], "label": label} for label in labels]
+    )
+
+
+def _resolution_response(
+    vlm: VLM,
+) -> str | dict[str, object] | tuple[str, list[object]]:
+    """Provide one valid detection to exercise each model's resolution handling."""
+    if vlm == VLM.PALIGEMMA:
+        return "<loc0100><loc0200><loc0300><loc0400> cat"
+    if vlm == VLM.FLORENCE_2:
+        return {
+            "<REFERRING_EXPRESSION_SEGMENTATION>": {
+                "polygons": [[[1, 1, 3, 1, 3, 3, 1, 3]]],
+                "labels": [""],
+            }
+        }
+    if vlm == VLM.MOONDREAM:
+        return {"objects": [{"x_min": 0.25, "y_min": 0.25, "x_max": 0.5, "y_max": 0.5}]}
+    return _labeled_response(vlm, ["cat"])
+
+
+class TestVlmFiniteBoxes:
+    """Box validation across Qwen and Gemini response formats."""
+
+    @pytest.mark.parametrize(
+        "vlm",
+        [pytest.param(vlm, id=vlm.value) for vlm in (*_QWEN_MODELS, *_GEMINI_MODELS)],
+    )
+    @pytest.mark.parametrize(
+        "bad_item",
+        [
+            None,
+            pytest.param({"label": "dog"}, id="missing-box-key"),
+            pytest.param({"box_2d": [0, 0, 500, 500]}, id="missing-label"),
+            pytest.param(
+                {"box_2d": [0, 0, 500], "label": "dog"}, id="three-coordinates"
+            ),
+            pytest.param(
+                {"box_2d": [0, 0, 500, 500, 600], "label": "dog"}, id="five-coordinates"
+            ),
+            pytest.param(
+                {"box_2d": [0, 0, "bad", 500], "label": "dog"}, id="non-numeric"
+            ),
+            pytest.param(
+                {"box_2d": [[0, 0, 500, 500]], "label": "dog"}, id="nested-coordinates"
+            ),
+            pytest.param(
+                {"box_2d": [0, 0, float("nan"), 500], "label": "dog"}, id="nan"
+            ),
+            pytest.param(
+                {"box_2d": [0, 0, float("inf"), 500], "label": "dog"}, id="infinite"
+            ),
+            pytest.param({"box_2d": None, "label": "dog"}, id="null-box"),
+        ],
+    )
+    def test_keeps_only_valid_sibling(self, vlm: VLM, bad_item: object) -> None:
+        """A malformed item does not discard or alter its valid sibling."""
+        result = _box_response(
+            vlm, [bad_item, {"box_2d": [100, 200, 300, 400], "label": "cat"}]
+        )
+        kwargs = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
+        expected = (
+            [[100, 200, 300, 400]] if vlm in _QWEN_MODELS else [[200, 100, 400, 300]]
+        )
+
+        detections = Detections.from_vlm(
+            vlm, result, resolution_wh=(1000, 1000), **kwargs
+        )
+
+        np.testing.assert_allclose(detections.xyxy, expected)
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+
+    @pytest.mark.parametrize(
+        "vlm", [pytest.param(vlm, id=vlm.value) for vlm in _GEMINI_MODELS]
+    )
+    def test_keeps_only_box_stays_finite_after_scaling(self, vlm: VLM) -> None:
+        """Finite input can overflow during rescaling and only that box is dropped."""
+        result = _box_response(
+            vlm,
+            [
+                {"box_2d": [0, 0, 1e308, 1e308], "label": "dog"},
+                {"box_2d": [0, 0, 5, 10], "label": "cat"},
+            ],
+        )
+
+        detections = Detections.from_vlm(vlm, result, resolution_wh=(2000, 2000))
+
+        np.testing.assert_allclose(detections.xyxy, [[0, 0, 20, 10]])
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+
+
+@pytest.mark.parametrize(
+    "vlm",
+    [
+        pytest.param(VLM.DEEPSEEK_VL_2, id="deepseek-vl-2"),
+        pytest.param(VLM.KOSMOS_2, id="kosmos-2"),
+        pytest.param(VLM.GOOGLE_GEMINI_2_5, id="gemini-2-5"),
+        pytest.param(VLM.GOOGLE_GEMINI_3_6, id="gemini-3-6"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("classes", "expected_ids", "expected_labels"),
+    [
+        pytest.param(None, [1, 0, 1], ["b", "a", "b"], id="sorted-label-ids"),
+        pytest.param(["b", "a"], [0, 1, 0], ["b", "a", "b"], id="given-order"),
+        pytest.param(["z"], [], [], id="all-labels-filtered-out"),
+    ],
+)
+def test_vlm_class_ids_class_ids_follow_selected_order(
+    vlm: VLM,
+    classes: list[str] | None,
+    expected_ids: list[int],
+    expected_labels: list[str],
+) -> None:
+    """IDs follow sorted or supplied class order and stay integer when empty."""
+    result = _labeled_response(vlm, ["b", "a", "b"])
+
+    detections = Detections.from_vlm(
+        vlm, result, resolution_wh=(100, 100), classes=classes
+    )
+
+    assert detections.class_id is not None
+    assert np.issubdtype(detections.class_id.dtype, np.integer)
+    np.testing.assert_array_equal(detections.class_id, expected_ids)
+    np.testing.assert_array_equal(
+        detections.data[CLASS_NAME_DATA_FIELD],
+        np.asarray(expected_labels, dtype=str),
+    )
+
+
+class TestVlmResolution:
+    """Resolution outcomes for every VLM model."""
+
+    @pytest.mark.parametrize(
+        "vlm",
+        [
+            pytest.param(vlm, id=vlm.value)
+            for vlm in VLM
+            if vlm not in _RESOLUTION_EXCEPTIONS
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("resolution_wh", "message"),
+        [
+            pytest.param((0, 0), "resolution must be positive", id="zero-dimensions"),
+            pytest.param((-1, 480), "resolution must be positive", id="negative-width"),
+            pytest.param((640.0, 480.0), "integers", id="float-tuple"),
+            pytest.param([640, 480], "tuple", id="integer-list"),
+        ],
+    )
+    def test_shared_validation_rejects_resolution(
+        self,
+        vlm: VLM,
+        resolution_wh: tuple[float, float] | list[int],
+        message: str,
+    ) -> None:
+        """The shared validator requires a tuple of two positive integers."""
+        result = _resolution_response(vlm)
+        kwargs = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
+
+        with pytest.raises(ValueError, match=message):
+            Detections.from_vlm(vlm, result, resolution_wh=resolution_wh, **kwargs)
+
+    @pytest.mark.parametrize(
+        "resolution_wh",
+        [
+            pytest.param((0, 0), id="zero-dimensions"),
+            pytest.param((-1, 480), id="negative-width"),
+        ],
+    )
+    def test_moondream_rejects_non_positive_resolution(
+        self, resolution_wh: tuple[int, int]
+    ) -> None:
+        """Moondream reports non-positive dimensions as a resolution_wh error."""
+        result = _resolution_response(VLM.MOONDREAM)
+
+        with pytest.raises(ValueError, match="resolution_wh must be positive"):
+            Detections.from_vlm(VLM.MOONDREAM, result, resolution_wh=resolution_wh)
+
+    @pytest.mark.parametrize(
+        "resolution_wh",
+        [
+            pytest.param((640.0, 480.0), id="contract-pending-float-tuple"),
+            pytest.param([640, 480], id="contract-pending-integer-list"),
+        ],
+    )
+    def test_moondream_accepts_float_tuple_and_integer_list(
+        self, resolution_wh: tuple[float, float] | list[int]
+    ) -> None:
+        """Moondream currently scales boxes from a float tuple or integer list."""
+        result = _resolution_response(VLM.MOONDREAM)
+
+        detections = Detections.from_vlm(
+            VLM.MOONDREAM, result, resolution_wh=resolution_wh
+        )
+
+        np.testing.assert_allclose(detections.xyxy, [[160, 120, 320, 240]])
+
+    @pytest.mark.parametrize(
+        ("resolution_wh", "expected_mask_shape"),
+        [
+            pytest.param((0, 0), (1, 0, 0), id="contract-pending-zero-dimensions"),
+            pytest.param(
+                (640.0, 480.0), (1, 480, 640), id="contract-pending-float-tuple"
+            ),
+            pytest.param([640, 480], (1, 480, 640), id="contract-pending-integer-list"),
+        ],
+    )
+    def test_florence_segmentation_accepts_resolution_variants(
+        self,
+        resolution_wh: tuple[float, float] | list[int],
+        expected_mask_shape: tuple[int, int, int],
+    ) -> None:
+        """Florence-2 segmentation currently accepts zero, float, and list sizes."""
+        result = _resolution_response(VLM.FLORENCE_2)
+
+        detections = Detections.from_vlm(
+            VLM.FLORENCE_2, result, resolution_wh=resolution_wh
+        )
+
+        np.testing.assert_allclose(detections.xyxy, [[1, 1, 3, 3]])
+        assert isinstance(detections.mask, np.ndarray)
+        assert detections.mask.shape == expected_mask_shape
+
+    def test_florence_segmentation_rejects_negative_width(self) -> None:
+        """Florence-2 segmentation currently rejects a negative mask dimension."""
+        result = _resolution_response(VLM.FLORENCE_2)
+        resolution_wh = (-1, 480)
+
+        with pytest.raises(ValueError, match="negative dimensions"):
+            Detections.from_vlm(VLM.FLORENCE_2, result, resolution_wh=resolution_wh)

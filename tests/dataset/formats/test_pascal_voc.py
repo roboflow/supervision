@@ -6,6 +6,7 @@ from xml.etree.ElementTree import Element
 import numpy as np
 import pytest
 from defusedxml import ElementTree
+from PIL import Image
 
 from supervision import _cv2 as cv2
 from supervision.dataset.core import DetectionDataset
@@ -66,8 +67,8 @@ def are_xml_elements_equal(elem1: Element, elem2: Element) -> bool:
             "test",
             None,
             ElementTree.fromstring(
-                """<object><name>test</name><bndbox><xmin>1</xmin><ymin>1</ymin>
-                <xmax>10</xmax><ymax>10</ymax></bndbox></object>"""
+                "<object><name>test</name><bndbox><xmin>1</xmin><ymin>1</ymin>\n"
+                "                <xmax>10</xmax><ymax>10</ymax></bndbox></object>"
             ),
             DoesNotRaise(),
             id="bbox_only",
@@ -77,11 +78,12 @@ def are_xml_elements_equal(elem1: Element, elem2: Element) -> bool:
             "test",
             np.array([[0, 0], [10, 0], [10, 10], [0, 10]]),
             ElementTree.fromstring(
-                """<object><name>test</name><bndbox><xmin>1</xmin><ymin>1</ymin>
-                <xmax>10</xmax><ymax>10</ymax>
-                </bndbox><polygon><x1>1</x1><y1>1</y1><x2>11</x2>
-                <y2>1</y2><x3>11</x3><y3>11</y3><x4>1</x4><y4>11</y4>
-                </polygon></object>"""
+                "<object><name>test</name><bndbox><xmin>1</xmin><ymin>1</ymin>\n"
+                "                <xmax>10</xmax><ymax>10</ymax>\n"
+                "                </bndbox><polygon><x1>1</x1><y1>1</y1><x2>11</x2>\n"
+                "                <y2>1</y2><x3>11</x3><y3"
+                ">11</y3><x4>1</x4><y4>11</y4>\n"
+                "                </polygon></object>"
             ),
             DoesNotRaise(),
             id="bbox_and_polygon",
@@ -175,13 +177,31 @@ def test_detections_to_pascal_voc_does_not_mutate_detections() -> None:
     assert first == second
 
 
+@pytest.mark.parametrize("class_id", [-1, 2])
+def test_detections_to_pascal_voc_rejects_out_of_range_class_id(class_id: int) -> None:
+    """An out-of-range class_id raises instead of exporting a wrong name.
+
+    A negative id used to index ``classes`` from the end, so -1 was silently written as
+    the last class.
+    """
+    detections = _create_detections(xyxy=[[10, 20, 30, 40]], class_id=[class_id])
+
+    with pytest.raises(ValueError, match="out of range"):
+        detections_to_pascal_voc(
+            detections,
+            classes=["cat", "dog"],
+            filename="image.jpg",
+            image_shape=(100, 100, 3),
+        )
+
+
 @pytest.mark.parametrize(
     ("polygon_element", "expected_result", "exception"),
     [
         pytest.param(
             ElementTree.fromstring(
-                """<polygon><x1>0</x1><y1>0</y1><x2>10</x2><y2>0</y2><x3>10</x3>
-                <y3>10</y3><x4>0</x4><y4>10</y4></polygon>"""
+                "<polygon><x1>0</x1><y1>0</y1><x2>10</x2><y2>0</y2><x3>10</x3>\n"
+                "                <y3>10</y3><x4>0</x4><y4>10</y4></polygon>"
             ),
             np.array([[0, 0], [10, 0], [10, 10], [0, 10]]),
             DoesNotRaise(),
@@ -200,32 +220,42 @@ def test_parse_polygon_points(
         assert np.array_equal(result, expected_result)
 
 
-ONE_CLASS_N_BBOX = """<annotation><object><name>test</name><bndbox><xmin>1</xmin>
-<ymin>1</ymin><xmax>10</xmax><ymax>10</ymax>
-</bndbox></object><object><name>test</name><bndbox><xmin>11</xmin><ymin>11</ymin>
-<xmax>20</xmax><ymax>20</ymax></bndbox></object></annotation>"""
+ONE_CLASS_N_BBOX = (
+    "<annotation><object><name>test</name><bndbox><xmin>1</xmin>\n"
+    "<ymin>1</ymin><xmax>10</xmax><ymax>10</ymax>\n"
+    "</bndbox></object><object><name>test</na"
+    "me><bndbox><xmin>11</xmin><ymin>11</ymin"
+    ">\n"
+    "<xmax>20</xmax><ymax>20</ymax></bndbox></object></annotation>"
+)
 
 
-ONE_CLASS_ONE_BBOX = """<annotation><object><name>test</name><bndbox>
-<xmin>1</xmin><ymin>1</ymin><xmax>10</xmax><ymax>10</ymax></bndbox></object>
-</annotation>"""
+ONE_CLASS_ONE_BBOX = (
+    "<annotation><object><name>test</name><bndbox>\n"
+    "<xmin>1</xmin><ymin>1</ymin><xmax>10</xmax><ymax>10</ymax></bndbox></object>\n"
+    "</annotation>"
+)
 
 
-N_CLASS_N_BBOX = """<annotation><object><name>test</name><bndbox><xmin>1</xmin>
-<ymin>1</ymin><xmax>10</xmax><ymax>10</ymax>
-</bndbox></object><object><name>test</name><bndbox>
-<xmin>21</xmin><ymin>31</ymin><xmax>30</xmax><ymax>40</ymax></bndbox>
-</object><object><name>test2</name><bndbox><xmin>
-11</xmin><ymin>11</ymin><xmax>20</xmax><ymax>
-20</ymax></bndbox></object></annotation>"""
+N_CLASS_N_BBOX = (
+    "<annotation><object><name>test</name><bndbox><xmin>1</xmin>\n"
+    "<ymin>1</ymin><xmax>10</xmax><ymax>10</ymax>\n"
+    "</bndbox></object><object><name>test</name><bndbox>\n"
+    "<xmin>21</xmin><ymin>31</ymin><xmax>30</xmax><ymax>40</ymax></bndbox>\n"
+    "</object><object><name>test2</name><bndbox><xmin>\n"
+    "11</xmin><ymin>11</ymin><xmax>20</xmax><ymax>\n"
+    "20</ymax></bndbox></object></annotation>"
+)
 
-NO_DETECTIONS = """<annotation></annotation>"""
-MIXED_POLYGON_AND_BOX = """<annotation><object><name>test</name><bndbox>
-<xmin>1</xmin><ymin>1</ymin><xmax>10</xmax><ymax>10</ymax></bndbox>
-<polygon><x1>1</x1><y1>1</y1><x2>11</x2><y2>1</y2><x3>11</x3><y3>11</y3>
-<x4>1</x4><y4>11</y4></polygon></object><object><name>test</name><bndbox>
-<xmin>11</xmin><ymin>11</ymin><xmax>20</xmax><ymax>20</ymax></bndbox></object>
-</annotation>"""
+NO_DETECTIONS = "<annotation></annotation>"
+MIXED_POLYGON_AND_BOX = (
+    "<annotation><object><name>test</name><bndbox>\n"
+    "<xmin>1</xmin><ymin>1</ymin><xmax>10</xmax><ymax>10</ymax></bndbox>\n"
+    "<polygon><x1>1</x1><y1>1</y1><x2>11</x2><y2>1</y2><x3>11</x3><y3>11</y3>\n"
+    "<x4>1</x4><y4>11</y4></polygon></object><object><name>test</name><bndbox>\n"
+    "<xmin>11</xmin><ymin>11</ymin><xmax>20</xmax><ymax>20</ymax></bndbox></object>\n"
+    "</annotation>"
+)
 
 
 @pytest.mark.parametrize(
@@ -367,6 +397,53 @@ class TestLoadPascalVocDeterministicClasses:
         assert {p: _class_ids(d) for p, d in first[2].items()} == {
             p: _class_ids(d) for p, d in second[2].items()
         }
+
+    def test_classes_sorted_across_files(self, tmp_path: Path) -> None:
+        """Class ids follow sorted names, not the file a class first appears in."""
+        images_dir = tmp_path / "images"
+        images_dir.mkdir()
+        annotations_dir = tmp_path / "annotations"
+        annotations_dir.mkdir()
+        _write_voc_sample(images_dir, annotations_dir, "a_img", ["zebra"])
+        _write_voc_sample(images_dir, annotations_dir, "b_img", ["mango", "ant"])
+
+        classes, image_paths, annotations = load_pascal_voc_annotations(
+            images_directory_path=str(images_dir),
+            annotations_directory_path=str(annotations_dir),
+        )
+
+        assert classes == ["ant", "mango", "zebra"]
+        assert [_class_ids(annotations[path]) for path in image_paths] == [[2], [1, 0]]
+
+    def test_splits_with_same_classes_get_same_class_ids(self, tmp_path: Path) -> None:
+        """Two splits holding the same classes in a different file order agree."""
+        datasets = []
+        for split, first, second in [
+            ("train", "person", "car"),
+            ("valid", "car", "person"),
+        ]:
+            images_dir = tmp_path / split / "images"
+            images_dir.mkdir(parents=True)
+            annotations_dir = tmp_path / split / "annotations"
+            annotations_dir.mkdir(parents=True)
+            _write_voc_sample(images_dir, annotations_dir, "a_img", [first])
+            _write_voc_sample(images_dir, annotations_dir, "b_img", [second])
+            datasets.append(
+                DetectionDataset.from_pascal_voc(
+                    images_directory_path=str(images_dir),
+                    annotations_directory_path=str(annotations_dir),
+                )
+            )
+
+        train, valid = datasets
+        assert train.classes == valid.classes == ["car", "person"]
+        for dataset, names in [(train, ["person", "car"]), (valid, ["car", "person"])]:
+            loaded = [
+                dataset.classes[class_id]
+                for path in dataset.image_paths
+                for class_id in _class_ids(dataset.annotations[path])
+            ]
+            assert loaded == names
 
 
 class TestLoadPascalVocBackgroundImages:
@@ -839,70 +916,67 @@ class TestDetectionsToPascalVocEmptyMask:
         assert objects == []
 
 
-class TestDetectionDatasetPascalVocImageShapes:
-    """Pascal VOC exports record grayscale depth and preserve geometry."""
-
-    @pytest.mark.parametrize(
-        ("image_shape", "expected_depth"),
-        [
-            pytest.param((16, 24), 1, id="grayscale"),
-            pytest.param((16, 24, 3), 3, id="color"),
-        ],
+@pytest.mark.parametrize(
+    "image_shape",
+    [
+        pytest.param((16, 24), id="grayscale"),
+        pytest.param((16, 24, 3), id="color"),
+    ],
+)
+@pytest.mark.parametrize("with_mask", [False, True])
+def test_preserves_dimensions_geometry_and_source_image(
+    tmp_path: Path,
+    image_shape: tuple[int, ...],
+    with_mask: bool,
+) -> None:
+    """Grayscale and color files export dimensions, depth, boxes, and masks."""
+    image = np.arange(np.prod(image_shape), dtype=np.uint8).reshape(image_shape)
+    image_path = tmp_path / "image.png"
+    Image.fromarray(image).save(image_path)
+    original_bytes = image_path.read_bytes()
+    mask = np.zeros((1, 16, 24), dtype=bool)
+    mask[0, 2:11, 3:16] = True
+    detections = Detections(
+        xyxy=np.array([[3, 2, 16, 11]], dtype=np.float32),
+        class_id=np.array([0]),
+        mask=mask if with_mask else None,
     )
-    @pytest.mark.parametrize("with_mask", [False, True])
-    def test_preserves_dimensions_geometry_and_source_image(
-        self,
-        tmp_path: Path,
-        image_shape: tuple[int, ...],
-        expected_depth: int,
-        with_mask: bool,
-    ) -> None:
-        """Grayscale and color images retain dimensions, depth, boxes, and masks."""
-        image = np.arange(np.prod(image_shape), dtype=np.uint8).reshape(image_shape)
-        original_image = image.copy()
-        mask = np.zeros((1, 16, 24), dtype=bool)
-        mask[0, 2:11, 3:16] = True
-        detections = Detections(
-            xyxy=np.array([[3, 2, 16, 11]], dtype=np.float32),
-            class_id=np.array([0]),
-            mask=mask if with_mask else None,
-        )
-        dataset = DetectionDataset(
-            classes=["object"],
-            images={"image.png": image},
-            annotations={"image.png": detections},
-        )
+    dataset = DetectionDataset(
+        classes=["object"],
+        images=[str(image_path)],
+        annotations={str(image_path): detections},
+    )
 
-        dataset.as_pascal_voc(annotations_directory_path=str(tmp_path))
+    dataset.as_pascal_voc(annotations_directory_path=str(tmp_path))
 
-        annotation = ElementTree.parse(str(tmp_path / "image.xml"))
-        assert annotation.findtext("size/width") == "24"
-        assert annotation.findtext("size/height") == "16"
-        assert annotation.findtext("size/depth") == str(expected_depth)
-        objects = annotation.findall("object")
-        assert len(objects) == 1
-        obj = objects[0]
-        assert obj.findtext("name") == "object"
-        # The far edge stays unchanged for both a plain box and a mask-derived
-        # box; the mask polygon reaches the same outermost pixel coordinates.
-        expected_bndbox = ["4", "3", "16", "11"]
-        assert [
-            obj.findtext(f"bndbox/{tag}") for tag in ("xmin", "ymin", "xmax", "ymax")
-        ] == expected_bndbox
-        polygon = obj.find("polygon")
-        if with_mask:
-            assert polygon is not None
-            points = [
-                [
-                    float(_findtext(polygon, f"x{i}")),
-                    float(_findtext(polygon, f"y{i}")),
-                ]
-                for i in range(1, len(polygon) // 2 + 1)
+    annotation = ElementTree.parse(str(tmp_path / "image.xml"))
+    assert annotation.findtext("size/width") == "24"
+    assert annotation.findtext("size/height") == "16"
+    assert annotation.findtext("size/depth") == "3"
+    objects = annotation.findall("object")
+    assert len(objects) == 1
+    obj = objects[0]
+    assert obj.findtext("name") == "object"
+    # The far edge stays unchanged for both a plain box and a mask-derived
+    # box; the mask polygon reaches the same outermost pixel coordinates.
+    expected_bndbox = ["4", "3", "16", "11"]
+    assert [
+        obj.findtext(f"bndbox/{tag}") for tag in ("xmin", "ymin", "xmax", "ymax")
+    ] == expected_bndbox
+    polygon = obj.find("polygon")
+    if with_mask:
+        assert polygon is not None
+        points = [
+            [
+                float(_findtext(polygon, f"x{i}")),
+                float(_findtext(polygon, f"y{i}")),
             ]
-            assert sorted(points) == [[4, 3], [4, 11], [16, 3], [16, 11]]
-        else:
-            assert polygon is None
-        np.testing.assert_array_equal(image, original_image)
+            for i in range(1, len(polygon) // 2 + 1)
+        ]
+        assert sorted(points) == [[4, 3], [4, 11], [16, 3], [16, 11]]
+    else:
+        assert polygon is None
+    assert image_path.read_bytes() == original_bytes
 
 
 class TestPascalVocBoxExtent:
@@ -929,7 +1003,7 @@ class TestPascalVocBoxExtent:
         assert detections.xyxy[0].tolist() == [29.0, 29.0, 70.0, 70.0]
         assert detections.area[0] > 0
 
-    def test_exports_a_reversed_box_with_ordered_corners(self) -> None:
+    def test_exports_reversed_box_with_ordered_corners(self) -> None:
         """Export preserves the rectangle with ordered corners in VOC convention."""
         xyxy = np.array([70, 70, 30, 30], dtype=np.float32)
 
@@ -975,6 +1049,103 @@ class TestAsPascalVocMaskWithHole:
         assert len(result) == 1
         np.testing.assert_array_equal(result.mask, mask)
 
+    def test_simplified_export_keeps_hole_behind_thin_walls(
+        self, tmp_path: Path, ragged_mask_with_hole: np.ndarray
+    ) -> None:
+        """A ragged mask exports with simplification instead of raising."""
+        mask = ragged_mask_with_hole[np.newaxis, ...]
+        image_path = str(tmp_path / "source" / "ragged.png")
+        Path(image_path).parent.mkdir()
+        cv2.imwrite(image_path, np.zeros((10, 7, 3), dtype=np.uint8))
+        detections = Detections(
+            xyxy=np.array([[1, 1, 5, 8]], dtype=np.float32),
+            class_id=np.array([0]),
+            mask=mask,
+        )
+        dataset = DetectionDataset(
+            classes=["blob"], images=[image_path], annotations={image_path: detections}
+        )
+
+        dataset.as_pascal_voc(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "annotations"),
+            approximation_percentage=0.5,
+        )
+        reloaded = DetectionDataset.from_pascal_voc(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "annotations"),
+            force_masks=True,
+        )
+
+        result = next(iter(reloaded.annotations.values()))
+        assert len(result) == 1
+        np.testing.assert_array_equal(result.mask, mask)
+
+
+class TestAsPascalVocMaskWithDisconnectedParts:
+    """Tests for exporting a mask made of disconnected parts to Pascal VOC."""
+
+    @staticmethod
+    def _two_part_mask() -> np.ndarray:
+        """Return one object split into two parts, as an occluder would leave it."""
+        mask = np.zeros((1, 100, 120), dtype=bool)
+        mask[0, 10:31, 70:81] = True
+        mask[0, 60:91, 90:111] = True
+        return mask
+
+    def test_writes_parts_as_polygons_of_one_object(self) -> None:
+        """Both parts are polygons of one object whose box spans them."""
+        detections = Detections(
+            xyxy=np.array([[70, 10, 111, 91]], dtype=np.float32),
+            class_id=np.array([0]),
+            mask=self._two_part_mask(),
+        )
+
+        xml_string = detections_to_pascal_voc(
+            detections,
+            classes=["person"],
+            filename="image.png",
+            image_shape=(100, 120, 3),
+        )
+
+        objects = ElementTree.fromstring(xml_string).findall("object")
+        assert len(objects) == 1
+        assert len(objects[0].findall("polygon")) == 2
+        box = _find(objects[0], "bndbox")
+        actual = [box.findtext(tag) for tag in ("xmin", "ymin", "xmax", "ymax")]
+        assert actual == ["71", "11", "111", "91"]
+
+    def test_round_trip_keeps_one_instance(self, tmp_path: Path) -> None:
+        """A mask with two disconnected parts reloads as one detection."""
+        image_path = str(tmp_path / "source" / "occluded.png")
+        Path(image_path).parent.mkdir()
+        cv2.imwrite(image_path, np.zeros((100, 120, 3), dtype=np.uint8))
+        mask = self._two_part_mask()
+        detections = Detections(
+            xyxy=np.array([[70, 10, 111, 91]], dtype=np.float32),
+            class_id=np.array([0]),
+            mask=mask,
+        )
+        dataset = DetectionDataset(
+            classes=["person"],
+            images=[image_path],
+            annotations={image_path: detections},
+        )
+
+        dataset.as_pascal_voc(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "annotations"),
+        )
+        reloaded = DetectionDataset.from_pascal_voc(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(tmp_path / "annotations"),
+            force_masks=True,
+        )
+
+        result = next(iter(reloaded.annotations.values()))
+        assert len(result) == 1
+        np.testing.assert_array_equal(result.mask, mask)
+
 
 class TestPascalVocDevkitBndbox:
     """Pascal VOC boxes use the devkit's 1-based, inclusive pixel indices."""
@@ -982,23 +1153,43 @@ class TestPascalVocDevkitBndbox:
     @pytest.mark.parametrize(
         ("xyxy", "expected_bndbox"),
         [
-            pytest.param([0, 0, 37, 29], ["1", "1", "37", "29"], id="box-at-origin"),
             pytest.param(
-                [10, 20, 40, 60], ["11", "21", "40", "60"], id="coco-box-10-20-30-40"
+                np.array([0, 0, 37, 29], dtype=np.float32),
+                ["1", "1", "37", "29"],
+                id="box-at-origin",
             ),
-            pytest.param([0, 0, 100, 80], ["1", "1", "100", "80"], id="full-image"),
+            pytest.param(
+                np.array([10, 20, 40, 60], dtype=np.float32),
+                ["11", "21", "40", "60"],
+                id="coco-box-10-20-30-40",
+            ),
+            pytest.param(
+                np.array([0, 0, 100, 80], dtype=np.float32),
+                ["1", "1", "100", "80"],
+                id="full-image",
+            ),
+            # A COCO box at x=10, y=20, w=30, h=40, held as integers.
+            pytest.param(
+                np.array([10, 20, 40, 60]),
+                ["11", "21", "40", "60"],
+                id="integer-dtype-box",
+            ),
+            # A box under one pixel wide clamps to a one-pixel extent, never inverts.
+            pytest.param(
+                np.array([10.25, 20.25, 10.40, 20.40]),
+                ["11", "21", "11", "21"],
+                id="subpixel-box-clamped",
+            ),
         ],
     )
-    def test_export_offsets_only_min_corner(
-        self, xyxy: list[float], expected_bndbox: list[str]
+    def test_export_writes_devkit_bndbox(
+        self, xyxy: np.ndarray, expected_bndbox: list[str]
     ) -> None:
-        """Export adds one to xmin and ymin only; xmax and ymax are unchanged."""
-        element = object_to_pascal_voc(
-            xyxy=np.array(xyxy, dtype=np.float32), name="box"
-        )
+        """Export adds one to xmin and ymin only, never inverting subpixel bounds."""
+        element = object_to_pascal_voc(xyxy=xyxy, name="box")
 
         actual = [
-            element.findtext(f"bndbox/{tag}")
+            _findtext(element, f"bndbox/{tag}")
             for tag in ("xmin", "ymin", "xmax", "ymax")
         ]
         assert actual == expected_bndbox
@@ -1108,17 +1299,6 @@ class TestPascalVocDevkitBndbox:
 class TestPascalVocDevkitConvention:
     """VOC indices are 1-based and inclusive: only xmin/ymin carry the offset."""
 
-    def test_writes_devkit_box_extents(self) -> None:
-        """A COCO box at x=10, y=20, w=30, h=40 is written as 11, 21, 40, 60."""
-        element = object_to_pascal_voc(np.array([10, 20, 40, 60]), name="box")
-
-        actual = [
-            _findtext(element, f"bndbox/{tag}")
-            for tag in ("xmin", "ymin", "xmax", "ymax")
-        ]
-
-        assert actual == ["11", "21", "40", "60"]
-
     def test_reads_devkit_box_extents(self) -> None:
         """A devkit-encoded box loads with its maximum corner unchanged."""
         root = ElementTree.fromstring(
@@ -1139,7 +1319,7 @@ class TestPascalVocDevkitConvention:
             pytest.param([0, 0, 100, 100], id="whole-image"),
         ],
     )
-    def test_export_then_load_returns_the_same_box(self, xyxy: list[int]) -> None:
+    def test_export_then_load_returns_same_box(self, xyxy: list[int]) -> None:
         """Boxes survive a VOC export and reload without growing by a pixel."""
         detections = _create_detections(xyxy=[xyxy], class_id=[0])
         xml_string = detections_to_pascal_voc(
@@ -1184,16 +1364,3 @@ class TestPascalVocDevkitConvention:
         assert bndbox == [4, 3, 16, 11]
         assert bndbox[2] >= np.max(polygon[:, 0])
         assert bndbox[3] >= np.max(polygon[:, 1])
-
-    def test_subpixel_box_never_exports_inverted_bounds(self) -> None:
-        """A box under one pixel wide clamps to a one-pixel extent, never inverts."""
-        element = object_to_pascal_voc(
-            np.array([10.25, 20.25, 10.75, 20.75]), name="box"
-        )
-
-        actual = [
-            _findtext(element, f"bndbox/{tag}")
-            for tag in ("xmin", "ymin", "xmax", "ymax")
-        ]
-
-        assert actual == ["11", "21", "11", "21"]

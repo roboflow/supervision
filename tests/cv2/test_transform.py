@@ -90,12 +90,20 @@ class TestFallbackBlurUint8:
     """8-bit box blur with OpenCV's integer window sums and rounding."""
 
     @pytest.mark.parametrize(
-        "ksize",
-        [pytest.param((2, 1), id="horizontal"), pytest.param((1, 2), id="vertical")],
+        ("shape", "value", "ksize"),
+        [
+            # Maximum-valued pixels must survive a saturating fixed-point product.
+            pytest.param((40, 40, 3), 255, (2, 1), id="white-horizontal"),
+            pytest.param((40, 40, 3), 255, (1, 2), id="white-vertical"),
+            # BlurAnnotator can blur a small crop with a huge kernel.
+            pytest.param((100, 100, 3), 77, (2001, 2001), id="kernel-exceeds-image"),
+        ],
     )
-    def test_two_pixel_white_windows_stay_white(self, ksize: tuple[int, int]) -> None:
-        """Preserve maximum-valued pixels when the fixed-point product saturates."""
-        source = np.full((40, 40, 3), 255, dtype=np.uint8)
+    def test_constant_image_stays_constant(
+        self, shape: tuple[int, ...], value: int, ksize: tuple[int, int]
+    ) -> None:
+        """Blurring a constant image returns it unchanged, no OpenCV needed."""
+        source = np.full(shape, value, dtype=np.uint8)
 
         blurred = _blur(source, ksize)
 
@@ -152,15 +160,6 @@ class TestFallbackBlurUint8:
 
             np.testing.assert_array_equal(blurred, expected)
 
-    def test_kernel_much_larger_than_image_keeps_constant_image(self) -> None:
-        """Blur a small crop with a huge kernel, as BlurAnnotator can, no OpenCV
-        needed."""
-        source = np.full((100, 100, 3), 77, dtype=np.uint8)
-
-        blurred = _blur(source, (2001, 2001))
-
-        np.testing.assert_array_equal(blurred, source)
-
     @_requires_opencv
     def test_large_kernel_stays_within_one_level_of_opencv(self) -> None:
         """Keep kernels over 256 pixels within one gray level of OpenCV."""
@@ -171,6 +170,120 @@ class TestFallbackBlurUint8:
         expected = cv2.blur(source, (40, 40)).astype(np.int16)
 
         assert np.abs(blurred - expected).max() <= 1
+
+    @pytest.mark.parametrize(
+        ("shape", "ksize"),
+        [
+            pytest.param((260, 40, 3), (5, 5), id="bgr-odd-multi-strip"),
+            pytest.param((260, 40), (4, 6), id="gray-even-multi-strip"),
+            pytest.param((130, 32, 3), (25, 25), id="bgr-large-kernel-multi-strip"),
+        ],
+    )
+    def test_strip_blur_matches_unstripped_reference(
+        self,
+        shape: tuple[int, ...],
+        ksize: tuple[int, int],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Horizontal strip blurring matches full-frame blur bit-for-bit."""
+        from supervision._cv2 import _transform
+
+        rng = np.random.default_rng(20261120)
+        source = rng.integers(0, 256, size=shape, dtype=np.uint8)
+
+        striped = _blur(source, ksize)
+        monkeypatch.setattr(_transform, "_BLUR_STRIP_ROWS", shape[0] + 1)
+        unstriped = _blur(source, ksize)
+
+        np.testing.assert_array_equal(striped, unstriped)
+
+
+class TestFallbackBlur16Bit:
+    """16-bit box blur with OpenCV's exact window sums and float32 scaling."""
+
+    @pytest.mark.parametrize("dtype", [np.uint16, np.int16])
+    def test_rounds_exact_half_ties_to_even(self, dtype: type[np.integer]) -> None:
+        """Round a window mean of exactly 2.5 down to 2, no OpenCV needed."""
+        source = np.array([[4, 4, 0, 3, 0], [3, 1, 4, 1, 5]], dtype=dtype)
+
+        blurred = _blur(source, (2, 3))
+
+        # Reflect-101 rows 1, 0, 1 and columns 3, 4 sum to 15 over 6 pixels.
+        assert blurred.dtype == dtype
+        assert blurred[0, 4] == 2
+
+    @pytest.mark.parametrize(
+        ("dtype", "size", "extra"),
+        [
+            pytest.param(np.uint16, 200, 20_001, id="uint16-area-40000"),
+            pytest.param(np.int16, 300, 45_001, id="int16-area-90000"),
+        ],
+    )
+    def test_scales_large_kernels_in_float64(
+        self, dtype: type[np.integer], size: int, extra: int
+    ) -> None:
+        """Round like OpenCV's float64 path once the kernel area passes its limit."""
+        source = np.full((size, size), 20_000, dtype=dtype)
+        source.flat[:extra] += 1
+
+        blurred = _blur(source, (size, size))
+
+        # The centre window covers the whole image: (20000 * area + extra) / area is
+        # just above 20000.5, which float32 scaling rounds down to 20000.
+        assert blurred[size // 2, size // 2] == 20_001
+
+    @_requires_opencv
+    @pytest.mark.parametrize(
+        ("dtype", "ksize"),
+        [
+            pytest.param(np.uint16, (128, 256), id="uint16-float32-limit"),
+            pytest.param(np.uint16, (181, 182), id="uint16-float64"),
+            pytest.param(np.int16, (256, 256), id="int16-float32-limit"),
+            pytest.param(np.int16, (257, 256), id="int16-float64"),
+        ],
+    )
+    def test_matches_opencv_on_large_kernels(
+        self, dtype: type[np.integer], ksize: tuple[int, int]
+    ) -> None:
+        """Match OpenCV on both sides of its float32 scaling limit."""
+        info = np.iinfo(dtype)
+        rng = np.random.default_rng(3)
+        source = rng.integers(info.min, int(info.max) + 1, size=(270, 48)).astype(dtype)
+
+        blurred = _blur(source, ksize)
+        expected = cv2.blur(source, ksize)
+
+        np.testing.assert_array_equal(blurred, expected)
+
+    @_requires_opencv
+    @pytest.mark.parametrize("dtype", [np.uint16, np.int16])
+    @pytest.mark.parametrize("channels", [None, 3])
+    @pytest.mark.parametrize(
+        "ksize",
+        [
+            pytest.param((2, 3), id="even-width"),
+            pytest.param((4, 2), id="even-anchor"),
+            pytest.param((3, 3), id="odd-square"),
+        ],
+    )
+    def test_matches_opencv(
+        self,
+        dtype: type[np.integer],
+        channels: int | None,
+        ksize: tuple[int, int],
+    ) -> None:
+        """Match OpenCV on images whose width fills whole vector registers."""
+        info = np.iinfo(dtype)
+        rng = np.random.default_rng(29)
+        # Rows of 16 or 48 values: OpenCV's float64 tail is empty for 8- and 16-wide
+        # vectors, so every column takes the float32 path.
+        shape = (17, 16) if channels is None else (17, 16, channels)
+        source = rng.integers(info.min, int(info.max) + 1, size=shape).astype(dtype)
+
+        blurred = _blur(source, ksize)
+        expected = cv2.blur(source, ksize).reshape(source.shape)
+
+        np.testing.assert_array_equal(blurred, expected)
 
 
 class TestGetPerspectiveTransform:
@@ -441,26 +554,37 @@ class TestPerspectiveTransform:
         np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=0)
 
     @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-    def test_identity_matrix_zeroes_non_finite_points(
-        self, dtype: type[np.floating[Any]]
-    ) -> None:
-        """Map NaN and infinite points to the origin under the affine identity."""
-        points = np.array([[[np.nan, 1]], [[np.inf, 1]]], dtype=dtype)
-
-        projected = _perspective_transform(points, np.eye(3))
-
-        np.testing.assert_array_equal(projected, np.zeros_like(points))
-
-    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-    def test_projective_matrix_keeps_ieee_result_for_infinite_w(
-        self, dtype: type[np.floating[Any]]
+    @pytest.mark.parametrize(
+        ("matrix_rows", "point_rows", "expected_rows"),
+        [
+            # NaN and infinite points map to the origin under the affine identity.
+            pytest.param(
+                [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+                [[[np.nan, 1]], [[np.inf, 1]]],
+                [[[0, 0]], [[0, 0]]],
+                id="affine-identity",
+            ),
+            # With w = x + 1, (nan, 1) and (1, inf) give NaN w, while (inf, 1) gives
+            # infinite w, so inf * (1 / inf) evaluates to NaN.
+            pytest.param(
+                [[1, 0, 0], [0, 1, 0], [1, 0, 1]],
+                [[[np.nan, 1]], [[1, np.inf]], [[np.inf, 1]]],
+                [[[0, 0]], [[0, 0]], [[np.nan, np.nan]]],
+                id="projective-infinite-w",
+            ),
+        ],
+    )
+    def test_non_finite_points_follow_opencv_w_handling(
+        self,
+        matrix_rows: list[list[int]],
+        point_rows: list[list[list[float]]],
+        expected_rows: list[list[list[float]]],
+        dtype: type[np.floating[Any]],
     ) -> None:
         """Zero points with NaN w but keep IEEE NaN for infinite w, like OpenCV."""
-        # With w = x + 1, (nan, 1) and (1, inf) give NaN w, while (inf, 1) gives
-        # infinite w, so inf * (1 / inf) evaluates to NaN.
-        matrix = np.array([[1, 0, 0], [0, 1, 0], [1, 0, 1]], dtype=np.float64)
-        points = np.array([[[np.nan, 1]], [[1, np.inf]], [[np.inf, 1]]], dtype=dtype)
-        expected = np.array([[[0, 0]], [[0, 0]], [[np.nan, np.nan]]], dtype=dtype)
+        matrix = np.array(matrix_rows, dtype=np.float64)
+        points = np.array(point_rows, dtype=dtype)
+        expected = np.array(expected_rows, dtype=dtype)
 
         projected = _perspective_transform(points, matrix)
 

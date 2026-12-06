@@ -10,7 +10,7 @@ ______________________________________________________________________
 - Outline a plan before making changes.
 - Check whether the feature already exists under a different name.
 - Confirm alignment with `src/supervision/` architecture.
-- For pull request reviews, follow [.github/skills/code-review/SKILL.md](.github/skills/code-review/SKILL.md).
+- For pull request reviews, follow [.github/skills/code-review/SKILL.md](.github/skills/code-review/SKILL.md), whose rules decide what is reported and the outcome.
 
 ______________________________________________________________________
 
@@ -22,11 +22,15 @@ ______________________________________________________________________
 src/supervision/
 ├── detection/
 │   ├── core.py          — Detections dataclass; all model connectors as classmethods
-│   ├── compact_mask.py  — compact mask representation
-│   ├── vlm.py           — VLM connectors (Florence-2, Gemini, Qwen, PaliGemma)
-│   ├── utils/           — pure NumPy helpers: boxes, converters, iou_and_nms, masks, polygons
-│   ├── line_zone.py     — LineZone
-│   └── tools/           — InferenceSlicer, PolygonZone, CSVSink, JSONSink, DetectionsSmoother
+│   ├── smoother.py      — DetectionsSmoother
+│   ├── shapes/          — pure NumPy helpers: boxes, converters, masks, polygons; CompactMask
+│   ├── overlap/         — IoU, NMS, NMM, fusion, matching
+│   ├── zones/           — LineZone, PolygonZone
+│   └── inference/       — VLM connectors (Florence-2, Gemini, Qwen, PaliGemma), InferenceSlicer, framework adapters
+├── image/               — image types, cv2/PIL conversion, pixel ops (crop, resize, letterbox, tint), ImageSink, load_image_from_url, ImageWindow, notebook plots
+├── draw/                — Color, ColorPalette, drawing primitives
+├── video/               — VideoInfo, VideoSink, get_video_frames_generator, process_video, FPSMonitor
+├── io/                  — CSVSink, JSONSink, file helpers (JSON, YAML, text, download)
 ├── annotators/core.py   — BoxAnnotator, MaskAnnotator, LabelAnnotator, … each: .annotate(scene, detections)
 ├── key_points/          — KeyPoints, EdgeAnnotator, VertexAnnotator (use this, NOT keypoint/ — see §4)
 ├── tracker/             — DEPRECATED
@@ -63,6 +67,8 @@ These supplement [CONTRIBUTING.md](.github/CONTRIBUTING.md) — covering gaps or
 
 **Inline comments**: write code so the intent is clear from names, small helpers, and straightforward control flow. For non-trivial logic inside a function that still needs context, add concise inline comments explaining why the code exists, what invariant it protects, and how the tricky part works. Do not put comments before functions; use the function docstring instead. Do not comment obvious assignments, mechanical plumbing, lint-only changes, typing-only changes, or pure docs edits.
 
+**Naming**: follow [CONTRIBUTING.md §Naming](.github/CONTRIBUTING.md#naming). Drop only general-purpose words the module path already states; keep domain words and any name imported by another module explicit; never alias a module function inside a class; merge duplicate helpers.
+
 **Doctest determinism** — output must be reproducible across platforms:
 
 - Use `# doctest: +ELLIPSIS` for floats that vary by platform.
@@ -70,7 +76,7 @@ These supplement [CONTRIBUTING.md](.github/CONTRIBUTING.md) — covering gaps or
 - Never assert `dict` or `set` iteration order.
 - No network or filesystem access outside `supervision/assets/`.
 
-**⚠ Test structure** — agents frequently fail here; read [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#-tests) carefully: AAA structure, class grouping, bare simple parametrized values, `pytest.param(..., id="semantic-slug")` for compound or unclear cases (never parallel `ids`), one-line docstring per test.
+**⚠ Test structure** — agents frequently fail here; read [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#tests) carefully: AAA structure, class grouping (a class needs two or more tests; a lone test is a plain function), bare simple parametrized values, `pytest.param(..., id="semantic-slug")` for compound or unclear cases (never parallel `ids`), one-line docstring per test.
 
 **Reference parity tests** — follow [CONTRIBUTING.md §Reference parity tests](.github/CONTRIBUTING.md#reference-parity-tests): evaluate the live reference package on the same inputs, and keep it in development dependencies only.
 
@@ -88,7 +94,8 @@ ______________________________________________________________________
 
 **Minimum window**: deprecated APIs must remain for at least **3 minor releases** before removal. Example: deprecated in `0.29.0` → removed in `0.32.0`.
 
-- Module-level: `supervision.utils.internal.warn_deprecated` in the deprecated module's own `__init__.py`
+- Moved or renamed module: leave a file at the old path that imports the public names from the new modules, lists them in `__all__` and calls `deprecate.deprecated_module` with `stream=_DEPRECATION_WARNING_STREAM` (a module that splits across several new modules also passes a `message_template` naming them); the plain imports and `__all__` keep the names typed
+- Module with no new home: `supervision.utils.internal.warn_deprecated` in the deprecated module's own `__init__.py`
 - Parameter renamed (old→new): `supervision.utils.internal.deprecated_parameter` decorator
 - Public function, method, or class: `@deprecated` from `pydeprecate`
 
@@ -98,12 +105,29 @@ Always name the version introduced and the removal version:
 warn_deprecated("'foo' deprecated in `0.29.0`, removed in `0.32.0`. Use 'bar'.")
 ```
 
+**Keep `@deprecated` wrappers minimal.** `pydeprecate` owns the warning and the forwarding, so the wrapper only needs to name the target and call `void(...)`:
+
+```python
+@deprecated(
+    target=_new_name,
+    deprecated_in="0.32.0",
+    remove_in="0.35.0",
+    stream=_DEPRECATION_WARNING_STREAM,  # lets SUPERVISION_DEPRECATION_WARNING=0 silence it
+)
+def old_name(x: int) -> str:
+    """Deprecated: use :func:`new_name`."""
+    return void(x)  # type: ignore[no-any-return]
+```
+
+- Do not write tests that assert the deprecation warning is emitted, or that internal code emits none; the warning is `pydeprecate`'s behavior, not ours. Test only that a deprecated name forwards its arguments. If a test must catch a warning, use `pytest.warns(..., match=...)` with a specific message pattern, and silence the rest with `@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")`.
+- Do not cast the return value of `void(...)`; add `# type: ignore[no-any-return]` instead.
+
 ______________________________________________________________________
 
 ## 6. Implementing Features
 
 - Minimal implementation; type hints and Google docstrings with usage examples.
-- Tests covering new functionality and edge cases (see [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#-tests)).
+- Tests covering new functionality and edge cases (see [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#tests)).
 - Update docstrings and mkdocs entries as needed.
 - Update [docs/changelog.md](docs/changelog.md) for every functional change or bug fix, including user-visible behavior changes. Skip changelog entries for lint-only, type-only, formatting-only, and pure documentation-only changes.
 - If work has open PR, changelog entry must link that PR (`[#N](https://github.com/roboflow/supervision/pull/N)`), not source issue. PR link only, even if issue exists.
@@ -126,7 +150,7 @@ def from_myframework(cls, result) -> "Detections":
     )
 ```
 
-VLM connectors go in `detection/vlm.py`, not `core.py`.
+VLM connectors go in `detection/inference/vlm.py`, not `core.py`.
 
 ______________________________________________________________________
 
@@ -157,3 +181,16 @@ diff /tmp/baseline.txt /tmp/after.txt
 ```
 
 Any test passing in baseline but failing after = blocker.
+
+## GitHub Actions
+
+- Keep public CI on standard GitHub-hosted runners.
+- Cancel superseded PR runs with a workflow-specific concurrency group. Preserve every push test run for regression tracing. Serialize documentation publishing without cancelling active pushes.
+- Apply path filters only to PR events. Filter PR link checks to Markdown and their configuration. Filter PR GitHub configuration tests to their scripts, fixtures, documentation, and dependency inputs. Keep required checks triggered for every PR so path filters cannot block merging.
+- Keep the full Python version matrix on Linux, and the oldest and newest matrix versions on macOS and Windows. This reduces repeated OS and Python combinations while retaining every Python minor and platform. Preserve OpenCV backend and isolated wheel coverage on every OS.
+- Set a timeout on every runner job, including reusable workflows and result guardians.
+- Cache dependencies in test workflows. Disable caching when building or publishing releases so publishing jobs cannot restore caches from test runs. Retain distribution artifacts for three days.
+- Pin actions to full commit SHAs with release-version comments. Keep the GitHub Actions Dependabot ecosystem enabled.
+- Default workflow permissions to read-only and elevate individual jobs only when needed. Disable checkout credential persistence unless that checkout must push.
+- Pass event values through environment variables and quote shell expansions. Never interpolate branch names, dispatch inputs, or release metadata into shell code.
+- Keep the conflict labeler API-only. A `pull_request_target` job must never check out or execute PR code.

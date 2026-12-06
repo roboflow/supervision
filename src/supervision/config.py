@@ -8,6 +8,33 @@ AREA_DATA_FIELD: str = "area"
 #: ``(x_min, y_min, x_max, y_max)`` format, one box per skeleton. Read by
 #: ``KeyPointMeanAveragePrecision``.
 XYXY_DATA_FIELD: str = "xyxy"
+#: Key for raw per-keypoint visibility flags in ``KeyPoints.data``.
+#:
+#: Value layout: ``np.ndarray`` of shape ``(N, K)``, dtype ``float64``, holding the
+#: third value of each YOLO pose keypoint as read, finite and non-negative. It is
+#: usually the YOLO / COCO ternary flag — ``0`` not labelled, ``1`` labelled but
+#: not visible, ``2`` labelled and visible — while labels written from model
+#: output, such as by Ultralytics ``Results.save_txt``, carry a keypoint
+#: confidence instead. ``KeyPoints.visible`` is the boolean reading of it
+#: (``value > 0``, every labelled keypoint, as COCO keypoint evaluation counts
+#: them) and cannot tell ``1`` from ``2``, so the raw value is kept here to let
+#: :func:`~supervision.dataset.formats.yolo_pose.key_points_to_yolo_pose_annotations`
+#: write a label file back unchanged. Only present for a ``kpt_shape`` of
+#: ``[K, 3]``.
+KEYPOINT_VISIBILITY_DATA_FIELD: str = "keypoint_visibility"
+#: Key for per-keypoint covariance matrices of shape ``(N, K, 2, 2)``.
+KEYPOINT_COVARIANCE_DATA_FIELD: str = "covariance"
+#: ``KeyPoints.data`` keys whose values are aligned with the keypoint axis.
+#:
+#: Each such value has shape ``(N, K, ...)``, one entry per keypoint of each
+#: skeleton, so :meth:`~supervision.key_points.core.KeyPoints.select` indexes it
+#: along both axes and it stays aligned with ``xy`` when keypoints are
+#: reordered or subset. Every other ``data`` key is indexed by skeleton only; the
+#: width of a value never decides it, since a per-skeleton ``(N, 4)`` box has
+#: the width of a 4-keypoint skeleton.
+KEYPOINT_ALIGNED_DATA_FIELDS: frozenset[str] = frozenset(
+    {KEYPOINT_VISIBILITY_DATA_FIELD, KEYPOINT_COVARIANCE_DATA_FIELD}
+)
 #: Key for per-target COCO crowd flags in ``Detections.data`` or ``KeyPoints.data``.
 #:
 #: Value layout: ``np.ndarray`` of shape ``(N,)``; a non-zero value marks a
@@ -26,15 +53,19 @@ HANDEDNESS_SCORE_DATA_FIELD: str = "handedness_score"
 #: An RF-DETR / ``inference``-package convention rather than a field supervision
 #: itself populates: model connectors from those packages attach the image the
 #: predictions were produced from under this key.
-#: :class:`~supervision.detection.tools.inference_slicer.InferenceSlicer` drops it
+#: :class:`~supervision.detection.inference.inference_slicer.InferenceSlicer` drops it
 #: while merging slices (each slice carries a different tile) and restores the full
 #: input image afterwards.
 #: The stored value is a reference to the caller's image, not a copy — mutating
 #: ``metadata[SOURCE_IMAGE_METADATA_FIELD]`` mutates the original array.
 SOURCE_IMAGE_METADATA_FIELD: str = "source_image"
+#: Image dimensions in ``Detections.metadata`` as ``[height, width]``.
+#: Describes the coordinate frame of the detections, including after tiling.
+IMAGE_DIMENSIONS_METADATA_FIELD: str = "image_dimensions"
 #: Key for oriented bounding-box corner coordinates in ``Detections.data``.
 #:
-#: Value layout: ``np.ndarray`` of shape ``(N, 4, 2)``, dtype ``float32``, pixel
+#: Value layout: ``np.ndarray`` of shape ``(N, 4, 2)``, floating dtype (including
+#: native Inference ``float64``), pixel
 #: coordinates ordered as ``[[x1, y1], [x2, y2], [x3, y3], [x4, y4]]`` per
 #: detection where the four points are the corners of the oriented box.
 #: Used by :func:`~supervision.dataset.formats.yolo.detections_to_yolo_annotations`
@@ -61,3 +92,15 @@ DISPARITY_PX_DATA_FIELD: str = "disparity_px"
 #: Same layout as ``DEPTH_M_DATA_FIELD``, unitless; larger is nearer. Monocular models
 #: such as Depth Anything produce it, and it has no metric scale.
 RELATIVE_INVERSE_DATA_FIELD: str = "relative_inverse"
+
+#: Native OBB provenance: aligned bool array in ``Detections.data`` and a bool
+#: in ``Detections.metadata`` that also identifies empty native results.
+NATIVE_OBB_DATA_FIELD: str = "native_obb"
+#: Per-class semantic-front capability, aligned with each detection row, stored
+#: as a ``bool`` array.
+HEADING_DATA_FIELD: str = "heading"
+#: Frozen class-name to semantic-front capability map in ``Detections.metadata``.
+CLASS_HEADING_METADATA_FIELD: str = "class_heading"
+#: Stable source inference identity, aligned with each detection row, stored as a
+#: ``str`` array.
+DETECTION_ID_DATA_FIELD: str = "detection_id"

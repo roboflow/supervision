@@ -4,21 +4,35 @@ requires = [ "setuptools>=61" ]
 
 [project]
 name = "supervision"
-version = "0.32.0.dev"
-description = "A set of easy-to-use utils that will come in handy in any Computer Vision project"
+version = "0.32.3"
+description = "Model-agnostic computer vision toolkit: load detections, annotate, filter, count, evaluate, manage data"
 readme = "README.md"
 keywords = [
   "AI",
+  "annotation",
+  "bounding-box",
+  "computer-vision",
+  "dataset",
   "deep-learning",
-  "DL",
+  "detection",
+  "image-processing",
+  "instance-segmentation",
+  "keypoints",
   "machine-learning",
-  "ML",
+  "metrics",
+  "object-detection",
+  "pose-estimation",
   "Roboflow",
+  "segmentation",
+  "video",
   "vision",
+  "vision-language-models",
+  "visualization",
 ]
 license = "MIT"
 maintainers = [
   { name = "Piotr Skalski", email = "piotr@roboflow.com" },
+  { name = "Jiri Borovec", email = "jiri@roboflow.com" },
 ]
 authors = [
   { name = "Roboflow et al.", email = "develop@roboflow.com" },
@@ -48,16 +62,19 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "av>=14.2",
+  "av>=15.1",
   "defusedxml>=0.7.1",
   "matplotlib>=3.6",
   "numpy>=1.21.2",
-  "pillow>=9.4",
-  "pydeprecate>=0.9,<0.14",
+  "pillow>=10.4",
+  "pydeprecate>=0.14,<0.17",
   "pyyaml>=5.3",
   "requests>=2.26",
   "scipy>=1.10",
   "tqdm>=4.62.3"
+]
+optional-dependencies.coco = [
+  "pycocotools>=2.0.11",
 ]
 optional-dependencies.geotiff = [
   "rasterio>=1.3", # 1.3 introduced stable window-read API and CRS.is_projected
@@ -65,26 +82,33 @@ optional-dependencies.geotiff = [
 optional-dependencies.metrics = [
   "pandas>=2",
 ]
+optional-dependencies.rtl = [
+  "khatt>=0.4", # 0.4 added fallback fonts, used for glyphs a custom label font lacks
+]
 urls.Documentation = "https://supervision.roboflow.com/latest/"
 urls.Homepage = "https://github.com/roboflow/supervision"
 urls.Repository = "https://github.com/roboflow/supervision"
 
 [dependency-groups]
 dev = [
+  { include-group = "test" },
   "docutils!=0.21",
   "faster-coco-eval>=1.8",
   "ipywidgets>=8.1.1",
   "jupytext>=1.16.1",
+  "khatt>=0.4",
   "nbconvert>=7.14.2",
   "notebook>=6.5.3,<8",
   "packaging",
   "pre-commit>=3.8",
   "pycocotools>=2.0.11",
-  "pytest>=7.2.2,<10",
-  "pytest-cov>=4,<8",
   "scikit-learn>=1.7",
   "tox>=4.11.4",
   "types-tqdm",
+]
+test = [
+  "pytest>=7.2.2,<10",
+  "pytest-cov>=4,<8",
 ]
 docs = [
   "mike>=2",
@@ -100,6 +124,14 @@ build = [
   "twine>=5.1.1,<8",
   "wheel>=0.40,<0.49",
 ]
+mediapipe-reference = [
+  "mediapipe>=0.10.35,<0.11; python_version<'3.13'",
+]
+# The OpenCV range the `supervision._cv2` fallbacks are compared against in CI. Widen the
+# cap in a PR that also adapts the fallbacks to the new release.
+opencv-python = [ "opencv-python>=5,<5.1" ]
+opencv-python-headless = [ "opencv-python-headless>=5,<5.1" ]
+torch = [ "torch>=2" ]
 
 [tool.setuptools]
 packages.find.where = [ "src" ]
@@ -107,6 +139,15 @@ packages.find.include = [ "supervision*" ]
 include-package-data = false
 package-data.supervision = [ "py.typed" ]
 # exclude = [ "docs*", "tests*", "examples*" ]
+
+[tool.uv]
+# Both wheels provide the `cv2` module, so a single environment may hold only one.
+conflicts = [
+  [
+    { group = "opencv-python" },
+    { group = "opencv-python-headless" },
+  ],
+]
 
 [tool.ruff]
 target-version = "py310"
@@ -209,83 +250,7 @@ python_version = "3.10"
 warn_unused_ignores = true
 strict = true
 overrides = [
-  { module = [ "examples.*", "tests.*" ], ignore_errors = true },
-  { module = [
-    "tests",
-    "tests.annotators.*",
-    "tests.assets.*",
-    "tests.classification.*",
-    "tests.conftest",
-    "tests.cv2.*",
-    "tests.dataset.*",
-    "tests.depth.*",
-    "tests.detection.test_compact_mask",
-    "tests.detection.test_compact_mask_integration",
-    "tests.detection.test_compact_mask_iou",
-    "tests.detection.test_compact_mask_union",
-    "tests.detection.test_core",
-    "tests.detection.test_csv",
-    "tests.detection.test_from_adapters",
-    "tests.detection.test_from_sam",
-    "tests.detection.test_geometry_contract",
-    "tests.detection.test_geometry_dispatch",
-    "tests.detection.test_inference_slicer_compact",
-    "tests.detection.test_json",
-    "tests.detection.test_json_snapshot",
-    "tests.detection.test_line_counter",
-    "tests.detection.test_polygon_zone_annotator",
-    "tests.detection.test_polygonzone",
-    "tests.detection.test_ultralytics_arrays",
-    "tests.detection.test_vlm",
-    "tests.detection.tools.test_inference_slicer",
-    "tests.detection.tools.test_inference_slicer_geotiff",
-    "tests.detection.tools.test_smoother",
-    "tests.detection.tools.test_transformers",
-    "tests.detection.utils.test_boxes",
-    "tests.detection.utils.test_converters",
-    "tests.detection.utils.test_internal",
-    "tests.detection.utils.test_iou_and_nms",
-    "tests.detection.utils.test_masks",
-    "tests.detection.utils.test_matching",
-    "tests.detection.utils.test_polygons",
-    "tests.detection.utils.test_vlms",
-    "tests.draw.*",
-    "tests.geometry.*",
-    "tests.helpers",
-    "tests.metrics.coco_reference",
-    "tests.metrics.conftest",
-    "tests.metrics.test_core",
-    "tests.metrics.test_detection",
-    "tests.metrics.test_f1_score",
-    "tests.metrics.test_keypoint_mean_average_precision",
-    "tests.metrics.test_lazy_imports",
-    "tests.metrics.test_mean_average_precision",
-    "tests.metrics.test_mean_average_precision_area",
-    "tests.metrics.test_mean_average_precision_limits",
-    "tests.metrics.test_mean_average_recall",
-    "tests.metrics.test_oriented_bounding_box_metrics",
-    "tests.metrics.test_precision",
-    "tests.metrics.test_precision",
-    "tests.metrics.test_recall",
-    "tests.metrics.test_recall",
-    "tests.metrics.test_size_bucket_regressions",
-    "tests.metrics.test_sklearn_parity",
-    "tests.metrics.utils.*",
-    "tests.test_public_api",
-    "tests.test_validate_deprecations",
-    "tests.utils.conftest",
-    "tests.utils.test_conversion",
-    "tests.utils.test_file",
-    "tests.utils.test_image",
-    "tests.utils.test_image_window",
-    "tests.utils.test_internal",
-    "tests.utils.test_iterables",
-    "tests.utils.test_logger",
-    "tests.utils.test_notebook",
-    "tests.utils.test_sinks",
-    "tests.utils.test_video",
-    "tests.validators.*",
-  ], ignore_errors = false },
+  { module = [ "examples.*" ], ignore_errors = true },
   { module = [ "supervision._cv2" ], warn_unused_ignores = false },
 ]
 
@@ -295,6 +260,10 @@ ini_options.norecursedirs = [ ".git", ".venv", "build", "dist", "docs", "example
 ini_options.addopts = [
   "--doctest-modules",
   "--color=yes",
+]
+ini_options.markers = [
+  "integration: tests requiring external integration dependencies",
+  "metrics: tests requiring the optional metrics dependencies (pandas and the reference metric packages)",
 ]
 ini_options.filterwarnings = [
   "error::DeprecationWarning",

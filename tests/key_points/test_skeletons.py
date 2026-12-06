@@ -1,3 +1,7 @@
+import importlib.util
+
+import pytest
+
 from supervision.key_points.skeletons import (
     SKELETONS_BY_EDGE_COUNT,
     SKELETONS_BY_VERTEX_COUNT,
@@ -89,7 +93,7 @@ class TestSkeletons:
         for vertex_count, skeleton_value in expected_mapping.items():
             assert SKELETONS_BY_VERTEX_COUNT[vertex_count] == skeleton_value
 
-    def test_hand_skeleton_definition(self):
+    def test_hand_skeleton_definition(self) -> None:
         """Test MediaPipe hand skeleton definition matches the verified topology."""
         hand_skeleton = Skeleton.HAND.value
 
@@ -98,7 +102,7 @@ class TestSkeletons:
         assert SKELETONS_BY_VERTEX_COUNT[21] == hand_skeleton
         assert SKELETONS_BY_EDGE_COUNT[21] == hand_skeleton
 
-    def test_hand_skeleton_edges(self):
+    def test_hand_skeleton_edges(self) -> None:
         """Test MediaPipe hand skeleton follows expected palm and finger connections.
 
         The palm is the closing knuckle arch defined by MediaPipe's
@@ -108,3 +112,23 @@ class TestSkeletons:
         `skeletons.py`, so this fails loudly on a regression there.
         """
         assert Skeleton.HAND.value == HAND
+
+    @pytest.mark.integration
+    @pytest.mark.skipif(
+        importlib.util.find_spec("mediapipe") is None,
+        reason="MediaPipe reference is installed in the dedicated parity job",
+    )
+    def test_ghum_skeleton_matches_mediapipe_pose_connections(self) -> None:
+        """Compare the GHUM edges with MediaPipe pose connections."""
+        from mediapipe.tasks.python.vision.pose_landmarker import (
+            PoseLandmarksConnections,
+        )
+
+        expected = sorted(
+            (edge.start + 1, edge.end + 1)
+            for edge in PoseLandmarksConnections.POSE_LANDMARKS
+        )
+
+        actual = sorted(Skeleton.GHUM.value)
+
+        assert actual == expected

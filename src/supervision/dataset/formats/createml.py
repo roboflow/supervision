@@ -6,9 +6,13 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 from tqdm.auto import tqdm
 
-from supervision.dataset.utils import check_no_basename_collisions
+from supervision.dataset.utils import (
+    _check_class_index,
+    _index_class_names,
+    check_no_basename_collisions,
+)
 from supervision.detection.core import Detections
-from supervision.utils.file import read_json_file, save_json_file
+from supervision.io.file import read_json_file, save_json_file
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
@@ -76,10 +80,11 @@ def createml_annotations_to_detections(
 
     Raises:
         ValueError: If an annotation is missing required keys (``"coordinates"``,
-            ``"label"``, or any coordinate sub-key), if a coordinate value
-            cannot be converted to float, or if ``"width"`` or ``"height"`` is
-            negative. A negative extent would place ``x_max`` before ``x_min``
-            once the corners are formed; a zero extent is accepted.
+            ``"label"``, or any coordinate sub-key).
+        ValueError: If a coordinate value cannot be converted to float.
+        ValueError: If ``"width"`` or ``"height"`` is negative. A negative
+            extent would place ``x_max`` before ``x_min`` once the corners are
+            formed; a zero extent is accepted.
 
     Example:
         ```pycon
@@ -188,19 +193,16 @@ def load_createml_annotations(
         )
 
     try:
-        classes = sorted(
-            {
-                annotation["label"]
-                for entry in createml_data
-                for annotation in (entry.get("annotations") or [])
-            }
+        classes, class_to_index = _index_class_names(
+            annotation["label"]
+            for entry in createml_data
+            for annotation in (entry.get("annotations") or [])
         )
     except (KeyError, TypeError) as exc:
         raise ValueError(
             f"Malformed CreateML annotation entry "
             f"(missing or non-string 'label'): {exc}"
         ) from exc
-    class_to_index = {class_name: index for index, class_name in enumerate(classes)}
 
     image_paths: list[str] = []
     annotations: dict[str, Detections] = {}
@@ -253,6 +255,7 @@ def detections_to_createml_annotations(
 
     Raises:
         ValueError: If ``detections.class_id`` is ``None``.
+        ValueError: If any ``class_id`` value is out of range for ``classes``.
 
     Example:
         ```pycon
@@ -278,7 +281,9 @@ def detections_to_createml_annotations(
             "Detections has class_id=None."
         )
     annotations: list[CreateMLDict] = []
-    for xyxy, class_id in zip(detections.xyxy, class_ids):
+    for index, (xyxy, class_id) in enumerate(zip(detections.xyxy, class_ids)):
+        class_index = int(class_id)
+        _check_class_index(class_index, index, len(classes))
         x_min, y_min, x_max, y_max = (float(value) for value in xyxy)
         # Order the corners first: a reversed box would otherwise be written
         # with a negative width or height, which the loader now rejects.
@@ -286,7 +291,7 @@ def detections_to_createml_annotations(
         y_min, y_max = min(y_min, y_max), max(y_min, y_max)
         annotations.append(
             {
-                "label": classes[int(class_id)],
+                "label": classes[class_index],
                 "coordinates": {
                     "x": (x_min + x_max) / 2,
                     "y": (y_min + y_max) / 2,

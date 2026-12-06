@@ -78,10 +78,7 @@ def test_fallback_constant_matches_opencv(name: str) -> None:
     assert actual == expected
 
 
-def test_facade_reports_fallback_backend_without_opencv() -> None:
-    """Report the fallback backend when cv2 is unavailable."""
-    _run_without_opencv(
-        """
+_BLOCK_CV2 = """
 import sys
 
 
@@ -94,85 +91,45 @@ class BlockCv2:
 
 sys.meta_path.insert(0, BlockCv2())
 from supervision import _cv2
-
-assert _cv2._IS_CV2_AVAILABLE is False
-assert _cv2.BACKEND_NAME == "fallback"
 """
-    )
+
+_EXPECTED_CONSTANTS = {name: getattr(cv2, name) for name in OPENCV_CONSTANTS}
 
 
-def test_facade_preserves_constants_without_opencv() -> None:
-    """Preserve the OpenCV constant values when cv2 is unavailable."""
-    expected_constants = {name: getattr(cv2, name) for name in OPENCV_CONSTANTS}
-    _run_without_opencv(
-        f"""
-import sys
-
-
-class BlockCv2:
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "cv2":
-            raise ModuleNotFoundError("blocked for test")
-        return None
-
-
-sys.meta_path.insert(0, BlockCv2())
-from supervision import _cv2
-
-assert _cv2._IS_CV2_AVAILABLE is False
-expected = {expected_constants!r}
-actual = {{name: getattr(_cv2, name) for name in expected}}
-fallback = {{name: getattr(_cv2, f"_{{name}}") for name in expected}}
-assert fallback == expected
-assert actual == expected
-"""
-    )
-
-
-def test_facade_routes_color_calls_without_opencv() -> None:
-    """Route color conversion calls to the fallback without cv2."""
-    _run_without_opencv(
-        """
-import sys
-
-
-class BlockCv2:
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "cv2":
-            raise ModuleNotFoundError("blocked for test")
-        return None
-
-
-sys.meta_path.insert(0, BlockCv2())
-from supervision import _cv2
-
-image = __import__("numpy").array([[[10, 20, 30]]], dtype="uint8")
-assert _cv2.cvtColor(image, _cv2.COLOR_BGR2RGB).tolist() == [[[30, 20, 10]]]
-"""
-    )
-
-
-def test_facade_routes_resize_calls_without_opencv() -> None:
-    """Route resize calls to the fallback without cv2."""
-    _run_without_opencv(
-        """
-import sys
-
-
-class BlockCv2:
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "cv2":
-            raise ModuleNotFoundError("blocked for test")
-        return None
-
-
-sys.meta_path.insert(0, BlockCv2())
-from supervision import _cv2
-
-image = __import__("numpy").array([[[10, 20, 30]]], dtype="uint8")
-assert _cv2.resize(image, (2, 1), interpolation=_cv2.INTER_NEAREST).shape == (1, 2, 3)
-"""
-    )
+@pytest.mark.parametrize(
+    "checks",
+    [
+        pytest.param(
+            "assert _cv2._IS_CV2_AVAILABLE is False\n"
+            'assert _cv2.BACKEND_NAME == "fallback"\n',
+            id="reports-fallback-backend",
+        ),
+        pytest.param(
+            "assert _cv2._IS_CV2_AVAILABLE is False\n"
+            f"expected = {_EXPECTED_CONSTANTS!r}\n"
+            "actual = {name: getattr(_cv2, name) for name in expected}\n"
+            'fallback = {name: getattr(_cv2, f"_{name}") for name in expected}\n'
+            "assert fallback == expected\n"
+            "assert actual == expected\n",
+            id="preserves-constant-values",
+        ),
+        pytest.param(
+            'image = __import__("numpy").array([[[10, 20, 30]]], dtype="uint8")\n'
+            "converted = _cv2.cvtColor(image, _cv2.COLOR_BGR2RGB)\n"
+            "assert converted.tolist() == [[[30, 20, 10]]]\n",
+            id="routes-color-conversion",
+        ),
+        pytest.param(
+            'image = __import__("numpy").array([[[10, 20, 30]]], dtype="uint8")\n'
+            "resized = _cv2.resize(image, (2, 1), interpolation=_cv2.INTER_NEAREST)\n"
+            "assert resized.shape == (1, 2, 3)\n",
+            id="routes-resize",
+        ),
+    ],
+)
+def test_facade_serves_fallback_without_opencv(checks: str) -> None:
+    """Report, expose and route to the fallback backend when cv2 is unavailable."""
+    _run_without_opencv(_BLOCK_CV2 + checks)
 
 
 _FALLBACK_BINDINGS = [
@@ -219,13 +176,10 @@ _FALLBACK_BINDINGS = [
 # positionally, so nothing breaks yet; align a fallback and delete its entry here.
 _RENAMED_FALLBACKS = frozenset(
     {
-        "approxPolyDP",
-        "blur",
         "convertScaleAbs",
         "copyMakeBorder",
         "cvtColor",
         "imwrite",
-        "intersectConvexConvex",
         "mean",
         "merge",
         "split",
@@ -260,8 +214,7 @@ def test_facade_binds_fallback_operation_without_opencv(
     public_name: str, private_name: str
 ) -> None:
     """Bind each public fallback operation to its private implementation."""
-    _run_without_opencv(
-        f"""
+    source = f"""
 import sys
 
 
@@ -277,7 +230,7 @@ from supervision import _cv2
 
 assert getattr(_cv2, {public_name!r}) is getattr(_cv2, {private_name!r})
 """
-    )
+    _run_without_opencv(source)
 
 
 @pytest.mark.parametrize(("public_name", "private_name"), _ALIGNED_BINDINGS)

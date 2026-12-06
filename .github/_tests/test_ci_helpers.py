@@ -7,6 +7,7 @@ from pathlib import Path
 import augment_links
 import pytest
 from check_doctest_fences import _check_content
+from pin_minimum_dependencies import pin_minimum
 from verify_clean_wheel import _validate_manifest
 
 
@@ -40,10 +41,27 @@ class TestCheckContent:
 class TestAugmentLinksInFile:
     """Rewriting of relative markdown links to absolute GitHub URLs."""
 
+    @pytest.mark.parametrize(
+        ("repo_kwargs", "expected_repo"),
+        [
+            pytest.param({}, "roboflow/supervision", id="defaults-to-upstream"),
+            pytest.param(
+                {"repo": "someone/supervision"}, "someone/supervision", id="given-fork"
+            ),
+        ],
+    )
     def test_rewrites_a_link_to_an_existing_file(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        repo_kwargs: dict[str, str],
+        expected_repo: str,
     ) -> None:
-        """A link resolving to a real path becomes a blob URL on the given branch."""
+        """A link to a real file becomes a blob URL on the branch, in the given repo.
+
+        A fork PR passes its fork because its branch does not exist upstream; without
+        `repo` the links keep pointing at upstream.
+        """
         repo_root = tmp_path / "repo"
         docs_dir = repo_root / "docs"
         docs_dir.mkdir(parents=True)
@@ -53,11 +71,11 @@ class TestAugmentLinksInFile:
         page.write_text("see [license](../LICENSE.md)", encoding="utf-8")
         monkeypatch.setattr(augment_links, "get_repo_root", lambda: str(repo_root))
 
-        augment_links.augment_links_in_file(str(page), branch="develop")
+        augment_links.augment_links_in_file(str(page), branch="develop", **repo_kwargs)
 
         assert (
             page.read_text(encoding="utf-8")
-            == "see [license](https://github.com/roboflow/supervision/blob/develop/LICENSE.md)"
+            == f"see [license](https://github.com/{expected_repo}/blob/develop/LICENSE.md)"
         )
 
     def test_leaves_absolute_urls_untouched(self, tmp_path: Path) -> None:
@@ -100,3 +118,46 @@ class TestValidateManifest:
 
         with pytest.raises(ValueError, match="unexpected fallback manifest"):
             _validate_manifest(manifest)
+
+
+class TestPinMinimum:
+    """Pinning of ``>=`` lower bounds to ``==`` for minimum-version CI."""
+
+    @pytest.mark.parametrize(
+        ("requirement", "selected", "expected"),
+        [
+            pytest.param("numpy>=1.21.2", set(), "numpy==1.21.2", id="pins-all"),
+            pytest.param(
+                "pydeprecate>=0.9,<0.16", set(), "pydeprecate==0.9", id="drops-upper"
+            ),
+            pytest.param(
+                "scipy[extra]>=1.10; python_version>='3.10'",
+                set(),
+                "scipy[extra]==1.10; python_version>='3.10'",
+                id="keeps-extras-and-marker",
+            ),
+            pytest.param("numpy>=1.21.2", {"numpy"}, "numpy==1.21.2", id="selected"),
+            pytest.param("pillow>=9.4", {"numpy"}, "pillow>=9.4", id="not-selected"),
+            pytest.param("Py_YAML>=5.3", {"py-yaml"}, "Py_YAML==5.3", id="normalized"),
+            pytest.param("tqdm<5", set(), "tqdm<5", id="no-lower-bound"),
+        ],
+    )
+    def test_pins_requirement(
+        self, requirement: str, selected: set[str], expected: str
+    ) -> None:
+        """Selected (or all) lower bounds become exact pins; the rest stay as is."""
+        assert pin_minimum(requirement, selected) == expected
+
+    @pytest.mark.parametrize(
+        "requirement",
+        [
+            pytest.param("example>=1,!=1", id="excluded"),
+            pytest.param("example>=1,!=1.0.*", id="excluded-wildcard"),
+            pytest.param("example>=1,>1", id="strict-bound"),
+            pytest.param("example>=1,>=2", id="higher-second-bound"),
+        ],
+    )
+    def test_rejects_excluded_minimum(self, requirement: str) -> None:
+        """A minimum that the full requirement excludes is not pinned."""
+        with pytest.raises(ValueError, match="is excluded by"):
+            pin_minimum(requirement, set())

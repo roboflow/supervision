@@ -54,6 +54,18 @@ from supervision.draw.color import Color, ColorPalette, unify_to_bgr
             None,
             pytest.raises(ValueError, match="Invalid characters in color"),
         ),
+        pytest.param(
+            "##ff00ff",
+            None,
+            pytest.raises(ValueError, match="Invalid characters in color"),
+            id="multiple-hashes-long",
+        ),
+        pytest.param(
+            "###fff",
+            None,
+            pytest.raises(ValueError, match="Invalid characters in color"),
+            id="multiple-hashes-short",
+        ),
     ],
 )
 def test_color_from_hex(
@@ -335,19 +347,26 @@ def test_color_hash(color_a: Color, color_b: Color, expect_equal_hash: bool) -> 
     assert (color_a == color_b) == expect_equal_hash
 
 
-def test_palette_accepts_negative_indices() -> None:
-    """Negative palette indices wrap like standard Python sequences."""
-    palette = ColorPalette.from_hex(["#ff0000", "#00ff00", "#0000ff"])
+class TestColorPalette:
+    """Test palette construction and lookup."""
 
-    assert palette.by_idx(-1) == Color.from_hex("#0000ff")
+    def test_accepts_negative_indices(self) -> None:
+        """Negative palette indices wrap like standard Python sequences."""
+        palette = ColorPalette.from_hex(["#ff0000", "#00ff00", "#0000ff"])
 
+        assert palette.by_idx(-1) == Color.from_hex("#0000ff")
 
-def test_empty_palette_lookup_raises() -> None:
-    """Empty palette lookup raises a clear API error."""
-    palette = ColorPalette.from_hex([])
+    def test_empty_palette_lookup_raises(self) -> None:
+        """Empty palette lookup raises a clear API error."""
+        palette = ColorPalette.from_hex([])
 
-    with pytest.raises(ValueError, match="at least one color"):
-        palette.by_idx(0)
+        with pytest.raises(ValueError, match="at least one color"):
+            palette.by_idx(0)
+
+    def test_from_hex_rejects_multiple_prefixes(self) -> None:
+        """Reject hex strings with more than one leading hash."""
+        with pytest.raises(ValueError, match="Invalid characters in color"):
+            ColorPalette.from_hex(["##ff0000"])
 
 
 def test_unify_to_bgr_passes_through_bgr_tuple() -> None:
@@ -360,6 +379,30 @@ def test_from_matplotlib_accepts_single_color() -> None:
     palette = ColorPalette.from_matplotlib("jet", 1)
 
     assert len(palette) == 1
+
+
+@pytest.mark.parametrize(
+    ("palette_name", "color_count"),
+    [
+        ("Accent", 8),
+        ("viridis", 5),
+        ("plasma", 5),
+    ],
+)
+def test_from_matplotlib_matches_matplotlib_hex(
+    palette_name: str, color_count: int
+) -> None:
+    """Palette colors round to the same 8-bit values as Matplotlib's hex codes."""
+    from matplotlib import colormaps
+    from matplotlib.colors import to_hex
+
+    mpl_palette = colormaps[palette_name].resampled(color_count)
+    positions = [i / (color_count - 1) for i in range(color_count)]
+    expected = [to_hex(mpl_palette(position)) for position in positions]
+
+    palette = ColorPalette.from_matplotlib(palette_name, color_count)
+
+    assert [color.as_hex() for color in palette.colors] == expected
 
 
 def test_draw_color_import_does_not_import_matplotlib_pyplot() -> None:

@@ -9,10 +9,7 @@ import pytest
 from faster_coco_eval import COCO, COCOeval_faster
 from pycocotools.cocoeval import Params
 
-from supervision.detection.utils.iou_and_nms import (
-    _COCO_KEYPOINT_SIGMAS,
-    _keypoint_oks_batch,
-)
+from supervision.detection.overlap.iou import _COCO_KEYPOINT_SIGMAS, _keypoint_oks_batch
 from supervision.key_points.core import KeyPoints
 from supervision.metrics.keypoint_mean_average_precision import (
     KeyPointMeanAveragePrecision,
@@ -219,62 +216,76 @@ def _to_coco(
 class TestKeyPointOksBatch:
     """Pairwise OKS between target and detected keypoint sets, and its input checks."""
 
-    def test_identical_keypoints_have_oks_one(self) -> None:
-        """A detection placed exactly on the target scores OKS 1."""
-        keypoints = np.array([[[0, 0], [10, 0], [5, 10]]], dtype=np.float32)
-
-        oks = _keypoint_oks_batch(
-            keypoints, keypoints, area_true=np.array([50.0]), sigmas=[0.1, 0.1, 0.1]
-        )
-
-        assert oks == pytest.approx(np.array([[1.0]]))
-
-    def test_matches_coco_formula(self) -> None:
-        """OKS averages exp(-d^2 / (2 * area * (2 * sigma)^2)) over visible points."""
-        keypoints_true = np.array([[[0, 0], [10, 0], [5, 10]]], dtype=np.float32)
-        keypoints_detection = np.array([[[3, 4], [10, 0], [100, 100]]])
-        area, sigma = 400.0, 0.5
-        visible = np.array([[True, True, False]])
-
+    @pytest.mark.parametrize(
+        (
+            "keypoints_true",
+            "keypoints_detection",
+            "area",
+            "sigmas",
+            "visible_true",
+            "expected_oks",
+        ),
+        [
+            pytest.param(
+                np.array([[[0, 0], [10, 0], [5, 10]]], dtype=np.float32),
+                np.array([[[0, 0], [10, 0], [5, 10]]], dtype=np.float32),
+                50.0,
+                [0.1, 0.1, 0.1],
+                None,
+                1.0,
+                id="identical-keypoints",
+            ),
+            # OKS averages exp(-d^2 / (2 * area * (2 * sigma)^2)) over visible points.
+            pytest.param(
+                np.array([[[0, 0], [10, 0], [5, 10]]], dtype=np.float32),
+                np.array([[[3, 4], [10, 0], [100, 100]]]),
+                400.0,
+                [0.5, 0.5, 0.5],
+                np.array([[True, True, False]]),
+                (np.exp(-25.0 / (2 * 400.0 * (2 * 0.5) ** 2)) + 1.0) / 2,
+                id="coco-formula-over-visible-points",
+            ),
+            # A non-finite visible point scores zero while finite points still count.
+            pytest.param(
+                np.array([[[0, 0], [10, 0]]], dtype=np.float32),
+                np.array([[[np.nan, 0], [10, 0]]], dtype=np.float32),
+                50.0,
+                [0.1, 0.1],
+                np.ones((1, 2), dtype=bool),
+                0.5,
+                id="non-finite-visible-keypoint",
+            ),
+            # A target with every keypoint unlabelled matches nothing.
+            pytest.param(
+                np.array([[[0, 0], [10, 0], [5, 10]]], dtype=np.float32),
+                np.array([[[0, 0], [10, 0], [5, 10]]], dtype=np.float32),
+                50.0,
+                [0.1, 0.1, 0.1],
+                np.zeros((1, 3), dtype=bool),
+                0.0,
+                id="no-visible-target-keypoints",
+            ),
+        ],
+    )
+    def test_scores_single_pair(
+        self,
+        keypoints_true: np.ndarray,
+        keypoints_detection: np.ndarray,
+        area: float,
+        sigmas: list[float],
+        visible_true: npt.NDArray[np.bool_] | None,
+        expected_oks: float,
+    ) -> None:
+        """OKS of one target and detection pair follows distance and visibility."""
         oks = _keypoint_oks_batch(
             keypoints_true,
             keypoints_detection,
             area_true=np.array([area]),
-            sigmas=[sigma] * 3,
-            visible_true=visible,
+            sigmas=sigmas,
+            visible_true=visible_true,
         )
 
-        expected = (np.exp(-25.0 / (2 * area * (2 * sigma) ** 2)) + 1.0) / 2
-        assert oks == pytest.approx(np.array([[expected]]))
-
-    def test_non_finite_visible_keypoint_contributes_zero(self) -> None:
-        """A non-finite visible point scores zero while finite points still count."""
-        keypoints_true = np.array([[[0, 0], [10, 0]]], dtype=np.float32)
-        keypoints_detection = np.array([[[np.nan, 0], [10, 0]]], dtype=np.float32)
-
-        oks = _keypoint_oks_batch(
-            keypoints_true,
-            keypoints_detection,
-            area_true=np.array([50.0]),
-            sigmas=[0.1, 0.1],
-            visible_true=np.ones((1, 2), dtype=bool),
-        )
-
-        assert oks == pytest.approx(np.array([[0.5]]))
-
-    def test_target_without_visible_keypoints_has_zero_oks(self) -> None:
-        """A target with every keypoint unlabelled matches nothing."""
-        keypoints = np.array([[[0, 0], [10, 0], [5, 10]]], dtype=np.float32)
-
-        oks = _keypoint_oks_batch(
-            keypoints,
-            keypoints,
-            area_true=np.array([50.0]),
-            sigmas=[0.1, 0.1, 0.1],
-            visible_true=np.zeros((1, 3), dtype=bool),
-        )
-
-        assert oks == pytest.approx(np.array([[0.0]]))
+        assert oks == pytest.approx(np.array([[expected_oks]]))
 
     @pytest.mark.parametrize(
         "detection_xy",
@@ -289,8 +300,8 @@ class TestKeyPointOksBatch:
     ) -> None:
         """Without visible points, distance is measured to the expanded box.
 
-        The box `(0, 0, 10, 10)` expands to `[-10, 20] x [-10, 20]`, as in
-        `pycocotools` `computeOks`, and the mean runs over all keypoints.
+        The box `(0, 0, 10, 10)` expands to `[-10, 20] x [-10, 20]`, as in `pycocotools`
+        `computeOks`, and the mean runs over all keypoints.
         """
         keypoints_true = np.zeros((1, 3, 2), dtype=np.float32)
         area, sigma = 50.0, 0.1
@@ -337,19 +348,6 @@ class TestKeyPointOksBatch:
 
         assert with_box == pytest.approx(without_box)
 
-    def test_raises_for_invalid_box_shape(self) -> None:
-        """`xyxy_true` must hold one box per target."""
-        keypoints = np.zeros((1, 3, 2))
-
-        with pytest.raises(ValueError, match="xyxy_true"):
-            _keypoint_oks_batch(
-                keypoints,
-                keypoints,
-                area_true=np.array([1.0]),
-                sigmas=[0.1, 0.1, 0.1],
-                xyxy_true=np.zeros((2, 4)),
-            )
-
     @pytest.mark.parametrize(
         ("num_true", "num_detection"),
         [
@@ -383,62 +381,74 @@ class TestKeyPointOksBatch:
         )
         assert oks == pytest.approx(expected)
 
-    def test_raises_without_sigmas_for_non_coco_skeleton(self) -> None:
-        """Skeletons that are not 17 points long need explicit sigmas."""
-        keypoints = np.zeros((1, 5, 2))
-
-        with pytest.raises(ValueError, match="sigma"):
-            _keypoint_oks_batch(keypoints, keypoints, area_true=np.array([1.0]))
-
     @pytest.mark.parametrize(
-        "sigmas",
+        ("true_points", "detection_points", "options", "match"),
         [
-            pytest.param([0.1, 0.1], id="wrong-length"),
-            pytest.param([0.1, 0.0, 0.1], id="non-positive"),
-            pytest.param([0.1, np.inf, 0.1], id="infinite"),
-            pytest.param([0.1, np.nan, 0.1], id="nan"),
+            # `xyxy_true` must hold one box per target.
+            pytest.param(
+                3,
+                3,
+                {"sigmas": [0.1, 0.1, 0.1], "xyxy_true": np.zeros((2, 4))},
+                "xyxy_true",
+                id="box-shape",
+            ),
+            # Skeletons which are not 17 points long need explicit sigmas.
+            pytest.param(5, 5, {}, "sigma", id="missing-sigmas-for-non-coco"),
+            pytest.param(
+                3, 3, {"sigmas": [0.1, 0.1]}, "sigmas", id="sigmas-wrong-length"
+            ),
+            pytest.param(
+                3, 3, {"sigmas": [0.1, 0.0, 0.1]}, "sigmas", id="sigmas-non-positive"
+            ),
+            pytest.param(
+                3, 3, {"sigmas": [0.1, np.inf, 0.1]}, "sigmas", id="sigmas-infinite"
+            ),
+            pytest.param(
+                3, 3, {"sigmas": [0.1, np.nan, 0.1]}, "sigmas", id="sigmas-nan"
+            ),
+            # Targets and detections must share one skeleton.
+            pytest.param(
+                3,
+                4,
+                {"sigmas": [0.1, 0.1, 0.1]},
+                "shapes",
+                id="mismatched-keypoint-counts",
+            ),
+            # `area_true` must hold one area per target.
+            pytest.param(
+                3,
+                3,
+                {"area_true": np.ones(2), "sigmas": [0.1, 0.1, 0.1]},
+                "area_true",
+                id="area-shape",
+            ),
+            # `visible_true` must hold one flag per target keypoint.
+            pytest.param(
+                3,
+                3,
+                {
+                    "sigmas": [0.1, 0.1, 0.1],
+                    "visible_true": np.ones((1, 2), dtype=bool),
+                },
+                "visible_true",
+                id="visible-shape",
+            ),
         ],
     )
-    def test_raises_for_invalid_sigmas(self, sigmas: list[float]) -> None:
-        """Sigmas must hold one positive, finite value per keypoint."""
-        keypoints = np.zeros((1, 3, 2))
+    def test_raises_for_invalid_input(
+        self,
+        true_points: int,
+        detection_points: int,
+        options: dict[str, Any],
+        match: str,
+    ) -> None:
+        """Inputs inconsistent with one target skeleton and its sigmas are rejected."""
+        keypoints_true = np.zeros((1, true_points, 2))
+        keypoints_detection = np.zeros((1, detection_points, 2))
+        arguments = {"area_true": np.array([1.0]), **options}
 
-        with pytest.raises(ValueError, match="sigmas"):
-            _keypoint_oks_batch(
-                keypoints, keypoints, area_true=np.array([1.0]), sigmas=sigmas
-            )
-
-    def test_raises_for_mismatched_keypoint_counts(self) -> None:
-        """Targets and detections must share one skeleton."""
-        with pytest.raises(ValueError, match="shapes"):
-            _keypoint_oks_batch(
-                np.zeros((1, 3, 2)),
-                np.zeros((1, 4, 2)),
-                area_true=np.array([1.0]),
-                sigmas=[0.1, 0.1, 0.1],
-            )
-
-    def test_raises_for_invalid_area_shape(self) -> None:
-        """`area_true` must hold one area per target."""
-        keypoints = np.zeros((1, 3, 2))
-
-        with pytest.raises(ValueError, match="area_true"):
-            _keypoint_oks_batch(
-                keypoints, keypoints, area_true=np.ones(2), sigmas=[0.1, 0.1, 0.1]
-            )
-
-    def test_raises_for_invalid_visible_shape(self) -> None:
-        """`visible_true` must hold one flag per target keypoint."""
-        keypoints = np.zeros((1, 3, 2))
-
-        with pytest.raises(ValueError, match="visible_true"):
-            _keypoint_oks_batch(
-                keypoints,
-                keypoints,
-                area_true=np.array([1.0]),
-                sigmas=[0.1, 0.1, 0.1],
-                visible_true=np.ones((1, 2), dtype=bool),
-            )
+        with pytest.raises(ValueError, match=match):
+            _keypoint_oks_batch(keypoints_true, keypoints_detection, **arguments)
 
 
 def _triangle_key_points(
@@ -556,8 +566,8 @@ class TestKeyPointMeanAveragePrecision:
     ) -> None:
         """With a box, a prediction on a hidden target is ignored, not a false positive.
 
-        As in `pycocotools`, the hidden target is an ignore region in every size
-        bucket, whatever its area, so it is neither a miss nor a match.
+        As in `pycocotools`, the hidden target is an ignore region in every size bucket,
+        whatever its area, so it is neither a miss nor a match.
         """
         hidden_target = _triangle_key_points(
             offset=300.0, visible=np.zeros((1, 3), dtype=bool)
@@ -628,9 +638,9 @@ class TestKeyPointMeanAveragePrecision:
 
         The false positive sits in its own image, next to one with a match.
 
-        Its keypoints span a medium box, so without a box it is a medium false
-        positive. A large box moves it out of the medium bucket, as the
-        `bbox` of a COCO result entry does in `pycocotools`.
+        Its keypoints span a medium box, so without a box it is a medium false positive.
+        A large box moves it out of the medium bucket, as the `bbox` of a COCO result
+        entry does in `pycocotools`.
         """
         target = _triangle_key_points()
         target.data["area"] = np.array([5000.0])
@@ -717,27 +727,47 @@ class TestKeyPointMeanAveragePrecision:
 
         assert result.map50_95 == pytest.approx(1.0)
 
-    def test_raises_without_sigmas_for_non_coco_skeleton(self) -> None:
-        """A 3-point skeleton without sigmas is rejected on update."""
-        metric = KeyPointMeanAveragePrecision()
+    @pytest.mark.parametrize(
+        ("sigmas", "predictions", "targets", "match"),
+        [
+            # A 3-point skeleton without sigmas is rejected on update.
+            pytest.param(
+                None,
+                _triangle_key_points(confidence=0.9),
+                _triangle_key_points(),
+                "sigmas",
+                id="missing-sigmas-for-non-coco",
+            ),
+            # Every skeleton evaluated together must have the same keypoint count.
+            pytest.param(
+                TRIANGLE_SIGMAS,
+                _triangle_key_points(confidence=0.9),
+                KeyPoints(xy=np.zeros((1, 4, 2), dtype=np.float32)),
+                "same number of keypoints",
+                id="mixed-skeletons",
+            ),
+            # Predictions and targets must be given for the same images.
+            pytest.param(
+                TRIANGLE_SIGMAS,
+                [KeyPoints.empty()],
+                [KeyPoints.empty()] * 2,
+                "must be the same",
+                id="mismatched-image-counts",
+            ),
+        ],
+    )
+    def test_update_raises_for_incompatible_input(
+        self,
+        sigmas: list[float] | None,
+        predictions: KeyPoints | list[KeyPoints],
+        targets: KeyPoints | list[KeyPoints],
+        match: str,
+    ) -> None:
+        """Inputs which cannot be evaluated together are rejected on update."""
+        metric = KeyPointMeanAveragePrecision(sigmas=sigmas)
 
-        with pytest.raises(ValueError, match="sigmas"):
-            metric.update(_triangle_key_points(confidence=0.9), _triangle_key_points())
-
-    def test_raises_for_mixed_skeletons(self) -> None:
-        """Every skeleton evaluated together must have the same keypoint count."""
-        other_skeleton = KeyPoints(xy=np.zeros((1, 4, 2), dtype=np.float32))
-        metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
-
-        with pytest.raises(ValueError, match="same number of keypoints"):
-            metric.update(_triangle_key_points(confidence=0.9), other_skeleton)
-
-    def test_raises_for_mismatched_image_counts(self) -> None:
-        """Predictions and targets must be given for the same images."""
-        metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
-
-        with pytest.raises(ValueError, match="must be the same"):
-            metric.update([KeyPoints.empty()], [KeyPoints.empty()] * 2)
+        with pytest.raises(ValueError, match=match):
+            metric.update(predictions, targets)
 
 
 class TestKeyPointMeanAveragePrecisionTargetArea:
@@ -902,7 +932,7 @@ class TestKeyPointMeanAveragePrecisionMaxDetections:
             pytest.param(20, 0.0, id="match-at-rank-21-is-dropped"),
         ],
     )
-    def test_prediction_ranked_past_the_cap_is_dropped(
+    def test_prediction_ranked_past_cap_is_dropped(
         self, num_false_positives: int, expected_map: float
     ) -> None:
         """A match counts at rank 20 and is lost at rank 21.
@@ -1145,8 +1175,8 @@ class TestKeyPointMeanAveragePrecisionCategories:
     ) -> None:
         """Class-agnostic skeletons share class -1, or keep 0 when no input has IDs.
 
-        This mirrors `MeanAveragePrecision`, and an unlabelled target still matches
-        a labelled prediction in the mixed case.
+        This mirrors `MeanAveragePrecision`, and an unlabelled target still matches a
+        labelled prediction in the mixed case.
         """
         prediction = _triangle_key_points(confidence=0.9)
         prediction.class_id = prediction_class_id
@@ -1162,18 +1192,15 @@ class TestKeyPointMeanAveragePrecisionCategories:
         assert result.map50_95 == pytest.approx(1.0)
 
 
-class TestKeyPointMeanAveragePrecisionReset:
-    """`reset` discards everything stored by earlier updates."""
+def test_reset_clears_stored_data() -> None:
+    """After `reset`, earlier updates no longer contribute to the score."""
+    metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
+    metric.update(_triangle_key_points(confidence=0.9), _triangle_key_points())
 
-    def test_reset_clears_stored_data(self) -> None:
-        """After `reset`, earlier updates no longer contribute to the score."""
-        metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
-        metric.update(_triangle_key_points(confidence=0.9), _triangle_key_points())
+    metric.reset()
+    result = metric.update(KeyPoints.empty(), _triangle_key_points()).compute()
 
-        metric.reset()
-        result = metric.update(KeyPoints.empty(), _triangle_key_points()).compute()
-
-        assert result.map50_95 == pytest.approx(0.0)
+    assert result.map50_95 == pytest.approx(0.0)
 
 
 class TestKeyPointMeanAveragePrecisionResult:
@@ -1183,8 +1210,8 @@ class TestKeyPointMeanAveragePrecisionResult:
         """The summary prints three overall OKS lines, then medium and large.
 
         An exact match scores 1 overall and for the medium bucket its keypoints span,
-        and -1 for the large bucket, which holds no target. This is the example in
-        the `__str__` docstring.
+        and -1 for the large bucket, which holds no target. This is the example in the
+        `__str__` docstring.
         """
         result = _exact_match_result()
 

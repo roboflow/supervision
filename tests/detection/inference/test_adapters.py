@@ -1,0 +1,812 @@
+from contextlib import AbstractContextManager
+from contextlib import ExitStack as DoesNotRaise
+from typing import Any
+
+import numpy as np
+import pytest
+
+from supervision import _cv2 as cv2
+from supervision.config import CLASS_NAME_DATA_FIELD
+from supervision.detection.inference.adapters import (
+    extract_ultralytics_masks,
+    process_roboflow_result,
+)
+from supervision.detection.shapes.compact_mask import CompactMask
+
+
+class _FakeMasksData:
+    """Ultralytics-like mask tensor exposing shape and cpu().numpy()."""
+
+    def __init__(self, arr: np.ndarray) -> None:
+        self._arr = np.asarray(arr)
+        self.shape = self._arr.shape
+
+    def cpu(self) -> "_FakeMasksData":
+        return self
+
+    def numpy(self) -> np.ndarray:
+        return self._arr
+
+
+class _FakeMasks:
+    """Ultralytics-like masks container holding a data tensor."""
+
+    def __init__(self, data: _FakeMasksData) -> None:
+        self.data = data
+
+    def __bool__(self) -> bool:
+        return True
+
+
+class _FakeYOLOMaskResults:
+    """Minimal Ultralytics results exposing masks and orig_shape."""
+
+    def __init__(self, masks_arr: np.ndarray, orig_shape: tuple[int, int]) -> None:
+        self.masks = _FakeMasks(_FakeMasksData(masks_arr))
+        self.orig_shape = orig_shape
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.uint8])
+def test_extract_ultralytics_masks_thresholds_resized_proto_at_half(
+    dtype: type,
+) -> None:
+    """Resized proto masks threshold at 0.5, so interpolated edges don't dilate."""
+    orig_shape = (3, 3)
+    proto: np.ndarray = np.array([[[1.0, 1.0], [0.0, 0.0]]], dtype=dtype)
+    results = _FakeYOLOMaskResults(masks_arr=proto, orig_shape=orig_shape)
+
+    masks = extract_ultralytics_masks(results)
+
+    resized = cv2.resize(proto[0].astype(np.float32), (orig_shape[1], orig_shape[0]))
+    assert masks is not None
+    assert masks.dtype == bool
+    np.testing.assert_array_equal(masks[0], resized > 0.5)
+    # A naive `> 0` cast would flag the interpolated boundary row as True.
+    assert masks[0].sum() < int((resized > 0).sum())
+
+
+@pytest.mark.parametrize("portrait", [False, True])
+@pytest.mark.parametrize(
+    ("orig_shape", "inference_shape", "content_rows"),
+    [
+        pytest.param((333, 500), (448, 640), (11, 437), id="fractional-padding"),
+        pytest.param((332, 500), (448, 640), (11, 436), id="odd-padding"),
+        pytest.param((480, 640), (640, 640), (80, 560), id="integer-padding"),
+        pytest.param((320, 320), (640, 640), (0, 640), id="resize-without-padding"),
+        pytest.param((17, 19), (17, 19), (0, 17), id="original-resolution"),
+    ],
+)
+def test_preserves_content_geometry(
+    portrait: bool,
+    orig_shape: tuple[int, int],
+    inference_shape: tuple[int, int],
+    content_rows: tuple[int, int],
+) -> None:
+    """Foreground bands are scaled from content pixels, excluding padding."""
+    top, bottom = content_rows
+    content = np.zeros((bottom - top, inference_shape[1]), dtype=np.float32)
+    content[2:-2, 2:-2] = 1
+    content[5:9] = 0
+    proto = np.zeros((1, *inference_shape), dtype=np.float32)
+    proto[0, top:bottom] = content
+    if portrait:
+        proto = proto.transpose(0, 2, 1)
+        content = content.T
+        orig_shape = orig_shape[::-1]
+    expected = cv2.resize(content, (orig_shape[1], orig_shape[0])) > 0.5
+    results = _FakeYOLOMaskResults(masks_arr=proto, orig_shape=orig_shape)
+
+    actual = extract_ultralytics_masks(results)
+
+    assert actual is not None
+    np.testing.assert_array_equal(actual[0], expected)
+
+
+def _pred(
+    yx: tuple[float, float] = (1.5, 1.5),
+    size: tuple[float, float] = (2.0, 2.0),
+    confidence: float = 0.9,
+    class_id: int = 0,
+    class_name: str = "person",
+    **extra: Any,
+) -> dict[str, Any]:
+    """Build a minimal Roboflow prediction dict; `extra` adds/overrides fields."""
+    pred: dict[str, Any] = {
+        "x": yx[1],
+        "y": yx[0],
+        "width": size[0],
+        "height": size[1],
+        "confidence": confidence,
+        "class_id": class_id,
+        "class": class_name,
+    }
+    pred.update(extra)
+    return pred
+
+
+def _result(
+    *predictions: dict[str, Any],
+    img_w: int = 4,
+    img_h: int = 4,
+) -> dict[str, Any]:
+    """Wrap predictions in a Roboflow result envelope."""
+    return {
+        "predictions": list(predictions),
+        "image": {"width": img_w, "height": img_h},
+    }
+
+
+def _result_1k(*predictions: dict[str, Any]) -> dict[str, Any]:
+    """Wrap predictions in a 1000x1000 Roboflow result envelope."""
+    return _result(*predictions, img_w=1000, img_h=1000)
+
+
+TEST_MASK = np.zeros((1, 1000, 1000), dtype=bool)
+TEST_MASK[:, 300:351, 200:251] = True
+
+TEST_RLE_MASK = np.zeros((1, 4, 4), dtype=bool)
+TEST_RLE_MASK[0, 1:3, 1:3] = True
+
+TEST_RLE_NONCONTIGUOUS_MASK = np.zeros((1, 4, 4), dtype=bool)
+TEST_RLE_NONCONTIGUOUS_MASK[0, 0:2, 0:2] = True
+TEST_RLE_NONCONTIGUOUS_MASK[0, 3, 2:4] = True
+
+
+def _optional_array_equal(
+    actual: np.ndarray | None, expected: np.ndarray | None
+) -> bool:
+    """Compare two optional arrays, treating two ``None`` values as equal."""
+    if actual is None or expected is None:
+        return actual is None and expected is None
+    return np.array_equal(actual, expected)
+
+
+@pytest.mark.parametrize(
+    ("roboflow_result", "expected_result", "exception"),
+    [
+        (
+            {"predictions": [], "image": {"width": 1000, "height": 1000}},
+            (
+                np.empty((0, 4)),
+                np.empty(0),
+                np.empty(0),
+                None,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)},
+            ),
+            DoesNotRaise(),
+        ),  # empty result
+        (
+            _result_1k(_pred(yx=(300.0, 200.0), size=(50.0, 50.0))),
+            (
+                np.array([[175.0, 275.0, 225.0, 325.0]]),
+                np.array([0.9]),
+                np.array([0]),
+                None,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person"])},
+            ),
+            DoesNotRaise(),
+        ),  # single correct object detection result
+        (
+            _result_1k(
+                _pred(yx=(300.0, 200.0), size=(50.0, 50.0), tracker_id=1),
+                _pred(
+                    yx=(500.0, 500.0),
+                    size=(100.0, 100.0),
+                    confidence=0.8,
+                    class_id=7,
+                    class_name="truck",
+                    tracker_id=2,
+                ),
+            ),
+            (
+                np.array([[175.0, 275.0, 225.0, 325.0], [450.0, 450.0, 550.0, 550.0]]),
+                np.array([0.9, 0.8]),
+                np.array([0, 7]),
+                None,
+                np.array([1, 2]),
+                {CLASS_NAME_DATA_FIELD: np.array(["person", "truck"])},
+            ),
+            DoesNotRaise(),
+        ),  # two correct object detection result
+        (
+            _result_1k(
+                _pred(
+                    yx=(300.0, 200.0),
+                    size=(50.0, 50.0),
+                    points=[],
+                    tracker_id=None,
+                ),
+            ),
+            (
+                np.array([[175.0, 275.0, 225.0, 325.0]]),
+                np.array([0.9]),
+                np.array([0]),
+                None,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person"])},
+            ),
+            DoesNotRaise(),
+        ),  # single invalid polygon result with no points falls back to box-only
+        (
+            _result_1k(
+                _pred(
+                    yx=(300.0, 200.0),
+                    size=(50.0, 50.0),
+                    points=[{"x": 200.0, "y": 300.0}, {"x": 250.0, "y": 300.0}],
+                ),
+            ),
+            (
+                np.array([[175.0, 275.0, 225.0, 325.0]]),
+                np.array([0.9]),
+                np.array([0]),
+                None,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person"])},
+            ),
+            DoesNotRaise(),
+        ),  # single invalid polygon result with too few points falls back to box-only
+        (
+            _result_1k(
+                _pred(
+                    yx=(300.0, 200.0),
+                    size=(50.0, 50.0),
+                    points=[
+                        {"x": 200.0, "y": 300.0},
+                        {"x": 250.0, "y": 300.0},
+                        {"x": 250.0, "y": 350.0},
+                        {"x": 200.0, "y": 350.0},
+                    ],
+                ),
+            ),
+            (
+                np.array([[175.0, 275.0, 225.0, 325.0]]),
+                np.array([0.9]),
+                np.array([0]),
+                TEST_MASK,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person"])},
+            ),
+            DoesNotRaise(),
+        ),  # single incorrect instance segmentation result with no enough points
+        (
+            _result_1k(
+                _pred(
+                    yx=(300.0, 200.0),
+                    size=(50.0, 50.0),
+                    points=[
+                        {"x": 200.0, "y": 300.0},
+                        {"x": 250.0, "y": 300.0},
+                        {"x": 250.0, "y": 350.0},
+                        {"x": 200.0, "y": 350.0},
+                    ],
+                ),
+                _pred(
+                    yx=(500.0, 500.0),
+                    size=(100.0, 100.0),
+                    confidence=0.8,
+                    class_id=7,
+                    class_name="truck",
+                    points=[],
+                ),
+            ),
+            (
+                np.array([[175.0, 275.0, 225.0, 325.0], [450.0, 450.0, 550.0, 550.0]]),
+                np.array([0.9, 0.8]),
+                np.array([0, 7]),
+                None,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person", "truck"])},
+            ),
+            DoesNotRaise(),
+        ),  # mixed valid polygon and invalid polygon keeps boxes and drops masks
+        (
+            _result(_pred(rle={"size": [4, 4], "counts": "52203"})),
+            (
+                np.array([[0.5, 0.5, 2.5, 2.5]]),
+                np.array([0.9]),
+                np.array([0]),
+                TEST_RLE_MASK,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person"])},
+            ),
+            DoesNotRaise(),
+        ),  # single RLE prediction with compressed string counts
+        (
+            _result(
+                _pred(
+                    yx=(2.0, 2.0),
+                    size=(4.0, 4.0),
+                    confidence=0.85,
+                    class_id=1,
+                    class_name="cat",
+                    rle={"size": [4, 4], "counts": "02203ON0"},
+                )
+            ),
+            (
+                np.array([[0.0, 0.0, 4.0, 4.0]]),
+                np.array([0.85]),
+                np.array([1]),
+                TEST_RLE_NONCONTIGUOUS_MASK,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["cat"])},
+            ),
+            DoesNotRaise(),
+        ),  # single RLE prediction with non-contiguous mask
+        (
+            _result(_pred(rle={"size": [4, 4], "counts": "52203"}, tracker_id=5)),
+            (
+                np.array([[0.5, 0.5, 2.5, 2.5]]),
+                np.array([0.9]),
+                np.array([0]),
+                TEST_RLE_MASK,
+                np.array([5]),
+                {CLASS_NAME_DATA_FIELD: np.array(["person"])},
+            ),
+            DoesNotRaise(),
+        ),  # RLE prediction with tracker_id
+        (
+            _result(_pred(rle_mask={"size": [4, 4], "counts": "52203"})),
+            (
+                np.array([[0.5, 0.5, 2.5, 2.5]]),
+                np.array([0.9]),
+                np.array([0]),
+                TEST_RLE_MASK,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person"])},
+            ),
+            DoesNotRaise(),
+        ),  # single RLE prediction with compressed string counts under rle_mask key
+        (
+            _result(_pred(rle="bad_string")),
+            (
+                np.array([[0.5, 0.5, 2.5, 2.5]]),
+                np.array([0.9]),
+                np.array([0]),
+                None,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person"])},
+            ),
+            DoesNotRaise(),
+        ),  # malformed RLE payload should fall through to box-only detection
+        (
+            _result(_pred(rle={"size": [4, 4]})),
+            (
+                np.array([[0.5, 0.5, 2.5, 2.5]]),
+                np.array([0.9]),
+                np.array([0]),
+                None,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person"])},
+            ),
+            DoesNotRaise(),
+        ),  # RLE dict missing counts falls through to box-only detection
+        (
+            _result(_pred(rle={"size": [4, 4], "counts": "!"})),
+            (
+                np.array([[0.5, 0.5, 2.5, 2.5]]),
+                np.array([0.9]),
+                np.array([0]),
+                None,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person"])},
+            ),
+            DoesNotRaise(),
+        ),  # malformed compressed counts falls through to box-only detection
+        (
+            _result(
+                _pred(rle={"size": [4, 4], "counts": "52203"}),
+                _pred(yx=(3.0, 3.0), confidence=0.8, class_id=1, class_name="car"),
+            ),
+            (
+                np.array([[0.5, 0.5, 2.5, 2.5], [2.0, 2.0, 4.0, 4.0]]),
+                np.array([0.9, 0.8]),
+                np.array([0, 1]),
+                # Mixed-modality batch: only a subset carries masks.
+                # All masks dropped to preserve xyxy alignment (mirrors
+                # the tracker_id mixed-batch handling).
+                None,
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person", "car"])},
+            ),
+            DoesNotRaise(),
+        ),  # mixed RLE + box-only batch — masks dropped to preserve xyxy alignment
+        pytest.param(
+            _result(
+                _pred(tracker_id=7),
+                _pred(yx=(3.0, 3.0), confidence=0.8, class_id=1, class_name="car"),
+            ),
+            (
+                np.array([[0.5, 0.5, 2.5, 2.5], [2.0, 2.0, 4.0, 4.0]]),
+                np.array([0.9, 0.8]),
+                np.array([0, 1]),
+                None,
+                # tracker_id is None when only some detections carry one, rather
+                # than an array misaligned with xyxy that would raise ValueError.
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person", "car"])},
+            ),
+            DoesNotRaise(),
+            id="mixed_tracker_id_batch_drops_to_none",
+        ),
+        pytest.param(
+            _result(
+                _pred(),
+                _pred(yx=(3.0, 3.0), confidence=0.8, class_id=1, class_name="car"),
+            ),
+            (
+                np.array([[0.5, 0.5, 2.5, 2.5], [2.0, 2.0, 4.0, 4.0]]),
+                np.array([0.9, 0.8]),
+                np.array([0, 1]),
+                None,
+                # None not in tracker_ids prevents np.array([None, None], dtype=int64)
+                None,
+                {CLASS_NAME_DATA_FIELD: np.array(["person", "car"])},
+            ),
+            DoesNotRaise(),
+            id="all_absent_tracker_id_no_raise",
+        ),
+    ],
+)
+def test_process_roboflow_result(
+    roboflow_result: dict[str, Any],
+    expected_result: tuple[
+        np.ndarray,
+        np.ndarray,
+        np.ndarray,
+        np.ndarray | None,
+        np.ndarray | None,
+        dict[str, Any],
+    ],
+    exception: AbstractContextManager[object],
+) -> None:
+    """Roboflow API results are parsed into boxes, scores, ids, masks and data."""
+    with exception:
+        result = process_roboflow_result(roboflow_result=roboflow_result)
+        assert np.array_equal(result[0], expected_result[0])
+        assert np.array_equal(result[1], expected_result[1])
+        assert np.array_equal(result[2], expected_result[2])
+        assert _optional_array_equal(result[3], expected_result[3])
+        assert _optional_array_equal(result[4], expected_result[4])
+        for key, value in result[5].items():
+            expected_value = expected_result[5][key]
+            if isinstance(value, np.ndarray):
+                assert np.array_equal(value, expected_value), (
+                    f"Mismatch in arrays for key {key}"
+                )
+                assert value.dtype == expected_value.dtype, (
+                    f"dtype mismatch for key {key}: "
+                    f"got {value.dtype}, "
+                    f"expected {expected_value.dtype}"
+                )
+            else:
+                assert value == expected_value, (
+                    f"Mismatch in non-array data for key {key}"
+                )
+
+
+def test_process_roboflow_result_compact_masks_returns_compact_mask() -> None:
+    """compact_masks=True should return CompactMask for valid RLE predictions."""
+    roboflow_result = _result(_pred(rle={"size": [4, 4], "counts": "52203"}))
+
+    result = process_roboflow_result(
+        roboflow_result=roboflow_result, compact_masks=True
+    )
+
+    assert isinstance(result[3], CompactMask)
+    np.testing.assert_array_equal(result[3].to_dense(), TEST_RLE_MASK)
+
+
+@pytest.mark.parametrize(
+    "roboflow_result",
+    [
+        # RLE is 2x2 under `rle`; the compact path keeps the dense resize behaviour.
+        pytest.param(
+            _result(
+                _pred(
+                    yx=(2.0, 2.0),
+                    size=(4.0, 4.0),
+                    rle={"size": [2, 2], "counts": [0, 4]},
+                )
+            ),
+            id="rle-size-mismatch",
+        ),
+        # RLE is 2x2; image is 4x4, so the compact path resizes it to the image grid.
+        pytest.param(
+            _result(
+                _pred(
+                    yx=(2.0, 2.0),
+                    size=(4.0, 4.0),
+                    rle_mask={"size": [2, 2], "counts": [0, 4]},
+                )
+            ),
+            id="rle-mask-key-size-mismatch",
+        ),
+        # A valid `rle_mask` is used when `rle` is present but invalid.
+        pytest.param(
+            _result(
+                _pred(rle={"foo": "bar"}, rle_mask={"size": [4, 4], "counts": "52203"})
+            ),
+            id="rle-mask-fallback-for-invalid-rle",
+        ),
+    ],
+)
+def test_process_roboflow_result_compact_masks_match_dense_masks(
+    roboflow_result: dict[str, Any],
+) -> None:
+    """Compact RLE decoding yields the same pixels as the dense path."""
+    dense_result = process_roboflow_result(roboflow_result=roboflow_result)
+
+    compact_result = process_roboflow_result(
+        roboflow_result=roboflow_result, compact_masks=True
+    )
+
+    assert isinstance(dense_result[3], np.ndarray)
+    assert isinstance(compact_result[3], CompactMask)
+    np.testing.assert_array_equal(compact_result[3].to_dense(), dense_result[3])
+
+
+def test_process_roboflow_result_compact_masks_invalid_rle_is_box_only() -> None:
+    """compact_masks=True should keep malformed RLE fallback behavior."""
+    roboflow_result = _result(_pred(rle={"size": [4, 4], "counts": "!"}))
+
+    result = process_roboflow_result(
+        roboflow_result=roboflow_result, compact_masks=True
+    )
+
+    assert result[3] is None
+    np.testing.assert_array_equal(result[0], np.array([[0.5, 0.5, 2.5, 2.5]]))
+
+
+def test_process_roboflow_result_compact_masks_overflow_rle_is_box_only() -> None:
+    """compact_masks=True should not leak OverflowError from invalid counts."""
+    roboflow_result = _result(_pred(rle={"size": [4, 4], "counts": [2**31]}))
+
+    result = process_roboflow_result(
+        roboflow_result=roboflow_result, compact_masks=True
+    )
+
+    assert result[3] is None
+    np.testing.assert_array_equal(result[0], np.array([[0.5, 0.5, 2.5, 2.5]]))
+
+
+def test_process_roboflow_result_compact_masks_partial_failure_drops_all_masks() -> (
+    None
+):
+    """One invalid RLE in a two-prediction batch drops all masks but keeps both xyxy."""
+    roboflow_result = _result(
+        _pred(rle={"size": [4, 4], "counts": "52203"}),  # valid: sum == 16
+        _pred(rle={"size": [4, 4], "counts": [1, 2, 3]}),  # invalid: sum == 6, not 16
+    )
+
+    result = process_roboflow_result(
+        roboflow_result=roboflow_result, compact_masks=True
+    )
+
+    # Mixed-modality: one mask decoded, one failed → all masks dropped for alignment.
+    assert result[3] is None
+    # Both detections preserved in xyxy.
+    assert result[0].shape == (2, 4)
+
+
+def test_process_roboflow_result_invalid_polygon_is_box_only(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Predictions with fewer than three polygon points are kept as box-only."""
+    roboflow_result = _result(_pred(points=[{"x": 1, "y": 1}, {"x": 2, "y": 2}]))
+
+    with caplog.at_level("WARNING"):
+        xyxy, confidence, class_id, masks, tracker_ids, data = process_roboflow_result(
+            roboflow_result=roboflow_result
+        )
+
+    np.testing.assert_array_equal(xyxy, np.array([[0.5, 0.5, 2.5, 2.5]]))
+    np.testing.assert_array_equal(confidence, np.array([0.9]))
+    np.testing.assert_array_equal(class_id, np.array([0]))
+    assert masks is None
+    assert tracker_ids is None
+    np.testing.assert_array_equal(data[CLASS_NAME_DATA_FIELD], np.array(["person"]))
+    assert "fewer than 3 points" in caplog.text
+
+    compact_result = process_roboflow_result(
+        roboflow_result=roboflow_result, compact_masks=True
+    )
+    np.testing.assert_array_equal(compact_result[0], xyxy)
+    assert compact_result[3] is None
+
+
+def test_polygon_prediction_compact_masks_true() -> None:
+    """Polygon prediction with compact_masks=True returns a CompactMask."""
+    roboflow_result = _result(
+        _pred(
+            yx=(2.5, 2.5),
+            size=(4.0, 4.0),
+            confidence=0.75,
+            class_name="dog",
+            points=[
+                {"x": 1, "y": 1},
+                {"x": 4, "y": 1},
+                {"x": 4, "y": 4},
+                {"x": 1, "y": 4},
+            ],
+        ),
+        img_w=6,
+        img_h=6,
+    )
+    _, _, _, masks, _, _ = process_roboflow_result(roboflow_result, compact_masks=True)
+
+    assert isinstance(masks, CompactMask)
+    assert len(masks) == 1
+
+
+@pytest.mark.parametrize(
+    ("points", "expected_offset", "expected_crop_shape"),
+    [
+        pytest.param(
+            [(10, 20), (40, 20), (40, 30), (10, 30)],
+            [10, 20],
+            (11, 31),
+            id="inside-image",
+        ),
+        pytest.param(
+            [(-5, -5), (8, -5), (8, 6), (-5, 6)],
+            [0, 0],
+            (7, 9),
+            id="crosses-top-left-corner",
+        ),
+        pytest.param(
+            [(40, 50), (70, 50), (70, 70), (40, 70)],
+            [40, 50],
+            (10, 24),
+            id="crosses-bottom-right-corner",
+        ),
+    ],
+)
+def test_polygon_prediction_compact_mask_is_cropped_to_polygon(
+    points: list[tuple[int, int]],
+    expected_offset: list[int],
+    expected_crop_shape: tuple[int, int],
+) -> None:
+    """A compact polygon mask covers the polygon's own box, not the whole image."""
+    roboflow_result = _result(
+        _pred(points=[{"x": x, "y": y} for x, y in points]),
+        img_w=64,
+        img_h=60,
+    )
+
+    _, _, _, masks, _, _ = process_roboflow_result(roboflow_result, compact_masks=True)
+
+    assert isinstance(masks, CompactMask)
+    assert masks.offsets[0].tolist() == expected_offset
+    assert masks.crop(0).shape == expected_crop_shape
+
+
+def test_polygon_prediction_compact_masks_match_dense_masks() -> None:
+    """Compact polygon masks hold the same pixels as dense ones, at the borders too."""
+    rng = np.random.default_rng(0)
+    predictions = []
+    for _ in range(25):
+        center_x, center_y = rng.uniform(-10, 74), rng.uniform(-10, 70)
+        radius = rng.uniform(2, 20)
+        angles = np.sort(rng.uniform(0, 2 * np.pi, rng.integers(3, 12)))
+        points = [
+            {"x": center_x + radius * np.cos(a), "y": center_y + radius * np.sin(a)}
+            for a in angles
+        ]
+        predictions.append(_pred(points=points))
+    roboflow_result = _result(*predictions, img_w=64, img_h=60)
+
+    _, _, _, compact, _, _ = process_roboflow_result(
+        roboflow_result, compact_masks=True
+    )
+    _, _, _, dense, _, _ = process_roboflow_result(roboflow_result)
+
+    assert isinstance(compact, CompactMask)
+    np.testing.assert_array_equal(compact.to_dense(), dense)
+
+
+@pytest.mark.parametrize("compact_masks", [False, True])
+def test_polygon_prediction_rounds_decimal_vertices(compact_masks: bool) -> None:
+    """Sub-pixel polygon vertices are rounded to the nearest pixel, not truncated."""
+    roboflow_result = _result(
+        _pred(
+            yx=(5.1, 5.1),
+            size=(5.0, 5.0),
+            points=[
+                {"x": 2.6, "y": 2.6},
+                {"x": 7.6, "y": 2.6},
+                {"x": 7.6, "y": 7.6},
+                {"x": 2.6, "y": 7.6},
+            ],
+        ),
+        img_w=12,
+        img_h=12,
+    )
+    expected_mask = np.zeros((1, 12, 12), dtype=bool)
+    expected_mask[0, 3:9, 3:9] = True
+
+    _, _, _, masks, _, _ = process_roboflow_result(
+        roboflow_result, compact_masks=compact_masks
+    )
+
+    assert masks is not None
+    dense_masks = masks.to_dense() if isinstance(masks, CompactMask) else masks
+    np.testing.assert_array_equal(dense_masks, expected_mask)
+
+
+@pytest.mark.parametrize("vertex", [float("nan"), float("inf")])
+def test_polygon_prediction_rejects_non_finite_vertex(vertex: float) -> None:
+    """A polygon vertex that is not a finite number is rejected with a clear error."""
+    roboflow_result = _result(
+        _pred(
+            yx=(5.1, 5.1),
+            size=(5.0, 5.0),
+            points=[
+                {"x": 2.6, "y": 2.6},
+                {"x": vertex, "y": 2.6},
+                {"x": 7.6, "y": 7.6},
+                {"x": 2.6, "y": 7.6},
+            ],
+        ),
+        img_w=12,
+        img_h=12,
+    )
+
+    with pytest.raises(ValueError, match="has a vertex that is not a finite number"):
+        process_roboflow_result(roboflow_result)
+
+
+def test_box_only_compact_masks_true_returns_none_mask() -> None:
+    """Box-only predictions with compact_masks=True yield None mask."""
+    roboflow_result = _result(
+        _pred(yx=(2.0, 2.0), size=(3.0, 3.0), class_name="cat"),
+        img_w=5,
+        img_h=5,
+    )
+    _, _, _, masks, _, _ = process_roboflow_result(roboflow_result, compact_masks=True)
+
+    assert masks is None
+
+
+def test_rle_size_mismatch_resizes_dense_mask() -> None:
+    """Dense path resizes mask when RLE size differs from image dimensions."""
+    # counts=[0, 4]: 0 False runs then 4 True runs — all-True 2x2 mask.
+    # Image is 4x4, so cv2.resize must expand the decoded 2x2 to 4x4.
+    roboflow_result = _result(
+        _pred(
+            yx=(2.0, 2.0),
+            size=(4.0, 4.0),
+            class_name="cat",
+            rle_mask={"size": [2, 2], "counts": [0, 4]},
+        )
+    )
+    _, _, _, masks, _, _ = process_roboflow_result(roboflow_result, compact_masks=False)
+
+    assert masks is not None
+    assert masks.shape == (1, 4, 4)
+    assert masks[0].sum() > 0
+
+
+def test_process_roboflow_result_compact_masks_batch_retry_logs_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Batch RLE failure triggers per-prediction retry; mixed-modality drops masks."""
+    import logging
+
+    roboflow_result = _result(
+        _pred(rle={"size": [4, 4], "counts": "52203"}),
+        _pred(rle={"size": [4, 4], "counts": "52203"}),
+        # sum=6 != 16 — triggers batch failure → per-prediction retry
+        _pred(rle={"size": [4, 4], "counts": [1, 2, 3]}),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        result = process_roboflow_result(
+            roboflow_result=roboflow_result, compact_masks=True
+        )
+
+    # Batch call fails, per-prediction retry produces 2/3 decoded → mixed-modality drop.
+    assert "Batch compact RLE decode failed" in caplog.text
+    assert result[3] is None
+    assert result[0].shape == (3, 4)
