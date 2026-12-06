@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Count objects entering a polygon zone in images and video using supervision's PolygonZone — measure throughput and density in any region.">
+        <meta name="description" content="Count objects inside a polygon zone in images and video using supervision's PolygonZone — measure occupancy and density in any region.">
       
       
         <meta name="author" content="Roboflow">
@@ -182,7 +182,7 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "name": "Count in Zone",
-  "description": "Count objects entering a polygon zone in images and video using supervision\u0027s PolygonZone \u2014 measure throughput and density in any region.",
+  "description": "Count objects inside a polygon zone in images and video using supervision\u0027s PolygonZone \u2014 measure occupancy and density in any region.",
   "url": "https://supervision.roboflow.com/latest/how_to/count_in_zone/",
   "publisher": {
     "@type": "Organization",
@@ -207,7 +207,7 @@
   "dateModified": "2026-11-12",
   
   
-  "articleBody": "Count objects entering a polygon zone in images and video using supervision\u0027s PolygonZone \u2014 measure throughput and density in any region.",
+  "articleBody": "Count objects inside a polygon zone in images and video using supervision\u0027s PolygonZone \u2014 measure occupancy and density in any region.",
   "speakable": {
     "@type": "SpeakableSpecification",
     "cssSelector": [".md-content h1", ".md-content h2", ".md-typeset > p"]
@@ -228,7 +228,7 @@
       "name": "How do I count in zone with supervision?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Count objects entering a polygon zone in images and video using supervision\u0027s PolygonZone \u2014 measure throughput and density in any region."
+        "text": "Count objects inside a polygon zone in images and video using supervision\u0027s PolygonZone \u2014 measure occupancy and density in any region."
       }
     }
   ]
@@ -263,7 +263,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Supervision" />
 <meta property="og:title" content="Count in Zone" />
-<meta property="og:description" content="Count objects entering a polygon zone in images and video using supervision's PolygonZone — measure throughput and density in any region." />
+<meta property="og:description" content="Count objects inside a polygon zone in images and video using supervision's PolygonZone — measure occupancy and density in any region." />
 <meta property="og:url" content="https://supervision.roboflow.com/latest/how_to/count_in_zone/" />
 <meta property="og:image" content="https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png" />
 <meta property="og:image:alt" content="Supervision computer vision Python library by Roboflow" />
@@ -273,7 +273,7 @@
 <meta name="twitter:site" content="@roboflow" />
 <meta name="twitter:creator" content="@roboflow" />
 <meta name="twitter:title" content="Count in Zone" />
-<meta name="twitter:description" content="Count objects entering a polygon zone in images and video using supervision's PolygonZone — measure throughput and density in any region." />
+<meta name="twitter:description" content="Count objects inside a polygon zone in images and video using supervision's PolygonZone — measure occupancy and density in any region." />
 <meta name="twitter:image" content="https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png" />
 <meta name="twitter:image:alt" content="Supervision computer vision Python library by Roboflow" />
 <meta name="twitter:image:width" content="1200" />
@@ -1338,10 +1338,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
-  <a href="#can-i-count-objects-crossing-a-line-instead-of-entering-a-zone" class="md-nav__link">
+  <a href="#can-i-count-objects-crossing-a-line-instead-of-objects-inside-a-zone" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Can I count objects crossing a line instead of entering a zone?
+        Can I count objects crossing a line instead of objects inside a zone?
       
     </span>
   </a>
@@ -3661,10 +3661,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
-  <a href="#can-i-count-objects-crossing-a-line-instead-of-entering-a-zone" class="md-nav__link">
+  <a href="#can-i-count-objects-crossing-a-line-instead-of-objects-inside-a-zone" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Can I count objects crossing a line instead of entering a zone?
+        Can I count objects crossing a line instead of objects inside a zone?
       
     </span>
   </a>
@@ -3739,16 +3739,15 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Create an RF-DETR model instance and download the source video. The model will process each frame during inference. A shared color palette ensures consistent zone coloring throughout the output video.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRMedium</span>
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="kn">from</span><span class="w"> </span><span class="nn">supervision.assets</span><span class="w"> </span><span class="kn">import</span> <span class="n">VideoAssets</span><span class="p">,</span> <span class="n">download_assets</span>
-</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>
-</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRMedium</span><span class="p">()</span>
-</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>
-</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">VIDEO</span> <span class="o">=</span> <span class="n">download_assets</span><span class="p">(</span><span class="n">VideoAssets</span><span class="o">.</span><span class="n">VEHICLES_2</span><span class="p">)</span>
-</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>
-</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="n">colors</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">ColorPalette</span><span class="o">.</span><span class="n">DEFAULT</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRMedium</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">supervision.assets</span><span class="w"> </span><span class="kn">import</span> <span class="n">VideoAssets</span><span class="p">,</span> <span class="n">download_assets</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRMedium</span><span class="p">()</span>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="n">VIDEO</span> <span class="o">=</span> <span class="n">download_assets</span><span class="p">(</span><span class="n">VideoAssets</span><span class="o">.</span><span class="n">VEHICLES_2</span><span class="p">)</span>
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="n">colors</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">ColorPalette</span><span class="o">.</span><span class="n">DEFAULT</span>
 </span></code></pre></div>
 <h2 id="calculate-coordinates">Calculate Coordinates<a class="headerlink" href="#calculate-coordinates" title="Permanent link">&para;</a></h2>
 <p>To count objects in a zone, you need to know the coordinates where you want to draw the zone.</p>
@@ -3759,7 +3758,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">frame</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">iterator</span><span class="p">)</span>
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">cv2</span><span class="o">.</span><span class="n">imwrite</span><span class="p">(</span><span class="s2">&quot;first_frame.png&quot;</span><span class="p">,</span> <span class="n">frame</span><span class="p">)</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">sv</span><span class="o">.</span><span class="n">cv2_to_pillow</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">&quot;first_frame.png&quot;</span><span class="p">)</span>
 </span></code></pre></div>
 <p>PolygonZone will give you NumPy arrays that you can use with supervision to count objects in zones.</p>
 <video width="100%" loop muted autoplay>
@@ -3795,7 +3794,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-4-18"><a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a><span class="p">]</span>
 </span></code></pre></div>
 <h2 id="run-inference">Run Inference<a class="headerlink" href="#run-inference" title="Permanent link">&para;</a></h2>
-<p>We can run inference on a video using the <a href="https://supervision.roboflow.com/utils/video/#process_video">sv.process_video</a> function. This function accepts a callback that runs inference on each frame and compiles the results into a video.</p>
+<p>We can run inference on a video using the <a href="../../utils/video/#supervision.video.process.process_video">sv.process_video</a> function. This function accepts a callback that runs inference on each frame and compiles the results into a video.</p>
 <p>Below, we can call our RF-DETR model, annotate predictions and zones, then save the results to a file called <code>result.mp4</code>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">process_frame</span><span class="p">(</span><span class="n">frame</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">i</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="n">detections</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">frame</span><span class="p">[:,</span> <span class="p">:,</span> <span class="p">::</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
@@ -3840,10 +3839,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="frequently-asked-questions">Frequently Asked Questions<a class="headerlink" href="#frequently-asked-questions" title="Permanent link">&para;</a></h2>
 <h3 id="how-do-i-count-objects-in-a-zone-with-supervision">How do I count objects in a zone with supervision?<a class="headerlink" href="#how-do-i-count-objects-in-a-zone-with-supervision" title="Permanent link">&para;</a></h3>
 <p>Create <code>sv.PolygonZone</code> with a polygon defining your region. Call <code>zone.trigger(detections)</code> on each frame — it returns a mask of detections inside the zone.</p>
-<h3 id="can-i-count-objects-crossing-a-line-instead-of-entering-a-zone">Can I count objects crossing a line instead of entering a zone?<a class="headerlink" href="#can-i-count-objects-crossing-a-line-instead-of-entering-a-zone" title="Permanent link">&para;</a></h3>
+<h3 id="can-i-count-objects-crossing-a-line-instead-of-objects-inside-a-zone">Can I count objects crossing a line instead of objects inside a zone?<a class="headerlink" href="#can-i-count-objects-crossing-a-line-instead-of-objects-inside-a-zone" title="Permanent link">&para;</a></h3>
 <p>Yes. Use <code>sv.LineZone</code> — define a start and end point. <code>zone.trigger(detections)</code> returns a tuple of two boolean arrays, <code>(crossed_in, crossed_out)</code>, indicating which detections crossed the line in each direction. <code>LineZone</code> requires <code>detections.tracker_id</code>; run a tracker first so the same object can be matched across frames.</p>
 <h3 id="can-i-combine-zone-counting-with-tracking">Can I combine zone counting with tracking?<a class="headerlink" href="#can-i-combine-zone-counting-with-tracking" title="Permanent link">&para;</a></h3>
-<p>Yes. You can pass tracker IDs from <code>ByteTrackTracker</code> (external <code>trackers</code> package; <code>sv.ByteTrack</code> was removed as of <code>supervision-0.31.0</code>) alongside your detections, but <code>sv.PolygonZone</code> still evaluates the zone on each frame and reports which objects are currently inside it. If you want to count each object only once when it first enters the zone, first discard unconfirmed detections with <code>detections = detections[detections.tracker_id != -1]</code>, then call <code>mask = zone.trigger(detections)</code> and update your set from <code>detections.tracker_id[mask]</code>. Use a dedicated entry/crossing counting tool such as <code>sv.LineZone</code> when it better matches your use case.</p>
+<p>Yes. You can pass tracker IDs from <code>ByteTrackTracker</code> (external <code>trackers</code> package; <code>sv.ByteTrack</code> was removed as of <code>supervision-0.31.0</code>) alongside your detections, but <code>sv.PolygonZone</code> still evaluates the zone on each frame and reports which objects are currently inside it. To count entries into the zone, read <code>zone.in_count</code> (<code>supervision&gt;=0.32.0</code>) after calling <code>zone.trigger(detections)</code> on every frame; <code>zone.out_count</code> counts exits. Both need <code>detections.tracker_id</code>, and an object first seen inside has not entered. If you instead want every distinct object that was ever inside, including those first seen there, discard unconfirmed detections with <code>detections = detections[detections.tracker_id != -1]</code>, then call <code>mask = zone.trigger(detections)</code> and update a set from <code>detections.tracker_id[mask]</code>.</p>
 <h2 id="author">Author<a class="headerlink" href="#author" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="https://github.com/SkalskiP">Piotr Skalski</a> — Computer Vision Engineer, Roboflow</li>
@@ -3870,7 +3869,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 12, 2026 14:31:38 UTC">November 12, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
   </span>
 
     
@@ -3898,9 +3897,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/kari-pikkarainen" class="md-author" title="@kari-pikkarainen">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/154351964?v=4&size=72" alt="kari-pikkarainen">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -3908,9 +3907,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/kari-pikkarainen" class="md-author" title="@kari-pikkarainen">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/154351964?v=4&size=72" alt="kari-pikkarainen">
         </a>
       
         <a href="https://github.com/capjamesg" class="md-author" title="@capjamesg">

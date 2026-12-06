@@ -4589,7 +4589,7 @@ os.mkdir(FRAMES_DIR)</div>
 <span class="n">frames_generator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_video_frames_generator</span><span class="p">(</span><span class="n">VIDEO_PATH</span><span class="p">)</span>
 
 <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">frame</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">frames_generator</span><span class="p">):</span>
-  <span class="n">img</span> <span class="o">=</span> <span class="n">Image</span><span class="o">.</span><span class="n">fromarray</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span>
+  <span class="n">img</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">cv2_to_pillow</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span>
   <span class="n">img</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">FRAMES_DIR</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">.jpg"</span><span class="p">)</span>
 
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Saved frames to </span><span class="si">{</span><span class="n">FRAMES_DIR</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
@@ -4600,7 +4600,7 @@ from PIL import Image
 frames_generator = sv.get_video_frames_generator(VIDEO_PATH)
 
 for i, frame in enumerate(frames_generator):
-  img = Image.fromarray(frame)
+  img = sv.cv2_to_pillow(frame)
   img.save(f"{FRAMES_DIR}/{i}.jpg")
 
 print(f"Saved frames to {FRAMES_DIR}")</div>
@@ -5058,7 +5058,7 @@ zones = [
 <li><a href="https://supervision.roboflow.com/detection/tools/inference_slicer/?ref=blog.roboflow.com">InferenceSlicer</a>: A helper utility to run SAHI on our model</li>
 <li><a href="https://supervision.roboflow.com/annotators/?ref=blog.roboflow.com#triangleannotator">TriangleAnnotator</a>: To help visualize the locations of the vehicles</li>
 <li><a href="https://supervision.roboflow.com/annotators/?ref=blog.roboflow.com#heatmapannotator">HeatMapAnnotator</a>: To generate heatmaps so we can identify our busiest areas</li>
-<li><a href="https://supervision.roboflow.com/detection/tools/polygon_zone/?ref=blog.roboflow.com#polygonzone">PolygonZone</a>, <a href="https://supervision.roboflow.com/detection/tools/polygon_zone/?ref=blog.roboflow.com#polygonzoneannotator">PolygonZoneAnnotator</a>: To help count and identify vehicles in our respective zones and the annotator to help visualize those zones.</li>
+<li><a href="https://supervision.roboflow.com/latest/detection/tools/polygon_zone/#supervision.detection.tools.polygon_zone.PolygonZone">PolygonZone</a>, <a href="https://supervision.roboflow.com/latest/detection/tools/polygon_zone/#supervision.detection.tools.polygon_zone.PolygonZoneAnnotator">PolygonZoneAnnotator</a>: To help count and identify vehicles in our respective zones and the annotator to help visualize those zones.</li>
 </ul>
 </div>
 </div>
@@ -5544,6 +5544,9 @@ def generate_graphs(max_frames):
 <span class="n">video_info</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">VideoInfo</span><span class="o">.</span><span class="n">from_video_path</span><span class="p">(</span><span class="n">video_path</span><span class="o">=</span><span class="n">VIDEO_PATH</span><span class="p">)</span>
 
 <span class="n">setup_zones</span><span class="p">()</span>
+<span class="c1"># Drop state left by the single-frame preview, so frame 5 is not counted twice.</span>
+<span class="n">tracker</span><span class="o">.</span><span class="n">reset</span><span class="p">()</span>
+<span class="n">heat_map_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">HeatMapAnnotator</span><span class="p">()</span>
 
 
 <span class="k">with</span> <span class="n">sv</span><span class="o">.</span><span class="n">VideoSink</span><span class="p">(</span><span class="n">target_path</span><span class="o">=</span><span class="n">MAIN_OUTPUT_PATH</span><span class="p">,</span> <span class="n">video_info</span><span class="o">=</span><span class="n">video_info</span><span class="p">)</span> <span class="k">as</span> <span class="n">sink</span><span class="p">:</span>
@@ -5555,7 +5558,7 @@ def generate_graphs(max_frames):
     <span class="n">annotated_frame</span><span class="p">,</span> <span class="n">heatmap</span> <span class="o">=</span> <span class="n">process_frame</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">heatmap</span><span class="p">)</span>
 
     <span class="c1"># Save the latest heatmap</span>
-    <span class="n">Image</span><span class="o">.</span><span class="n">fromarray</span><span class="p">(</span><span class="n">heatmap</span><span class="p">)</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="sa">f</span><span class="s2">"/content/heatmap/</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">.jpg"</span><span class="p">)</span>
+    <span class="n">sv</span><span class="o">.</span><span class="n">cv2_to_pillow</span><span class="p">(</span><span class="n">heatmap</span><span class="p">)</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="sa">f</span><span class="s2">"/content/heatmap/</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">.jpg"</span><span class="p">)</span>
 
     <span class="c1"># Create Graphs</span>
     <span class="n">graphs</span> <span class="o">=</span> <span class="n">generate_graphs</span><span class="p">(</span><span class="n">video_info</span><span class="o">.</span><span class="n">total_frames</span><span class="p">)</span>
@@ -5573,6 +5576,9 @@ frames_generator = sv.get_video_frames_generator(source_path=VIDEO_PATH)
 video_info = sv.VideoInfo.from_video_path(video_path=VIDEO_PATH)
 
 setup_zones()
+# Drop state left by the single-frame preview, so frame 5 is not counted twice.
+tracker.reset()
+heat_map_annotator = sv.HeatMapAnnotator()
 
 
 with sv.VideoSink(target_path=MAIN_OUTPUT_PATH, video_info=video_info) as sink:
@@ -5584,7 +5590,7 @@ with sv.VideoSink(target_path=MAIN_OUTPUT_PATH, video_info=video_info) as sink:
     annotated_frame, heatmap = process_frame(frame, heatmap)
 
     # Save the latest heatmap
-    Image.fromarray(heatmap).save(f"/content/heatmap/{i}.jpg")
+    sv.cv2_to_pillow(heatmap).save(f"/content/heatmap/{i}.jpg")
 
     # Create Graphs
     graphs = generate_graphs(video_info.total_frames)
@@ -6287,7 +6293,7 @@ def generate_top_down_views(frame,show=True):
     <span class="n">images</span> <span class="o">=</span> <span class="n">generate_top_down_views</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span><span class="kc">False</span><span class="p">)</span>
     <span class="n">gap</span> <span class="o">=</span> <span class="mi">10</span>
 
-    <span class="n">pil_images</span> <span class="o">=</span> <span class="p">[</span><span class="n">Image</span><span class="o">.</span><span class="n">fromarray</span><span class="p">(</span><span class="n">image</span><span class="p">)</span> <span class="k">for</span> <span class="n">image</span> <span class="ow">in</span> <span class="n">images</span><span class="p">]</span>
+    <span class="n">pil_images</span> <span class="o">=</span> <span class="p">[</span><span class="n">sv</span><span class="o">.</span><span class="n">cv2_to_pillow</span><span class="p">(</span><span class="n">image</span><span class="p">)</span> <span class="k">for</span> <span class="n">image</span> <span class="ow">in</span> <span class="n">images</span><span class="p">]</span>
 
     <span class="c1"># Resize images to have the same width</span>
     <span class="n">widths</span><span class="p">,</span> <span class="n">heights</span> <span class="o">=</span> <span class="nb">zip</span><span class="p">(</span><span class="o">*</span><span class="p">(</span><span class="n">i</span><span class="o">.</span><span class="n">size</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">pil_images</span><span class="p">))</span>
@@ -6308,7 +6314,7 @@ def generate_top_down_views(frame,show=True):
 
     <span class="n">combined_image</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="sa">f</span><span class="s2">"sectionheatmaps/</span><span class="si">{</span><span class="n">frame</span><span class="si">}</span><span class="s2">.jpg"</span><span class="p">)</span>
 
-    <span class="n">sv</span><span class="o">.</span><span class="n">plot_image</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">combined_image</span><span class="p">))</span>
+    <span class="n">sv</span><span class="o">.</span><span class="n">plot_image</span><span class="p">(</span><span class="n">combined_image</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-25">import os
 import numpy as np
@@ -6323,7 +6329,7 @@ for filename in os.listdir("frames"):
     images = generate_top_down_views(frame,False)
     gap = 10
 
-    pil_images = [Image.fromarray(image) for image in images]
+    pil_images = [sv.cv2_to_pillow(image) for image in images]
 
     # Resize images to have the same width
     widths, heights = zip(*(i.size for i in pil_images))
@@ -6344,7 +6350,7 @@ for filename in os.listdir("frames"):
 
     combined_image.save(f"sectionheatmaps/{frame}.jpg")
 
-    sv.plot_image(np.array(combined_image))</div>
+    sv.plot_image(combined_image)</div>
 </div>
 </div>
 </div>
@@ -6410,7 +6416,7 @@ for filename in os.listdir("frames"):
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 11:30:33 UTC">December 3, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
   </span>
 
     

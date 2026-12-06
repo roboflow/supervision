@@ -4253,7 +4253,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h1 id="semantic-segmentation-one-label-per-pixel">Semantic Segmentation: One Label per Pixel<a class="anchor-link" href="#semantic-segmentation-one-label-per-pixel">¶</a></h1><p><a href="https://colab.research.google.com/github/roboflow/supervision/blob/develop/docs/notebooks/semantic-segmentation.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg"/></a></p>
 <p>A semantic segmentation model labels every pixel of an image with a class: <em>road</em>, <em>building</em>, <em>sky</em>. It does not separate two people standing side by side, because both pixels are just <code>person</code>. Models return this as one dense map of shape <code>(H, W)</code> holding a class id per pixel.</p>
-<p>supervision turns that map into <code>sv.Detections</code>, with one detection per class id holding a mask, a tight box and a <code>class_name</code>. Every annotator, filter and sink then works as usual. Which method to call depends on where the map comes from:</p>
+<p>supervision turns that map into <code>sv.Detections</code>, with one detection per retained class id holding a mask, a tight box and a <code>class_name</code>. Some methods leave out the background id <code>0</code> by default. Every annotator, filter and sink then works as usual. Which method to call depends on where the map comes from:</p>
 <ul>
 <li><code>sv.Detections.from_inference</code> for Roboflow Inference results, the same call as for detection models. It drops background id <code>0</code>, reads the per-pixel confidence map and can build compact masks.</li>
 <li><code>sv.Detections.from_semantic_segmentation</code> for a raw map, such as the one an Ultralytics YOLO model returns, or to override the class names or keep the background. <code>from_inference</code> uses it for semantic results.</li>
@@ -4299,9 +4299,9 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="n">inference</span> <span class="n">transformers</span> <span class="n">ultralytics</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"inference&gt;=1.10"</span> <span class="n">transformers</span> <span class="n">ultralytics</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-1">%pip install -q inference transformers ultralytics</div>
+<div class="clipboard-copy-txt" id="cell-1">%pip install -q "inference&gt;=1.10" transformers ultralytics</div>
 </div>
 </div>
 </div>
@@ -4314,7 +4314,8 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>The patch-splitting example requires Supervision <code>0.33.0</code> or newer for <code>split_components</code>. Use a separate <code>--no-deps</code> install because <code>inference</code> currently pins <code>supervision&lt;0.31</code>.</p>
+<p>The patch-splitting example requires Supervision <code>0.33.0</code> or newer for <code>split_components</code>. Use a separate <code>--no-deps</code> install because <code>inference</code> currently pins <code>supervision&lt;0.31</code>.
+Pip's resolver conflict warning is expected here.</p>
 </div>
 </div>
 </div>
@@ -4337,9 +4338,9 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="s2">"supervision&gt;=0.33.0"</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="s2">"supervision&gt;=0.33.0"</span> <span class="s2">"pydeprecate&gt;=0.14,&lt;0.16"</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-2">%pip install -q --no-deps "supervision&gt;=0.33.0"</div>
+<div class="clipboard-copy-txt" id="cell-2">%pip install -q --no-deps "supervision&gt;=0.33.0" "pydeprecate&gt;=0.14,&lt;0.16"</div>
 </div>
 </div>
 </div>
@@ -4861,7 +4862,7 @@ def annotate(
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p><code>from_inference</code> is the same call as for detection and instance segmentation models. It recognises the semantic result and reads all three fields, giving one detection per class. Id <code>0</code> is background in this model, so it is left out.</p>
+<p><code>from_inference</code> is the same call as for detection and instance segmentation models. It recognises the semantic result and reads all three fields, giving one detection per retained class. Id <code>0</code> is background in this model, so it is left out.</p>
 </div>
 </div>
 </div>
@@ -6526,7 +6527,7 @@ sv.plot_image(annotate(image, large_patches), size=(12, 12))</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="paint-the-raw-class-map">Paint the raw class map<a class="anchor-link" href="#paint-the-raw-class-map">¶</a></h2><p>When only the colours matter, <code>sv.LabelMapAnnotator</code> paints the <code>(H, W)</code> class map directly. It needs no <code>Detections</code> and holds one array the size of the image instead of one mask per class. SegFormer's map has no background id, so <code>background_id=None</code> paints every class.</p>
+<h2 id="paint-the-raw-class-map">Paint the raw class map<a class="anchor-link" href="#paint-the-raw-class-map">¶</a></h2><p>When only the colours matter, <code>sv.LabelMapAnnotator</code> paints the <code>(H, W)</code> class map directly. It needs no <code>Detections</code> and builds no mask per class, only a few temporary arrays the size of the image. SegFormer's map has no background id, so <code>background_id=None</code> paints every class.</p>
 </div>
 </div>
 </div>
@@ -6629,7 +6630,7 @@ sv.plot_image(label_map_image, size=(12, 12))</div>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 26, 2026 17:42:08 UTC">November 26, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
   </span>
 
     

@@ -4374,7 +4374,7 @@ sv.plot_image(annotated, size=(12, 7))</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Alongside the usual axis-aligned <code>xyxy</code> box, each detection carries the four corners of the rotated box in <code>detections.data["xyxyxyxy"]</code> as an <code>(N, 4, 2)</code> array. Those corners are what <code>OrientedBoxAnnotator</code> draws, and what supervision compares whenever they are present:</p>
+<p>Alongside the usual axis-aligned <code>xyxy</code> box, each detection carries the four corners of the rotated box in <code>detections.data["xyxyxyxy"]</code> as an <code>(N, 4, 2)</code> array. Those corners are what <code>OrientedBoxAnnotator</code> draws. When the detections carry no mask, as here, they are also what supervision compares:</p>
 </div>
 </div>
 </div>
@@ -4525,7 +4525,7 @@ sv.plot_image(np.hstack([axis_aligned, separator, oriented]), size=(14, 6))</div
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p>That overlap has a concrete cost in the two places supervision reasons about boxes.</p>
-<p><strong>Non-max suppression.</strong> <code>Detections.with_nms</code> suppresses overlapping detections. With axis-aligned envelopes, two neighbouring boats overlap enough to look like duplicates, so real boats get removed. When the oriented corners are present, supervision compares the rotated bodies instead and keeps them. At threshold=0.3 no oriented-box pair exceeds the IoU threshold — the tight hulls barely overlap — so all 172 detections survive; the difference against axis-aligned NMS shows how many real boats inflated envelopes incorrectly discard. <strong>Footprint.</strong> <code>Detections.area</code> returns the area of the rotated body, not the inflated envelope.</p>
+<p><strong>Non-max suppression.</strong> <code>Detections.with_nms</code> suppresses overlapping detections. With axis-aligned envelopes, two neighbouring boats overlap enough to look like duplicates, so real boats get removed. When the oriented corners are present and there is no mask, as here, supervision compares the rotated bodies instead and keeps them. A mask takes precedence over the corners; with <code>supervision&gt;=0.33.0</code>, pass <code>overlap_on="box"</code> to compare the rotated bodies of detections that carry both. At threshold=0.3 no oriented-box pair exceeds the IoU threshold — the tight hulls barely overlap — so all 172 detections survive; the difference against axis-aligned NMS shows how many real boats inflated envelopes incorrectly discard. <strong>Footprint.</strong> For these mask-free detections, <code>Detections.area</code> returns the area of the rotated body, not the inflated envelope.</p>
 </div>
 </div>
 </div>
@@ -4734,7 +4734,7 @@ first line (9 tokens): 0 0.18402 0.43419 0.18928 0.41068 0.15248 0.38468 0.14722
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="June 18, 2026 11:33:30 UTC">June 18, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
   </span>
 
     
@@ -4762,9 +4762,9 @@ first line (9 tokens): 0 0.18402 0.43419 0.18928 0.41068 0.15248 0.38468 0.14722
     
     <nav>
       
-        <a href="https://github.com/kounelisagis" class="md-author" title="@kounelisagis">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/36283973?v=4&size=72" alt="kounelisagis">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4772,9 +4772,9 @@ first line (9 tokens): 0 0.18402 0.43419 0.18928 0.41068 0.15248 0.38468 0.14722
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/kounelisagis" class="md-author" title="@kounelisagis">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?u=7c22640672aa21785bef224ee8cee1a52e5fc1c1&v=4&size=72" alt="Jirka Borovec">
+          <img src="https://avatars.githubusercontent.com/u/36283973?v=4&size=72" alt="kounelisagis">
         </a>
       
         <a href="https://github.com/claude%5Bbot%5D" class="md-author" title="@claude[bot]">
@@ -4783,6 +4783,12 @@ first line (9 tokens): 0 0.18402 0.43419 0.18928 0.41068 0.15248 0.38468 0.14722
         </a>
       
       
+      
+        
+          <a href="https://github.com/roboflow/supervision/blob/develop/docs/notebooks/oriented-bounding-boxes.ipynb" class="md-author md-author--more">
+            +1
+          </a>
+        
       
     </nav>
   </span>

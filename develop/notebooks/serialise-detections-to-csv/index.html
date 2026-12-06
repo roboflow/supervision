@@ -4336,7 +4336,7 @@ from rfdetr import RFDETRSmall
 <ul>
 <li><code>SOURCE_VIDEO_PATH</code> - the path to the input video</li>
 <li><code>CONFIDENCE_THRESHOLD</code> - do not include detections below this confidence level</li>
-<li><code>FILE_NAME</code> - write the json output to this file</li>
+<li><code>FILE_NAME</code> - write the CSV output to this file</li>
 </ul>
 </div>
 </div>
@@ -4891,7 +4891,7 @@ df</div>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">csv_to_detections</span><span class="p">(</span><span class="n">csv_file</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">]:</span>
     <span class="n">rows_by_frame_number</span> <span class="o">=</span> <span class="n">defaultdict</span><span class="p">(</span><span class="nb">list</span><span class="p">)</span>
-    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">csv_file</span><span class="p">,</span> <span class="s1">'r'</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">csv_file</span><span class="p">,</span> <span class="s1">'r'</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s1">'utf-8'</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
         <span class="n">reader</span> <span class="o">=</span> <span class="n">csv</span><span class="o">.</span><span class="n">DictReader</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">reader</span><span class="p">:</span>
             <span class="n">frame_number</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"frame_number"</span><span class="p">])</span>
@@ -4926,9 +4926,9 @@ df</div>
         <span class="n">detections_list</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
             <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">(</span>
                 <span class="n">xyxy</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">xyxy</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
-                <span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">class_id</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">),</span>
-                <span class="n">confidence</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">confidence</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
-                <span class="n">tracker_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">tracker_id</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">),</span>
+                <span class="n">class_id</span><span class="o">=</span><span class="kc">None</span> <span class="k">if</span> <span class="n">class_id</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">class_id</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">),</span>
+                <span class="n">confidence</span><span class="o">=</span><span class="kc">None</span> <span class="k">if</span> <span class="n">confidence</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">confidence</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
+                <span class="n">tracker_id</span><span class="o">=</span><span class="kc">None</span> <span class="k">if</span> <span class="n">tracker_id</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">tracker_id</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">),</span>
                 <span class="n">data</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="n">custom_data</span><span class="p">)</span>
             <span class="p">)</span>
         <span class="p">)</span>
@@ -4937,7 +4937,7 @@ df</div>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-10">def csv_to_detections(csv_file: str) -&gt; List[sv.Detections]:
     rows_by_frame_number = defaultdict(list)
-    with open(csv_file, 'r') as f:
+    with open(csv_file, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         for row in reader:
             frame_number = int(row["frame_number"])
@@ -4972,9 +4972,9 @@ df</div>
         detections_list.append(
             sv.Detections(
                 xyxy=np.array(xyxy, dtype=np.float32),
-                class_id=np.array(class_id, dtype=int),
-                confidence=np.array(confidence, dtype=np.float32),
-                tracker_id=np.array(tracker_id, dtype=int),
+                class_id=None if class_id is None else np.array(class_id, dtype=int),
+                confidence=None if confidence is None else np.array(confidence, dtype=np.float32),
+                tracker_id=None if tracker_id is None else np.array(tracker_id, dtype=int),
                 data=dict(custom_data)
             )
         )
@@ -5088,22 +5088,22 @@ Detections(xyxy=array([[1143.4425  ,  937.5539  , 1243.9285  , 1079.1781  ],
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">FRAME_NUMBER</span> <span class="o">=</span> <span class="mi">100</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">FRAME_INDEX</span> <span class="o">=</span> <span class="mi">100</span>
 
-<span class="n">detections</span> <span class="o">=</span> <span class="n">detections_list</span><span class="p">[</span><span class="n">FRAME_NUMBER</span><span class="p">]</span>
-<span class="n">frame_number</span> <span class="o">=</span> <span class="n">detections</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">"frame_number"</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
+<span class="n">detections</span> <span class="o">=</span> <span class="n">detections_list</span><span class="p">[</span><span class="n">FRAME_INDEX</span><span class="p">]</span>
+<span class="c1"># Frames without detections have no rows, so the list index is not the frame number.</span>
+<span class="n">frame_number</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">detections</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">"frame_number"</span><span class="p">][</span><span class="mi">0</span><span class="p">])</span>
 
-
-<span class="n">generator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_video_frames_generator</span><span class="p">(</span><span class="n">SOURCE_VIDEO_PATH</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">FRAME_NUMBER</span><span class="p">)</span>
+<span class="n">generator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_video_frames_generator</span><span class="p">(</span><span class="n">SOURCE_VIDEO_PATH</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">frame_number</span><span class="p">)</span>
 <span class="n">frame</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">generator</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-12">FRAME_NUMBER = 100
+<div class="clipboard-copy-txt" id="cell-12">FRAME_INDEX = 100
 
-detections = detections_list[FRAME_NUMBER]
-frame_number = detections.data["frame_number"][0]
+detections = detections_list[FRAME_INDEX]
+# Frames without detections have no rows, so the list index is not the frame number.
+frame_number = int(detections.data["frame_number"][0])
 
-
-generator = sv.get_video_frames_generator(SOURCE_VIDEO_PATH, start=FRAME_NUMBER)
+generator = sv.get_video_frames_generator(SOURCE_VIDEO_PATH, start=frame_number)
 frame = next(generator)</div>
 </div>
 </div>
@@ -5208,7 +5208,7 @@ sv.plot_image(annotated_frame, (12, 12))</div>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 11:30:33 UTC">December 3, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
   </span>
 
     

@@ -4346,7 +4346,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Colouring keypoints with <code>sv.ColorLookup.KEYPOINT</code> and measuring joint angles with <code>sv.joint_angles</code> need supervision <code>0.33.0</code> or newer. Install it as a separate step with <code>--no-deps</code> because <code>rfdetr</code> and other packages pin their own supervision range.</p>
+<p>Colouring keypoints with <code>sv.ColorLookup.KEYPOINT</code> needs supervision <code>0.32.0</code> or newer, and measuring joint angles with <code>sv.joint_angles</code> needs <code>0.33.0</code> or newer. Install it as a separate step with <code>--no-deps</code> because <code>rfdetr</code> and other packages pin their own supervision range.</p>
 </div>
 </div>
 </div>
@@ -6802,7 +6802,7 @@ label_annotator = sv.VertexLabelAnnotator(
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="measure-joint-angles">Measure joint angles<a class="anchor-link" href="#measure-joint-angles">¶</a></h2><p>A skeleton says where the joints are. Many questions are about how far a joint bends: how deep a squat goes, or whether an arm is straight. <code>sv.joint_angles</code> answers them from any <code>sv.KeyPoints</code>. A joint is a <code>JointAngle</code>: a name and three positions along the second axis of <code>xy</code>, called <code>start</code>, <code>joint</code> and <code>end</code>. The angle is measured at <code>joint</code>, between the rays towards <code>start</code> and towards <code>end</code>, from 0 to 180 degrees.</p>
+<h2 id="measure-joint-angles">Measure joint angles<a class="anchor-link" href="#measure-joint-angles">¶</a></h2><p>A skeleton says where the joints are. Many questions are about how far a joint bends: how deep a squat goes, or whether an arm is straight. <code>sv.joint_angles</code> answers them from <code>sv.KeyPoints</code>. A joint is a <code>JointAngle</code>: a name and three positions along the second axis of <code>xy</code>, called <code>start</code>, <code>joint</code> and <code>end</code>. A position beyond the number of key points raises <code>ValueError</code>. The angle is measured at <code>joint</code>, between the rays towards <code>start</code> and towards <code>end</code>, from 0 to 180 degrees.</p>
 <svg aria-labelledby="joint-angle-title" height="270" role="img" viewbox="0 0 380 270" width="380" xmlns="http://www.w3.org/2000/svg">
 <title id="joint-angle-title">A joint angle is measured at the joint, between the rays to start and to end</title>
 <g fill="none" stroke="#6b7280" stroke-linecap="round" stroke-width="3">
@@ -6936,7 +6936,7 @@ measured: 48 of 48
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>All 48 angles are numbers, even for the children in the back row, whose legs are hidden behind the front row. A model places every joint somewhere, however unsure it is, and <code>joint_angles</code> reads positions, not confidence. It leaves out only joints hidden by <code>KeyPoints.visible</code>, so the unsure joints are hidden first. Marking joints below 0.5 confidence as not visible turns 18 of the 48 angles into <code>NaN</code>, a missing value instead of a guess, and five of the twelve people keep all four. The two extremes among those five are the person with the most bent elbow and the person whose elbows are straightest.</p>
+<p>All 48 angles are numbers, even for the children in the back row, whose legs are hidden behind the front row. A model places every joint somewhere, however unsure it is, and <code>joint_angles</code> reads positions, not confidence. It returns <code>NaN</code> only when one of the three points is hidden by <code>KeyPoints.visible</code>, non-finite or exactly <code>[0, 0]</code>, or when <code>start</code> or <code>end</code> lies on <code>joint</code>. Use confidence scores to hide unsure joints first. Marking joints with a confidence of 0.5 or lower as not visible turns 18 of the 48 angles into <code>NaN</code>, a missing value instead of a guess, and five of the twelve people keep all four. The two extremes among those five are the person with the most bent elbow and the person whose elbows are straightest.</p>
 </div>
 </div>
 </div>
@@ -6964,18 +6964,24 @@ measured: 48 of 48
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"measured: </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">confident_angles</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">confident_angles</span><span class="o">.</span><span class="n">size</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 <span class="n">complete</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">confident_angles</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"people with all four joints: </span><span class="si">{</span><span class="n">complete</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">complete</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<span class="n">bend</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">complete</span><span class="p">,</span> <span class="n">confident_angles</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span>
-<span class="n">bent_arm</span><span class="p">,</span> <span class="n">straight_arm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nanargmin</span><span class="p">(</span><span class="n">bend</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">nanargmax</span><span class="p">(</span><span class="n">bend</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">bent_arm</span><span class="p">,</span> <span class="n">straight_arm</span><span class="p">,</span> <span class="n">confident_angles</span><span class="p">[[</span><span class="n">bent_arm</span><span class="p">,</span> <span class="n">straight_arm</span><span class="p">]]</span><span class="o">.</span><span class="n">round</span><span class="p">()</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">))</span>
+<span class="k">if</span> <span class="n">complete</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+    <span class="n">bend</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">complete</span><span class="p">,</span> <span class="n">confident_angles</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span>
+    <span class="n">bent_arm</span><span class="p">,</span> <span class="n">straight_arm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nanargmin</span><span class="p">(</span><span class="n">bend</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">nanargmax</span><span class="p">(</span><span class="n">bend</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">bent_arm</span><span class="p">,</span> <span class="n">straight_arm</span><span class="p">,</span> <span class="n">confident_angles</span><span class="p">[[</span><span class="n">bent_arm</span><span class="p">,</span> <span class="n">straight_arm</span><span class="p">]]</span><span class="o">.</span><span class="n">round</span><span class="p">()</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">))</span>
+<span class="k">else</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"No person has all four joints; use another image or a lower cutoff."</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-48">yolo_key_points.visible = yolo_key_points.keypoint_confidence &gt; 0.5
 confident_angles = sv.joint_angles(yolo_key_points, joints)
 print(f"measured: {np.isfinite(confident_angles).sum()} of {confident_angles.size}")
 complete = np.isfinite(confident_angles).all(axis=1)
 print(f"people with all four joints: {complete.sum()} of {len(complete)}")
-bend = np.where(complete, confident_angles[:, :2].min(axis=1), np.nan)
-bent_arm, straight_arm = np.nanargmin(bend), np.nanargmax(bend)
-print(bent_arm, straight_arm, confident_angles[[bent_arm, straight_arm]].round().astype(int))</div>
+if complete.any():
+    bend = np.where(complete, confident_angles[:, :2].min(axis=1), np.nan)
+    bent_arm, straight_arm = np.nanargmin(bend), np.nanargmax(bend)
+    print(bent_arm, straight_arm, confident_angles[[bent_arm, straight_arm]].round().astype(int))
+else:
+    raise ValueError("No person has all four joints; use another image or a lower cutoff.")</div>
 </div>
 </div>
 </div>
@@ -7004,7 +7010,7 @@ people with all four joints: 5 of 12
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p><code>JointAngleAnnotator</code> draws an arc inside each joint and labels it with its angle in degrees, such as <code>126°</code>. It skips every joint whose angle is <code>NaN</code>. The plot zooms in on the two people picked above, because the labels would crowd each other on the full photo.</p>
+<p><code>JointAngleAnnotator</code> draws an arc inside each measurable joint and labels it with its angle in degrees, such as <code>126°</code>. A joint under one degree gets the label without an arc. It skips every joint whose angle is <code>NaN</code>. The plot zooms in on the two people picked above, because the labels would crowd each other on the full photo.</p>
 </div>
 </div>
 </div>
@@ -7103,7 +7109,7 @@ sv.plot_images_grid(
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p>The boy in the white shirt bends his left elbow to 53 degrees and his right elbow to 126, while the girl in the turquoise top has elbows at 158 and 178 degrees, almost straight. Her knees read 177 and 160 degrees.</p>
-<p>These are angles in the image plane, so a limb that points at the camera reads straighter than it is. They describe how the pose looks in the photo, not the 3D angle of the joint.</p>
+<p>These are angles in the image plane, so a foreshortened limb, such as one pointing towards the camera, can read as more bent or straighter than it is. They describe how the pose looks in the photo, not the 3D angle of the joint.</p>
 </div>
 </div>
 </div>
@@ -7117,7 +7123,7 @@ sv.plot_images_grid(
 <h2 id="what-next">What next<a class="anchor-link" href="#what-next">¶</a></h2><ul>
 <li>Try <code>sv.VertexEllipseAreaAnnotator</code> and <code>sv.VertexEllipseHaloAnnotator</code> for other looks at the RF-DETR covariance.</li>
 <li>Hide uncertain joints: <code>KeyPoints</code> accepts a boolean <code>visible</code> array of shape <code>(people, joints)</code>, and the annotators skip joints marked <code>False</code>.</li>
-<li>Send the keypoints through <code>key_points.as_detections()</code> to get a box around each skeleton and use the usual <code>sv.Detections</code> filters and trackers.</li>
+<li>Send the keypoints through <code>key_points.as_detections()</code> to get a box around each skeleton with at least one usable joint and use the usual <code>sv.Detections</code> filters and trackers. Skeletons with none, for example with every joint hidden by <code>visible</code>, are dropped, so rows may not line up with <code>key_points</code>.</li>
 <li>Pass a custom <code>edges</code> argument to <code>sv.EdgeAnnotator</code> for a model with a different skeleton, such as a hand or a face.</li>
 <li>Measure other joints: <code>JointAngle</code> takes any three positions, so a hip, shoulder or neck angle is one more entry in <code>joints</code>. On video, call <code>sv.joint_angles</code> on every frame to follow an angle over time.</li>
 </ul>
@@ -7154,7 +7160,7 @@ sv.plot_images_grid(
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 13:30:24 UTC">December 1, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
   </span>
 
     
@@ -7182,9 +7188,9 @@ sv.plot_images_grid(
     
     <nav>
       
-        <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/69796643?v=4&size=72" alt="jmurel">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -7192,9 +7198,9 @@ sv.plot_images_grid(
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/69796643?v=4&size=72" alt="jmurel">
         </a>
       
         <a href="https://github.com/claude%5Bbot%5D" class="md-author" title="@claude[bot]">

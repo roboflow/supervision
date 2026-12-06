@@ -5519,6 +5519,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="draw-utils">Draw Utils<a class="headerlink" href="#draw-utils" title="Permanent link">&para;</a></h1>
+<p><a id="supervision.draw.utils.draw_line"></a></p>
 <div class="md-typeset">
     <h2><a href="#supervision.draw.primitives.draw_line">draw_line</a></h2>
 </div>
@@ -5798,7 +5799,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
             </details>
     </div>
 
-</div><div class="md-typeset">
+</div><p><a id="supervision.draw.utils.draw_rectangle"></a></p>
+<div class="md-typeset">
     <h2><a href="#supervision.draw.primitives.draw_rectangle">draw_rectangle</a></h2>
 </div>
 
@@ -6055,7 +6057,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
             </details>
     </div>
 
-</div><div class="md-typeset">
+</div><p><a id="supervision.draw.utils.draw_filled_rectangle"></a></p>
+<div class="md-typeset">
     <h2><a href="#supervision.draw.primitives.draw_filled_rectangle">draw_filled_rectangle</a></h2>
 </div>
 
@@ -6382,7 +6385,8 @@ by this check.</p>
             </details>
     </div>
 
-</div><div class="md-typeset">
+</div><p><a id="supervision.draw.utils.draw_polygon"></a></p>
+<div class="md-typeset">
     <h2><a href="#supervision.draw.primitives.draw_polygon">draw_polygon</a></h2>
 </div>
 
@@ -6613,7 +6617,8 @@ by this check.</p>
             </details>
     </div>
 
-</div><div class="md-typeset">
+</div><p><a id="supervision.draw.utils.draw_filled_polygon"></a></p>
+<div class="md-typeset">
     <h2><a href="#supervision.draw.primitives.draw_filled_polygon">draw_filled_polygon</a></h2>
 </div>
 
@@ -6902,7 +6907,8 @@ by this check.</p>
             </details>
     </div>
 
-</div><div class="md-typeset">
+</div><p><a id="supervision.draw.utils.draw_text"></a></p>
+<div class="md-typeset">
     <h2><a href="#supervision.draw.primitives.draw_text">draw_text</a></h2>
 </div>
 
@@ -7450,7 +7456,8 @@ True
             </details>
     </div>
 
-</div><div class="md-typeset">
+</div><p><a id="supervision.draw.utils.draw_image"></a></p>
+<div class="md-typeset">
     <h2><a href="#supervision.draw.primitives.draw_image">draw_image</a></h2>
 </div>
 
@@ -7513,7 +7520,7 @@ opaque in proportion to the image's alpha and <code>opacity</code>.</p>
                 <p>Image to draw, either a file path or an already-loaded image array.
 A 2-D grayscale image is not accepted, whether it is passed as an array
 or read from a path; convert it to BGR first, for example with
-<code>cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)</code>. A 16-bit image read from a
+<code>np.repeat(image[..., None], 3, axis=2)</code>. A 16-bit image read from a
 path is scaled down to the 8 bits of the scene.</p>
               </div>
             </td>
@@ -7745,7 +7752,7 @@ path is scaled down to the 8 bits of the scene.</p>
 </span><span id="__span-0-1284"><a id="__codelineno-0-1284" name="__codelineno-0-1284"></a><span class="sd">        image: Image to draw, either a file path or an already-loaded image array.</span>
 </span><span id="__span-0-1285"><a id="__codelineno-0-1285" name="__codelineno-0-1285"></a><span class="sd">            A 2-D grayscale image is not accepted, whether it is passed as an array</span>
 </span><span id="__span-0-1286"><a id="__codelineno-0-1286" name="__codelineno-0-1286"></a><span class="sd">            or read from a path; convert it to BGR first, for example with</span>
-</span><span id="__span-0-1287"><a id="__codelineno-0-1287" name="__codelineno-0-1287"></a><span class="sd">            `cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)`. A 16-bit image read from a</span>
+</span><span id="__span-0-1287"><a id="__codelineno-0-1287" name="__codelineno-0-1287"></a><span class="sd">            `np.repeat(image[..., None], 3, axis=2)`. A 16-bit image read from a</span>
 </span><span id="__span-0-1288"><a id="__codelineno-0-1288" name="__codelineno-0-1288"></a><span class="sd">            path is scaled down to the 8 bits of the scene.</span>
 </span><span id="__span-0-1289"><a id="__codelineno-0-1289" name="__codelineno-0-1289"></a><span class="sd">        opacity: Opacity of the image to be drawn.</span>
 </span><span id="__span-0-1290"><a id="__codelineno-0-1290" name="__codelineno-0-1290"></a><span class="sd">        rect: Rectangle specifying where to draw the image.</span>
@@ -7813,7 +7820,8 @@ path is scaled down to the 8 bits of the scene.</p>
             </details>
     </div>
 
-</div><div class="md-typeset">
+</div><p><a id="supervision.draw.utils.calculate_optimal_text_scale"></a></p>
+<div class="md-typeset">
     <h2><a href="#supervision.draw.primitives.calculate_optimal_text_scale">calculate_optimal_text_scale</a></h2>
 </div>
 
@@ -7949,7 +7957,8 @@ resolution for consistent readability.</p>
             </details>
     </div>
 
-</div><div class="md-typeset">
+</div><p><a id="supervision.draw.utils.calculate_optimal_line_thickness"></a></p>
+<div class="md-typeset">
     <h2><a href="#supervision.draw.primitives.calculate_optimal_line_thickness">calculate_optimal_line_thickness</a></h2>
 </div>
 
@@ -11896,7 +11905,7 @@ False
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 11:30:33 UTC">December 3, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
   </span>
 
     
@@ -11906,7 +11915,7 @@ False
     <span class="md-icon" title="Created">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.47 15.08 11 13V7h1.5v5.25l3.08 1.83c-.41.28-.79.62-1.11 1m-1.39 4.84c-.36.05-.71.08-1.08.08-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8c0 .37-.03.72-.08 1.08.69.1 1.33.32 1.92.64.1-.56.16-1.13.16-1.72 0-5.5-4.5-10-10-10S2 6.5 2 12s4.47 10 10 10c.59 0 1.16-.06 1.72-.16-.32-.59-.54-1.23-.64-1.92M18 15v3h-3v2h3v3h2v-3h3v-2h-3v-3z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 3, 2026 11:30:33 UTC">December 3, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
   </span>
 
     

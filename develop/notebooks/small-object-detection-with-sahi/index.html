@@ -4978,7 +4978,7 @@ def print_offsets(offsets):
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="calculate-tile-size">Calculate Tile Size<a class="anchor-link" href="#calculate-tile-size">¶</a></h3><p><strong>Important: As of <code>supervision==0.23.0</code> you need to provide the tile size manually. You can use the function below to calculate it.</strong></p>
+<h3 id="calculate-tile-size">Calculate Tile Size<a class="anchor-link" href="#calculate-tile-size">¶</a></h3><p><strong><code>InferenceSlicer</code> uses 640×640 pixel tiles by default (<code>slice_wh=640</code>). To choose the tile size from a grid layout instead, use the function below to calculate it.</strong></p>
 <p>The <code>calculate_tile_size</code> function determines the desired dimensions of the tiles when dividing an image into a grid by considering the following parameters:</p>
 <ul>
 <li><strong>Image dimensions</strong>: The width and height of the image, specified as (width, height), e.g., (1024, 768).</li>
@@ -5590,10 +5590,11 @@ Found 1408 people
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="non-max-supression-vs-non-max-merge">Non-Max Supression vs Non-Max Merge<a class="anchor-link" href="#non-max-supression-vs-non-max-merge">¶</a></h2><p>When dealing with overlapping detections, it’s essential to determine which detections represent the same object and which are unique. Non-Maximum Suppression (NMS) and Non-Maximum Merging (NMM) are two techniques commonly used to address this challenge. NMS works by eliminating redundant detections based on confidence scores, while NMM combines overlapping detections to enhance the representation of objects spanning multiple tiles. Understanding the difference between these methods helps optimize object detection, particularly near tile boundaries.</p>
-<p>In <code>supervision</code>, the <code>overlap_filter</code> parameter allows us to specify the strategy for handling overlapping detections in slices. This parameter can take on two values:</p>
+<p>In <code>supervision</code>, the <code>overlap_filter</code> parameter allows us to specify the strategy for handling overlapping detections in slices. This parameter can take on three values:</p>
 <ul>
-<li><code>sv.OverlapFilter.NON_MAX_SUPRESSION</code> (default): Eliminates redundant detections by keeping the one with the highest confidence score.</li>
-<li><code>sv.OverlapFilter.NON_MAX_MERGE</code>: Combines overlapping detections to create a more comprehensive representation of objects spanning multiple tiles.</li>
+<li><code>sv.OverlapFilter.NON_MAX_SUPPRESSION</code> (default): Eliminates redundant detections by keeping the one with the highest confidence score.</li>
+<li><code>sv.OverlapFilter.NON_MAX_MERGE</code>: Combines overlapping detections to create a more comprehensive representation of objects spanning multiple tiles. Native oriented boxes, parsed by <code>from_inference</code> from an <code>oriented-object-detection</code> response, are the exception. The highest-confidence observed detection is returned unchanged, with its own box and confidence, so the result excludes any area covered only by the other boxes.</li>
+<li><code>sv.OverlapFilter.KEEP_ALL</code> (<code>supervision&gt;=0.33.0</code>; earlier releases name it <code>sv.OverlapFilter.NONE</code>): Keeps every detection and applies no overlap filtering.</li>
 </ul>
 <p>It’s important to note that this method is not perfect and may require further testing and fine-tuning to achieve optimal results in various use cases. You should validate the outputs and adjust parameters as needed to handle specific scenarios effectively.</p>
 </div>
@@ -5825,7 +5826,7 @@ sv.plot_images_grid(
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 13:30:24 UTC">December 1, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
   </span>
 
     
@@ -5853,9 +5854,9 @@ sv.plot_images_grid(
     
     <nav>
       
-        <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/69796643?v=4&size=72" alt="jmurel">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -5863,14 +5864,14 @@ sv.plot_images_grid(
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
+          
+          <img src="https://avatars.githubusercontent.com/u/69796643?v=4&size=72" alt="jmurel">
+        </a>
+      
         <a href="https://github.com/Raed2180416" class="md-author" title="@Raed2180416">
           
           <img src="https://avatars.githubusercontent.com/u/91275175?v=4&size=72" alt="Raed2180416">
-        </a>
-      
-        <a href="https://github.com/lidongze1002" class="md-author" title="@lidongze1002">
-          
-          <img src="https://avatars.githubusercontent.com/u/234317428?v=4&size=72" alt="lidongze1002">
         </a>
       
       

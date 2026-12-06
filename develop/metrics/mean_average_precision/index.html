@@ -4748,7 +4748,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <p><code>MeanAveragePrecision</code> scores detection models on <code>sv.Detections</code> (boxes, masks or oriented boxes) matched by IoU. <code>KeyPointMeanAveragePrecision</code> scores pose estimation models on <code>sv.KeyPoints</code> matched by Object Keypoint Similarity (OKS); see <a href="#pose-estimation">Pose estimation</a>. Both follow COCO evaluation and return results with the same <code>map50_95</code>, <code>map50</code>, <code>map75</code>, <code>plot</code> and <code>to_pandas</code> interface.</p>
 <h2 id="evaluate-targets-from-a-pytorch-dataloader">Evaluate targets from a PyTorch DataLoader<a class="headerlink" href="#evaluate-targets-from-a-pytorch-dataloader" title="Permanent link">&para;</a></h2>
-<p>A DataLoader can return any annotation format defined by its dataset and collate function. Convert each image's annotations to a separate <code>sv.Detections</code> object, then pair it with that image's predictions. Ground truth needs <code>xyxy</code> boxes and integer <code>class_id</code> values; only predictions need confidence scores.</p>
+<p>A DataLoader can return any annotation format defined by its dataset and collate function. Convert each image's annotations to a separate <code>sv.Detections</code> object, then pair it with that image's predictions. Ground truth needs <code>xyxy</code> boxes and integer <code>class_id</code> values. Confidence scores belong to predictions. A prediction without <code>confidence</code> is accepted and scored <code>0.0</code>. Pass real scores so mAP can rank predictions and decide which ones to keep under the per-image detection limit.</p>
 <p>For Hugging Face DETR, <code>Detections.from_transformers</code> accepts <strong>post-processed predictions</strong> with <code>boxes</code>, <code>labels</code>, and <code>scores</code>. Training targets instead have <code>boxes</code> and <code>class_labels</code>. With annotation conversion enabled, their boxes use normalized <code>(center_x, center_y, width, height)</code> coordinates. Convert them with <code>sv.xcycwh_to_xyxy</code> and scale to the same image dimensions used to post-process predictions. <code>sv.xywh_to_xyxy</code> is for boxes whose first two coordinates describe the top-left corner, so it is not the right converter here.</p>
 <h3 id="convert-normalized-targets">Convert normalized targets<a class="headerlink" href="#convert-normalized-targets" title="Permanent link">&para;</a></h3>
 <p>The following helper converts image-normalized boxes into pixel coordinates. <code>image_size_hw</code> is <code>(height, width)</code>, while the scale applied to boxes is <code>(width, height, width, height)</code>.</p>
@@ -10288,7 +10288,7 @@ Average Precision (AP) @[ OKS=0.50:0.95 | area= large | ... ] = -1.000
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 2, 2026 23:07:57 UTC">November 2, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
   </span>
 
     
@@ -10316,9 +10316,9 @@ Average Precision (AP) @[ OKS=0.50:0.95 | area= large | ... ] = -1.000
     
     <nav>
       
-        <a href="https://github.com/Nikhi00718" class="md-author" title="@Nikhi00718">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/177048619?v=4&size=72" alt="Nikhi00718">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -10326,14 +10326,14 @@ Average Precision (AP) @[ OKS=0.50:0.95 | area= large | ... ] = -1.000
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/Nikhi00718" class="md-author" title="@Nikhi00718">
+          
+          <img src="https://avatars.githubusercontent.com/u/177048619?v=4&size=72" alt="Nikhi00718">
+        </a>
+      
         <a href="https://github.com/cdeil" class="md-author" title="@cdeil">
           
           <img src="https://avatars.githubusercontent.com/u/852409?v=4&size=72" alt="cdeil">
-        </a>
-      
-        <a href="https://github.com/8rulerstar" class="md-author" title="@8rulerstar">
-          
-          <img src="https://avatars.githubusercontent.com/u/190670431?v=4&size=72" alt="8rulerstar">
         </a>
       
       

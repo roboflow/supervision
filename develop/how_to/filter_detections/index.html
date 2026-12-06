@@ -4083,9 +4083,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="how-do-i-filter-by-bounding-box-area">How do I filter by bounding box area?<a class="headerlink" href="#how-do-i-filter-by-bounding-box-area" title="Permanent link">&para;</a></h3>
 <p><code>detections[detections.area &gt; 1000]</code> filters by pixel area. If masks are present, <code>detections.area</code> uses mask area; otherwise, if oriented-box coordinates are present, it uses oriented polygon area; all remaining detections use bounding box area from <code>xyxy</code>. Use <code>detections.box_area</code> when you specifically need axis-aligned bounding box area.</p>
 <h3 id="can-i-filter-by-box-aspect-ratio-or-dimensions">Can I filter by box aspect ratio or dimensions?<a class="headerlink" href="#can-i-filter-by-box-aspect-ratio-or-dimensions" title="Permanent link">&para;</a></h3>
-<p>Yes. Use <code>detections.box_aspect_ratio</code> for aspect ratio filtering. If you need explicit box dimensions, compute them from <code>detections.xyxy</code> as <code>width = detections.xyxy[:, 2] - detections.xyxy[:, 0]</code> and <code>height = detections.xyxy[:, 3] - detections.xyxy[:, 1]</code>.</p>
+<p>Yes. Use <code>detections.box_aspect_ratio</code> for aspect ratio filtering. If you need explicit box dimensions, widen the coordinates first, so narrow integer types cannot overflow: <code>xyxy = detections.xyxy.astype(float)</code>, then <code>width = xyxy[:, 2] - xyxy[:, 0]</code> and <code>height = xyxy[:, 3] - xyxy[:, 1]</code>.</p>
 <h3 id="how-do-i-remove-duplicate-detections-nms-from-my-results">How do I remove duplicate detections (NMS) from my results?<a class="headerlink" href="#how-do-i-remove-duplicate-detections-nms-from-my-results" title="Permanent link">&para;</a></h3>
-<p>Use <code>detections.with_nms(threshold=0.5)</code> — it applies non-maximum suppression on the <code>xyxy</code> boxes. To combine the detections of several models instead of discarding duplicates, see <a href="../fuse_detections/">Fuse Detections from Several Models</a>.</p>
+<p>Use <code>detections.with_nms(threshold=0.5)</code>. It compares masks when the detections have them, otherwise oriented boxes, otherwise the <code>xyxy</code> boxes; pass <code>overlap_on="box"</code> to skip the masks. To combine the detections of several models instead of discarding duplicates, see <a href="../fuse_detections/">Fuse Detections from Several Models</a>.</p>
 <h2 id="author">Author<a class="headerlink" href="#author" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="https://github.com/SkalskiP">Piotr Skalski</a> — Computer Vision Engineer, Roboflow</li>
@@ -4112,7 +4112,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 29, 2026 07:00:28 UTC">November 29, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
   </span>
 
     
