@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.DetectionDataset.as_yolo` and `sv.KeyPointsDataset.as_yolo` now write a `data.yaml` that can be read back when the class names are NumPy strings, such as names taken from `detections.data["class_name"]`. The names were written as `!!python/object/apply:numpy...` tags, which safe YAML loaders reject, so `sv.DetectionDataset.from_yolo` and `sv.KeyPointsDataset.from_yolo` raised a `ConstructorError` on the exported file. `supervision.io.file.save_yaml_file` now writes NumPy strings, booleans, integers and real floating-point numbers, and arrays of them, as plain YAML values; other NumPy values, such as complex numbers, may still be written with Python-specific tags. ([#3121](https://github.com/roboflow/supervision/pull/3121))
+
 - `sv.scale_image` preserves exactly represented fractional dimensions just below an integer instead of rounding them up, and accepts fractional NumPy scalar factors with NumPy 1.x. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
 - `sv.PolygonZone.occupancy_ratio` preserves the pixel boundary of a transformed box even when its finite coordinates are too large for pixel-sized differences in `float64`. ([#3160](https://github.com/roboflow/supervision/pull/3160))
