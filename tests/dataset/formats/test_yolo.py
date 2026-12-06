@@ -275,9 +275,7 @@ class TestYoloAnnotationsToDetectionsClassId:
             pytest.param("1e-400", id="binary-underflow"),
         ],
     )
-    def test_rejects_class_id_that_is_not_a_whole_number(
-        self, class_token: str
-    ) -> None:
+    def test_rejects_class_id_is_not_whole_number(self, class_token: str) -> None:
         """Class ids that are not finite whole numbers raise ValueError."""
         lines = [f"{class_token} 0.5 0.5 0.2 0.2"]
 
@@ -301,7 +299,7 @@ class TestYoloAnnotationsToDetectionsMalformedLine:
             pytest.param("   ", id="whitespace-only"),
         ],
     )
-    def test_rejects_a_line_that_is_too_short(self, line: str) -> None:
+    def test_rejects_line_is_too_short(self, line: str) -> None:
         """Rejects a line with fewer than five tokens."""
         expected = re.escape(
             f"Invalid YOLO annotation line {line!r}; expected at least 5 tokens "
@@ -323,9 +321,7 @@ class TestYoloAnnotationsToDetectionsMalformedLine:
             pytest.param(10, id="too-many"),
         ],
     )
-    def test_rejects_an_obb_line_that_is_not_four_corners(
-        self, coordinate_count: int
-    ) -> None:
+    def test_rejects_obb_line_is_not_four_corners(self, coordinate_count: int) -> None:
         """Rejects an OBB line that is not a class id and four corner pairs."""
         line = " ".join(["0"] + ["0.5"] * coordinate_count)
         expected = re.escape(
@@ -338,7 +334,7 @@ class TestYoloAnnotationsToDetectionsMalformedLine:
                 lines=[line], resolution_wh=(100, 100), with_masks=False, is_obb=True
             )
 
-    def test_reports_the_short_line_rather_than_the_class_id(self) -> None:
+    def test_reports_short_line_rather_than_class_id(self) -> None:
         """Reports a short line that follows a valid one by quoting the short line."""
         valid_line = "0 0.5 0.5 0.2 0.2"
         short_line = "0 0.5 0.5 0.2"
@@ -367,7 +363,7 @@ class TestYoloAnnotationsToDetectionsBoxExtent:
             pytest.param("-1e-9", "0.4", id="tiny-negative-width"),
         ],
     )
-    def test_rejects_a_negative_box_extent(
+    def test_rejects_negative_box_extent(
         self, width_token: str, height_token: str
     ) -> None:
         """A negative extent puts x_min past x_max, which the library never expects."""
@@ -390,9 +386,7 @@ class TestYoloAnnotationsToDetectionsBoxExtent:
             pytest.param("0 0.5 0.5 0.2 {}", id="height"),
         ],
     )
-    def test_rejects_a_non_finite_box_value(
-        self, line_template: str, token: str
-    ) -> None:
+    def test_rejects_non_finite_box_value(self, line_template: str, token: str) -> None:
         """A nan or infinite center, width or height is rejected as not finite."""
         lines = [line_template.format(token)]
         expected = (
@@ -414,7 +408,7 @@ class TestYoloAnnotationsToDetectionsBoxExtent:
             pytest.param("0 0.5 0.5 -0.4 0.4", True, False, id="box-with-masks"),
         ],
     )
-    def test_rejects_a_negative_extent_on_every_box_line_shape(
+    def test_rejects_negative_extent_on_every_box_line_shape(
         self, line: str, with_masks: bool, is_obb: bool
     ) -> None:
         """The guard also covers confidence-suffixed and masked boxes."""
@@ -439,7 +433,7 @@ class TestYoloAnnotationsToDetectionsBoxExtent:
             ),
         ],
     )
-    def test_loads_a_zero_box_extent(
+    def test_loads_zero_box_extent(
         self, width_token: str, height_token: str, expected_xyxy: list[float]
     ) -> None:
         """A zero extent, written ``-0.0`` or ``0.0``, is ordered and keeps loading."""
@@ -463,7 +457,7 @@ class TestYoloAnnotationsToDetectionsTrailingToken:
             pytest.param("9.500000000000000000e-01", id="numpy-savetxt-confidence"),
         ],
     )
-    def test_loads_box_that_has_a_trailing_token(self, extra_token: str) -> None:
+    def test_loads_box_has_trailing_token(self, extra_token: str) -> None:
         """A sixth token is ignored so Ultralytics save_txt labels load as boxes."""
         lines = [f"0 0.5 0.5 0.2 0.4 {extra_token}"]
 
@@ -475,7 +469,7 @@ class TestYoloAnnotationsToDetectionsTrailingToken:
         np.testing.assert_allclose(result.xyxy, [[40.0, 24.0, 60.0, 56.0]])
         assert result.mask is None
 
-    def test_rejects_a_nonnumeric_trailing_token(self) -> None:
+    def test_rejects_nonnumeric_trailing_token(self) -> None:
         """Reject malformed trailing fields instead of accepting corrupt labels."""
         lines = ["0 0.5 0.5 0.2 0.4 garbage"]
 
@@ -484,9 +478,18 @@ class TestYoloAnnotationsToDetectionsTrailingToken:
                 lines=lines, resolution_wh=(100, 80), with_masks=False
             )
 
-    def test_three_point_polygon_still_loads_as_a_mask(self) -> None:
-        """Seven tokens remain a polygon: class id plus three xy pairs."""
-        lines = ["1 0.1 0.1 0.9 0.1 0.5 0.9"]
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            # Seven tokens remain a polygon: class id plus three xy pairs.
+            pytest.param("", id="no-trailing-token"),
+            pytest.param(" 0.87", id="confidence"),
+            pytest.param(" 3", id="tracker-id"),
+        ],
+    )
+    def test_loads_three_point_polygon_as_mask(self, suffix: str) -> None:
+        """A saved confidence or track id does not change polygon geometry."""
+        lines = [f"1 0.1 0.1 0.9 0.1 0.5 0.9{suffix}"]
 
         result = yolo_annotations_to_detections(
             lines=lines, resolution_wh=(10, 10), with_masks=True
@@ -498,27 +501,7 @@ class TestYoloAnnotationsToDetectionsTrailingToken:
         assert result.mask.shape == (1, 10, 10)
         assert bool(result.mask[0, 5, 5])
 
-    @pytest.mark.parametrize(
-        "extra_token",
-        [
-            pytest.param("0.87", id="confidence"),
-            pytest.param("3", id="tracker-id"),
-        ],
-    )
-    def test_loads_a_polygon_that_has_a_trailing_token(self, extra_token: str) -> None:
-        """A saved confidence or track id does not change polygon geometry."""
-        lines = [f"1 0.1 0.1 0.9 0.1 0.5 0.9 {extra_token}"]
-
-        result = yolo_annotations_to_detections(
-            lines=lines, resolution_wh=(10, 10), with_masks=True
-        )
-
-        np.testing.assert_array_equal(result.class_id, np.array([1]))
-        np.testing.assert_allclose(result.xyxy, [[1.0, 1.0, 9.0, 9.0]])
-        assert isinstance(result.mask, np.ndarray)
-        assert bool(result.mask[0, 5, 5])
-
-    def test_rejects_a_nonnumeric_trailing_token_after_a_polygon(self) -> None:
+    def test_rejects_nonnumeric_trailing_token_after_polygon(self) -> None:
         """Guard that the token dropped from a polygon line is parsed, not discarded."""
         lines = ["1 0.1 0.1 0.9 0.1 0.5 0.9 garbage"]
 
@@ -630,34 +613,72 @@ class TestFromYoloClassNames:
         assert reloaded.classes[class_ids[0]] == "dog"
 
     @pytest.mark.parametrize(
-        "data_yaml",
+        ("data_yaml", "class_id", "match"),
         [
-            pytest.param("names:\n  1: cat\n  '1': dog\n", id="int-and-digit-string"),
-            pytest.param("names:\n  1: cat\n  1: dog\n", id="repeated-block-key"),
-            pytest.param("names: {1: cat, 1: dog}\n", id="repeated-flow-key"),
-            pytest.param("names:\n  1: cat\n  01: dog\n", id="octal-equal-key"),
-            pytest.param("names:\n  1: cat\n  1.0: dog\n", id="float-equal-key"),
+            # Keys resolving to one class ID are ambiguous, however spelled.
+            pytest.param(
+                "names:\n  1: cat\n  '1': dog\n",
+                1,
+                r"duplicate.*class.*1",
+                id="int-and-digit-string",
+            ),
+            pytest.param(
+                "names:\n  1: cat\n  1: dog\n",
+                1,
+                r"duplicate.*class.*1",
+                id="repeated-block-key",
+            ),
+            pytest.param(
+                "names: {1: cat, 1: dog}\n",
+                1,
+                r"duplicate.*class.*1",
+                id="repeated-flow-key",
+            ),
+            pytest.param(
+                "names:\n  1: cat\n  01: dog\n",
+                1,
+                r"duplicate.*class.*1",
+                id="octal-equal-key",
+            ),
+            pytest.param(
+                "names:\n  1: cat\n  1.0: dog\n",
+                1,
+                r"duplicate.*class.*1",
+                id="float-equal-key",
+            ),
+            # Duplicate class IDs in inherited mappings are rejected too.
+            pytest.param(
+                "base: &base {1: cat, 1: dog}\nnames: {<<: *base}\n",
+                1,
+                r"duplicate.*class.*1",
+                id="names-merge",
+            ),
+            pytest.param(
+                "base: &base {names: {1: cat, 1: dog}}\n<<: *base\n",
+                1,
+                r"duplicate.*class.*1",
+                id="root-merge",
+            ),
+            pytest.param(
+                "names: [cat]\nnames: [dog]\n",
+                0,
+                r"duplicate key 'names'",
+                id="repeated-names-field",
+            ),
         ],
     )
-    def test_rejects_duplicate_numeric_names(
-        self, tmp_path: Path, data_yaml: str
+    def test_rejects_ambiguous_data_yaml(
+        self, tmp_path: Path, data_yaml: str, class_id: int, match: str
     ) -> None:
-        """Keys that resolve to one class ID are ambiguous, however spelled."""
-        paths = _write_yolo_dataset(tmp_path, "1 0.5 0.5 0.2 0.4\n", data_yaml)
-
-        with pytest.raises(ValueError, match=r"duplicate.*class.*1"):
-            DetectionDataset.from_yolo(*paths)
-
-    def test_rejects_repeated_names_field(self, tmp_path: Path) -> None:
-        """A data.yaml declaring `names` twice is ambiguous."""
+        """A data.yaml with repeated class IDs or `names` field is rejected."""
         paths = _write_yolo_dataset(
-            tmp_path, "0 0.5 0.5 0.2 0.4\n", "names: [cat]\nnames: [dog]\n"
+            tmp_path, f"{class_id} 0.5 0.5 0.2 0.4\n", data_yaml
         )
 
-        with pytest.raises(ValueError, match=r"duplicate key 'names'"):
+        with pytest.raises(ValueError, match=match):
             DetectionDataset.from_yolo(*paths)
 
-    def test_merge_key_override_is_not_a_duplicate(self, tmp_path: Path) -> None:
+    def test_merge_key_override_is_not_duplicate(self, tmp_path: Path) -> None:
         """A YAML merge key may be overridden by an explicit `names` entry."""
         paths = _write_yolo_dataset(
             tmp_path,
@@ -668,26 +689,6 @@ class TestFromYoloClassNames:
         dataset = DetectionDataset.from_yolo(*paths)
 
         assert dataset.classes == ["cat", "bird"]
-
-    @pytest.mark.parametrize(
-        "data_yaml",
-        [
-            pytest.param(
-                "base: &base {1: cat, 1: dog}\nnames: {<<: *base}\n", id="names-merge"
-            ),
-            pytest.param(
-                "base: &base {names: {1: cat, 1: dog}}\n<<: *base\n", id="root-merge"
-            ),
-        ],
-    )
-    def test_rejects_duplicate_keys_in_merge_sources(
-        self, tmp_path: Path, data_yaml: str
-    ) -> None:
-        """Duplicate class IDs in inherited mappings are rejected."""
-        paths = _write_yolo_dataset(tmp_path, "1 0.5 0.5 0.2 0.4\n", data_yaml)
-
-        with pytest.raises(ValueError, match=r"duplicate.*class.*1"):
-            DetectionDataset.from_yolo(*paths)
 
     def test_root_names_override_ignores_shadowed_mapping(self, tmp_path: Path) -> None:
         """An explicit names mapping overrides an unused inherited mapping."""
@@ -920,7 +921,7 @@ class TestFromYoloLabelLines:
             ),
         ],
     )
-    def test_names_the_file_and_the_invalid_line(
+    def test_names_file_and_invalid_line(
         self,
         tmp_path: Path,
         valid_line: str,
@@ -979,7 +980,7 @@ class TestFromYoloPoseLabels:
             pytest.param("[2.0, 3]", "0.45 0.3 2 0.55 0.6 0", id="whole-number-floats"),
         ],
     )
-    def test_reads_the_box_and_skips_the_keypoints(
+    def test_reads_box_and_skips_keypoints(
         self, tmp_path: Path, kpt_shape: str, keypoints: str
     ) -> None:
         """Pose labels load as their boxes, with no mask built from keypoints."""
@@ -997,7 +998,7 @@ class TestFromYoloPoseLabels:
         )
         assert detections.mask is None
 
-    def test_forced_masks_cover_the_box_not_the_keypoints(self, tmp_path: Path) -> None:
+    def test_forced_masks_cover_box_not_keypoints(self, tmp_path: Path) -> None:
         """With `force_masks`, a pose label gets the same mask as its box alone."""
         box_paths = _write_pose_dataset(tmp_path / "box", label="0 0.5 0.5 0.2 0.4\n")
         box_dataset = DetectionDataset.from_yolo(*box_paths, force_masks=True)
@@ -1031,7 +1032,7 @@ class TestFromYoloPoseLabels:
             ],
         )
 
-    def test_reads_a_polygon_of_pose_length_as_a_box(self, tmp_path: Path) -> None:
+    def test_reads_polygon_of_pose_length_as_box(self, tmp_path: Path) -> None:
         """A triangle as long as a `[1, 2]` pose row is read as a box, with no mask."""
         paths = _write_pose_dataset(
             tmp_path, label="0 0.5 0.5 0.2 0.4 0.1 0.9\n", kpt_shape="[1, 2]"
@@ -1069,7 +1070,7 @@ class TestFromYoloPoseLabels:
         "is_obb",
         [pytest.param(False, id="boxes"), pytest.param(True, id="obb")],
     )
-    def test_raises_on_an_invalid_kpt_shape(
+    def test_raises_on_invalid_kpt_shape(
         self, tmp_path: Path, kpt_shape: str, is_obb: bool
     ) -> None:
         """A `kpt_shape` other than `[K, 2]` or `[K, 3]` is rejected."""
@@ -1703,7 +1704,7 @@ class TestObjectToYoloBoxOrdering:
             pytest.param([70.0, 70.0, 30.0, 30.0], id="reversed-both"),
         ],
     )
-    def test_writes_a_non_negative_extent_for_a_reversed_box(
+    def test_writes_non_negative_extent_for_reversed_box(
         self, xyxy: list[float]
     ) -> None:
         """Detections allows a reversed box, so order the corners before measuring."""
@@ -1718,7 +1719,7 @@ class TestObjectToYoloBoxOrdering:
         assert line == "0 0.50000 0.50000 0.40000 0.40000"
         np.testing.assert_allclose(result.xyxy, [[30.0, 30.0, 70.0, 70.0]], atol=1e-3)
 
-    def test_keeps_a_non_finite_corner_visible(self) -> None:
+    def test_keeps_non_finite_corner_visible(self) -> None:
         """A NaN corner is written as ``nan`` rather than hidden as a zero-width box."""
         line = object_to_yolo(
             xyxy=np.array([30.0, 30.0, np.nan, 70.0]),
@@ -1728,7 +1729,7 @@ class TestObjectToYoloBoxOrdering:
 
         assert "nan" in line.lower()
 
-    def test_reversed_box_survives_a_dataset_export_and_reload(
+    def test_reversed_box_survives_dataset_export_and_reload(
         self, tmp_path: Path
     ) -> None:
         """A reversed box written by ``as_yolo`` reloads through ``from_yolo``."""
@@ -1736,10 +1737,13 @@ class TestObjectToYoloBoxOrdering:
             xyxy=np.array([[70.0, 30.0, 30.0, 70.0]], dtype=np.float32),
             class_id=np.array([0]),
         )
+        image_path = str(tmp_path / "source" / "image.png")
+        Path(image_path).parent.mkdir()
+        Image.new("RGB", (100, 100)).save(image_path)
         dataset = DetectionDataset(
             classes=["object"],
-            images={"image.png": np.zeros((100, 100, 3), dtype=np.uint8)},
-            annotations={"image.png": detections},
+            images=[image_path],
+            annotations={image_path: detections},
         )
         images_dir = tmp_path / "images"
         labels_dir = tmp_path / "labels"
@@ -1766,10 +1770,12 @@ class TestObjectToYoloBoxOrdering:
 
 
 _EMPTY_MASK = np.zeros((100, 100), dtype=bool)
+#: One set pixel: a nonempty mask too small to trace into a polygon contour.
+_SINGLE_PIXEL_MASK = _mock_simple_mask((100, 100), [40, 30, 41, 31])
 
 
 class TestDetectionsToYoloAnnotationsEmptyMask:
-    """detections_to_yolo_annotations: detections whose mask has no pixels."""
+    """detections_to_yolo_annotations: detections whose mask yields no polygon."""
 
     @pytest.mark.parametrize(
         ("detections", "expected_lines"),
@@ -1799,33 +1805,26 @@ class TestDetectionsToYoloAnnotationsEmptyMask:
                 ],
                 id="empty-mask-beside-polygon",
             ),
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[30, 20, 50, 40]], dtype=np.float32),
+                    class_id=np.array([0]),
+                    mask=_SINGLE_PIXEL_MASK[np.newaxis],
+                ),
+                ["0 0.40000 0.30000 0.20000 0.20000"],
+                id="nonempty-mask-without-contour",
+            ),
         ],
     )
-    def test_writes_bounding_box_for_empty_mask(
+    def test_writes_bounding_box_for_mask_without_contour(
         self, detections: Detections, expected_lines: list[str]
     ) -> None:
-        """A detection with an empty mask is written as its bounding box line."""
+        """A detection with no valid mask contour is written as its box line."""
         lines = detections_to_yolo_annotations(
             detections=detections, image_shape=(100, 100, 3)
         )
 
         assert lines == expected_lines
-
-    def test_writes_bounding_box_for_nonempty_mask_without_contour(self) -> None:
-        """A nonempty mask without a valid contour is written as a box."""
-        mask = np.zeros((1, 100, 100), dtype=bool)
-        mask[0, 30, 40] = True
-        detections = Detections(
-            xyxy=np.array([[30, 20, 50, 40]], dtype=np.float32),
-            class_id=np.array([0]),
-            mask=mask,
-        )
-
-        lines = detections_to_yolo_annotations(
-            detections=detections, image_shape=(100, 100, 3)
-        )
-
-        assert lines == ["0 0.40000 0.30000 0.20000 0.20000"]
 
     def test_keeps_area_filter_for_masks_with_contours(self) -> None:
         """A valid contour filtered by maximum area remains omitted."""
@@ -1862,7 +1861,9 @@ class TestDetectionDatasetYoloImageShapes:
     ) -> None:
         """Grayscale and color boxes and masks use the same width and height."""
         image = np.arange(np.prod(image_shape), dtype=np.uint8).reshape(image_shape)
-        original_image = image.copy()
+        image_path = tmp_path / "image.png"
+        Image.fromarray(image).save(image_path)
+        original_bytes = image_path.read_bytes()
         mask = np.zeros((1, 16, 24), dtype=bool)
         mask[0, 2:11, 3:16] = True
         detections = Detections(
@@ -1872,8 +1873,8 @@ class TestDetectionDatasetYoloImageShapes:
         )
         dataset = DetectionDataset(
             classes=["object"],
-            images={"image.png": image},
-            annotations={"image.png": detections},
+            images=[str(image_path)],
+            annotations={str(image_path): detections},
         )
 
         dataset.as_yolo(annotations_directory_path=str(tmp_path))
@@ -1892,13 +1893,14 @@ class TestDetectionDatasetYoloImageShapes:
             ]
         else:
             assert lines == ["0 0.37500 0.37500 0.50000 0.50000"]
-        np.testing.assert_array_equal(image, original_image)
+        assert image_path.read_bytes() == original_bytes
 
     def test_writes_nine_normalized_obb_tokens_for_grayscale_image(
         self, tmp_path: Path
     ) -> None:
         """A grayscale OBB export preserves class and normalized corners."""
-        image = np.zeros((16, 24), dtype=np.uint8)
+        image_path = str(tmp_path / "image.png")
+        Image.new("L", (24, 16)).save(image_path)
         corners = np.array(
             [[[3.0, 2.0], [15.0, 2.0], [15.0, 10.0], [3.0, 10.0]]],
             dtype=np.float32,
@@ -1910,8 +1912,8 @@ class TestDetectionDatasetYoloImageShapes:
         )
         dataset = DetectionDataset(
             classes=["background", "object"],
-            images={"image.png": image},
-            annotations={"image.png": detections},
+            images=[image_path],
+            annotations={image_path: detections},
         )
 
         dataset.as_yolo(annotations_directory_path=str(tmp_path), is_obb=True)
@@ -2117,7 +2119,7 @@ class TestAsYoloCrowdAnnotations:
 
 def test_save_data_yaml(tmp_path: Path) -> None:
     """Verify save_data_yaml writes classes and class count and creates parents."""
-    from supervision.utils.file import read_yaml_file
+    from supervision.io.file import read_yaml_file
 
     yaml_path = tmp_path / "nested" / "dir" / "data.yaml"
     classes = ["dog", "cat", "horse"]

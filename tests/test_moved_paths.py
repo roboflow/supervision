@@ -40,6 +40,24 @@ SHIMS: dict[str, tuple[str, ...]] = {
     "supervision.detection.utils.nms": ("supervision.detection.overlap.nms",),
     "supervision.detection.utils.polygons": ("supervision.detection.shapes.polygons",),
     "supervision.detection.utils.vlms": ("supervision.detection.inference.vlms",),
+    "supervision.draw.base": ("supervision.image.types",),
+    "supervision.draw.utils": ("supervision.draw.primitives",),
+    "supervision.utils.conversion": ("supervision.image.conversion",),
+    "supervision.utils.file": ("supervision.io.file",),
+    "supervision.utils.image": (
+        "supervision.image.ops",
+        "supervision.image.sink",
+        "supervision.image.url",
+    ),
+    "supervision.utils.image_window": ("supervision.image.window",),
+    "supervision.utils.notebook": ("supervision.image.notebook",),
+    "supervision.utils.video": (
+        "supervision.video.fps",
+        "supervision.video.frames",
+        "supervision.video.info",
+        "supervision.video.process",
+        "supervision.video.sink",
+    ),
 }
 
 
@@ -102,7 +120,7 @@ class TestOldPathsForward:
 
         np.testing.assert_array_equal(result, clip_boxes(xyxy, (20, 10)))
 
-    def test_class_builds_the_new_class(self) -> None:
+    def test_class_builds_new_class(self) -> None:
         """A class named through its old path builds an instance of the new class."""
         from supervision.detection.compact_mask import CompactMask as OldCompactMask
         from supervision.detection.shapes.compact_mask import CompactMask
@@ -114,12 +132,19 @@ class TestOldPathsForward:
 
         assert isinstance(compact, CompactMask)
 
-    def test_enum_member_is_the_new_member(self) -> None:
+    def test_enum_member_is_new_member(self) -> None:
         """An enum member read through the old path is the new enum's member."""
         from supervision.detection.overlap.iou import OverlapMetric
         from supervision.detection.utils.iou import OverlapMetric as OldOverlapMetric
 
         assert OldOverlapMetric.IOU is OverlapMetric.IOU
+
+    def test_line_zone_path_keeps_cross_product(self) -> None:
+        """`cross_product`, which the old `line_zone` module exposed, still resolves."""
+        from supervision.detection.line_zone import cross_product as old_cross_product
+        from supervision.detection.zones.line_zone import cross_product
+
+        assert old_cross_product is cross_product
 
     def test_split_module_names_reach_their_new_homes(self) -> None:
         """The split `internal` module forwards each name to the module that now holds

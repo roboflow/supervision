@@ -78,6 +78,21 @@ A pass that found nothing still counts as a source. Pass its empty `Detections` 
 
 Boxes from one pass never fuse with each other. A low-confidence near-copy cannot add a second vote to a cluster that already contains a detection from that pass, but it can still fuse with detections from other passes into another cluster. With equal source weights, only a near-copy that remains a singleton has its confidence divided by the number of passes.
 
+## Skip Clusters That Cannot Matter
+
+At a low model threshold every pass returns hundreds of weak detections, and each of them can start a cluster you will throw away. Pass `can_seed`, one boolean per detection, to say which detections may start a cluster:
+
+```python
+threshold = 0.5
+merged = sv.Detections.merge(passes)
+fused = sv.Detections.fuse(*passes, can_seed=merged.confidence > threshold)
+fused = fused[fused.confidence > threshold]
+```
+
+The other detections still join a cluster when one qualifies, so they count in its box and confidence, and are otherwise left out of the result and of `fusion_groups`. The booleans follow the detections of all inputs in argument order.
+
+Axis-aligned fusion can be faster when most late detections do not match an existing cluster. Masks and oriented boxes accept the argument too. Because the clusters of weak detections are missing, a weak detection can join a different cluster than it would without `can_seed`, so the result is close to, but not always the same as, fusing everything and filtering afterwards.
+
 ## Tune the Fusion
 
 Every option after the detections is a keyword argument:
@@ -116,7 +131,7 @@ fused = merged.with_fusion(num_models=2, sources=sources)
 
 ## Combine the Members Yourself
 
-[fusion_groups][supervision.detection.core.Detections.fusion_groups] returns, for each fused detection, the indices of the input rows that were fused into it. It takes the same arguments as `with_fusion` and clusters the detections the same way. Use it to fuse something `supervision` does not fuse for you, such as masks at another resolution or extra fields:
+[fusion_groups][supervision.detection.core.Detections.fusion_groups] returns, for each fused detection, the indices of the input rows that were fused into it. It takes the same clustering arguments as `with_fusion` (excluding `return_groups`) and clusters the detections the same way. Use it to fuse something `supervision` does not fuse for you, such as masks at another resolution or extra fields:
 
 ```python
 groups = merged.fusion_groups(num_models=2, sources=sources)
@@ -124,6 +139,12 @@ groups = merged.fusion_groups(num_models=2, sources=sources)
 ```
 
 `groups[i]` belongs to row `i` of the fused result. The first index of every group is its most confident member, the one whose `class_id` and `data` the fused detection takes.
+
+When you need both, pass `return_groups=True` to `with_fusion` or `fuse`. The detections are clustered once and you get the fused result together with its groups. With `fuse`, the indices number the detections of all inputs in argument order:
+
+```python
+fused, groups = sv.Detections.fuse(model_a, model_b, return_groups=True)
+```
 
 ## Masks and Oriented Boxes
 

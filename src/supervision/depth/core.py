@@ -424,7 +424,7 @@ def _pixel_boxes(
     xyxy: npt.ArrayLike, resolution_wh: tuple[int, int]
 ) -> npt.NDArray[np.int64]:
     """Return `(N, 4)` boxes as whole pixels inside the map, as
-    :func:`~supervision.utils.image.crop_image` does.
+    :func:`~supervision.image.ops.crop_image` does.
 
     Boxes are clipped in float before the cast, so a huge coordinate cannot overflow
     int64. Coordinates must be finite, as
@@ -1127,7 +1127,7 @@ class DepthMap:
         For each detection, the median of the valid depth pixels inside its mask
         (dense or :class:`~supervision.detection.shapes.compact_mask.CompactMask`) or,
         without masks, inside its box (rounded and clipped as in
-        :func:`~supervision.utils.image.crop_image`) is stored in a new `data`
+        :func:`~supervision.image.ops.crop_image`) is stored in a new `data`
         column. The depth is
         in metres, under `"depth_m"`, when the map can give them (a `depth_m` map, or
         a disparity map with a camera), and in the map's own kind otherwise, under
@@ -1161,8 +1161,9 @@ class DepthMap:
             columns) rather than copying them.
 
         Raises:
-            ValueError: If `resolution_wh` is not two positive integers.
-            ValueError: If the masks do not match the map's size or `resolution_wh`.
+            ValueError:
+                - If `resolution_wh` is not two positive integers.
+                - If the masks do not match the map's size or `resolution_wh`.
 
         Examples:
             ```pycon

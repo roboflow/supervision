@@ -16,11 +16,11 @@ class TestGetLogger:
         logger = _get_logger("supervision.test_module")
         assert logger.name == "supervision.test_module"
 
+    @patch.dict("os.environ", {}, clear=True)
     def test_default_level_is_info(self) -> None:
         """Logger defaults to INFO level when LOG_LEVEL env var is not set."""
-        with patch.dict("os.environ", {}, clear=True):
-            # Use a unique name to avoid cached logger state from other tests
-            logger = _get_logger("supervision.test_default_level")
+        # Use a unique name to avoid cached logger state from other tests
+        logger = _get_logger("supervision.test_default_level")
         assert logger.level == logging.INFO
 
     def test_explicit_level(self) -> None:
@@ -28,16 +28,16 @@ class TestGetLogger:
         logger = _get_logger("supervision.test_explicit_level", level=logging.DEBUG)
         assert logger.level == logging.DEBUG
 
+    @patch.dict("os.environ", {"LOG_LEVEL": "DEBUG"})
     def test_log_level_env_var(self) -> None:
         """Logger respects the LOG_LEVEL environment variable."""
-        with patch.dict("os.environ", {"LOG_LEVEL": "DEBUG"}):
-            logger = _get_logger("supervision.test_env_level")
+        logger = _get_logger("supervision.test_env_level")
         assert logger.level == logging.DEBUG
 
+    @patch.dict("os.environ", {"LOG_LEVEL": "WARNING"})
     def test_log_level_env_var_warning(self) -> None:
         """Logger respects the LOG_LEVEL=WARNING environment variable."""
-        with patch.dict("os.environ", {"LOG_LEVEL": "WARNING"}):
-            logger = _get_logger("supervision.test_env_warning")
+        logger = _get_logger("supervision.test_env_warning")
         assert logger.level == logging.WARNING
 
     def test_two_handlers_configured(self) -> None:

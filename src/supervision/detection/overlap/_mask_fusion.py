@@ -21,6 +21,7 @@ from supervision.detection.overlap._fusion import (
     _FusionBoxWeights,
     _pick_cluster,
     _prepare_fusion_sources,
+    _validate_can_seed,
     _validate_fusion_boxes,
     _validate_fusion_confidences,
 )
@@ -30,6 +31,7 @@ from supervision.detection.shapes.compact_mask import (
     _rle_to_column_intervals,
 )
 from supervision.detection.shapes.converters import _mask_to_rle_counts
+from supervision.image.ops import _true_bounds
 
 _MAX_INT64 = int(np.iinfo(np.int64).max)
 _VOTE_BATCH_SIZE = 4096
@@ -271,15 +273,15 @@ def _mask_crop(
     else:
         x = y = 0
         mask = np.asarray(masks[index], dtype=np.bool_)
-    rows = np.flatnonzero(mask.any(axis=1))
-    if len(rows) == 0:
+    bounds = _true_bounds(mask)
+    if bounds is None:
         return np.zeros((0, 0), dtype=np.bool_), 0, 0
-    columns = np.flatnonzero(mask.any(axis=0))
-    crop = mask[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1]
+    x_min, y_min, x_max, y_max = bounds
+    crop = mask[y_min:y_max, x_min:x_max]
     if compact and crop.shape != mask.shape:
         # A merged cluster may retain the seed. Release the decoded padding.
         crop = crop.copy()
-    return crop, x + int(columns[0]), y + int(rows[0])
+    return crop, x + x_min, y + y_min
 
 
 def _overlap_with_clusters(
@@ -373,6 +375,7 @@ def _fuse_single_class_masks(
     fused_masks: list[_FusedMask | None],
     source_factors: npt.NDArray[np.float64] | None = None,
     source_weights: npt.NDArray[np.float64] | None = None,
+    can_seed: npt.NDArray[np.bool_] | None = None,
 ) -> tuple[
     npt.NDArray[np.float64],
     npt.NDArray[np.float64],
@@ -406,11 +409,14 @@ def _fuse_single_class_masks(
             rows. The returned mean score ignores it, and the caller weights the
             score itself.
         source_weights: Original per-row source weights used for exact mask votes.
+        can_seed: Optional mask over those rows of the ones that may start a
+            cluster. Any other row joins a cluster that exists at its turn, or is
+            left out.
 
     Returns:
         A tuple `(fused_xyxy, mean_scores, cluster_sizes, mask_clusters)` with shapes
             `(k, 4)`, `(k,)`, `(k,)` and `(n,)`, where `mask_clusters[i]` is the
-            cluster that the `i`-th row of this class joined.
+            cluster that the `i`-th row of this class joined, `-1` when left out.
     """
     scores_float = scores.astype(np.float64)
     count = len(row_ids)
@@ -419,13 +425,14 @@ def _fuse_single_class_masks(
         # _is_suppressing_overlap rejects even perfect overlap at this threshold.
         # Preserve the usual singleton order and skip materializing masks,
         # including full-frame compact crops.
-        labels = np.empty(count, dtype=np.int64)
-        labels[visit_order] = np.arange(count)
-        fused_masks.extend([None] * count)
+        seeded = visit_order if can_seed is None else visit_order[can_seed[visit_order]]
+        labels = np.full(count, -1, dtype=np.int64)
+        labels[seeded] = np.arange(len(seeded))
+        fused_masks.extend([None] * len(seeded))
         return (
-            boxes[row_ids[visit_order]],
-            scores_float[visit_order],
-            np.ones(count, dtype=np.int64),
+            boxes[row_ids[seeded]],
+            scores_float[seeded],
+            np.ones(len(seeded), dtype=np.int64),
             labels,
         )
 
@@ -434,7 +441,7 @@ def _fuse_single_class_masks(
     cluster_boxes = np.empty((count, 4), dtype=np.int64)
     seed_rows = np.empty(count, dtype=np.int64)
     seed_areas = np.empty(count, dtype=np.int64)
-    mask_clusters = np.empty(count, dtype=np.int64)
+    mask_clusters = np.full(count, -1, dtype=np.int64)
     origins = np.empty((count, 4), dtype=np.float64)
     exponents = np.zeros(count, dtype=np.int32)
     unit_weights = np.zeros(count, dtype=bool)
@@ -500,6 +507,9 @@ def _fuse_single_class_masks(
         source_in_cluster = np.zeros((count, source_codes.max() + 1), dtype=bool)
 
     for position in visit_order:
+        may_seed = can_seed is None or bool(can_seed[position])
+        if not may_seed and not clusters:
+            continue
         row = int(row_ids[position])
         crop, x, y = _mask_crop(masks, row)
         score = scores_float[position]
@@ -522,6 +532,8 @@ def _fuse_single_class_masks(
                 overlap_metric,
             )
             cluster = _pick_cluster(overlaps, iou_threshold, eligible)
+        if cluster < 0 and not may_seed:
+            continue
         if cluster < 0:
             cluster = len(clusters)
             origins[cluster] = boxes[row_ids[position]]
@@ -570,7 +582,8 @@ def _fuse_single_class_masks(
     cluster_count = len(clusters)
     if exact_boxes:
         fused_xyxy = origins[:cluster_count].copy()
-        by_cluster = np.argsort(mask_clusters, kind="stable")
+        joined = np.flatnonzero(mask_clusters >= 0)
+        by_cluster = joined[np.argsort(mask_clusters[joined], kind="stable")]
         cluster_ends = np.cumsum(sizes[:cluster_count])
         for c in np.flatnonzero(sizes[:cluster_count] > 1):
             member_positions = by_cluster[cluster_ends[c] - sizes[c] : cluster_ends[c]]
@@ -615,6 +628,7 @@ def _mask_weighted_fusion_clusters(
     sources: npt.NDArray[np.integer] | None = None,
     box_weights: _FusionBoxWeights = "confidence",
     source_weights: npt.ArrayLike | None = None,
+    can_seed: npt.ArrayLike | None = None,
 ) -> tuple[
     npt.NDArray[Any],
     npt.NDArray[Any],
@@ -652,6 +666,8 @@ def _mask_weighted_fusion_clusters(
             weight per model (`num_models` is required). It scales each member's
             vote and box weight, and the fused score becomes the weighted sum of
             the members' scores over the sum of all source weights.
+        can_seed: Optional boolean per mask of whether it may start a cluster; see
+            :meth:`~supervision.detection.core.Detections.with_fusion`.
 
     Raises:
         ValueError: If the box weights, sources, masks or any input values are
@@ -660,9 +676,9 @@ def _mask_weighted_fusion_clusters(
     Returns:
         A tuple `(fused_xyxy, fused_scores, labels, fused_masks)`. The first two have
             shapes `(m, 4)` and `(m,)` and are sorted by descending fused score;
-            `labels[i]` is the returned row of the cluster that input `i` joined;
-            `fused_masks[r]` is the fused mask of row `r`, or `None` when that
-            cluster holds a single mask.
+            `labels[i]` is the returned row of the cluster that input `i` joined,
+            or `-1` when the row was left out. `fused_masks[r]` is the fused mask of
+            row `r`, or `None` when that cluster holds a single mask.
     """
     if box_weights not in ("confidence", "uniform"):
         raise ValueError(
@@ -680,6 +696,7 @@ def _mask_weighted_fusion_clusters(
     sources, weights = _prepare_fusion_sources(
         sources, source_weights, num_models, count
     )
+    seeds = _validate_can_seed(can_seed, count)
     if count == 0:
         return (
             np.empty((0, 4), dtype=output_dtype),
@@ -700,6 +717,7 @@ def _mask_weighted_fusion_clusters(
         class_sources: npt.NDArray[np.integer] | None,
         member_weights: _FusionBoxWeights,
         class_factors: npt.NDArray[np.float64] | None,
+        can_seed: npt.NDArray[np.bool_] | None = None,
     ) -> Any:
         """Fuse the rows of one class, collecting their fused masks in order."""
         class_weights = (
@@ -717,6 +735,7 @@ def _mask_weighted_fusion_clusters(
             per_class_masks,
             class_factors,
             class_weights,
+            can_seed,
         )
 
     fused_xyxy, fused_scores, labels, order = _fuse_by_class(
@@ -732,6 +751,7 @@ def _mask_weighted_fusion_clusters(
         box_weights,
         fuse_class,
         weights,
+        seeds,
     )
     return fused_xyxy, fused_scores, labels, [per_class_masks[i] for i in order]
 

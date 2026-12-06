@@ -1,249 +1,217 @@
+"""Tests for image resizing, cropping, and pixel operations."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
+from functools import partial
+from inspect import unwrap
 from typing import Any, cast
-from unittest.mock import Mock, patch
 
 import numpy as np
 import numpy.typing as npt
 import pytest
-import requests
 from PIL import Image, ImageChops
 
 from supervision import _cv2 as cv2
-from supervision._cv2._image import _imdecode, _resize
+from supervision._cv2._image import _resize
 from supervision.draw.color import Color
-from supervision.utils.image import (
-    ImageSink,
+from supervision.image.ops import (
+    _clip_xyxy_to_size,
+    _color_for_canvas,
+    _keep_single_channel_axis,
+    _match_overlay_to_scene_channels,
+    _opacity_alpha,
     _overlay_image,
+    _python_size_wh,
+    _true_bounds,
+    _uint16_to_uint8_rounded,
     crop_image,
     get_image_resolution_wh,
     grayscale_image,
     letterbox_image,
-    load_image_from_url,
     resize_image,
     scale_image,
     tint_image,
 )
+from supervision.image.types import _is_bgra
 
 
-class TestLoadImageFromUrl:
-    @pytest.mark.parametrize("use_cache", [True, False])
-    def test_grayscale_flag_returns_single_channel(
-        self, tmp_path: Path, use_cache: bool
-    ) -> None:
-        """The fallback URL loader honors grayscale reads with or without a cache."""
-        image = np.full((10, 20, 3), (0, 255, 0), dtype=np.uint8)
-        response = Mock()
-        response.content = cv2.imencode(".png", image)[1].tobytes()
-        response.raise_for_status.return_value = None
+@pytest.mark.parametrize(
+    ("input_shape", "result_shape", "expected_shape"),
+    [
+        pytest.param((2, 4, 1), (2, 4), (2, 4, 1), id="restore-singleton"),
+        pytest.param((2, 4, 1), (2, 4, 1), (2, 4, 1), id="already-present"),
+        pytest.param((2, 4), (2, 4), (2, 4), id="two-dimensional"),
+        pytest.param((2, 4, 3), (2, 4, 3), (2, 4, 3), id="bgr"),
+    ],
+)
+def test_keep_single_channel_axis_preserves_layout(
+    input_shape: tuple[int, ...],
+    result_shape: tuple[int, ...],
+    expected_shape: tuple[int, ...],
+) -> None:
+    """Restore a dropped singleton channel while preserving values and storage."""
+    image = np.zeros(input_shape, dtype=np.uint8)
+    result = np.arange(np.prod(result_shape), dtype=np.uint8).reshape(result_shape)
 
-        with (
-            patch("supervision.utils.file.requests.get", return_value=response),
-            patch("supervision.utils.image.cv2.imdecode", side_effect=_imdecode),
-        ):
-            result = load_image_from_url(
-                "https://example.test/image.png",
-                cv_imread_flags=0,
-                cache_dir=tmp_path,
-                use_cache=use_cache,
-            )
+    restored = _keep_single_channel_axis(result, image)
 
-        assert result.shape == image.shape[:2]
-        assert result.dtype == np.uint8
+    assert restored.shape == expected_shape
+    assert np.shares_memory(restored, result)
+    np.testing.assert_array_equal(restored, result.reshape(expected_shape))
 
-    def test_returns_decoded_image(self, tmp_path: Path) -> None:
-        """Valid image URL returns an OpenCV image."""
-        # given
-        image = np.full((10, 20, 3), 127, dtype=np.uint8)
-        encoded = cv2.imencode(".jpg", image)[1]
-        response = Mock()
-        response.content = encoded.tobytes()
-        response.raise_for_status.return_value = None
 
-        # when
-        with patch("supervision.utils.file.requests.get", return_value=response) as get:
-            result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
+@pytest.mark.parametrize(
+    ("shape", "expected"),
+    [
+        pytest.param((2, 4), False, id="grayscale"),
+        pytest.param((2, 4, 1), False, id="grayscale-channel"),
+        pytest.param((2, 4, 3), False, id="bgr"),
+        pytest.param((2, 4, 4), True, id="bgra"),
+        pytest.param((2, 4, 4, 1), False, id="higher-rank"),
+    ],
+)
+def test_is_bgra_requires_three_axes_and_four_channels(
+    shape: tuple[int, ...], expected: bool
+) -> None:
+    """Only a three-dimensional four-channel array has BGRA layout."""
+    image = np.zeros(shape, dtype=np.uint8)
 
-        # then
-        get.assert_called_once_with(
-            "https://media.roboflow.com/quickstart/dog.jpeg",
-            stream=False,
-            allow_redirects=True,
-            timeout=30.0,
-        )
-        assert result.shape == image.shape
-        assert result.dtype == np.uint8
-        response.close.assert_called_once()
+    result = _is_bgra(image)
 
-    def test_uses_cached_image_on_repeated_calls(self, tmp_path: Path) -> None:
-        """Repeated image URL loads use the local cache."""
-        # given
-        image = np.full((10, 20, 3), 127, dtype=np.uint8)
-        encoded = cv2.imencode(".jpg", image)[1]
-        response = Mock()
-        response.content = encoded.tobytes()
-        response.raise_for_status.return_value = None
+    assert result is expected
 
-        # when
-        with patch("supervision.utils.file.requests.get", return_value=response) as get:
-            first_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-            second_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
 
-        # then
-        get.assert_called_once()
-        assert first_result.shape == image.shape
-        assert second_result.shape == image.shape
+class TestOpacityAlpha:
+    @pytest.mark.parametrize("opacity", [0.0, -0.0, 0.1, 0.5, 1.0])
+    def test_constant_matches_float32_fill(self, opacity: float) -> None:
+        """Uniform coverage matches the original float32 fill bit for bit."""
+        expected = np.full((2, 3, 1), opacity, dtype=np.float32)
 
-    def test_downloads_each_time_when_cache_is_disabled(self, tmp_path: Path) -> None:
-        """Disabled cache skips cache reads and writes."""
-        # given
-        image = np.full((10, 20, 3), 127, dtype=np.uint8)
-        encoded = cv2.imencode(".jpg", image)[1]
-        first_response = Mock()
-        first_response.content = encoded.tobytes()
-        first_response.raise_for_status.return_value = None
-        second_response = Mock()
-        second_response.content = encoded.tobytes()
-        second_response.raise_for_status.return_value = None
+        result = _opacity_alpha((2, 3), opacity)
 
-        # when
-        with patch(
-            "supervision.utils.file.requests.get",
-            side_effect=[first_response, second_response],
-        ) as get:
-            first_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-                use_cache=False,
-            )
-            second_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-                use_cache=False,
-            )
+        assert result.shape == expected.shape
+        assert result.dtype == np.float32
+        np.testing.assert_array_equal(result.view(np.uint32), expected.view(np.uint32))
 
-        # then
-        assert get.call_count == 2
-        assert first_result.shape == image.shape
-        assert second_result.shape == image.shape
-        assert list(tmp_path.iterdir()) == []
+    @pytest.mark.parametrize("opacity", [0.0, -0.0, 0.1, 0.5, 1.0])
+    def test_masked_matches_float32_multiply(self, opacity: float) -> None:
+        """Boolean coverage matches the original float32 multiply bit for bit."""
+        where = np.array([[True, False, True], [False, True, False]])
+        expected = where[..., None].astype(np.float32) * opacity
 
-    def test_force_reload_refreshes_cached_image(self, tmp_path: Path) -> None:
-        """Force reload bypasses the cached image and refreshes it."""
-        # given
-        first_image = np.zeros((10, 20, 3), dtype=np.uint8)
-        second_image = np.full((12, 22, 3), 127, dtype=np.uint8)
-        first_response = Mock()
-        first_response.content = cv2.imencode(".jpg", first_image)[1].tobytes()
-        first_response.raise_for_status.return_value = None
-        second_response = Mock()
-        second_response.content = cv2.imencode(".jpg", second_image)[1].tobytes()
-        second_response.raise_for_status.return_value = None
+        result = _opacity_alpha((2, 3), opacity, where=where)
 
-        # when
-        with patch(
-            "supervision.utils.file.requests.get",
-            side_effect=[first_response, second_response],
-        ) as get:
-            cached_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-            refreshed_result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-                force_reload=True,
-            )
+        assert result.shape == expected.shape
+        assert result.dtype == np.float32
+        np.testing.assert_array_equal(result.view(np.uint32), expected.view(np.uint32))
 
-        # then
-        assert get.call_count == 2
-        assert cached_result.shape == first_image.shape
-        assert refreshed_result.shape == second_image.shape
+    def test_masked_preserves_numpy_scalar_promotion(self) -> None:
+        """A NumPy scalar retains the original multiplication dtype and bits."""
+        where = np.array([[True, False]])
+        opacity = np.float64(0.1)
+        expected = where[..., None].astype(np.float32) * opacity
 
-    def test_redownloads_when_cached_image_is_invalid(self, tmp_path: Path) -> None:
-        """Invalid cached image bytes are discarded and downloaded again."""
-        # given
-        image = np.full((10, 20, 3), 127, dtype=np.uint8)
-        first_response = Mock()
-        first_response.content = cv2.imencode(".jpg", image)[1].tobytes()
-        first_response.raise_for_status.return_value = None
-        second_response = Mock()
-        second_response.content = cv2.imencode(".jpg", image)[1].tobytes()
-        second_response.raise_for_status.return_value = None
+        result = _opacity_alpha((1, 2), opacity, where=where)
 
-        # when
-        with patch(
-            "supervision.utils.file.requests.get",
-            side_effect=[first_response, second_response],
-        ) as get:
-            load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-            for cache_file in tmp_path.iterdir():
-                cache_file.write_bytes(b"not an image")
-            result = load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
+        assert result.dtype == expected.dtype
+        np.testing.assert_array_equal(result.view(np.uint8), expected.view(np.uint8))
 
-        # then
-        assert get.call_count == 2
-        assert result.shape == image.shape
 
-    def test_raises_when_bytes_are_not_image(self, tmp_path: Path) -> None:
-        """Invalid image bytes raise ValueError."""
-        # given
-        response = Mock()
-        response.content = b"not an image"
-        response.raise_for_status.return_value = None
+def test_python_size_wh_converts_numpy_integer_dimensions() -> None:
+    """Signed and unsigned NumPy dimensions become Python integers in width order."""
+    resolution_wh = cast(tuple[int, int], (np.int16(640), np.uint64(427)))
 
-        # when / then
-        with (
-            patch("supervision.utils.file.requests.get", return_value=response),
-            pytest.raises(ValueError, match="could not be decoded into image"),
-        ):
-            load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
-        response.close.assert_called_once()
+    result = _python_size_wh(resolution_wh)
 
-    def test_raises_for_request_error(self, tmp_path: Path) -> None:
-        """Request failures are propagated."""
-        # given
-        request_error = requests.RequestException("boom")
+    assert result == (640, 427)
+    assert type(result[0]) is type(result[1]) is int
 
-        # when / then
-        with (
-            patch("supervision.utils.file.requests.get", side_effect=request_error),
-            pytest.raises(requests.RequestException, match="boom"),
-        ):
-            load_image_from_url(
-                "https://media.roboflow.com/quickstart/dog.jpeg",
-                cache_dir=tmp_path,
-            )
 
-    def test_rejects_non_http_url(self) -> None:
-        """Non-HTTP URLs are rejected before making a request."""
-        # given
-        with patch("supervision.utils.file.requests.get") as get:
-            # when / then
-            with pytest.raises(ValueError, match="HTTP"):
-                load_image_from_url("file:///tmp/image.jpg")
+@pytest.mark.parametrize(
+    ("xyxy", "expected"),
+    [
+        pytest.param((1, 1, 4, 3), (1, 1, 4, 3), id="inside"),
+        pytest.param((-2, -1, 4, 3), (0, 0, 4, 3), id="negative"),
+        pytest.param((1, 1, 8, 6), (1, 1, 6, 4), id="beyond-edge"),
+        pytest.param((-0.9, 1.9, 6.9, 3.9), (0, 1, 6, 3), id="fractional"),
+        pytest.param((5, 3, 1, 0), (5, 3, 1, 0), id="reversed"),
+    ],
+)
+def test_clip_xyxy_to_size_clips_and_truncates_each_coordinate(
+    xyxy: tuple[float, float, float, float], expected: tuple[int, int, int, int]
+) -> None:
+    """Clipping preserves coordinate order and truncates after bounds checks."""
+    resolution_wh = (6, 4)
 
-        get.assert_not_called()
+    result = _clip_xyxy_to_size(xyxy, resolution_wh)
+
+    assert result == expected
+
+
+@pytest.mark.parametrize(
+    ("pixels", "expected"),
+    [
+        pytest.param([(0, 0)], (0, 0, 1, 1), id="top-left-corner"),
+        pytest.param([(3, 5)], (5, 3, 6, 4), id="bottom-right-corner"),
+        pytest.param([(1, 2), (2, 4)], (2, 1, 5, 3), id="scattered-pixels"),
+        pytest.param([(0, 0), (3, 5)], (0, 0, 6, 4), id="full-frame"),
+    ],
+)
+def test_true_bounds_slices_non_zero_pixels(
+    pixels: list[tuple[int, int]], expected: tuple[int, int, int, int]
+) -> None:
+    """The box has exclusive right and bottom edges, so it slices the pixels."""
+    mask = np.zeros((4, 6), dtype=np.uint8)
+    for row, column in pixels:
+        mask[row, column] = 200
+
+    result = _true_bounds(mask)
+
+    assert result == expected
+    assert result is not None
+    x_min, y_min, x_max, y_max = result
+    assert np.count_nonzero(mask[y_min:y_max, x_min:x_max]) == len(pixels)
+
+
+def test_true_bounds_is_none_without_non_zero_pixels() -> None:
+    """An empty mask has no box."""
+    assert _true_bounds(np.zeros((4, 6), dtype=bool)) is None
+
+
+def test_uint16_to_uint8_rounded_preserves_ties_and_saturates() -> None:
+    """PNG values round to even at half steps and saturate at 255."""
+    values = np.array(
+        [0, 127, 128, 129, 255, 256, 32767, 32768, 65280, 65535], dtype=np.uint16
+    )
+    expected = np.array([0, 0, 0, 1, 1, 1, 128, 128, 255, 255], dtype=np.uint8)
+
+    result = _uint16_to_uint8_rounded(values)
+
+    assert result.dtype == np.uint8
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize(
+    ("channels", "expected"),
+    [
+        pytest.param(1, (22,), id="gray-luminance"),
+        pytest.param(3, (10, 20, 30), id="bgr-identity"),
+        pytest.param(4, (10, 20, 30, 255), id="bgra-opaque"),
+    ],
+)
+def test_match_overlay_to_scene_channels_with_draw_image_layouts(
+    channels: int, expected: tuple[int, ...]
+) -> None:
+    """A BGR view from a BGRA overlay retains pixels in each drawing layout."""
+    image = np.full((2, 3, 4), (10, 20, 30, 0), dtype=np.uint8)
+    roi = np.empty((2, 3, channels), dtype=np.uint8)
+    expected_pixels = np.full(roi.shape, expected, dtype=np.uint8)
+
+    result = _match_overlay_to_scene_channels(image[..., :3], roi)
+
+    assert result.dtype == np.uint8
+    np.testing.assert_array_equal(result, expected_pixels)
 
 
 def test_resize_image_for_opencv_image() -> None:
@@ -453,6 +421,37 @@ class TestScaleImage:
         # then
         assert result.shape == (719, 1279, 3)
 
+    @pytest.mark.parametrize(
+        "factor",
+        [
+            pytest.param(np.float16(0.5), id="float16"),
+            pytest.param(np.float32(0.5), id="float32"),
+        ],
+    )
+    def test_fractional_numpy_scale_factor(
+        self, factor: np.float16 | np.float32
+    ) -> None:
+        """Fractional NumPy scalar factors scale each dimension without error."""
+        # given
+        image = np.zeros((9, 13, 3), dtype=np.uint8)
+
+        # when
+        result = scale_image(image=image, scale_factor=cast(float, factor))
+
+        # then
+        assert result.shape == (4, 6, 3)
+
+    def test_truncates_exact_product_one_step_below_integer(self) -> None:
+        """An exact product one binary64 step below a whole pixel is truncated."""
+        # given
+        image = np.zeros((2, 2, 3), dtype=np.uint8)
+
+        # when
+        result = scale_image(image=image, scale_factor=0.9999999999999999)
+
+        # then
+        assert result.shape == (1, 1, 3)
+
 
 def test_letterbox_image_for_extreme_aspect_ratio() -> None:
     """A strip too thin to scale into the target still fills the target resolution."""
@@ -613,6 +612,55 @@ class TestLetterboxImage:
 
         # then
         assert padding_types == [int] * 4
+
+
+@pytest.mark.parametrize(
+    "resize",
+    [
+        pytest.param(partial(resize_image, keep_aspect_ratio=True), id="resize-fit"),
+        pytest.param(partial(resize_image, keep_aspect_ratio=False), id="resize-exact"),
+        pytest.param(letterbox_image, id="letterbox"),
+    ],
+)
+@pytest.mark.parametrize(
+    "size_type",
+    [
+        pytest.param(int, id="python-int"),
+        pytest.param(np.int16, id="int16"),
+        pytest.param(np.int32, id="int32"),
+        pytest.param(np.int64, id="int64"),
+        pytest.param(np.uint64, id="uint64"),
+    ],
+)
+@pytest.mark.parametrize(
+    "image_shape",
+    [
+        pytest.param((20, 30), id="gray-2d"),
+        pytest.param((20, 30, 1), id="gray-3d"),
+        pytest.param((20, 30, 3), id="bgr"),
+        pytest.param((20, 30, 4), id="bgra"),
+    ],
+)
+def test_resize_and_letterbox_match_python_integer_sizes(
+    resize: Callable[[npt.NDArray[np.uint8], tuple[int, int]], npt.NDArray[np.uint8]],
+    size_type: Callable[[int], Any],
+    image_shape: tuple[int, ...],
+) -> None:
+    """Integer size pairs produce identical pixels, shape, and dtype."""
+    # given
+    image = np.random.default_rng(42).integers(0, 256, size=image_shape, dtype=np.uint8)
+    width, height = 40, 30
+    expected = resize(image, (width, height))
+    resolution_wh = (size_type(width), size_type(height))
+
+    # when
+    result = resize(image, resolution_wh)
+
+    # then
+    assert result.shape == expected.shape
+    assert tuple(map(type, result.shape)) == tuple(map(type, expected.shape))
+    assert result.dtype == expected.dtype
+    np.testing.assert_array_equal(result, expected)
 
 
 class TestResizeTranslucentBgraImage:
@@ -888,21 +936,6 @@ def test_overlay_image_blends_bgra_overlay_as_gray_on_grayscale_scene(
     np.testing.assert_array_equal(result.reshape(2, 2), expected)
 
 
-def test_overlay_image_pastes_bgr_overlay_opaque_on_bgra_scene() -> None:
-    """A BGR overlay is pasted into a BGRA scene with an opaque alpha."""
-    # given
-    image = np.zeros((3, 3, 4), dtype=np.uint8)
-    overlay = np.full((2, 2, 3), (10, 20, 30), dtype=np.uint8)
-    expected = np.zeros((3, 3, 4), dtype=np.uint8)
-    expected[1:, 1:] = (10, 20, 30, 255)
-
-    # when
-    result = _overlay_image(image=image, overlay=overlay, anchor=(1, 1))
-
-    # then
-    np.testing.assert_array_equal(result, expected)
-
-
 @pytest.mark.parametrize(
     ("scene_alpha", "overlay_alpha", "expected"),
     [
@@ -952,21 +985,24 @@ def test_overlay_image_on_opaque_bgra_scene_matches_bgr_scene() -> None:
 
 
 @pytest.mark.parametrize(
-    "overlay_shape",
+    ("overlay_shape", "overlay_value", "expected_pixel"),
     [
-        pytest.param((2, 2), id="2d-overlay"),
-        pytest.param((2, 2, 1), id="channel-overlay"),
+        pytest.param((2, 2), 9, (9, 9, 9, 255), id="2d-overlay"),
+        pytest.param((2, 2, 1), 9, (9, 9, 9, 255), id="channel-overlay"),
+        pytest.param((2, 2, 3), (10, 20, 30), (10, 20, 30, 255), id="bgr-overlay"),
     ],
 )
-def test_pastes_grayscale_overlay_as_opaque_gray(
+def test_overlay_image_pastes_overlay_without_alpha_opaque_on_bgra_scene(
     overlay_shape: tuple[int, ...],
+    overlay_value: int | tuple[int, int, int],
+    expected_pixel: tuple[int, int, int, int],
 ) -> None:
-    """A grayscale overlay is pasted into a BGRA scene as opaque gray."""
+    """Grayscale and BGR overlays are pasted into BGRA scene with opaque alpha."""
     # given
     image = np.zeros((3, 3, 4), dtype=np.uint8)
-    overlay = np.full(overlay_shape, 9, dtype=np.uint8)
+    overlay = np.full(overlay_shape, overlay_value, dtype=np.uint8)
     expected = np.zeros((3, 3, 4), dtype=np.uint8)
-    expected[1:, 1:] = (9, 9, 9, 255)
+    expected[1:, 1:] = expected_pixel
 
     # when
     result = _overlay_image(image=image, overlay=overlay, anchor=(1, 1))
@@ -1021,17 +1057,46 @@ def test_crop_image(
         assert cropped_image.size == expected_size
 
 
-def test_crop_image_clips_out_of_bounds_coordinates() -> None:
-    """Out-of-bounds crops must clip consistently for NumPy and Pillow inputs."""
-    image_np = np.arange(16, dtype=np.uint8).reshape(4, 4)
-    image_pil = Image.fromarray(image_np)
-    xyxy = (-2, -1, 3, 3)
-    expected = image_np[0:3, 0:3]
+@pytest.mark.parametrize(
+    ("xyxy", "expected_yx"),
+    [
+        pytest.param((1, 1, 3, 2), (slice(1, 2), slice(1, 3)), id="inside"),
+        pytest.param((-2, -1, 3, 3), (slice(0, 3), slice(0, 3)), id="negative"),
+        pytest.param((2, 1, 9, 7), (slice(1, 4), slice(2, 6)), id="beyond-edge"),
+        pytest.param(
+            (1.5, 0.5, 3.5, 2.5), (slice(0, 2), slice(2, 4)), id="half-integer"
+        ),
+        pytest.param((7, 1, 9, 3), (slice(1, 3), slice(6, 6)), id="outside-empty"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("make_image", "crop"),
+    [
+        pytest.param(np.asarray, crop_image, id="numpy"),
+        pytest.param(Image.fromarray, crop_image, id="public-pillow"),
+        pytest.param(Image.fromarray, unwrap(crop_image), id="direct-pillow"),
+    ],
+)
+def test_crop_image_clips_coordinates(
+    xyxy: tuple[int | float, ...],
+    expected_yx: tuple[slice, slice],
+    make_image: Callable[[npt.NDArray[np.uint8]], Image.Image | npt.NDArray[np.uint8]],
+    crop: Callable[..., Image.Image | npt.NDArray[np.uint8]],
+) -> None:
+    """Match the pixels and shape of the clipped coordinate slice."""
+    # given
+    image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
+    image = make_image(image_np)
+    box = np.array(xyxy)
+    expected = image_np[expected_yx]
 
-    np.testing.assert_array_equal(crop_image(image=image_np, xyxy=xyxy), expected)
-    np.testing.assert_array_equal(
-        np.asarray(crop_image(image=image_pil, xyxy=xyxy)), expected
-    )
+    # when
+    cropped = crop(image, box)
+
+    # then
+    actual = np.asarray(cropped)
+    assert actual.shape == expected.shape
+    np.testing.assert_array_equal(actual, expected)
 
 
 class TestCropImageEmptyResult:
@@ -1083,6 +1148,42 @@ class TestCropImageEmptyResult:
         cropped = crop_image(image=image, xyxy=(-30, -30, -5, -5))
 
         assert cropped.shape == (0, 0, 3)
+
+    @pytest.mark.parametrize("as_pillow", [False, True])
+    def test_reversed_box_returns_zero_width(self, as_pillow: bool) -> None:
+        """A reversed horizontal interval returns a zero-width crop."""
+        # given
+        image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
+        xyxy = (5, 1, 2, 3)
+
+        # when
+        cropped = crop_image(Image.fromarray(image_np) if as_pillow else image_np, xyxy)
+
+        # then
+        assert np.asarray(cropped).shape == (2, 0)
+
+    @pytest.mark.parametrize(
+        "xyxy",
+        [
+            pytest.param((5, 1, 2, 3), id="reversed-x"),
+            pytest.param((2, 3, 5, 1), id="reversed-y"),
+            pytest.param((5, 3, 2, 1), id="reversed-both"),
+        ],
+    )
+    def test_undecorated_pillow_crop_matches_numpy_for_reversed_box(
+        self, xyxy: tuple[int, int, int, int]
+    ) -> None:
+        """A reversed Pillow crop preserves the NumPy slice dimensions."""
+        crop = crop_image.__wrapped__  # type: ignore[attr-defined]
+        pixels = np.arange(24, dtype=np.uint8).reshape(4, 6)
+        image = Image.fromarray(pixels)
+        left, top, right, bottom = xyxy
+        expected_size = pixels[top:bottom, left:right].shape[::-1]
+
+        cropped = crop(image, xyxy)
+
+        assert isinstance(cropped, Image.Image)
+        assert cropped.size == expected_size
 
 
 @pytest.mark.parametrize("as_pillow", [False, True])
@@ -1137,19 +1238,6 @@ def test_get_image_resolution_wh_for_pillow_image(
     """Resolution of a Pillow image is reported as ``(width, height)``."""
     resolution = get_image_resolution_wh(image)
     assert resolution == expected
-
-
-def test_image_sink_raises_when_cv2_write_fails(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """ImageSink.save_image raises and keeps count stable when OpenCV write fails."""
-    monkeypatch.setattr(cv2, "imwrite", lambda *_: False)
-
-    with ImageSink(str(tmp_path)) as sink:
-        with pytest.raises(OSError, match="Failed to save image"):
-            sink.save_image(np.zeros((2, 2, 3), dtype=np.uint8))
-
-        assert sink.image_count == 0
 
 
 @pytest.mark.parametrize(
@@ -1230,3 +1318,51 @@ class TestSingleChannelArrays:
 
         # then
         np.testing.assert_array_equal(result, transform(image))
+
+
+# ---------------------------------------------------------------------------
+# grayscale_image
+# ---------------------------------------------------------------------------
+
+
+def test_grayscale_image_preserves_shape() -> None:
+    """grayscale_image returns a 3-channel image with the same HxW."""
+    image = np.random.default_rng(0).integers(0, 256, (60, 80, 3), dtype=np.uint8)
+    result = grayscale_image(image=image)
+    assert result.shape == (60, 80, 3)
+    assert result.dtype == np.uint8
+
+
+def test_grayscale_image_channels_are_equal() -> None:
+    """All three output channels contain identical luminance values."""
+    image = np.random.default_rng(1).integers(0, 256, (40, 40, 3), dtype=np.uint8)
+    result = grayscale_image(image=image)
+    np.testing.assert_array_equal(result[:, :, 0], result[:, :, 1])
+    np.testing.assert_array_equal(result[:, :, 0], result[:, :, 2])
+
+
+def test_grayscale_image_uniform_color_stays_gray() -> None:
+    """A uniform-colour input maps to a single uniform gray value."""
+    image = np.full((20, 20, 3), fill_value=[100, 150, 200], dtype=np.uint8)
+    result = grayscale_image(image=image)
+    assert result[:, :, 0].min() == result[:, :, 0].max()
+
+
+@pytest.mark.parametrize(
+    ("canvas_shape", "expected"),
+    [
+        pytest.param((4, 4), (10,), id="grayscale-2d"),
+        pytest.param((4, 4, 1), (10,), id="grayscale-3d"),
+        pytest.param((4, 4, 3), (10, 20, 30), id="bgr"),
+        pytest.param((4, 4, 4), (10, 20, 30, 255), id="bgra"),
+    ],
+)
+def test_color_for_canvas_matches_canvas_channels(
+    canvas_shape: tuple[int, ...], expected: tuple[int, ...]
+) -> None:
+    """The pixel value has one entry per canvas channel; BGRA gets opaque alpha."""
+    canvas = np.zeros(canvas_shape, dtype=np.uint8)
+
+    result = _color_for_canvas((10, 20, 30), canvas)
+
+    assert result == expected

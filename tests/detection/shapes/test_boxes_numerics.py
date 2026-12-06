@@ -147,7 +147,7 @@ class TestPadBoxes:
         ("dtype", "label"),
         _matrix(set(_FLOAT_NONFINITE + _PAD_CAST_FAILURES) | {("float16", "max")}),
     )
-    def test_pads_in_the_documented_dtype(self, dtype: str, label: str) -> None:
+    def test_pads_in_documented_dtype(self, dtype: str, label: str) -> None:
         """Pad opposite corners across coordinate and padding limits."""
         value = _value(dtype, label)
         padding = _padding(value, label)
@@ -233,7 +233,7 @@ class TestMoveBoxes:
     @pytest.mark.parametrize(
         ("dtype", "label"), _matrix(set(_FLOAT_NONFINITE) | {("float16", "max")})
     )
-    def test_translates_in_the_documented_dtype(self, dtype: str, label: str) -> None:
+    def test_translates_in_documented_dtype(self, dtype: str, label: str) -> None:
         """Translate at coordinate limits with signed and near-limit offsets."""
         value = _value(dtype, label)
         boxes = np.full((1, 4), value, dtype=dtype)
@@ -323,7 +323,7 @@ class TestScaleBoxes:
     @pytest.mark.parametrize(
         ("dtype", "label"), _matrix(set(_FLOAT_NONFINITE) | {("float64", "max")})
     )
-    def test_scales_in_the_documented_dtype(self, dtype: str, label: str) -> None:
+    def test_scales_in_documented_dtype(self, dtype: str, label: str) -> None:
         """Scale exact corners around their midpoint before rounding the result."""
         coords, factor = _scale_inputs(_value(dtype, label), dtype, label)
         boxes = np.array([coords], dtype=dtype)
@@ -401,7 +401,7 @@ class TestClipBoxes:
         ("dtype", "label"),
         _matrix(set(product(_FLOAT_DTYPES, ("nan",))), combine_half_neighbors=True),
     )
-    def test_clips_in_the_coordinate_dtype(self, dtype: str, label: str) -> None:
+    def test_clips_in_coordinate_dtype(self, dtype: str, label: str) -> None:
         """Clamp each axis, combining three integer half-limit values in one box."""
         coords, resolution = _clip_inputs(_value(dtype, label), dtype, label)
         boxes = np.array([coords], dtype=dtype)
@@ -480,7 +480,7 @@ class TestBoxIouBatch:
     @pytest.mark.parametrize(
         ("dtype", "label"), _matrix(set(_FLOAT_NONFINITE + _IOU_FLOAT64_EXTREMES))
     )
-    def test_rounds_the_exact_overlap_to_float32(self, dtype: str, label: str) -> None:
+    def test_rounds_exact_overlap_to_float32(self, dtype: str, label: str) -> None:
         """Check nonzero overlaps across coordinate origins and span limits."""
         coords = _iou_boxes(_value(dtype, label), dtype, label)
         boxes = np.array(coords, dtype=dtype)

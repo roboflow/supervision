@@ -38,6 +38,24 @@ def _make_cm(masks: np.ndarray, image_shape: tuple[int, int]) -> CompactMask:
     return CompactMask.from_dense(masks, xyxy, image_shape=image_shape)
 
 
+def _diagonal_block_masks() -> np.ndarray:
+    """Build four 20x20 masks with one 2x2 block each along the diagonal."""
+    masks = np.zeros((4, 20, 20), dtype=bool)
+    for mask_idx in range(4):
+        masks[
+            mask_idx,
+            mask_idx * 2 : mask_idx * 2 + 2,
+            mask_idx * 2 : mask_idx * 2 + 2,
+        ] = True
+    return masks
+
+
+def _noise_masks(seed: int, shape: tuple[int, int, int]) -> np.ndarray:
+    """Draw boolean noise masks from a seeded generator private to the call."""
+    rng = np.random.default_rng(seed)
+    return rng.integers(0, 2, size=shape).astype(bool)
+
+
 class TestRleHelpers:
     """Tests for _mask_to_rle_counts, _rle_counts_to_mask, and _rle_area.
 
@@ -367,14 +385,6 @@ class TestFromCocoRle:
         assert compact.area.tolist() == [0]
         np.testing.assert_array_equal(compact.to_dense(), np.zeros((1, 4, 5), bool))
 
-    def test_rejects_rle_size_mismatch(self) -> None:
-        """COCO RLE size should match the explicit image shape."""
-        rles = [{"size": [2, 2], "counts": [4]}]
-        xyxy = np.array([[0, 0, 1, 1]], dtype=np.float32)
-
-        with pytest.raises(ValueError, match="RLE size"):
-            CompactMask.from_coco_rle(rles=rles, xyxy=xyxy, image_shape=(3, 2))
-
     @pytest.mark.parametrize(
         ("rles", "xyxy_arr", "image_shape", "err_match"),
         [
@@ -426,6 +436,14 @@ class TestFromCocoRle:
                 (32769, 4),
                 "maximum",
                 id="max-image-dimension-exceeded",
+            ),
+            # COCO RLE size should match the explicit image shape.
+            pytest.param(
+                [{"size": [2, 2], "counts": [4]}],
+                np.array([[0, 0, 1, 1]], dtype=np.float32),
+                (3, 2),
+                "RLE size",
+                id="rle-size-mismatch",
             ),
         ],
     )
@@ -616,19 +634,30 @@ class TestGetItem:
         assert result.shape == (img_h, img_w)
         np.testing.assert_array_equal(result, masks[index])
 
-    def test_list_returns_compact_mask(self) -> None:
-        """List of indices returns a new CompactMask with the selected detections."""
-        img_h, img_w = 20, 20
-        masks = np.zeros((4, img_h, img_w), dtype=bool)
-        for mask_idx in range(4):
-            masks[
-                mask_idx,
-                mask_idx * 2 : mask_idx * 2 + 2,
-                mask_idx * 2 : mask_idx * 2 + 2,
-            ] = True
-        cm = _make_cm(masks, (img_h, img_w))
+    @pytest.mark.parametrize(
+        ("masks", "selector"),
+        [
+            pytest.param(_diagonal_block_masks(), [0, 2], id="int-list"),
+            # Boolean ndarray selector filters like NumPy boolean masking.
+            pytest.param(
+                _noise_masks(7, (4, 15, 15)),
+                np.array([True, False, True, False]),
+                id="bool-ndarray",
+            ),
+            # Python list[bool] should behave like boolean masking.
+            pytest.param(
+                _noise_masks(8, (4, 15, 15)), [True, False, True, False], id="bool-list"
+            ),
+        ],
+    )
+    def test_multi_row_selector_returns_compact_mask(
+        self, masks: np.ndarray, selector: list[int] | list[bool] | np.ndarray
+    ) -> None:
+        """List and boolean selectors return a CompactMask holding the chosen rows."""
+        cm = _make_cm(masks, masks.shape[1:])
 
-        subset = cm[[0, 2]]
+        subset = cm[selector]
+
         assert isinstance(subset, CompactMask)
         assert len(subset) == 2
         np.testing.assert_array_equal(subset[0], masks[0])
@@ -643,33 +672,6 @@ class TestGetItem:
         subset = cm[1:4]
         assert isinstance(subset, CompactMask)
         assert len(subset) == 3
-
-    def test_bool_ndarray(self) -> None:
-        """Boolean ndarray selector filters detections like NumPy boolean masking."""
-        img_h, img_w = 15, 15
-        rng = np.random.default_rng(7)
-        masks = rng.integers(0, 2, size=(4, img_h, img_w)).astype(bool)
-        cm = _make_cm(masks, (img_h, img_w))
-
-        selector = np.array([True, False, True, False])
-        subset = cm[selector]
-        assert isinstance(subset, CompactMask)
-        assert len(subset) == 2
-        np.testing.assert_array_equal(subset[0], masks[0])
-        np.testing.assert_array_equal(subset[1], masks[2])
-
-    def test_bool_list(self) -> None:
-        """Python list[bool] should behave like boolean masking."""
-        img_h, img_w = 15, 15
-        rng = np.random.default_rng(8)
-        masks = rng.integers(0, 2, size=(4, img_h, img_w)).astype(bool)
-        cm = _make_cm(masks, (img_h, img_w))
-
-        subset = cm[[True, False, True, False]]
-        assert isinstance(subset, CompactMask)
-        assert len(subset) == 2
-        np.testing.assert_array_equal(subset[0], masks[0])
-        np.testing.assert_array_equal(subset[1], masks[2])
 
 
 class TestProperties:
@@ -1198,6 +1200,15 @@ class TestEdgeCases:
         np.testing.assert_array_equal(repacked.to_dense(), masks)
 
 
+def _centroid_noise_masks() -> np.ndarray:
+    """Build five seeded 30x30 noise masks, none of them empty."""
+    masks = _noise_masks(42, (5, 30, 30))
+    # Ensure each mask has at least one True pixel.
+    for mask_idx in range(5):
+        masks[mask_idx, mask_idx * 5, mask_idx * 5] = True
+    return masks
+
+
 class TestCalculateMasksCentroidsCompact:
     """Verify calculate_masks_centroids gives identical results for CompactMask.
 
@@ -1205,39 +1216,33 @@ class TestCalculateMasksCentroidsCompact:
     Results must match the dense path to within integer rounding.
     """
 
-    def test_centroids_compact_matches_dense(self) -> None:
+    @pytest.mark.parametrize(
+        ("masks", "xyxy"),
+        [
+            pytest.param(
+                _centroid_noise_masks(),
+                np.tile(np.array([0, 0, 30, 30], dtype=np.float32), (5, 1)),
+                id="noise-masks-full-image-boxes",
+            ),
+            # All-zero masks should return centroid (0, 0), same as dense.
+            pytest.param(
+                np.zeros((3, 10, 10), dtype=bool),
+                np.tile(np.array([0, 0, 10, 10], dtype=np.float32), (3, 1)),
+                id="empty-masks-full-image-boxes",
+            ),
+            # All-zero tight crops must still return centroid (0, 0).
+            pytest.param(
+                np.zeros((1, 10, 10), dtype=bool),
+                np.array([[3, 4, 7, 8]], dtype=np.float32),
+                id="empty-mask-tight-box",
+            ),
+        ],
+    )
+    def test_centroids_compact_matches_dense(
+        self, masks: np.ndarray, xyxy: np.ndarray
+    ) -> None:
         """Centroid coordinates must be numerically identical for dense and compact."""
-        rng = np.random.default_rng(42)
-        img_h, img_w = 30, 30
-        masks = rng.integers(0, 2, size=(5, img_h, img_w)).astype(bool)
-        # Ensure each mask has at least one True pixel.
-        for mask_idx in range(5):
-            masks[mask_idx, mask_idx * 5, mask_idx * 5] = True
-
-        cm = _make_cm(masks, (img_h, img_w))
-
-        centroids_dense = calculate_masks_centroids(masks)
-        centroids_compact = calculate_masks_centroids(cm)
-
-        np.testing.assert_array_equal(centroids_compact, centroids_dense)
-
-    def test_centroids_empty_mask(self) -> None:
-        """All-zero masks should return centroid (0, 0) — same as dense."""
-        img_h, img_w = 10, 10
-        masks = np.zeros((3, img_h, img_w), dtype=bool)
-        cm = _make_cm(masks, (img_h, img_w))
-
-        centroids_dense = calculate_masks_centroids(masks)
-        centroids_compact = calculate_masks_centroids(cm)
-
-        np.testing.assert_array_equal(centroids_compact, centroids_dense)
-
-    def test_centroids_empty_mask_with_tight_bbox(self) -> None:
-        """All-zero tight crops must still return centroid (0, 0)."""
-        img_h, img_w = 10, 10
-        masks = np.zeros((1, img_h, img_w), dtype=bool)
-        xyxy = np.array([[3, 4, 7, 8]], dtype=np.float32)
-        cm = CompactMask.from_dense(masks, xyxy, image_shape=(img_h, img_w))
+        cm = CompactMask.from_dense(masks, xyxy, image_shape=masks.shape[1:])
 
         centroids_dense = calculate_masks_centroids(masks)
         centroids_compact = calculate_masks_centroids(cm)
@@ -1577,32 +1582,34 @@ class TestCompactMaskWithOffsetRandom:
 class TestRleSplitCols:
     """Tests for _rle_split_cols: splitting F-order RLE into per-column lists."""
 
-    def test_all_true_2x2(self) -> None:
-        """All-True 2x2 splits into two columns each [0, 2]."""
+    @pytest.mark.parametrize(
+        ("mask", "expected"),
+        [
+            pytest.param(
+                np.ones((2, 2), dtype=bool), [[0, 2], [0, 2]], id="all-true-2x2"
+            ),
+            pytest.param(
+                np.zeros((3, 3), dtype=bool), [[3], [3], [3]], id="all-false-3x3"
+            ),
+            pytest.param(
+                np.array([[True, False], [True, True]], dtype=bool),
+                [[0, 2], [1, 1]],
+                id="mixed-2x2",
+            ),
+        ],
+    )
+    def test_splits_runs_per_column(
+        self, mask: np.ndarray, expected: list[list[int]]
+    ) -> None:
+        """F-order RLE splits into one run list for each mask column."""
         from supervision.detection.shapes.compact_mask import _rle_split_cols
 
-        mask = np.ones((2, 2), dtype=bool)
+        crop_h, crop_w = mask.shape
         rle = _mask_to_rle_counts(mask)
-        result = _rle_split_cols(rle, 2, 2)
-        assert result == [[0, 2], [0, 2]]
 
-    def test_all_false_3x3(self) -> None:
-        """All-False 3x3 splits into three columns each [3]."""
-        from supervision.detection.shapes.compact_mask import _rle_split_cols
+        result = _rle_split_cols(rle, crop_h, crop_w)
 
-        mask = np.zeros((3, 3), dtype=bool)
-        rle = _mask_to_rle_counts(mask)
-        result = _rle_split_cols(rle, 3, 3)
-        assert result == [[3], [3], [3]]
-
-    def test_mixed_2x2(self) -> None:
-        """Mixed mask splits correctly per column."""
-        from supervision.detection.shapes.compact_mask import _rle_split_cols
-
-        mask = np.array([[True, False], [True, True]], dtype=bool)
-        rle = _mask_to_rle_counts(mask)
-        result = _rle_split_cols(rle, 2, 2)
-        assert result == [[0, 2], [1, 1]]
+        assert result == expected
 
     @pytest.mark.parametrize("seed", list(range(20)))
     def test_round_trip_random(self, seed: int) -> None:

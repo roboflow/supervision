@@ -477,39 +477,57 @@ class TestGetLabelsText:
         custom = ["cat"]
         assert get_labels_text(detections, custom) is custom
 
-    def test_uses_class_name_data_field(self) -> None:
-        """Labels come from CLASS_NAME_DATA_FIELD when present in data."""
-        detections = _create_detections(
-            xyxy=[[0, 0, 1, 1], [1, 1, 2, 2]],
-            class_id=[0, 1],
-            data={"class_name": np.array(["cat", "dog"])},
-        )
-        assert get_labels_text(detections, None) == ["cat", "dog"]
-
-    def test_falls_back_to_class_id(self) -> None:
-        """Labels fall back to class_id strings when no class_name data."""
-        detections = _create_detections(
-            xyxy=[[0, 0, 1, 1], [1, 1, 2, 2]],
-            class_id=[5, 3],
-        )
-        assert get_labels_text(detections, None) == ["5", "3"]
-
-    def test_falls_back_to_class_id_single_detection(self) -> None:
-        """class_id fallback holds for a single detection (N=1 edge case)."""
-        detections = _create_detections(xyxy=[[0, 0, 1, 1]], class_id=[7])
-        assert get_labels_text(detections, None) == ["7"]
-
-    def test_falls_back_to_index(self) -> None:
-        """Labels fall back to detection indices when no class_id."""
-        detections = _create_detections(
-            xyxy=[[0, 0, 1, 1], [1, 1, 2, 2], [2, 2, 3, 3]],
-        )
-        assert get_labels_text(detections, None) == ["0", "1", "2"]
-
-    def test_falls_back_to_index_single_detection(self) -> None:
-        """Index fallback holds for a single detection (N=1 edge case)."""
-        detections = _create_detections(xyxy=[[0, 0, 1, 1]])
-        assert get_labels_text(detections, None) == ["0"]
+    @pytest.mark.parametrize(
+        ("detections", "expected"),
+        [
+            pytest.param(
+                _create_detections(
+                    xyxy=[[0, 0, 1, 1], [1, 1, 2, 2]],
+                    class_id=[0, 1],
+                    data={"class_name": np.array(["cat", "dog"])},
+                ),
+                ["cat", "dog"],
+                id="class-name-data-field",
+            ),
+            # str() coercion is load-bearing when class_name holds a non-str dtype.
+            pytest.param(
+                _create_detections(
+                    xyxy=[[0, 0, 1, 1], [1, 1, 2, 2]],
+                    class_id=[0, 1],
+                    data={"class_name": np.array([1, 2])},
+                ),
+                ["1", "2"],
+                id="class-name-non-str-dtype",
+            ),
+            # No class_name data: class_id strings.
+            pytest.param(
+                _create_detections(xyxy=[[0, 0, 1, 1], [1, 1, 2, 2]], class_id=[5, 3]),
+                ["5", "3"],
+                id="class-id-fallback",
+            ),
+            pytest.param(
+                _create_detections(xyxy=[[0, 0, 1, 1]], class_id=[7]),
+                ["7"],
+                id="class-id-fallback-single-detection",
+            ),
+            # No class_id either: detection indices.
+            pytest.param(
+                _create_detections(xyxy=[[0, 0, 1, 1], [1, 1, 2, 2], [2, 2, 3, 3]]),
+                ["0", "1", "2"],
+                id="index-fallback",
+            ),
+            pytest.param(
+                _create_detections(xyxy=[[0, 0, 1, 1]]),
+                ["0"],
+                id="index-fallback-single-detection",
+            ),
+        ],
+    )
+    def test_derives_labels_from_detections(
+        self, detections: Detections, expected: list[str]
+    ) -> None:
+        """Without custom labels: class_name data, then class_id, then index."""
+        assert get_labels_text(detections, None) == expected
 
     def test_custom_labels_take_precedence_over_class_name(self) -> None:
         """Custom labels win over the class_name branch specifically."""
@@ -520,15 +538,6 @@ class TestGetLabelsText:
         )
         custom = ["a", "b"]
         assert get_labels_text(detections, custom) is custom
-
-    def test_uses_class_name_data_field_with_non_str_dtype(self) -> None:
-        """Str() coercion is load-bearing when class_name holds a non-str dtype."""
-        detections = _create_detections(
-            xyxy=[[0, 0, 1, 1], [1, 1, 2, 2]],
-            class_id=[0, 1],
-            data={"class_name": np.array([1, 2])},
-        )
-        assert get_labels_text(detections, None) == ["1", "2"]
 
     def test_empty_detections(self) -> None:
         """Empty detections produce an empty label list, via the class_id branch."""
@@ -572,7 +581,7 @@ class TestTraceEmptyFrames:
         assert len(trace.xy) == 0
         assert len(trace.tracker_id) == 0
 
-    def test_empty_detections_advance_the_frame_counter(self) -> None:
+    def test_empty_detections_advance_frame_counter(self) -> None:
         """An empty frame is still an elapsed frame for the max_size window."""
         trace = Trace()
 
@@ -580,7 +589,7 @@ class TestTraceEmptyFrames:
 
         assert trace.current_frame_id == 1
 
-    def test_track_reappearing_after_a_long_gap_drops_its_stale_trail(self) -> None:
+    def test_track_reappearing_after_long_gap_drops_its_stale_trail(self) -> None:
         """A history that fills max_size is pruned by elapsed frames on reappearance."""
         trace = Trace(max_size=3)
         for x in (10, 20, 30):
@@ -598,7 +607,7 @@ class TestTraceEmptyFrames:
 
         assert np.array_equal(trace.get(tracker_id=1), np.array([[92.5, 2.5]]))
 
-    def test_track_reappearing_with_an_under_filled_history_keeps_its_trail(
+    def test_track_reappearing_with_under_filled_history_keeps_its_trail(
         self,
     ) -> None:
         """Below max_size stored frames the prune gate stays shut on reappearance."""
@@ -621,7 +630,7 @@ class TestTraceEmptyFrames:
             np.array([[12.5, 2.5], [22.5, 2.5], [92.5, 2.5]]),
         )
 
-    def test_center_of_mass_anchor_accepts_an_empty_first_frame(self) -> None:
+    def test_center_of_mass_anchor_accepts_empty_first_frame(self) -> None:
         """An empty batch never reaches the mask-requiring anchor lookup.
 
         `Position.CENTER_OF_MASS` normally demands a detection mask, but an empty batch

@@ -88,7 +88,7 @@ class TestSinkReservedNames:
         with pytest.raises(ValueError, match=rf"\A{re.escape(message)}\Z"):
             parse(detections, custom_data)
 
-    def test_reserves_the_same_names_in_both_formats(self) -> None:
+    def test_reserves_same_names_in_both_formats(self) -> None:
         """The CSV base header and JSON reserved fields contain the same names."""
         assert frozenset(BASE_HEADER) == _RESERVED_FIELDS
 

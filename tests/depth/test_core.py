@@ -142,7 +142,7 @@ class TestDepthMapInit:
             ),
         ],
     )
-    def test_rejects_values_that_are_not_a_float_map(
+    def test_rejects_values_are_not_float_map(
         self, values: np.ndarray, match: str
     ) -> None:
         """Only non-empty 2D float values are accepted; integer codes need dividing."""
@@ -172,7 +172,7 @@ class TestDepthMapInit:
             pytest.param("DEPTH_M", id="upper-case-string"),
         ],
     )
-    def test_accepts_the_kind_as_member_or_string(self, kind: Any) -> None:
+    def test_accepts_kind_as_member_or_string(self, kind: Any) -> None:
         """The kind may be a `sv.DepthKind` or its case-insensitive string value."""
         depth_map = sv.DepthMap(np.ones((2, 2), np.float32), kind=kind)
 
@@ -184,22 +184,31 @@ class TestDepthMapInit:
 
         assert depth_map.resolution_wh == (3, 2)
 
-    def test_rejects_unknown_kind(self) -> None:
-        """The kind must be one of the three depth kinds."""
-        with pytest.raises(ValueError, match="Invalid depth kind"):
-            sv.DepthMap(np.ones((2, 2), np.float32), kind="height")
-
-    def test_rejects_a_camera_that_is_not_a_depth_camera(self) -> None:
-        """Camera parameters must come wrapped in a `sv.DepthCamera`."""
-        with pytest.raises(ValueError, match="camera must be"):
-            sv.DepthMap(np.ones((2, 2), np.float32), kind="depth_m", camera=(700, 0.1))  # type: ignore[arg-type]
-
-    def test_rejects_a_camera_on_a_relative_map(self) -> None:
-        """A relative map has no metric scale, so a camera would be silently unused."""
-        with pytest.raises(ValueError, match="camera=None"):
-            sv.DepthMap(
-                np.ones((2, 2), np.float32), kind="relative_inverse", camera=CAMERA
-            )
+    @pytest.mark.parametrize(
+        ("arguments", "match"),
+        [
+            # The kind must be one of the three depth kinds.
+            pytest.param({"kind": "height"}, "Invalid depth kind", id="unknown-kind"),
+            # Camera parameters must come wrapped in a `sv.DepthCamera`.
+            pytest.param(
+                {"kind": "depth_m", "camera": (700, 0.1)},
+                "camera must be",
+                id="camera-as-tuple",
+            ),
+            # A relative map has no metric scale, so a camera would be silently unused.
+            pytest.param(
+                {"kind": "relative_inverse", "camera": CAMERA},
+                "camera=None",
+                id="camera-on-relative-map",
+            ),
+        ],
+    )
+    def test_rejects_invalid_kind_or_camera(
+        self, arguments: dict[str, Any], match: str
+    ) -> None:
+        """An unknown kind or a camera that cannot apply is refused."""
+        with pytest.raises(ValueError, match=match):
+            sv.DepthMap(np.ones((2, 2), np.float32), **arguments)
 
 
 class TestDepthCamera:
@@ -250,7 +259,7 @@ class TestDepthCamera:
         ] == [float, float, float]
         assert camera == sv.DepthCamera(fx_px=700.0, baseline_m=0.5, doffs_px=3.0)
 
-    def test_accepts_a_negative_doffs(self) -> None:
+    def test_accepts_negative_doffs(self) -> None:
         """A negative `doffs_px` is a valid calibration."""
         camera = sv.DepthCamera(fx_px=700.0, baseline_m=0.1, doffs_px=-12.5)
 
@@ -290,7 +299,7 @@ def test_depth_map_valid_mask_float_no_depth_rules_per_kind(
 
 
 class TestDepthMapToFloat:
-    def test_returns_a_copy(self) -> None:
+    def test_returns_copy(self) -> None:
         """Changing the result leaves the map untouched."""
         depth_map = sv.DepthMap(np.ones((2, 2), np.float32), kind="depth_m")
 
@@ -316,7 +325,7 @@ class TestDepthMapToFloat:
             ),
         ],
     )
-    def test_writes_the_given_value_where_there_is_no_depth(
+    def test_writes_given_value_where_there_is_no_depth(
         self, kind: str, expected: list[float]
     ) -> None:
         """`no_depth_value` replaces exactly the pixels `valid_mask` rejects."""
@@ -391,7 +400,7 @@ class TestDepthMapFromInference:
         assert depth_map.valid_mask.all()
         np.testing.assert_allclose(depth_map.to_float(), expected, rtol=1e-6)
 
-    def test_loads_json_null_as_a_pixel_without_depth(self) -> None:
+    def test_loads_json_null_as_pixel_without_depth(self) -> None:
         """A `null` in a json depth map, how JSON spells NaN, is no depth."""
         result = {"normalized_depth": [[None, 0.5]]}
 
@@ -400,7 +409,7 @@ class TestDepthMapFromInference:
         assert depth_map.valid_mask.tolist() == [[False, True]]
         np.testing.assert_array_equal(depth_map.to_float(), [[np.nan, 0.5]])
 
-    def test_unwraps_an_in_process_model_response(self) -> None:
+    def test_unwraps_in_process_model_response(self) -> None:
         """`get_model(...).infer(image)[0]` keeps its depth in a `response` dict."""
         result = _FakeLMMInferenceResponse(np.array([[0.0, 1.0]], dtype=np.float32))
 
@@ -413,7 +422,7 @@ class TestDepthMapFromInference:
         [
             pytest.param([{"normalized_depth": [[0.0]]}], "single result", id="list"),
             pytest.param({"predictions": []}, "normalized_depth", id="no-depth"),
-            pytest.param(object(), "normalized_depth", id="not-a-depth-result"),
+            pytest.param(object(), "normalized_depth", id="not-depth-result"),
             pytest.param(
                 {"normalized_depth": np.ones((2, 2), np.int32)},
                 "int32",
@@ -463,7 +472,7 @@ class TestDepthMapFromUltralytics:
         assert depth_map.kind is sv.DepthKind.DEPTH_M
         np.testing.assert_array_equal(depth_map.to_float(), [[np.nan, 2.5]])
 
-    def test_loads_a_raw_array_without_a_data_attribute(self) -> None:
+    def test_loads_raw_array_without_data_attribute(self) -> None:
         """A `depth` holding the metres directly, not wrapped in `.data`, also loads."""
         result = SimpleNamespace(depth=np.array([[0.0, 2.5]], dtype=np.float32))
 
@@ -584,7 +593,7 @@ class TestDepthMapFromFiles:
             pytest.param(np.zeros((2, 2, 4), np.uint8), "PNG", "16-bit", id="rgba-png"),
         ],
     )
-    def test_from_png16_rejects_files_that_are_not_16_bit_grayscale_pngs(
+    def test_from_png16_rejects_files_are_not_16_bit_grayscale_pngs(
         self, tmp_path: Any, codes: np.ndarray, image_format: str, match: str
     ) -> None:
         """TIFF, JPEG, RGBA and 8-bit files are refused even when named `.png`."""
@@ -606,7 +615,7 @@ class TestDepthMapFromFiles:
             pytest.param(True, id="bool"),
         ],
     )
-    def test_from_png16_rejects_scale_that_is_not_a_float32_safe_positive_number(
+    def test_from_png16_rejects_scale_is_not_float32_safe_positive_number(
         self, tmp_path: Any, scale: Any
     ) -> None:
         """The scale must be a positive, finite number that float32 can divide by."""
@@ -649,7 +658,7 @@ class TestDepthMapFromFiles:
         with pytest.raises(TypeError):
             sv.DepthMap.from_pfm(path, "depth_m")  # type: ignore[call-arg]
 
-    def test_from_png16_raises_file_not_found_for_a_missing_file(
+    def test_from_png16_raises_file_not_found_for_missing_file(
         self, tmp_path: Any
     ) -> None:
         """A path that does not exist stays a `FileNotFoundError`."""
@@ -755,7 +764,7 @@ class TestDepthMapConversion:
             pytest.param(0.0, np.nan, np.nan, id="nan-disparity"),
         ],
     )
-    def test_disparity_without_a_positive_distance_is_no_depth(
+    def test_disparity_without_positive_distance_is_no_depth(
         self, doffs_px: float, disparity: float, expected: float
     ) -> None:
         """Depth is fx * B / (d + doffs), and only a positive distance is kept.
@@ -788,7 +797,7 @@ class TestDepthMapConversion:
         with pytest.raises(ValueError, match="Cannot"):
             depth_map.to_depth()
 
-    def test_same_kind_returns_the_map_itself(self) -> None:
+    def test_same_kind_returns_map_itself(self) -> None:
         """Asking for the kind a map already has returns it unchanged."""
         depth_map = sv.DepthMap(np.full((2, 2), 7.0, np.float32), kind="depth_m")
 
@@ -827,7 +836,7 @@ class TestDepthMapResize:
             ),
         ],
     )
-    def test_nearest_takes_the_pixel_under_each_target_centre(
+    def test_nearest_takes_pixel_under_each_target_centre(
         self,
         values: list[list[float]],
         resolution_wh: tuple[int, int],
@@ -872,7 +881,7 @@ class TestDepthMapResize:
             ),
         ],
     )
-    def test_disparity_scales_with_the_width_ratio_only(
+    def test_disparity_scales_with_width_ratio_only(
         self,
         values: list[list[float]],
         resolution_wh: tuple[int, int],
@@ -887,9 +896,7 @@ class TestDepthMapResize:
 
     @pytest.mark.parametrize("method", ["nearest", "foreground"])
     @pytest.mark.parametrize("kind", ["depth_m", "disparity_px"])
-    def test_camera_scales_with_the_width_ratio_only(
-        self, kind: str, method: str
-    ) -> None:
+    def test_camera_scales_with_width_ratio_only(self, kind: str, method: str) -> None:
         """Halving the width halves the camera's pixel parameters; height is moot."""
         camera = sv.DepthCamera(fx_px=800.0, baseline_m=0.1, doffs_px=2.0)
         depth_map = sv.DepthMap(np.ones((4, 8), np.float32), kind=kind, camera=camera)
@@ -967,6 +974,14 @@ class TestDepthMapResize:
                 [[4.0]],
                 id="row-pooled-to-one-pixel",
             ),
+            # An axis that grows has nothing to pool and repeats pixels.
+            pytest.param(
+                "depth_m",
+                [[1.0, 2.0]],
+                (4, 2),
+                [[1.0, 1.0, 2.0, 2.0], [1.0, 1.0, 2.0, 2.0]],
+                id="growing-axis-repeats-pixels",
+            ),
         ],
     )
     def test_foreground_keeps_nearest_valid_value(
@@ -982,16 +997,6 @@ class TestDepthMapResize:
         resized = depth_map.resize(resolution_wh, method="foreground")
 
         np.testing.assert_array_equal(resized.to_float(), expected)
-
-    def test_foreground_grows_by_nearest_sampling(self) -> None:
-        """An axis that grows has nothing to pool and repeats pixels."""
-        depth_map = sv.DepthMap(np.array([[1.0, 2.0]], np.float32), kind="depth_m")
-
-        resized = depth_map.resize((4, 2), method="foreground")
-
-        np.testing.assert_array_equal(
-            resized.to_float(), [[1.0, 1.0, 2.0, 2.0], [1.0, 1.0, 2.0, 2.0]]
-        )
 
     @pytest.mark.parametrize(
         ("resolution_wh", "method", "match"),
@@ -1031,13 +1036,13 @@ class TestDepthMapCrop:
         [
             pytest.param((3, 2, 8, 9), (2, 4), (3, 5), id="past-right-and-bottom"),
             pytest.param((-2, -3, 2, 2), (0, 2), (0, 2), id="before-top-and-left"),
-            pytest.param((-9, -9, 99, 99), (0, 4), (0, 5), id="covering-the-map"),
+            pytest.param((-9, -9, 99, 99), (0, 4), (0, 5), id="covering-map"),
             pytest.param(
                 (0.4, 0.6, 2.6, 3.4), (1, 3), (0, 3), id="rounded-not-floored"
             ),
         ],
     )
-    def test_clips_and_rounds_box_to_the_map(
+    def test_clips_and_rounds_box_to_map(
         self, xyxy: tuple[float, ...], rows: tuple[int, int], columns: tuple[int, int]
     ) -> None:
         """A box is rounded to whole pixels and clipped to the map, as in crop_image."""
@@ -1060,9 +1065,7 @@ class TestDepthMapCrop:
             pytest.param((3, 3, 1, 1), id="inverted"),
         ],
     )
-    def test_raises_for_box_without_area_on_the_map(
-        self, xyxy: tuple[float, ...]
-    ) -> None:
+    def test_raises_for_box_without_area_on_map(self, xyxy: tuple[float, ...]) -> None:
         """A box that misses the map or has no area has nothing to crop."""
         depth_map = sv.DepthMap(np.ones((4, 4), np.float32), kind="depth_m")
 
@@ -1076,7 +1079,7 @@ class TestDepthMapCrop:
             pytest.param((0, 0, np.inf, 2), id="infinite-x-max"),
         ],
     )
-    def test_raises_for_box_that_is_not_finite(self, xyxy: tuple[float, ...]) -> None:
+    def test_raises_for_box_is_not_finite(self, xyxy: tuple[float, ...]) -> None:
         """A non-finite coordinate is rejected instead of cast to an arbitrary pixel."""
         depth_map = sv.DepthMap(np.ones((4, 4), np.float32), kind="depth_m")
 
@@ -1132,7 +1135,7 @@ class TestDepthMapValueAt:
             pytest.param((True, 2), id="bool-width"),
         ],
     )
-    def test_rejects_resolution_that_is_not_positive_integers(
+    def test_rejects_resolution_is_not_positive_integers(
         self, resolution_wh: tuple[Any, Any]
     ) -> None:
         """Only positive integer sizes have pixels to map the point from."""
@@ -1143,7 +1146,7 @@ class TestDepthMapValueAt:
 
 
 class TestDepthMapValueAtReturn:
-    def test_returns_a_python_float(self) -> None:
+    def test_returns_python_float(self) -> None:
         """The value is a plain `float`, not a float32 scalar, for any caller to use."""
         depth_map = sv.DepthMap(np.array([[1.5]], np.float32), kind="depth_m")
 
@@ -1159,7 +1162,7 @@ class TestDepthMapValueAtReturn:
             pytest.param("depth_m", None, id="metric-zero-is-no-depth"),
         ],
     )
-    def test_zero_is_depth_only_on_a_relative_map(
+    def test_zero_is_depth_only_on_relative_map(
         self, kind: str, expected: float | None
     ) -> None:
         """A zero pixel is read for a relative map and is `None` for a metric one."""
@@ -1194,17 +1197,19 @@ class TestDepthMapMeasureDetections:
     @pytest.mark.parametrize(
         ("xyxy", "expected"),
         [
-            pytest.param((30, 30, 40, 40), np.nan, id="outside-the-map"),
-            pytest.param((-10, 2, 4, 6), 6.0, id="past-the-left-edge"),
-            pytest.param((16, 16, 40, 40), 10.0, id="past-the-bottom-right"),
+            pytest.param((30, 30, 40, 40), np.nan, id="outside-map"),
+            pytest.param((-10, 2, 4, 6), 6.0, id="past-left-edge"),
+            pytest.param((16, 16, 40, 40), 10.0, id="past-bottom-right"),
             pytest.param((5, 5, 5, 9), np.nan, id="zero-width"),
             pytest.param((5, 5, 9, 5), np.nan, id="zero-height"),
             pytest.param((9, 9, 5, 5), np.nan, id="inverted"),
             pytest.param((1.6, 1.6, 3.6, 3.6), 2.0, id="rounded-up-not-floored"),
             pytest.param((2.4, 2.4, 6.4, 6.4), 2.0, id="rounded-down-not-ceiled"),
+            # A box far past the map is clipped to it, not overflowed in the int cast.
+            pytest.param((0, 0, 1e30, 5), 10.0, id="far-past-map-edge"),
         ],
     )
-    def test_measures_boxes_rounded_and_clipped_to_the_map(
+    def test_measures_boxes_rounded_and_clipped_to_map(
         self, xyxy: tuple[float, ...], expected: float
     ) -> None:
         """A box is rounded to whole pixels and clipped, as in `sv.crop_image`.
@@ -1215,17 +1220,9 @@ class TestDepthMapMeasureDetections:
 
         measured = self._depth_map().measure_detections(detections)
 
-        np.testing.assert_array_equal(measured.data[DEPTH_M_DATA_FIELD], [expected])
-
-    def test_clips_boxes_before_converting_to_pixels(self) -> None:
-        """A box far past the map is clipped to it, not overflowed in the int cast."""
-        detections = sv.Detections(xyxy=np.array([[0, 0, 1e30, 5]], float))
-
-        measured = self._depth_map().measure_detections(detections)
-
         values = measured.data[DEPTH_M_DATA_FIELD]
         assert isinstance(values, np.ndarray)
-        assert values.tolist() == [10.0]
+        np.testing.assert_array_equal(values, [expected])
 
     @pytest.mark.parametrize(
         "fn_make_mask",
@@ -1291,7 +1288,7 @@ class TestDepthMapMeasureDetections:
 
         assert np.isnan(measured.data[DEPTH_M_DATA_FIELD]).tolist() == [True]
 
-    def test_measures_no_detections_as_an_empty_column(self) -> None:
+    def test_measures_no_detections_as_empty_column(self) -> None:
         """Empty detections get an empty float32 column rather than an error."""
         measured = self._depth_map().measure_detections(sv.Detections.empty())
 
@@ -1301,23 +1298,61 @@ class TestDepthMapMeasureDetections:
         assert values.dtype == np.float32
 
     @pytest.mark.parametrize(
-        ("camera", "field", "expected"),
+        ("depth_map", "box", "resolution_wh", "field", "expected"),
         [
-            pytest.param(CAMERA, DEPTH_M_DATA_FIELD, 2.0, id="metres-with-camera"),
+            # A disparity map measures metres with a camera and pixels without one.
             pytest.param(
-                None, DISPARITY_PX_DATA_FIELD, 50.0, id="disparity-without-camera"
+                sv.DepthMap(
+                    np.full((10, 10), 50.0, np.float32),
+                    kind="disparity_px",
+                    camera=CAMERA,
+                ),
+                (0, 0, 5, 5),
+                None,
+                DEPTH_M_DATA_FIELD,
+                2.0,
+                id="disparity-with-camera-in-metres",
+            ),
+            pytest.param(
+                sv.DepthMap(np.full((10, 10), 50.0, np.float32), kind="disparity_px"),
+                (0, 0, 5, 5),
+                None,
+                DISPARITY_PX_DATA_FIELD,
+                50.0,
+                id="disparity-without-camera-in-pixels",
+            ),
+            # Unlike resize, stretching a disparity map does not rescale its values.
+            pytest.param(
+                sv.DepthMap(np.full((10, 10), 50.0, np.float32), kind="disparity_px"),
+                (0, 0, 10, 10),
+                (20, 20),
+                DISPARITY_PX_DATA_FIELD,
+                50.0,
+                id="stretched-disparity-keeps-map-pixels",
+            ),
+            # A relative map has no metres and measures relative inverse depth.
+            pytest.param(
+                sv.DepthMap(np.full((4, 4), 0.25, np.float32), kind="relative_inverse"),
+                (0, 0, 2, 2),
+                None,
+                RELATIVE_INVERSE_DATA_FIELD,
+                0.25,
+                id="relative-map-in-own-kind",
             ),
         ],
     )
-    def test_measures_disparity_maps_in_metres_when_it_can(
-        self, camera: sv.DepthCamera | None, field: str, expected: float
+    def test_measures_under_field_matching_map_kind(
+        self,
+        depth_map: sv.DepthMap,
+        box: tuple[int, int, int, int],
+        resolution_wh: tuple[int, int] | None,
+        field: str,
+        expected: float,
     ) -> None:
-        """A disparity map measures metres with a camera and pixels without one."""
-        disparity = np.full((10, 10), 50.0, dtype=np.float32)
-        depth_map = sv.DepthMap(disparity, kind="disparity_px", camera=camera)
-        detections = sv.Detections(xyxy=np.array([[0, 0, 5, 5]], float))
+        """The data column and unit follow the map's kind and camera."""
+        detections = sv.Detections(xyxy=np.array([box], float))
 
-        measured = depth_map.measure_detections(detections)
+        measured = depth_map.measure_detections(detections, resolution_wh=resolution_wh)
 
         values = measured.data[field]
         assert isinstance(values, np.ndarray)
@@ -1347,7 +1382,7 @@ class TestDepthMapMeasureDetections:
         )
         assert np.isnan(measured.data[DEPTH_M_DATA_FIELD][1])
 
-    def test_stretches_the_map_over_a_larger_image(self) -> None:
+    def test_stretches_map_over_larger_image(self) -> None:
         """Boxes in a 2x larger image measure what the map resized to it gives.
 
         The 1-pixel second box covers half a map pixel, so scaling boxes down to the map
@@ -1368,30 +1403,6 @@ class TestDepthMapMeasureDetections:
         np.testing.assert_array_equal(
             measured.data[DEPTH_M_DATA_FIELD], [2.0, 2.0, np.nan]
         )
-
-    def test_stretching_keeps_disparity_in_map_pixels(self) -> None:
-        """Unlike resize, stretching a disparity map does not rescale its values."""
-        depth_map = sv.DepthMap(np.full((10, 10), 50.0, np.float32), "disparity_px")
-        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], float))
-
-        measured = depth_map.measure_detections(detections, resolution_wh=(20, 20))
-
-        values = measured.data[DISPARITY_PX_DATA_FIELD]
-        assert isinstance(values, np.ndarray)
-        assert values.tolist() == [50.0]
-
-    def test_relative_map_measures_its_own_kind(self) -> None:
-        """A relative map has no metres and measures relative inverse depth."""
-        depth_map = sv.DepthMap(
-            np.full((4, 4), 0.25, np.float32), kind="relative_inverse"
-        )
-        detections = sv.Detections(xyxy=np.array([[0, 0, 2, 2]], float))
-
-        measured = depth_map.measure_detections(detections)
-
-        values = measured.data[RELATIVE_INVERSE_DATA_FIELD]
-        assert isinstance(values, np.ndarray)
-        assert values.tolist() == [0.25]
 
     def test_keeps_detections_and_existing_data(self) -> None:
         """The input is not modified and existing data columns stay."""
@@ -1443,7 +1454,7 @@ class TestDepthMapEquality:
             pytest.param([[1.0, 2.0, 3.0]], "depth_m", id="different-shape"),
         ],
     )
-    def test_maps_that_differ_compare_unequal(
+    def test_maps_differ_compare_unequal(
         self, values: list[list[float]], kind: str
     ) -> None:
         """A map differs from another in its kind, its values or its size."""
@@ -1453,7 +1464,7 @@ class TestDepthMapEquality:
         assert (depth_map == other) is False
 
     @pytest.mark.parametrize("other", [None, 5, "depth_m"])
-    def test_map_is_not_equal_to_a_non_map(self, other: Any) -> None:
+    def test_map_is_not_equal_to_non_map(self, other: Any) -> None:
         """Comparing a map with something that is not a map gives False, not an
         error."""
         depth_map = sv.DepthMap(np.array([[1.0, 2.0]], np.float32), kind="depth_m")
@@ -1461,7 +1472,7 @@ class TestDepthMapEquality:
         assert (depth_map == other) is False
 
 
-def test_names_kind_and_resolution_without_the_values() -> None:
+def test_names_kind_and_resolution_without_values() -> None:
     """The repr summarises a map by kind and (width, height), not by its pixels."""
     depth_map = sv.DepthMap(np.full((2, 3), 1234.5, np.float32), kind="depth_m")
 
@@ -1481,7 +1492,7 @@ class TestDepthKind:
             "relative_inverse",
         ]
 
-    def test_from_value_returns_a_member_unchanged(self) -> None:
+    def test_from_value_returns_member_unchanged(self) -> None:
         """Passing a `sv.DepthKind` back in resolves to that same member."""
         assert sv.DepthKind.from_value(sv.DepthKind.DEPTH_M) is sv.DepthKind.DEPTH_M
 
@@ -1505,7 +1516,7 @@ class TestDepthKind:
         with pytest.raises(ValueError, match="Invalid depth kind"):
             sv.DepthKind.from_value(value)
 
-    def test_each_kind_has_a_data_field_equal_to_its_value(self) -> None:
+    def test_each_kind_has_data_field_equal_to_its_value(self) -> None:
         """Every kind maps to the config data key spelled like its value.
 
         A new kind without a key, or a config constant that drifts from the kind's
@@ -1521,7 +1532,7 @@ class TestDepthScale:
         """`list` returns the string value of both scales."""
         assert sorted(sv.DepthScale.list()) == ["inverse", "metric"]
 
-    def test_from_value_returns_a_member_unchanged(self) -> None:
+    def test_from_value_returns_member_unchanged(self) -> None:
         """Passing a `sv.DepthScale` back in resolves to that same member."""
         assert sv.DepthScale.from_value(sv.DepthScale.METRIC) is sv.DepthScale.METRIC
 

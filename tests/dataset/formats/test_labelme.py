@@ -588,27 +588,22 @@ class TestDetectionsToLabelmeShapes:
             detections_to_labelme_shapes(detections=detections, classes=["dog"])
 
     @pytest.mark.parametrize(
-        "class_id",
-        [pytest.param(-1, id="minus-one"), pytest.param(-99, id="large-negative")],
+        ("class_id", "match"),
+        [
+            # Negative ids must raise, not wrap via Python indexing.
+            pytest.param(-1, "class_id", id="minus-one"),
+            pytest.param(-99, "class_id", id="large-negative"),
+            pytest.param(5, "out of range", id="past-class-list"),
+        ],
     )
-    def test_negative_class_id_raises(self, class_id: int) -> None:
-        """Negative class_id must raise ValueError, not wrap via Python indexing."""
+    def test_invalid_class_id_raises(self, class_id: int, match: str) -> None:
+        """A class_id outside classes list raises ValueError."""
         detections = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
             class_id=np.array([class_id], dtype=int),
         )
 
-        with pytest.raises(ValueError, match="class_id"):
-            detections_to_labelme_shapes(detections=detections, classes=["dog"])
-
-    def test_out_of_range_class_id_raises(self) -> None:
-        """class_id exceeding classes length raises ValueError."""
-        detections = Detections(
-            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-            class_id=np.array([5], dtype=int),
-        )
-
-        with pytest.raises(ValueError, match="out of range"):
+        with pytest.raises(ValueError, match=match):
             detections_to_labelme_shapes(detections=detections, classes=["dog"])
 
     def test_multi_component_mask(self) -> None:
@@ -1007,7 +1002,9 @@ def test_preserves_dimensions_geometry_and_source_image(
 ) -> None:
     """Grayscale and color images export boxes and masks without pixel changes."""
     image = np.arange(np.prod(image_shape), dtype=np.uint8).reshape(image_shape)
-    original_image = image.copy()
+    image_path = tmp_path / "image.png"
+    Image.fromarray(image).save(image_path)
+    original_bytes = image_path.read_bytes()
     mask = np.zeros((1, 16, 24), dtype=bool)
     mask[0, 2:11, 3:16] = True
     detections = Detections(
@@ -1017,8 +1014,8 @@ def test_preserves_dimensions_geometry_and_source_image(
     )
     dataset = DetectionDataset(
         classes=["object"],
-        images={"image.png": image},
-        annotations={"image.png": detections},
+        images=[str(image_path)],
+        annotations={str(image_path): detections},
     )
 
     dataset.as_labelme(annotations_directory_path=str(tmp_path))
@@ -1035,4 +1032,4 @@ def test_preserves_dimensions_geometry_and_source_image(
     else:
         assert shape["shape_type"] == "rectangle"
         assert shape["points"] == [[3, 2], [15, 10]]
-    np.testing.assert_array_equal(image, original_image)
+    assert image_path.read_bytes() == original_bytes

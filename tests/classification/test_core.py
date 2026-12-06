@@ -141,7 +141,7 @@ def test_from_timm_softmaxes_logits() -> None:
 @pytest.mark.parametrize("dtype_name", ["bfloat16", "float16", "float32", "float64"])
 @pytest.mark.parametrize("class_count", [0, 3])
 @pytest.mark.parametrize("requires_grad", [False, True])
-def test_preserves_probabilities_in_a_numpy_supported_dtype(
+def test_preserves_probabilities_in_numpy_supported_dtype(
     adapter: str,
     dtype_name: str,
     class_count: int,
@@ -185,6 +185,13 @@ def test_classifications_compare_numpy_fields_by_value() -> None:
     assert left != different
 
 
+def _confidence_with_four_ties() -> np.ndarray:
+    """Build 1000 float16 scores with four tied leaders at ids 10, 20, 30 and 40."""
+    confidence = np.zeros(1000, dtype=np.float16)
+    confidence[[10, 20, 30, 40]] = 0.25
+    return confidence
+
+
 class TestClassificationsGetTopK:
     """Order of the classes that `Classifications.get_top_k` returns."""
 
@@ -199,27 +206,48 @@ class TestClassificationsGetTopK:
         np.testing.assert_array_equal(class_id, [0])
         np.testing.assert_array_equal(confidence, [0.4])
 
-    def test_keeps_input_order_among_ties_with_many_classes(self) -> None:
-        """Tied scores among 1000 classes come back in input order, not scrambled."""
-        confidence = np.zeros(1000, dtype=np.float16)
-        confidence[[10, 20, 30, 40]] = 0.25
-        classifications = Classifications(
-            class_id=np.arange(1000), confidence=confidence
-        )
+    @pytest.mark.parametrize(
+        ("class_ids", "confidence", "k", "expected"),
+        [
+            # Tied scores among 1000 classes come back in input order, not scrambled.
+            pytest.param(
+                np.arange(1000),
+                _confidence_with_four_ties(),
+                6,
+                [10, 20, 30, 40, 0, 1],
+                id="ties-among-many-classes",
+            ),
+            # NaN confidence is never returned ahead of real scores.
+            pytest.param(
+                np.array([0, 1, 2]),
+                np.array([0.7, np.nan, 0.3]),
+                2,
+                [0, 2],
+                id="nan-ranks-last",
+            ),
+            # NaNs follow infinities while ties preserve their original order.
+            pytest.param(
+                np.arange(6),
+                np.array([np.nan, -np.inf, np.inf, np.nan, np.inf, -np.inf]),
+                6,
+                [2, 4, 1, 5, 0, 3],
+                id="infinities-ties-and-nans",
+            ),
+        ],
+    )
+    def test_ranks_class_ids_with_stable_tie_order(
+        self,
+        class_ids: np.ndarray,
+        confidence: np.ndarray,
+        k: int,
+        expected: list[int],
+    ) -> None:
+        """Higher scores rank first, ties keep input order and NaNs come last."""
+        classifications = Classifications(class_id=class_ids, confidence=confidence)
 
-        class_id, _ = classifications.get_top_k(6)
+        class_id, _ = classifications.get_top_k(k)
 
-        np.testing.assert_array_equal(class_id, [10, 20, 30, 40, 0, 1])
-
-    def test_ranks_nan_confidence_last(self) -> None:
-        """A NaN confidence is never returned ahead of real scores."""
-        classifications = Classifications(
-            class_id=np.array([0, 1, 2]), confidence=np.array([0.7, np.nan, 0.3])
-        )
-
-        class_id, _ = classifications.get_top_k(2)
-
-        np.testing.assert_array_equal(class_id, [0, 2])
+        np.testing.assert_array_equal(class_id, expected)
 
     @pytest.mark.parametrize(
         "confidence",
@@ -255,14 +283,3 @@ class TestClassificationsGetTopK:
 
         np.testing.assert_array_equal(class_id, [1, 0])
         np.testing.assert_array_equal(result_confidence, confidence[[1, 0]])
-
-    def test_preserves_ties_and_nan_order_with_infinite_scores(self) -> None:
-        """NaNs follow infinities while ties preserve their original order."""
-        classifications = Classifications(
-            class_id=np.arange(6),
-            confidence=np.array([np.nan, -np.inf, np.inf, np.nan, np.inf, -np.inf]),
-        )
-
-        class_id, _ = classifications.get_top_k(6)
-
-        np.testing.assert_array_equal(class_id, [2, 4, 1, 5, 0, 3])

@@ -86,7 +86,7 @@ class TestExtractKptShape:
             pytest.param("null", id="null"),
         ],
     )
-    def test_rejects_an_invalid_kpt_shape(self, kpt_shape: str) -> None:
+    def test_rejects_invalid_kpt_shape(self, kpt_shape: str) -> None:
         """Only ``[K, 2]`` or ``[K, 3]`` with a positive whole ``K`` is accepted."""
         data = yaml.safe_load(f"nc: 1\nnames: ['person']\nkpt_shape: {kpt_shape}\n")
 
@@ -104,7 +104,7 @@ class TestExtractKptShape:
 class TestYoloPoseAnnotationsToKeyPoints:
     """Tests for parsing YOLO pose label lines into key points."""
 
-    def test_denormalizes_coordinates_against_the_image(self) -> None:
+    def test_denormalizes_coordinates_against_image(self) -> None:
         """Normalized keypoint coordinates are scaled by the image resolution."""
         lines = ["0 0.5 0.5 0.4 0.6 0.25 0.3 2 0.5 0.5 1"]
 
@@ -115,7 +115,7 @@ class TestYoloPoseAnnotationsToKeyPoints:
         np.testing.assert_allclose(result.xy, [[[50.0, 30.0], [100.0, 50.0]]])
         np.testing.assert_array_equal(result.class_id, np.array([0]))
 
-    def test_keeps_the_box_of_each_skeleton(self) -> None:
+    def test_keeps_box_of_each_skeleton(self) -> None:
         """The box of a pose label is kept under the ``xyxy`` data field."""
         lines = ["0 0.5 0.5 0.4 0.6 0.25 0.3 2 0.5 0.5 2"]
 
@@ -169,7 +169,7 @@ class TestYoloPoseAnnotationsToKeyPoints:
             ),
         ],
     )
-    def test_rejects_a_row_of_the_wrong_length(self, line: str) -> None:
+    def test_rejects_row_of_wrong_length(self, line: str) -> None:
         """A row that does not hold ``5 + K * D`` values names the expected count."""
         with pytest.raises(ValueError, match=re.escape("expected 11")):
             yolo_pose_annotations_to_key_points(
@@ -180,66 +180,69 @@ class TestYoloPoseAnnotationsToKeyPoints:
 class TestKeyPointsToYoloPoseAnnotations:
     """Tests for writing key points back out as YOLO pose label lines."""
 
-    def test_writes_the_stored_box_and_raw_visibility(self) -> None:
-        """A label read from disk is written back with the same values."""
-        line = "0 0.5 0.5 0.4 0.6 0.25 0.3 2 0.5 0.5 1 0.75 0.7 0"
-        key_points = yolo_pose_annotations_to_key_points(
-            lines=[line], resolution_wh=(200, 100), keypoint_count=3, value_dim=3
-        )
-
-        result = key_points_to_yolo_pose_annotations(
-            key_points=key_points,
-            image_shape=(100, 200, 3),
-            keypoint_count=3,
-            value_dim=3,
-        )
-
-        assert result == [line]
-
-    def test_derives_a_box_from_visible_keypoints_when_none_is_stored(self) -> None:
-        """Without a stored box, the hull of the visible keypoints is written."""
-        key_points = KeyPoints(
-            xy=np.array([[[50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
-            class_id=np.array([0]),
-        )
-
+    @pytest.mark.parametrize(
+        ("key_points", "value_dim", "expected"),
+        [
+            # Without a stored box, the hull of visible keypoints is written.
+            pytest.param(
+                KeyPoints(
+                    xy=np.array([[[50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
+                    class_id=np.array([0]),
+                ),
+                2,
+                ["0 0.375 0.5 0.25 0.4 0.25 0.3 0.5 0.7"],
+                id="box-derived-from-visible-keypoints",
+            ),
+            # Key points carrying only ``visible`` are written as flags 2 and 0.
+            pytest.param(
+                KeyPoints(
+                    xy=np.array([[[50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
+                    class_id=np.array([0]),
+                    visible=np.array([[True, False]]),
+                    data={XYXY_DATA_FIELD: np.array([[0.0, 0.0, 200.0, 100.0]])},
+                ),
+                3,
+                ["0 0.5 0.5 1 1 0.25 0.3 2 0.5 0.7 0"],
+                id="visible-mapped-to-flags",
+            ),
+            # An image with no skeleton writes an empty label file.
+            pytest.param(KeyPoints.empty(), 3, [], id="empty-key-points"),
+            # A reversed `data['xyxy']` is written with a positive extent.
+            pytest.param(
+                KeyPoints(
+                    xy=np.array([[[50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
+                    class_id=np.array([0]),
+                    data={XYXY_DATA_FIELD: np.array([[150.0, 80.0, 50.0, 20.0]])},
+                ),
+                2,
+                ["0 0.5 0.5 0.5 0.6 0.25 0.3 0.5 0.7"],
+                id="reversed-stored-box-ordered",
+            ),
+            # A skeleton whose keypoints are all flagged 0 still yields a box.
+            pytest.param(
+                KeyPoints(
+                    xy=np.array([[[10.0, 20.0], [50.0, 60.0]]], dtype=np.float32),
+                    class_id=np.array([0]),
+                    data={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([[0, 0]])},
+                ),
+                3,
+                ["0 0.15 0.4 0.2 0.4 0.05 0.2 0 0.25 0.6 0"],
+                id="box-from-all-unlabelled-keypoints",
+            ),
+        ],
+    )
+    def test_writes_expected_lines(
+        self, key_points: KeyPoints, value_dim: int, expected: list[str]
+    ) -> None:
+        """Each skeleton is written as one line with its box and keypoint values."""
         result = key_points_to_yolo_pose_annotations(
             key_points=key_points,
             image_shape=(100, 200, 3),
             keypoint_count=2,
-            value_dim=2,
+            value_dim=value_dim,
         )
 
-        assert result == ["0 0.375 0.5 0.25 0.4 0.25 0.3 0.5 0.7"]
-
-    def test_maps_visible_back_to_a_flag_without_raw_values(self) -> None:
-        """Key points carrying only ``visible`` are written as flags 2 and 0."""
-        key_points = KeyPoints(
-            xy=np.array([[[50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
-            class_id=np.array([0]),
-            visible=np.array([[True, False]]),
-            data={XYXY_DATA_FIELD: np.array([[0.0, 0.0, 200.0, 100.0]])},
-        )
-
-        result = key_points_to_yolo_pose_annotations(
-            key_points=key_points,
-            image_shape=(100, 200, 3),
-            keypoint_count=2,
-            value_dim=3,
-        )
-
-        assert result == ["0 0.5 0.5 1 1 0.25 0.3 2 0.5 0.7 0"]
-
-    def test_returns_no_lines_for_empty_key_points(self) -> None:
-        """An image with no skeleton writes an empty label file."""
-        result = key_points_to_yolo_pose_annotations(
-            key_points=KeyPoints.empty(),
-            image_shape=(100, 200, 3),
-            keypoint_count=2,
-            value_dim=3,
-        )
-
-        assert result == []
+        assert result == expected
 
     def test_rejects_key_points_without_class_id(self) -> None:
         """A YOLO label needs a class column, so ``class_id`` is required."""
@@ -255,7 +258,7 @@ class TestKeyPointsToYoloPoseAnnotations:
                 value_dim=3,
             )
 
-    def test_rejects_a_keypoint_count_that_contradicts_kpt_shape(self) -> None:
+    def test_rejects_keypoint_count_contradicts_kpt_shape(self) -> None:
         """Writing stops when the skeletons do not match the declared shape."""
         key_points = KeyPoints(
             xy=np.array([[[50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
@@ -405,7 +408,7 @@ class TestLoadYoloPoseAnnotations:
 
         assert read_yaml.call_count == 1
 
-    def test_image_without_a_label_file_is_empty(self, tmp_path: Path) -> None:
+    def test_image_without_label_file_is_empty(self, tmp_path: Path) -> None:
         """An image with no label file is kept with empty key points."""
         images, annotations, data_yaml = _write_dataset(
             root=tmp_path,
@@ -426,7 +429,7 @@ class TestLoadYoloPoseAnnotations:
     @pytest.mark.parametrize(
         "argument", ["images_directory_path", "annotations_directory_path"]
     )
-    def test_rejects_a_missing_directory(self, tmp_path: Path, argument: str) -> None:
+    def test_rejects_missing_directory(self, tmp_path: Path, argument: str) -> None:
         """A mistyped directory fails instead of loading unlabelled or no images."""
         images, annotations, data_yaml = _write_dataset(
             root=tmp_path,
@@ -444,7 +447,7 @@ class TestLoadYoloPoseAnnotations:
         with pytest.raises(FileNotFoundError, match=re.escape(f"'{missing}'")):
             load_yolo_pose_annotations(**paths)
 
-    def test_rejects_a_file_given_as_a_directory(self, tmp_path: Path) -> None:
+    def test_rejects_file_given_as_directory(self, tmp_path: Path) -> None:
         """A labels path naming a file rather than a directory fails."""
         images, _, data_yaml = _write_dataset(
             root=tmp_path,
@@ -459,20 +462,40 @@ class TestLoadYoloPoseAnnotations:
                 data_yaml_path=data_yaml,
             )
 
-    def test_invalid_line_names_its_file(self, tmp_path: Path) -> None:
-        """One bad label among many stays traceable to the file holding it."""
-        images, annotations, data_yaml = _write_dataset(
-            root=tmp_path,
-            label_lines={"a": ["0 0.5 0.5 0.4 0.6"]},
-            data_yaml="nc: 1\nnames: ['person']\nkpt_shape: [2, 3]\n",
+    @pytest.mark.parametrize(
+        ("label_line", "data_yaml", "match"),
+        [
+            pytest.param(
+                "0 0.5 0.5 0.4 0.6",
+                "nc: 1\nnames: ['person']\nkpt_shape: [2, 3]\n",
+                re.escape("a.txt"),
+                id="row-without-keypoints",
+            ),
+            pytest.param(
+                "1 0.5 0.5 0.4 0.6 0.25 0.3 2 0.5 0.5 1",
+                "names:\n  0: person\n  2: dog\nkpt_shape: [2, 3]\n",
+                r"a\.txt'.*class id 1 .*not declared",
+                id="undeclared-class-id",
+            ),
+            # A corrupt box is traced back to its label file too.
+            pytest.param(
+                "0 0.5 0.5 -0.4 0.6 0.25 0.3 2 0.5 0.5 2",
+                "nc: 1\nnames: ['person']\nkpt_shape: [2, 3]\n",
+                r"Invalid YOLO pose annotation file",
+                id="negative-box-width",
+            ),
+        ],
+    )
+    def test_invalid_label_names_its_file(
+        self, tmp_path: Path, label_line: str, data_yaml: str, match: str
+    ) -> None:
+        """One bad label stays traceable to file holding it."""
+        paths = _write_dataset(
+            root=tmp_path, label_lines={"a": [label_line]}, data_yaml=data_yaml
         )
 
-        with pytest.raises(ValueError, match=re.escape("a.txt")):
-            load_yolo_pose_annotations(
-                images_directory_path=images,
-                annotations_directory_path=annotations,
-                data_yaml_path=data_yaml,
-            )
+        with pytest.raises(ValueError, match=match):
+            load_yolo_pose_annotations(*paths)
 
     def test_class_id_resolves_to_its_declared_name(self, tmp_path: Path) -> None:
         """A class id indexes the name data.yaml declares for it, gaps included."""
@@ -492,17 +515,6 @@ class TestLoadYoloPoseAnnotations:
         class_ids = loaded[image_paths[0]].class_id
         assert class_ids is not None
         assert [classes[class_id] for class_id in class_ids] == ["dog", "person"]
-
-    def test_raises_for_class_id_not_in_names(self, tmp_path: Path) -> None:
-        """A label whose class id data.yaml does not declare fails, naming its file."""
-        paths = _write_dataset(
-            root=tmp_path,
-            label_lines={"a": ["1 0.5 0.5 0.4 0.6 0.25 0.3 2 0.5 0.5 1"]},
-            data_yaml="names:\n  0: person\n  2: dog\nkpt_shape: [2, 3]\n",
-        )
-
-        with pytest.raises(ValueError, match=r"a\.txt'.*class id 1 .*not declared"):
-            load_yolo_pose_annotations(*paths)
 
 
 class TestYoloPoseRoundTrip:
@@ -653,7 +665,7 @@ class TestYoloPoseRoundTrip:
             ),
         ],
     )
-    def test_round_trip_preserves_the_label_file(
+    def test_round_trip_preserves_label_file(
         self, tmp_path: Path, value_dim: int, line: str
     ) -> None:
         """Reading then writing a pose dataset reproduces the original line."""
@@ -678,88 +690,100 @@ class TestYoloPoseRoundTrip:
         assert next(iter(dataset.annotations.values())).xy.dtype == np.dtype(np.float64)
         assert (out / "labels" / "a.txt").read_text() == f"{line}\n"
 
-    def test_round_trip_rounds_to_six_significant_digits(self) -> None:
-        """A label carrying more precision than the writer emits is rounded."""
-        line = "0 0.5 0.5 0.4 0.6 0.1234567 0.3 2 0.5 0.5 1 0.75 0.7 0"
-        key_points = yolo_pose_annotations_to_key_points(
-            lines=[line], resolution_wh=(200, 100), keypoint_count=3, value_dim=3
-        )
-
-        result = key_points_to_yolo_pose_annotations(
-            key_points=key_points,
-            image_shape=(100, 200, 3),
-            keypoint_count=3,
-            value_dim=3,
-        )
-
-        assert result == ["0 0.5 0.5 0.4 0.6 0.123457 0.3 2 0.5 0.5 1 0.75 0.7 0"]
-
     @pytest.mark.parametrize(
-        ("line", "value_dim", "expected"),
+        ("line", "resolution_wh", "keypoint_count", "value_dim", "expected"),
         [
+            # A label read from disk is written back with same box and raw flags.
+            pytest.param(
+                "0 0.5 0.5 0.4 0.6 0.25 0.3 2 0.5 0.5 1 0.75 0.7 0",
+                (200, 100),
+                3,
+                3,
+                "0 0.5 0.5 0.4 0.6 0.25 0.3 2 0.5 0.5 1 0.75 0.7 0",
+                id="stored-box-and-raw-visibility",
+            ),
+            # More precision than writer emits is rounded to six significant digits.
+            pytest.param(
+                "0 0.5 0.5 0.4 0.6 0.1234567 0.3 2 0.5 0.5 1 0.75 0.7 0",
+                (200, 100),
+                3,
+                3,
+                "0 0.5 0.5 0.4 0.6 0.123457 0.3 2 0.5 0.5 1 0.75 0.7 0",
+                id="six-significant-digits",
+            ),
+            # A keypoint confidence in place of a flag is written back unchanged.
+            pytest.param(
+                "0 0.5 0.5 0.4 0.6 0.25 0.3 0.83 0.5 0.5 2 0.75 0.7 0",
+                (200, 100),
+                3,
+                3,
+                "0 0.5 0.5 0.4 0.6 0.25 0.3 0.83 0.5 0.5 2 0.75 0.7 0",
+                id="fractional-confidence",
+            ),
+            # Values longer than six digits are rounded once, when written: held as
+            # float32 in between, 0.867320506 lands below rounding tie and is written
+            # as 0.86732 instead of 0.867321.
             pytest.param(
                 "0 0.5 0.5 0.4 0.6 0.867320506 0.3",
+                (640, 480),
+                1,
                 2,
                 "0 0.5 0.5 0.4 0.6 0.867321 0.3",
-                id="x-coordinate-without-visibility",
+                id="single-rounding-x-without-visibility",
             ),
             pytest.param(
                 "0 0.5 0.5 0.4 0.6 0.25 0.867320506 2",
+                (640, 480),
+                1,
                 3,
                 "0 0.5 0.5 0.4 0.6 0.25 0.867321 2",
-                id="y-coordinate",
+                id="single-rounding-y-coordinate",
             ),
             pytest.param(
                 "0 0.5 0.5 0.4 0.6 0.25 0.3 0.867320506",
+                (640, 480),
+                1,
                 3,
                 "0 0.5 0.5 0.4 0.6 0.25 0.3 0.867321",
-                id="fractional-visibility",
+                id="single-rounding-fractional-visibility",
+            ),
+            # Stored as float32, a width of 0.00478514 on a 640 pixel wide image comes
+            # back as 0.00478516, because corner difference loses its last digits.
+            pytest.param(
+                "0 0.5 0.5 0.00478514 0.6 0.25 0.3 2",
+                (640, 480),
+                1,
+                3,
+                "0 0.5 0.5 0.00478514 0.6 0.25 0.3 2",
+                id="small-box-width",
             ),
         ],
     )
-    def test_round_trip_rounds_once_when_writing(
-        self, line: str, value_dim: int, expected: str
+    def test_round_trip_writes_expected_line(
+        self,
+        line: str,
+        resolution_wh: tuple[int, int],
+        keypoint_count: int,
+        value_dim: int,
+        expected: str,
     ) -> None:
-        """A keypoint value longer than six digits is rounded once, when written.
-
-        Held as float32 in between, 0.867320506 lands below the rounding tie and is
-        written as 0.86732 instead of 0.867321.
-        """
+        """A parsed label line is written back with six significant digits."""
+        width, height = resolution_wh
         key_points = yolo_pose_annotations_to_key_points(
             lines=[line],
-            resolution_wh=(640, 480),
-            keypoint_count=1,
+            resolution_wh=resolution_wh,
+            keypoint_count=keypoint_count,
             value_dim=value_dim,
         )
 
         result = key_points_to_yolo_pose_annotations(
             key_points=key_points,
-            image_shape=(480, 640, 3),
-            keypoint_count=1,
+            image_shape=(height, width, 3),
+            keypoint_count=keypoint_count,
             value_dim=value_dim,
         )
 
         assert result == [expected]
-
-    def test_round_trip_keeps_a_small_box_width(self) -> None:
-        """A narrow box is written back with its six significant digits intact.
-
-        Stored as float32, a width of 0.00478514 on a 640 pixel wide image comes back as
-        0.00478516, because the corner difference loses its last digits.
-        """
-        line = "0 0.5 0.5 0.00478514 0.6 0.25 0.3 2"
-        key_points = yolo_pose_annotations_to_key_points(
-            lines=[line], resolution_wh=(640, 480), keypoint_count=1, value_dim=3
-        )
-
-        result = key_points_to_yolo_pose_annotations(
-            key_points=key_points,
-            image_shape=(480, 640, 3),
-            keypoint_count=1,
-            value_dim=3,
-        )
-
-        assert result == [line]
 
     def test_round_trip_carries_flip_idx(self, tmp_path: Path) -> None:
         """`flip_idx` survives a write and read cycle."""
@@ -791,7 +815,7 @@ class TestYoloPoseRoundTrip:
         assert dataset.flip_idx == [0, 2, 1]
         assert reloaded.flip_idx == [0, 2, 1]
 
-    def test_round_trip_reloads_the_same_keypoints_and_metadata(
+    def test_round_trip_reloads_same_keypoints_and_metadata(
         self, tmp_path: Path
     ) -> None:
         """Reloading an exported dataset keeps its classes, shape and per-skeleton data.
@@ -844,45 +868,53 @@ class TestYoloPoseKeyPointValidation:
     """Tests for the checks applied to the keypoint values of a pose label."""
 
     @pytest.mark.parametrize(
-        ("line", "value_dim"),
+        ("line", "value_dim", "match"),
         [
+            # A non-finite value is refused like a non-finite box: loaded silently it
+            # would surface only as a missed match in metrics.
             pytest.param(
-                "0 0.5 0.5 0.4 0.6 nan 0.3 2 0.5 0.5 2", 3, id="nan-coordinate"
+                "0 0.5 0.5 0.4 0.6 nan 0.3 2 0.5 0.5 2",
+                3,
+                "expected finite keypoint",
+                id="nan-coordinate",
             ),
             pytest.param(
-                "0 0.5 0.5 0.4 0.6 0.25 inf 2 0.5 0.5 2", 3, id="inf-coordinate"
+                "0 0.5 0.5 0.4 0.6 0.25 inf 2 0.5 0.5 2",
+                3,
+                "expected finite keypoint",
+                id="inf-coordinate",
             ),
             pytest.param(
-                "0 0.5 0.5 0.4 0.6 0.25 0.3 nan 0.5 0.5 2", 3, id="nan-visibility"
+                "0 0.5 0.5 0.4 0.6 0.25 0.3 nan 0.5 0.5 2",
+                3,
+                "expected finite keypoint",
+                id="nan-visibility",
             ),
             pytest.param(
-                "0 0.5 0.5 0.4 0.6 0.25 0.3 0.5 -inf", 2, id="inf-without-visibility"
+                "0 0.5 0.5 0.4 0.6 0.25 0.3 0.5 -inf",
+                2,
+                "expected finite keypoint",
+                id="inf-without-visibility",
+            ),
+            # A negative third value is neither a flag nor a confidence.
+            pytest.param(
+                "0 0.5 0.5 0.4 0.6 0.25 0.3 -1 0.5 0.5 2",
+                3,
+                re.escape("visibility ['-1']"),
+                id="negative-visibility",
             ),
         ],
     )
-    def test_rejects_non_finite_keypoint_values(
-        self, line: str, value_dim: int
+    def test_rejects_invalid_keypoint_values(
+        self, line: str, value_dim: int, match: str
     ) -> None:
-        """A non-finite keypoint value is refused like a non-finite box.
-
-        Loaded silently it would surface only as a missed match in the metrics.
-        """
-        with pytest.raises(ValueError, match="expected finite keypoint"):
+        """A non-finite or negative-visibility keypoint value is refused."""
+        with pytest.raises(ValueError, match=match):
             yolo_pose_annotations_to_key_points(
                 lines=[line],
                 resolution_wh=(200, 100),
                 keypoint_count=2,
                 value_dim=value_dim,
-            )
-
-    def test_rejects_a_negative_visibility_value(self) -> None:
-        """A negative third value is neither a flag nor a confidence, so it fails."""
-        with pytest.raises(ValueError, match=re.escape("visibility ['-1']")):
-            yolo_pose_annotations_to_key_points(
-                lines=["0 0.5 0.5 0.4 0.6 0.25 0.3 -1 0.5 0.5 2"],
-                resolution_wh=(200, 100),
-                keypoint_count=2,
-                value_dim=3,
             )
 
     def test_fractional_confidence_loads_as_visible(self) -> None:
@@ -903,22 +935,6 @@ class TestYoloPoseKeyPointValidation:
             result.data[KEYPOINT_VISIBILITY_DATA_FIELD],
             np.array([[0.83, 0.0]], dtype=np.float64),
         )
-
-    def test_fractional_confidence_round_trips(self) -> None:
-        """A label carrying a keypoint confidence is written back unchanged."""
-        line = "0 0.5 0.5 0.4 0.6 0.25 0.3 0.83 0.5 0.5 2 0.75 0.7 0"
-        key_points = yolo_pose_annotations_to_key_points(
-            lines=[line], resolution_wh=(200, 100), keypoint_count=3, value_dim=3
-        )
-
-        result = key_points_to_yolo_pose_annotations(
-            key_points=key_points,
-            image_shape=(100, 200, 3),
-            keypoint_count=3,
-            value_dim=3,
-        )
-
-        assert result == [line]
 
 
 def test_occluded_keypoint_counts_towards_key_point_map(tmp_path: Path) -> None:
@@ -951,69 +967,39 @@ def test_occluded_keypoint_counts_towards_key_point_map(tmp_path: Path) -> None:
     assert result.map50_95 == pytest.approx(1.0)
 
 
-class TestYoloPoseBoxValidation:
-    """Tests for the box checks shared with the detection loader."""
-
-    @pytest.mark.parametrize(
-        "box",
-        [
-            pytest.param("0.5 0.5 -0.4 0.6", id="negative-width"),
-            pytest.param("0.5 0.5 0.4 -0.6", id="negative-height"),
-        ],
-    )
-    def test_rejects_a_negative_box_extent(self, box: str) -> None:
-        """A reversed box is refused rather than stored with swapped corners."""
-        with pytest.raises(ValueError, match="non-negative width and height"):
-            yolo_pose_annotations_to_key_points(
-                lines=[f"0 {box} 0.25 0.3 2 0.5 0.5 2"],
-                resolution_wh=(200, 100),
-                keypoint_count=2,
-                value_dim=3,
-            )
-
-    def test_rejects_a_non_finite_box(self) -> None:
-        """A `nan` coordinate cannot place a box, so it is refused."""
-        with pytest.raises(ValueError, match="finite center, width and height"):
-            yolo_pose_annotations_to_key_points(
-                lines=["0 0.5 nan 0.4 0.6 0.25 0.3 2 0.5 0.5 2"],
-                resolution_wh=(200, 100),
-                keypoint_count=2,
-                value_dim=3,
-            )
-
-    def test_names_the_file_holding_an_invalid_box(self, tmp_path: Path) -> None:
-        """A corrupt box is traced back to the label file it came from."""
-        paths = _write_dataset(
-            root=tmp_path,
-            label_lines={"a": ["0 0.5 0.5 -0.4 0.6 0.25 0.3 2 0.5 0.5 2"]},
-            data_yaml="nc: 1\nnames: ['person']\nkpt_shape: [2, 3]\n",
+@pytest.mark.parametrize(
+    ("box", "match"),
+    [
+        # A reversed box is refused rather than stored with swapped corners.
+        pytest.param(
+            "0.5 0.5 -0.4 0.6", "non-negative width and height", id="negative-width"
+        ),
+        pytest.param(
+            "0.5 0.5 0.4 -0.6", "non-negative width and height", id="negative-height"
+        ),
+        # A `nan` coordinate cannot place a box.
+        pytest.param(
+            "0.5 nan 0.4 0.6", "finite center, width and height", id="non-finite"
+        ),
+    ],
+)
+def test_yolo_pose_annotations_to_key_points_rejects_invalid_box(
+    box: str, match: str
+) -> None:
+    """Box checks shared with detection loader refuse unusable boxes."""
+    with pytest.raises(ValueError, match=match):
+        yolo_pose_annotations_to_key_points(
+            lines=[f"0 {box} 0.25 0.3 2 0.5 0.5 2"],
+            resolution_wh=(200, 100),
+            keypoint_count=2,
+            value_dim=3,
         )
-
-        with pytest.raises(ValueError, match=r"Invalid YOLO pose annotation file"):
-            load_yolo_pose_annotations(*paths)
 
 
 class TestKeyPointsToYoloPoseBoxHandling:
     """Tests for how the writer derives and orders the box it writes."""
 
-    def test_orders_the_corners_of_a_reversed_stored_box(self) -> None:
-        """A reversed `data['xyxy']` is written with a positive extent."""
-        key_points = KeyPoints(
-            xy=np.array([[[50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
-            class_id=np.array([0]),
-            data={XYXY_DATA_FIELD: np.array([[150.0, 80.0, 50.0, 20.0]])},
-        )
-
-        result = key_points_to_yolo_pose_annotations(
-            key_points=key_points,
-            image_shape=(100, 200, 3),
-            keypoint_count=2,
-            value_dim=2,
-        )
-
-        assert result == ["0 0.5 0.5 0.5 0.6 0.25 0.3 0.5 0.7"]
-
-    def test_keeps_a_representable_center_finite_at_the_float_limit(self) -> None:
+    def test_keeps_representable_center_finite_at_float_limit(self) -> None:
         """The corner sum overflows here, but the box center does not."""
         key_points = KeyPoints(
             xy=np.zeros((1, 2, 2), dtype=np.float32),
@@ -1050,7 +1036,7 @@ class TestKeyPointsToYoloPoseBoxHandling:
             ),
         ],
     )
-    def test_rejects_a_box_whose_extent_overflows(self, key_points: KeyPoints) -> None:
+    def test_rejects_box_whose_extent_overflows(self, key_points: KeyPoints) -> None:
         """A width beyond float64 would be written as `inf`, so it is refused."""
         with pytest.raises(ValueError, match="overflows float64"):
             key_points_to_yolo_pose_annotations(
@@ -1079,7 +1065,7 @@ class TestKeyPointsToYoloPoseBoxHandling:
 
         assert result == ["0 0.375 0.4 0.25 0.2 0.25 0.3 2 0.5 0.5 1"]
 
-    def test_derived_box_ignores_unlabelled_keypoints_at_the_origin(self) -> None:
+    def test_derived_box_ignores_unlabelled_keypoints_at_origin(self) -> None:
         """Without any flags, a joint left at the origin does not stretch the box."""
         key_points = KeyPoints(
             xy=np.array([[[0.0, 0.0], [50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
@@ -1094,25 +1080,6 @@ class TestKeyPointsToYoloPoseBoxHandling:
         )
 
         assert result[0].startswith("0 0.375 0.5 0.25 0.4 ")
-
-    def test_derived_box_falls_back_to_every_keypoint_when_none_is_labelled(
-        self,
-    ) -> None:
-        """A skeleton whose keypoints are all flagged 0 still yields a box."""
-        key_points = KeyPoints(
-            xy=np.array([[[10.0, 20.0], [50.0, 60.0]]], dtype=np.float32),
-            class_id=np.array([0]),
-            data={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([[0, 0]])},
-        )
-
-        result = key_points_to_yolo_pose_annotations(
-            key_points=key_points,
-            image_shape=(100, 200, 3),
-            keypoint_count=2,
-            value_dim=3,
-        )
-
-        assert result == ["0 0.15 0.4 0.2 0.4 0.05 0.2 0 0.25 0.6 0"]
 
     def test_reordered_keypoints_write_matching_flags(self) -> None:
         """Keypoints reordered after loading are written with their own flags.
@@ -1138,25 +1105,15 @@ class TestKeyPointsToYoloPoseBoxHandling:
 
         assert result == ["0 0.5 0.5 0.4 0.6 0.75 0.7 0 0.5 0.5 1 0.25 0.3 2"]
 
-    def test_rejects_visibility_of_the_wrong_width(self) -> None:
-        """A visibility field not one value per keypoint names the field."""
-        key_points = KeyPoints(
-            xy=np.array([[[50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
-            class_id=np.array([0]),
-            data={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([[2.0, 1.0, 0.0]])},
-        )
-
-        with pytest.raises(ValueError, match=re.escape(KEYPOINT_VISIBILITY_DATA_FIELD)):
-            key_points_to_yolo_pose_annotations(
-                key_points=key_points,
-                image_shape=(100, 200, 3),
-                keypoint_count=2,
-                value_dim=3,
-            )
-
     @pytest.mark.parametrize(
         ("data", "match"),
         [
+            # A visibility field not one value per keypoint names that field.
+            pytest.param(
+                {KEYPOINT_VISIBILITY_DATA_FIELD: np.array([[2.0, 1.0, 0.0]])},
+                re.escape(KEYPOINT_VISIBILITY_DATA_FIELD),
+                id="wrong-width-visibility",
+            ),
             pytest.param(
                 {KEYPOINT_VISIBILITY_DATA_FIELD: np.array([2.0])},
                 r"data\['keypoint_visibility'\] of shape \(1,\)",
@@ -1184,7 +1141,7 @@ class TestKeyPointsToYoloPoseBoxHandling:
             ),
         ],
     )
-    def test_rejects_metadata_the_loader_would_refuse(
+    def test_rejects_metadata_loader_would_refuse(
         self, data: dict[str, Any], match: str
     ) -> None:
         """A malformed box or visibility field fails instead of writing a bad label."""
@@ -1203,7 +1160,7 @@ class TestKeyPointsToYoloPoseBoxHandling:
             )
 
 
-def test_writes_no_label_when_a_later_annotation_is_malformed(tmp_path: Path) -> None:
+def test_writes_no_label_when_later_annotation_is_malformed(tmp_path: Path) -> None:
     """Every annotation is checked before the first label file is written."""
     image_paths = []
     for name in ("a.png", "b.png"):
@@ -1274,7 +1231,7 @@ class TestFlipIdx:
             pytest.param("true", id="scalar-boolean"),
         ],
     )
-    def test_rejects_a_flip_idx_that_is_not_a_permutation(
+    def test_rejects_flip_idx_is_not_permutation(
         self, tmp_path: Path, flip_idx: str
     ) -> None:
         """A `flip_idx` that would drop or duplicate a joint is refused."""
@@ -1318,7 +1275,7 @@ class TestFlipIdx:
 def test_save_pose_data_yaml_creates_parents_and_content(tmp_path: Path) -> None:
     """Verify save_pose_data_yaml creates directories and writes metadata."""
     from supervision.dataset.formats.yolo_pose import save_pose_data_yaml
-    from supervision.utils.file import read_yaml_file
+    from supervision.io.file import read_yaml_file
 
     yaml_path = tmp_path / "deeply" / "nested" / "pose_data.yaml"
     classes = ["athlete"]
