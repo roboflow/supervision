@@ -41,6 +41,26 @@
          <lastmod>2026-12-06</lastmod>
     </url>
     <url>
+         <loc>https://supervision.roboflow.com/latest/changelog/annotators/</loc>
+         <lastmod>2026-12-06</lastmod>
+    </url>
+    <url>
+         <loc>https://supervision.roboflow.com/latest/changelog/datasets_metrics/</loc>
+         <lastmod>2026-12-06</lastmod>
+    </url>
+    <url>
+         <loc>https://supervision.roboflow.com/latest/changelog/detections/</loc>
+         <lastmod>2026-12-06</lastmod>
+    </url>
+    <url>
+         <loc>https://supervision.roboflow.com/latest/changelog/masks_key_points/</loc>
+         <lastmod>2026-12-06</lastmod>
+    </url>
+    <url>
+         <loc>https://supervision.roboflow.com/latest/changelog/video_io/</loc>
+         <lastmod>2026-12-06</lastmod>
+    </url>
+    <url>
          <loc>https://supervision.roboflow.com/latest/classification/core/</loc>
          <lastmod>2026-12-06</lastmod>
     </url>
