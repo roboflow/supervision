@@ -608,7 +608,8 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
         return 255 if color.b >= 128 else 0
     if mode in ("L", "F"):
         return color.b
-    if mode == "LA":
+    if mode in ("LA", "La"):
+        # The fill is opaque, so the premultiplied `La` value equals the `LA` one.
         return (color.b, 255)
     if mode == "I" or mode.startswith("I;16"):
         return color.b * 257

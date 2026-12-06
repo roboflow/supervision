@@ -264,6 +264,10 @@ def _paste_annotated_pixels(
         patch = Image.fromarray(annotated.astype(np.int32) * 257)
     elif scene.mode in ("P", "PA"):
         patch = _palette_index_patch(scene, annotated, changed)
+    elif scene.mode == "La":
+        # Pillow cannot convert the grayscale patch to premultiplied `La` directly,
+        # so `paste` would raise; `LA` is a mode it can take the rest of the way.
+        patch = cv2_to_pillow(annotated).convert("LA")
     else:
         patch = cv2_to_pillow(annotated)
     scene.paste(patch, mask=Image.fromarray(changed))
@@ -472,7 +476,8 @@ def pillow_to_cv2(image: Image.Image) -> npt.NDArray[np.uint8]:
     palette indices are resolved to their actual colors, and CMYK ink values are
     converted to color instead of being read as RGB plus an extra channel. Alpha is
     dropped, matching `cv2.imread` with its default flags, so RGBA becomes BGR and
-    LA becomes grayscale. A 1-bit image becomes `0` and `255`. An integer image
+    LA becomes grayscale. A premultiplied `La` image is converted to `LA` first, which
+    undoes the premultiplication. A 1-bit image becomes `0` and `255`. An integer image
     deeper than 8 bits (`I;16` and its endian variants, or the signed 32-bit `I`) is
     clipped to the 16-bit range and keeps its high byte, as `cv2.imread` does when
     it reads a 16-bit PNG as 8-bit. A 32-bit float image is clipped to `0`-`255`
@@ -511,6 +516,10 @@ def pillow_to_cv2(image: Image.Image) -> npt.NDArray[np.uint8]:
     if image.mode in _SINGLE_CHANNEL_MODES:
         # Annotators draw into the returned array, so hand back a writable copy
         # rather than the read-only view `np.asarray` makes of a Pillow buffer.
+        if image.mode == "La":
+            # Pillow cannot convert premultiplied `La` to `L` directly; going
+            # through `LA` first restores the luminance the alpha was multiplied into.
+            image = image.convert("LA")
         if image.mode != "L":
             return np.array(image.convert("L"), dtype=np.uint8)
         return np.array(values, dtype=np.uint8)

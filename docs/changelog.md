@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- Image helpers such as `sv.crop_image` and `sv.scale_image`, and the annotators that draw on grayscale Pillow scenes, now accept mode `La` (grayscale with premultiplied alpha) as they accept `LA`. `sv.pillow_to_cv2` raised `ValueError: conversion from La to L not supported` for such an image, although it lists `La` among the modes it reduces to grayscale; annotators could not write their result back into an `La` scene; and `sv.RichLabelAnnotator` raised `TypeError` because it filled the two-band scene with an RGB color. ([#3122](https://github.com/roboflow/supervision/pull/3122))
+
 - `sv.scale_image` preserves exactly represented fractional dimensions just below an integer instead of rounding them up, and accepts fractional NumPy scalar factors with NumPy 1.x. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
 - `sv.PolygonZone.occupancy_ratio` preserves the pixel boundary of a transformed box even when its finite coordinates are too large for pixel-sized differences in `float64`. ([#3160](https://github.com/roboflow/supervision/pull/3160))
