@@ -7,6 +7,8 @@ date_modified: 2026-11-26
 
 ### Unreleased <small>upcoming</small>
 
+- `sv.metrics.Precision`, `sv.metrics.Recall` and `sv.metrics.F1Score` now size `float16` and `float32` boxes from an area computed in float64, as `sv.metrics.MeanAveragePrecision` and `sv.metrics.MeanAverageRecall` already do. `supervision.metrics.utils.object_size.get_bbox_size_category` multiplied the width and height of floating-point boxes in their own dtype, so an area just below 32² or 96² could round up onto the threshold and put the box in the larger size bucket, for example a `float16` box of 32.03125 × 31.96875 pixels, and a `float16` area above 65504 overflowed to infinity. ([#3125](https://github.com/roboflow/supervision/pull/3125))
+
 - `sv.scale_image` preserves exactly represented fractional dimensions just below an integer instead of rounding them up, and accepts fractional NumPy scalar factors with NumPy 1.x. ([#3160](https://github.com/roboflow/supervision/pull/3160))
 
 - `sv.PolygonZone.occupancy_ratio` preserves the pixel boundary of a transformed box even when its finite coordinates are too large for pixel-sized differences in `float64`. ([#3160](https://github.com/roboflow/supervision/pull/3160))
