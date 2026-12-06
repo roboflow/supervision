@@ -4,6 +4,8 @@
 Usage: ``pin_minimum_dependencies.py [PACKAGE ...]``. Without packages every dependency
 is pinned, otherwise only the named ones. The output is a requirements list that
 installs the oldest versions the package claims to support.
+
+Requires ``packaging``, plus ``tomli`` on Python 3.10.
 """
 
 from __future__ import annotations
@@ -11,6 +13,8 @@ from __future__ import annotations
 import argparse
 import re
 from pathlib import Path
+
+from packaging.specifiers import SpecifierSet
 
 try:
     import tomllib
@@ -31,8 +35,9 @@ def _normalize(name: str) -> str:
 def pin_minimum(requirement: str, selected: set[str]) -> str:
     """Replace the ``>=`` bound of a requirement with ``==`` when it is selected.
 
-    Other specifiers on a pinned requirement are dropped, because the minimum version
-    already satisfies them; unselected requirements are returned unchanged.
+    Other specifiers on a pinned requirement are dropped. A minimum version that the
+    full requirement excludes raises ``ValueError``; unselected requirements are
+    returned unchanged.
     """
     match = _REQUIREMENT.match(requirement)
     if match is None:
@@ -41,7 +46,12 @@ def pin_minimum(requirement: str, selected: set[str]) -> str:
     lower_bound = _LOWER_BOUND.search(specifiers)
     if lower_bound is None or (selected and _normalize(name) not in selected):
         return requirement
-    return f"{name}{(extras or '').strip()}=={lower_bound.group(1)}{marker or ''}"
+    minimum = lower_bound.group(1)
+    if not SpecifierSet(specifiers.strip().strip("()")).contains(
+        minimum, prereleases=True
+    ):
+        raise ValueError(f"minimum {minimum} is excluded by {requirement!r}")
+    return f"{name}{(extras or '').strip()}=={minimum}{marker or ''}"
 
 
 def main() -> None:

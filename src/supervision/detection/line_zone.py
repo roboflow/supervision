@@ -7,6 +7,7 @@ from supervision.detection.zones.line_zone import (
     LineZone,
     LineZoneAnnotator,
     LineZoneAnnotatorMulticlass,
+    cross_product,
 )
 from supervision.utils.internal import _DEPRECATION_WARNING_STREAM
 
@@ -15,6 +16,7 @@ __all__ = [
     "LineZone",
     "LineZoneAnnotator",
     "LineZoneAnnotatorMulticlass",
+    "cross_product",
 ]
 
 deprecated_module(

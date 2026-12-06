@@ -18,6 +18,8 @@ Instance segmentation models return one boolean mask per object, and `sv.Detecti
 
 `CompactMask` stores only what each object needs: the run-length encoding of its bounding-box crop plus the crop offset. The boxes are already in `Detections.xyxy`, so no extra input is required. The same 8.3 GB shrinks to roughly **2 MB**, and because operations work on crops instead of full frames, they get faster as well.
 
+For a walkthrough from index masks and dense stacks to compact masks, including the calls that silently decode back to dense arrays, read the blog post [Crops, Not Canvases: How CompactMask Stops Instance Segmentation From Running Out of Memory](https://medium.com/towards-artificial-intelligence/crops-not-canvases-how-compactmask-stops-instance-segmentation-from-running-out-of-memory-65f1e7333598).
+
 ### Headline results
 
 <!-- keep in sync: examples/compact_mask/README.md, "Summary" table (FHD-200-50%-v600) and "Sample results (macOS, Apple M4 Max, REPS=4)" matrix (min/max ranges, 8192×8192 figures). When either changes, update the other. -->
@@ -58,7 +60,7 @@ Over all 12 real frames the parse is **1.45× to 30× faster (median 6.6×)** an
 
 Use `CompactMask` when masks are **small relative to the image**: high-resolution frames (1080p and up), tens to thousands of instances, aerial, satellite and drone imagery, crowds, cells, `InferenceSlicer` tiling, long-running tracking that keeps `Detections` in memory, and large segmentation datasets.
 
-Keep dense masks for very small images where masks fill most of the frame, such as a few hundred pixels across. There the allocation cost is negligible, the RLE arithmetic costs more than it saves, and heavily fragmented masks can use more memory than a dense array (a 64×64 image with four fully filled masks parses 0.34× as fast, for example). For merging overlapping predictions on a small canvas dense is also faster; see [Merge Overlapping Predictions](#merge-overlapping-predictions). Every benchmark below is reproducible from a repository checkout: see the [full benchmark write-up](https://github.com/roboflow/supervision/tree/develop/examples/compact_mask).
+Keep dense masks for very small images where masks fill most of the frame, such as a few hundred pixels across. There the allocation cost is negligible, the RLE arithmetic costs more than it saves, and heavily fragmented masks can use more memory than a dense array (a 64×64 image with four fully filled masks parses 0.34× as fast, for example). For merging overlapping predictions on a small canvas dense is also faster; see [Merge Overlapping Predictions](#merge-overlapping-predictions). Every benchmark below, except the [comparison against `0.32.0`](#parse-time-against-0320), is reproducible from a repository checkout: see the [full benchmark write-up](https://github.com/roboflow/supervision/tree/develop/examples/compact_mask).
 
 !!! Note
 
@@ -126,7 +128,7 @@ detections = sv.Detections(
 
 ## Parse Inference Results
 
-`Detections.from_inference` accepts a `compact_masks=True` flag that routes the Roboflow RLE payload through `CompactMask.from_coco_rle` instead of decoding to a dense stack:
+`Detections.from_inference` accepts a `compact_masks=True` flag. Image-sized RLE uses `CompactMask.from_coco_rle` with the detector boxes; RLE on a different grid uses the same method with `resize=True` and no boxes, which resizes the runs directly without decoding a dense image:
 
 ```python
 import supervision as sv
@@ -143,11 +145,50 @@ assert isinstance(detections.mask, CompactMask)
 
     With `compact_masks=True`, the crop depends on how each prediction encodes its mask:
 
-    - Native COCO-RLE masks whose `size` matches the image are cropped to the detector bounding box (`xyxy`). Pixels outside the box are silently dropped.
+    - Native COCO-RLE masks whose `size` matches the image and whose sides are at most 32768 pixels are cropped to the detector bounding box (`xyxy`). Pixels outside the box are silently dropped. Larger grids are decoded densely and compacted full-frame without a box crop.
     - Polygon masks (`points`) are cropped to the bounds of their rounded vertices, clipped to the image. Every filled polygon pixel is kept.
-    - COCO-RLE masks of another size are decoded, resized to the image and kept full-frame.
+    - COCO-RLE masks of another size are kept full-frame without a box crop. They are resized directly in RLE space when the RLE grid and image sides are at most 32768 pixels; otherwise they are decoded and resized densely before compaction.
 
-    Only the first path can lose pixels. For RLE masks that extend beyond the reported bounding box, use the default `compact_masks=False` (dense decode) to preserve all pixels.
+    Only the first path drops pixels that the dense decode keeps. For RLE masks that extend beyond the reported bounding box, use the default `compact_masks=False` (dense decode) to keep the pixels outside the box. Size-mismatched RLE is resized with nearest-neighbor sampling on both paths, so downsampling can drop foreground pixels with either setting.
+
+### Parse time against `0.32.0`
+
+`from_inference` on responses with 20 synthetic masks, release `0.32.0` against `0.33.0`. In `0.32.0`, `compact_masks=True` decoded and resized a size-mismatched RLE as a dense image before compacting it; `0.33.0` resizes the runs. Sizes are height×width. The dense column is the default `compact_masks=False` path, which these releases do not change.
+
+| RLE grid → image       | Masks   | Compact, `0.32.0` → `0.33.0` | Speedup   | Compact peak memory, `0.32.0` → `0.33.0` | Dense peak memory, `0.32.0` → `0.33.0` |
+| ---------------------- | ------- | ---------------------------- | --------- | ---------------------------------------- | -------------------------------------- |
+| 160×160 → 1080×1920    | solid   | 29.18 ms → **2.54 ms**       | **11.5×** | 8.4 MB → **0.2 MB**                      | 83.0 MB → 83.0 MB                      |
+| 640×640 → 2160×3840    | solid   | 144.22 ms → **5.71 ms**      | **25.3×** | 33.4 MB → **0.4 MB**                     | 331.8 MB → 331.8 MB                    |
+| 160×160 → 1080×1920    | speckle | 32.34 ms → **6.14 ms**       | **5.3×**  | 9.0 MB → **1.0 MB**                      | 83.0 MB → 83.0 MB                      |
+| 640×640 → 2160×3840    | speckle | 196.01 ms → **63.88 ms**     | **3.1×**  | 39.2 MB → **8.1 MB**                     | 331.8 MB → 331.8 MB                    |
+| 1080×1920, image-sized | solid   | 22.92 ms → 22.65 ms          | 1.0×      | 0.4 MB → 0.3 MB                          | 83.0 MB → 83.0 MB                      |
+| 2160×3840, image-sized | solid   | 46.81 ms → 46.12 ms          | 1.0×      | 0.9 MB → 0.7 MB                          | 331.8 MB → 331.8 MB                    |
+| 1080×1920, image-sized | speckle | 693.00 ms → 699.00 ms        | 1.0×      | 9.5 MB → 9.5 MB                          | 83.0 MB → 83.0 MB                      |
+| 2160×3840, image-sized | speckle | 2,810.64 ms → 2,774.99 ms    | 1.0×      | 37.8 MB → 37.8 MB                        | 331.8 MB → 331.8 MB                    |
+
+Image-sized RLE is cropped to the detector box in both releases, and its compact parse time is unchanged. On image-sized speckle masks, compact parsing is about 2.9× slower than dense parsing while using less memory. On size-mismatched speckle masks, `0.33.0` compact parsing runs at about dense speed.
+
+Measured on an Apple M4 Max with Python `3.12`, NumPy `2.3.1` and OpenCV `5.0.0`; each time is the median of three alternating runs. Solid masks are filled ellipses with semi-axes between a tenth and a fifth of the grid side; speckle masks keep a random 30% of the pixels inside such ellipses. Detector boxes enclose each mask, and peak memory is traced with `tracemalloc`. Every case produced identical pixels in both releases, compact and dense. Full-frame fragmented masks, such as a checkerboard, were not measured and can use more memory compact than dense. These figures come from a one-off script that is not part of the benchmark suite.
+
+### Resize and export RLE without dense masks
+
+Pass `resize=True` to [CompactMask.from_coco_rle][supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle] when the source mask describes the complete image on a different grid. The target shape is exact and sampling matches the dense `INTER_NEAREST` resize pixel for pixel. Omit `xyxy` to keep the full canvas, so foreground outside detector boxes is not cut off; boxes you do pass are in target coordinates and crop after the resize. As with the dense resize, downsampling can drop foreground pixels. Crop-local masks must first be aligned to a complete source-image canvas.
+
+```python
+import supervision as sv
+
+masks = sv.CompactMask.from_coco_rle(
+    [{"size": [2, 2], "counts": [0, 4]}],
+    image_shape=(4, 6),
+    resize=True,
+)
+normalized_rles = masks.to_coco_rle()
+assert normalized_rles[0]["size"] == [4, 6]
+```
+
+[CompactMask.to_coco_rle][supervision.detection.shapes.compact_mask.CompactMask.to_coco_rle] exports compressed COCO counts without dense decoding, restoring stored crop offsets as background runs. Pass `compressed=False` for integer count lists. Export preserves stored pixels; it cannot recover foreground discarded by an earlier box crop. Both APIs handle empty batches.
+
+For parsed results, call `detections.mask.to_coco_rle()` after checking that `detections.mask` is a `sv.CompactMask`. Consumers requiring NumPy masks can explicitly call `to_dense()`. RLE processing avoids full-image pixel allocations during normalization and export; latency still depends on run fragmentation and must be benchmarked for the workload.
 
 To convert an existing dense-mask `Detections` to compact at any point:
 

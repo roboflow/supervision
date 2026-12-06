@@ -1,3 +1,5 @@
+"""Tests for drawing primitives and image overlays."""
+
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -62,10 +64,10 @@ def test_draw_image_valid_image(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("channels", [3, 4])
-def test_draw_image_16_bit_file_draws_its_colors(
+def test_draw_image_scales_decoded_16_bit_colors(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, channels: int
 ) -> None:
-    """A 16-bit image file is scaled down to 8 bits, not saturated to white."""
+    """Scale decoded uint16 BGR and BGRA values before drawing."""
     image_path = tmp_path / "image16.png"
     image_path.touch()
     image = np.zeros((10, 10, channels), dtype=np.uint16)
@@ -82,6 +84,62 @@ def test_draw_image_16_bit_file_draws_its_colors(
         rect=Rect(x=5, y=5, width=10, height=10),
     )
 
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.fixture
+def bgr16_samples() -> tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]]:
+    """Provide distinct BGR samples at rounding ties and saturation boundaries."""
+    image = np.array(
+        [[[0, 127, 128], [129, 255, 256], [383, 384, 65535]]], dtype=np.uint16
+    )
+    expected = np.array([[[0, 0, 0], [1, 1, 1], [1, 2, 255]]], dtype=np.uint8)
+    return image, expected
+
+
+def test_draw_image_rounds_16_bit_color_png(
+    tmp_path: Path,
+    bgr16_samples: tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]],
+) -> None:
+    """Round the full samples of a 16-bit color PNG before drawing."""
+    image, expected = bgr16_samples
+    image_path = tmp_path / "rounding.png"
+    assert cv2.imwrite(str(image_path), image)
+    height, width = image.shape[:2]
+    scene = np.full(expected.shape, 73, dtype=np.uint8)
+
+    result = draw_image(
+        scene=scene,
+        image=str(image_path),
+        opacity=1.0,
+        rect=Rect(x=0, y=0, width=width, height=height),
+    )
+
+    assert result.dtype == expected.dtype
+    np.testing.assert_array_equal(result, expected)
+
+
+def test_draw_image_rounds_and_clips_decoded_uint16_bgr(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bgr16_samples: tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]],
+) -> None:
+    """Round and saturate the uint16 BGR array supplied at the decoder boundary."""
+    image, expected = bgr16_samples
+    image_path = tmp_path / "decoded-samples"
+    image_path.touch()
+    monkeypatch.setattr(cv2, "imread", lambda path, flags: image)
+    height, width = image.shape[:2]
+    scene = np.full(expected.shape, 73, dtype=np.uint8)
+
+    result = draw_image(
+        scene=scene,
+        image=str(image_path),
+        opacity=1.0,
+        rect=Rect(x=0, y=0, width=width, height=height),
+    )
+
+    assert result.dtype == expected.dtype
     np.testing.assert_array_equal(result, expected)
 
 
@@ -185,17 +243,52 @@ def test_draw_rounded_rectangle_positive_radius_rounds_corners() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_draw_line_modifies_scene() -> None:
-    """draw_line changes at least one pixel along the drawn path."""
-    scene = np.zeros((50, 50, 3), dtype=np.uint8)
+@pytest.mark.parametrize(
+    ("draw", "shape"),
+    [
+        pytest.param(
+            lambda scene: draw_line(
+                scene=scene,
+                start=Point(x=0, y=25),
+                end=Point(x=49, y=25),
+                color=Color.WHITE,
+                thickness=1,
+            ),
+            (50, 50, 3),
+            id="line",
+        ),
+        pytest.param(
+            lambda scene: draw_rectangle(
+                scene=scene,
+                rect=Rect(x=5, y=5, width=20, height=20),
+                color=Color.WHITE,
+                thickness=1,
+            ),
+            (50, 50, 3),
+            id="rectangle-border",
+        ),
+        pytest.param(
+            lambda scene: draw_text(
+                scene=scene,
+                text="Hi",
+                text_anchor=Point(x=100, y=50),
+                text_color=Color.WHITE,
+            ),
+            (100, 200, 3),
+            id="text",
+        ),
+    ],
+)
+def test_draw_primitive_modifies_scene_in_place(
+    draw: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]],
+    shape: tuple[int, int, int],
+) -> None:
+    """Each primitive returns the input scene with at least one pixel changed."""
+    scene = np.zeros(shape, dtype=np.uint8)
     before = scene.copy()
-    result = draw_line(
-        scene=scene,
-        start=Point(x=0, y=25),
-        end=Point(x=49, y=25),
-        color=Color.WHITE,
-        thickness=1,
-    )
+
+    result = draw(scene)
+
     assert result is scene
     assert not np.array_equal(result, before)
 
@@ -216,20 +309,6 @@ def test_draw_line_preserves_shape_and_dtype() -> None:
 # ---------------------------------------------------------------------------
 # draw_rectangle
 # ---------------------------------------------------------------------------
-
-
-def test_draw_rectangle_modifies_border_pixels() -> None:
-    """draw_rectangle draws on the border of the specified rect."""
-    scene = np.zeros((50, 50, 3), dtype=np.uint8)
-    before = scene.copy()
-    result = draw_rectangle(
-        scene=scene,
-        rect=Rect(x=5, y=5, width=20, height=20),
-        color=Color.WHITE,
-        thickness=1,
-    )
-    assert result is scene
-    assert not np.array_equal(result, before)
 
 
 def test_draw_rectangle_interior_unchanged_for_thin_border() -> None:
@@ -280,20 +359,6 @@ def test_draw_filled_rectangle_opacity_blends() -> None:
 # ---------------------------------------------------------------------------
 # draw_text
 # ---------------------------------------------------------------------------
-
-
-def test_draw_text_modifies_scene() -> None:
-    """draw_text changes at least one pixel in the scene."""
-    scene = np.zeros((100, 200, 3), dtype=np.uint8)
-    before = scene.copy()
-    result = draw_text(
-        scene=scene,
-        text="Hi",
-        text_anchor=Point(x=100, y=50),
-        text_color=Color.WHITE,
-    )
-    assert result is scene
-    assert not np.array_equal(result, before)
 
 
 def test_draw_text_preserves_shape() -> None:
@@ -354,6 +419,25 @@ class TestMapToDrawingCoordinates:
 
 
 class TestDrawImageSceneLayouts:
+    @pytest.mark.parametrize(
+        ("opacity", "expected"),
+        [
+            pytest.param(0.0, (0, 0, 0), id="invisible"),
+            pytest.param(0.5, (100, 50, 1), id="half-opacity"),
+            pytest.param(1.0, (200, 100, 1), id="opaque"),
+        ],
+    )
+    def test_resized_overlay_uses_quantized_opacity(
+        self, opacity: float, expected: tuple[int, int, int]
+    ) -> None:
+        """Resize a single pixel and apply opacity to every destination pixel."""
+        scene = np.zeros((2, 2, 3), dtype=np.uint8)
+        overlay = np.array([[[200, 100, 1]]], dtype=np.uint8)
+
+        result = draw_image(scene, overlay, opacity=opacity, rect=Rect(0, 0, 2, 2))
+
+        np.testing.assert_array_equal(result, np.full((2, 2, 3), expected, np.uint8))
+
     @pytest.mark.parametrize(
         "scene_shape", [pytest.param((6, 8), id="2d"), pytest.param((6, 8, 1), id="3d")]
     )
@@ -591,6 +675,15 @@ class TestDrawOnBgraScene:
                 np.broadcast_to(Color.RED.as_bgr(), (int(drawn.sum()), 3)),
                 atol=1,
             )
+
+    def test_clipped_text_updates_transparent_scene(self) -> None:
+        """Glyphs clipped at the left edge still update the BGRA scene."""
+        scene = np.zeros((40, 40, 4), dtype=np.uint8)
+
+        result = draw_text(scene, "A", Point(0, 20), Color.RED, text_scale=1.0)
+
+        assert result[..., 3].any()
+        assert not result[:, 30:, 3].any()
 
     @pytest.mark.skipif(
         not cv2._IS_CV2_AVAILABLE,

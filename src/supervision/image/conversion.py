@@ -8,7 +8,7 @@ import numpy.typing as npt
 from PIL import Image
 
 from supervision import _cv2 as cv2
-from supervision.image.types import ImageType
+from supervision.image.types import ImageType, _is_bgra
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -423,7 +423,7 @@ def ensure_pil_image_for_class_method(
             )
             scene_pil = cv2_to_pillow(canvas)
             annotated_pil = annotate_func(self, scene_pil, *args, **kwargs)
-            if canvas.ndim == 3 and canvas.shape[2] == 4:
+            if _is_bgra(canvas):
                 # `pillow_to_cv2` returns BGR, which a BGRA scene cannot take back.
                 annotated_rgba = np.asarray(annotated_pil.convert("RGBA"))
                 np.copyto(canvas, annotated_rgba[..., [2, 1, 0, 3]])
@@ -573,6 +573,6 @@ def cv2_to_pillow(image: npt.NDArray[np.uint8]) -> Image.Image:
         # Reversing the channels also handles an empty crop, which
         # `cv2.cvtColor` rejects.
         return Image.fromarray(np.ascontiguousarray(image[..., ::-1]))
-    if image.ndim == 3 and image.shape[2] == 4:
+    if _is_bgra(image):
         return Image.fromarray(np.ascontiguousarray(image[..., [2, 1, 0, 3]]))
     raise ValueError(f"Expected shape (H,W), (H,W,3), or (H,W,4), got {image.shape}.")

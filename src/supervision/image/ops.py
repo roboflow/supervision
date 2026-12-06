@@ -14,6 +14,7 @@ primitives.
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 from typing import Any, cast
 
 import numpy as np
@@ -23,7 +24,7 @@ from PIL import Image
 from supervision import _cv2 as cv2
 from supervision.draw.color import Color, unify_to_bgr
 from supervision.image.conversion import ensure_cv2_image_for_standalone_function
-from supervision.image.types import ImageType
+from supervision.image.types import ImageType, _is_bgra
 
 
 def _color_for_canvas(
@@ -37,6 +38,7 @@ def _color_for_canvas(
     alpha, because OpenCV pads a 3-value color with 0 and would leave the drawn pixels
     fully transparent.
     """
+    # The fallback blends higher-rank arrays using the same third-axis rule.
     if canvas.ndim == 2 or canvas.shape[2] == 1:
         return color_bgr[:1]
     if canvas.shape[2] == 4:
@@ -44,28 +46,62 @@ def _color_for_canvas(
     return color_bgr
 
 
-def _overlay_in_scene_channels(
-    bgr: npt.NDArray[np.uint8], channels: int
-) -> npt.NDArray[np.uint8]:
-    """Return a BGR overlay with the channel count of the scene it is drawn on.
+def _opacity_alpha(
+    shape_hw: tuple[int, int],
+    opacity: float,
+    where: npt.NDArray[np.bool_] | None = None,
+) -> npt.NDArray[np.floating[Any]]:
+    """Build per-pixel alpha with a trailing channel axis.
 
-    One channel takes the overlay's gray luminance. Four channels append an opaque
-    alpha, so blending makes the drawn pixels of a BGRA scene opaque in proportion to
-    the overlay's alpha.
+    Args:
+        shape_hw: Height and width of the constant coverage array.
+        opacity: Coverage value in covered pixels.
+        where: Optional mask of shape `(H, W)`. Uncovered pixels receive zero.
+
+    Returns:
+        Coverage of shape `(H, W, 1)`. The constant form is float32. The masked
+        form follows NumPy's promotion rules for a float32 array times the supplied
+        scalar.
+
+    Example:
+        ```pycon
+        >>> _opacity_alpha((1, 2), 0.5).tolist()
+        [[[0.5], [0.5]]]
+        >>> _opacity_alpha((1, 2), 0.5, np.array([[True, False]])).tolist()
+        [[[0.5], [0.0]]]
+
+        ```
     """
-    if channels == 1:
-        gray = cv2.cvtColor(np.ascontiguousarray(bgr), cv2.COLOR_BGR2GRAY)
-        return cast(npt.NDArray[np.uint8], gray)[..., np.newaxis]
-    if channels == 4:
-        opaque = np.full((*bgr.shape[:2], 1), 255, dtype=np.uint8)
-        return np.concatenate((bgr, opaque), axis=2)
-    return bgr
+    if where is None:
+        return np.full((*shape_hw, 1), opacity, dtype=np.float32)
+    return where[..., None].astype(np.float32) * opacity
+
+
+def _uint16_to_uint8_rounded(values: npt.NDArray[np.uint16]) -> npt.NDArray[np.uint8]:
+    """Scale 16-bit pixel samples to 8 bits with rounding and saturation.
+
+    Args:
+        values: Unsigned 16-bit samples in any shape.
+
+    Returns:
+        Samples divided by 256, rounded to the nearest even integer at ties,
+        and clipped to the uint8 range. The input shape is preserved.
+
+    Example:
+        ```pycon
+        >>> samples = np.array([128, 384, 65535], dtype=np.uint16)
+        >>> _uint16_to_uint8_rounded(samples).tolist()
+        [0, 2, 255]
+
+        ```
+    """
+    return np.clip(np.rint(values / 256), 0, 255).astype(np.uint8)
 
 
 def _composite_over_bgra(
     scene: npt.NDArray[np.uint8],
     overlay: npt.NDArray[np.uint8],
-    alpha: npt.NDArray[np.float32],
+    alpha: npt.NDArray[np.floating[Any]],
 ) -> npt.NDArray[np.uint8]:
     """Composite `overlay` over a straight-alpha BGRA region.
 
@@ -120,11 +156,11 @@ def _composite_coverage_over_bgra(
     Returns:
         The composited scene.
     """
-    rows = np.flatnonzero(coverage.any(axis=1))
-    if rows.size == 0:
+    bounds = _true_bounds(coverage)
+    if bounds is None:
         return scene
-    cols = np.flatnonzero(coverage.any(axis=0))
-    region = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
+    x_min, y_min, x_max, y_max = bounds
+    region = (slice(y_min, y_max), slice(x_min, x_max))
     scale = opacity / 255.0 if coverage.dtype == np.uint8 else opacity
     alpha = coverage[region][..., None].astype(np.float32) * scale
     overlay = np.asarray(colors)
@@ -132,6 +168,65 @@ def _composite_coverage_over_bgra(
         overlay = overlay[region]
     scene[region] = _composite_over_bgra(scene[region], overlay, alpha)
     return scene
+
+
+def _true_bounds(mask: npt.NDArray[Any]) -> tuple[int, int, int, int] | None:
+    """Return the tight box around the non-zero pixels of a 2-D array.
+
+    The box is `(x_min, y_min, x_max, y_max)` with exclusive right and bottom edges, so
+    it slices the array directly. An array with no non-zero pixel returns `None`.
+
+    Example:
+        ```pycon
+        >>> mask = np.zeros((4, 6), dtype=bool)
+        >>> mask[1:3, 2:5] = True
+        >>> _true_bounds(mask)
+        (2, 1, 5, 3)
+        >>> _true_bounds(np.zeros((4, 6), dtype=bool)) is None
+        True
+
+        ```
+    """
+    row_any = np.asarray(mask.any(axis=1))
+    if not row_any.any():
+        return None
+    height, width = mask.shape
+    y_min = int(row_any.argmax())
+    y_max = height - int(row_any[::-1].argmax())
+    col_any = np.asarray(mask[y_min:y_max].any(axis=0))
+    x_min = int(col_any.argmax())
+    x_max = width - int(col_any[::-1].argmax())
+    return x_min, y_min, x_max, y_max
+
+
+def _clip_xyxy_to_size(
+    xyxy: tuple[float, float, float, float], resolution_wh: tuple[int, int]
+) -> tuple[int, int, int, int]:
+    """Bound each crop coordinate independently before truncating it.
+
+    Args:
+        xyxy: Coordinates in left, top, right, bottom order. Callers that need
+            rounding should round before clipping.
+        resolution_wh: Image width and height in pixels.
+
+    Returns:
+        Clipped coordinates in the same order, truncated toward zero.
+
+    Example:
+        ```pycon
+        >>> _clip_xyxy_to_size((-1.5, 1.8, 8.5, 3.9), (8, 6))
+        (0, 1, 8, 3)
+
+        ```
+    """
+    x_min, y_min, x_max, y_max = xyxy
+    width, height = resolution_wh
+    return (
+        int(np.clip(x_min, 0, width)),
+        int(np.clip(y_min, 0, height)),
+        int(np.clip(x_max, 0, width)),
+        int(np.clip(y_max, 0, height)),
+    )
 
 
 @ensure_cv2_image_for_standalone_function
@@ -186,22 +281,17 @@ def crop_image(
     """  # noqa E501 // docs
     xyxy_arr = np.asarray(xyxy, dtype=np.float64).round()
     x_min, y_min, x_max, y_max = xyxy_arr.flatten()
+    rounded_xyxy = (x_min, y_min, x_max, y_max)
 
     if isinstance(image, np.ndarray):
         height, width = image.shape[:2]
-        x_min = int(np.clip(x_min, 0, width))
-        y_min = int(np.clip(y_min, 0, height))
-        x_max = int(np.clip(x_max, 0, width))
-        y_max = int(np.clip(y_max, 0, height))
-        return image[y_min:y_max, x_min:x_max]
+        left, top, right, bottom = _clip_xyxy_to_size(rounded_xyxy, (width, height))
+        return image[top:bottom, left:right]
 
     if isinstance(image, Image.Image):
-        width, height = image.size
-        x_min = int(np.clip(x_min, 0, width))
-        y_min = int(np.clip(y_min, 0, height))
-        x_max = int(np.clip(x_max, 0, width))
-        y_max = int(np.clip(y_max, 0, height))
-        return image.crop((float(x_min), float(y_min), float(x_max), float(y_max)))
+        left, top, right, bottom = _clip_xyxy_to_size(rounded_xyxy, image.size)
+        right, bottom = max(left, right), max(top, bottom)
+        return image.crop((float(left), float(top), float(right), float(bottom)))
 
     raise TypeError(
         f"`image` must be a numpy.ndarray or PIL.Image.Image. Received {type(image)}"
@@ -217,7 +307,7 @@ def _keep_single_channel_axis(
     input, while the NumPy fallback keeps the axis, so the shape would otherwise depend
     on whether OpenCV is installed.
     """
-    if image.ndim == 3 and image.shape[2] == 1 and result.ndim == 2:
+    if image.ndim == 3 and _is_single_channel(image) and result.ndim == 2:
         return result[..., np.newaxis]
     return result
 
@@ -240,7 +330,7 @@ def _resize_linear(
     resized = cast(
         npt.NDArray[Any], cv2.resize(image, size_wh, interpolation=cv2.INTER_LINEAR)
     )
-    is_bgra = image.dtype == np.uint8 and image.ndim == 3 and image.shape[2] == 4
+    is_bgra = image.dtype == np.uint8 and _is_bgra(image)
     if (
         not is_bgra
         or size_wh == (image.shape[1], image.shape[0])
@@ -277,11 +367,25 @@ def _resize_linear(
 
 
 def _scaled_image_dimension(size: int, scale_factor: float) -> int:
-    """Truncate the scaled dimension to at least one pixel."""
+    """Truncate the scaled dimension to at least one pixel.
+
+    Example:
+        ```pycon
+        >>> _scaled_image_dimension(720, 0.7), _scaled_image_dimension(2, 1 - 2**-53)
+        (504, 1)
+
+        ```
+    """
     scaled = size * scale_factor
-    # Recover an integer one binary64 step above a fractional product.
-    # Preserve multiplication and truncation for other NumPy scalar precisions.
-    if isinstance(scaled, float) and not scaled.is_integer():
+    # Recover an integer one binary64 step above a fractional product, but only
+    # when the multiplication rounded: an exact product such as 2 * (1 - 2**-53)
+    # is genuinely fractional. Preserve multiplication and truncation for other
+    # NumPy scalar precisions.
+    if (
+        isinstance(scaled, float)
+        and not scaled.is_integer()
+        and Fraction(size) * Fraction(float(scale_factor)) != Fraction(scaled)
+    ):
         scaled = math.nextafter(scaled, math.inf)
     return max(1, int(scaled))
 
@@ -304,7 +408,9 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     Note:
         Each axis is truncated to at least one pixel. A fractional binary64
-        product immediately below an integer is corrected to that integer.
+        product immediately below an integer is corrected to that integer when
+        the multiplication rounded it there, so a factor within one binary64
+        step of `1.0` can leave a small image unchanged.
         A uint8 BGRA image whose alpha varies is interpolated with alpha-weighted
         colors, so the color hidden under a transparent pixel does not bleed into
         its visible neighbors.
@@ -342,6 +448,34 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
     height_new = _scaled_image_dimension(height_old, scale_factor)
     resized = _resize_linear(image, (width_new, height_new))
     return cast(npt.NDArray[np.uint8], _keep_single_channel_axis(resized, image))
+
+
+def _python_size_wh(resolution_wh: tuple[int, int]) -> tuple[int, int]:
+    """Convert NumPy size scalars before aspect ratio and padding arithmetic.
+
+    Narrow NumPy integers can overflow in aspect ratio products, and NumPy 1.x can
+    produce floating-point results when subtracting from an unsigned size.
+
+    Args:
+        resolution_wh: Width followed by height, each a Python or NumPy integer.
+
+    Returns:
+        Width and height as native Python integers.
+
+    Example:
+        ```pycon
+        >>> size = _python_size_wh((np.int32(640), np.uint64(480)))
+        >>> size
+        (640, 480)
+        >>> type(size[0]) is int and type(size[1]) is int
+        True
+
+        ```
+    """
+    return cast(
+        tuple[int, int],
+        tuple(int(v) if isinstance(v, np.integer) else v for v in resolution_wh),
+    )
 
 
 @ensure_cv2_image_for_standalone_function
@@ -404,13 +538,7 @@ def resize_image(
 
     ![resize-image](https://media.roboflow.com/supervision-docs/supervision-docs-resize-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    target_width, target_height = resolution_wh
-    # NumPy integer scalars otherwise keep their narrow dtype during the aspect
-    # ratio products, which can overflow even for ordinary image dimensions.
-    if isinstance(target_width, np.integer):
-        target_width = int(target_width)
-    if isinstance(target_height, np.integer):
-        target_height = int(target_height)
+    target_width, target_height = _python_size_wh(resolution_wh)
 
     if keep_aspect_ratio:
         height_old, width_old = image.shape[:2]
@@ -482,12 +610,7 @@ def letterbox_image(
     ![letterbox-image](https://media.roboflow.com/supervision-docs/supervision-docs-letterbox-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
     color = unify_to_bgr(color=color)
-    # NumPy integer sizes would keep their dtype through the padding arithmetic, and
-    # NumPy 1.x promotes `np.uint64` minus a Python int to float64, which the border
-    # backend rejects. `resize_image` converts them the same way.
-    target_width, target_height = (
-        int(size) if isinstance(size, np.integer) else size for size in resolution_wh
-    )
+    target_width, target_height = _python_size_wh(resolution_wh)
     resized_image = resize_image(
         image=image, resolution_wh=resolution_wh, keep_aspect_ratio=True
     )
@@ -522,7 +645,7 @@ def _match_overlay_to_scene_channels(
     opaque alpha, as :func:`~supervision.draw.primitives.draw_image` does, and a
     grayscale overlay as opaque gray.
     """
-    if roi.ndim == 3 and roi.shape[2] == 4:
+    if _is_bgra(roi):
         if _is_single_channel(overlay):
             # Gray fills every color channel, as it does when broadcast into BGR,
             # instead of landing in the alpha channel as well.
@@ -588,10 +711,10 @@ def _overlay_image(
     overlay_crop = overlay[crop_y_min:crop_y_max, crop_x_min:crop_x_max]
     roi = image[y_min:y_max, x_min:x_max]
     alpha = None
-    if overlay_crop.ndim == 3 and overlay_crop.shape[2] == 4:
+    if _is_bgra(overlay_crop):
         alpha = overlay_crop[:, :, 3]
         overlay_crop = overlay_crop[:, :, :3]
-    if roi.ndim == 3 and roi.shape[2] == 4 and alpha is not None:
+    if _is_bgra(roi) and alpha is not None:
         alpha_f32 = alpha.astype(np.float32)[..., None] / 255.0
         image[y_min:y_max, x_min:x_max] = _composite_over_bgra(
             roi, overlay_crop, alpha_f32
@@ -665,9 +788,9 @@ def tint_image(
     if _is_single_channel(image):
         # A three-channel overlay cannot be blended into a single-channel image.
         image = cast(npt.NDArray[np.uint8], cv2.cvtColor(image, cv2.COLOR_GRAY2BGR))
-    if image.ndim == 3 and image.shape[2] == 4:
+    if _is_bgra(image):
         overlay = np.full_like(image[..., :3], fill_value=color.as_bgr())
-        alpha = np.full((*image.shape[:2], 1), opacity, dtype=np.float32)
+        alpha = _opacity_alpha(image.shape[:2], opacity)
         return _composite_over_bgra(image, overlay, alpha)
     overlay = np.full_like(image, fill_value=color.as_bgr(), dtype=image.dtype)
     # No `dst`: let the blend allocate its own buffer. Passing `image` there wrote

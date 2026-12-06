@@ -2,7 +2,7 @@ import warnings
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
-from typing import NoReturn
+from typing import Any, NoReturn
 from unittest import mock
 
 import numpy as np
@@ -152,10 +152,17 @@ def test_calculate_region_of_interest_limits(
 
 
 @pytest.mark.parametrize(
-    ("vector", "xyxy_sequence", "expected_crossed_in", "expected_crossed_out"),
+    (
+        "vector",
+        "zone_options",
+        "xyxy_sequence",
+        "expected_crossed_in",
+        "expected_crossed_out",
+    ),
     [
-        (  # Vertical line, simple crossing
+        pytest.param(
             Vector(Point(0, 0), Point(0, 10)),
+            {},
             [
                 [4, 4, 6, 6],
                 [4 - 10, 4, 6 - 10, 6],
@@ -164,9 +171,11 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, False, True, False],
             [False, True, False, True],
+            id="vertical-line-simple-crossing",
         ),
-        (  # Vertical line reversed, simple crossing
+        pytest.param(
             Vector(Point(0, 10), Point(0, 0)),
+            {},
             [
                 [4, 4, 6, 6],
                 [4 - 10, 4, 6 - 10, 6],
@@ -175,9 +184,11 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, True, False, True],
             [False, False, True, False],
+            id="vertical-line-reversed-simple-crossing",
         ),
-        (  # Horizontal line, simple crossing
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {},
             [
                 [4, 4, 6, 6],
                 [4, 4 - 10, 6, 6 - 10],
@@ -186,9 +197,11 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, True, False, True],
             [False, False, True, False],
+            id="horizontal-line-simple-crossing",
         ),
-        (  # Horizontal line reversed, simple crossing
+        pytest.param(
             Vector(Point(10, 0), Point(0, 0)),
+            {},
             [
                 [4, 4, 6, 6],
                 [4, 4 - 10, 6, 6 - 10],
@@ -197,9 +210,11 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, False, True, False],
             [False, True, False, True],
+            id="horizontal-line-reversed-simple-crossing",
         ),
-        (  # Diagonal line, simple crossing
+        pytest.param(
             Vector(Point(5, 0), Point(0, 5)),
+            {},
             [
                 [0, 0, 2, 2],
                 [0 + 10, 0 + 10, 2 + 10, 2 + 10],
@@ -208,9 +223,11 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, True, False, True],
             [False, False, True, False],
+            id="diagonal-line-simple-crossing",
         ),
-        (  # Crossing beside - right side
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {},
             [
                 [20, 4, 24, 6],
                 [20, 4 - 10, 24, 6 - 10],
@@ -219,9 +236,11 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, False, False, False],
             [False, False, False, False],
+            id="crossing-beside-right-side",
         ),
-        (  # Horizontal line, simple crossing, far away
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {},
             [
                 [4, 1e32, 6, 1e32 + 2],
                 [4, -1e32, 6, -1e32 + 2],
@@ -230,9 +249,11 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, True, False, True],
             [False, False, True, False],
+            id="horizontal-line-simple-crossing-far-away",
         ),
-        (  # Crossing beside - left side
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {},
             [
                 [-20, 4, -24, 6],
                 [-20, 4 - 10, -24, 6 - 10],
@@ -241,9 +262,11 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, False, False, False],
             [False, False, False, False],
+            id="crossing-beside-left-side",
         ),
-        (  # Move above
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {},
             [
                 [-4, 4, -2, 6],
                 [-4 + 20, 4, -2 + 20, 6],
@@ -252,9 +275,11 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, False, False, False],
             [False, False, False, False],
+            id="move-above",
         ),
-        (  # Move below
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {},
             [
                 [-4, -6, -2, -4],
                 [-4 + 20, -6, -2 + 20, -4],
@@ -263,9 +288,11 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, False, False, False],
             [False, False, False, False],
+            id="move-below",
         ),
-        (  # Move into line partway
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {},
             [
                 [4, 4, 6, 6],
                 [4 + 5, 4, 6 + 5, 6],
@@ -274,30 +301,38 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, False, False, False],
             [False, False, False, False],
+            id="move-into-line-partway",
         ),
-        (  # V-shaped crossing from outside limits - not supported.
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {},
             [[-3, 6, -1, 8], [4, -6, 6, -4], [11, 6, 13, 8]],
             [False, False, False],
             [False, False, False],
+            id="v-shaped-crossing-from-outside-limits-not-supported",
         ),
-        (  # Diagonal movement, from within limits to outside - not supported
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {},
             [[4, 1, 6, 3], [11, 1 - 20, 13, 3 - 20]],
             [False, False],
             [False, False],
+            id="diagonal-movement-from-within-limits-to-outside-not-supported",
         ),
-        (  # Diagonal movement, from outside limits to within - not supported
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {},
             [
                 [11, 21, 13, 23],
                 [4, -3, 6, -1],
             ],
             [False, False],
             [False, False],
+            id="diagonal-movement-from-outside-limits-to-within-not-supported",
         ),
-        (  # Diagonal crossing, from outside to outside limits - not supported.
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {},
             [
                 [-4, 4, -2, 8],
                 [-4 + 16, -4, -2 + 16, -6],
@@ -306,88 +341,57 @@ def test_calculate_region_of_interest_limits(
             ],
             [False, False, False, False],
             [False, False, False, False],
+            id="diagonal-crossing-from-outside-to-outside-limits-not-supported",
         ),
-    ],
-)
-def test_line_zone_one_detection_default_anchors(
-    vector: Vector,
-    xyxy_sequence: list[list[float]],
-    expected_crossed_in: list[bool],
-    expected_crossed_out: list[bool],
-) -> None:
-    line_zone = LineZone(start=vector.start, end=vector.end)
-
-    crossed_in_list = []
-    crossed_out_list = []
-    for i, bbox in enumerate(xyxy_sequence):
-        detections = _create_detections(
-            xyxy=[bbox],
-            tracker_id=[0],
-        )
-        crossed_in, crossed_out = line_zone.trigger(detections)
-        crossed_in_list.append(crossed_in[0])
-        crossed_out_list.append(crossed_out[0])
-
-    assert crossed_in_list == expected_crossed_in, (
-        f"expected {expected_crossed_in}, got {crossed_in_list}"
-    )
-    assert crossed_out_list == expected_crossed_out, (
-        f"expected {expected_crossed_out}, got {crossed_out_list}"
-    )
-
-
-@pytest.mark.parametrize(
-    (
-        "vector",
-        "xyxy_sequence",
-        "triggering_anchors",
-        "expected_crossed_in",
-        "expected_crossed_out",
-    ),
-    [
-        (  # Scrape line, left side, corner anchors
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {
+                "triggering_anchors": [
+                    Position.TOP_LEFT,
+                    Position.BOTTOM_LEFT,
+                    Position.TOP_RIGHT,
+                    Position.BOTTOM_RIGHT,
+                ]
+            },
             [
                 [-2, 4, 2, 6],
                 [-2, 4 - 10, 2, 6 - 10],
                 [-2, 4, 2, 6],
                 [-2, 4 - 10, 2, 6 - 10],
-            ],
-            [
-                Position.TOP_LEFT,
-                Position.BOTTOM_LEFT,
-                Position.TOP_RIGHT,
-                Position.BOTTOM_RIGHT,
             ],
             [False, False, False, False],
             [False, False, False, False],
+            id="scrape-line-left-side-corner-anchors",
         ),
-        (  # Scrape line, left side, right anchors
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {"triggering_anchors": [Position.TOP_RIGHT, Position.BOTTOM_RIGHT]},
             [
                 [-2, 4, 2, 6],
                 [-2, 4 - 10, 2, 6 - 10],
                 [-2, 4, 2, 6],
                 [-2, 4 - 10, 2, 6 - 10],
             ],
-            [Position.TOP_RIGHT, Position.BOTTOM_RIGHT],
             [False, True, False, True],
             [False, False, True, False],
+            id="scrape-line-left-side-right-anchors",
         ),
-        (  # Scrape line, left side, center anchor (along line point)
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {"triggering_anchors": [Position.CENTER]},
             [
                 [-2, 4, 2, 6],
                 [-2, 4 - 10, 2, 6 - 10],
                 [-2, 4, 2, 6],
                 [-2, 4 - 10, 2, 6 - 10],
             ],
-            [Position.CENTER],
             [False, True, False, True],
             [False, False, True, False],
+            id="scrape-line-left-side-center-anchor-along-line-point",
         ),
-        (  # Scrape line, left side, center anchor (along line point)
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {"triggering_anchors": [Position.CENTER]},
             [
                 [-2, 4, 2, 6],
                 [-2, 4 - 10, 2, 6 - 10],
@@ -395,97 +399,193 @@ def test_line_zone_one_detection_default_anchors(
                 [-2, 4 - 10, 2, 6 - 10],
                 [-2, 4 - 10, 2, 6 - 10],
             ],
-            [Position.CENTER],
             [False, True, False, True, False],
             [False, False, True, False, False],
+            id="scrape-line-left-side-center-anchor-along-line-point-extra-trailing-frame",
         ),
-        (  # Scrape line, right side, corner anchors
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {
+                "triggering_anchors": [
+                    Position.TOP_LEFT,
+                    Position.BOTTOM_LEFT,
+                    Position.TOP_RIGHT,
+                    Position.BOTTOM_RIGHT,
+                ]
+            },
             [
                 [8, 4, 12, 6],
                 [8, 4 - 10, 12, 6 - 10],
                 [8, 4, 12, 6],
                 [8, 4 - 10, 12, 6 - 10],
-            ],
-            [
-                Position.TOP_LEFT,
-                Position.BOTTOM_LEFT,
-                Position.TOP_RIGHT,
-                Position.BOTTOM_RIGHT,
             ],
             [False, False, False, False],
             [False, False, False, False],
+            id="scrape-line-right-side-corner-anchors",
         ),
-        (  # Scrape line, right side, left anchors
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {"triggering_anchors": [Position.TOP_LEFT, Position.BOTTOM_LEFT]},
             [
                 [8, 4, 12, 6],
                 [8, 4 - 10, 12, 6 - 10],
                 [8, 4, 12, 6],
                 [8, 4 - 10, 12, 6 - 10],
             ],
-            [Position.TOP_LEFT, Position.BOTTOM_LEFT],
             [False, True, False, True],
             [False, False, True, False],
+            id="scrape-line-right-side-left-anchors",
         ),
-        (  # Scrape line, right side, center anchor (along line point)
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {"triggering_anchors": [Position.CENTER]},
             [
                 [8, 4, 12, 6],
                 [8, 4 - 10, 12, 6 - 10],
                 [8, 4, 12, 6],
                 [8, 4 - 10, 12, 6 - 10],
             ],
-            [Position.CENTER],
             [False, True, False, True],
             [False, False, True, False],
+            id="scrape-line-right-side-center-anchor-along-line-point",
         ),
-        (  # Simple crossing, one anchor
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {"triggering_anchors": [Position.CENTER]},
             [
                 [4, 4, 6, 6],
                 [4, 4 - 10, 6, 6 - 10],
                 [4, 4, 6, 6],
                 [4, 4 - 10, 6, 6 - 10],
             ],
-            [Position.CENTER],
             [False, True, False, True],
             [False, False, True, False],
+            id="simple-crossing-one-anchor",
         ),
-        (  # Simple crossing, all box anchors
+        pytest.param(
             Vector(Point(0, 0), Point(10, 0)),
+            {
+                "triggering_anchors": [
+                    Position.CENTER,
+                    Position.CENTER_LEFT,
+                    Position.CENTER_RIGHT,
+                    Position.TOP_CENTER,
+                    Position.TOP_LEFT,
+                    Position.TOP_RIGHT,
+                    Position.BOTTOM_LEFT,
+                    Position.BOTTOM_CENTER,
+                    Position.BOTTOM_RIGHT,
+                ]
+            },
             [
                 [4, 4, 6, 6],
                 [4, 4 - 10, 6, 6 - 10],
                 [4, 4, 6, 6],
                 [4, 4 - 10, 6, 6 - 10],
-            ],
-            [
-                Position.CENTER,
-                Position.CENTER_LEFT,
-                Position.CENTER_RIGHT,
-                Position.TOP_CENTER,
-                Position.TOP_LEFT,
-                Position.TOP_RIGHT,
-                Position.BOTTOM_LEFT,
-                Position.BOTTOM_CENTER,
-                Position.BOTTOM_RIGHT,
             ],
             [False, True, False, True],
             [False, False, True, False],
+            id="simple-crossing-all-box-anchors",
+        ),
+        pytest.param(
+            Vector(Point(0, 0), Point(10, 0)),
+            {
+                "triggering_anchors": [
+                    Position.TOP_LEFT,
+                ],
+                "minimum_crossing_threshold": 1,
+            },
+            [
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4 - 10, 3, 6],
+            ],
+            [False, True, False, True, False],
+            [False, False, True, False, False],
+            id="detection-lingers-around-line-all-crosses-counted",
+        ),
+        pytest.param(
+            Vector(Point(0, 0), Point(10, 0)),
+            {
+                "triggering_anchors": [
+                    Position.TOP_LEFT,
+                ],
+                "minimum_crossing_threshold": 2,
+            },
+            [
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4 - 10, 3, 6],
+            ],
+            [False, False, False, False, True],
+            [False, False, False, False, False],
+            id="detection-lingers-around-line-only-final-cross-counted",
+        ),
+        pytest.param(
+            Vector(Point(0, 0), Point(10, 0)),
+            {
+                "triggering_anchors": [
+                    Position.TOP_LEFT,
+                ],
+                "minimum_crossing_threshold": 2,
+            },
+            [
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4 - 10, 3, 6],
+            ],
+            [False] * 12 + [True],
+            [False] * 13,
+            id="detection-lingers-around-line-for-long-time",
+        ),
+        pytest.param(
+            Vector(Point(0, 0), Point(10, 0)),
+            {
+                "triggering_anchors": [
+                    Position.TOP_LEFT,
+                ],
+                "minimum_crossing_threshold": 4,
+            },
+            [
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4, 3, 6],
+                [2, 4, 3, 6],
+                [2, 4, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4 - 10, 3, 6],
+                [2, 4 - 10, 3, 6],
+            ],
+            [False] * 8 + [True],
+            [False] * 9,
+            id="detection-lingers-around-line-longer-cycle",
         ),
     ],
 )
 def test_line_zone_one_detection(
     vector: Vector,
+    zone_options: dict[str, Any],
     xyxy_sequence: list[list[float]],
-    triggering_anchors: list[Position],
     expected_crossed_in: list[bool],
     expected_crossed_out: list[bool],
 ) -> None:
-    line_zone = LineZone(
-        start=vector.start, end=vector.end, triggering_anchors=triggering_anchors
-    )
+    """Per-frame in and out crossing flags of one tracked box match expectations."""
+    line_zone = LineZone(start=vector.start, end=vector.end, **zone_options)
 
     crossed_in_list = []
     crossed_out_list = []
@@ -580,128 +680,6 @@ def test_line_zone_multiple_detections(
 
         assert crossed_in_list == expected_crossed_in
         assert crossed_out_list == expected_crossed_out
-
-
-@pytest.mark.parametrize(
-    (
-        "vector",
-        "xyxy_sequence",
-        "triggering_anchors",
-        "minimum_crossing_threshold",
-        "expected_crossed_in",
-        "expected_crossed_out",
-    ),
-    [
-        (  # Detection lingers around line, all crosses counted
-            Vector(Point(0, 0), Point(10, 0)),
-            [
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4 - 10, 3, 6],
-            ],
-            [
-                Position.TOP_LEFT,
-            ],
-            1,
-            [False, True, False, True, False],
-            [False, False, True, False, False],
-        ),
-        (  # Detection lingers around line, only final cross counted
-            Vector(Point(0, 0), Point(10, 0)),
-            [
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4 - 10, 3, 6],
-            ],
-            [
-                Position.TOP_LEFT,
-            ],
-            2,
-            [False, False, False, False, True],
-            [False, False, False, False, False],
-        ),
-        (  # Detection lingers around line for a long time
-            Vector(Point(0, 0), Point(10, 0)),
-            [
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4 - 10, 3, 6],
-            ],
-            [
-                Position.TOP_LEFT,
-            ],
-            2,
-            [False] * 12 + [True],
-            [False] * 13,
-        ),
-        (  # Detection lingers around line, longer cycle
-            Vector(Point(0, 0), Point(10, 0)),
-            [
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4, 3, 6],
-                [2, 4, 3, 6],
-                [2, 4, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4 - 10, 3, 6],
-                [2, 4 - 10, 3, 6],
-            ],
-            [
-                Position.TOP_LEFT,
-            ],
-            4,
-            [False] * 8 + [True],
-            [False] * 9,
-        ),
-    ],
-)
-def test_line_zone_one_detection_long_horizon(
-    vector: Vector,
-    xyxy_sequence: list[list[float]],
-    triggering_anchors: list[Position],
-    minimum_crossing_threshold: int,
-    expected_crossed_in: list[bool],
-    expected_crossed_out: list[bool],
-) -> None:
-    line_zone = LineZone(
-        start=vector.start,
-        end=vector.end,
-        triggering_anchors=triggering_anchors,
-        minimum_crossing_threshold=minimum_crossing_threshold,
-    )
-
-    crossed_in_list = []
-    crossed_out_list = []
-    for i, bbox in enumerate(xyxy_sequence):
-        detections = _create_detections(
-            xyxy=[bbox],
-            tracker_id=[0],
-        )
-        crossed_in, crossed_out = line_zone.trigger(detections)
-        crossed_in_list.append(crossed_in[0])
-        crossed_out_list.append(crossed_out[0])
-
-    assert crossed_in_list == expected_crossed_in, (
-        f"expected {expected_crossed_in}, got {crossed_in_list}"
-    )
-    assert crossed_out_list == expected_crossed_out, (
-        f"expected {expected_crossed_out}, got {crossed_out_list}"
-    )
 
 
 _ABOVE_LINE_BOX = [2.0, -6.0, 3.0, -4.0]
@@ -1574,7 +1552,7 @@ class TestLineZoneUnconfirmedTracks:
     Regression tests for #2578.
     """
 
-    def test_ignores_unconfirmed_objects_that_trade_sides(self) -> None:
+    def test_ignores_unconfirmed_objects_trade_sides(self) -> None:
         """Two -1 objects swapping sides every frame produce no crossings."""
         line_zone = LineZone(start=Point(0, 0), end=Point(10, 0))
         below, above = [4, 4, 6, 6], [4, -6, 6, -4]

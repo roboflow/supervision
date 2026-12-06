@@ -11,19 +11,13 @@ import numpy as np
 import pytest
 
 from supervision import _cv2
+from tests.helpers import requires_opencv
 
 cv2: Any
 try:
     cv2 = importlib.import_module("cv2")
 except (ImportError, OSError):
     cv2 = None
-
-# The symbol-surface and import-failure tests need no native OpenCV and must also
-# run in the jobs without it; only tests that call or compare against it are gated.
-_requires_opencv = pytest.mark.skipif(
-    cv2 is None, reason="OpenCV is required as the reference implementation"
-)
-
 
 REQUIRED_SYMBOLS = {
     "IMREAD_GRAYSCALE",
@@ -75,13 +69,13 @@ def test_facade_exports_required_opencv_symbol(symbol: str) -> None:
     assert hasattr(_cv2, symbol)
 
 
-@_requires_opencv
+@requires_opencv
 def test_facade_reports_opencv_backend() -> None:
     """Report OpenCV when the native backend is available."""
     assert _cv2.BACKEND_NAME == "opencv"
 
 
-@_requires_opencv
+@requires_opencv
 def test_facade_routes_color_calls_to_opencv() -> None:
     """Route color conversion calls through the Supervision facade."""
     image = np.array([[[10, 20, 30], [40, 50, 60]]], dtype=np.uint8)
@@ -92,7 +86,7 @@ def test_facade_routes_color_calls_to_opencv() -> None:
     )
 
 
-@_requires_opencv
+@requires_opencv
 def test_facade_routes_resize_calls_to_opencv() -> None:
     """Route resize calls through the Supervision facade."""
     image = np.array([[[10, 20, 30], [40, 50, 60]]], dtype=np.uint8)
@@ -103,7 +97,83 @@ def test_facade_routes_resize_calls_to_opencv() -> None:
     )
 
 
-def test_facade_does_not_hide_a_breaking_opencv_import() -> None:
+TEXT_CALLS = [
+    pytest.param(
+        "getTextSize", "_native_get_text_size", ("5Vm", 0, -1.0, 2), id="size"
+    ),
+    pytest.param(
+        "putText",
+        "_native_put_text",
+        (np.zeros((8, 8, 3), np.uint8), "5Vm", (1, 6), 0, -1.0, (255, 255, 255), 2),
+        id="put",
+    ),
+]
+
+
+@requires_opencv
+class TestNegativeTextScaleGuard:
+    """Text calls keep negative scales away from OpenCV builds that abort on them."""
+
+    @pytest.mark.parametrize(("name", "native_name", "args"), TEXT_CALLS)
+    def test_rejects_negative_scale_where_opencv_aborts(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+        native_name: str,
+        args: tuple[Any, ...],
+    ) -> None:
+        """A negative scale raises before it reaches an OpenCV that aborts on it."""
+        # given
+        native_calls: list[tuple[Any, ...]] = []
+        monkeypatch.setattr(_cv2, "_NEGATIVE_TEXT_SCALE_ABORTS", True)
+        monkeypatch.setattr(_cv2, native_name, lambda *call: native_calls.append(call))
+
+        # when / then
+        with pytest.raises(ValueError, match="negative text scale"):
+            getattr(_cv2, name)(*args)
+        assert native_calls == []
+
+    @pytest.mark.parametrize(("name", "native_name", "args"), TEXT_CALLS)
+    def test_forwards_negative_scale_where_opencv_is_safe(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+        native_name: str,
+        args: tuple[Any, ...],
+    ) -> None:
+        """Other OpenCV versions still receive the negative scale unchanged."""
+        # given
+        native_calls: list[tuple[Any, ...]] = []
+        monkeypatch.setattr(_cv2, "_NEGATIVE_TEXT_SCALE_ABORTS", False)
+        monkeypatch.setattr(_cv2, native_name, lambda *call: native_calls.append(call))
+
+        # when
+        getattr(_cv2, name)(*args)
+
+        # then
+        assert len(native_calls) == 1
+        assert all(
+            forwarded is given
+            for forwarded, given in zip(native_calls[0], args, strict=False)
+        )
+
+    def test_draw_text_rejects_negative_scale_where_opencv_aborts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`draw_text` passes its scale by keyword and still reaches the guard."""
+        # given
+        from supervision.draw.primitives import draw_text
+        from supervision.geometry.core import Point
+
+        monkeypatch.setattr(_cv2, "_NEGATIVE_TEXT_SCALE_ABORTS", True)
+        scene = np.zeros((20, 40, 3), dtype=np.uint8)
+
+        # when / then
+        with pytest.raises(ValueError, match="negative text scale"):
+            draw_text(scene, "Aj _", Point(20, 10), text_scale=-5.0, text_font=1)
+
+
+def test_facade_does_not_hide_breaking_opencv_import() -> None:
     """Raise when cv2 imports but no longer exposes a required symbol."""
     code = """
 import sys

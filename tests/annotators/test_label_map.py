@@ -53,7 +53,7 @@ class TestLabelMapAnnotator:
 
         assert np.all(result == [0, 0, 255])
 
-    def test_leaves_a_custom_background_id_unpainted(self) -> None:
+    def test_leaves_custom_background_id_unpainted(self) -> None:
         """A background id other than `0` is skipped and `0` is painted."""
         label_map = np.array([[255, 0, 255], [0, 255, 0]])
         annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=1.0, background_id=255)
@@ -73,23 +73,27 @@ class TestLabelMapAnnotator:
         painted = np.any(result != 0, axis=2)
         assert painted.tolist() == [[False, True, False], [True, False, True]]
 
-    def test_wraps_ids_beyond_the_palette(self) -> None:
-        """Id `4` takes the colour of palette index `1`, as the other annotators do."""
-        label_map = np.full((2, 3), 4)
-        annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=1.0)
+    @pytest.mark.parametrize(
+        ("class_id", "opacity", "expected"),
+        [
+            # Id 4 takes palette index 1, as the other annotators do.
+            pytest.param(4, 1.0, [0, 255, 0], id="id-beyond-palette-wraps"),
+            # A quarter opacity over black gives a quarter of the colour.
+            pytest.param(2, 0.25, [64, 0, 0], id="quarter-opacity-blends"),
+            # Opacity above 1 is clamped, so it paints like 1.
+            pytest.param(1, 3.0, [0, 255, 0], id="opacity-above-one-replaces"),
+        ],
+    )
+    def test_paints_uniform_map_with_expected_color(
+        self, class_id: int, opacity: float, expected: list[int]
+    ) -> None:
+        """A single-class map paints every pixel its wrapped, blended palette colour."""
+        label_map = np.full((2, 3), class_id)
+        annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=opacity)
 
         result = annotator.annotate(make_scene(), label_map)
 
-        assert np.all(result == [0, 255, 0])
-
-    def test_blends_the_color_over_the_scene_at_opacity(self) -> None:
-        """A quarter opacity over black gives a quarter of the colour."""
-        label_map = np.full((2, 3), 2)
-        annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=0.25)
-
-        result = annotator.annotate(make_scene(), label_map)
-
-        assert np.all(result == [64, 0, 0])
+        assert np.all(result == expected)
 
     @pytest.mark.parametrize("opacity", [0.0, -1.0])
     def test_draws_nothing_at_zero_or_negative_opacity(self, opacity: float) -> None:
@@ -101,16 +105,7 @@ class TestLabelMapAnnotator:
 
         assert not result.any()
 
-    def test_replaces_pixels_at_opacity_above_one(self) -> None:
-        """An opacity above `1` is clamped, so it paints like `1`."""
-        label_map = np.full((2, 3), 1)
-        annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=3.0)
-
-        result = annotator.annotate(make_scene(), label_map)
-
-        assert np.all(result == [0, 255, 0])
-
-    def test_draws_in_place_and_returns_the_scene(self) -> None:
+    def test_draws_in_place_and_returns_scene(self) -> None:
         """An array scene is modified in place, as for the other annotators."""
         scene = make_scene()
         annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=1.0)
@@ -120,7 +115,7 @@ class TestLabelMapAnnotator:
         assert result is scene
         assert scene.any()
 
-    def test_leaves_the_label_map_unchanged(self) -> None:
+    def test_leaves_label_map_unchanged(self) -> None:
         """Annotating reads the label map and never writes to it."""
         label_map = np.array([[0, 1, 2], [2, 1, 0]])
         before = label_map.copy()
@@ -130,7 +125,7 @@ class TestLabelMapAnnotator:
 
         assert np.array_equal(label_map, before)
 
-    def test_returns_a_pillow_image_for_a_pillow_scene(self) -> None:
+    def test_returns_pillow_image_for_pillow_scene(self) -> None:
         """A Pillow scene comes back as a Pillow image with the colours drawn."""
         scene = Image.new("RGB", (3, 2))
         annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=1.0)
@@ -209,7 +204,7 @@ class TestLabelMapAnnotatorValidation:
             ),
         ],
     )
-    def test_raises_for_an_invalid_label_map(
+    def test_raises_for_invalid_label_map(
         self, label_map: np.ndarray, message: str
     ) -> None:
         """A map of the wrong size, rank, dtype or id span raises `ValueError`."""
@@ -232,7 +227,7 @@ class TestLabelMapAnnotatorValidation:
             ),
         ],
     )
-    def test_raises_for_an_unsupported_scene(
+    def test_raises_for_unsupported_scene(
         self, scene: np.ndarray, message: str
     ) -> None:
         """A scene that is not a 3-channel `uint8` image raises `ValueError`."""

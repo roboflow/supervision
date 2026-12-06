@@ -127,6 +127,14 @@ def test_contour_area_matches_opencv(contour: np.ndarray, oriented: bool) -> Non
             0.5,
             id="octagon",
         ),
+        # First point repeated at the end: anchors must match OpenCV's.
+        pytest.param(
+            np.array(
+                [[48, 68], [63, 62], [-39, 73], [44, -81], [48, 68]], dtype=np.int32
+            ),
+            12.301107,
+            id="explicitly-closed-anchors",
+        ),
     ],
 )
 def test_approx_poly_dp_matches_opencv(contour: np.ndarray, epsilon: float) -> None:
@@ -161,20 +169,6 @@ def test_approx_poly_dp_approximates_irregular_closed_contours() -> None:
         assert 3 <= len(vertices) <= len(contour)
         assert np.all(is_input_vertex)
         assert _max_distance_to_closed_polyline(contour, vertices) <= epsilon
-
-
-@_requires_opencv
-def test_approx_poly_dp_preserves_explicitly_closed_contour_anchors() -> None:
-    """Match OpenCV anchors when the first contour point is repeated at the end."""
-    contour = np.array(
-        [[48, 68], [63, 62], [-39, 73], [44, -81], [48, 68]], dtype=np.int32
-    )
-    epsilon = 12.301107
-
-    actual = _approx_poly_dp(contour, epsilon, closed=True)
-    expected = cv2.approxPolyDP(contour, epsilon, closed=True)
-
-    np.testing.assert_array_equal(actual, expected)
 
 
 @_requires_opencv
@@ -239,33 +233,48 @@ def test_intersect_convex_convex_bounds_float32_roundoff() -> None:
         assert actual_area == pytest.approx(expected_area, abs=5e-4)
 
 
-def test_approx_poly_dp_keeps_vertex_beyond_segment_endpoint_closed() -> None:
-    """Keep a vertex far beyond a segment end that sits near the infinite line."""
-    contour = np.array([[2, 3], [10, 13], [11, 3], [9, 1], [13, 6]], dtype=np.int32)
-    actual = _approx_poly_dp(contour, 1.0, closed=True).reshape(-1, 2)
-    assert len(actual) == 5
-    np.testing.assert_array_equal(actual, contour)
+@pytest.mark.parametrize(
+    ("points", "epsilon", "closed", "expected"),
+    [
+        # Vertex far beyond a segment end, yet near the infinite line, is kept.
+        pytest.param(
+            [[2, 3], [10, 13], [11, 3], [9, 1], [13, 6]],
+            1.0,
+            True,
+            [[2, 3], [10, 13], [11, 3], [9, 1], [13, 6]],
+            id="closed-vertex-beyond-segment-endpoint",
+        ),
+        # Open-polyline vertex whose projection falls outside the segment is kept.
+        pytest.param(
+            [[86, 24], [97, 37], [15, 41], [97, 11], [69, 13], [68, 15]],
+            10.0,
+            False,
+            [[86, 24], [97, 37], [15, 41], [97, 11], [68, 15]],
+            id="open-vertex-beyond-segment-endpoint",
+        ),
+        # Open contour whose last point repeats its first is seeded with one pass.
+        pytest.param(
+            [[3, 11], [2, 6], [13, 14], [3, 11]],
+            2.5,
+            False,
+            [[3, 11], [2, 6], [13, 14]],
+            id="open-first-point-repeated-last",
+        ),
+    ],
+)
+def test_approx_poly_dp_keeps_expected_vertices(
+    points: list[list[int]],
+    epsilon: float,
+    closed: bool,
+    expected: list[list[int]],
+) -> None:
+    """Keep exactly the pinned vertices of tricky contours, no OpenCV needed."""
+    contour = np.array(points, dtype=np.int32)
 
+    actual = _approx_poly_dp(contour, epsilon, closed=closed).reshape(-1, 2)
 
-def test_approx_poly_dp_keeps_vertex_beyond_segment_endpoint_open() -> None:
-    """Keep an open-polyline vertex whose projection falls outside the segment."""
-    contour = np.array(
-        [[86, 24], [97, 37], [15, 41], [97, 11], [69, 13], [68, 15]], dtype=np.int32
-    )
-    actual = _approx_poly_dp(contour, 10.0, closed=False)
-
-    np.testing.assert_array_equal(
-        actual.reshape(-1, 2), [[86, 24], [97, 37], [15, 41], [97, 11], [68, 15]]
-    )
-
-
-def test_approx_poly_dp_seeds_open_contour_repeating_first_point_once() -> None:
-    """Seed an open contour whose last point repeats its first with one pass."""
-    contour = np.array([[3, 11], [2, 6], [13, 14], [3, 11]], dtype=np.int32)
-
-    actual = _approx_poly_dp(contour, 2.5, closed=False)
-
-    np.testing.assert_array_equal(actual.reshape(-1, 2), [[3, 11], [2, 6], [13, 14]])
+    assert len(actual) == len(expected)
+    np.testing.assert_array_equal(actual, expected)
 
 
 @pytest.mark.parametrize("epsilon", [float("nan"), float("inf"), -1.0, 1e30])

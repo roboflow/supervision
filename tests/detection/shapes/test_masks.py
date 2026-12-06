@@ -1,6 +1,6 @@
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import numpy.typing as npt
@@ -35,29 +35,38 @@ class TestMaskROIHelpers:
         mask = np.zeros((10, 15), dtype=bool)
         assert _mask_to_roi(mask) is None
 
-    def test_mask_to_roi_single_pixel_exclusive_bounds(self) -> None:
-        """Single true pixel at (row=3, col=5) gives bounds (5, 3, 6, 4)."""
-        mask = np.zeros((10, 15), dtype=bool)
-        mask[3, 5] = True
-        assert _mask_to_roi(mask) == (5, 3, 6, 4)
-
-    def test_mask_to_roi_boundary_row_col_zero(self) -> None:
-        """True pixel at top-left boundary should give (0, 0, 1, 1)."""
-        mask = np.zeros((10, 15), dtype=bool)
-        mask[0, 0] = True
-        assert _mask_to_roi(mask) == (0, 0, 1, 1)
-
-    def test_mask_to_roi_full_image(self) -> None:
-        """Full-image true mask should span the entire array."""
-        h, w = 8, 12
-        mask = np.ones((h, w), dtype=bool)
-        assert _mask_to_roi(mask) == (0, 0, w, h)
-
-    def test_mask_to_roi_region(self) -> None:
-        """Region [10:20, 15:25] in 80x90 mask gives exclusive bounds (15,10,25,20)."""
-        mask = np.zeros((80, 90), dtype=bool)
-        mask[10:20, 15:25] = True
-        assert _mask_to_roi(mask) == (15, 10, 25, 20)
+    @pytest.mark.parametrize(
+        ("shape", "rows", "columns", "expected"),
+        [
+            pytest.param(
+                (10, 15), slice(3, 4), slice(5, 6), (5, 3, 6, 4), id="single-pixel"
+            ),
+            pytest.param(
+                (10, 15), slice(0, 1), slice(0, 1), (0, 0, 1, 1), id="top-left-pixel"
+            ),
+            pytest.param(
+                (8, 12), slice(None), slice(None), (0, 0, 12, 8), id="full-image"
+            ),
+            pytest.param(
+                (80, 90),
+                slice(10, 20),
+                slice(15, 25),
+                (15, 10, 25, 20),
+                id="inner-region",
+            ),
+        ],
+    )
+    def test_mask_to_roi_returns_exclusive_bounds(
+        self,
+        shape: tuple[int, int],
+        rows: slice,
+        columns: slice,
+        expected: tuple[int, int, int, int],
+    ) -> None:
+        """Foreground region yields (x1, y1, x2, y2) with exclusive upper bounds."""
+        mask = np.zeros(shape, dtype=bool)
+        mask[rows, columns] = True
+        assert _mask_to_roi(mask) == expected
 
     def test_compact_masks_to_roi_empty_returns_none(self) -> None:
         """Zero-length CompactMask should return None."""
@@ -91,6 +100,8 @@ class TestMaskROIHelpers:
         assert result is None
 
     @pytest.mark.parametrize("empty_index", [0, 1])
+    @patch.object(CompactMask, "to_dense", MagicMock(side_effect=AssertionError))
+    @patch.object(CompactMask, "crop", MagicMock(side_effect=AssertionError))
     def test_empty_compact_crops_do_not_expand_roi(self, empty_index: int) -> None:
         """An empty full-frame crop leaves the foreground crop's bounds unchanged."""
         masks = np.zeros((2, 60, 80), dtype=bool)
@@ -99,11 +110,7 @@ class TestMaskROIHelpers:
         xyxy[1 - empty_index] = [60, 40, 64, 44]
         compact = CompactMask.from_dense(masks, xyxy, image_shape=(60, 80))
 
-        with (
-            patch.object(CompactMask, "to_dense", side_effect=AssertionError),
-            patch.object(CompactMask, "crop", side_effect=AssertionError),
-        ):
-            result = _compact_masks_to_roi(compact, (60, 80))
+        result = _compact_masks_to_roi(compact, (60, 80))
 
         assert result == (60, 40, 65, 45)
 

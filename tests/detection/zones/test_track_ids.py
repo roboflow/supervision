@@ -81,7 +81,7 @@ class TestFirstConfirmedRows:
             )
         ],
     )
-    def test_nan_remains_outside_the_negative_id_mask(
+    def test_nan_remains_outside_negative_id_mask(
         self, tracker_id: npt.NDArray[np.float64]
     ) -> None:
         """Pin the current selection of a NaN row by the negative-ID mask."""

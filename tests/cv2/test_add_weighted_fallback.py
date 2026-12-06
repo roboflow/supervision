@@ -74,7 +74,7 @@ def test_exact_destination_with_shared_rows_blends_each_value_once() -> None:
     np.testing.assert_array_equal(backing, np.ones_like(backing))
 
 
-def test_broadcast_destination_receives_the_entire_blend() -> None:
+def test_broadcast_destination_receives_entire_blend() -> None:
     """An extra leading destination axis broadcasts the entire output."""
     source = np.full((130, 512), 5, dtype=np.uint8)
     destination = np.zeros((2, 130, 512), dtype=np.uint8)

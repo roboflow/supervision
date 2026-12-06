@@ -188,24 +188,44 @@ def test_pillow_to_cv2(
     )
 
 
-def test_pillow_to_cv2_handles_palette_images() -> None:
-    """Palette images must resolve their palette colors before BGR conversion."""
+def _red_palette_pixel() -> Image.Image:
+    """Return a one-pixel `P` image whose index points at a red palette entry."""
     image = Image.new("P", (1, 1))
     image.putpalette([0, 0, 0, 255, 0, 0] + [0, 0, 0] * 254)
     image.putdata([1])
+    return image
 
+
+@pytest.mark.parametrize(
+    ("image", "expected"),
+    [
+        # Palette images must resolve their palette colors before BGR conversion.
+        pytest.param(
+            _red_palette_pixel(),
+            np.array([[[0, 0, 255]]], dtype=np.uint8),
+            id="palette-resolves-colors",
+        ),
+        # RGBA images drop alpha and reorder color channels like OpenCV.
+        pytest.param(
+            Image.new("RGBA", (1, 1), color=(10, 20, 30, 40)),
+            np.array([[[30, 20, 10]]], dtype=np.uint8),
+            id="rgba-drops-alpha",
+        ),
+        # A PA image resolves its palette like P and drops the alpha plane.
+        pytest.param(
+            _red_palette_pixel().convert("PA"),
+            np.array([[[0, 0, 255]]], dtype=np.uint8),
+            id="palette-with-alpha-drops-alpha",
+        ),
+    ],
+)
+def test_pillow_to_cv2_gives_bgr_colors(
+    image: Image.Image, expected: np.ndarray
+) -> None:
+    """Palette and alpha images come back as plain BGR colors."""
     result = pillow_to_cv2(image=image)
 
-    np.testing.assert_array_equal(result, np.array([[[0, 0, 255]]], dtype=np.uint8))
-
-
-def test_pillow_to_cv2_handles_rgba_images() -> None:
-    """RGBA images drop alpha and reorder color channels like OpenCV."""
-    image = Image.new("RGBA", (1, 1), color=(10, 20, 30, 40))
-
-    result = pillow_to_cv2(image=image)
-
-    np.testing.assert_array_equal(result, np.array([[[30, 20, 10]]], dtype=np.uint8))
+    np.testing.assert_array_equal(result, expected)
 
 
 @pytest.mark.parametrize(
@@ -283,18 +303,6 @@ def test_pillow_to_cv2_reduces_every_mode_to_8_bit(
     np.testing.assert_array_equal(result, expected)
 
 
-def test_pillow_to_cv2_palette_with_alpha_resolves_colors() -> None:
-    """A PA image resolves its palette like P and drops the alpha plane."""
-    image = Image.new("P", (1, 1))
-    image.putpalette([0, 0, 0, 255, 0, 0] + [0, 0, 0] * 254)
-    image.putdata([1])
-    image = image.convert("PA")
-
-    result = pillow_to_cv2(image=image)
-
-    np.testing.assert_array_equal(result, np.array([[[0, 0, 255]]], dtype=np.uint8))
-
-
 def test_pillow_to_cv2_ycbcr_converted_to_color() -> None:
     """YCbCr is converted through Pillow, whose round trip is lossy by a level or two,
     rather than having its luma and chroma planes drawn as BGR."""
@@ -306,7 +314,7 @@ def test_pillow_to_cv2_ycbcr_converted_to_color() -> None:
     np.testing.assert_allclose(result, [[[30, 20, 10]]], atol=2)
 
 
-def test_pillow_to_cv2_matches_opencv_reads_of_the_same_file(tmp_path: Path) -> None:
+def test_pillow_to_cv2_matches_opencv_reads_of_same_file(tmp_path: Path) -> None:
     """With OpenCV installed, each converted mode equals ``cv2.imread`` of the same
     picture written to disk (the 16-bit case keeps the high byte, as libpng's
     ``png_set_strip_16`` does)."""
@@ -394,7 +402,7 @@ class TestAnnotatePillowScene:
             ),
         ],
     )
-    def test_keeps_pixels_outside_the_annotation(
+    def test_keeps_pixels_outside_annotation(
         self,
         make_scene: Callable[[], Image.Image],
         background: tuple[int, ...] | int,
@@ -521,7 +529,7 @@ class TestAnnotatePalettePillowScene:
             pytest.param([10, 20, 30, 200, 100, 50], id="color-added-to-palette"),
         ],
     )
-    def test_draws_the_requested_color(self, palette: list[int]) -> None:
+    def test_draws_requested_color(self, palette: list[int]) -> None:
         """A green box stays green and the background keeps its index."""
         scene = _indexed_scene(palette)
 
@@ -539,7 +547,7 @@ class TestAnnotatePalettePillowScene:
         with pytest.raises(ValueError, match="no opaque entry"):
             _draw_box(scene, Color.GREEN)
 
-    def test_more_colors_than_a_matching_batch_take_their_nearest_entries(self) -> None:
+    def test_more_colors_than_matching_batch_take_their_nearest_entries(self) -> None:
         """Colors past the first matching batch still get their nearest entry."""
         palette = [value for gray in range(256) for value in (gray, gray, gray)]
         scene = Image.new("P", (80, 80))
@@ -559,7 +567,7 @@ class TestAnnotatePalettePillowScene:
         best_error = ((rgb - expected[:, :, np.newaxis]) ** 2).sum(axis=2)
         assert np.array_equal(gray_error, best_error)
 
-    def test_full_palette_takes_the_nearest_entry(self) -> None:
+    def test_full_palette_takes_nearest_entry(self) -> None:
         """Without room for a new color, the closest existing entry is drawn."""
         palette = [value for gray in range(255) for value in (gray, gray, gray)]
         palette += [0, 250, 0]
