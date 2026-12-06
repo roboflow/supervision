@@ -56,7 +56,7 @@ def _scale_uint8_box_sums(
         return cast(npt.NDArray[np.uint8], np.minimum(quotient, 255).astype(np.uint8))
     scaled = sums.astype(np.float32) * np.float32(1.0 / area)
     return cast(
-        npt.NDArray[np.uint8], np.clip(np.rint(scaled), 0, 255).astype(np.uint8)
+        npt.NDArray[np.uint8], _cast_array_like_opencv(scaled, np.dtype(np.uint8))
     )
 
 
@@ -171,11 +171,7 @@ def _box_blur_16bit(
         scaled = sums.astype(np.float32) * np.float32(1.0 / area)
     else:
         scaled = sums.astype(np.float64) * (1.0 / area)
-    info = np.iinfo(image.dtype)
-    blurred: npt.NDArray[Any] = np.clip(np.rint(scaled), info.min, info.max).astype(
-        image.dtype
-    )
-    return blurred
+    return _cast_array_like_opencv(scaled, image.dtype)
 
 
 def _window_sums(

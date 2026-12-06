@@ -49,9 +49,9 @@ deprecated_module(
     num_warns=1,
     message_template=(
         "`%(source_name)s` is deprecated in `%(deprecated_in)s` and will be "
-        "removed in `%(remove_in)s`. Import from "
-        "`supervision.detection._data` or "
-        "`supervision.detection.inference.adapters` or "
-        "`supervision.detection.zones.line_zone` instead."
+        "removed in `%(remove_in)s`. The merge and data helpers are internal "
+        "and have no public replacement. The other names moved to "
+        "`supervision.detection.inference.adapters` and "
+        "`supervision.detection.zones.line_zone`."
     ),
 )

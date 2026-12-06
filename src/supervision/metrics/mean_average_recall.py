@@ -372,7 +372,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         self,
         target_contents: npt.NDArray[Any] | CompactMask,
         prediction_contents: npt.NDArray[Any] | CompactMask,
-    ) -> npt.NDArray[np.float32]:
+    ) -> npt.NDArray[np.floating[Any]]:
         """Compute the pairwise target-by-prediction IoU matrix for one image."""
         return _iou_matrix_for_target(
             self._metric_target,
@@ -473,7 +473,9 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         ):
             # Oriented targets can have class IDs and areas but no corners. Keep
             # their rows aligned with the target metadata and score them as misses.
-            full_iou = np.zeros((len(base_targets), len(predictions)), dtype=np.float32)
+            full_iou: npt.NDArray[np.floating[Any]] = np.zeros(
+                (len(base_targets), len(predictions)), dtype=np.float32
+            )
         else:
             full_iou = self._compute_iou_matrix(
                 base_target_contents, prediction_contents

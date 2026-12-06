@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import cast
 
 import numpy as np
@@ -13,20 +13,23 @@ from supervision.annotators.utils import (
 )
 from supervision.config import KEYPOINT_COVARIANCE_DATA_FIELD
 from supervision.detection.shapes.boxes import pad_boxes, spread_out_boxes
-from supervision.draw.base import ImageType
 from supervision.draw.color import Color, ColorPalette
-from supervision.draw.utils import (
-    _color_for_canvas,
-    _composite_coverage_over_bgra,
+from supervision.draw.primitives import (
     _draw_antialiased,
     draw_rounded_rectangle,
     draw_text,
 )
 from supervision.geometry.core import Point, Rect
+from supervision.image.conversion import ensure_cv2_image_for_class_method
+from supervision.image.ops import (
+    _color_for_canvas,
+    _composite_coverage_over_bgra,
+    _composite_over_bgra,
+)
+from supervision.image.types import ImageType, _is_bgra
 from supervision.key_points.angles import JointAngle, joint_angles
 from supervision.key_points.core import KeyPoints
 from supervision.key_points.skeletons import SKELETONS_BY_VERTEX_COUNT
-from supervision.utils.conversion import ensure_cv2_image_for_class_method
 from supervision.utils.internal import warn_deprecated
 from supervision.utils.logger import _get_logger
 
@@ -114,6 +117,33 @@ def _has_finite_coordinates(point: npt.ArrayLike) -> bool:
     instead of aborting the whole frame.
     """
     return bool(np.isfinite(point).all())
+
+
+def _draw_with_opaque_bgr(
+    scene: npt.NDArray[np.uint8],
+    key_points: KeyPoints,
+    draw: Callable[[npt.NDArray[np.uint8], KeyPoints], None],
+    draw_bgra: Callable[[npt.NDArray[np.uint8], KeyPoints], None] | None = None,
+) -> None:
+    """Keep native BGR antialiasing on pixels that were originally opaque.
+
+    Draw on a contiguous BGR copy for opaque pixels, and use coverage compositing on the
+    original BGRA scene when any pixels are translucent.
+    """
+    if not _is_bgra(scene):
+        draw(scene, key_points)
+        return
+
+    opaque = scene[..., 3] == 255
+    bgr = scene[..., :3].copy() if opaque.any() else None
+    if bgr is not None:
+        draw(bgr, key_points)
+    if bgr is None or not opaque.all():
+        composite = draw if draw_bgra is None else draw_bgra
+        composite(scene, key_points)
+    if bgr is not None:
+        np.copyto(scene[..., :3], bgr, where=opaque[..., None])
+        scene[..., 3][opaque] = 255
 
 
 class BaseKeyPointAnnotator(ABC):
@@ -637,9 +667,18 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
         """
         if len(key_points) == 0:
             return scene
-        if scene.ndim == 3 and scene.shape[2] == 4:
-            return self._annotate_bgra(scene, key_points)
+        _draw_with_opaque_bgr(
+            scene,
+            key_points,
+            self._draw_overlay,
+            self._annotate_bgra,
+        )
+        return scene
 
+    def _draw_overlay(
+        self, scene: npt.NDArray[np.uint8], key_points: KeyPoints
+    ) -> None:
+        """Draw filled ellipses with native antialiasing, then blend their overlay."""
         overlay = scene.copy()
         for level in self._iter_ellipse_params(key_points):
             for center, axis_lengths, angle, _sigma, color in level:
@@ -656,11 +695,10 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                 )
 
         cv2.addWeighted(overlay, self.opacity, scene, 1 - self.opacity, 0, dst=scene)
-        return scene
 
     def _annotate_bgra(
         self, scene: npt.NDArray[np.uint8], key_points: KeyPoints
-    ) -> npt.NDArray[np.uint8]:
+    ) -> None:
         """Composite the filled ellipses over a BGRA scene by coverage and opacity.
 
         Each anti-aliased ellipse is rendered into its own coverage mask and layered
@@ -704,9 +742,7 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
             out=np.zeros_like(premultiplied),
             where=np.broadcast_to(coverage > 0, premultiplied.shape),
         )
-        return _composite_coverage_over_bgra(
-            scene, colors, coverage[..., 0], self.opacity
-        )
+        _composite_coverage_over_bgra(scene, colors, coverage[..., 0], self.opacity)
 
 
 class VertexEllipseOutlineAnnotator(_BaseVertexEllipseAnnotator):
@@ -792,6 +828,11 @@ class VertexEllipseOutlineAnnotator(_BaseVertexEllipseAnnotator):
         if len(key_points) == 0:
             return scene
 
+        _draw_with_opaque_bgr(scene, key_points, self._draw)
+        return scene
+
+    def _draw(self, scene: npt.NDArray[np.uint8], key_points: KeyPoints) -> None:
+        """Draw the ellipse outlines in sigma order using the scene's layout."""
         for level in self._iter_ellipse_params(key_points):
             for center, axis_lengths, angle, _sigma, color in level:
                 _draw_antialiased(
@@ -810,7 +851,75 @@ class VertexEllipseOutlineAnnotator(_BaseVertexEllipseAnnotator):
                     ),
                 )
 
-        return scene
+
+def _blend_ellipse_halo(
+    color_canvas: npt.NDArray[np.uint8],
+    composite: npt.NDArray[np.float32],
+    bgra: npt.NDArray[np.uint8] | None,
+    region_alpha: tuple[tuple[slice, slice], npt.NDArray[np.float32]],
+    color: Color,
+) -> None:
+    """Blend a halo's regional alpha into the color and optional BGRA canvases.
+
+    Example:
+        ```pycon
+        >>> canvas = np.zeros((1, 1, 3), dtype=np.uint8)
+        >>> composite = canvas.astype(np.float32)
+        >>> region_alpha = (np.s_[:, :], np.full((1, 1), 0.5, dtype=np.float32))
+        >>> _blend_ellipse_halo(canvas, composite, None, region_alpha, Color.RED)
+        >>> composite.tolist()
+        [[[0.0, 0.0, 127.5]]]
+
+        ```
+    """
+    region, scaled_alpha = region_alpha
+    color_bgr = color.as_bgr()
+    pixel = np.array(_color_for_canvas(color_bgr, color_canvas), dtype=np.float32)
+    roi = composite[region]
+    alpha_3 = scaled_alpha[:, :, np.newaxis]
+    roi[:] = roi * (1 - alpha_3) + pixel * alpha_3
+    if bgra is not None:
+        # Preserve the old floor so sub-byte coverage has no effect.
+        alpha = np.where(alpha_3 * 255 >= 1, alpha_3, 0)
+        if alpha.any():
+            bgra[region] = _composite_over_bgra(
+                bgra[region], np.array(color_bgr, dtype=np.uint8), alpha
+            )
+
+
+def _write_ellipse_halo(
+    canvas: npt.NDArray[np.uint8],
+    color_canvas: npt.NDArray[np.uint8],
+    composite: npt.NDArray[np.float32],
+    opaque: npt.NDArray[np.bool_] | None,
+    bgra: npt.NDArray[np.uint8] | None,
+) -> None:
+    """Write the color blend and any touched translucent pixels to the scene.
+
+    Example:
+        ```pycon
+        >>> canvas = np.zeros((1, 1), dtype=np.uint8)
+        >>> composite = np.full((1, 1, 1), 127.5, dtype=np.float32)
+        >>> _write_ellipse_halo(canvas, canvas, composite, None, None)
+        >>> canvas.tolist()
+        [[127]]
+
+        ```
+    """
+    blended = composite.astype(np.uint8).reshape(color_canvas.shape)
+    if opaque is None:
+        np.copyto(color_canvas, blended)
+        return
+    if bgra is not None:
+        # Hidden RGB cannot decide whether a fully transparent pixel is drawn.
+        changed = np.any(blended != color_canvas, axis=-1)
+        transparent = canvas[..., 3] == 0
+        alpha_changed = bgra[..., 3] != canvas[..., 3]
+        touched = ~opaque & np.where(
+            transparent, bgra[..., 3] > 0, changed | alpha_changed
+        )
+        np.copyto(canvas, bgra, where=touched[..., None])
+    np.copyto(color_canvas, blended, where=opaque[..., None])
 
 
 class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
@@ -854,7 +963,8 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
     def annotate(self, scene: ImageType, key_points: KeyPoints) -> ImageType:
         """Draws radially-fading covariance ellipses around each keypoint. Keypoints
         marked as not visible via ``key_points.visible``, and keypoints whose
-        coordinates are not finite, are skipped.
+        coordinates are not finite, are skipped. The halo uses straight-alpha
+        compositing on translucent pixels and the BGR blend on opaque pixels.
 
         Args:
             scene: The image to annotate. ``ImageType`` accepts either
@@ -900,59 +1010,89 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
         if len(key_points) == 0:
             return scene
 
-        h, w = scene.shape[:2]
+        canvas = scene
+        h, w = canvas.shape[:2]
+        is_bgra = _is_bgra(canvas)
+        color_canvas = canvas[..., :3] if is_bgra else canvas
+        opaque = canvas[..., 3] == 255 if is_bgra else None
+        bgra = canvas.copy() if opaque is not None and not opaque.all() else None
         # Blend in an (H, W, C) view so a grayscale scene broadcasts like a BGR one.
-        composite: npt.NDArray[np.float32] = np.atleast_3d(scene).astype(np.float32)
+        composite = np.atleast_3d(color_canvas).astype(np.float32)
 
         for level in self._iter_ellipse_params(key_points):
             for center, axis_lengths, angle, _sigma, color in level:
-                ax, ay = axis_lengths
-                if ax == 0 or ay == 0:
-                    continue
-
-                # `ax` runs along `angle`, not along the image x axis, so the region
-                # must cover the rotated ellipse's bounding box or a vertical or
-                # diagonal ellipse is cut off.
-                pad = 2
-                cos_t, sin_t = np.cos(np.radians(angle)), np.sin(np.radians(angle))
-                roi_half_w = int(np.ceil(np.hypot(ax * cos_t, ay * sin_t))) + pad
-                roi_half_h = int(np.ceil(np.hypot(ax * sin_t, ay * cos_t))) + pad
-                cx, cy = center
-
-                x_min = max(cx - roi_half_w, 0)
-                x_max = min(cx + roi_half_w, w)
-                y_min = max(cy - roi_half_h, 0)
-                y_max = min(cy + roi_half_h, h)
-                if x_min >= x_max or y_min >= y_max:
-                    continue
-
-                ys = np.arange(y_min, y_max, dtype=np.float32) - cy
-                xs = np.arange(x_min, x_max, dtype=np.float32) - cx
-                grid_x, grid_y = np.meshgrid(xs, ys)
-
-                angle_rad = np.radians(-angle)
-                cos_a = np.cos(angle_rad)
-                sin_a = np.sin(angle_rad)
-                rx = grid_x * cos_a - grid_y * sin_a
-                ry = grid_x * sin_a + grid_y * cos_a
-
-                dist_sq = (rx / ax) ** 2 + (ry / ay) ** 2
-                inside = dist_sq <= 1.0
-
-                falloff = np.zeros_like(dist_sq)
-                falloff[inside] = (1.0 - dist_sq[inside]) ** self._DECAY
-
-                scaled_alpha = falloff * self.opacity
-
-                pixel = np.array(
-                    _color_for_canvas(color.as_bgr(), scene), dtype=np.float32
+                region_alpha = self._ellipse_halo_alpha(
+                    center, axis_lengths, angle, (h, w)
                 )
-                roi = composite[y_min:y_max, x_min:x_max]
-                alpha_3 = scaled_alpha[:, :, np.newaxis]
-                roi[:] = roi * (1 - alpha_3) + pixel * alpha_3
+                if region_alpha is not None:
+                    _blend_ellipse_halo(
+                        color_canvas, composite, bgra, region_alpha, color
+                    )
 
-        np.copyto(scene, composite.astype(np.uint8).reshape(scene.shape))
+        _write_ellipse_halo(canvas, color_canvas, composite, opaque, bgra)
         return scene
+
+    def _ellipse_halo_alpha(
+        self,
+        center: tuple[int, int],
+        axis_lengths: tuple[int, int],
+        angle: float,
+        canvas_hw: tuple[int, int],
+    ) -> tuple[tuple[slice, slice], npt.NDArray[np.float32]] | None:
+        """Return the clipped region and radial alpha for a drawable ellipse.
+
+        Example:
+            ```pycon
+            >>> annotator = VertexEllipseHaloAnnotator(opacity=0.5)
+            >>> region, alpha = annotator._ellipse_halo_alpha(
+            ...     (5, 5), (2, 1), 0, (10, 10)
+            ... )
+            >>> float(alpha.max())
+            0.5
+
+            ```
+        """
+        ax, ay = axis_lengths
+        if ax == 0 or ay == 0:
+            return None
+
+        # `ax` runs along `angle`, not along the image x axis, so the region
+        # must cover the rotated ellipse's bounding box or a vertical or
+        # diagonal ellipse is cut off.
+        pad = 2
+        cos_t, sin_t = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+        roi_half_w = int(np.ceil(np.hypot(ax * cos_t, ay * sin_t))) + pad
+        roi_half_h = int(np.ceil(np.hypot(ax * sin_t, ay * cos_t))) + pad
+        cx, cy = center
+        h, w = canvas_hw
+
+        x_min = max(cx - roi_half_w, 0)
+        x_max = min(cx + roi_half_w, w)
+        y_min = max(cy - roi_half_h, 0)
+        y_max = min(cy + roi_half_h, h)
+        if x_min >= x_max or y_min >= y_max:
+            return None
+
+        ys = np.arange(y_min, y_max, dtype=np.float32) - cy
+        xs = np.arange(x_min, x_max, dtype=np.float32) - cx
+        grid_x, grid_y = np.meshgrid(xs, ys)
+
+        angle_rad = np.radians(-angle)
+        cos_a = np.cos(angle_rad)
+        sin_a = np.sin(angle_rad)
+        rx = grid_x * cos_a - grid_y * sin_a
+        ry = grid_x * sin_a + grid_y * cos_a
+
+        dist_sq = (rx / ax) ** 2 + (ry / ay) ** 2
+        inside = dist_sq <= 1.0
+
+        falloff = np.zeros_like(dist_sq)
+        falloff[inside] = (1.0 - dist_sq[inside]) ** self._DECAY
+
+        scaled_alpha = falloff * self.opacity
+
+        region = (slice(y_min, y_max), slice(x_min, x_max))
+        return region, scaled_alpha
 
 
 VertexEllipseAnnotator = VertexEllipseAreaAnnotator
@@ -1455,6 +1595,11 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
         if len(key_points) == 0 or not self.angles:
             return scene
 
+        _draw_with_opaque_bgr(scene, key_points, self._draw)
+        return scene
+
+    def _draw(self, scene: npt.NDArray[np.uint8], key_points: KeyPoints) -> None:
+        """Resolve the measured joints and draw their arcs and optional labels."""
         values = joint_angles(key_points, self.angles)
         xy = key_points.xy[..., :2].astype(np.float64)
         measured = list(zip(*np.nonzero(np.isfinite(values))))
@@ -1505,7 +1650,6 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
                     joint_xy=joint_xy,
                     bisector=np.radians(heading_start + sweep / 2.0),
                 )
-        return scene
 
     def _resolve_joint_colors(
         self, key_points: KeyPoints, skeleton_index: int, joint_index: int

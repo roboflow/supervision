@@ -702,12 +702,9 @@ def save_dataset_images(
 ) -> None:
     """Save all images from a dataset to a directory.
 
-    Images already in memory are written with ``cv2.imwrite``; images stored
-    only as file paths are copied with ``shutil.copyfile``. An image file that is
+    Image files are copied with ``shutil.copyfile``. An image file that is
     already at its destination, because the images are exported into the folder
-    they were loaded from, is left where it is. A dataset that is lazy-only, such
-    as :class:`~supervision.dataset.core.KeyPointsDataset`, carries no in-memory
-    store and always takes the copy path.
+    they were loaded from, is left where it is.
 
     Args:
         dataset: The dataset whose images are saved.
@@ -716,47 +713,31 @@ def save_dataset_images(
         show_progress: If ``True``, display a tqdm progress bar while
             saving images.
 
-    Raises:
-        OSError: If an in-memory image cannot be written to its destination.
-
     Examples:
         ```pycon
         >>> from supervision.dataset.core import DetectionDataset
         >>> from supervision.dataset.utils import save_dataset_images
-        >>> dataset = DetectionDataset(classes=["cat"], images={}, annotations={})
+        >>> dataset = DetectionDataset(classes=["cat"], images=[], annotations={})
         >>> save_dataset_images(dataset, "/tmp/images")
 
         ```
     """
-    # Imported here because `supervision.dataset.core` imports this module.
-    from supervision.dataset.core import DetectionDataset
-
     check_no_basename_collisions(
         image_paths=dataset.image_paths,
         key=lambda image_path: Path(image_path).name,
         output_kind="image",
     )
     Path(images_directory_path).mkdir(parents=True, exist_ok=True)
-    # Only DetectionDataset keeps decoded images in memory; KeyPointsDataset is
-    # lazy-only, so its images always take the copy path below.
-    images_in_memory: dict[str, npt.NDArray[np.uint8]] = (
-        dataset._images_in_memory if isinstance(dataset, DetectionDataset) else {}
-    )
     for image_path in tqdm(
         dataset.image_paths,
         desc="Saving images",
         disable=not show_progress,
     ):
         final_path = os.path.join(images_directory_path, Path(image_path).name)
-        if image_path in images_in_memory:
-            image = images_in_memory[image_path]
-            if not cv2.imwrite(final_path, image):
-                raise OSError(f"Failed to save image to path: {final_path}")
-        else:
-            # Exporting into the folder the image was loaded from leaves it where it
-            # is, as `ClassificationDataset.as_folder_structure` does.
-            with contextlib.suppress(shutil.SameFileError):
-                shutil.copyfile(image_path, final_path)
+        # Exporting into the folder the image was loaded from leaves it where it
+        # is, as `ClassificationDataset.as_folder_structure` does.
+        with contextlib.suppress(shutil.SameFileError):
+            shutil.copyfile(image_path, final_path)
 
 
 def _train_split_index(length: int, train_ratio: float) -> int:

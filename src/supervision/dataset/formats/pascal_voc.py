@@ -26,7 +26,7 @@ from supervision.detection.shapes.converters import (
     polygon_to_mask,
     polygon_to_xyxy,
 )
-from supervision.utils.file import list_files_with_extensions
+from supervision.io.file import list_files_with_extensions
 
 
 def object_to_pascal_voc(
@@ -538,7 +538,7 @@ def save_pascal_voc_annotations(
         >>> from supervision.dataset.formats.pascal_voc import (
         ...     save_pascal_voc_annotations,
         ... )
-        >>> dataset = DetectionDataset(classes=[], images={}, annotations={})
+        >>> dataset = DetectionDataset(classes=[], images=[], annotations={})
         >>> with tempfile.TemporaryDirectory() as tmpdir:
         ...     save_pascal_voc_annotations(dataset, tmpdir)
 

@@ -10,8 +10,7 @@ import pytest
 
 import supervision as sv
 from supervision import _cv2 as cv2
-from supervision.draw.utils import (
-    _color_for_canvas,
+from supervision.draw.primitives import (
     _covers_half_of_scene,
     draw_filled_polygon,
     draw_filled_rectangle,
@@ -22,6 +21,7 @@ from supervision.draw.utils import (
     draw_text,
 )
 from supervision.geometry.core import Point, Rect
+from supervision.image.ops import _color_for_canvas
 
 Scene = npt.NDArray[np.uint8]
 

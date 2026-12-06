@@ -1,4 +1,3 @@
-import warnings
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -577,37 +576,36 @@ class TestClassNamePopulation:
         assert CLASS_NAME_DATA_FIELD in dataset.annotations["img1.png"].data
 
     @pytest.mark.parametrize(
-        ("class_id", "match"),
+        ("annotation", "match"),
         [
-            pytest.param([-1], "outside the valid range", id="negative"),
-            pytest.param([1], "outside the valid range", id="too-large"),
+            pytest.param(
+                _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[-1]),
+                "outside the valid range",
+                id="negative",
+            ),
+            pytest.param(
+                _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[1]),
+                "outside the valid range",
+                id="too-large",
+            ),
+            # Rejected before class-name mapping indexes with the ids.
+            pytest.param(
+                Detections(
+                    xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                    class_id=np.array([0.5]),
+                ),
+                "non-integer class_id",
+                id="non-integer",
+            ),
         ],
     )
-    def test_constructor_rejects_out_of_range_class_id(
-        self, class_id: list[int], match: str
+    def test_constructor_rejects_invalid_class_id(
+        self, annotation: Detections, match: str
     ) -> None:
         """Invalid class ids raise a clear ValueError instead of indexing arrays."""
-        annotations = {
-            "img1.png": _create_detections(xyxy=[[0, 0, 10, 10]], class_id=class_id)
-        }
+        annotations = {"img1.png": annotation}
 
         with pytest.raises(ValueError, match=match):
-            DetectionDataset(
-                classes=["dog"],
-                images=["img1.png"],
-                annotations=annotations,
-            )
-
-    def test_constructor_rejects_non_integer_class_id(self) -> None:
-        """Non-integer class ids raise a clear ValueError before class-name mapping."""
-        annotations = {
-            "img1.png": Detections(
-                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-                class_id=np.array([0.5]),
-            )
-        }
-
-        with pytest.raises(ValueError, match="non-integer class_id"):
             DetectionDataset(
                 classes=["dog"],
                 images=["img1.png"],
@@ -775,32 +773,6 @@ class TestDetectionDatasetAdd:
         assert len(dataset) == 0
         assert dataset.annotations == {}
 
-    def test_add_rejects_in_memory_dataset(self) -> None:
-        """Datasets holding deprecated in-memory images cannot be extended."""
-        with pytest.warns(SupervisionWarnings, match="deprecated"):
-            dataset = DetectionDataset(
-                classes=["dog"],
-                images={"img1.png": _create_image(fill_value=1)},
-                annotations={
-                    "img1.png": _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[0])
-                },
-            )
-
-        with pytest.raises(ValueError, match="in-memory images"):
-            dataset.add(
-                "img2.png", _create_detections(xyxy=[[5, 5, 20, 20]], class_id=[0])
-            )
-
-        assert dataset.classes == ["dog"]
-        assert dataset.image_paths == ["img1.png"]
-        assert dataset.annotations == {
-            "img1.png": _create_detections(
-                xyxy=[[0, 0, 10, 10]],
-                class_id=[0],
-                data={CLASS_NAME_DATA_FIELD: np.array(["dog"])},
-            )
-        }
-
     def test_added_images_export_and_reload_as_yolo(self, tmp_path: Path) -> None:
         """Images added from disk export to YOLO and load back with their boxes."""
         dataset = DetectionDataset.empty(classes=["cat", "dog"])
@@ -866,121 +838,25 @@ class TestDetectionDatasetAdd:
         )
 
 
-class TestDetectionDatasetInMemoryImages:
-    """Verify DetectionDataset keeps dict-provided images in memory (DAT-01)."""
+@pytest.mark.parametrize(
+    "images",
+    [
+        pytest.param({}, id="empty"),
+        pytest.param({"img1.png": _create_image(fill_value=1)}, id="one-image"),
+    ],
+)
+def test_detection_dataset_rejects_dict_images(
+    images: dict[str, npt.NDArray[np.uint8]],
+) -> None:
+    """A dict of in-memory images raises instead of silently dropping the pixels."""
+    annotations = {path: Detections.empty() for path in images}
 
-    @staticmethod
-    def _build_dataset(
-        images: dict[str, npt.NDArray[np.uint8]],
-    ) -> DetectionDataset:
-        annotations = {
-            path: _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[0])
-            for path in images
-        }
-        return DetectionDataset(classes=["dog"], images=images, annotations=annotations)
-
-    def test_getitem_returns_in_memory_image(self) -> None:
-        """Indexing a dict-constructed dataset returns the in-memory array."""
-        image = _create_image(fill_value=7)
-        dataset = self._build_dataset({"imgX.jpg": image})
-
-        image_path, loaded_image, _ = dataset[0]
-
-        assert image_path == "imgX.jpg"
-        np.testing.assert_array_equal(loaded_image, image)
-
-    def test_len_counts_in_memory_images(self) -> None:
-        """`len` of a dict-constructed dataset equals the number of provided images."""
-        images = {
-            "img1.jpg": _create_image(fill_value=1),
-            "img2.jpg": _create_image(fill_value=2),
-        }
-
-        dataset = self._build_dataset(images)
-
-        assert len(dataset) == 2
-
-    def test_merge_preserves_in_memory_pixel_access(self) -> None:
-        """Merging two in-memory datasets keeps pixel access without re-warning."""
-        image_1 = _create_image(fill_value=10)
-        image_2 = _create_image(fill_value=20)
-        with pytest.warns(SupervisionWarnings, match="deprecated"):
-            ds_1 = self._build_dataset({"img1.jpg": image_1})
-        with pytest.warns(SupervisionWarnings, match="deprecated"):
-            ds_2 = self._build_dataset({"img2.jpg": image_2})
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", SupervisionWarnings)
-            merged = DetectionDataset.merge([ds_1, ds_2])
-
-        assert len(merged) == 2
-        _, loaded_1, _ = merged[0]
-        _, loaded_2, _ = merged[1]
-        np.testing.assert_array_equal(loaded_1, image_1)
-        np.testing.assert_array_equal(loaded_2, image_2)
-
-    def test_split_preserves_in_memory_pixel_access_without_warning(self) -> None:
-        """Splitting an in-memory dataset keeps pixel access without re-warning."""
-        image_1 = _create_image(fill_value=11)
-        image_2 = _create_image(fill_value=22)
-        with pytest.warns(SupervisionWarnings, match="deprecated"):
-            dataset = self._build_dataset({"img1.jpg": image_1, "img2.jpg": image_2})
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", SupervisionWarnings)
-            train, test = dataset.split(split_ratio=0.5, shuffle=False)
-
-        assert train.image_paths == ["img1.jpg"]
-        assert test.image_paths == ["img2.jpg"]
-        _, loaded_train, _ = train[0]
-        _, loaded_test, _ = test[0]
-        np.testing.assert_array_equal(loaded_train, image_1)
-        np.testing.assert_array_equal(loaded_test, image_2)
-
-    def test_iteration_yields_in_memory_images(self) -> None:
-        """Iteration yields (path, image, annotation) with correct pixels."""
-        images = {
-            "img1.jpg": _create_image(fill_value=1),
-            "img2.jpg": _create_image(fill_value=2),
-        }
-        dataset = self._build_dataset(images)
-
-        entries = list(dataset)
-
-        assert [path for path, _, _ in entries] == ["img1.jpg", "img2.jpg"]
-        for image_path, loaded_image, annotation in entries:
-            np.testing.assert_array_equal(loaded_image, images[image_path])
-            assert annotation is dataset.annotations[image_path]
-
-    def test_dict_input_emits_deprecation_warning(self) -> None:
-        """Passing a dict of images emits the SupervisionWarnings deprecation notice."""
-        with pytest.warns(SupervisionWarnings, match="deprecated"):
-            self._build_dataset({"img1.jpg": _create_image(fill_value=3)})
-
-    def test_eq_reflexive_in_memory(self) -> None:
-        """In-memory dataset equals itself (reflexive __eq__ via pixel comparison)."""
-        images = {
-            "img1.jpg": _create_image(fill_value=1),
-            "img2.jpg": _create_image(fill_value=2),
-        }
-        dataset = self._build_dataset(images)
-
-        assert dataset == dataset
-
-    def test_eq_same_pixels_returns_true(self) -> None:
-        """Two in-memory datasets with identical images and annotations are equal."""
-        images = {"img1.jpg": _create_image(fill_value=5)}
-        ds_a = self._build_dataset(images)
-        ds_b = self._build_dataset(dict(images))
-
-        assert ds_a == ds_b
-
-    def test_eq_different_pixels_returns_false(self) -> None:
-        """In-memory datasets with different pixel data are not equal."""
-        ds_a = self._build_dataset({"img1.jpg": _create_image(fill_value=1)})
-        ds_b = self._build_dataset({"img1.jpg": _create_image(fill_value=2)})
-
-        assert ds_a != ds_b
+    with pytest.raises(TypeError, match=r"removed in `0\.33\.0`"):
+        DetectionDataset(
+            classes=["dog"],
+            images=images,  # type: ignore[arg-type]
+            annotations=annotations,
+        )
 
 
 @pytest.mark.parametrize(
@@ -1074,9 +950,8 @@ class TestDatasetEqualityContracts:
             pytest.param((4, 4), id="grayscale"),
         ],
     )
-    @pytest.mark.parametrize("dataset_type", ["detection", "classification"])
     def test_in_memory_images_of_different_shapes(
-        self, dataset_type: str, second_shape: tuple[int, ...]
+        self, second_shape: tuple[int, ...]
     ) -> None:
         """In-memory images of different shapes compare image by image."""
         images = {
@@ -1087,15 +962,8 @@ class TestDatasetEqualityContracts:
 
         def build(
             images: dict[str, npt.NDArray[np.uint8]],
-        ) -> DetectionDataset | ClassificationDataset:
-            """Build the parametrized dataset type from in-memory images."""
-            if dataset_type == "detection":
-                with pytest.warns(SupervisionWarnings, match="deprecated"):
-                    return DetectionDataset(
-                        classes=["dog"],
-                        images=images,
-                        annotations={path: Detections.empty() for path in images},
-                    )
+        ) -> ClassificationDataset:
+            """Build a classification dataset from in-memory images."""
             annotations = {
                 path: Classifications(class_id=np.array([0])) for path in images
             }
@@ -1114,86 +982,66 @@ class TestDatasetEqualityContracts:
 class TestDetectionDatasetExportCollisions:
     """Regression tests for the basename-collision guard on export (DAT-04)."""
 
-    def test_as_yolo_raises_on_same_basename_images(self, tmp_path: Path) -> None:
-        """Same-basename images from different directories must not overwrite."""
-        dataset = DetectionDataset(
-            classes=["cat"],
-            images=["dir_a/img.png", "dir_b/img.png"],
-            annotations={
-                "dir_a/img.png": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-                "dir_b/img.png": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-            },
-        )
-
-        with pytest.raises(ValueError, match="both map to image file"):
-            dataset.as_yolo(images_directory_path=str(tmp_path / "images"))
-
-    def test_as_yolo_raises_on_same_stem_annotations(self, tmp_path: Path) -> None:
-        """Same-stem images must not overwrite annotations."""
-        dataset = DetectionDataset(
-            classes=["cat"],
-            images=["dir_a/img.jpg", "dir_b/img.png"],
-            annotations={
-                "dir_a/img.jpg": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-                "dir_b/img.png": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-            },
-        )
-
-        with pytest.raises(ValueError, match="both map to YOLO annotation file"):
-            dataset.as_yolo(
-                images_directory_path=str(tmp_path / "images"),
-                annotations_directory_path=str(tmp_path / "labels"),
-            )
-
-    def test_as_pascal_voc_raises_on_same_basename_images(self, tmp_path: Path) -> None:
-        """Same-basename images must not overwrite image files on export."""
-        dataset = DetectionDataset(
-            classes=["cat"],
-            images=["dir_a/img.jpg", "dir_b/img.jpg"],
-            annotations={
-                "dir_a/img.jpg": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-                "dir_b/img.jpg": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-            },
-        )
-
-        with pytest.raises(ValueError, match="both map to image file"):
-            dataset.as_pascal_voc(
-                images_directory_path=str(tmp_path / "images"),
-            )
-
-    def test_as_pascal_voc_raises_on_same_stem_annotations(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("export_method", "image_paths", "output_directories", "match"),
+        [
+            pytest.param(
+                "as_yolo",
+                ("dir_a/img.png", "dir_b/img.png"),
+                {"images_directory_path": "images"},
+                "both map to image file",
+                id="yolo-same-basename-images",
+            ),
+            pytest.param(
+                "as_yolo",
+                ("dir_a/img.jpg", "dir_b/img.png"),
+                {
+                    "images_directory_path": "images",
+                    "annotations_directory_path": "labels",
+                },
+                "both map to YOLO annotation file",
+                id="yolo-same-stem-annotations",
+            ),
+            pytest.param(
+                "as_pascal_voc",
+                ("dir_a/img.jpg", "dir_b/img.jpg"),
+                {"images_directory_path": "images"},
+                "both map to image file",
+                id="pascal-voc-same-basename-images",
+            ),
+            pytest.param(
+                "as_pascal_voc",
+                ("dir_a/img.jpg", "dir_b/img.png"),
+                {"annotations_directory_path": "annotations"},
+                "both map to Pascal VOC annotation file",
+                id="pascal-voc-same-stem-annotations",
+            ),
+        ],
+    )
+    def test_raises_on_colliding_output_files(
+        self,
+        tmp_path: Path,
+        export_method: str,
+        image_paths: tuple[str, str],
+        output_directories: dict[str, str],
+        match: str,
     ) -> None:
-        """Same-stem images must not overwrite annotations."""
+        """Images sharing an output name or stem must not overwrite each other."""
         dataset = DetectionDataset(
             classes=["cat"],
-            images=["dir_a/img.jpg", "dir_b/img.png"],
+            images=list(image_paths),
             annotations={
-                "dir_a/img.jpg": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
-                "dir_b/img.png": _create_detections(
-                    xyxy=[[0, 0, 10, 10]], class_id=[0]
-                ),
+                path: _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[0])
+                for path in image_paths
             },
         )
+        export_arguments = {
+            argument: str(tmp_path / directory)
+            for argument, directory in output_directories.items()
+        }
 
-        with pytest.raises(ValueError, match="both map to Pascal VOC annotation file"):
-            dataset.as_pascal_voc(
-                annotations_directory_path=str(tmp_path / "annotations"),
-            )
+        with pytest.raises(ValueError, match=match):
+            getattr(dataset, export_method)(**export_arguments)
 
     def test_as_pascal_voc_rejects_annotation_collisions_before_writing(
         self, tmp_path: Path
@@ -1280,25 +1128,29 @@ class TestDetectionDatasetSplit:
         train, test = ds.split(split_ratio=0.7, random_state=0)
         assert set(train.image_paths).isdisjoint(set(test.image_paths))
 
-    def test_split_ratio_keeps_image_that_float_rounding_drops(self) -> None:
-        """90 images at 0.7 split 63 / 27, not the 62 / 28 float flooring gives."""
-        ds = _make_detection_dataset(90)
-        train, test = ds.split(split_ratio=0.7, random_state=0)
-        assert (len(train), len(test)) == (63, 27)
-
-    def test_split_ratio_zero_empties_train(self) -> None:
-        """split_ratio=0.0 sends all images to the test set."""
-        ds = _make_detection_dataset(6)
-        train, test = ds.split(split_ratio=0.0, shuffle=False)
-        assert len(train) == 0
-        assert len(test) == 6
-
-    def test_split_ratio_one_empties_test(self) -> None:
-        """split_ratio=1.0 sends all images to the train set."""
-        ds = _make_detection_dataset(6)
-        train, test = ds.split(split_ratio=1.0, shuffle=False)
-        assert len(train) == 6
-        assert len(test) == 0
+    @pytest.mark.parametrize(
+        ("image_count", "split_ratio", "random_state", "shuffle", "expected_sizes"),
+        [
+            # 90 images at 0.7 split 63 / 27, not the 62 / 28 float flooring gives.
+            pytest.param(90, 0.7, 0, True, (63, 27), id="float-rounding-keeps-image"),
+            pytest.param(6, 0.0, None, False, (0, 6), id="ratio-zero-empties-train"),
+            pytest.param(6, 1.0, None, False, (6, 0), id="ratio-one-empties-test"),
+        ],
+    )
+    def test_split_ratio_sets_partition_sizes(
+        self,
+        image_count: int,
+        split_ratio: float,
+        random_state: int | None,
+        shuffle: bool,
+        expected_sizes: tuple[int, int],
+    ) -> None:
+        """The ratio decides how many images the train and test parts hold."""
+        ds = _make_detection_dataset(image_count)
+        train, test = ds.split(
+            split_ratio=split_ratio, random_state=random_state, shuffle=shuffle
+        )
+        assert (len(train), len(test)) == expected_sizes
 
     def test_split_does_not_mutate_source_ordering(self) -> None:
         """Calling split() twice does not change the source image_paths order."""
@@ -1360,25 +1212,29 @@ def _make_classification_dataset(n: int) -> ClassificationDataset:
 class TestClassificationDatasetSplit:
     """ClassificationDataset.split() partitions images correctly."""
 
-    def test_split_ratio_keeps_image_that_float_rounding_drops(self) -> None:
-        """90 images at 0.7 split 63 / 27, not the 62 / 28 float flooring gives."""
-        ds = _make_classification_dataset(90)
-        train, test = ds.split(split_ratio=0.7, random_state=0)
-        assert (len(train), len(test)) == (63, 27)
-
-    def test_split_ratio_zero_empties_train(self) -> None:
-        """split_ratio=0.0 sends all images to the test set."""
-        ds = _make_classification_dataset(6)
-        train, test = ds.split(split_ratio=0.0, shuffle=False)
-        assert len(train) == 0
-        assert len(test) == 6
-
-    def test_split_ratio_one_empties_test(self) -> None:
-        """split_ratio=1.0 sends all images to the train set."""
-        ds = _make_classification_dataset(6)
-        train, test = ds.split(split_ratio=1.0, shuffle=False)
-        assert len(train) == 6
-        assert len(test) == 0
+    @pytest.mark.parametrize(
+        ("image_count", "split_ratio", "random_state", "shuffle", "expected_sizes"),
+        [
+            # 90 images at 0.7 split 63 / 27, not the 62 / 28 float flooring gives.
+            pytest.param(90, 0.7, 0, True, (63, 27), id="float-rounding-keeps-image"),
+            pytest.param(6, 0.0, None, False, (0, 6), id="ratio-zero-empties-train"),
+            pytest.param(6, 1.0, None, False, (6, 0), id="ratio-one-empties-test"),
+        ],
+    )
+    def test_split_ratio_sets_partition_sizes(
+        self,
+        image_count: int,
+        split_ratio: float,
+        random_state: int | None,
+        shuffle: bool,
+        expected_sizes: tuple[int, int],
+    ) -> None:
+        """The ratio decides how many images the train and test parts hold."""
+        ds = _make_classification_dataset(image_count)
+        train, test = ds.split(
+            split_ratio=split_ratio, random_state=random_state, shuffle=shuffle
+        )
+        assert (len(train), len(test)) == expected_sizes
 
     @pytest.mark.parametrize(
         "split_ratio",

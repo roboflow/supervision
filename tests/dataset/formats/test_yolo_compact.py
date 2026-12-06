@@ -257,7 +257,7 @@ class TestYoloCompactMasks:
         side_effect=AssertionError("dense batch allocation"),
     )
     @patch("supervision.detection.shapes.compact_mask.polygon_to_mask", autospec=True)
-    def test_encodes_each_polygon_before_rasterizing_the_next(
+    def test_encodes_each_polygon_before_rasterizing_next(
         self,
         mock_rasterize: MagicMock,
         mock_dense_batch: MagicMock,

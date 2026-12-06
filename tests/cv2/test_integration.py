@@ -223,25 +223,24 @@ def test_ordinary_suite_passes_when_cv2_is_blocked(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("channels", [1, 4])
-def test_yolo_export_writes_jpeg_images(
+def test_folder_export_writes_jpeg_images(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, channels: int
 ) -> None:
     """Export JPEGs for grayscale channel axes and BGRA dataset images."""
-    from supervision import DetectionDataset, Detections
+    from supervision import ClassificationDataset, Classifications
     from supervision._cv2._image import _imwrite
 
     image = np.full((8, 10, channels), 120, dtype=np.uint8)
-    dataset = DetectionDataset(
+    dataset = ClassificationDataset(
         classes=["object"],
         images={"image.jpg": image},
-        annotations={"image.jpg": Detections.empty()},
+        annotations={"image.jpg": Classifications(class_id=np.array([0]))},
     )
     monkeypatch.setattr(_cv2, "imwrite", _imwrite)
-    output = tmp_path / "images"
 
-    dataset.as_yolo(images_directory_path=str(output))
+    dataset.as_folder_structure(str(tmp_path))
 
-    saved = _cv2.imread(str(output / "image.jpg"))
+    saved = _cv2.imread(str(tmp_path / "object" / "image.jpg"))
     assert saved is not None
     assert saved.shape == (8, 10, 3)
     np.testing.assert_array_equal(saved, np.full((8, 10, 3), 120, dtype=np.uint8))

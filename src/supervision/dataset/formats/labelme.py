@@ -18,7 +18,7 @@ from supervision.detection.shapes.converters import (
     polygon_to_mask,
     polygon_to_xyxy,
 )
-from supervision.utils.file import (
+from supervision.io.file import (
     list_files_with_extensions,
     read_json_file,
     save_json_file,

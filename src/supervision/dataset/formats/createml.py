@@ -12,7 +12,7 @@ from supervision.dataset.utils import (
     check_no_basename_collisions,
 )
 from supervision.detection.core import Detections
-from supervision.utils.file import read_json_file, save_json_file
+from supervision.io.file import read_json_file, save_json_file
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset

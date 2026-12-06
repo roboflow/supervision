@@ -41,12 +41,8 @@ from supervision.detection.shapes.converters import (
     xyxy_to_polygons,
 )
 from supervision.detection.shapes.masks import _masks_to_roi
-from supervision.draw.base import ImageType
 from supervision.draw.color import Color, ColorPalette
-from supervision.draw.utils import (
-    _color_for_canvas,
-    _composite_coverage_over_bgra,
-    _composite_over_bgra,
+from supervision.draw.primitives import (
     _draw_antialiased,
     _draw_shapes,
     _Shape,
@@ -55,18 +51,27 @@ from supervision.draw.utils import (
     draw_text,
 )
 from supervision.geometry.core import Point, Position, Rect
-from supervision.utils.conversion import (
+from supervision.image.conversion import (
     _ensure_cv2_image_for_numpy_writes,
     ensure_cv2_image_for_class_method,
     ensure_pil_image_for_class_method,
 )
-from supervision.utils.image import (
+from supervision.image.ops import (
+    _color_for_canvas,
+    _composite_coverage_over_bgra,
+    _composite_over_bgra,
+    _is_single_channel,
+    _keep_single_channel_axis,
     _match_overlay_to_scene_channels,
+    _opacity_alpha,
     _overlay_image,
+    _true_bounds,
+    _uint16_to_uint8_rounded,
     crop_image,
     letterbox_image,
     scale_image,
 )
+from supervision.image.types import ImageType, _is_bgra
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,
@@ -140,7 +145,7 @@ def _load_icon_from_path(
     elif icon.dtype == np.uint16:
         # The overlay writes the icon into an 8-bit scene, where a 16-bit value wraps
         # modulo 256 and redraws a bright icon as a dark one; keep the high byte.
-        icon_array = np.clip(np.rint(icon / 256), 0, 255).astype(np.uint8)
+        icon_array = _uint16_to_uint8_rounded(icon)
     else:
         raise ValueError(
             f"Icon image ('{icon_path}') has an unsupported pixel type "
@@ -587,10 +592,10 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
     """Return `color` as the fill Pillow's `ImageDraw` accepts for a scene of `mode`.
 
     Pillow rejects an RGB tuple on grayscale modes. Those take the first (blue) BGR
-    channel, as :func:`~supervision.draw.utils._color_for_canvas` does, so rich
+    channel, as :func:`~supervision.image.ops._color_for_canvas` does, so rich
     labels match what the other annotators draw on the same scene. Integer modes
     deeper than 8 bits scale it by 257, the mapping of 0-255 onto 0-65535 that
-    :func:`~supervision.utils.conversion.ensure_cv2_image_for_class_method` applies.
+    :func:`~supervision.image.conversion.ensure_cv2_image_for_class_method` applies.
 
     Args:
         color: Color to draw.
@@ -695,16 +700,11 @@ def _paint_masks_by_area(
             mask = mask[origin_y : origin_y + canvas_h, origin_x : origin_x + canvas_w]
             # Restrict indexing to the mask's tight foreground bbox so dense masks
             # avoid scanning the entire canvas per detection.
-            row_any = np.asarray(mask.any(axis=1))
-            if not row_any.any():
+            bounds = _true_bounds(mask)
+            if bounds is None:
                 continue
-            my1 = int(row_any.argmax())
-            my2 = canvas_h - int(row_any[::-1].argmax())
-            band = mask[my1:my2]
-            col_any = np.asarray(band.any(axis=0))
-            mx1 = int(col_any.argmax())
-            mx2 = canvas_w - int(col_any[::-1].argmax())
-            crop = band[:, mx1:mx2]
+            mx1, my1, mx2, my2 = bounds
+            crop = mask[my1:my2, mx1:mx2]
             canvas[my1:my2, mx1:mx2][crop] = pixel_value
             if union is not None:
                 union[my1:my2, mx1:mx2] |= crop
@@ -807,7 +807,7 @@ class MaskAnnotator(BaseAnnotator):
         x1, y1, x2, y2 = roi
         scene_roi = scene[y1:y2, x1:x2]
         colored_mask = np.array(scene_roi, copy=True, dtype=np.uint8)
-        is_bgra = scene.ndim == 3 and scene.shape[2] == 4
+        is_bgra = _is_bgra(scene)
         mask_union = _paint_masks_by_area(
             colored_mask,
             detections,
@@ -818,14 +818,13 @@ class MaskAnnotator(BaseAnnotator):
         )
         if is_bgra:
             assert mask_union is not None
-            alpha = mask_union[..., np.newaxis].astype(np.float32) * self.opacity
+            alpha = _opacity_alpha(scene_roi.shape[:2], self.opacity, where=mask_union)
             tmp = _composite_over_bgra(scene_roi, colored_mask[..., :3], alpha)
         else:
             tmp = cv2.addWeighted(
                 colored_mask, self.opacity, scene_roi, 1 - self.opacity, 0
             )
-        # OpenCV drops a singleton channel axis; restore it before assignment.
-        scene_roi[:] = tmp.reshape(scene_roi.shape)
+        scene_roi[:] = _keep_single_channel_axis(tmp, scene_roi)
         return scene
 
 
@@ -1000,7 +999,7 @@ class ColorAnnotator(BaseAnnotator):
         """
         if not isinstance(scene, np.ndarray):
             return scene
-        if scene.ndim == 3 and scene.shape[2] == 4:
+        if _is_bgra(scene):
             # Boxes are drawn on a separate color layer and coverage mask so the
             # scene's hidden colors under transparent pixels cannot tint them.
             box_colors = np.zeros((*scene.shape[:2], 3), dtype=np.uint8)
@@ -1061,7 +1060,7 @@ class ColorAnnotator(BaseAnnotator):
         blended_roi = cv2.addWeighted(
             roi_with_boxes, self.opacity, scene_roi, 1 - self.opacity, gamma=0
         )
-        scene_roi[:] = blended_roi.reshape(scene_roi.shape)
+        scene_roi[:] = _keep_single_channel_axis(blended_roi, scene_roi)
         return scene
 
 
@@ -1111,8 +1110,8 @@ class HaloAnnotator(BaseAnnotator):
             scene: The image where the halo effect will be applied.
                 `ImageType` is a flexible type, accepting either `numpy.ndarray`
                 or `PIL.Image.Image`. Grayscale arrays may have shape `(H, W)`
-                or `(H, W, 1)`; halos are drawn in the first (blue) channel of
-                their color, as OpenCV draws boxes and polygons.
+                or `(H, W, 1)`; halos use the BGR mask's luminance for coverage
+                and its blue channel for color.
             detections: Object detections to annotate.
             custom_color_lookup: Custom color lookup array.
                 Allows to override the default color mapping strategy.
@@ -1146,7 +1145,39 @@ class HaloAnnotator(BaseAnnotator):
             return scene
         if detections.mask is None:
             return scene
-        colored_mask = np.zeros_like(scene, dtype=np.uint8)
+
+        colored_mask, gray = self._blur_masks(scene, detections, custom_color_lookup)
+        self._blend_strips(scene, colored_mask, gray)
+        return scene
+
+    def _blur_masks(
+        self,
+        scene: npt.NDArray[np.uint8],
+        detections: Detections,
+        custom_color_lookup: npt.NDArray[np.int_] | None,
+    ) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]]:
+        """Return the halo colors and luminance outside the detection masks.
+
+        Compute luminance from all three color channels before taking the blue channel
+        as the halo color on grayscale scenes.
+
+        Example:
+            ```pycon
+            >>> scene = np.zeros((3, 4, 3), dtype=np.uint8)
+            >>> detections = Detections(
+            ...     xyxy=np.array([[1, 1, 2, 2]]),
+            ...     mask=np.zeros((1, 3, 4), dtype=bool),
+            ...     class_id=np.array([0]),
+            ... )
+            >>> colors, luminance = HaloAnnotator()._blur_masks(scene, detections, None)
+            >>> colors.shape, luminance.shape
+            ((3, 4, 3), (3, 4))
+
+            ```
+        """
+        is_gray = _is_single_channel(scene)
+        mask_shape = (*scene.shape[:2], 3) if is_gray else scene.shape
+        colored_mask = np.zeros(mask_shape, dtype=np.uint8)
         fmask = _paint_masks_by_area(
             colored_mask,
             detections,
@@ -1156,23 +1187,40 @@ class HaloAnnotator(BaseAnnotator):
         )
         assert fmask is not None  # collect_union=True always returns an array
 
-        # OpenCV drops a singleton channel axis; restore the scene's layout.
-        colored_mask = cv2.blur(
-            colored_mask, (self.kernel_size, self.kernel_size)
-        ).reshape(scene.shape)
+        colored_mask = cv2.blur(colored_mask, (self.kernel_size, self.kernel_size))
         colored_mask[fmask] = 0
-        if colored_mask.ndim == 2 or colored_mask.shape[2] == 1:
-            gray = colored_mask.reshape(scene.shape[:2])
-        else:
-            gray = cv2.cvtColor(colored_mask, cv2.COLOR_BGR2GRAY)
+        gray = cv2.cvtColor(colored_mask, cv2.COLOR_BGR2GRAY)
+        if is_gray:
+            colored_mask = colored_mask[..., :1].reshape(scene.shape)
+        return colored_mask, gray
+
+    def _blend_strips(
+        self,
+        scene: npt.NDArray[np.uint8],
+        colored_mask: npt.NDArray[np.uint8],
+        gray: npt.NDArray[np.uint8],
+    ) -> None:
+        """Blend the halo in place using luminance for coverage in each strip.
+
+        Example:
+            ```pycon
+            >>> scene = np.full((1, 1, 3), 12, dtype=np.uint8)
+            >>> colored_mask = np.zeros_like(scene)
+            >>> gray = np.zeros((1, 1), dtype=np.uint8)
+            >>> HaloAnnotator()._blend_strips(scene, colored_mask, gray)
+            >>> scene.tolist()
+            [[[12, 12, 12]]]
+
+            ```
+        """
         gray_max = gray.max()
         if gray_max == 0:
             # no halo to draw (e.g. empty masks); leave the scene untouched
-            return scene
+            return
         # Blend in horizontal row strips to avoid allocating full-frame float64
         # 3-channel temporaries while preserving exact arithmetic and skipping
         # rows with zero halo intensity.
-        is_bgra = scene.ndim == 3 and scene.shape[2] == 4
+        is_bgra = _is_bgra(scene)
         strip_rows = 64
         height = scene.shape[0]
         for start in range(0, height, strip_rows):
@@ -1200,7 +1248,6 @@ class HaloAnnotator(BaseAnnotator):
                     blended_strip[translucent] = composited[translucent]
                 blended_strip[..., 3][~translucent] = 255
             scene[start:stop] = blended_strip
-        return scene
 
 
 class EllipseAnnotator(BaseAnnotator):
@@ -2579,8 +2626,7 @@ class BlurAnnotator(BaseAnnotator):
             blurred_roi = cast(
                 npt.NDArray[np.uint8], cv2.blur(roi, (kernel_size, kernel_size))
             )
-            # OpenCV drops a singleton channel axis; restore it before assignment.
-            scene[y1:y2, x1:x2] = blurred_roi.reshape(roi.shape)
+            scene[y1:y2, x1:x2] = _keep_single_channel_axis(blurred_roi, roi)
 
         return scene
 
@@ -3040,8 +3086,25 @@ class HeatMapAnnotator(BaseAnnotator):
         if not isinstance(scene, np.ndarray):
             return scene
         height, width = scene.shape[:2]
-        if self.heat_mask is None or self.heat_mask.shape != (height, width):
-            self.heat_mask = np.zeros((height, width), dtype=np.float32)
+        shape = (height, width)
+        heat_mask = self._accumulate_heat(shape, detections)
+        mask2d = heat_mask > 0
+        bounds = _true_bounds(mask2d)
+        if bounds is None:
+            return scene
+
+        max_val = heat_mask.max()
+        heat_bgr_roi = self._colorize_heat(heat_mask, max_val, shape, bounds)
+        self._blend_heat(scene, heat_bgr_roi, mask2d, bounds)
+        return scene
+
+    def _accumulate_heat(
+        self, shape: tuple[int, int], detections: Detections
+    ) -> npt.NDArray[np.float32]:
+        """Add the union of discs at the detection anchors to the running heat."""
+        height, width = shape
+        if self.heat_mask is None or self.heat_mask.shape != shape:
+            self.heat_mask = np.zeros(shape, dtype=np.float32)
 
         anchors = detections.get_anchors_coordinates(self.position)
         if len(anchors) > 0:
@@ -3064,20 +3127,18 @@ class HeatMapAnnotator(BaseAnnotator):
                         thickness=-1,
                     )
                 self.heat_mask[ry1:ry2, rx1:rx2] += mask_roi
+        return self.heat_mask
 
-        heat_mask = self.heat_mask
-        max_val = heat_mask.max()
-        if max_val <= 0:
-            return scene
-
-        mask2d = heat_mask > 0
-        row_any = np.asarray(mask2d.any(axis=1))
-        hy1 = int(row_any.argmax())
-        hy2 = height - int(row_any[::-1].argmax())
-        col_any = np.asarray(mask2d[hy1:hy2].any(axis=0))
-        hx1 = int(col_any.argmax())
-        hx2 = width - int(col_any[::-1].argmax())
-
+    def _colorize_heat(
+        self,
+        heat_mask: npt.NDArray[np.float32],
+        max_val: np.float32,
+        shape: tuple[int, int],
+        bounds: tuple[int, int, int, int],
+    ) -> npt.NDArray[np.uint8]:
+        """Color the active heat with HSV rounding based on the full frame width."""
+        height, width = shape
+        hx1, hy1, hx2, hy2 = bounds
         # Keep float32 division before multiplication to preserve exact hue rounding.
         heat_hue = (
             self.low_hue - heat_mask / max_val * (self.low_hue - self.top_hue)
@@ -3103,14 +3164,25 @@ class HeatMapAnnotator(BaseAnnotator):
             hsv[..., 0] = heat_hue
             heat_bgr = cast(npt.NDArray[np.uint8], cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR))
             heat_bgr_roi = heat_bgr[hy1:hy2, hx1:hx2]
+        return heat_bgr_roi
+
+    def _blend_heat(
+        self,
+        scene: npt.NDArray[np.uint8],
+        heat_bgr_roi: npt.NDArray[np.uint8],
+        mask2d: npt.NDArray[np.bool_],
+        bounds: tuple[int, int, int, int],
+    ) -> None:
+        """Blend active heat in place using the scene's channel layout."""
+        hx1, hy1, hx2, hy2 = bounds
         scene_roi: npt.NDArray[np.uint8] = scene[hy1:hy2, hx1:hx2]
         mask2d_roi = mask2d[hy1:hy2, hx1:hx2]
 
-        if scene.ndim == 3 and scene.shape[2] == 4:
-            alpha = np.full((*scene_roi.shape[:2], 1), self.opacity, dtype=np.float32)
+        if _is_bgra(scene):
+            alpha = _opacity_alpha(scene_roi.shape[:2], self.opacity)
             blended_roi = _composite_over_bgra(scene_roi, heat_bgr_roi, alpha)
             scene_roi[mask2d_roi] = blended_roi[mask2d_roi]
-            return scene
+            return
 
         heat_overlay_roi = _match_overlay_to_scene_channels(
             overlay=heat_bgr_roi, roi=scene_roi
@@ -3125,7 +3197,6 @@ class HeatMapAnnotator(BaseAnnotator):
             0,
         )
         scene_roi[mask2d_roi] = blended_pixels.reshape(scene_roi[mask2d_roi].shape)
-        return scene
 
 
 class PixelateAnnotator(BaseAnnotator):
@@ -3203,7 +3274,7 @@ class PixelateAnnotator(BaseAnnotator):
                 else calculate_dynamic_pixel_size(x1, y1, x2, y2)
             )
             if min(y2 - y1, x2 - x1) < pixel_size:
-                if roi.ndim == 2 or (roi.ndim == 3 and roi.shape[2] == 1):
+                if _is_single_channel(roi):
                     scene[y1:y2, x1:x2] = cv2.mean(roi)[0]
                 else:
                     num_channels = scene.shape[2]
@@ -3219,8 +3290,7 @@ class PixelateAnnotator(BaseAnnotator):
                 interpolation=cv2.INTER_NEAREST,
             )
 
-            # OpenCV drops a singleton channel axis; restore it before assignment.
-            scene[y1:y2, x1:x2] = scaled_down_roi.reshape(roi.shape)
+            scene[y1:y2, x1:x2] = _keep_single_channel_axis(scaled_down_roi, roi)
 
         return scene
 
@@ -3825,7 +3895,7 @@ class CropAnnotator(BaseAnnotator):
                 custom_color_lookup=custom_color_lookup,
             )
             border_color: tuple[int, ...] = color.as_bgr()
-            if scene.ndim == 3 and scene.shape[2] == 4:
+            if _is_bgra(scene):
                 border_color = (*border_color, 255)
             cv2.rectangle(
                 img=scene,
@@ -3961,8 +4031,8 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
             order=mask_order,
         )
 
-        if scene.ndim == 3 and scene.shape[2] == 4:
-            alpha = np.full((*scene.shape[:2], 1), self.opacity, dtype=np.float32)
+        if _is_bgra(scene):
+            alpha = _opacity_alpha(scene.shape[:2], self.opacity)
             colored_mask = _composite_over_bgra(scene, colored_mask[..., :3], alpha)
         else:
             cv2.addWeighted(
@@ -4110,9 +4180,9 @@ class ComparisonAnnotator:
         color_layer[mask_1] = _color_for_canvas(self.color_1.as_bgr(), scene)
         color_layer[mask_2] = _color_for_canvas(self.color_2.as_bgr(), scene)
 
-        if scene.ndim == 3 and scene.shape[2] == 4:
+        if _is_bgra(scene):
             union = mask_overlap | mask_1 | mask_2
-            alpha = union[..., np.newaxis].astype(np.float32) * self.opacity
+            alpha = _opacity_alpha(scene.shape[:2], self.opacity, where=union)
             blended = _composite_over_bgra(scene, color_layer[..., :3], alpha)
             # Match the original integer truncation for fully opaque scenes.
             opaque = union & (scene[..., 3] == 255)

@@ -17,6 +17,44 @@ from supervision.config import (
 )
 from supervision.detection.inference.adapters import _all_present_or_none
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
+from supervision.utils.internal import warn_deprecated
+
+
+def _is_native_obb_result(result: Mapping[str, Any]) -> bool:
+    """Tell whether a response must be parsed as native oriented boxes.
+
+    An `oriented-object-detection` response without a `class_heading` key keeps the
+    ordinary parser it used before native parsing existed, with a warning. A response
+    that carries the key is held to the full native contract.
+
+    Args:
+        result: Inference response to classify.
+
+    Returns:
+        Whether the response requires native oriented-box parsing.
+
+    Example:
+        ```pycon
+        >>> _is_native_obb_result({"task_type": "object-detection"})
+        False
+        >>> _is_native_obb_result(
+        ...     {"task_type": "oriented-object-detection", "class_heading": {}}
+        ... )
+        True
+
+        ```
+    """
+    if result.get("task_type") != "oriented-object-detection":
+        return False
+    if CLASS_HEADING_METADATA_FIELD in result:
+        return True
+    warn_deprecated(
+        "Parsing an `oriented-object-detection` response without `class_heading` "
+        "is deprecated in `0.33.0` and will be removed in `0.36.0`. It is parsed "
+        "as ordinary detections, without ordered corners or headings. Send "
+        "`class_heading` to parse native oriented boxes."
+    )
+    return False
 
 
 def _native_rows(result: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -53,10 +91,10 @@ def _integer(value: Any, field: str) -> int:
 
 
 def _frozen_class_heading(result: Mapping[str, Any]) -> dict[Any, bool]:
-    """Return the frozen class-name to front-capability map of a response."""
+    """Return the frozen map of string class names to boolean front capabilities."""
     class_heading = result.get(CLASS_HEADING_METADATA_FIELD)
     if not isinstance(class_heading, dict) or any(
-        type(v) is not bool for v in class_heading.values()
+        not isinstance(k, str) or type(v) is not bool for k, v in class_heading.items()
     ):
         raise ValueError(
             "Native OBB responses require frozen class_heading capabilities"

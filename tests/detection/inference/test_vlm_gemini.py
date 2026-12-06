@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import nullcontext as does_not_raise
 from typing import Any
@@ -500,7 +501,7 @@ class TestGeminiMasksForBoxesOutsideImage:
             pytest.param([0, 0, 10**9, 10**9], (0, 800), (0, 1000), id="huge"),
         ],
     )
-    def test_mask_keeps_the_part_inside_the_image(
+    def test_mask_keeps_part_inside_image(
         self,
         vlm: VLM,
         box_2d: list[int],
@@ -526,9 +527,7 @@ class TestGeminiMasksForBoxesOutsideImage:
             pytest.param([-200, 0, 0, 1000], id="above-top-edge"),
         ],
     )
-    def test_box_wholly_outside_image_gets_an_empty_mask(
-        self, box_2d: list[int]
-    ) -> None:
+    def test_box_wholly_outside_image_gets_empty_mask(self, box_2d: list[int]) -> None:
         """A box with no pixel inside the image keeps its slot with an empty mask."""
         result = self._response((box_2d, np.full((16, 16), 255, dtype=np.uint8)))
 
@@ -557,7 +556,7 @@ class TestGeminiMasksForBoxesOutsideImage:
             ),
         ],
     )
-    def test_cropped_mask_stays_aligned_with_the_full_box(
+    def test_cropped_mask_stays_aligned_with_full_box(
         self,
         box_2d: list[int],
         probabilities: np.ndarray,
@@ -573,7 +572,7 @@ class TestGeminiMasksForBoxesOutsideImage:
         assert isinstance(detections.mask, np.ndarray)
         assert detections.mask[0, :, slice(*expected_columns)].all()
 
-    def test_out_of_range_box_does_not_drop_the_other_detections(self) -> None:
+    def test_out_of_range_box_does_not_drop_other_detections(self) -> None:
         """Items with in-range boxes keep their masks next to an out-of-range one."""
         solid = np.full((16, 16), 255, dtype=np.uint8)
         in_range_box = [100, 100, 300, 300]
@@ -614,77 +613,60 @@ class TestGeminiMasksForBoxesOutsideImage:
         np.testing.assert_array_equal(detections.xyxy, reference.xyxy)
 
 
-def test_from_google_gemini_2_5_recovers_malformed_array() -> None:
-    """A single broken entry must not discard the whole array; recover the rest."""
-    result = (
-        "```json\n"
-        "[\n"
-        '  {"box_2d": [10, 20, 110, 120], "label": "cat"},\n'
-        '  {"box_2d": [50, 100, 150, 200], "person"},\n'
-        '  {"box_2d": [30, 40, 130, 140], "label": "dog"}\n'
-        "]\n"
-        "```"
-    )
-
-    xyxy, _, class_name, _, _ = from_google_gemini_2_5(
-        result=result, resolution_wh=(640, 480)
-    )
-    assert xyxy.shape == (2, 4)
-    assert list(class_name) == ["cat", "dog"]
+def _gemini_fenced_array(*entries: str) -> str:
+    """Wrap raw Gemini box entries in a fenced JSON array, one entry per line."""
+    return "```json\n[\n" + ",\n".join(f"  {entry}" for entry in entries) + "\n]\n```"
 
 
-def test_from_google_gemini_2_0_recovers_malformed_array() -> None:
-    """The 2.0 parser must also salvage valid entries around a broken one."""
-    result = (
-        "```json\n"
-        "[\n"
-        '  {"box_2d": [10, 20, 110, 120], "label": "cat"},\n'
-        '  {"box_2d": [50, 100, 150, 200], "person"},\n'
-        '  {"box_2d": [30, 40, 130, 140], "label": "dog"}\n'
-        "]\n"
-        "```"
-    )
-
-    xyxy, _, class_name = from_google_gemini_2_0(
-        result=result, resolution_wh=(640, 480)
-    )
-    assert xyxy.shape == (2, 4)
-    assert list(class_name) == ["cat", "dog"]
+_GEMINI_CAT_AND_BROKEN_AND_DOG = _gemini_fenced_array(
+    '{"box_2d": [10, 20, 110, 120], "label": "cat"}',
+    '{"box_2d": [50, 100, 150, 200], "person"}',
+    '{"box_2d": [30, 40, 130, 140], "label": "dog"}',
+)
 
 
-def test_from_google_gemini_3_5_parses_detections() -> None:
-    """The 3.5 parser reuses the 2.5 format and returns boxes rescaled to resolution."""
-    result = (
-        "```json\n"
-        "[\n"
-        '  {"box_2d": [10, 20, 110, 120], "label": "cat"},\n'
-        '  {"box_2d": [50, 100, 150, 200], "label": "dog"}\n'
-        "]\n"
-        "```"
-    )
+@pytest.mark.parametrize(
+    ("parser", "result", "expected_field_count"),
+    [
+        # A single broken entry must not discard the whole array; recover the rest.
+        pytest.param(
+            from_google_gemini_2_5,
+            _GEMINI_CAT_AND_BROKEN_AND_DOG,
+            5,
+            id="gemini-2.5-broken-entry",
+        ),
+        pytest.param(
+            from_google_gemini_2_0,
+            _GEMINI_CAT_AND_BROKEN_AND_DOG,
+            3,
+            id="gemini-2.0-broken-entry",
+        ),
+        # The 3.5 parser reuses the 2.5 format and rescales boxes to the resolution.
+        pytest.param(
+            from_google_gemini_3_5,
+            _gemini_fenced_array(
+                '{"box_2d": [10, 20, 110, 120], "label": "cat"}',
+                '{"box_2d": [50, 100, 150, 200], "label": "dog"}',
+            ),
+            5,
+            id="gemini-3.5-valid-array",
+        ),
+        pytest.param(
+            from_google_gemini_3_5,
+            _GEMINI_CAT_AND_BROKEN_AND_DOG,
+            5,
+            id="gemini-3.5-broken-entry",
+        ),
+    ],
+)
+def test_gemini_parser_keeps_every_valid_array_entry(
+    parser: Callable[..., tuple[Any, ...]], result: str, expected_field_count: int
+) -> None:
+    """Gemini box parsers return each valid entry, salvaging around a broken one."""
+    parsed = parser(result=result, resolution_wh=(640, 480))
 
-    xyxy, _, class_name, _, _ = from_google_gemini_3_5(
-        result=result, resolution_wh=(640, 480)
-    )
-    assert xyxy.shape == (2, 4)
-    assert list(class_name) == ["cat", "dog"]
-
-
-def test_from_google_gemini_3_5_recovers_malformed_array() -> None:
-    """The 3.5 parser must salvage valid entries around a broken one, like 2.5."""
-    result = (
-        "```json\n"
-        "[\n"
-        '  {"box_2d": [10, 20, 110, 120], "label": "cat"},\n'
-        '  {"box_2d": [50, 100, 150, 200], "person"},\n'
-        '  {"box_2d": [30, 40, 130, 140], "label": "dog"}\n'
-        "]\n"
-        "```"
-    )
-
-    xyxy, _, class_name, _, _ = from_google_gemini_3_5(
-        result=result, resolution_wh=(640, 480)
-    )
+    assert len(parsed) == expected_field_count
+    xyxy, class_name = parsed[0], parsed[2]
     assert xyxy.shape == (2, 4)
     assert list(class_name) == ["cat", "dog"]
 
@@ -826,66 +808,79 @@ def test_from_vlm_google_gemini_3_6_class_filter_partial_keeps_masks_aligned() -
     assert not detections.mask[1, 20, 80]
 
 
+_GEMINI_SCORED_CAT_AND_UNSCORED_TREE_ITEMS = [
+    {"box_2d": [0, 0, 500, 500], "label": "cat", "confidence": 0.9},
+    {"box_2d": [500, 500, 1000, 1000], "label": "tree"},
+]
+_GEMINI_SCORED_CAT_UNSCORED_TREE = json.dumps(
+    _GEMINI_SCORED_CAT_AND_UNSCORED_TREE_ITEMS
+)
+_GEMINI_STRUCTURED_SCORED_CAT_UNSCORED_TREE = json.dumps(
+    {"boxes": _GEMINI_SCORED_CAT_AND_UNSCORED_TREE_ITEMS}
+)
+
+
 class TestGeminiConfidenceWithClassFilter:
     """Gemini confidence scores survive items that the `classes` filter removes."""
 
-    @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_2_5, VLM.GOOGLE_GEMINI_3_5])
-    def test_keeps_scores_when_filtered_item_lacks_confidence(self, vlm: VLM) -> None:
-        """A filtered-out item without a score does not blank the kept scores."""
-        result = json.dumps(
-            [
-                {"box_2d": [0, 0, 500, 500], "label": "cat", "confidence": 0.9},
-                {"box_2d": [500, 500, 1000, 1000], "label": "tree"},
-            ]
-        )
-
-        detections = Detections.from_vlm(
-            vlm=vlm, result=result, resolution_wh=(100, 100), classes=["cat"]
-        )
-
-        assert detections.confidence is not None
-        np.testing.assert_allclose(detections.confidence, [0.9])
-
-    @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_3_6, VLM.GOOGLE_GEMINI_3_7])
-    def test_structured_keeps_scores_when_filtered_item_lacks_confidence(
-        self, vlm: VLM
+    @pytest.mark.parametrize(
+        ("vlm", "result", "expected_confidence"),
+        [
+            # A filtered-out item without a score does not blank the kept scores.
+            pytest.param(
+                VLM.GOOGLE_GEMINI_2_5,
+                _GEMINI_SCORED_CAT_UNSCORED_TREE,
+                [0.9],
+                id="gemini-2.5-unscored-item-filtered",
+            ),
+            pytest.param(
+                VLM.GOOGLE_GEMINI_3_5,
+                _GEMINI_SCORED_CAT_UNSCORED_TREE,
+                [0.9],
+                id="gemini-3.5-unscored-item-filtered",
+            ),
+            # The structured `boxes` format keeps the scores past a filtered item.
+            pytest.param(
+                VLM.GOOGLE_GEMINI_3_6,
+                _GEMINI_STRUCTURED_SCORED_CAT_UNSCORED_TREE,
+                [0.9],
+                id="gemini-3.6-unscored-item-filtered",
+            ),
+            pytest.param(
+                VLM.GOOGLE_GEMINI_3_7,
+                _GEMINI_STRUCTURED_SCORED_CAT_UNSCORED_TREE,
+                [0.9],
+                id="gemini-3.7-unscored-item-filtered",
+            ),
+            # Each kept detection keeps its own score after a partial class filter.
+            pytest.param(
+                VLM.GOOGLE_GEMINI_2_5,
+                json.dumps(
+                    [
+                        {"box_2d": [0, 0, 500, 500], "label": "cat", "confidence": 0.9},
+                        {"box_2d": [0, 500, 500, 1000], "label": "tree"},
+                        {
+                            "box_2d": [500, 0, 1000, 500],
+                            "label": "cat",
+                            "confidence": 0.4,
+                        },
+                    ]
+                ),
+                [0.9, 0.4],
+                id="gemini-2.5-scores-aligned-after-partial-filter",
+            ),
+        ],
+    )
+    def test_keeps_scores_of_kept_items(
+        self, vlm: VLM, result: str, expected_confidence: list[float]
     ) -> None:
-        """The structured `boxes` format keeps the scores past a filtered item."""
-        result = json.dumps(
-            {
-                "boxes": [
-                    {"box_2d": [0, 0, 500, 500], "label": "cat", "confidence": 0.9},
-                    {"box_2d": [500, 500, 1000, 1000], "label": "tree"},
-                ]
-            }
-        )
-
+        """Filtering by class leaves every kept detection with its own score."""
         detections = Detections.from_vlm(
             vlm=vlm, result=result, resolution_wh=(100, 100), classes=["cat"]
         )
 
         assert detections.confidence is not None
-        np.testing.assert_allclose(detections.confidence, [0.9])
-
-    def test_keeps_scores_aligned_after_partial_filter(self) -> None:
-        """Each kept detection keeps its own score after a partial class filter."""
-        result = json.dumps(
-            [
-                {"box_2d": [0, 0, 500, 500], "label": "cat", "confidence": 0.9},
-                {"box_2d": [0, 500, 500, 1000], "label": "tree"},
-                {"box_2d": [500, 0, 1000, 500], "label": "cat", "confidence": 0.4},
-            ]
-        )
-
-        detections = Detections.from_vlm(
-            vlm=VLM.GOOGLE_GEMINI_2_5,
-            result=result,
-            resolution_wh=(100, 100),
-            classes=["cat"],
-        )
-
-        assert detections.confidence is not None
-        np.testing.assert_allclose(detections.confidence, [0.9, 0.4])
+        np.testing.assert_allclose(detections.confidence, expected_confidence)
 
     def test_kept_item_without_confidence_still_drops_scores(self) -> None:
         """A kept item without a score still leaves the whole response unscored."""
@@ -1048,60 +1043,93 @@ GEMINI_MALFORMED_BOXES = [
 ]
 
 
+_GEMINI_MIXED_COORDINATES = json.dumps(
+    [
+        {"box_2d": [0, 0, 5, 5], "label": "cat"},
+        {"box_2d": [True, "0", 5, 6], "label": "dog"},
+    ]
+)
+_GEMINI_OVERFLOWING_ITEMS = [
+    {"box_2d": [0, 0, 5, 5], "label": "cat"},
+    {"box_2d": [0, 0, 1e308, 1e308], "label": "dog"},
+]
+_GEMINI_OVERFLOWING_BOX = json.dumps(_GEMINI_OVERFLOWING_ITEMS)
+_GEMINI_STRUCTURED_OVERFLOWING_BOX = json.dumps({"boxes": _GEMINI_OVERFLOWING_ITEMS})
+
+
 class TestGeminiMalformedBoxes:
     """Malformed Gemini `box_2d` values do not discard other detections."""
 
-    @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_2_5, VLM.GOOGLE_GEMINI_3_5])
-    def test_keeps_float_convertible_mixed_coordinates(self, vlm: VLM) -> None:
-        """Mixed float-convertible coordinates do not break valid siblings."""
-        result = json.dumps(
-            [
-                {"box_2d": [0, 0, 5, 5], "label": "cat"},
-                {"box_2d": [True, "0", 5, 6], "label": "dog"},
-            ]
-        )
-
-        detections = Detections.from_vlm(
-            vlm=vlm, result=result, resolution_wh=(1000, 1000)
-        )
-
-        np.testing.assert_allclose(detections.xyxy, [[0, 0, 5, 5], [0, 1, 6, 5]])
-
     @pytest.mark.parametrize(
-        "vlm", [VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5, VLM.GOOGLE_GEMINI_3_5]
+        ("vlm", "result", "resolution_wh", "expected_xyxy"),
+        [
+            # Mixed float-convertible coordinates do not break valid siblings.
+            pytest.param(
+                VLM.GOOGLE_GEMINI_2_5,
+                _GEMINI_MIXED_COORDINATES,
+                (1000, 1000),
+                [[0, 0, 5, 5], [0, 1, 6, 5]],
+                id="gemini-2.5-float-convertible-coordinates",
+            ),
+            pytest.param(
+                VLM.GOOGLE_GEMINI_3_5,
+                _GEMINI_MIXED_COORDINATES,
+                (1000, 1000),
+                [[0, 0, 5, 5], [0, 1, 6, 5]],
+                id="gemini-3.5-float-convertible-coordinates",
+            ),
+            # A box that overflows during scaling does not discard a valid sibling.
+            pytest.param(
+                VLM.GOOGLE_GEMINI_2_0,
+                _GEMINI_OVERFLOWING_BOX,
+                (2000, 2000),
+                [[0, 0, 10, 10]],
+                id="gemini-2.0-overflow-on-scaling",
+            ),
+            pytest.param(
+                VLM.GOOGLE_GEMINI_2_5,
+                _GEMINI_OVERFLOWING_BOX,
+                (2000, 2000),
+                [[0, 0, 10, 10]],
+                id="gemini-2.5-overflow-on-scaling",
+            ),
+            pytest.param(
+                VLM.GOOGLE_GEMINI_3_5,
+                _GEMINI_OVERFLOWING_BOX,
+                (2000, 2000),
+                [[0, 0, 10, 10]],
+                id="gemini-3.5-overflow-on-scaling",
+            ),
+            # Structured output retains valid siblings when a scaled box overflows.
+            pytest.param(
+                VLM.GOOGLE_GEMINI_3_6,
+                _GEMINI_STRUCTURED_OVERFLOWING_BOX,
+                (2000, 2000),
+                [[0, 0, 10, 10]],
+                id="gemini-3.6-overflow-on-scaling",
+            ),
+            pytest.param(
+                VLM.GOOGLE_GEMINI_3_7,
+                _GEMINI_STRUCTURED_OVERFLOWING_BOX,
+                (2000, 2000),
+                [[0, 0, 10, 10]],
+                id="gemini-3.7-overflow-on-scaling",
+            ),
+        ],
     )
-    def test_skips_box_that_overflows_when_scaled(self, vlm: VLM) -> None:
-        """A box that overflows during scaling does not discard a valid sibling."""
-        result = json.dumps(
-            [
-                {"box_2d": [0, 0, 5, 5], "label": "cat"},
-                {"box_2d": [0, 0, 1e308, 1e308], "label": "dog"},
-            ]
-        )
-
+    def test_keeps_boxes_scaling_to_finite_coordinates(
+        self,
+        vlm: VLM,
+        result: str,
+        resolution_wh: tuple[int, int],
+        expected_xyxy: list[list[float]],
+    ) -> None:
+        """Unusual coordinates keep every box that still scales to finite values."""
         detections = Detections.from_vlm(
-            vlm=vlm, result=result, resolution_wh=(2000, 2000)
+            vlm=vlm, result=result, resolution_wh=resolution_wh
         )
 
-        np.testing.assert_allclose(detections.xyxy, [[0, 0, 10, 10]])
-
-    @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_3_6, VLM.GOOGLE_GEMINI_3_7])
-    def test_structured_skips_box_that_overflows_when_scaled(self, vlm: VLM) -> None:
-        """Structured output retains valid siblings when a scaled box overflows."""
-        result = json.dumps(
-            {
-                "boxes": [
-                    {"box_2d": [0, 0, 5, 5], "label": "cat"},
-                    {"box_2d": [0, 0, 1e308, 1e308], "label": "dog"},
-                ]
-            }
-        )
-
-        detections = Detections.from_vlm(
-            vlm=vlm, result=result, resolution_wh=(2000, 2000)
-        )
-
-        np.testing.assert_allclose(detections.xyxy, [[0, 0, 10, 10]])
+        np.testing.assert_allclose(detections.xyxy, expected_xyxy)
 
     @pytest.mark.parametrize("box", GEMINI_MALFORMED_BOXES)
     @pytest.mark.parametrize(

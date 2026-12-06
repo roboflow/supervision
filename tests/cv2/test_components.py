@@ -57,17 +57,56 @@ def test_connected_components_matches_opencv(
     np.testing.assert_array_equal(actual_labels, expected_labels)
 
 
-def test_connected_components_with_stats_matches_opencv() -> None:
-    """Match OpenCV component labels, statistics, and centroids."""
-    source = np.array([[1, 0, 1, 0], [0, 0, 0, 0], [0, 1, 1, 0]], dtype=np.uint8)
+@pytest.mark.parametrize(
+    ("source", "connectivity"),
+    [
+        pytest.param(
+            np.array([[1, 0, 1, 0], [0, 0, 0, 0], [0, 1, 1, 0]], dtype=np.uint8),
+            4,
+            id="three-components-four-way",
+        ),
+        pytest.param(
+            np.indices((64, 64)).sum(axis=0).astype(np.uint8) % 2,
+            4,
+            id="high-component-checkerboard-four-way",
+        ),
+        # Eight-way cases pin numbering in the 2x2 block order OpenCV scans.
+        pytest.param(
+            np.array([[0, 0, 0, 0, 1], [0, 1, 0, 0, 0]], dtype=np.uint8),
+            8,
+            id="lower-row-start-precedes-upper-row-start",
+        ),
+        pytest.param(
+            np.array(
+                [
+                    [0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1],
+                    [1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1],
+                ],
+                dtype=np.uint8,
+            ),
+            8,
+            id="mixed-row-starts",
+        ),
+        pytest.param(
+            np.indices((7, 9)).sum(axis=0).astype(np.uint8) % 3 == 0,
+            8,
+            id="diagonal-stripes",
+        ),
+    ],
+)
+def test_connected_components_with_stats_matches_opencv(
+    source: np.ndarray, connectivity: int
+) -> None:
+    """Match OpenCV component labels, statistics and exact centroids."""
+    source = source.astype(np.uint8)
 
-    actual = _connected_components_with_stats(source, connectivity=4)
-    expected = cv2.connectedComponentsWithStats(source, connectivity=4)
+    actual = _connected_components_with_stats(source, connectivity=connectivity)
+    expected = cv2.connectedComponentsWithStats(source, connectivity=connectivity)
 
     assert actual[0] == expected[0]
     np.testing.assert_array_equal(actual[1], expected[1])
     np.testing.assert_array_equal(actual[2], expected[2])
-    np.testing.assert_allclose(actual[3], expected[3], atol=0, rtol=0)
+    np.testing.assert_array_equal(actual[3], expected[3])
 
 
 def test_connected_components_checkerboard_preserves_component_partition() -> None:
@@ -83,55 +122,6 @@ def test_connected_components_checkerboard_preserves_component_partition() -> No
             np.array_equal(actual_mask, expected_labels == expected_label)
             for expected_label in range(1, expected_count)
         )
-
-
-def test_connected_components_with_stats_matches_high_component_image() -> None:
-    """Match all OpenCV statistics on a high-component checkerboard."""
-    source = np.indices((64, 64)).sum(axis=0).astype(np.uint8) % 2
-
-    actual = _connected_components_with_stats(source, connectivity=4)
-    expected = cv2.connectedComponentsWithStats(source, connectivity=4)
-
-    assert actual[0] == expected[0]
-    np.testing.assert_array_equal(actual[1], expected[1])
-    np.testing.assert_array_equal(actual[2], expected[2])
-    np.testing.assert_array_equal(actual[3], expected[3])
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param(
-            np.array([[0, 0, 0, 0, 1], [0, 1, 0, 0, 0]], dtype=np.uint8),
-            id="lower-row-start-precedes-upper-row-start",
-        ),
-        pytest.param(
-            np.array(
-                [
-                    [0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1],
-                    [1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1],
-                ],
-                dtype=np.uint8,
-            ),
-            id="mixed-row-starts",
-        ),
-        pytest.param(
-            np.indices((7, 9)).sum(axis=0).astype(np.uint8) % 3 == 0,
-            id="diagonal-stripes",
-        ),
-    ],
-)
-def test_eight_way_labels_follow_opencv_block_order(source: np.ndarray) -> None:
-    """Number eight-way components in the 2x2 block order OpenCV scans them."""
-    source = source.astype(np.uint8)
-
-    actual = _connected_components_with_stats(source, connectivity=8)
-    expected = cv2.connectedComponentsWithStats(source, connectivity=8)
-
-    assert actual[0] == expected[0]
-    np.testing.assert_array_equal(actual[1], expected[1])
-    np.testing.assert_array_equal(actual[2], expected[2])
-    np.testing.assert_allclose(actual[3], expected[3], atol=0, rtol=0)
 
 
 @pytest.mark.parametrize("connectivity", [4, 8])

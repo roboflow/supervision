@@ -648,7 +648,7 @@ class TestKeyPointsSetItem:
             pytest.param(("a", "b"), id="tuple"),
         ],
     )
-    def test_rejects_value_that_is_not_list_or_ndarray(self, value: Any) -> None:
+    def test_rejects_value_is_not_list_or_ndarray(self, value: Any) -> None:
         """Values other than lists and arrays raise `TypeError`, as in Detections."""
         key_points = self._two_skeletons()
 
@@ -886,7 +886,7 @@ class TestKeyPointsSelectKeypointAlignedData:
             pytest.param(([1, 0], 2), [[1], [0]], id="scalar-keypoint"),
         ],
     )
-    def test_indexes_visibility_along_the_keypoint_axis(
+    def test_indexes_visibility_along_keypoint_axis(
         self, index: Any, expected: list[list[int]]
     ) -> None:
         """The visibility field is selected along the keypoint axis, like ``visible``.
@@ -985,50 +985,56 @@ class TestKeyPointsVisible:
         assert result.visible is not None
         np.testing.assert_array_equal(result.visible, np.array([[True, False]]))
 
-    def test_visible_preserved_on_int_index(self) -> None:
-        """Keep the visibility mask when indexing one skeleton."""
-        kp = _create_key_points(
-            xy=[[[0, 1], [2, 3]], [[10, 11], [12, 13]]],
-            confidence=[[0.9, 0.1], [0.3, 0.8]],
-            class_id=[0, 1],
-            visible=[[True, False], [False, True]],
-        )
-        result = kp[0]
-        assert isinstance(result, KeyPoints)
-        assert result.visible is not None
-        np.testing.assert_array_equal(result.visible, np.array([[True, False]]))
+    @pytest.mark.parametrize(
+        ("key_points", "index", "expected"),
+        [
+            pytest.param(
+                _create_key_points(
+                    xy=[[[0, 1], [2, 3]], [[10, 11], [12, 13]]],
+                    confidence=[[0.9, 0.1], [0.3, 0.8]],
+                    class_id=[0, 1],
+                    visible=[[True, False], [False, True]],
+                ),
+                0,
+                [[True, False]],
+                id="int-index-selects-one-skeleton",
+            ),
+            pytest.param(
+                _create_key_points(
+                    xy=[[[0, 1], [2, 3], [4, 5]]],
+                    confidence=[[0.9, 0.1, 0.6]],
+                    class_id=[0],
+                    visible=[[True, False, True]],
+                ),
+                (slice(None), [0, 2]),
+                [[True, True]],
+                id="anchor-slice-follows-coordinates",
+            ),
+            pytest.param(
+                _create_key_points(
+                    xy=[
+                        [[0, 1], [2, 3], [4, 5]],
+                        [[10, 11], [12, 13], [14, 15]],
+                    ],
+                    confidence=[[0.9, 0.1, 0.6], [0.7, 0.2, 0.8]],
+                    class_id=[0, 1],
+                    visible=[[True, False, True], [True, False, True]],
+                ),
+                np.array([[True, False, True], [True, False, True]]),
+                [[True, True], [True, True]],
+                id="2d-bool-mask-selects-same-joints",
+            ),
+        ],
+    )
+    def test_visible_follows_selected_entries(
+        self, key_points: KeyPoints, index: Any, expected: list[list[bool]]
+    ) -> None:
+        """Visibility mask is selected along same entries as coordinates."""
+        result = key_points[index]
 
-    def test_visible_preserved_on_anchor_slice(self) -> None:
-        """Slice visibility along the same anchors as the coordinates."""
-        kp = _create_key_points(
-            xy=[[[0, 1], [2, 3], [4, 5]]],
-            confidence=[[0.9, 0.1, 0.6]],
-            class_id=[0],
-            visible=[[True, False, True]],
-        )
-        result = kp[:, [0, 2]]
         assert isinstance(result, KeyPoints)
         assert result.visible is not None
-        np.testing.assert_array_equal(result.visible, np.array([[True, True]]))
-
-    def test_visible_preserved_on_2d_bool_mask(self) -> None:
-        """Select the same joints from visibility and coordinates."""
-        kp = _create_key_points(
-            xy=[
-                [[0, 1], [2, 3], [4, 5]],
-                [[10, 11], [12, 13], [14, 15]],
-            ],
-            confidence=[[0.9, 0.1, 0.6], [0.7, 0.2, 0.8]],
-            class_id=[0, 1],
-            visible=[[True, False, True], [True, False, True]],
-        )
-        mask = np.array([[True, False, True], [True, False, True]])
-        result = kp[mask]
-        assert isinstance(result, KeyPoints)
-        assert result.visible is not None
-        np.testing.assert_array_equal(
-            result.visible, np.array([[True, True], [True, True]])
-        )
+        np.testing.assert_array_equal(result.visible, np.array(expected))
 
     def test_visible_none_stays_none_on_filter(self) -> None:
         """Filtering preserves absent visibility."""
