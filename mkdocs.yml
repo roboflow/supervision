@@ -122,7 +122,13 @@ nav:
       - AI-Assisted Contributions: contributing/ai_assisted.md
       - Code of Conduct: code_of_conduct.md
   - Releases:
-      - Changelog: changelog.md
+      - Changelog:
+          - Overview: changelog.md
+          - Detections: changelog/detections.md
+          - Masks and Key Points: changelog/masks_key_points.md
+          - Annotators: changelog/annotators.md
+          - Video and Utilities: changelog/video_io.md
+          - Datasets and Metrics: changelog/datasets_metrics.md
       - Deprecated: deprecated.md
 
 theme:
