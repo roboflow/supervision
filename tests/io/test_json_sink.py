@@ -3,7 +3,7 @@
 import json
 import os
 import tracemalloc
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, SupportsIndex
 
@@ -693,6 +693,27 @@ class _EmptySliceList(list[Any]):
         return super().__getitem__(index)
 
 
+class _SharedCursorList(list[Any]):
+    """A list whose iterators share one cursor until it is exhausted."""
+
+    _cursor: Iterator[Any] | None = None
+
+    def __iter__(self) -> Iterator[Any]:
+        """Return the shared iterator, creating it when none is running."""
+        if self._cursor is None:
+            self._cursor = self._walk()
+        return self._cursor
+
+    def _walk(self) -> Iterator[Any]:
+        """Yield the stored items once, then drop the cursor."""
+        yield from list.__iter__(self)
+        self._cursor = None
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "_SharedCursorList":
+        """Copy into an instance with its own cursor."""
+        return _SharedCursorList(list.__getitem__(self, slice(None)))
+
+
 class TestJSONSinkNonFiniteValues:
     """Non-finite floats are written as null so the file stays valid JSON."""
 
@@ -758,18 +779,19 @@ class TestJSONSinkNonFiniteValues:
 
         assert _load_strict(file_name)[0]["x_max"] is None
 
+    @pytest.mark.parametrize("list_type", [_EmptySliceList, _SharedCursorList])
     def test_write_and_close_keeps_items_before_first_replacement_in_list_subclass(
-        self, tmp_path: Path
+        self, tmp_path: Path, list_type: type[list[float]]
     ) -> None:
         """Replacing NaN in a list subclass preserves its preceding items."""
         file_name = str(tmp_path / "output.json")
         detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
-        custom_data = {"v": [[_EmptySliceList([1, float("nan")])]]}
+        custom_data = {"v": [[list_type([1, float("nan"), 2])]]}
 
         with sv.JSONSink(file_name) as sink:
             sink.append(detections, custom_data=custom_data)
 
-        assert _load_strict(file_name)[0]["v"] == [[1, None]]
+        assert _load_strict(file_name)[0]["v"] == [[1, None, 2]]
 
     @pytest.mark.parametrize(
         ("key", "value", "expected"),

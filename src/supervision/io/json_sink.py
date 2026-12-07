@@ -271,12 +271,13 @@ class JSONSink:
         value: list[Any] | tuple[Any, ...],
     ) -> list[Any] | tuple[Any, ...]:
         """Return ``value``, or a list copy when an item had to be replaced."""
+        # A subclass can alter slicing or share one iterator, so walk it only once.
+        items = value if type(value) in (list, tuple) else list(value)
         replaced: list[Any] | None = None
-        for index, item in enumerate(value):
+        for index, item in enumerate(items):
             new_item = JSONSink._replace_non_finite(item)
             if replaced is None and new_item is not item:
-                # Use iteration for the prefix too, since subclasses can alter slicing.
-                replaced = list(itertools.islice(value, index))
+                replaced = list(items[:index])
             if replaced is not None:
                 replaced.append(new_item)
         return value if replaced is None else replaced
