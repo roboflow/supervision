@@ -490,10 +490,11 @@ def merge_class_lists(class_lists: list[list[str]]) -> list[str]:
         A sorted list of unique class names across all input lists.
 
     Examples:
-        ```python
-        from supervision.dataset.utils import merge_class_lists
+        ```pycon
+        >>> from supervision.dataset.utils import merge_class_lists
+        >>> merge_class_lists([["dog", "cat"], ["cat", "person"]])
+        ['cat', 'dog', 'person']
 
-        merged = merge_class_lists([["dog", "cat"], ["cat", "person"]])
         ```
     """
     unique_classes = set()
@@ -524,13 +525,15 @@ def build_class_index_mapping(
             ``target_classes``.
 
     Examples:
-        ```python
-        from supervision.dataset.utils import build_class_index_mapping
+        ```pycon
+        >>> from supervision.dataset.utils import build_class_index_mapping
+        >>> mapping = build_class_index_mapping(
+        ...     source_classes=["dog", "cat"],
+        ...     target_classes=["cat", "dog", "person"],
+        ... )
+        >>> mapping == {0: 1, 1: 0}
+        True
 
-        mapping = build_class_index_mapping(
-            source_classes=["dog", "cat"],
-            target_classes=["cat", "dog", "person"],
-        )
         ```
     """
     index_mapping: dict[int, int] = {}
@@ -573,16 +576,18 @@ def map_detections_class_id(
             in ``source_to_target_mapping``.
 
     Examples:
-        ```python
-        import numpy as np
-        import supervision as sv
-        from supervision.dataset.utils import map_detections_class_id
+        ```pycon
+        >>> import numpy as np
+        >>> import supervision as sv
+        >>> from supervision.dataset.utils import map_detections_class_id
+        >>> detections = sv.Detections(
+        ...     xyxy=np.array([[0, 0, 10, 10]]),
+        ...     class_id=np.array([0]),
+        ... )
+        >>> remapped = map_detections_class_id({0: 2}, detections)
+        >>> remapped.class_id.tolist()
+        [2]
 
-        detections = sv.Detections(
-            xyxy=np.array([[0, 0, 10, 10]]),
-            class_id=np.array([0]),
-        )
-        remapped = map_detections_class_id({0: 2}, detections)
         ```
     """
     if detections.class_id is None:

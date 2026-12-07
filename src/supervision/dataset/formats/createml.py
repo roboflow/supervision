@@ -327,12 +327,18 @@ def save_createml_annotations(
             the same CreateML ``image`` entry.
 
     Example:
-        ```python
-        import supervision as sv
-        from supervision.dataset.formats.createml import save_createml_annotations
+        ```pycon
+        >>> import json
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> import supervision as sv
+        >>> from supervision.dataset.formats.createml import save_createml_annotations
+        >>> dataset = sv.DetectionDataset(classes=["dog"], images=[], annotations={})
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     save_createml_annotations(dataset, f"{tmp}/annotations.json")
+        ...     print(json.loads(Path(tmp, "annotations.json").read_text()))
+        []
 
-        dataset = sv.DetectionDataset(classes=["dog"], images=[], annotations={})
-        save_createml_annotations(dataset, "/tmp/annotations.json")
         ```
     """
     check_no_basename_collisions(

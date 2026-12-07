@@ -1234,15 +1234,31 @@ class DetectionDataset(BaseDataset):
                 If not provided, annotations will not be saved.
 
         Examples:
-            ```python
-            import supervision as sv
+            ```pycon
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     image_path = str(Path(tmp) / "dog.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     detections = sv.Detections(
+            ...         xyxy=np.array([[1, 1, 5, 5]]), class_id=np.array([0])
+            ...     )
+            ...     ds = sv.DetectionDataset(
+            ...         classes=["dog"],
+            ...         images=[image_path],
+            ...         annotations={image_path: detections},
+            ...     )
+            ...     ds.as_labelme(
+            ...         images_directory_path=f"{tmp}/images",
+            ...         annotations_directory_path=f"{tmp}/annotations",
+            ...     )
+            ...     names = [path.name for path in Path(tmp, "annotations").iterdir()]
+            ...     print(sorted(names))
+            ['dog.json']
 
-            ds = sv.DetectionDataset(...)
-
-            ds.as_labelme(
-                images_directory_path="<IMAGES_DIRECTORY_PATH>",
-                annotations_directory_path="<ANNOTATIONS_DIRECTORY_PATH>",
-            )
             ```
         """
         if images_directory_path is not None:
@@ -1329,14 +1345,30 @@ class DetectionDataset(BaseDataset):
             None. Side-effects only: writes images and/or annotation file.
 
         Examples:
-            ```python
-            import supervision as sv
+            ```pycon
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     image_path = str(Path(tmp) / "dog.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     detections = sv.Detections(
+            ...         xyxy=np.array([[1, 1, 5, 5]]), class_id=np.array([0])
+            ...     )
+            ...     ds = sv.DetectionDataset(
+            ...         classes=["dog"],
+            ...         images=[image_path],
+            ...         annotations={image_path: detections},
+            ...     )
+            ...     ds.as_createml(
+            ...         images_directory_path=f"{tmp}/images",
+            ...         annotations_path=f"{tmp}/annotations.json",
+            ...     )
+            ...     print(Path(tmp, "annotations.json").is_file())
+            True
 
-            ds = sv.DetectionDataset(classes=["dog"], images=[], annotations={})
-            ds.as_createml(
-                images_directory_path="/tmp/images",
-                annotations_path="/tmp/annotations.json",
-            )
             ```
         """
         if images_directory_path is not None:
@@ -1519,25 +1551,44 @@ class DetectionDataset(BaseDataset):
             unchanged so chaining still composes.
 
         Example:
-            ```python
-            # Exporting train, valid, and test splits with non-colliding ids
-            # so the three annotation files can later be merged into one COCO.
-            next_image_id, next_annotation_id = train_ds.as_coco(
-                images_directory_path="out/train/images",
-                annotations_path="out/train/annotations.json",
-            )
-            next_image_id, next_annotation_id = valid_ds.as_coco(
-                images_directory_path="out/valid/images",
-                annotations_path="out/valid/annotations.json",
-                starting_image_id=next_image_id,
-                starting_annotation_id=next_annotation_id,
-            )
-            _, _ = test_ds.as_coco(
-                images_directory_path="out/test/images",
-                annotations_path="out/test/annotations.json",
-                starting_image_id=next_image_id,
-                starting_annotation_id=next_annotation_id,
-            )  # return value not needed — no further split
+            ```pycon
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> def make_split(root: str, name: str) -> sv.DetectionDataset:
+            ...     image_path = str(Path(root) / f"{name}.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     detections = sv.Detections(
+            ...         xyxy=np.array([[1, 1, 5, 5]]), class_id=np.array([0])
+            ...     )
+            ...     annotations = {image_path: detections}
+            ...     return sv.DetectionDataset(["dog"], [image_path], annotations)
+            >>> # Exporting train, valid, and test splits with non-colliding ids
+            >>> # so the three annotation files can later be merged into one COCO.
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     train_ds = make_split(tmp, "train")
+            ...     next_image_id, next_annotation_id = train_ds.as_coco(
+            ...         images_directory_path=f"{tmp}/out/train/images",
+            ...         annotations_path=f"{tmp}/out/train/annotations.json",
+            ...     )
+            ...     valid_ds = make_split(tmp, "valid")
+            ...     next_image_id, next_annotation_id = valid_ds.as_coco(
+            ...         images_directory_path=f"{tmp}/out/valid/images",
+            ...         annotations_path=f"{tmp}/out/valid/annotations.json",
+            ...         starting_image_id=next_image_id,
+            ...         starting_annotation_id=next_annotation_id,
+            ...     )
+            ...     last_ids = make_split(tmp, "test").as_coco(
+            ...         images_directory_path=f"{tmp}/out/test/images",
+            ...         annotations_path=f"{tmp}/out/test/annotations.json",
+            ...         starting_image_id=next_image_id,
+            ...         starting_annotation_id=next_annotation_id,
+            ...     )
+            >>> last_ids
+            (4, 4)
+
             ```
         """
         if images_directory_path is not None:
@@ -2046,14 +2097,32 @@ class KeyPointsDataset(BaseDataset):
                 non-empty annotation carries a negative visibility value.
 
         Examples:
-            ```python
-            import supervision as sv
+            ```pycon
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     image_path = str(Path(tmp) / "person.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     key_points = sv.KeyPoints(
+            ...         xy=np.array([[[2.0, 2.0], [8.0, 8.0]]]), class_id=np.array([0])
+            ...     )
+            ...     ds = sv.KeyPointsDataset(
+            ...         classes=["person"],
+            ...         images=[image_path],
+            ...         annotations={image_path: key_points},
+            ...         keypoint_count=2,
+            ...     )
+            ...     ds.as_yolo(
+            ...         images_directory_path=f"{tmp}/images",
+            ...         annotations_directory_path=f"{tmp}/labels",
+            ...         data_yaml_path=f"{tmp}/data.yaml",
+            ...     )
+            ...     print(sorted(path.name for path in Path(tmp, "labels").iterdir()))
+            ['person.txt']
 
-            ds.as_yolo(
-                images_directory_path="<IMAGES_DIRECTORY_PATH>",
-                annotations_directory_path="<ANNOTATIONS_DIRECTORY_PATH>",
-                data_yaml_path="<DATA_YAML_PATH>",
-            )
             ```
         """
         export_dataset = self

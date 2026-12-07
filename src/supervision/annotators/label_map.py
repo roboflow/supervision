@@ -31,15 +31,18 @@ class LabelMapAnnotator:
 
     === "Image"
 
-        ```python
-        import supervision as sv
-        from PIL import Image
+        ```pycon
+        >>> import numpy as np
+        >>> import supervision as sv
+        >>> from PIL import Image
+        >>> image = Image.new("RGB", (4, 4))
+        >>> # (H, W) integer class ids, as a semantic segmentation model returns them
+        >>> label_map = np.zeros((4, 4), dtype=np.int64)
+        >>> label_map_annotator = sv.LabelMapAnnotator(opacity=0.6)
+        >>> annotated_image = label_map_annotator.annotate(image.copy(), label_map)
+        >>> annotated_image.size
+        (4, 4)
 
-        image = Image.open("<SOURCE_IMAGE_PATH>")
-        label_map = ...  # (H, W) integer class ids from a semantic segmentation model
-
-        label_map_annotator = sv.LabelMapAnnotator(opacity=0.6)
-        annotated_image = label_map_annotator.annotate(image.copy(), label_map)
         ```
     """
 
