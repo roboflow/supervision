@@ -263,7 +263,6 @@ ini_options.addopts = [
   "--color=yes",
 ]
 ini_options.markers = [
-  "doc_examples: tests that execute fenced Python documentation examples",
   "integration: tests requiring external integration dependencies",
   "metrics: tests requiring the optional metrics dependencies (pandas and the reference metric packages)",
 ]
