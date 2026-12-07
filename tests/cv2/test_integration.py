@@ -209,8 +209,8 @@ def test_ordinary_suite_passes_when_cv2_is_blocked(tmp_path: Path) -> None:
             "pytest",
             "tests",
             "--ignore=tests/cv2",
-            "-m",
-            "not doc_examples",
+            # `-m` here would replace the `-m` a CI job sets in `PYTEST_ADDOPTS`.
+            "--deselect=tests/test_docstring_examples.py::test_python_example_runs",
             "-q",
             "--disable-warnings",
         ],
