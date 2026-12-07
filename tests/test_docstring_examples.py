@@ -165,7 +165,8 @@ def _examples(text: str, owner: str, module: str | None = None) -> Iterator[_Exa
             and all(selected[group] == variant for group, variant in previous.choices)
         )
         yield _Example(identity, block.code, module, prerequisites)
-        if module is None:
+        # Release notes describe independent historical examples.
+        if module is None and not owner.startswith("docs/changelog/"):
             earlier.append((block, identity))
 
 
@@ -197,80 +198,50 @@ _MARKDOWN_PAGES = {
     for path in [REPO_ROOT / "README.md", *sorted((REPO_ROOT / "docs").rglob("*.md"))]
 }
 _MARKDOWN = [example for page in _MARKDOWN_PAGES.values() for example in page]
-# These pages still receive static API checks while their runtime fixtures are pending.
-_DEFERRED_MARKDOWN_PAGES = {
-    "README.md",
-    "docs/about.md",
-    "docs/assets.md",
-    "docs/changelog/annotators.md",
-    "docs/changelog/datasets_metrics.md",
-    "docs/changelog/detections.md",
-    "docs/changelog/masks_key_points.md",
-    "docs/changelog/video_io.md",
-    "docs/changelog.md",
-    "docs/classification/core.md",
-    "docs/code_of_conduct.md",
-    "docs/contact.md",
-    "docs/contributing/ai_assisted.md",
-    "docs/contributing/development.md",
-    "docs/contributing/first_contribution.md",
-    "docs/contributing/index.md",
-    "docs/cookbooks.md",
-    "docs/datasets/core.md",
-    "docs/deprecated.md",
-    "docs/depth/annotators.md",
-    "docs/depth/core.md",
-    "docs/detection/annotators.md",
-    "docs/detection/compact_mask.md",
-    "docs/detection/core.md",
-    "docs/detection/metrics.md",
-    "docs/detection/tools/inference_slicer.md",
-    "docs/detection/tools/line_zone.md",
-    "docs/detection/tools/polygon_zone.md",
-    "docs/detection/tools/save_detections.md",
-    "docs/detection/tools/smoother.md",
-    "docs/detection/utils/boxes.md",
-    "docs/detection/utils/converters.md",
-    "docs/detection/utils/iou_and_nms.md",
-    "docs/detection/utils/masks.md",
-    "docs/detection/utils/polygons.md",
-    "docs/detection/utils/vlms.md",
-    "docs/faq.md",
-    "docs/index.md",
-    "docs/keypoint/angles.md",
-    "docs/keypoint/annotators.md",
-    "docs/keypoint/core.md",
-    "docs/license.md",
-    "docs/metrics/aggregate.md",
-    "docs/metrics/common_values.md",
-    "docs/metrics/f1_score.md",
-    "docs/metrics/match_detections.md",
-    "docs/metrics/mean_average_precision.md",
-    "docs/metrics/mean_average_recall.md",
-    "docs/metrics/precision.md",
-    "docs/metrics/recall.md",
-    "docs/utils/conversion.md",
-    "docs/utils/draw.md",
-    "docs/utils/file.md",
-    "docs/utils/geometry.md",
-    "docs/utils/image.md",
-    "docs/utils/image_window.md",
-    "docs/utils/iterables.md",
-    "docs/utils/notebook.md",
-    "docs/utils/video.md",
-}
-_RUNNABLE_MARKDOWN = [
-    example
-    for path, page in _MARKDOWN_PAGES.items()
-    if path not in _DEFERRED_MARKDOWN_PAGES
-    for example in page
-]
-_HOW_TO_LIMITS = {
+_MARKDOWN_LIMITS: dict[str, tuple[str, str, str | None]] = {
+    "docs/changelog/annotators.md:393a403d554e": (
+        "The historical label example omits the cv2 import and the first frame.",
+        "NameError: name 'cv2' is not defined",
+        None,
+    ),
+    "docs/changelog/annotators.md:383164af8327": (
+        "The historical icon example copies a path string as though it were an image.",
+        "AttributeError: 'str' object has no attribute 'copy'",
+        None,
+    ),
+    "docs/changelog/detections.md:575429bcfa83": (
+        "The historical oriented IoU example omits the supervision import.",
+        "NameError: name 'sv' is not defined",
+        None,
+    ),
+    "docs/changelog/detections.md:139a97627118": (
+        "The historical YOLO OBB example omits the OrientedBoxAnnotator import.",
+        "NameError: name 'OrientedBoxAnnotator' is not defined",
+        None,
+    ),
+    "docs/changelog/detections.md:3cbc9eae48fd": (
+        "The historical DETR example uses the legacy post_process_segmentation API.",
+        "AttributeError: '_TransformerProcessor' object has no attribute "
+        "'post_process_segmentation'",
+        None,
+    ),
+    "docs/changelog/detections.md:a5d76f82e35e": (
+        "The historical slicing callback uses np.ndarray without importing NumPy.",
+        "NameError: name 'np' is not defined",
+        None,
+    ),
     "docs/how_to/process_datasets.md:32fe99181df9": (
         "COCO polygon rasterization requires the optional pycocotools package.",
         'ImportError: mask_rasterizer="pycocotools" requires supervision[coco]. '
         'Install it with: pip install "supervision[coco]"',
         "pycocotools",
+    ),
+    "docs/metrics/aggregate.md:54bd9ed5b92b": (
+        "Aggregating metric results requires the optional pandas package.",
+        "ImportError: `metrics` extra is required to run the function."
+        " Run `uv pip install 'supervision[metrics]'` or"
+        " `uv add supervision --extra metrics`.",
+        "pandas",
     ),
 }
 _FALLBACK_ONLY_LIMITS = {
@@ -293,10 +264,10 @@ def _execution_parameter(example: _Example) -> pytest.ParameterSet:
         if _cv2.BACKEND_NAME == "fallback"
         else None
     )
-    how_to_limit = _HOW_TO_LIMITS.get(example.id)
-    if how_to_limit is not None:
-        reason, error, dependency = how_to_limit
-        if find_spec(dependency) is None:
+    markdown_limit = _MARKDOWN_LIMITS.get(example.id)
+    if markdown_limit is not None:
+        reason, error, dependency = markdown_limit
+        if dependency is None or find_spec(dependency) is None:
             limit = (reason, error)
     if limit is None:
         return pytest.param(example, None, id=example.id)
@@ -309,24 +280,26 @@ def _assert_execution(
     result: CompletedProcess[str], expected_error: str | None
 ) -> None:
     """Require successful execution or surface a specifically listed example error."""
-    if (
-        expected_error is not None
-        and result.returncode == 3
-        and result.stderr.rstrip().endswith(expected_error)
-    ):
-        raise _UnavailableExample(expected_error)
+    if expected_error is not None and result.returncode == 3:
+        error = result.stderr.rstrip().rsplit("\n", 1)[-1].partition(". Did you ")[0]
+        if error == expected_error:
+            raise _UnavailableExample(expected_error)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_example_limits_match_collected_fences() -> None:
     """Each recorded runtime limitation identifies an existing runnable fence."""
     assert _FALLBACK_ONLY_LIMITS.keys() <= {example.id for example in _SOURCE}
-    assert _HOW_TO_LIMITS.keys() <= {example.id for example in _RUNNABLE_MARKDOWN}
+    assert _MARKDOWN_LIMITS.keys() <= {example.id for example in _MARKDOWN}
 
 
-def test_deferred_markdown_pages_exist() -> None:
-    """Each deferred runtime entry names a page in the collection."""
-    assert not _DEFERRED_MARKDOWN_PAGES.difference(_MARKDOWN_PAGES)
+def test_replay_overrides_match_collected_sections() -> None:
+    """Every replay override refers to sections with Python fences on its page."""
+    for (page, heading), (_, prerequisites) in _REPLAY_OVERRIDES.items():
+        assert page in _MARKDOWN_PAGES, page
+        blocks, _ = _python_fences((REPO_ROOT / page).read_text(encoding="utf-8"))
+        missing = {heading, *prerequisites} - {block.section for block in blocks}
+        assert not missing, (page, missing)
 
 
 @pytest.mark.parametrize(
@@ -415,9 +388,10 @@ def test_python_example_resolves_supervision_api(example: _Example) -> None:
     check_example(tree, package=package, namespace=namespace)
 
 
+@pytest.mark.doc_examples
 @pytest.mark.parametrize(
     ("example", "expected_error"),
-    [_execution_parameter(example) for example in [*_SOURCE, *_RUNNABLE_MARKDOWN]],
+    [_execution_parameter(example) for example in [*_SOURCE, *_MARKDOWN]],
 )
 def test_python_example_runs(
     example: _Example,
@@ -425,7 +399,7 @@ def test_python_example_runs(
     tmp_path: Path,
     example_matplotlib_cache: Path,
 ) -> None:
-    """Each enabled fence runs with local fixtures and external model stand-ins."""
+    """Run each fence with local fixtures and external model stand-ins."""
     environment = {
         "MPLBACKEND": "Agg",
         "MPLCONFIGDIR": str(example_matplotlib_cache),

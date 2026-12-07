@@ -25,9 +25,16 @@ import supervision as sv
 from supervision import _cv2 as cv2
 from supervision.assets import VideoAssets
 from supervision.assets.list import MEDIA_ASSETS
-from tests._doc_example_dataset_pages import DATASET_PATHS, prepare_dataset_page
+from supervision.config import CLASS_NAME_DATA_FIELD, KEYPOINT_COVARIANCE_DATA_FIELD
+from tests._doc_example_dataset_pages import (
+    DATASET_LOAD_PATHS,
+    DATASET_PATHS,
+    DATASET_SAVE_PATHS,
+    prepare_dataset_page,
+    prepare_dataset_placeholders,
+)
 from tests._doc_example_map_pages import MAP_PATHS, write_map_inputs
-from tests._doc_example_models import model_modules, vlm_globals
+from tests._doc_example_models import metric_model_globals, model_modules, vlm_globals
 from tests.helpers import _FakeRasterDataset, _write_video, create_yolo_dataset
 
 _IMAGE_PATHS = (
@@ -47,11 +54,20 @@ _PATHS = {
     "<TARGET_VIDEO_PATH>": "output.mp4",
     "<TARGET_FILE_PATH>": "output.mp4",
     "<RESULT_JSON_FILE_PATH>": "output.json",
+    "<RESULT_CSV_FILE_PATH>": "output.csv",
+    "<ICON_PATH>": "roboflow.png",
+    "<DOG_PNG_PATH>": "roboflow.png",
+    "<CAT_PNG_PATH>": "lenny.png",
+    "<TTF_FONT_PATH>": "example.ttf",
+    "TTF_FONT_PATH": "example.ttf",
     "<IMAGES_DIRECTORY_PATH>": "sample/images",
     "<ANNOTATIONS_DIRECTORY_PATH>": "sample/labels",
     "<DATA_YAML_PATH>": "sample/data.yaml",
     "/tmp/images": "local_tmp/images",  # noqa: S108
     "/tmp/annotations.json": "local_tmp/annotations.json",  # noqa: S108
+    "/content/dataset/train/images": "dataset-input/images",
+    "/content/dataset/train/labels": "dataset-input/labels",
+    "/content/dataset/data.yaml": "dataset-input/data.yaml",
 }
 _PATH_ARGUMENTS = {
     "video_path": "video.mp4",
@@ -303,9 +319,10 @@ def _install_fakes(code: str, image: np.ndarray) -> None:
 class _ExampleInputs(ast.NodeTransformer):
     """Substitute documented placeholders without changing calls under test."""
 
-    def __init__(self, page: str) -> None:
+    def __init__(self, page: str, reference: bool) -> None:
         """Select tutorial-specific input substitutions."""
         self.page = page
+        self.reference = reference
 
     def visit_Constant(self, node: ast.Constant) -> ast.Constant | ast.Name:
         """Map example-only placeholder paths to portable local paths."""
@@ -343,6 +360,10 @@ class _ExampleInputs(ast.NodeTransformer):
                 "label_map": "_example_label_map",
                 "annotated": "frame",
             }
+            if self.reference:
+                replacements.update(
+                    normal_map="_example_normals", gradient_map="_example_gradient"
+                )
             if name in replacements:
                 node.value = ast.copy_location(
                     ast.Name(replacements[name], ast.Load()), node.value
@@ -352,6 +373,18 @@ class _ExampleInputs(ast.NodeTransformer):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         """Seed elided inputs and route a webcam example to a local clip."""
+        if (
+            self.reference
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "YOLO"
+        ):
+            if len(node.args) == 1 and isinstance(node.args[0], ast.Constant):
+                if node.args[0].value is Ellipsis:
+                    node.args[0].value = "weights.pt"
+        if self.reference and isinstance(node.func, ast.Attribute):
+            node = self._reference_call(node, node.func.attr)
+            if isinstance(node.func, ast.Name):
+                return node
         if isinstance(node.func, ast.Attribute) and len(node.args) == 1:
             (arg,) = node.args
             if isinstance(arg, ast.Constant):
@@ -387,6 +420,55 @@ class _ExampleInputs(ast.NodeTransformer):
         self.generic_visit(node)
         return node
 
+    def _reference_call(self, node: ast.Call, method: str) -> ast.Call:
+        """Provide concrete reference inputs while retaining calls under test."""
+        if method.startswith(("from_", "as_")):
+            paths = (
+                DATASET_LOAD_PATHS if method.startswith("from_") else DATASET_SAVE_PATHS
+            )
+            for keyword in node.keywords:
+                if (
+                    keyword.arg in paths
+                    and isinstance(keyword.value, ast.Constant)
+                    and keyword.value.value in (Ellipsis, "...")
+                ):
+                    keyword.value.value = paths[keyword.arg]
+        if len(node.args) != 1 or node.keywords:
+            return node
+        (argument,) = node.args
+        if not isinstance(argument, ast.Constant) or argument.value is not Ellipsis:
+            return node
+        if method == "DetectionDataset":
+            node.func = ast.copy_location(
+                ast.Name("_next_example_dataset", ast.Load()), node.func
+            )
+            node.args.clear()
+        elif method == "Detections":
+            node.args[0] = ast.copy_location(
+                ast.Name("_example_reference_boxes", ast.Load()), argument
+            )
+            node.keywords.extend(
+                ast.keyword(
+                    arg=field,
+                    value=ast.Attribute(
+                        ast.Name("_example_reference_detections", ast.Load()),
+                        field,
+                        ast.Load(),
+                    ),
+                )
+                for field in ("confidence", "class_id", "mask", "data")
+            )
+        elif method == "KeyPoints":
+            node.args[0] = ast.copy_location(
+                ast.Name("_example_keypoints", ast.Load()), argument
+            )
+            node.keywords.append(
+                ast.keyword(
+                    arg="data", value=ast.Name("_example_keypoint_data", ast.Load())
+                )
+            )
+        return node
+
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
         """Supply results for callbacks whose entire body is a placeholder."""
         replacement = {"callback": "detections"}.get(node.name)
@@ -417,12 +499,16 @@ def _prepare(code: str, module: str | None) -> dict[str, Any]:
     for path in _IMAGE_PATHS:
         _write_image(path, image)
     if re.search(
-        r"\.mp4\b|<\w*(?:VIDEO|FILE)\w*>|VideoCapture\(0\)|video_path='\.\.\.'"
+        r"\.mp4\b|<\w*(?:VIDEO|FILE)\w*>|VideoCapture\(0\)"
+        r"|(?:video_path|source_path)\s*=\s*['\"]\.\.\.['\"]"
         r"|_raise_on_decode_error\(capture,",
         code,
     ):
         for path in ("video.mp4", "source.mp4", "vehicles.mp4"):
-            _write_video(Path(path), [50, 90])
+            values = [50, 90] * (31 if "start=60" in code else 1)
+            _write_video(Path(path), values)
+    if '"source_video.mp4"' in code:
+        _write_video(Path("source_video.mp4"), [50, 90])
     if "disp_occ_0/000000_10.png" in code:
         depth_path = Path("disp_occ_0/000000_10.png")
         depth_path.parent.mkdir()
@@ -490,9 +576,9 @@ def _prepare(code: str, module: str | None) -> dict[str, Any]:
     return namespace
 
 
-def _compile_example(code: str, identity: str, page: str) -> CodeType:
+def _compile_example(code: str, identity: str, page: str, reference: bool) -> CodeType:
     """Compile a fence and register its source for tracebacks."""
-    tree = _ExampleInputs(page).visit(ast.parse(code, filename=identity))
+    tree = _ExampleInputs(page, reference).visit(ast.parse(code, filename=identity))
     assert isinstance(tree, ast.Module)
     lines = code.splitlines(keepends=True)
     linecache.cache[identity] = (len(code), None, lines, identity)
@@ -506,6 +592,81 @@ def _fusion_prediction(view: np.ndarray) -> sv.Detections:
         confidence=np.array([0.9]),
         class_id=np.array([0]),
     )
+
+
+def _write_video_assets(code: str) -> None:
+    """Populate the asset cache with local clips and matching checksums."""
+    for asset in VideoAssets:
+        if asset.filename in code or f"VideoAssets.{asset.name}" in code:
+            path = Path(asset.filename)
+            _write_video(path, [50, 90])
+            url, _ = MEDIA_ASSETS[asset.filename]
+            digest = md5(path.read_bytes(), usedforsecurity=False).hexdigest()
+            MEDIA_ASSETS[asset.filename] = (url, digest)
+
+
+def _prepare_reference(code: str, namespace: dict[str, Any]) -> None:
+    """Supply the local media and explicitly omitted inputs used in reference pages."""
+    image = Image.open("example.png")
+    for path in ("image.jpg", "image.png", "path/to/image.jpg"):
+        if f'"{path}"' in code:
+            _write_image(path, image)
+    if "TTF_FONT_PATH" in code:
+        from matplotlib import get_data_path
+
+        font = Path(get_data_path()) / "fonts/ttf/DejaVuSans.ttf"
+        Path("example.ttf").write_bytes(font.read_bytes())
+    if "download_assets(" in code:
+        _write_video_assets(code)
+    prepare_dataset_placeholders(code, namespace)
+
+    height, width = namespace["image"].shape[:2]
+    boxes = np.array([[4.0, 4.0, 16.0, 14.0], [16.0, 6.0, 26.0, 18.0]])
+    masks = np.zeros((len(boxes), height, width), dtype=bool)
+    masks[0, 4:14, 4:16] = True
+    masks[1, 6:18, 16:26] = True
+    detections = sv.Detections(
+        xyxy=boxes,
+        confidence=np.array([0.9, 0.8]),
+        class_id=np.array([0, 1]),
+        mask=masks,
+        data={CLASS_NAME_DATA_FIELD: np.array(["dog", "cat"])},
+    )
+    joints = np.arange(17)
+    points = np.stack((4 + joints, 6 + joints % 4), axis=-1)[None].astype(float)
+    normals = np.zeros((height, width, 3), dtype=np.float32)
+    normals[..., 2] = 1
+    namespace.update(
+        _example_reference_boxes=boxes,
+        _example_reference_detections=detections,
+        detections_a=detections,
+        detections_b=detections,
+        _example_keypoints=points,
+        _example_keypoint_data={
+            KEYPOINT_COVARIANCE_DATA_FIELD: np.broadcast_to(
+                np.diag([4, 2]).astype(np.float32), (*points.shape[:2], 2, 2)
+            ).copy()
+        },
+        _example_normals=normals,
+        _example_gradient=np.broadcast_to(
+            np.linspace(0, 1, width, dtype=np.float32), (height, width)
+        ),
+        SOURCE_IMAGE_PATH="example.png",
+        WORKSPACE_ID="workspace",
+        PROJECT_ID="project",
+        PROJECT_VERSION=1,
+        IMAGE=namespace["image"],
+        MODEL_TYPE="vit_h",
+        CHECKPOINT_PATH="weights.pth",
+        DEVICE="cpu",
+    )
+    if "TEST_DATALOADER" in code:
+        namespace.update(metric_model_globals(namespace["image"]))
+    if "zip(PREDICTIONS, TARGETS)" in code:
+        pose = sv.KeyPoints(
+            xy=points, class_id=np.array([0]), detection_confidence=np.array([0.9])
+        )
+        namespace.update(PREDICTIONS=[pose], TARGETS=[pose])
 
 
 def _prepare_how_to(page: str, code: str, namespace: dict[str, Any]) -> None:
@@ -543,18 +704,7 @@ def _prepare_how_to(page: str, code: str, namespace: dict[str, Any]) -> None:
         detections = namespace["detections"]
         detections.mask = np.ones((1, *pixels.shape[:2]), dtype=bool)
     elif page in {"count_in_zone", "track_objects"}:
-        for asset in (
-            VideoAssets.VEHICLES_2,
-            VideoAssets.PEOPLE_WALKING,
-            VideoAssets.SKIING,
-        ):
-            if asset.filename in code or f"VideoAssets.{asset.name}" in code:
-                path = Path(asset.filename)
-                _write_video(path, [50, 90])
-                # Verify the cached clip against its fixture hash in the downloader.
-                url, _ = MEDIA_ASSETS[asset.filename]
-                digest = md5(path.read_bytes(), usedforsecurity=False).hexdigest()
-                MEDIA_ASSETS[asset.filename] = (url, digest)
+        _write_video_assets(code)
 
 
 def run_example(
@@ -571,14 +721,17 @@ def run_example(
     all_code = "\n".join([*(earlier for earlier, _ in prerequisites), code])
     namespace = _prepare(all_code, module)
     page = ""
+    reference = module is None and not identity.startswith("docs/how_to/")
     if identity.startswith("docs/how_to/"):
         page = Path(identity.split(":", 1)[0]).stem
         _prepare_how_to(page, all_code, namespace)
+    elif reference:
+        _prepare_reference(all_code, namespace)
     for earlier, earlier_id in prerequisites:
         # Each earlier fence is tested on its own, including its runtime limits.
         with suppress(Exception):
-            exec(_compile_example(earlier, earlier_id, page), namespace)  # noqa: S102
-    compiled = _compile_example(code, identity, page)
+            exec(_compile_example(earlier, earlier_id, page, reference), namespace)  # noqa: S102
+    compiled = _compile_example(code, identity, page, reference)
     try:
         exec(compiled, namespace)  # noqa: S102
     except Exception:

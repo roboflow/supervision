@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, nullcontext
 from types import ModuleType, SimpleNamespace
 from typing import Any, ClassVar
@@ -81,6 +81,15 @@ class _Tensor(_FakeTensor):
         """Return the tensor, which never tracks gradients."""
         return self
 
+    def to(self, device: str) -> _Tensor:
+        """Keep the fixture tensor on its CPU device."""
+        assert device == "cpu"
+        return self
+
+    def tolist(self) -> list[int]:
+        """Expose the fixture dimensions as Python integers."""
+        return [int(value) for value in self._arr]
+
 
 class _YOLO:
     """Return one Ultralytics result whose shape follows the checkpoint task."""
@@ -95,7 +104,9 @@ class _YOLO:
             self.names = {16: "dog"}
         self.model = SimpleNamespace(names=self.names)
 
-    def __call__(self, image: object, imgsz: int | None = None) -> list[object]:
+    def __call__(
+        self, image: object, imgsz: int | None = None, verbose: bool = True
+    ) -> list[object]:
         """Build a nonempty result in the representation used by the connector."""
         if "-cls" in self.checkpoint:
             return [
@@ -153,7 +164,9 @@ class _RFDETR:
         """Accept the resolution selected by the tutorial."""
         assert resolution is None or resolution > 0
 
-    def predict(self, image: np.ndarray, threshold: float = 0.5) -> sv.Detections:
+    def predict(
+        self, image: np.ndarray | Image.Image, threshold: float = 0.5
+    ) -> sv.Detections:
         """Predict one box with a stable class and confidence."""
         return sv.Detections(
             _BOXES.copy(),
@@ -166,11 +179,13 @@ class _RFDETR:
 class _RFDETRSeg(_RFDETR):
     """Return a nonempty segmentation in the input image's resolution."""
 
-    def predict(self, image: np.ndarray, threshold: float = 0.5) -> sv.Detections:
+    def predict(
+        self, image: np.ndarray | Image.Image, threshold: float = 0.5
+    ) -> sv.Detections:
         """Predict one COCO dog with a dense binary mask."""
         return sv.Detections(
             _BOXES.copy(),
-            mask=_object_mask(image.shape[:2])[None],
+            mask=_object_mask(np.asarray(image).shape[:2])[None],
             confidence=_SCORES.copy(),
             class_id=np.array([18]),
             data={CLASS_NAME_DATA_FIELD: np.array(["dog"])},
@@ -399,11 +414,46 @@ class _TransformerModel:
         assert device_map == "cpu"
         return cls()
 
-    def __call__(self, pixel_values: _Tensor) -> SimpleNamespace:
+    def parameters(self) -> Iterator[SimpleNamespace]:
+        """Locate the CPU device via the model parameter interface."""
+        yield SimpleNamespace(device="cpu")
+
+    def eval(self) -> _TransformerModel:
+        """Return the model in inference mode."""
+        return self
+
+    def __call__(
+        self, pixel_values: _Tensor, pixel_mask: _Tensor | None = None
+    ) -> SimpleNamespace:
         """Produce a single query with logits and a box prediction."""
         return SimpleNamespace(
             logits=_Tensor(_SCORES[None]), pred_boxes=_Tensor(_BOXES[None])
         )
+
+
+def metric_model_globals(image: np.ndarray) -> dict[str, object]:
+    """Supply one DETR evaluation batch matching the documented loader format."""
+    height, width = image.shape[:2]
+    center_boxes = np.asarray(sv.xyxy_to_xywh(_BOXES), dtype=np.float32)
+    center_boxes[:, :2] += center_boxes[:, 2:] / 2
+    center_boxes /= np.array([width, height, width, height])
+    return {
+        "model": _TransformerModel(),
+        "image_processor": _TransformerProcessor(),
+        "TEST_DATALOADER": [
+            {
+                "pixel_values": _Tensor(image.transpose(2, 0, 1)[None]),
+                "pixel_mask": _Tensor(np.ones((1, height, width), dtype=bool)),
+                "labels": [
+                    {
+                        "orig_size": _Tensor(np.array([height, width])),
+                        "boxes": _Tensor(center_boxes),
+                        "class_labels": _Tensor(_CLASSES.copy()),
+                    }
+                ],
+            }
+        ],
+    }
 
 
 class _SemanticTransformerModel(_TransformerModel):
@@ -668,7 +718,11 @@ def model_modules() -> dict[str, ModuleType]:
     modules: dict[str, ModuleType] = {}
     _module(modules, "ultralytics", YOLO=_YOLO)
     _module(
-        modules, "rfdetr", RFDETRMedium=_RFDETR, RFDETRKeypointPreview=_RFDETRKeypoints
+        modules,
+        "rfdetr",
+        RFDETRSmall=_RFDETR,
+        RFDETRMedium=_RFDETR,
+        RFDETRKeypointPreview=_RFDETRKeypoints,
     )
     _module(
         modules, "rfdetr.detr", RFDETRSegSmall=_RFDETRSeg, RFDETRSegMedium=_RFDETRSeg
@@ -689,6 +743,7 @@ def model_modules() -> dict[str, ModuleType]:
         "torch",
         no_grad=nullcontext,
         tensor=lambda values: _Tensor(np.asarray(values)),
+        stack=lambda tensors: _Tensor(np.stack([tensor.numpy() for tensor in tensors])),
         cuda=SimpleNamespace(is_available=lambda: False),
         hub=SimpleNamespace(
             load=lambda repository, model: (
@@ -775,6 +830,12 @@ def model_modules() -> dict[str, ModuleType]:
     )
     _module(
         modules,
+        "detectron2.model_zoo",
+        get_config_file=lambda path: path,
+        get_checkpoint_url=lambda path: path,
+    )
+    _module(
+        modules,
         "detectron2.engine",
         DefaultPredictor=lambda config: _detectron2_predict,
     )
@@ -803,7 +864,9 @@ def model_modules() -> dict[str, ModuleType]:
         modules,
         "easyocr",
         Reader=lambda languages: SimpleNamespace(
-            readtext=lambda image: [(_POLYGON, "example", 0.9)],
+            readtext=lambda image, paragraph=False: [
+                (_POLYGON, "example") if paragraph else (_POLYGON, "example", 0.9)
+            ],
         ),
     )
     _module(modules, "ncnn.model_zoo", get_model=_ncnn_model)

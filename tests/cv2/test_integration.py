@@ -201,7 +201,7 @@ def test_facade_maps_speed_example_source_onto_target() -> None:
 
 
 def test_ordinary_suite_passes_when_cv2_is_blocked(tmp_path: Path) -> None:
-    """Run all non-reference tests in a process where cv2 cannot be imported."""
+    """Run the ordinary suite without cv2 or the documentation execution lane."""
     completed = subprocess.run(
         [
             sys.executable,
@@ -209,6 +209,8 @@ def test_ordinary_suite_passes_when_cv2_is_blocked(tmp_path: Path) -> None:
             "pytest",
             "tests",
             "--ignore=tests/cv2",
+            "-m",
+            "not doc_examples",
             "-q",
             "--disable-warnings",
         ],

@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 import supervision as sv
+from supervision.config import ORIENTED_BOX_COORDINATES
 
 DATASET_PATHS = {
     "<SRC_IMAGE_PATH>": "example.png",
@@ -28,6 +29,17 @@ DATASET_PATHS = {
         for split in ("train", "valid", "test")
         for kind, folder in (("IMAGES", "images"), ("ANNOTATIONS", "labels"))
     },
+}
+DATASET_LOAD_PATHS = {
+    "images_directory_path": "dataset-input/images",
+    "annotations_directory_path": "dataset-input/labels",
+    "annotations_path": "dataset-input/annotations.json",
+    "data_yaml_path": "dataset-input/data.yaml",
+    "root_directory_path": "dataset-input/classification",
+}
+DATASET_SAVE_PATHS = {
+    name: path.replace("dataset-input/", "dataset-output/")
+    for name, path in DATASET_LOAD_PATHS.items()
 }
 
 
@@ -49,6 +61,40 @@ def _detection_dataset(
             mask=mask.copy(),
         )
     return sv.DetectionDataset([class_name], [str(path) for path in paths], annotations)
+
+
+def prepare_dataset_placeholders(code: str, namespace: dict[str, Any]) -> None:
+    """Provide independent dataset samples and files for omitted paths."""
+    shape = namespace["image"].shape[:2]
+    if "DetectionDataset(...)" in code:
+        samples = iter(
+            (
+                _detection_dataset("dogs", "dog", 4, shape),
+                _detection_dataset("cats", "cat", 4, shape),
+            )
+        )
+        namespace["_next_example_dataset"] = samples.__next__
+    if "from_yolo(" in code or "from_pascal_voc(" in code or "from_coco(" in code:
+        paths = DATASET_LOAD_PATHS
+        dataset = _detection_dataset("load", "dog", 4, shape)
+        images = paths["images_directory_path"]
+        labels = paths["annotations_directory_path"]
+        if "from_yolo(" in code:
+            is_obb = "is_obb=True" in code
+            if is_obb:
+                for detections in dataset.annotations.values():
+                    detections.data[ORIENTED_BOX_COORDINATES] = sv.xyxy_to_polygons(
+                        detections.xyxy
+                    )
+            dataset.as_yolo(images, labels, paths["data_yaml_path"], is_obb=is_obb)
+        if "from_pascal_voc(" in code:
+            dataset.as_pascal_voc(images, labels)
+        if "from_coco(" in code:
+            dataset.as_coco(images, paths["annotations_path"])
+    if "from_folder_structure(" in code:
+        root = Path(DATASET_LOAD_PATHS["root_directory_path"]) / "dog"
+        root.mkdir(parents=True)
+        shutil.copyfile("example.png", root / "example.png")
 
 
 def _process_datasets(code: str, namespace: dict[str, Any]) -> None:
