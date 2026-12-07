@@ -25,6 +25,12 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Annotators**: `sv.IconAnnotator` no longer draws black bars around icons without an alpha channel, such as JPEG or RGB PNG icons, whose aspect ratio differs from `icon_resolution_wh`. The padding added to keep the aspect ratio is now transparent, as it already was for icons with alpha. ([#3168](https://github.com/roboflow/supervision/pull/3168))
 
+- **Masks and key points**: `sv.joint_angles` now measures finite key points so far apart that their difference overflows `float64`, instead of returning `NaN` with a `RuntimeWarning`. `sv.JointAngleAnnotator` skips a joint whose position is outside the 32-bit pixel range and still draws the others. ([#3181](https://github.com/roboflow/supervision/pull/3181))
+
+- **Masks and key points**: `sv.JointAngleAnnotator` draws the plain number on OpenCV below 5, where the degree sign appeared as `??`. ([#3181](https://github.com/roboflow/supervision/pull/3181))
+
+- **Video and utilities**: Without OpenCV, a long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels, width plus height above 16,385) now decodes at 8 bits, and transparency keyed to a 16-bit RGB value can be lost. Keeping 16 bits for such images could take seconds each. ([#3181](https://github.com/roboflow/supervision/pull/3181))
+
 - **Video and utilities**: `sv.process_video` raises `ValueError` when the input and output paths refer to the same file, preserving the source video. ([#3165](https://github.com/roboflow/supervision/pull/3165))
 
 - **Video and utilities**: `sv.VideoSink.write_frame` now raises `ValueError` when a frame's shape does not match the sink's `video_info`, and `sv.process_video` reports it as a `RuntimeError`. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. ([#3161](https://github.com/roboflow/supervision/pull/3161))
