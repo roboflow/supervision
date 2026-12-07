@@ -140,7 +140,7 @@ On images of more than 16,384 pixels (the area of 128×128), `from_coco_rle` wit
 
 ## Parse Inference Results
 
-`Detections.from_inference` accepts a `compact_masks=True` flag. Image-sized RLE uses `CompactMask.from_coco_rle` with the detector boxes; RLE on a different grid uses the same method with `resize=True` and no boxes, which resizes the runs directly without decoding a dense image. For a different grid where any side of the RLE grid or of the image is above 32768 pixels, the parser instead decodes and resizes a dense mask, then compacts it full-frame:
+`Detections.from_inference` accepts a `compact_masks=True` flag. Image-sized RLE uses `CompactMask.from_coco_rle` with the detector boxes; RLE on a different grid uses the same method with `resize=True` and no boxes, which resizes the runs directly without decoding a dense image. When any side of the RLE grid or of the image is above 32768 pixels, whether or not the sizes match, the parser instead decodes a dense mask (resizing it if the grid differs), then compacts it full-frame:
 
 ```python
 import supervision as sv

@@ -201,6 +201,13 @@ class TestPadBoxes:
         with pytest.raises(TypeError, match="ufunc 'subtract' output"):
             _call(pad_boxes, boxes, *padding)
 
+    def test_raises_beyond_float64_range(self) -> None:
+        """Padding integer coordinates beyond float64 range raises OverflowError."""
+        boxes = np.array([[10, 20, 30, 40]])
+
+        with pytest.raises(OverflowError):
+            pad_boxes(boxes, 10**400)
+
 
 def _move_offset(dtype: str, label: str) -> npt.NDArray[np.integer]:
     """Choose asymmetric offsets, reaching a compatible integer limit for maxima."""
