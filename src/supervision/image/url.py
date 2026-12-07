@@ -75,7 +75,8 @@ def load_image_from_url(
         use_cache: If `True`, cache downloaded image bytes locally and reuse them
             on repeated calls. Defaults to `True`.
         cache_dir: Directory where downloaded image bytes are cached. If `None`,
-            uses the system temporary directory. Defaults to `None`.
+            uses `supervision/image-url/` under the system temporary directory.
+            Defaults to `None`.
         force_reload: If `True`, re-download the image and refresh the cache.
             Defaults to `False`.
 
