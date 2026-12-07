@@ -308,8 +308,13 @@ def resize_masks(
 
     Returns:
         Array of resized masks.
+
+    Raises:
+        ValueError: If either spatial dimension is zero.
     """
     height, width = masks.shape[1:]
+    if height == 0 or width == 0:
+        raise ValueError("Mask spatial dimensions must be positive.")
     longest = max(height, width)
     if max_dimension >= longest:
         return masks

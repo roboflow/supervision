@@ -207,6 +207,22 @@ class TestMaskROIHelpers:
 
 
 class TestResizeMasks:
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            pytest.param((1, 0, 4), id="empty-height"),
+            pytest.param((1, 4, 0), id="empty-width"),
+            pytest.param((1, 0, 0), id="empty-both-axes"),
+            pytest.param((1, 0, 641), id="empty-height-over-limit"),
+        ],
+    )
+    def test_rejects_empty_spatial_axes(self, shape: tuple[int, int, int]) -> None:
+        """Reject masks without pixels on either spatial axis."""
+        masks = np.zeros(shape, dtype=bool)
+
+        with pytest.raises(ValueError, match="spatial dimensions must be positive"):
+            resize_masks(masks)
+
     def test_does_not_upscale_small_masks(self) -> None:
         """Small masks keep their original dimensions and storage."""
         masks = np.zeros((2, 4, 5), dtype=bool)
