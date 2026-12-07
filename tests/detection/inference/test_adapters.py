@@ -551,15 +551,18 @@ def test_process_roboflow_result_compact_masks_match_dense_masks(
 
 def test_process_roboflow_result_compact_masks_crop_size_matched_rle_to_box() -> None:
     """Size-matched compact RLE drops foreground outside the detection box."""
-    mask = np.zeros((4, 4), dtype=bool)
+    mask = np.zeros((6, 6), dtype=bool)
     mask[1:3, 1:3] = True
-    mask[0, 0] = True
+    expected = mask.copy()
+    mask[0, 0] = mask[1, 5] = mask[5, 1] = True
     roboflow_result = _result(
         _pred(
             yx=(2.0, 2.0),
             size=(2.0, 2.0),
-            rle={"size": [4, 4], "counts": mask_to_rle(mask)},
-        )
+            rle={"size": [6, 6], "counts": mask_to_rle(mask)},
+        ),
+        img_w=6,
+        img_h=6,
     )
 
     dense_result = process_roboflow_result(roboflow_result=roboflow_result)
@@ -570,9 +573,8 @@ def test_process_roboflow_result_compact_masks_crop_size_matched_rle_to_box() ->
     assert isinstance(dense_result[3], np.ndarray)
     assert isinstance(compact_result[3], CompactMask)
     compact_mask = compact_result[3].to_dense()
-    assert dense_result[3].sum() == 5
-    assert compact_mask.sum() == 4
-    assert not compact_mask[0, 0, 0]
+    assert dense_result[3].sum() == 7
+    np.testing.assert_array_equal(compact_mask, expected[None])
 
 
 def test_process_roboflow_result_compact_masks_invalid_rle_is_box_only() -> None:
