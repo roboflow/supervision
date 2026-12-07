@@ -35,7 +35,7 @@ def _count_metrics(markexpr: str, root: Path, environment: dict[str, str]) -> in
         timeout=30,
     )
     stdout = completed.stdout.decode("utf-8", errors="replace")
-    match = re.search(r"^(no|\d+) tests? collected in ", stdout, re.MULTILINE)
+    match = re.search(r"^(no|\d+)(?:/\d+)? tests? collected ", stdout, re.MULTILINE)
     assert match, (
         f"Unexpected collection summary: {stdout.splitlines()[-1:]}\n"
         f"{completed.stderr!r}"
@@ -75,3 +75,16 @@ def test_marker_expression_controls_metrics_collection(
 
     assert count == expected
     assert expected_count == 0 or count > 0
+
+
+@pytest.mark.metrics
+def test_mixed_marker_expression_keeps_metrics_tests(
+    pytestconfig: pytest.Config,
+) -> None:
+    """Keep metrics paths when another marker decides which items match."""
+    environment = os.environ.copy()
+    environment.pop("PYTEST_ADDOPTS", None)
+
+    count = _count_metrics("metrics and skipif", pytestconfig.rootpath, environment)
+
+    assert count > 0
