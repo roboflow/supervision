@@ -1105,6 +1105,49 @@ class TestAsPascalVocMaskWithDisconnectedParts:
         actual = [box.findtext(tag) for tag in ("xmin", "ymin", "xmax", "ymax")]
         assert actual == ["71", "11", "111", "91"]
 
+    def test_area_filter_applies_to_each_mask_part(self) -> None:
+        """Small parts survive and an oversized part is dropped on its own."""
+        mask = np.zeros((1, 20, 20), dtype=bool)
+        mask[0, 2:7, 2:7] = True
+        mask[0, 12:17, 12:17] = True
+        mask[0, 2:10, 10:18] = True
+        detections = _create_detections(xyxy=[[2, 2, 18, 17]], class_id=[0], mask=mask)
+
+        xml_string = detections_to_pascal_voc(
+            detections,
+            classes=["person"],
+            filename="image.png",
+            image_shape=(20, 20, 3),
+            max_image_area_percentage=0.06,
+        )
+
+        objects = ElementTree.fromstring(xml_string).findall("object")
+        assert len(objects) == 1
+        assert len(objects[0].findall("polygon")) == 2
+
+    def test_omits_single_pixel_part(self) -> None:
+        """A disconnected single pixel is omitted when a square yields a polygon."""
+        mask = np.zeros((1, 20, 20), dtype=bool)
+        mask[0, 2:8, 2:8] = True
+        mask[0, 15, 15] = True
+        detections = _create_detections(xyxy=[[2, 2, 16, 16]], class_id=[0], mask=mask)
+
+        xml_string = detections_to_pascal_voc(
+            detections,
+            classes=["person"],
+            filename="image.png",
+            image_shape=(20, 20, 3),
+        )
+
+        objects = ElementTree.fromstring(xml_string).findall("object")
+        assert len(objects) == 1
+        polygons = objects[0].findall("polygon")
+        assert len(polygons) == 1
+        np.testing.assert_array_equal(
+            np.unique(parse_polygon_points(polygons[0]) - 1, axis=0),
+            np.array([[2, 2], [2, 7], [7, 2], [7, 7]]),
+        )
+
     def test_round_trip_keeps_one_instance(self, tmp_path: Path) -> None:
         """A mask with two disconnected parts reloads as one detection."""
         image_path = str(tmp_path / "source" / "occluded.png")
