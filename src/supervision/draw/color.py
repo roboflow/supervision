@@ -126,6 +126,11 @@ class Color:
         Returns:
             An instance representing the color.
 
+        Raises:
+            ValueError: If `color_hex` has more than one leading `#`, a character
+                that is not a hexadecimal digit, or a length other than 3, 4, 6 or
+                8 digits.
+
         Example:
             ```pycon
             >>> import supervision as sv
@@ -460,6 +465,10 @@ class ColorPalette:
 
         Returns:
             A ColorPalette instance.
+
+        Raises:
+            ValueError: If a string in `color_hex_list` is not a valid hex color, as
+                for :meth:`~supervision.draw.color.Color.from_hex`.
 
         Example:
             ```pycon

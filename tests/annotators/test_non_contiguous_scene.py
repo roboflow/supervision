@@ -2,6 +2,7 @@ import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import numpy.typing as npt
@@ -259,6 +260,18 @@ class TestAnnotateViewWithoutFrameCopy:
         # A frame copy by the decorator would add `view.nbytes`; allow a tenth as slack.
         assert view_peak <= contiguous_peak + opencv_input_copy + view.nbytes // 10
 
+    @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="Checks OpenCV blend input")
+    def test_background_overlay_blends_view_without_decorator_copy(self) -> None:
+        """The background overlay passes the original view to OpenCV's blend."""
+        view = np.zeros((64, 96, 3), dtype=np.uint8)[..., ::-1]
+        annotator = sv.BackgroundOverlayAnnotator()
+        detections = _two_boxes()
+
+        with patch.object(cv2, "addWeighted", wraps=cv2.addWeighted) as blend:
+            annotator.annotate(view, detections)
+
+        assert np.shares_memory(blend.call_args.args[0], view)
+
 
 REGION_DRAWING_ANNOTATORS = [
     pytest.param(sv.BoxAnnotator, id="box"),
@@ -504,7 +517,8 @@ class TestAnnotateTouchedRegion:
     def test_overlapping_view_is_rejected_without_detections(
         self, make_annotator: Callable[[], BaseAnnotator]
     ) -> None:
-        """A view whose rows overlap is rejected even when nothing would be drawn."""
+        """A view OpenCV must copy whose rows overlap is rejected even when nothing
+        would be drawn."""
         # given
         parent = np.zeros(128, dtype=np.uint8)
         view = np.lib.stride_tricks.as_strided(
@@ -514,6 +528,22 @@ class TestAnnotateTouchedRegion:
         # when / then
         with pytest.raises(ValueError, match="overlapping"):
             _annotate(make_annotator(), view, sv.Detections.empty())
+
+    @pytest.mark.parametrize("make_annotator", REGION_DRAWING_ANNOTATORS)
+    def test_packed_overlapping_rows_are_drawn_without_rejection(
+        self, make_annotator: Callable[[], BaseAnnotator]
+    ) -> None:
+        """Overlapping rows with packed pixels can reach OpenCV directly."""
+        parent = np.zeros(128, dtype=np.uint8)
+        view = np.lib.stride_tricks.as_strided(
+            parent, shape=(15, 15, 3), strides=(4, 3, 1)
+        )
+        annotator = make_annotator()
+        detections = sv.Detections.empty()
+
+        _annotate(annotator, view, detections)
+
+        assert not parent.any()
 
 
 LATE_FAILURES = [
@@ -641,12 +671,15 @@ class TestAnnotateViewLateFailure:
         parent = np.zeros((64, 64, 3), dtype=np.uint8)
         rectangle = cv2.rectangle
         region_draws = []
+        written_before_failure = False
 
         def fail_on_second_region(*args: Any, **kwargs: Any) -> Any:
             """Draw like OpenCV, but fail on the second region draw."""
+            nonlocal written_before_failure
             image = kwargs["img"] if "img" in kwargs else args[0]
             region_draws.append(image.shape)
             if len(region_draws) == 2:
+                written_before_failure = bool(parent.any())
                 raise MemoryError("injected")
             return rectangle(*args, **kwargs)
 
@@ -658,6 +691,8 @@ class TestAnnotateViewLateFailure:
                 parent[..., ::-1], _two_boxes(class_id=np.array([0, 1]))
             )
         assert len(region_draws) == 2
+        assert written_before_failure
+        assert all(shape[:2] != (64, 64) for shape in region_draws)
         assert not parent.any()
 
     @pytest.mark.parametrize(("fields", "kwargs", "message"), LATE_FAILURES)

@@ -794,9 +794,11 @@ class MaskAnnotator(BaseAnnotator):
             >>> import numpy as np
             >>> import supervision as sv
             >>> image = np.zeros((100, 100, 3), dtype=np.uint8)
+            >>> mask = np.zeros((1, 100, 100), dtype=bool)
+            >>> mask[0, 20:81, 20:81] = True
             >>> detections = sv.Detections(
             ...     xyxy=np.array([[20, 20, 80, 80]]),
-            ...     mask=np.zeros((1, 100, 100), dtype=bool),
+            ...     mask=mask,
             ...     class_id=np.array([0])
             ... )
             >>> mask_annotator = sv.MaskAnnotator()
@@ -914,8 +916,11 @@ class PolygonAnnotator(BaseAnnotator):
             >>> import numpy as np
             >>> import supervision as sv
             >>> image = np.zeros((100, 100, 3), dtype=np.uint8)
+            >>> mask = np.zeros((1, 100, 100), dtype=bool)
+            >>> mask[0, 20:81, 20:81] = True
             >>> detections = sv.Detections(
             ...     xyxy=np.array([[20, 20, 80, 80]]),
+            ...     mask=mask,
             ...     class_id=np.array([0])
             ... )
             >>> polygon_annotator = sv.PolygonAnnotator()
@@ -1168,9 +1173,11 @@ class HaloAnnotator(BaseAnnotator):
             >>> import numpy as np
             >>> import supervision as sv
             >>> image = np.zeros((100, 100, 3), dtype=np.uint8)
+            >>> mask = np.zeros((1, 100, 100), dtype=bool)
+            >>> mask[0, 20:81, 20:81] = True
             >>> detections = sv.Detections(
             ...     xyxy=np.array([[20, 20, 80, 80]]),
-            ...     mask=np.zeros((1, 100, 100), dtype=bool),
+            ...     mask=mask,
             ...     class_id=np.array([0])
             ... )
             >>> halo_annotator = sv.HaloAnnotator()
@@ -3117,8 +3124,12 @@ class HeatMapAnnotator(BaseAnnotator):
                 or `PIL.Image.Image`)
 
         Note:
-            When `detections` is empty or no heat has accumulated yet, the
-            scene is returned unchanged without raising a ``RuntimeWarning``.
+            When no heat has accumulated at the scene's resolution, the scene is
+            returned unchanged without raising a ``RuntimeWarning``. An empty
+            `detections` adds no heat but still blends the heat accumulated from
+            earlier frames of the same resolution. Call
+            :meth:`~supervision.annotators.core.HeatMapAnnotator.reset` first to
+            discard it.
 
         Examples:
             ```python
