@@ -700,7 +700,7 @@ class TestIconAnnotator:
         icon = np.zeros((16, 16, 4), dtype=np.uint8)
         icon[4:12, 4:12] = (255, 0, 0, 255)
         icon_path = tmp_path / "icon.png"
-        Image.fromarray(icon[..., [2, 1, 0, 3]], mode="RGBA").save(icon_path)
+        Image.fromarray(icon[..., [2, 1, 0, 3]]).save(icon_path)
         detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
         annotator = IconAnnotator(icon_resolution_wh=(16, 16))
         expected = annotator.annotate(
