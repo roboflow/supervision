@@ -23,7 +23,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Video and utilities**: `sv.process_video` raises `ValueError` when the input and output paths refer to the same file, preserving the source video. ([#3165](https://github.com/roboflow/supervision/pull/3165))
 
-- **Video and utilities**: `sv.JSONSink` keeps every item of `list` and `tuple` subclasses whose slicing differs from iteration when it replaces `NaN` or infinite values with `null`. Items before the first replaced value could be lost.
+- **Video and utilities**: `sv.JSONSink` keeps every item of `list` and `tuple` subclasses whose slicing differs from iteration when it replaces `NaN` or infinite values with `null`. Items before the first replaced value could be lost. ([#3182](https://github.com/roboflow/supervision/pull/3182))
 
 - **Video and utilities**: `sv.VideoSink.write_frame` now raises `ValueError` when a frame's shape does not match the sink's `video_info`, and `sv.process_video` reports it as a `RuntimeError`. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. ([#3161](https://github.com/roboflow/supervision/pull/3161))
 
