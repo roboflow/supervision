@@ -343,11 +343,15 @@ def detections_to_labelme_shapes(
 
     Returns:
         A list of LabelMe shape dicts ready to embed in a ``.json`` annotation.
+        Empty detections give an empty list.
 
     Raises:
-        ValueError: If ``detections.class_id`` is ``None``.
+        ValueError: If ``detections`` is non-empty and ``detections.class_id`` is
+            ``None``.
         ValueError: If any ``class_id`` value is out of range for ``classes``.
     """
+    if len(detections) == 0:
+        return []
     class_ids = detections.class_id
     if class_ids is None:
         raise ValueError(
