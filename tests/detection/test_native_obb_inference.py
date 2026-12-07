@@ -1,3 +1,5 @@
+"""Test native Inference oriented boxes and their compatibility fallbacks."""
+
 import math
 from typing import Any
 
@@ -44,6 +46,22 @@ def _response() -> dict[str, Any]:
             },
         ],
     }
+
+
+@pytest.fixture
+def native_response_with_boxes() -> dict[str, Any]:
+    """Provide native rows with distinct ordinary box coordinates."""
+    response = _response()
+    response["predictions"][0].update(x=50.0, y=40.0, width=20.0, height=10.0)
+    response["predictions"][1].update(x=30.0, y=20.0, width=8.0, height=4.0)
+    return response
+
+
+def _ordinary_detections(response: dict[str, Any]) -> sv.Detections:
+    """Parse the same payload through the ordinary Inference path."""
+    ordinary_response = response.copy()
+    del ordinary_response[CLASS_HEADING_METADATA_FIELD]
+    return sv.Detections.from_inference(ordinary_response)
 
 
 _CLASS_IDS = {"plane": 7, "stone": 8}
@@ -234,16 +252,45 @@ class TestNativeOBBInference:
             == response["class_heading"]
         )
 
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
     @pytest.mark.parametrize(
         "field",
-        ["heading", "obb", "detection_id", "class", "class_id", "confidence"],
+        [
+            pytest.param("heading", id="missing-heading"),
+            pytest.param("obb", id="missing-obb"),
+            pytest.param("detection_id", id="missing-detection-id"),
+        ],
     )
-    def test_rejects_missing_native_field(self, field: str) -> None:
-        """A required native prediction field is rejected naming that field."""
-        response = _response()
+    def test_falls_back_when_native_field_is_missing(
+        self, native_response_with_boxes: dict[str, Any], field: str
+    ) -> None:
+        """A missing native-only field leaves the ordinary boxes and data."""
+        response = native_response_with_boxes
+        del response["predictions"][0][field]
+        expected = _ordinary_detections(response)
+
+        detections = sv.Detections.from_inference(response)
+
+        assert detections == expected
+        np.testing.assert_array_equal(
+            detections.xyxy, [[40.0, 35.0, 60.0, 45.0], [26.0, 18.0, 34.0, 22.0]]
+        )
+        assert detections.data.keys() == {CLASS_NAME_DATA_FIELD}
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize("field", ["class", "class_id", "confidence"])
+    def test_propagates_ordinary_error_when_required_field_is_missing(
+        self, native_response_with_boxes: dict[str, Any], field: str
+    ) -> None:
+        """Fields required by both parsers still trigger the ordinary KeyError."""
+        response = native_response_with_boxes
         del response["predictions"][0][field]
 
-        with pytest.raises(ValueError, match=rf"(?i){field}"):
+        with pytest.raises(KeyError, match=rf"^'{field}'$"):
             sv.Detections.from_inference(response)
 
     @pytest.mark.filterwarnings(
@@ -297,101 +344,83 @@ class TestNativeOBBInference:
         assert len(detections) == len(response["predictions"])
         assert IMAGE_DIMENSIONS_METADATA_FIELD not in detections.metadata
 
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
     @pytest.mark.parametrize(
-        "capabilities",
+        ("field", "value"),
         [
-            None,
-            pytest.param([True], id="non-mapping"),
-            pytest.param({"plane": True, "stone": 1}, id="non-boolean-capability"),
-            pytest.param({"plane": True, 7: False}, id="non-string-class-name"),
-            pytest.param({"stone": False}, id="missing-predicted-class"),
-            pytest.param({"plane": False}, id="contradictory-heading"),
+            pytest.param("class_heading", None, id="null-class-heading"),
+            pytest.param("class_heading", [True], id="non-dict-class-heading"),
+            pytest.param(
+                "class_heading",
+                {"plane": True, "stone": 1},
+                id="non-boolean-capability",
+            ),
+            pytest.param(
+                "class_heading", {"plane": True, 7: False}, id="non-string-class-name"
+            ),
+            pytest.param(
+                "class_heading", {"stone": False}, id="missing-predicted-class"
+            ),
+            pytest.param("class_heading", {"plane": False}, id="contradictory-heading"),
+            pytest.param(
+                "image", {"width": "101", "height": 79}, id="non-integer-image-width"
+            ),
         ],
     )
-    def test_rejects_invalid_frozen_capabilities(self, capabilities: Any) -> None:
-        """Native predictions require an explicit, matching boolean class policy."""
-        response = _response()
-        response["class_heading"] = capabilities
-
-        with pytest.raises(ValueError, match=r"frozen class|class capability"):
-            sv.Detections.from_inference(response)
-
-    @pytest.mark.parametrize(
-        ("field", "value", "message"),
-        [
-            pytest.param(
-                "obb", [40, 30, 0, 20, 0], "positive ordered sides", id="zero-width"
-            ),
-            pytest.param(
-                "obb",
-                [40, 30, 12, -20, 0],
-                "positive ordered sides",
-                id="negative-height",
-            ),
-            pytest.param(
-                "obb", [math.nan, 30, 12, 20, 0], "must be finite", id="nan-center"
-            ),
-            pytest.param(
-                "obb", [40, 30, 12, 20, math.inf], "must be finite", id="infinite-angle"
-            ),
-            pytest.param(
-                "obb", [40, 30, 12, 20], r"require \[cx", id="incomplete-tuple"
-            ),
-            pytest.param(
-                "obb",
-                [40, 30, 12, 20, 0] * 2,
-                "positive ordered sides",
-                id="extra-tuple",
-            ),
-            pytest.param(
-                "confidence", math.nan, "confidence must be finite", id="nan-confidence"
-            ),
-            pytest.param(
-                "confidence",
-                math.inf,
-                "confidence must be finite",
-                id="infinite-confidence",
-            ),
-            pytest.param(
-                "confidence",
-                -0.1,
-                "confidence must be finite",
-                id="negative-confidence",
-            ),
-            pytest.param(
-                "confidence",
-                1.1,
-                "confidence must be finite",
-                id="confidence-above-one",
-            ),
-            pytest.param("heading", 1, "class capability", id="non-boolean-heading"),
-            pytest.param(
-                "detection_id", "", "stable detection_id", id="empty-identity"
-            ),
-            pytest.param("class_id", 7.9, "class_id", id="non-integral-class-id"),
-            pytest.param("class_id", True, "class_id", id="boolean-class-id"),
-        ],
-    )
-    def test_rejects_malformed_native_prediction(
-        self, field: str, value: Any, message: str
+    def test_falls_back_when_native_response_field_is_invalid(
+        self, native_response_with_boxes: dict[str, Any], field: str, value: Any
     ) -> None:
-        """Malformed rows fail at the adapter instead of losing native semantics."""
-        response = _response()
-        response["predictions"][0][field] = value
-        if field == "obb":
-            response["predictions"] = response["predictions"][:1]
+        """Invalid native response metadata leaves ordinary detections."""
+        response = native_response_with_boxes
+        response[field] = value
+        expected = _ordinary_detections(response)
 
-        with pytest.raises(ValueError, match=message):
-            sv.Detections.from_inference(response)
+        detections = sv.Detections.from_inference(response)
 
-    def test_rejects_class_id_with_conflicting_class_names(self) -> None:
-        """One class_id naming two different classes is ambiguous and rejected."""
-        response = _response()
-        response["predictions"][1]["class"] = "stone"
-        response["predictions"][1]["heading"] = False
+        assert detections == expected
 
-        with pytest.raises(ValueError, match="class_id"):
-            sv.Detections.from_inference(response)
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            pytest.param({"obb": [40, 30, 0, 20, 0]}, id="zero-width"),
+            pytest.param({"obb": [40, 30, 12, -20, 0]}, id="negative-height"),
+            pytest.param({"obb": [math.nan, 30, 12, 20, 0]}, id="nan-center"),
+            pytest.param({"obb": [40, 30, 12, 20, math.inf]}, id="infinite-angle"),
+            pytest.param({"obb": [40, 30, 12, 20]}, id="incomplete-tuple"),
+            pytest.param({"obb": [40, 30, 12, 20, 0] * 2}, id="extra-tuple"),
+            pytest.param({"confidence": math.nan}, id="nan-confidence"),
+            pytest.param({"confidence": math.inf}, id="infinite-confidence"),
+            pytest.param({"confidence": -0.1}, id="negative-confidence"),
+            pytest.param({"confidence": 1.1}, id="confidence-above-one"),
+            pytest.param({"heading": 1}, id="non-boolean-heading"),
+            pytest.param({"detection_id": ""}, id="empty-identity"),
+            pytest.param({"class_id": 7.9}, id="non-integral-class-id"),
+            pytest.param({"class_id": True}, id="boolean-class-id"),
+            pytest.param(
+                {"class": "stone", "heading": False}, id="conflicting-class-id"
+            ),
+        ],
+    )
+    def test_falls_back_when_native_prediction_is_invalid(
+        self, native_response_with_boxes: dict[str, Any], overrides: dict[str, Any]
+    ) -> None:
+        """A malformed native row falls back for the entire response."""
+        response = native_response_with_boxes
+        response["predictions"][0].update(overrides)
+        expected = _ordinary_detections(response)
+
+        detections = sv.Detections.from_inference(response)
+
+        np.testing.assert_array_equal(detections.xyxy, expected.xyxy)
+        np.testing.assert_array_equal(detections.class_id, expected.class_id)
+        np.testing.assert_array_equal(detections.confidence, expected.confidence)
+        np.testing.assert_equal(detections.data, expected.data)
+        assert detections.metadata == expected.metadata
 
     @pytest.mark.parametrize(
         "tracker_ids",

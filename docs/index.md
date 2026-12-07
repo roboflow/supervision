@@ -31,19 +31,21 @@ With Supervision you can annotate images and video with bounding boxes, masks, a
 
 !!! example "Quick Example"
 
+    This example also needs RF-DETR. Install it with `pip install rfdetr`.
+
     ```python
-    import cv2
+    from PIL import Image
     import supervision as sv
     from rfdetr import RFDETRMedium
 
     model = RFDETRMedium()
-    image = cv2.imread("image.jpg")
-    detections = model.predict(image[:, :, ::-1])
+    image = Image.open("image.jpg").convert("RGB")
+    detections = model.predict(image)
 
     box_annotator = sv.BoxAnnotator()
     label_annotator = sv.LabelAnnotator()
 
-    annotated_image = box_annotator.annotate(scene=image, detections=detections)
+    annotated_image = box_annotator.annotate(scene=image.copy(), detections=detections)
     annotated_image = label_annotator.annotate(scene=annotated_image, detections=detections)
     ```
 

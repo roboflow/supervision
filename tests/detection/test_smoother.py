@@ -9,6 +9,7 @@ from numpy.testing import assert_allclose
 
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.smoother import DetectionsSmoother
 from supervision.utils.internal import SupervisionWarnings
 
@@ -243,6 +244,52 @@ class TestDetectionsSmoother:
             )
         else:
             assert result.mask is None
+
+    def test_get_smoothed_detections_keeps_latest_mask_outside_averaged_box(
+        self,
+    ) -> None:
+        """Keep the moved track's full mask when another track has a compact mask."""
+        smoother = DetectionsSmoother(length=3)
+        initial_mask = np.zeros((1, 64, 64), dtype=bool)
+        initial_mask[0, :10, :10] = True
+        latest_mask = np.zeros_like(initial_mask)
+        latest_mask[0, 50:60, 50:60] = True
+        compact_dense = np.zeros_like(initial_mask)
+        compact_dense[0, 10:20, 10:20] = True
+        compact_box = np.array([[10, 10, 19, 19]], dtype=np.float32)
+        moving_track_id = np.array([1])
+        smoother.update_with_detections(
+            Detections(
+                xyxy=np.array([[0, 0, 9, 9]], dtype=np.float32),
+                mask=initial_mask,
+                tracker_id=moving_track_id,
+            )
+        )
+        smoother.update_with_detections(
+            Detections(
+                xyxy=np.array([[50, 50, 59, 59]], dtype=np.float32),
+                mask=latest_mask,
+                tracker_id=moving_track_id,
+            )
+        )
+        smoother.update_with_detections(
+            Detections(
+                xyxy=compact_box,
+                mask=CompactMask.from_dense(compact_dense, compact_box, (64, 64)),
+                tracker_id=np.array([2]),
+            )
+        )
+
+        result = smoother.get_smoothed_detections()
+
+        assert result.tracker_id is not None
+        np.testing.assert_array_equal(np.sort(result.tracker_id), [1, 2])
+        moving = result.tracker_id == 1
+        assert_allclose(result.xyxy[moving], [[25, 25, 34, 34]])
+        assert isinstance(result.mask, CompactMask)
+        track_mask = result.mask[moving].to_dense()
+        np.testing.assert_array_equal(track_mask, latest_mask)
+        assert np.count_nonzero(track_mask) == 100
 
     def test_untracked_frame_after_reset_leaves_no_tracks(self) -> None:
         """An untracked frame after `reset` does not resurrect any cached track."""

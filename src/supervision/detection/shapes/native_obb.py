@@ -19,19 +19,27 @@ from supervision.detection.inference.adapters import _all_present_or_none
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
 from supervision.utils.internal import warn_deprecated
 
+_NativeOBBResult = tuple[
+    npt.NDArray[np.float64],
+    npt.NDArray[np.float64],
+    npt.NDArray[np.int64],
+    npt.NDArray[np.int64] | None,
+    _DetectionDataType,
+    _MetadataType,
+]
+
 
 def _is_native_obb_result(result: Mapping[str, Any]) -> bool:
-    """Tell whether a response must be parsed as native oriented boxes.
+    """Tell whether to attempt native oriented-box parsing.
 
     An `oriented-object-detection` response without a `class_heading` key keeps the
-    ordinary parser it used before native parsing existed, with a warning. A response
-    that carries the key is held to the full native contract.
+    ordinary parser it used before native parsing existed, with a warning.
 
     Args:
         result: Inference response to classify.
 
     Returns:
-        Whether the response requires native oriented-box parsing.
+        Whether to validate and parse the response as native oriented boxes.
 
     Example:
         ```pycon
@@ -236,16 +244,7 @@ def _native_image_dimensions(image: Any) -> list[int]:
     return dimensions
 
 
-def _parse_native_obb_result(
-    result: dict[str, Any],
-) -> tuple[
-    npt.NDArray[np.float64],
-    npt.NDArray[np.float64],
-    npt.NDArray[np.int64],
-    npt.NDArray[np.int64] | None,
-    _DetectionDataType,
-    _MetadataType,
-]:
+def _parse_native_obb_result(result: dict[str, Any]) -> _NativeOBBResult:
     """Validate frozen semantics and derive float corners from native image tuples.
 
     Every malformed field raises `ValueError` naming that field. Tracker ids are kept
@@ -276,3 +275,27 @@ def _parse_native_obb_result(
             result["image"]
         )
     return bounds, confidence, class_id, tracker_id, data, metadata
+
+
+def _try_parse_native_obb_result(result: dict[str, Any]) -> _NativeOBBResult | None:
+    """Return native arrays and metadata, or warn on invalid data before fallback.
+
+    Example:
+        ```pycon
+        >>> _try_parse_native_obb_result({"task_type": "object-detection"}) is None
+        True
+
+        ```
+    """
+    if not _is_native_obb_result(result):
+        return None
+    try:
+        return _parse_native_obb_result(result)
+    except ValueError as error:
+        warn_deprecated(
+            "The `oriented-object-detection` response failed native oriented-box "
+            "validation and is parsed as ordinary detections without ordered "
+            "corners or headings. This fallback is deprecated in `0.33.0` and "
+            f"will raise `ValueError` from `0.36.0`. Original error: {error}"
+        )
+    return None
