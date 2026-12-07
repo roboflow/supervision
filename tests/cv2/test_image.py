@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import io
 import platform
+import zlib
 from collections.abc import Callable
 from fractions import Fraction
 from pathlib import Path
@@ -778,7 +779,7 @@ def test_fallback_imread_unchanged_converts_cmyk_like_opencv(
     image_path = tmp_path / f"image{suffix}"
     rng = np.random.default_rng(0)
     cmyk = rng.integers(0, 256, size=(8, 8, 4), dtype=np.uint8)
-    Image.fromarray(cmyk, mode="CMYK").save(image_path)
+    Image.frombytes("CMYK", (8, 8), cmyk.tobytes()).save(image_path)
 
     actual = _imread(str(image_path), _IMREAD_UNCHANGED)
     expected = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
@@ -796,7 +797,7 @@ def test_fallback_imread_unchanged_expands_palette_with_alpha_like_opencv(
     rgba = np.zeros((4, 4, 4), dtype=np.uint8)
     rgba[..., :3] = (200, 30, 90)
     rgba[:2, :, 3] = 255
-    Image.fromarray(rgba, mode="RGBA").convert("PA").save(image_path)
+    Image.fromarray(rgba).convert("PA").save(image_path)
 
     actual = _imread(str(image_path), _IMREAD_UNCHANGED)
     expected = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
@@ -835,6 +836,65 @@ def test_fallback_imdecode_returns_none_for_invalid_bytes() -> None:
     invalid = np.frombuffer(b"not an image", dtype=np.uint8)
 
     assert _imdecode(invalid, _IMREAD_COLOR) is None
+
+
+def _png_with_up_filter(data: bytes) -> bytes:
+    """Mark the first scanline `Up`, which keeps its pixels but needs unfiltering."""
+    start = data.index(b"IDAT") - 4
+    length = int.from_bytes(data[start : start + 4], "big")
+    scanlines = zlib.decompress(data[start + 8 : start + 8 + length])
+    payload = zlib.compress(b"\x02" + scanlines[1:])
+    chunk = len(payload).to_bytes(4, "big") + b"IDAT" + payload
+    chunk += zlib.crc32(b"IDAT" + payload).to_bytes(4, "big")
+    return data[:start] + chunk + data[start + 12 + length :]
+
+
+@pytest.mark.parametrize(
+    ("height", "width"),
+    [pytest.param(1, 20_000, id="wide"), pytest.param(20_000, 1, id="tall")],
+)
+def test_fallback_imdecode_reduces_thin_sixteen_bit_png_to_eight_bits(
+    height: int, width: int
+) -> None:
+    """A long, thin, filtered 16-bit color PNG decodes with only its high bytes."""
+    pixel = np.array([0x1234, 0x5678, 0x9ABC], dtype=np.uint16)
+    image = np.broadcast_to(pixel, (height, width, 3))
+    success, encoded = _imencode(".png", image)
+    assert success
+    assert encoded is not None
+    filtered = np.frombuffer(_png_with_up_filter(encoded.tobytes()), dtype=np.uint8)
+
+    decoded = _imdecode(filtered, _IMREAD_UNCHANGED)
+
+    assert decoded is not None
+    assert decoded.dtype == np.uint8
+    np.testing.assert_array_equal(decoded, (image >> 8).astype(np.uint8))
+
+
+@pytest.mark.parametrize(
+    ("height", "width", "is_filtered"),
+    [
+        pytest.param(1, 20_000, False, id="thin-unfiltered"),
+        pytest.param(256, 16_200, True, id="large-filtered"),
+    ],
+)
+def test_fallback_imdecode_keeps_sixteen_bits_when_unfiltering_is_cheap(
+    height: int, width: int, is_filtered: bool
+) -> None:
+    """Size alone does not reduce a 16-bit color PNG to 8 bits."""
+    pixel = np.array([0x1234, 0x5678, 0x9ABC], dtype=np.uint16)
+    image = np.broadcast_to(pixel, (height, width, 3))
+    success, encoded = _imencode(".png", image)
+    assert success
+    assert encoded is not None
+    data = encoded.tobytes()
+    if is_filtered:
+        data = _png_with_up_filter(data)
+
+    decoded = _imdecode(np.frombuffer(data, dtype=np.uint8), _IMREAD_UNCHANGED)
+
+    assert decoded is not None
+    np.testing.assert_array_equal(decoded, image)
 
 
 def test_fallback_imencode_reports_failure_for_unknown_extension() -> None:

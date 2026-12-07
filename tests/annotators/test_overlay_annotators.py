@@ -270,11 +270,6 @@ class TestHeatMapAnnotator:
             id="pixelate-zero-area-box",
         ),
         pytest.param(CropAnnotator, Detections.empty(), id="crop-empty"),
-        pytest.param(
-            BackgroundOverlayAnnotator,
-            Detections.empty(),
-            id="background-overlay-empty",
-        ),
     ],
 )
 def test_nothing_to_draw_leaves_scene_unchanged(
@@ -700,7 +695,7 @@ class TestIconAnnotator:
         icon = np.zeros((16, 16, 4), dtype=np.uint8)
         icon[4:12, 4:12] = (255, 0, 0, 255)
         icon_path = tmp_path / "icon.png"
-        Image.fromarray(icon[..., [2, 1, 0, 3]], mode="RGBA").save(icon_path)
+        Image.fromarray(icon[..., [2, 1, 0, 3]]).save(icon_path)
         detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
         annotator = IconAnnotator(icon_resolution_wh=(16, 16))
         expected = annotator.annotate(
@@ -974,6 +969,16 @@ class TestSingleChannelOverlayAnnotators:
 
 class TestBackgroundOverlayAnnotator:
     """Tests for BackgroundOverlayAnnotator class."""
+
+    def test_background_overlay_without_detections_dims_whole_scene(self) -> None:
+        """Without detections, the default overlay dims every pixel."""
+        scene = np.full((100, 100, 3), 100, dtype=np.uint8)
+        annotator = BackgroundOverlayAnnotator()
+        detections = Detections.empty()
+
+        result = annotator.annotate(scene.copy(), detections)
+
+        assert (result == 50).all()
 
     def test_blends_higher_rank_single_channel_scene_without_opencv(self) -> None:
         """Preserve the fallback's blue-channel blend for higher-rank scenes."""

@@ -104,8 +104,9 @@ def merge_data(
 def metadata_values_equal(value_a: Any, value_b: Any) -> bool:
     """Check whether two metadata values can merge into one.
 
-    The predicate is total: any value type may be passed, and comparisons that a
-    type does not support resolve to `False` rather than propagating an exception.
+    Any value type may be passed. For non-array operands, comparisons that raise
+    `ValueError`, `RuntimeError` or `TypeError` resolve to `False`. Other
+    exceptions propagate.
 
     Args:
         value_a, value_b: The metadata values to compare.

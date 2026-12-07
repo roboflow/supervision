@@ -34,6 +34,20 @@ def test_fallback_add_weighted_uint8_lut_matches_reference_across_strips(
     np.testing.assert_array_equal(actual, expected)
 
 
+def test_eligible_uint8_blends_build_then_reuse_lut() -> None:
+    """Two eligible blends with the same weights build and share one LUT."""
+    source = np.full((150, 160, 3), 5, dtype=np.uint8)
+    other = np.full_like(source, 3)
+    _uint8_add_weighted_lut.cache_clear()
+
+    _add_weighted(source, 0.35, other, 0.65, 0.0)
+    _add_weighted(source, 0.35, other, 0.65, 0.0)
+
+    info = _uint8_add_weighted_lut.cache_info()
+    assert info.misses == 1
+    assert info.hits == 1
+
+
 @pytest.mark.parametrize("dtype", [np.uint8, np.float32])
 def test_fallback_add_weighted_handles_shifted_overlapping_dst(
     dtype: type[np.generic],

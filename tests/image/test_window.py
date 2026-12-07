@@ -130,8 +130,8 @@ class TestImageWindowShow:
         with pytest.raises(exc_type, match=match):
             window.show(array)
 
-    def test_show_creates_window_and_updates(self) -> None:
-        """Show() creates a Tk window, sets the PhotoImage, and calls update."""
+    def test_show_redraws_existing_window(self) -> None:
+        """Show() sets the label's PhotoImage and refreshes the open Tk window."""
         window = ImageWindow("preview")
         mock_root = MagicMock()
         mock_label = MagicMock()

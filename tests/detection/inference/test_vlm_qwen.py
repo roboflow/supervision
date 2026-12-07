@@ -1,8 +1,10 @@
 """Tests for the Qwen VLM connectors."""
 
 import json
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import nullcontext as does_not_raise
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -393,6 +395,18 @@ class TestQwenTextBeforeFence:
 
 
 @pytest.mark.parametrize(
+    "parse",
+    [
+        pytest.param(
+            partial(
+                from_qwen_2_5_vl, input_wh=(1000, 1000), resolution_wh=(1000, 1000)
+            ),
+            id="qwen-2.5",
+        ),
+        pytest.param(partial(from_qwen_3_vl, resolution_wh=(1000, 1000)), id="qwen-3"),
+    ],
+)
+@pytest.mark.parametrize(
     ("result", "label"),
     [
         pytest.param(
@@ -441,15 +455,16 @@ class TestQwenTextBeforeFence:
         ),
     ],
 )
-def test_qwen_unrelated_fences_preserves_detection(result: str, label: str) -> None:
-    """Return the detection and complete label for both Qwen parsers."""
-    boxes_2, _, names_2 = from_qwen_2_5_vl(result, (1000, 1000), (1000, 1000))
-    boxes_3, _, names_3 = from_qwen_3_vl(result, (1000, 1000))
+def test_qwen_unrelated_fences_preserves_detection(
+    result: str,
+    label: str,
+    parse: Callable[[str], tuple[np.ndarray, np.ndarray | None, np.ndarray]],
+) -> None:
+    """Return the detection and complete label for each Qwen parser."""
+    boxes, _, names = parse(result)
 
-    np.testing.assert_allclose(boxes_2, [[1, 2, 3, 4]])
-    np.testing.assert_array_equal(names_2, [label])
-    np.testing.assert_allclose(boxes_3, [[1, 2, 3, 4]])
-    np.testing.assert_array_equal(names_3, [label])
+    np.testing.assert_allclose(boxes, [[1, 2, 3, 4]])
+    np.testing.assert_array_equal(names, [label])
 
 
 QWEN_CAT_JSON = '{"bbox_2d": [100, 200, 300, 400], "label": "cat"}'

@@ -415,6 +415,9 @@ def test_hex_to_rgba_valid(
         pytest.param("##FFF", id="short-form-multiple-prefixes"),
         pytest.param("1234567", id="seven-digits"),
         pytest.param("##000000", id="multiple-prefixes"),
+        pytest.param("#-10000", id="signed-channel"),
+        pytest.param("#+1+1+1", id="plus-signs"),
+        pytest.param("# 1 1 1", id="embedded-spaces"),
     ],
 )
 def test_hex_to_rgba_invalid(hex_color: str) -> None:

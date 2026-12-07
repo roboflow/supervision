@@ -132,9 +132,10 @@ class TestMatchDetections:
                 [0],
                 id="zero-threshold-skips-disjoint-detections",
             ),
-            # A prediction contested by two targets goes to the higher IoU.
+            # Two targets clear the cutoff (IoU 1.0 and 0.8).
+            # The prediction goes to the higher IoU.
             pytest.param(
-                _classified([[0, 0, 5, 5], [0, 0, 2, 2]], [0, 0]),
+                _classified([[0, 0, 5, 5], [0, 0, 5, 4]], [0, 0]),
                 _classified([[0, 0, 5, 5]], [0]),
                 {},
                 [[0, 0]],

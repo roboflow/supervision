@@ -206,6 +206,15 @@ class TestDrawNonContiguousScene:
             draw_line(view, Point(1, 2), Point(2, 2), sv.Color.RED, thickness=1)
         np.testing.assert_array_equal(parent, np.zeros_like(parent))
 
+    def test_draw_line_on_packed_overlapping_rows_draws_in_place(self) -> None:
+        """A line drawn into packed overlapping rows changes the parent array."""
+        parent = np.zeros(128, dtype=np.uint8)
+        view = np.lib.stride_tricks.as_strided(parent, shape=(15, 15), strides=(4, 1))
+
+        draw_line(view, Point(0, 0), Point(14, 14), sv.Color.WHITE)
+
+        assert parent.any()
+
     @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV addWeighted only")
     @pytest.mark.parametrize("draw", HALF_OPACITY_FILLS)
     @patch.object(

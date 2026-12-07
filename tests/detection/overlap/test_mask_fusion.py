@@ -317,7 +317,7 @@ class TestMaskFusionEdgeCases:
 
     def test_zero_score_member_joins_without_voting(self) -> None:
         """A member with score zero adds no vote, so the fused mask is unchanged."""
-        rectangles = [(2, 2, 12, 12)] * 3
+        rectangles = [(2, 2, 12, 12), (3, 3, 13, 13), (3, 3, 13, 13)]
         masks = _rect_masks((20, 20), rectangles)
 
         _, scores, labels, fused_masks = _mask_weighted_fusion_clusters(

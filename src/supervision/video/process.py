@@ -88,13 +88,20 @@ def process_video(
             `target_path` after frame processing. Remuxing is done with PyAV;
             no external `ffmpeg` executable is required. If the mux step
             fails, a warning is logged and the output video is saved without
-            audio — no exception is raised. Audio is truncated to match the
-            processed video duration. Default is False.
+            audio — no exception is raised. When the processed video duration is
+            known, audio packets with a presentation timestamp at or after the
+            video's end are dropped. Packets are copied whole, so a packet that
+            starts before the cutoff can extend past it by less than its duration.
+            Default is False.
 
     Returns:
         None
 
     Raises:
+        Exception: If `source_path` cannot be opened.
+            :meth:`~supervision.video.info.VideoInfo.from_video_path` raises it as
+            `Exception(f"Could not open video at {source_path}")` before any thread
+            starts.
         ValueError: If `source_path` and `target_path` refer to the same file.
         RuntimeError: If the reader thread fails to open or decode the source
             video, raised as `RuntimeError(f"Reader thread raised: {exc!r}")`
