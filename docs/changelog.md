@@ -29,7 +29,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Datasets and metrics**: `sv.DetectionDataset.from_yolo` warns when images such as `frame.jpg` and `frame.png` both load annotations from `frame.txt`. The warning names both images and the shared label file. The labels are still loaded for both images. ([#3124](https://github.com/roboflow/supervision/pull/3124))
 
-- **Detections**: Box, oriented-box and mask fusion with `sources`, as in `sv.Detections.fuse` or `sv.Detections.with_fusion`, use much less memory when there are many sources. No source-membership table is allocated when every row has its own source, and otherwise it is sized by the rows that can start a cluster.
+- **Detections**: Box, oriented-box and mask fusion with `sources`, as in `sv.Detections.fuse` or `sv.Detections.with_fusion`, use much less memory when there are many sources. No source-membership table is allocated when every row has its own source, and otherwise it is sized by the rows that can start a cluster. ([#3179](https://github.com/roboflow/supervision/pull/3179))
 
 - **Video and utilities**: Image helpers and grayscale Pillow annotators now accept mode `La` (grayscale with premultiplied alpha), including `RichLabelAnnotator`; matching-luminance annotations remain visible while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with `mark_annotation_coverage`. ([#3122](https://github.com/roboflow/supervision/pull/3122))
 
