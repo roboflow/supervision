@@ -1639,7 +1639,10 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
         values = joint_angles(key_points, self.angles)
         xy = key_points.xy[..., :2].astype(np.float64)
         skeleton_indices, angle_indices = np.nonzero(np.isfinite(values))
-        joint_indices = [self.angles[index].joint for index in angle_indices]
+        # An explicit dtype: mixed NumPy integer types would promote to float.
+        joint_indices = np.array(
+            [self.angles[index].joint for index in angle_indices], dtype=np.intp
+        )
         centers = xy[skeleton_indices, joint_indices]
         # A measurable joint may lie outside the drawing backend's pixel range.
         pixel_limits = np.iinfo(np.int32)

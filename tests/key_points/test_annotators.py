@@ -1281,6 +1281,20 @@ class TestJointAngleAnnotator:
 
         np.testing.assert_array_equal(result, expected)
 
+    def test_accepts_mixed_numpy_integer_joint_indices(self, scene: np.ndarray) -> None:
+        """Joint indices of different NumPy integer types still draw."""
+        key_points = sv.KeyPoints(
+            xy=np.array([[[20, 10], [20, 30], [40, 30], [40, 45]]], dtype=np.float32)
+        )
+        angles = [
+            JointAngle(name="a", start=0, joint=np.uint64(1), end=2),
+            JointAngle(name="b", start=1, joint=np.int64(2), end=3),
+        ]
+
+        result = sv.JointAngleAnnotator(angles).annotate(scene.copy(), key_points)
+
+        assert not np.array_equal(result, scene)
+
     def test_folded_joint_draws_no_arc(self, scene: np.ndarray) -> None:
         """A joint narrower than one degree draws no arc."""
         key_points = _joint_from_headings(0.0, 0.3)
