@@ -778,7 +778,7 @@ def load_yolo_annotations(
         # is still validated by the call above.
         pose_value_count = 0
     annotations = {}
-    label_images: dict[str, str] = {}
+    label_images: dict[tuple[int, int], tuple[str, str]] = {}
 
     for image_path in tqdm(
         image_paths,
@@ -819,12 +819,17 @@ def load_yolo_annotations(
                 f"Invalid YOLO annotation file '{annotation_path}': {error}"
             ) from error
         if len(annotation):
-            first_image = label_images.setdefault(annotation_path, image_path)
+            # File identity detects aliases without merging distinct files.
+            label_stat = os.stat(annotation_path)
+            label_identity = (label_stat.st_dev, label_stat.st_ino)
+            first_image, first_label = label_images.setdefault(
+                label_identity, (image_path, annotation_path)
+            )
             if first_image != image_path:
                 warnings.warn(
-                    f"YOLO annotation file {annotation_path!r} is shared by images "
+                    f"YOLO annotation file {first_label!r} is shared by images "
                     f"{first_image!r} and {image_path!r}. Use unique image filenames "
-                    "without their extensions to give each image its own label file.",
+                    "without their extensions and distinct label files for each image.",
                     UserWarning,
                     stacklevel=2,
                 )

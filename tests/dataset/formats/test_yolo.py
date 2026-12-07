@@ -1232,6 +1232,89 @@ def test_detections_to_yolo_annotations_raises_for_non_integer_class_id() -> Non
 
 
 class TestSharedYoloLabels:
+    @pytest.fixture
+    def case_alias(self, tmp_path: Path) -> bool:
+        """Prepare label paths and report whether case variants share a file."""
+        labels = tmp_path / "labels"
+        labels.mkdir()
+        label = labels / "frame.txt"
+        label.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+        alias = labels / "Frame.txt"
+        shared = alias.exists()
+        if not shared:
+            alias.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+        return shared
+
+    def test_case_variant_labels_follow_filesystem_identity(
+        self, tmp_path: Path, case_alias: bool, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """Warn for case aliases while preserving distinct case-sensitive labels."""
+        images = tmp_path / "images"
+        images.mkdir()
+        Image.new("RGB", (100, 100)).save(images / "frame.jpg")
+        Image.new("RGB", (100, 100)).save(images / "Frame.png")
+        yaml_path = tmp_path / "data.yaml"
+        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+
+        dataset = DetectionDataset.from_yolo(
+            str(images), str(tmp_path / "labels"), str(yaml_path)
+        )
+
+        assert len(recwarn) == int(case_alias)
+        assert [len(annotation) for annotation in dataset.annotations.values()] == [
+            1,
+            1,
+        ]
+
+    def test_warns_when_label_paths_reference_same_file(self, tmp_path: Path) -> None:
+        """Warn when differently named label paths reference one file."""
+        images = tmp_path / "images"
+        labels = tmp_path / "labels"
+        images.mkdir()
+        labels.mkdir()
+        Image.new("RGB", (100, 100)).save(images / "first.jpg")
+        Image.new("RGB", (100, 100)).save(images / "second.png")
+        label = labels / "first.txt"
+        label.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+        (labels / "second.txt").hardlink_to(label)
+        yaml_path = tmp_path / "data.yaml"
+        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+
+        with pytest.warns(
+            UserWarning, match=r"first\.txt.*first\.jpg.*second\.png.*distinct label"
+        ):
+            dataset = DetectionDataset.from_yolo(
+                str(images), str(labels), str(yaml_path)
+            )
+
+        assert [len(annotation) for annotation in dataset.annotations.values()] == [
+            1,
+            1,
+        ]
+
+    def test_does_not_warn_for_distinct_label_files(
+        self, tmp_path: Path, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """Keep separate label files separate even when their contents match."""
+        images = tmp_path / "images"
+        labels = tmp_path / "labels"
+        images.mkdir()
+        labels.mkdir()
+        Image.new("RGB", (100, 100)).save(images / "first.jpg")
+        Image.new("RGB", (100, 100)).save(images / "second.png")
+        (labels / "first.txt").write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+        (labels / "second.txt").write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+        yaml_path = tmp_path / "data.yaml"
+        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+
+        dataset = DetectionDataset.from_yolo(str(images), str(labels), str(yaml_path))
+
+        assert not recwarn
+        assert [len(annotation) for annotation in dataset.annotations.values()] == [
+            1,
+            1,
+        ]
+
     def test_warns_and_keeps_both_annotations(self, tmp_path: Path) -> None:
         """Warn when two images load one label file and keep their annotations."""
         images = tmp_path / "images"
