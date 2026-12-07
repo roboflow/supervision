@@ -1143,6 +1143,22 @@ def test_process_video_rejects_callback_returning_none(
         )
 
 
+def test_process_video_rejects_callback_frame_of_another_size(
+    dummy_video_path: str, tmp_path: Path
+) -> None:
+    """A callback that crops frames fails the run instead of an empty file."""
+    target_path = str(tmp_path / "cropped.mp4")
+
+    with pytest.raises(RuntimeError, match=r"must have shape \(480, 640, 3\)"):
+        _run_process_video_with_deadline(
+            deadline_seconds=30,
+            source_path=dummy_video_path,
+            target_path=target_path,
+            callback=lambda frame, index: frame[:, :320],
+            writer_buffer=1,
+        )
+
+
 def test_process_video_custom_params(dummy_video_path: str, tmp_path: Path) -> None:
     """Verify that process_video works correctly with custom performance parameters.
 
