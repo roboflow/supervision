@@ -16,8 +16,8 @@ from supervision.image.url import _decode_image_from_bytes, load_image_from_url
 
 def test_decode_unchanged_16bit_png_keeps_depth() -> None:
     """Unchanged decoding preserves 16-bit color samples and their layout."""
-    pixels = np.full((2, 2, 3), 129, dtype=np.uint16)
-    data = _encode_png_16bit_color(pixels)
+    pixels = np.full((2, 2, 3), (129, 513, 1025), dtype=np.uint16)
+    data = _encode_png_16bit_color(pixels[..., ::-1])  # PNG stores RGB.
 
     result = _decode_image_from_bytes(data, cv2.IMREAD_UNCHANGED)
 
