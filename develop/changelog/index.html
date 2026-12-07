@@ -3714,6 +3714,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <ul>
 <li>
+<p><strong>Video and utilities</strong>: <code>sv.process_video</code> raises <code>ValueError</code> when the input and output paths refer to the same file, preserving the source video. (<a href="https://github.com/roboflow/supervision/pull/3165">#3165</a>)</p>
+</li>
+<li>
 <p><strong>Video and utilities</strong>: <code>sv.VideoSink.write_frame</code> now raises <code>ValueError</code> when a frame's shape does not match the sink's <code>video_info</code>, and <code>sv.process_video</code> reports it as a <code>RuntimeError</code>. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. (<a href="https://github.com/roboflow/supervision/pull/3161">#3161</a>)</p>
 </li>
 <li>
@@ -3847,7 +3850,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 14:22:28 UTC">December 7, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 14:31:23 UTC">December 7, 2026</span>
   </span>
 
     
@@ -3875,9 +3878,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/owaiss21" class="md-author" title="@owaiss21">
+        <a href="https://github.com/aswanth-07" class="md-author" title="@aswanth-07">
           
-          <img src="https://avatars.githubusercontent.com/u/153536064?v=4&size=72" alt="owaiss21">
+          <img src="https://avatars.githubusercontent.com/u/169923758?v=4&size=72" alt="aswanth-07">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -3885,21 +3888,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/prabaljainn" class="md-author" title="@prabaljainn">
-          
-          <img src="https://avatars.githubusercontent.com/u/62801988?v=4&size=72" alt="prabaljainn">
-        </a>
-      
         <a href="https://github.com/AhmetMert01" class="md-author" title="@AhmetMert01">
           
           <img src="https://avatars.githubusercontent.com/u/190357674?v=4&size=72" alt="AhmetMert01">
+        </a>
+      
+        <a href="https://github.com/owaiss21" class="md-author" title="@owaiss21">
+          
+          <img src="https://avatars.githubusercontent.com/u/153536064?v=4&size=72" alt="owaiss21">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog.md" class="md-author md-author--more">
-            +34
+            +33
           </a>
         
       
