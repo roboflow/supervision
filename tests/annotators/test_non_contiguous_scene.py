@@ -530,10 +530,10 @@ class TestAnnotateTouchedRegion:
             _annotate(make_annotator(), view, sv.Detections.empty())
 
     @pytest.mark.parametrize("make_annotator", REGION_DRAWING_ANNOTATORS)
-    def test_packed_overlapping_rows_are_drawn_without_rejection(
+    def test_packed_overlapping_rows_are_accepted_without_detections(
         self, make_annotator: Callable[[], BaseAnnotator]
     ) -> None:
-        """Overlapping rows with packed pixels can reach OpenCV directly."""
+        """Empty detections leave a view with packed overlapping rows unchanged."""
         parent = np.zeros(128, dtype=np.uint8)
         view = np.lib.stride_tricks.as_strided(
             parent, shape=(15, 15, 3), strides=(4, 3, 1)
