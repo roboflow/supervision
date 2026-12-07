@@ -36,7 +36,8 @@ class TestInferenceSlicerCompactMasks:
     """Tests that compact_masks=True keeps masks in RLE form end-to-end.
 
     The pipeline inside InferenceSlicer goes:
-      callback → CompactMask._from_dense_tight (foreground crop, tile coords)
+      callback → :meth:`~supervision.detection.shapes.compact_mask.CompactMask._from_dense_tight`
+                 (foreground crop, tile coords)
                → with_offset (full-image coords)
                → CompactMask.merge (all tiles)
                → mask_non_max_suppression → compact_mask_iou_batch (RLE IoU)
