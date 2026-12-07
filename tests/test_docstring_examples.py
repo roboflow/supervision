@@ -18,7 +18,6 @@ from subprocess import CompletedProcess
 
 import pytest
 
-from supervision import _cv2
 from tests._doc_example_static import check_example
 from tests.conftest import REPO_ROOT
 from tests.helpers import run_python_source
@@ -244,13 +243,6 @@ _MARKDOWN_LIMITS: dict[str, tuple[str, str, str | None]] = {
         "pandas",
     ),
 }
-_FALLBACK_ONLY_LIMITS = {
-    "src/supervision/_cv2/__init__.py:_reject_aborting_text_scale:"
-    + sha256(b"_reject_aborting_text_scale(1.0)\n").hexdigest()[:12]: (
-        "OpenCV fallback does not define the native text-scale guard.",
-        "NameError: name '_reject_aborting_text_scale' is not defined",
-    ),
-}
 
 
 class _UnavailableExample(Exception):
@@ -259,11 +251,7 @@ class _UnavailableExample(Exception):
 
 def _execution_parameter(example: _Example) -> pytest.ParameterSet:
     """Mark only observed failures in environments affected by a limitation."""
-    limit = (
-        _FALLBACK_ONLY_LIMITS.get(example.id)
-        if _cv2.BACKEND_NAME == "fallback"
-        else None
-    )
+    limit = None
     markdown_limit = _MARKDOWN_LIMITS.get(example.id)
     if markdown_limit is not None:
         reason, error, dependency = markdown_limit
@@ -289,7 +277,6 @@ def _assert_execution(
 
 def test_example_limits_match_collected_fences() -> None:
     """Each recorded runtime limitation identifies an existing runnable fence."""
-    assert _FALLBACK_ONLY_LIMITS.keys() <= {example.id for example in _SOURCE}
     assert _MARKDOWN_LIMITS.keys() <= {example.id for example in _MARKDOWN}
 
 

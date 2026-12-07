@@ -194,8 +194,9 @@ if _IS_CV2_AVAILABLE:
             ValueError: If the scale is negative with OpenCV 5.0.
 
         Example:
-            ```python
-            _reject_aborting_text_scale(1.0)
+            ```pycon
+            >>> _reject_aborting_text_scale(1.0)
+
             ```
         """
         if _NEGATIVE_TEXT_SCALE_ABORTS and font_scale < 0:
