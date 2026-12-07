@@ -32,6 +32,8 @@ Fusion is the right choice when every source sees the whole object and the sourc
 
 Run each model on the same image and convert each result into its own `Detections`. Pass them to `fuse` as separate arguments. Every argument is one source. The example below uses hand-written detections so it runs without any model:
 
+<!--phmdoctest-share-names-->
+
 ```python
 import numpy as np
 import supervision as sv
@@ -67,6 +69,8 @@ The fused confidence is a mean, not a maximum, so it does not exceed the highest
 
 The fused confidence does not tell you how many models agreed, because the member scores enter the same number. A filter such as `fused[fused.confidence > 0.5]` can drop a box that both models found with low scores, and can keep a box that only one model found, since fusion accepts scores above `1`. To select by agreement, count the members of each cluster with [fusion_groups][supervision.detection.core.Detections.fusion_groups]. With `sources`, a cluster holds at most one detection per model:
 
+<!--phmdoctest-share-names-->
+
 ```python
 merged = sv.Detections.merge([model_a, model_b])
 sources = np.repeat([0, 1], [len(model_a), len(model_b)])
@@ -82,6 +86,8 @@ found_by_both.confidence.round(2).tolist()
 ## Fuse Test-Time Augmentation Passes
 
 Test-time augmentation runs one model on several versions of an image (shifted, zoomed, flipped) and combines the results. Map every pass's boxes back to the coordinates of the original image first, then fuse them, one `Detections` per pass:
+
+<!--phmdoctest-skip-->
 
 ```python
 import supervision as sv
@@ -99,6 +105,8 @@ Boxes from one pass never fuse with each other. A low-confidence near-copy canno
 ## Skip Clusters That Cannot Matter
 
 At a low model threshold every pass returns hundreds of weak detections, and each of them can start a cluster you will throw away. Pass `can_seed`, one boolean per detection, to say which detections may start a cluster:
+
+<!--phmdoctest-skip-->
 
 ```python
 import numpy as np
@@ -118,6 +126,8 @@ if len(fused):
 The other detections still join a cluster when one qualifies, so they count in its box and confidence, and are otherwise left out of the result and of `fusion_groups`. The booleans follow the detections of all inputs in argument order.
 
 Axis-aligned fusion can be faster when most late detections do not match an existing cluster. Masks and oriented boxes accept the argument too. With `can_seed`, a weak detection can join a different cluster because it cannot start its own. The choice of seeds can therefore change which detections survive filtering.
+
+<!--phmdoctest-share-names-->
 
 ```python
 import numpy as np
@@ -147,6 +157,8 @@ seeded[seeded.confidence > 0.5].confidence.round(2).tolist()
 
 Every option after the detections is a keyword argument:
 
+<!--phmdoctest-share-names-->
+
 ```python
 fused = sv.Detections.fuse(
     model_a,
@@ -168,6 +180,8 @@ fused = sv.Detections.fuse(
 
 If you already have the detections of all sources in one `Detections`, for example from `Detections.merge`, use `with_fusion` and tell it which source produced each row:
 
+<!--phmdoctest-share-names-->
+
 ```python
 import numpy as np
 
@@ -182,6 +196,8 @@ fused = merged.with_fusion(num_models=2, sources=sources)
 ## Combine the Members Yourself
 
 [fusion_groups][supervision.detection.core.Detections.fusion_groups] returns, for each fused detection, the indices of the input rows that were fused into it. It takes the same clustering arguments as `with_fusion` (excluding `return_groups`) and clusters the detections the same way. Use it to fuse something `supervision` does not fuse for you, such as masks at another resolution or extra fields:
+
+<!--phmdoctest-share-names-->
 
 ```python
 groups = merged.fusion_groups(num_models=2, sources=sources)
