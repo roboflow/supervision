@@ -703,8 +703,9 @@ class Detections:
                 `segmentation`, or a `torch.Tensor` holding a segmentation map
                 where values represent class IDs.
             id2label: A dictionary mapping class IDs to labels, typically part of
-                the `transformers` model configuration. If provided, the resulting
-                dictionary will include class names.
+                the `transformers` model configuration. When provided, detections
+                with numeric class IDs get class names. Zero-shot results take names
+                from `text_labels`, and class-agnostic results get none.
 
         Returns:
             A new Detections object.
@@ -909,6 +910,9 @@ class Detections:
                 `class_heading` or fails native oriented-box validation. For a
                 validation failure, the warning includes the original error and
                 the response will raise `ValueError` from `0.36.0`.
+                When every native prediction carries `tracker_id`, the values must
+                be integral numbers within the int64 range. Native validation
+                rejects booleans, fractions and strings as tracker IDs.
 
         Example:
             ```python
@@ -3511,8 +3515,9 @@ class Detections:
             overlap_on: Geometry to measure overlap on: `"box"` uses the
                 oriented box when `data["xyxyxyxy"]` is present and the
                 axis-aligned box otherwise, ignoring masks for overlap (the
-                masks of a merge group are still unioned); `"mask"` uses the
-                masks. `None` (default) picks the richest geometry present:
+                masks of a merge group are still unioned except for native
+                Inference OBBs, as described in the note below). `"mask"` uses
+                the masks. `None` (default) picks the richest geometry present:
                 mask, then oriented box, then box.
 
         Returns:
@@ -3534,7 +3539,7 @@ class Detections:
             Groups of size 1 keep the original OBB unchanged.
             Native Inference OBBs (`data["native_obb"]`) instead retain the exact
             highest-confidence contributor, including its ordered geometry,
-            front, confidence and identity. Equal-confidence ties keep one
+            front, mask, confidence and identity. Equal-confidence ties keep one
             tied contributor unchanged; which one is not guaranteed. Opposite
             fronts can localize the same footprint; this policy
             selects one observed front and does not assert directional agreement.
@@ -3718,6 +3723,8 @@ class Detections:
         `class_id` into one array would give, widened to at least float32; a
         float32 input with `class_agnostic=True` therefore stays float32 and
         integer boxes become floating point.
+        Axis-aligned boxes whose areas or pairwise area sums overflow `float64`
+        are unsupported for box fusion and can produce unreliable overlap scores.
 
         To fuse the output of several models or test-time augmentation passes, use
         :meth:`~supervision.detection.core.Detections.fuse`, which labels each
@@ -3855,7 +3862,7 @@ class Detections:
             ...     class_id=np.array([0, 0]),
             ... )
             >>> ensemble = sv.Detections.merge([model_a, model_b])
-            >>> fused = ensemble.with_fusion(num_models=2)
+            >>> fused = ensemble.with_fusion(num_models=2, sources=[0, 1, 1])
             >>> fused.confidence.round(2).tolist()
             [0.85, 0.35]
 
