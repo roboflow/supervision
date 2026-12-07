@@ -136,6 +136,19 @@ def test_size_category_avoids_overflow_and_precision_loss(
 
 
 class TestFloatingBoxSizeCategory:
+    @pytest.mark.skipif(
+        np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+        reason="longdouble has no additional precision",
+    )
+    def test_wide_float_preserves_box_extent(self) -> None:
+        """Classify a small extent at a large offset using its original precision."""
+        origin = np.longdouble(2**53)
+        xyxy = np.array([[origin, 0, origin + 1, 1024]], dtype=np.longdouble)
+
+        result = get_bbox_size_category(xyxy)
+
+        np.testing.assert_array_equal(result, [ObjectSizeCategory.MEDIUM.value])
+
     @pytest.mark.parametrize(
         ("xyxy", "expected"),
         [
