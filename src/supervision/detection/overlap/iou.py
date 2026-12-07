@@ -824,7 +824,7 @@ def _oriented_box_pair_intersections(
 def oriented_box_iou_batch(
     boxes_true: npt.NDArray[np.number],
     boxes_detection: npt.NDArray[np.number],
-    overlap_metric: OverlapMetric = OverlapMetric.IOU,
+    overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
 ) -> npt.NDArray[np.floating]:
     """Compute pairwise overlap scores between two sets of oriented bounding boxes using
     the configured `overlap_metric`.
@@ -864,7 +864,9 @@ def oriented_box_iou_batch(
             Last axis convention: `[..., 0]` = x-coordinates,
             `[..., 1]` = y-coordinates.
         overlap_metric: Metric used to compute the degree of overlap
-            between pairs of oriented boxes (e.g., IoU, IoS).
+            between pairs of oriented boxes (e.g., IoU, IoS), as an
+            :class:`~supervision.detection.overlap.iou.OverlapMetric` or its
+            case-insensitive name.
 
     Returns:
         Overlap matrix of shape `(N, M)`, where entry `[i, j]` is the overlap
@@ -909,15 +911,7 @@ def oriented_box_iou_batch(
                 f"`{name}` must be 2-D (N, 8) or 3-D (N, 4, 2), got shape {arr.shape}."
             )
 
-    if overlap_metric == OverlapMetric.IOU:
-        normalize_by_union = True
-    elif overlap_metric == OverlapMetric.IOS:
-        normalize_by_union = False
-    else:
-        raise ValueError(
-            f"overlap_metric {overlap_metric} is not supported, "
-            "only 'IOU' and 'IOS' are supported"
-        )
+    normalize_by_union = OverlapMetric.from_value(overlap_metric) == OverlapMetric.IOU
 
     # Capture identity before reshape: NMS / NMM pass the same array twice, so
     # the matrix is symmetric and we can compute only its upper triangle.
@@ -1171,7 +1165,7 @@ def _keypoint_oks_batch(
 def compact_mask_iou_batch(
     masks_true: Any,
     masks_detection: Any,
-    overlap_metric: OverlapMetric = OverlapMetric.IOU,
+    overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
 ) -> npt.NDArray[np.floating]:
     """Compute pairwise overlap between two
     :class:`~supervision.detection.shapes.compact_mask.CompactMask` collections.
@@ -1196,7 +1190,7 @@ def compact_mask_iou_batch(
         masks_detection: :class:`~supervision.detection.shapes.compact_mask.CompactMask`
             holding the detection masks.
         overlap_metric: :class:`~supervision.detection.overlap.iou.OverlapMetric`
-            — ``IOU`` or ``IOS``.
+            — ``IOU`` or ``IOS`` — or its case-insensitive name.
 
     Returns:
         Float array of shape ``(N1, N2)`` with pairwise overlap values.
@@ -1206,11 +1200,7 @@ def compact_mask_iou_batch(
             "masks_true and masks_detection must share the same (H, W); got "
             f"{masks_true.image_shape} and {masks_detection.image_shape}."
         )
-    if overlap_metric not in (OverlapMetric.IOU, OverlapMetric.IOS):
-        raise ValueError(
-            f"overlap_metric {overlap_metric} is not supported, "
-            "only 'IOU' and 'IOS' are supported"
-        )
+    overlap_metric = OverlapMetric.from_value(overlap_metric)
 
     n1: int = len(masks_true)
     n2: int = len(masks_detection)
@@ -1602,7 +1592,7 @@ def _mask_iou_batch_packed(
 def mask_iou_batch(
     masks_true: npt.NDArray[Any] | CompactMask,
     masks_detection: npt.NDArray[Any] | CompactMask,
-    overlap_metric: OverlapMetric = OverlapMetric.IOU,
+    overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
     memory_limit: int = 1024 * 5,
 ) -> npt.NDArray[np.floating]:
     """Compute Intersection over Union (IoU) of two sets of masks - `masks_true` and
@@ -1618,7 +1608,9 @@ def mask_iou_batch(
         masks_true: 3D `np.ndarray` representing ground-truth masks.
         masks_detection: 3D `np.ndarray` representing detection masks.
         overlap_metric: Metric used to compute the degree of overlap
-            between pairs of masks (e.g., IoU, IoS).
+            between pairs of masks (e.g., IoU, IoS), as an
+            :class:`~supervision.detection.overlap.iou.OverlapMetric` or its
+            case-insensitive name.
         memory_limit: Memory limit in MB, default is 1024 * 5 MB (5GB).
             Controls chunking of ``masks_true`` based on estimated working
             buffers. Boolean masks whose float32 copies fit the limit use one
@@ -1653,6 +1645,7 @@ def mask_iou_batch(
 
         ```
     """
+    overlap_metric = OverlapMetric.from_value(overlap_metric)
 
     if isinstance(masks_true, CompactMask) and isinstance(masks_detection, CompactMask):
         return compact_mask_iou_batch(masks_true, masks_detection, overlap_metric)
