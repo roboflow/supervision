@@ -86,9 +86,7 @@ def _clip_polygon_to_half_plane(
     bound: float,
     keep_greater: bool,
 ) -> list[tuple[float, float]]:
-    """Clip a 2D polygon against a single axis-aligned half-plane."""
-    if not polygon:
-        return []
+    """Clip a non-empty 2D polygon against a single axis-aligned half-plane."""
 
     def is_inside(pt: tuple[float, float]) -> bool:
         """Return whether `pt` lies inside the active half-plane."""
@@ -100,10 +98,8 @@ def _clip_polygon_to_half_plane(
     ) -> tuple[float, float]:
         """Compute edge intersection with `coord == bound`."""
         c1, c2 = p1[axis], p2[axis]
-        denom = c2 - c1
-        if denom == 0.0:
-            return p1
-        t = (bound - c1) / denom
+        # Only called for straddling edges (`curr_in != prev_in`), so `c1 != c2`.
+        t = (bound - c1) / (c2 - c1)
         x = p1[0] + t * (p2[0] - p1[0])
         y = p1[1] + t * (p2[1] - p1[1])
         return (x, y)
