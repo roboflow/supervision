@@ -19,15 +19,3 @@ def dummy_video_path(tmp_path: Path) -> str:
         out.write(frame)
     out.release()
     return path
-
-
-@pytest.fixture
-def indexed_video_path(tmp_path: Path) -> str:
-    """Write ten frames whose brightness identifies their positions."""
-    path = str(tmp_path / "indexed_video.mp4")
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    writer = cv2.VideoWriter(path, fourcc, 25, (64, 48))
-    for index in range(10):
-        writer.write(np.full((48, 64, 3), 20 * index + 10, dtype=np.uint8))
-    writer.release()
-    return path

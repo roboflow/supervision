@@ -201,7 +201,7 @@ def test_get_video_frames_generator_prefetch_early_termination(
     ],
 )
 def test_get_video_frames_generator_prefetch_matches_sync(
-    indexed_video_path: str,
+    numbered_video_path: str,
     prefetch: int,
     stride: int,
     start: int,
@@ -211,18 +211,18 @@ def test_get_video_frames_generator_prefetch_matches_sync(
     """Prefetched frames match the requested indices and the synchronous output."""
     sync_frames = list(
         get_video_frames_generator(
-            indexed_video_path, stride=stride, start=start, end=end
+            numbered_video_path, stride=stride, start=start, end=end
         )
     )
     prefetched_frames = list(
         get_video_frames_generator(
-            indexed_video_path, stride=stride, start=start, end=end, prefetch=prefetch
+            numbered_video_path, stride=stride, start=start, end=end, prefetch=prefetch
         )
     )
 
     assert len(prefetched_frames) == len(sync_frames) == expected_count
     np.testing.assert_array_equal(prefetched_frames, sync_frames)
-    indices = [round((frame.mean() - 10) / 20) for frame in prefetched_frames]
+    indices = [round(float(frame.mean()) / 25) for frame in prefetched_frames]
     assert indices == list(range(start, 10 if end is None else end, stride))
 
 
