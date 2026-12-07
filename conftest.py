@@ -13,15 +13,18 @@ def _is_metrics_path(path: Path) -> bool:
 
 
 def _deselects_metrics(markexpr: str) -> bool:
-    """Tell whether the expression rejects an item marked only `metrics`.
+    """Tell whether the expression safely excludes metrics items.
 
-    Use pytest's private ``Expression`` parser to match its `-m` syntax, including
-    keyword filters. Invalid expressions are left for pytest to report.
+    Use pytest's private ``Expression`` parser for its `-m` syntax. Defer to
+    normal collection if evaluation depends on another marker or keyword filter.
+    Invalid expressions are left for pytest to report.
 
     Example:
         >>> _deselects_metrics("not metrics")
         True
         >>> _deselects_metrics("not metrics or metrics")
+        False
+        >>> _deselects_metrics("metrics and skipif")
         False
     """
     if not markexpr:
@@ -30,9 +33,19 @@ def _deselects_metrics(markexpr: str) -> bool:
         expression = Expression.compile(markexpr)
     except SyntaxError:
         return False
-    return not expression.evaluate(
-        lambda name, /, **kwargs: name == "metrics" and not kwargs
-    )
+
+    uncertain = False
+
+    def matches(name: str, /, **kwargs: object) -> bool:
+        """Match the guaranteed marker and record any unknown conditions."""
+        nonlocal uncertain
+        if name != "metrics" or kwargs:
+            uncertain = True
+            return False
+        return True
+
+    selected = expression.evaluate(matches)
+    return not selected and not uncertain
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
