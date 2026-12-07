@@ -19,6 +19,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Video and utilities**: Image helpers and grayscale Pillow annotators now accept mode `La` (grayscale with premultiplied alpha), including `RichLabelAnnotator`; matching-luminance annotations remain visible while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with `mark_annotation_coverage`. ([#3122](https://github.com/roboflow/supervision/pull/3122))
 
+- **Datasets and metrics**: YOLO dataset exports now write NumPy class names as plain YAML strings that safe loaders can read. The YAML writer also converts supported NumPy scalars and arrays to plain YAML values. ([#3121](https://github.com/roboflow/supervision/pull/3121))
+
 ## Releases
 
 Each release links to its GitHub release page.
