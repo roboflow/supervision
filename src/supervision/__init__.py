@@ -150,7 +150,11 @@ from supervision.draw.primitives import (
 )
 from supervision.geometry.core import CoordinatesTransformation, Point, Position, Rect
 from supervision.geometry.utils import get_polygon_center
-from supervision.image.conversion import cv2_to_pillow, pillow_to_cv2
+from supervision.image.conversion import (
+    cv2_to_pillow,
+    mark_annotation_coverage,
+    pillow_to_cv2,
+)
 from supervision.image.notebook import plot_image, plot_images_grid
 from supervision.image.ops import (
     crop_image,
@@ -306,6 +310,7 @@ __all__ = [
     "letterbox_image",
     "list_files_with_extensions",
     "load_image_from_url",
+    "mark_annotation_coverage",
     "mask_iou_batch",
     "mask_non_max_merge",
     "mask_non_max_suppression",

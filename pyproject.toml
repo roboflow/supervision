@@ -116,7 +116,7 @@ docs = [
   "mkdocs-git-revision-date-localized-plugin>=1.2.4",
   "mkdocs-jupyter>=0.24.3",
   "mkdocs-material[imaging]>=9.7",
-  "mkdocs-redirects>=1.2.2,<1.2.3",
+  "mkdocs-redirects>=1.2.2,<1.2.4",
   "mkdocstrings>=1,<1.1",
   "mkdocstrings-python>=2,<3",
 ]
