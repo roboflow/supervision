@@ -15,9 +15,15 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
+- **Masks and key points**: `resize_masks` preserves exact whole-number resized dimensions using integer arithmetic, so the longest axis reaches the requested limit. Masks with a zero-sized spatial axis now raise `ValueError`. ([#3167](https://github.com/roboflow/supervision/pull/3167))
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 - **Annotators**: `sv.IconAnnotator` no longer draws black bars around icons without an alpha channel, such as JPEG or RGB PNG icons, whose aspect ratio differs from `icon_resolution_wh`. The padding added to keep the aspect ratio is now transparent, as it already was for icons with alpha. ([#3168](https://github.com/roboflow/supervision/pull/3168))
+
+- **Video and utilities**: `sv.process_video` raises `ValueError` when the input and output paths refer to the same file, preserving the source video. ([#3165](https://github.com/roboflow/supervision/pull/3165))
+
+- **Video and utilities**: `sv.VideoSink.write_frame` now raises `ValueError` when a frame's shape does not match the sink's `video_info`, and `sv.process_video` reports it as a `RuntimeError`. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. ([#3161](https://github.com/roboflow/supervision/pull/3161))
 
 - **Datasets and metrics**: `sv.metrics.Precision`, `sv.metrics.Recall` and `sv.metrics.F1Score` now size `float16` and `float32` boxes from an area computed in float64, as `sv.metrics.MeanAveragePrecision` and `sv.metrics.MeanAverageRecall` already do. `supervision.metrics.utils.object_size.get_bbox_size_category` multiplied the width and height of floating-point boxes in their own dtype, so an area just below 32² or 96² could round up onto the threshold and put the box in the larger size bucket, for example a `float16` box of 32.03125 × 31.96875 pixels, and sufficiently large `float16` areas could overflow to infinity. ([#3125](https://github.com/roboflow/supervision/pull/3125))
 

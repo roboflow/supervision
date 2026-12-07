@@ -72,6 +72,28 @@ def test_process_video_success(dummy_video_path: str, tmp_path: Path) -> None:
     assert os.path.exists(target_path)
 
 
+@pytest.mark.parametrize("alias", ["same-path", "symlink", "hard-link"])
+def test_process_video_rejects_output_alias_of_source(
+    dummy_video_path: str, tmp_path: Path, alias: str
+) -> None:
+    """Reject an output path that points to the input without changing the video."""
+    source = Path(dummy_video_path)
+    target = source if alias == "same-path" else tmp_path / "alias.mp4"
+    try:
+        if alias == "symlink":
+            target.symlink_to(source)
+        elif alias == "hard-link":
+            target.hardlink_to(source)
+    except OSError as exc:
+        pytest.skip(f"Cannot create a {alias}: {exc}")
+    original = source.read_bytes()
+
+    with pytest.raises(ValueError, match="source_path and target_path"):
+        process_video(str(source), str(target), lambda frame, _: frame)
+
+    assert source.read_bytes() == original
+
+
 def test_process_video_exception_with_small_buffer(
     dummy_video_path: str, tmp_path: Path
 ) -> None:
@@ -1117,6 +1139,22 @@ def test_process_video_rejects_callback_returning_none(
                 Callable[[npt.NDArray[np.uint8], int], npt.NDArray[np.uint8]],
                 lambda frame, index: None,
             ),
+            writer_buffer=1,
+        )
+
+
+def test_process_video_rejects_callback_frame_of_another_size(
+    dummy_video_path: str, tmp_path: Path
+) -> None:
+    """A callback that crops frames fails the run instead of an empty file."""
+    target_path = str(tmp_path / "cropped.mp4")
+
+    with pytest.raises(RuntimeError, match=r"must have shape \(480, 640, 3\)"):
+        _run_process_video_with_deadline(
+            deadline_seconds=30,
+            source_path=dummy_video_path,
+            target_path=target_path,
+            callback=lambda frame, index: frame[:, :320],
             writer_buffer=1,
         )
 
