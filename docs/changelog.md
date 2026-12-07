@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: Added `sv.TrainingSlicer` to slice labeled images and their `Detections` (boxes, oriented boxes, dense masks, and `CompactMask`) into overlapping training tiles with `min_visibility` boundary filtering.
+
 ## Releases
 
 Each release links to its GitHub release page.

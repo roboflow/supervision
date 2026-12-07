@@ -65,6 +65,7 @@ from supervision.detection.inference.inference_slicer import (
     InferenceSlicer,
     WindowedRasterDataset,
 )
+from supervision.detection.inference.training_slicer import TrainingSlicer
 from supervision.detection.inference.vlm import VLM
 from supervision.detection.inference.vlms import edit_distance, fuzzy_match_index
 from supervision.detection.overlap.iou import (
@@ -254,6 +255,7 @@ __all__ = [
     "RichLabelAnnotator",
     "RoundBoxAnnotator",
     "TraceAnnotator",
+    "TrainingSlicer",
     "TriangleAnnotator",
     "VertexAnnotator",
     "VertexEllipseAnnotator",
