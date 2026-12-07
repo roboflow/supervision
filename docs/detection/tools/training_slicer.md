@@ -4,7 +4,7 @@ comments: true
 
 # TrainingSlicer
 
-`TrainingSlicer` splits labeled training images and their `Detections` annotations into grid tiles that match `InferenceSlicer`. Boxes, oriented bounding boxes, and masks are translated into each tile's coordinate frame, clipped to the tile bounds, and filtered by `min_visibility`.
+`TrainingSlicer` splits labeled training images and their `Detections` annotations into grid tiles that match `InferenceSlicer`. Axis-aligned boxes (`xyxy`) and masks (`numpy.ndarray` and `CompactMask`) are translated and clipped to each tile's `[0, tile_w] x [0, tile_h]` bounds, while oriented bounding boxes (`data["xyxyxyxy"]`, `(N, 4, 2)` or `(N, 8)`) are translated into tile coordinates without clamping corners so rotation geometry stays undistorted. Detections are filtered per object by `min_visibility` (`mask -> OBB -> box` priority).
 
 ```python
 import numpy as np

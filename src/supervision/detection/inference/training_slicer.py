@@ -1,11 +1,18 @@
 from __future__ import annotations
 
-from typing import cast
+import copy
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
 
-from supervision.config import ORIENTED_BOX_COORDINATES
+from supervision.config import (
+    AREA_DATA_FIELD,
+    COCO_RAW_SEGMENTATION,
+    IMAGE_DIMENSIONS_METADATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
+    SOURCE_IMAGE_METADATA_FIELD,
+)
 from supervision.detection.core import Detections
 from supervision.detection.inference.inference_slicer import InferenceSlicer
 from supervision.detection.shapes.boxes import (
@@ -68,14 +75,19 @@ def _validate_min_visibility(min_visibility: float) -> float:
 
 
 def _polygon_area_2d(points: list[tuple[float, float]]) -> float:
-    """Compute polygon area from ordered 2D vertices via the shoelace formula."""
-    if len(points) < 3:
-        return 0.0
-    area = 0.0
+    """Compute polygon area from ordered 2D vertices via translated shoelace."""
     num_pts = len(points)
+    if num_pts < 3:
+        return 0.0
+    # Shift by the first vertex to prevent floating-point cancellation far from origin.
+    x0, y0 = points[0]
+    area = 0.0
     for idx in range(num_pts):
-        x1, y1 = points[idx]
-        x2, y2 = points[(idx + 1) % num_pts]
+        x1 = points[idx][0] - x0
+        y1 = points[idx][1] - y0
+        nxt = points[(idx + 1) % num_pts]
+        x2 = nxt[0] - x0
+        y2 = nxt[1] - y0
         area += x1 * y2 - x2 * y1
     return abs(area) * 0.5
 
@@ -122,14 +134,28 @@ def _clip_polygon_to_half_plane(
 
 def _clipped_obb_areas(
     shifted_obb: npt.NDArray[np.number],
+    active_indices: npt.NDArray[np.intp],
     tile_w: int,
     tile_h: int,
 ) -> npt.NDArray[np.float64]:
-    """Compute exact intersection areas between OBB polygons and a tile rectangle."""
+    """Compute exact intersection areas for active OBB polygons in tile bounds."""
     num_boxes = shifted_obb.shape[0]
     areas = np.zeros(num_boxes, dtype=np.float64)
+    if active_indices.size == 0:
+        return areas
+
     w_bound = float(tile_w)
     h_bound = float(tile_h)
+    # Vectorized AABB envelope filter avoids clipping OBBs that do not touch the tile.
+    xs = shifted_obb[active_indices, :, 0]
+    ys = shifted_obb[active_indices, :, 1]
+    overlaps_tile = (
+        (xs.max(axis=1) > 0.0)
+        & (xs.min(axis=1) < w_bound)
+        & (ys.max(axis=1) > 0.0)
+        & (ys.min(axis=1) < h_bound)
+    )
+    candidates = active_indices[overlaps_tile]
     half_planes: tuple[tuple[int, float, bool], ...] = (
         (0, 0.0, True),
         (0, w_bound, False),
@@ -137,7 +163,7 @@ def _clipped_obb_areas(
         (1, h_bound, False),
     )
 
-    for idx in range(num_boxes):
+    for idx in candidates:
         poly: list[tuple[float, float]] = [
             (float(shifted_obb[idx, c, 0]), float(shifted_obb[idx, c, 1]))
             for c in range(4)
@@ -150,6 +176,21 @@ def _clipped_obb_areas(
     return areas
 
 
+def _normalize_obb_corners(
+    raw_obb: Any,
+) -> tuple[npt.NDArray[np.number], tuple[int, ...]]:
+    """Normalize `(N, 4, 2)` or flat `(N, 8)` OBB arrays to `(N, 4, 2)`."""
+    obb_arr = np.asarray(raw_obb)
+    if obb_arr.ndim == 2 and obb_arr.shape[1] == 8:
+        return obb_arr.reshape(obb_arr.shape[0], 4, 2), (8,)
+    if obb_arr.ndim == 3 and obb_arr.shape[1:] == (4, 2):
+        return obb_arr, (4, 2)
+    raise ValueError(
+        f"Expected {ORIENTED_BOX_COORDINATES!r} to have shape (N, 4, 2) or (N, 8), "
+        f"got {obb_arr.shape}."
+    )
+
+
 def _box_areas(xyxy: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
     """Compute non-negative areas for `(N, 4)` `[x1, y1, x2, y2]` boxes."""
     widths = np.maximum(0.0, xyxy[:, 2] - xyxy[:, 0])
@@ -157,20 +198,47 @@ def _box_areas(xyxy: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
     return widths * heights
 
 
+def _isolate_and_update_metadata(
+    detections: Detections, tile_w: int, tile_h: int, *, drop_raw_coco_seg: bool
+) -> None:
+    """Deep-copy mutable metadata/object fields and update tile frame metadata."""
+    detections.metadata = {
+        key: (value if key == SOURCE_IMAGE_METADATA_FIELD else copy.deepcopy(value))
+        for key, value in detections.metadata.items()
+    }
+    if IMAGE_DIMENSIONS_METADATA_FIELD in detections.metadata:
+        detections.metadata[IMAGE_DIMENSIONS_METADATA_FIELD] = [tile_h, tile_w]
+
+    if drop_raw_coco_seg and COCO_RAW_SEGMENTATION in detections.data:
+        del detections.data[COCO_RAW_SEGMENTATION]
+
+    for key, value in list(detections.data.items()):
+        if isinstance(value, list) or (
+            isinstance(value, np.ndarray) and value.dtype == object
+        ):
+            detections.data[key] = copy.deepcopy(value)
+
+
 def _empty_tile_detections(
-    detections: Detections, tile_w: int, tile_h: int
+    maskless_detections: Detections,
+    source_mask: npt.NDArray[np.bool_] | CompactMask | None,
+    tile_w: int,
+    tile_h: int,
 ) -> Detections:
     """Create an empty :class:`~supervision.detection.core.Detections` for one tile."""
-    empty = detections.select(slice(0))
-    if isinstance(detections.mask, CompactMask):
+    empty = maskless_detections.select(slice(0))
+    _isolate_and_update_metadata(
+        empty, tile_w=tile_w, tile_h=tile_h, drop_raw_coco_seg=source_mask is not None
+    )
+    if isinstance(source_mask, CompactMask):
         empty.mask = CompactMask(
             [],
             np.empty((0, 2), dtype=np.int32),
             np.empty((0, 2), dtype=np.int32),
             (tile_h, tile_w),
         )
-    elif detections.mask is not None:
-        empty.mask = np.empty((0, tile_h, tile_w), dtype=detections.mask.dtype)
+    elif source_mask is not None:
+        empty.mask = np.empty((0, tile_h, tile_w), dtype=source_mask.dtype)
     return empty
 
 
@@ -188,9 +256,20 @@ class TrainingSlicer:
     `TrainingSlicer` splits an image and its ground-truth
     :class:`~supervision.detection.core.Detections` into grid tiles matching
     :class:`~supervision.detection.inference.inference_slicer.InferenceSlicer`,
-    translating boxes, oriented bounding boxes, and masks into each tile's
-    coordinate frame while filtering out boundary objects that fall below
-    `min_visibility`.
+    translating annotations into each tile's coordinate frame and filtering out
+    boundary objects that fall below `min_visibility`.
+
+    Annotation handling per tile:
+    - Axis-aligned boxes (`xyxy`), dense boolean masks, and
+      :class:`~supervision.detection.shapes.compact_mask.CompactMask` are
+      translated into tile coordinates and clipped to `[0, tile_w] x [0, tile_h]`.
+    - Oriented bounding boxes (`data["xyxyxyxy"]`, `(N, 4, 2)` or flat `(N, 8)`)
+      are translated into tile coordinates without clamping corners so box angles
+      and dimensions remain undistorted; `min_visibility` still measures their
+      exact intersection area inside `[0, tile_w] x [0, tile_h]`.
+    - When `metadata["image_dimensions"]` or `data["area"]` is present, it is
+      updated to match each tile's `[tile_h, tile_w]` dimensions and clipped
+      object areas.
 
     Tile sizing follows the same grid rules as
     :class:`~supervision.detection.inference.inference_slicer.InferenceSlicer`:
@@ -209,11 +288,12 @@ class TrainingSlicer:
             between adjacent tiles. Must contain non-negative integers strictly
             smaller than `slice_wh`. Defaults to `64`.
         min_visibility: Minimum fraction in `[0.0, 1.0]` of an annotation's
-            original area (mask pixels when masks are attached, OBB polygon area
-            when oriented boxes are present without masks, otherwise box area)
-            that must remain inside a tile to keep the detection. Detections
-            with zero intersection are always dropped, even when
-            `min_visibility=0.0`. Defaults to `0.2`.
+            original area that must remain inside a tile to keep the detection,
+            evaluated per detection in priority order: non-empty mask pixel area,
+            oriented box polygon area (when `xyxyxyxy` is present; zero-area OBBs
+            are dropped), then axis-aligned box area. Detections with zero
+            intersection are always dropped, even when `min_visibility=0.0`.
+            Defaults to `0.2`.
         keep_empty_tiles: If `True`, tiles with no surviving detections are
             still returned with an empty
             :class:`~supervision.detection.core.Detections`. If `False`, empty
@@ -281,13 +361,16 @@ class TrainingSlicer:
         Returns:
             List of `(tile_image, tile_detections)` tuples ordered row-major
             (left-to-right within each row, top-to-bottom across rows). Each
-            returned tile array and detection object is an independent copy.
+            returned tile array and detection object is an independent copy
+            (except `metadata["source_image"]`, which stays a reference if set).
 
         Raises:
             TypeError: If `image` is not a supported image type or `detections`
                 is not a :class:`~supervision.detection.core.Detections`.
-            ValueError: If `image` has non-positive dimensions or attached mask
-                dimensions do not match `image`.
+            ValueError: If `image` has non-positive dimensions, attached mask
+                dimensions do not match `image`, `xyxyxyxy` has an unsupported
+                shape, or non-empty `coco_raw_segmentation` is supplied without
+                `detections.mask`.
         """
         if not isinstance(detections, Detections):
             raise TypeError(
@@ -313,11 +396,30 @@ class TrainingSlicer:
                     f"detections.mask spatial shape {mask_hw} does not match "
                     f"image height and width {(img_h, img_w)}."
                 )
+        elif COCO_RAW_SEGMENTATION in detections.data and any(
+            bool(seg) for seg in detections.data[COCO_RAW_SEGMENTATION]
+        ):
+            raise ValueError(
+                "TrainingSlicer cannot crop detections with non-empty "
+                f"{COCO_RAW_SEGMENTATION!r} when `detections.mask` is None; "
+                "load masks (e.g. with_masks=True) before slicing."
+            )
 
         offsets = InferenceSlicer._generate_offset(
             resolution_wh=resolution_wh,
             slice_wh=self.slice_wh,
             overlap_wh=self.overlap_wh,
+        )
+
+        # Slice non-mask fields once without duplicating full-image dense masks.
+        maskless_detections = Detections(
+            xyxy=detections.xyxy,
+            mask=None,
+            confidence=detections.confidence,
+            class_id=detections.class_id,
+            tracker_id=detections.tracker_id,
+            data=detections.data,
+            metadata=detections.metadata,
         )
 
         if len(detections) == 0:
@@ -328,7 +430,10 @@ class TrainingSlicer:
                 tx1, ty1, tx2, ty2 = (int(v) for v in offset)
                 tile_image = _crop_tile_image(image, offset)
                 empty_det = _empty_tile_detections(
-                    detections, tile_w=tx2 - tx1, tile_h=ty2 - ty1
+                    maskless_detections,
+                    source_mask=detections.mask,
+                    tile_w=tx2 - tx1,
+                    tile_h=ty2 - ty1,
                 )
                 empty_results.append((tile_image, empty_det))
             return empty_results
@@ -344,12 +449,12 @@ class TrainingSlicer:
                 np.float64
             )
 
-        has_obb = ORIENTED_BOX_COORDINATES in detections.data
         orig_obb: npt.NDArray[np.number] | None = None
         orig_obb_areas: npt.NDArray[np.float64] | None = None
-        if has_obb:
-            orig_obb = cast(
-                npt.NDArray[np.number], detections.data[ORIENTED_BOX_COORDINATES]
+        obb_layout: tuple[int, ...] = (4, 2)
+        if ORIENTED_BOX_COORDINATES in detections.data:
+            orig_obb, obb_layout = _normalize_obb_corners(
+                detections.data[ORIENTED_BOX_COORDINATES]
             )
             orig_obb_areas = obb_polygon_area(orig_obb)
 
@@ -361,6 +466,7 @@ class TrainingSlicer:
 
             tile_det = self._slice_detections_for_tile(
                 detections=detections,
+                maskless_detections=maskless_detections,
                 tx1=tx1,
                 ty1=ty1,
                 tx2=tx2,
@@ -371,6 +477,7 @@ class TrainingSlicer:
                 orig_mask_areas=orig_mask_areas,
                 orig_obb=orig_obb,
                 orig_obb_areas=orig_obb_areas,
+                obb_layout=obb_layout,
             )
             if len(tile_det) == 0 and not self.keep_empty_tiles:
                 continue
@@ -382,6 +489,7 @@ class TrainingSlicer:
     def _slice_detections_for_tile(
         self,
         detections: Detections,
+        maskless_detections: Detections,
         tx1: int,
         ty1: int,
         tx2: int,
@@ -392,6 +500,7 @@ class TrainingSlicer:
         orig_mask_areas: npt.NDArray[np.float64] | None,
         orig_obb: npt.NDArray[np.number] | None,
         orig_obb_areas: npt.NDArray[np.float64] | None,
+        obb_layout: tuple[int, ...],
     ) -> Detections:
         """Transform, clip, and filter detections inside a single tile window."""
         neg_offset = np.array([-tx1, -ty1], dtype=np.int64)
@@ -435,9 +544,21 @@ class TrainingSlicer:
         )
 
         if not keep_mask.any():
-            return _empty_tile_detections(detections, tile_w=tile_w, tile_h=tile_h)
+            return _empty_tile_detections(
+                maskless_detections,
+                source_mask=detections.mask,
+                tile_w=tile_w,
+                tile_h=tile_h,
+            )
 
-        kept = detections.select(keep_mask)
+        kept = maskless_detections.select(keep_mask)
+        _isolate_and_update_metadata(
+            kept,
+            tile_w=tile_w,
+            tile_h=tile_h,
+            drop_raw_coco_seg=detections.mask is not None,
+        )
+
         if np.issubdtype(detections.xyxy.dtype, np.floating):
             kept.xyxy = clipped_xyxy_f64[keep_mask].astype(
                 detections.xyxy.dtype, copy=False
@@ -448,12 +569,33 @@ class TrainingSlicer:
             )
 
         if shifted_obb is not None:
-            kept.data[ORIENTED_BOX_COORDINATES] = shifted_obb[keep_mask]
+            kept_obb = shifted_obb[keep_mask]
+            kept.data[ORIENTED_BOX_COORDINATES] = kept_obb.reshape(
+                kept_obb.shape[0], *obb_layout
+            )
 
         if isinstance(tile_masks, CompactMask):
             kept.mask = tile_masks[keep_mask]
         elif tile_masks is not None:
-            kept.mask = tile_masks[keep_mask].copy()
+            # Boolean indexing on an ndarray already produces a fresh owning array.
+            kept.mask = tile_masks[keep_mask]
+
+        if AREA_DATA_FIELD in kept.data:
+            kept_box_areas = clipped_box_areas[keep_mask]
+            if orig_mask_areas is not None and clipped_mask_areas is not None:
+                use_mask_area = orig_mask_areas[keep_mask] > 0.0
+                kept_areas = np.where(
+                    use_mask_area, clipped_mask_areas[keep_mask], kept_box_areas
+                )
+            else:
+                kept_areas = kept_box_areas
+            orig_area_dtype = np.asarray(kept.data[AREA_DATA_FIELD]).dtype
+            area_dtype = (
+                orig_area_dtype
+                if np.issubdtype(orig_area_dtype, np.floating)
+                else np.float64
+            )
+            kept.data[AREA_DATA_FIELD] = kept_areas.astype(area_dtype, copy=False)
 
         return kept
 
@@ -468,42 +610,44 @@ class TrainingSlicer:
         tile_w: int,
         tile_h: int,
     ) -> npt.NDArray[np.bool_]:
-        """Compute boolean survival mask from `min_visibility` and overlap checks."""
-        if (
-            orig_mask_areas is not None
-            and clipped_mask_areas is not None
-            and orig_mask_areas.any()
-        ):
-            has_nonzero_mask = orig_mask_areas > 0.0
-            safe_orig_mask = np.where(has_nonzero_mask, orig_mask_areas, 1.0)
-            mask_vis = np.where(
-                has_nonzero_mask, clipped_mask_areas / safe_orig_mask, 0.0
-            )
-            box_has_pos = orig_box_areas > 0.0
-            safe_orig_box = np.where(box_has_pos, orig_box_areas, 1.0)
-            box_vis = np.where(box_has_pos, clipped_box_areas / safe_orig_box, 0.0)
-            visibility = np.where(has_nonzero_mask, mask_vis, box_vis)
-            has_intersection = np.where(
-                has_nonzero_mask,
-                clipped_mask_areas > 0.0,
-                clipped_box_areas > 0.0,
-            )
-        elif (
-            orig_obb_areas is not None
-            and shifted_obb is not None
-            and orig_obb_areas.any()
-        ):
+        """Compute survival mask per detection (`mask -> OBB -> box`)."""
+        num_det = orig_box_areas.shape[0]
+        has_mask = (
+            orig_mask_areas > 0.0
+            if orig_mask_areas is not None
+            else np.zeros(num_det, dtype=bool)
+        )
+        has_obb = orig_obb_areas is not None and shifted_obb is not None
+
+        has_pos_box = orig_box_areas > 0.0
+        safe_orig_box = np.where(has_pos_box, orig_box_areas, 1.0)
+        visibility = np.where(has_pos_box, clipped_box_areas / safe_orig_box, 0.0)
+        has_intersection = clipped_box_areas > 0.0
+
+        if has_obb:
+            assert orig_obb_areas is not None
+            assert shifted_obb is not None
+            obb_mask = ~has_mask
+            pos_obb = orig_obb_areas > 0.0
+            active_indices = np.flatnonzero(obb_mask & pos_obb)
             clipped_obb_areas = _clipped_obb_areas(
-                shifted_obb=shifted_obb, tile_w=tile_w, tile_h=tile_h
+                shifted_obb=shifted_obb,
+                active_indices=active_indices,
+                tile_w=tile_w,
+                tile_h=tile_h,
             )
-            has_pos_obb = orig_obb_areas > 0.0
-            safe_orig_obb = np.where(has_pos_obb, orig_obb_areas, 1.0)
-            visibility = np.where(has_pos_obb, clipped_obb_areas / safe_orig_obb, 0.0)
-            has_intersection = clipped_obb_areas > 0.0
-        else:
-            has_pos_box = orig_box_areas > 0.0
-            safe_orig_box = np.where(has_pos_box, orig_box_areas, 1.0)
-            visibility = np.where(has_pos_box, clipped_box_areas / safe_orig_box, 0.0)
-            has_intersection = clipped_box_areas > 0.0
+            safe_orig_obb = np.where(pos_obb, orig_obb_areas, 1.0)
+            obb_vis = np.where(pos_obb, clipped_obb_areas / safe_orig_obb, 0.0)
+            obb_intersect = pos_obb & (clipped_obb_areas > 0.0)
+            visibility = np.where(obb_mask, obb_vis, visibility)
+            has_intersection = np.where(obb_mask, obb_intersect, has_intersection)
+
+        if orig_mask_areas is not None and clipped_mask_areas is not None:
+            safe_orig_mask = np.where(has_mask, orig_mask_areas, 1.0)
+            mask_vis = np.where(has_mask, clipped_mask_areas / safe_orig_mask, 0.0)
+            visibility = np.where(has_mask, mask_vis, visibility)
+            has_intersection = np.where(
+                has_mask, clipped_mask_areas > 0.0, has_intersection
+            )
 
         return has_intersection & (visibility >= self.min_visibility)

@@ -10,9 +10,13 @@ from PIL import Image
 
 import supervision as sv
 from supervision.config import (
+    AREA_DATA_FIELD,
+    COCO_RAW_SEGMENTATION,
     HEADING_DATA_FIELD,
+    IMAGE_DIMENSIONS_METADATA_FIELD,
     NATIVE_OBB_DATA_FIELD,
     ORIENTED_BOX_COORDINATES,
+    SOURCE_IMAGE_METADATA_FIELD,
 )
 from supervision.detection.core import Detections
 from supervision.detection.inference.training_slicer import TrainingSlicer
@@ -205,6 +209,34 @@ class TestTrainingSlicerValidation:
         with pytest.raises(ValueError, match="does not match image height and width"):
             slicer(image, detections)
 
+    def test_invalid_obb_shape_raises_value_error(self) -> None:
+        """Raise ValueError when `xyxyxyxy` shape is not `(N, 4, 2)` or `(N, 8)`."""
+        slicer = TrainingSlicer(slice_wh=64, overlap_wh=0)
+        image = np.zeros((64, 64, 3), dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[10, 10, 20, 20]], dtype=float),
+            data={ORIENTED_BOX_COORDINATES: np.zeros((1, 3, 2), dtype=float)},
+        )
+
+        with pytest.raises(ValueError, match="Expected 'xyxyxyxy' to have shape"):
+            slicer(image, detections)
+
+    def test_nonempty_coco_raw_segmentation_without_masks_raises_value_error(
+        self,
+    ) -> None:
+        """Reject non-empty `coco_raw_segmentation` when `mask` is `None`."""
+        slicer = TrainingSlicer(slice_wh=64, overlap_wh=0)
+        image = np.zeros((64, 64, 3), dtype=np.uint8)
+        raw_seg = np.empty(1, dtype=object)
+        raw_seg[0] = [[10.0, 10.0, 20.0, 10.0, 20.0, 20.0, 10.0, 20.0]]
+        detections = Detections(
+            xyxy=np.array([[10, 10, 20, 20]], dtype=float),
+            data={COCO_RAW_SEGMENTATION: raw_seg},
+        )
+
+        with pytest.raises(ValueError, match="coco_raw_segmentation"):
+            slicer(image, detections)
+
 
 class TestTrainingSlicerTiling:
     """Verify tile ordering, edge policies, copy isolation, and image types."""
@@ -228,7 +260,6 @@ class TestTrainingSlicerTiling:
             assert np.all(tile_img == expected_val)
             assert len(tile_det) == 0
 
-        # Mutating returned tiles must not corrupt the source image.
         tiles[0][0][:] = 255
         assert int(image[0, 0, 0]) == 10
 
@@ -244,7 +275,6 @@ class TestTrainingSlicerTiling:
             assert isinstance(tile_img, np.ndarray)
             assert tile_img.shape == (60, 60, 3)
 
-        # Verify overlapping tile mutation isolation.
         tiles[0][0][0, 50] = 99
         assert int(tiles[1][0][0, 10, 0]) == 0
 
@@ -272,17 +302,24 @@ class TestTrainingSlicerTiling:
         assert tile_img.shape == (40, 60, 3)
         assert np.array_equal(tile_det.xyxy, detections.xyxy)
 
-    def test_pil_image_and_metadata_preserved(self) -> None:
-        """Support PIL images and carry detection fields and metadata per tile."""
+    def test_pil_image_and_nested_metadata_isolated(self) -> None:
+        """Support PIL images and isolate nested mutable metadata and data fields."""
         arr = _make_quadrant_image(80, 80)
         pil_img = Image.fromarray(arr)
+        nested_meta = {"nested": {"id": 1}}
+        obj_data = np.empty(1, dtype=object)
+        obj_data[0] = {"tag": "initial"}
         detections = Detections(
             xyxy=np.array([[5, 5, 25, 25]], dtype=float),
             confidence=np.array([0.92]),
             class_id=np.array([3]),
             tracker_id=np.array([7]),
-            data={"label": np.array(["car"])},
-            metadata={"camera": "cam-1"},
+            data={"label": ["car"], "extra": obj_data},
+            metadata={
+                "camera": nested_meta,
+                IMAGE_DIMENSIONS_METADATA_FIELD: [80, 80],
+                SOURCE_IMAGE_METADATA_FIELD: arr,
+            },
         )
         slicer = TrainingSlicer(slice_wh=40, overlap_wh=0, keep_empty_tiles=False)
 
@@ -299,11 +336,13 @@ class TestTrainingSlicerTiling:
         assert tile_det.tracker_id is not None
         assert tile_det.tracker_id.tolist() == [7]
         assert list(tile_det.data["label"]) == ["car"]
-        assert tile_det.metadata == {"camera": "cam-1"}
+        assert tile_det.metadata[IMAGE_DIMENSIONS_METADATA_FIELD] == [40, 40]
+        assert tile_det.metadata[SOURCE_IMAGE_METADATA_FIELD] is arr
 
-        # Mutating metadata on one tile must not affect original detections.
-        tile_det.metadata["camera"] = "mutated"
-        assert detections.metadata["camera"] == "cam-1"
+        tile_det.metadata["camera"]["nested"]["id"] = 999
+        tile_det.data["extra"][0]["tag"] = "mutated"
+        assert nested_meta["nested"]["id"] == 1
+        assert obj_data[0]["tag"] == "initial"
 
 
 class TestTrainingSlicerBoxes:
@@ -323,8 +362,6 @@ class TestTrainingSlicerBoxes:
     ) -> None:
         """Filter a 25%/75% split box cleanly according to `min_visibility`."""
         image = np.zeros((50, 100, 3), dtype=np.uint8)
-        # Box spans x=[40, 80), y=[10, 30): width 40, height 20.
-        # Tile 0 is x=[0, 50) -> overlap width 10 -> 25% visibility.
         detections = Detections(xyxy=np.array([[40, 10, 80, 30]], dtype=float))
         slicer = TrainingSlicer(
             slice_wh=50, overlap_wh=0, min_visibility=min_visibility
@@ -341,9 +378,9 @@ class TestTrainingSlicerBoxes:
         detections = Detections(
             xyxy=np.array(
                 [
-                    [60, 10, 80, 30],  # strictly in tile 1
-                    [50, 10, 70, 30],  # touches boundary x=50, 0 overlap in tile 0
-                    [10, 10, 10, 30],  # degenerate zero-width box
+                    [60, 10, 80, 30],
+                    [50, 10, 70, 30],
+                    [10, 10, 10, 30],
                 ],
                 dtype=float,
             )
@@ -378,58 +415,107 @@ class TestTrainingSlicerBoxes:
 
         assert slicer(image, Detections.empty()) == []
 
-    def test_integer_xyxy_dtypes_preserve_safely(self) -> None:
-        """Preserve `int32` and `uint8` `xyxy` dtypes cleanly without underflow."""
+    def test_int32_xyxy_dtype_preserved(self) -> None:
+        """Preserve `int32` `xyxy` dtype cleanly when slicing boxes."""
         image = np.zeros((400, 400, 3), dtype=np.uint8)
         det_i32 = Detections(xyxy=np.array([[10, 10, 40, 40]], dtype=np.int32))
         slicer = TrainingSlicer(slice_wh=300, overlap_wh=0, keep_empty_tiles=False)
 
         tiles_i32 = slicer(image, det_i32)
+
         assert tiles_i32[0][1].xyxy.dtype == np.int32
         assert tiles_i32[0][1].xyxy.tolist() == [[10, 10, 40, 40]]
 
-        # Box at x=[200..250] clipped in tile 1 ([300..400]) or uint8 box shifted left.
+    def test_uint8_xyxy_dtype_clipped_without_underflow(self) -> None:
+        """Translate and clip `uint8` `xyxy` coordinates without underflow."""
+        image = np.zeros((400, 400, 3), dtype=np.uint8)
         det_u8 = Detections(xyxy=np.array([[10, 10, 250, 250]], dtype=np.uint8))
         slicer_small = TrainingSlicer(slice_wh=100, overlap_wh=0, min_visibility=0.1)
+
         tiles_u8 = slicer_small(image, det_u8)
+
         assert tiles_u8[0][1].xyxy.dtype == np.uint8
         assert tiles_u8[0][1].xyxy.tolist() == [[10, 10, 100, 100]]
         assert tiles_u8[1][1].xyxy.tolist() == [[0, 10, 100, 100]]
+
+    def test_coco_area_updated_and_empty_raw_seg_allowed_without_masks(self) -> None:
+        """Update `area` to clipped box area and allow empty `coco_raw_segmentation`."""
+        image = np.zeros((50, 100, 3), dtype=np.uint8)
+        raw_seg = np.empty(1, dtype=object)
+        raw_seg[0] = []
+        detections = Detections(
+            xyxy=np.array([[30, 10, 70, 30]], dtype=float),
+            data={
+                AREA_DATA_FIELD: np.array([800.0], dtype=np.float64),
+                COCO_RAW_SEGMENTATION: raw_seg,
+            },
+            metadata={IMAGE_DIMENSIONS_METADATA_FIELD: [50, 100]},
+        )
+        slicer = TrainingSlicer(slice_wh=50, overlap_wh=0, min_visibility=0.25)
+
+        tiles = slicer(image, detections)
+
+        assert list(tiles[0][1].data[AREA_DATA_FIELD]) == pytest.approx([400.0])
+        assert tiles[0][1].metadata[IMAGE_DIMENSIONS_METADATA_FIELD] == [50, 50]
+        assert list(tiles[0][1].data[COCO_RAW_SEGMENTATION]) == [[]]
+
+    def test_empty_detections_updates_image_dimensions_metadata(self) -> None:
+        """Update `image_dimensions` metadata on tiles from empty detections."""
+        image = np.zeros((50, 90, 3), dtype=np.uint8)
+        empty = Detections(
+            xyxy=np.empty((0, 4), dtype=float),
+            metadata={IMAGE_DIMENSIONS_METADATA_FIELD: [50, 90]},
+        )
+        slicer = TrainingSlicer(slice_wh=50, overlap_wh=0)
+
+        tiles = slicer(image, empty)
+
+        assert tiles[0][1].metadata[IMAGE_DIMENSIONS_METADATA_FIELD] == [50, 50]
+        assert tiles[1][1].metadata[IMAGE_DIMENSIONS_METADATA_FIELD] == [50, 40]
 
 
 class TestTrainingSlicerMasksAndOBB:
     """Test dense masks, `CompactMask`, and oriented bounding boxes."""
 
-    def test_dense_mask_cropped_and_filtered_by_mask_area(self) -> None:
-        """Measure visibility on dense mask pixels and preserve tile mask shapes."""
+    def test_dense_mask_cropped_filtered_and_coco_fields_updated(self) -> None:
+        """Measure visibility on dense mask pixels and update COCO `area`."""
         image = np.zeros((40, 80, 3), dtype=np.uint8)
-        # Concave L-shaped mask whose bbox intersects tile 0, but pixels sit only
-        # in tile 1 (x >= 40), plus a second mask split across both tiles.
         masks = np.zeros((2, 40, 80), dtype=bool)
         masks[0, 5:10, 45:55] = True
         masks[1, 10:20, 30:50] = True
+        raw_seg = np.empty(2, dtype=object)
+        raw_seg[0] = [[45.0, 5.0]]
+        raw_seg[1] = [[30.0, 10.0]]
         xyxy = np.array([[20, 5, 60, 25], [30, 10, 50, 20]], dtype=float)
-        detections = Detections(xyxy=xyxy, mask=masks, class_id=np.array([0, 1]))
+        detections = Detections(
+            xyxy=xyxy,
+            mask=masks,
+            class_id=np.array([0, 1]),
+            data={
+                AREA_DATA_FIELD: np.array([50, 200], dtype=np.int64),
+                COCO_RAW_SEGMENTATION: raw_seg,
+            },
+        )
         slicer = TrainingSlicer(slice_wh=40, overlap_wh=0, min_visibility=0.4)
 
         tiles = slicer(image, detections)
 
-        assert len(tiles) == 2
         det0 = tiles[0][1]
         assert det0.class_id is not None
         assert det0.class_id.tolist() == [1]
         assert isinstance(det0.mask, np.ndarray)
         assert det0.mask.shape == (1, 40, 40)
         assert int(det0.mask.sum()) == 100
+        assert list(det0.data[AREA_DATA_FIELD]) == [100.0]
+        assert COCO_RAW_SEGMENTATION not in det0.data
 
         det1 = tiles[1][1]
         assert det1.class_id is not None
         assert det1.class_id.tolist() == [0, 1]
-        assert isinstance(det1.mask, np.ndarray)
-        assert det1.mask.shape == (2, 40, 40)
+        assert list(det1.data[AREA_DATA_FIELD]) == [50.0, 100.0]
 
-    def test_dense_mask_empty_in_tile_preserves_shape(self) -> None:
-        """Preserve `(0, tile_h, tile_w)` dense mask shape on empty tiles."""
+    def test_dense_mask_empty_after_filtering_preserves_shape(self) -> None:
+        """Preserve `(0, tile_h, tile_w)` dense mask shape on tiles without hits."""
         image = np.zeros((40, 80, 3), dtype=np.uint8)
         masks = np.zeros((1, 40, 80), dtype=bool)
         masks[0, 10:20, 10:20] = True
@@ -445,12 +531,17 @@ class TestTrainingSlicerMasksAndOBB:
         assert isinstance(det1.mask, np.ndarray)
         assert det1.mask.shape == (0, 40, 40)
 
-        # Also test originally empty detections carrying dense masks.
+    def test_empty_detections_with_dense_mask_preserves_tile_shape(self) -> None:
+        """Preserve `(0, tile_h, tile_w)` dense mask shape for empty inputs."""
+        image = np.zeros((40, 90, 3), dtype=np.uint8)
         empty_mask_det = Detections(
             xyxy=np.empty((0, 4), dtype=float),
-            mask=np.empty((0, 40, 80), dtype=bool),
+            mask=np.empty((0, 40, 90), dtype=bool),
         )
+        slicer = TrainingSlicer(slice_wh=50, overlap_wh=0)
+
         empty_tiles = slicer(image, empty_mask_det)
+
         assert isinstance(empty_tiles[1][1].mask, np.ndarray)
         assert empty_tiles[1][1].mask.shape == (0, 40, 40)
 
@@ -468,8 +559,39 @@ class TestTrainingSlicerMasksAndOBB:
         assert len(tiles[0][1]) == 1
         assert len(tiles[1][1]) == 0
 
-    def test_compact_mask_stays_compact_and_matches_dense_slices(self) -> None:
-        """Crop `CompactMask` in compressed form and update empty tile shapes."""
+    def test_mixed_mask_and_empty_mask_obb_uses_per_detection_geometry(self) -> None:
+        """Select mask or OBB visibility per detection within the same batch."""
+        image = np.zeros((40, 80, 3), dtype=np.uint8)
+        masks = np.zeros((2, 40, 80), dtype=bool)
+        # Detection 0: real mask inside tile 0 + AREA_DATA_FIELD (used for mix path).
+        masks[0, 10:20, 10:20] = True
+        # Detection 1: empty mask + OBB in tile 1 whose AABB touches tile 0 corner
+        # [35,40)x[18,30) while the rotated polygon sits outside [0,40)x[0,30).
+        obb_inside = np.array([[10, 10], [20, 10], [20, 20], [10, 20]], dtype=float)
+        obb_miss_tile0 = np.array([[35, 38], [55, 18], [60, 23], [40, 43]], dtype=float)
+        obbs = np.stack([obb_inside, obb_miss_tile0], axis=0)
+        detections = Detections(
+            xyxy=sv.xyxyxyxy_to_xyxy(obbs),
+            mask=masks,
+            class_id=np.array([0, 1]),
+            data={
+                ORIENTED_BOX_COORDINATES: obbs,
+                AREA_DATA_FIELD: np.array([100.0, 200.0]),
+            },
+        )
+        slicer = TrainingSlicer(
+            slice_wh=(40, 30), overlap_wh=(0, 0), min_visibility=0.05
+        )
+
+        tiles = slicer(image, detections)
+
+        det0 = tiles[0][1]
+        assert det0.class_id is not None
+        assert det0.class_id.tolist() == [0]
+        assert list(det0.data[AREA_DATA_FIELD]) == pytest.approx([100.0])
+
+    def test_compact_mask_cropped_matches_dense_slices(self) -> None:
+        """Crop `CompactMask` in compressed form without densifying."""
         image = np.zeros((40, 80, 3), dtype=np.uint8)
         dense = np.zeros((2, 40, 80), dtype=bool)
         dense[0, 10:20, 10:20] = True
@@ -491,30 +613,34 @@ class TestTrainingSlicerMasksAndOBB:
         assert det1.mask.image_shape == (40, 40)
         assert np.array_equal(det1.mask.to_dense(), dense[1:2, :, 40:80])
 
-        # Completely out-of-tile tile has empty CompactMask with tile shape.
-        det_empty = slicer(image, detections.select(slice(0)))[0][1]
-        assert isinstance(det_empty.mask, CompactMask)
-        assert det_empty.mask.image_shape == (40, 40)
-        assert len(det_empty.mask) == 0
+    def test_empty_compact_mask_preserves_tile_shape(self) -> None:
+        """Update `CompactMask.image_shape` on tiles with no detections."""
+        image = np.zeros((40, 90, 3), dtype=np.uint8)
+        empty_cm = CompactMask(
+            [],
+            np.empty((0, 2), dtype=np.int32),
+            np.empty((0, 2), dtype=np.int32),
+            (40, 90),
+        )
+        detections = Detections(xyxy=np.empty((0, 4), dtype=np.float32), mask=empty_cm)
+        slicer = TrainingSlicer(slice_wh=50, overlap_wh=0)
+
+        tiles = slicer(image, detections)
+
+        assert isinstance(tiles[1][1].mask, CompactMask)
+        assert tiles[1][1].mask.image_shape == (40, 40)
+        assert len(tiles[1][1].mask) == 0
 
     def test_obb_translated_and_filtered_by_exact_polygon_intersection(self) -> None:
-        """Translate `xyxyxyxy` and filter via exact OBB-tile intersection area."""
+        """Translate `xyxyxyxy` and drop OBBs whose polygon misses the tile."""
         image = np.zeros((100, 100, 3), dtype=np.uint8)
-        # 1) Diagonal diamond strictly inside tile 0 ([0, 50) x [0, 50)).
-        # 2) Diagonal strip whose AABB overlaps tile 0 corner (x<50, y<50)
-        #    at [30, 50), [0, 50) while the rotated polygon sits in x+y >= 95!
-        #    Note: tile 0 has x+y <= 98 barely touching, let's place in x=[55..85].
         obb_inside = np.array([[20, 10], [30, 20], [20, 30], [10, 20]], dtype=float)
-        # Put obb_miss_tile0 around x=35..60, y=18..43 so its AABB overlaps tile 0
-        # ([0, 40) x [0, 30)) while the rotated polygon itself has zero intersection.
+        # Envelope intersects tile 0 ([0, 40) x [0, 30)) with area 60/625 = 0.096,
+        # above min_visibility=0.05, while the rotated polygon has 0 intersection.
         obb_miss_tile0 = np.array([[35, 38], [55, 18], [60, 23], [40, 43]], dtype=float)
-        # Check at tile [0, 40) x [0, 30): AABB covers x=[35,60], y=[18,43] -> overlaps
-        # [35,40]x[18,30], wait at x=40 line: from (35,38) to (55,18) has x+y=73 so at
-        # x=40, y=33 > 30! So zero polygon overlap with [0,40)x[0,30)!
         obbs = np.stack([obb_inside, obb_miss_tile0], axis=0)
-        xyxy = sv.xyxyxyxy_to_xyxy(obbs)
         detections = Detections(
-            xyxy=xyxy,
+            xyxy=sv.xyxyxyxy_to_xyxy(obbs),
             class_id=np.array([0, 1]),
             data={
                 ORIENTED_BOX_COORDINATES: obbs,
@@ -524,7 +650,7 @@ class TestTrainingSlicerMasksAndOBB:
             metadata={NATIVE_OBB_DATA_FIELD: True},
         )
         slicer = TrainingSlicer(
-            slice_wh=(40, 30), overlap_wh=(0, 0), min_visibility=0.1
+            slice_wh=(40, 30), overlap_wh=(0, 0), min_visibility=0.05
         )
 
         tiles = slicer(image, detections)
@@ -536,10 +662,49 @@ class TestTrainingSlicerMasksAndOBB:
         assert det0.metadata[NATIVE_OBB_DATA_FIELD] is True
         assert list(det0.data[HEADING_DATA_FIELD]) == [True]
 
+    def test_flat_n8_obb_layout_supported_and_preserved(self) -> None:
+        """Accept flat `(N, 8)` OBB coordinates and preserve `(N, 8)` output shape."""
+        image = np.zeros((60, 100, 3), dtype=np.uint8)
+        corners = np.array([[[10, 10], [30, 10], [30, 30], [10, 30]]], dtype=np.float64)
+        detections = Detections(
+            xyxy=sv.xyxyxyxy_to_xyxy(corners),
+            data={ORIENTED_BOX_COORDINATES: corners.reshape(1, 8)},
+        )
+        slicer = TrainingSlicer(slice_wh=50, overlap_wh=0, keep_empty_tiles=False)
+
+        tiles = slicer(image, detections)
+
+        assert len(tiles) == 1
+        out_obb = tiles[0][1].data[ORIENTED_BOX_COORDINATES]
+        assert isinstance(out_obb, np.ndarray)
+        assert out_obb.shape == (1, 8)
+        assert np.allclose(out_obb, corners.reshape(1, 8))
+
+    def test_tiny_float64_obb_at_large_offset_not_cancelled_to_zero(self) -> None:
+        """Keep tiny OBBs at `(256, 256)` without shoelace cancellation."""
+        image = np.zeros((300, 300, 3), dtype=np.uint8)
+        side = 2.0**-20
+        x0, y0 = 256.0, 256.0
+        tiny_obb = np.array(
+            [[[x0, y0], [x0 + side, y0], [x0 + side, y0 + side], [x0, y0 + side]]],
+            dtype=np.float64,
+        )
+        detections = Detections(
+            xyxy=sv.xyxyxyxy_to_xyxy(tiny_obb),
+            data={ORIENTED_BOX_COORDINATES: tiny_obb},
+        )
+        slicer = TrainingSlicer(
+            slice_wh=300, overlap_wh=0, min_visibility=0.0, keep_empty_tiles=False
+        )
+
+        tiles = slicer(image, detections)
+
+        assert len(tiles) == 1
+        assert len(tiles[0][1]) == 1
+
     def test_large_obb_crossing_tile_without_corners_inside_is_kept(self) -> None:
         """Keep a rotated OBB crossing a tile even when all 4 corners lie outside."""
         image = np.zeros((100, 100, 3), dtype=np.uint8)
-        # Diamond centered at (25, 25) covering the entire [10, 40] x [10, 40] tile.
         big_diamond = np.array([[25, -5], [55, 25], [25, 55], [-5, 25]], dtype=float)
         obbs = big_diamond[None, ...]
         detections = Detections(
@@ -553,7 +718,7 @@ class TestTrainingSlicerMasksAndOBB:
         assert len(tiles[0][1]) == 1
         assert np.allclose(tiles[0][1].data[ORIENTED_BOX_COORDINATES][0], big_diamond)
 
-    def test_degenerate_zero_area_obb_falls_back_cleanly(self) -> None:
+    def test_degenerate_zero_area_obb_is_dropped(self) -> None:
         """Drop a degenerate collinear OBB cleanly without division-by-zero."""
         image = np.zeros((40, 40, 3), dtype=np.uint8)
         flat_obb = np.array([[[10, 10], [20, 10], [20, 10], [10, 10]]], dtype=float)
