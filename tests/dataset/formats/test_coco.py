@@ -20,6 +20,7 @@ from supervision.dataset.formats.coco import (
     group_coco_annotations_by_image_id,
     load_coco_annotations,
 )
+from supervision.detection.shapes.converters import mask_to_rle
 from tests.dataset.formats.helpers import mock_coco_annotation
 
 
@@ -27,8 +28,6 @@ class TestCocoMissingMaskArea:
     @pytest.mark.parametrize("encoding", ["polygon", "rle", "compressed-rle"])
     def test_decoded_masks_supply_missing_area(self, encoding: str) -> None:
         """Loading segmented labels without area records the decoded pixel count."""
-        from supervision.detection.shapes.converters import mask_to_rle
-
         mask = np.zeros((100, 100), dtype=bool)
         mask[:50, :50] = True
         segmentation = (

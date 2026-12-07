@@ -271,7 +271,18 @@ class TestDetectionsWithNms:
     def test_raises_when_confidence_missing(self): ...
 ```
 
-**Parametrize aggressively:** Three or more structurally identical tests should become a single `@pytest.mark.parametrize` case. Use bare strings, numbers, booleans, and `None` values. Use `pytest.param(..., id="semantic-slug")` when a case passes a function, object, or compound setup; needs a per-case mark; or would otherwise produce an unclear or empty ID. Never use a parallel `ids=[...]` list: co-locate an explicit ID with its arguments so it survives reordering. Move a trailing comment that only names a case into that ID; retain comments only when they explain a non-obvious invariant.
+**Extend before you add:** before writing a new test function, look for a test of the same behavior and add a case to its parametrization, or parametrize it. Write a separate test only when the arrange or assert steps really differ; a test body that branches on the case is a sign they do.
+
+**Imports at module level:** put imports at the top of the test module. Keep an import inside a function only when the test depends on it being there:
+
+- the import itself is under test, such as deprecated, moved or lazy-imported paths;
+- it must run after the test patches `sys.modules` or the environment, or inside a subprocess;
+- the test observes its side effect or warning;
+- the dependency is optional and a module-level import would break collection (use `pytest.importorskip` where a skip is the right outcome).
+
+**Share case-building code:** when tests repeat the same setup, such as building detections, writing a dataset or an image to `tmp_path`, or wrapping a custom annotator, move it into a private `_helper` function or a fixture. Keep it in the test module; move it to `conftest.py` or `tests/helpers.py` once a second module needs it. The helper holds the setup only: the values a test asserts on stay visible in the test or its parameters.
+
+**Parametrize aggressively:** Two or more structurally identical tests should become a single `@pytest.mark.parametrize` test. Pass classes or factory functions, not instances of stateful objects, because parameters are built once at collection. Use bare strings, numbers, booleans, and `None` values. Use `pytest.param(..., id="semantic-slug")` when a case passes a function, object, or compound setup; needs a per-case mark; or would otherwise produce an unclear or empty ID. Never use a parallel `ids=[...]` list: co-locate an explicit ID with its arguments so it survives reordering. Move a trailing comment that only names a case into that ID; retain comments only when they explain a non-obvious invariant.
 
 ```python
 @pytest.mark.parametrize(

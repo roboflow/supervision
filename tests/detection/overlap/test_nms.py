@@ -973,8 +973,6 @@ def test_mask_non_max_merge_uses_exact_iou() -> None:
 
 def test_mask_non_max_merge_compact_mask_matches_dense_chained_union() -> None:
     """CompactMask NMM matches dense masks when merge candidates expand."""
-    from supervision.detection.shapes.compact_mask import CompactMask
-
     predictions = np.array(
         [
             [0, 0, 6, 2, 0.9, 0],
@@ -2032,8 +2030,6 @@ def _nmm_groups(kind: str, rectangles: list[list[int]]) -> list[list[int]]:
         masks[index, top:bottom, left:right] = True
     if kind == "dense-mask":
         return mask_non_max_merge(predictions, masks, iou_threshold=0.0)
-    from supervision.detection.shapes.compact_mask import CompactMask
-
     compact_mask = CompactMask.from_dense(
         masks=masks,
         xyxy=np.tile([0, 0, width - 1, height - 1], (len(rectangles), 1)),

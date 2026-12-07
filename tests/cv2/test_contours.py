@@ -15,7 +15,13 @@ from supervision._cv2._components import (
 from supervision._cv2._contours import _find_contours
 from supervision._cv2._drawing import _fill_poly
 from supervision._cv2.constants import _CHAIN_APPROX_SIMPLE, _RETR_TREE
-from supervision.detection.shapes.masks import _chamfer_distances
+from supervision.detection.overlap.iou import oriented_box_iou_batch
+from supervision.detection.shapes.converters import mask_to_polygons, polygon_to_mask
+from supervision.detection.shapes.masks import (
+    _chamfer_distances,
+    contains_multiple_segments,
+    filter_segments_by_distance,
+)
 
 try:
     cv2 = importlib.import_module("cv2")
@@ -230,16 +236,6 @@ def test_geometry_consumers_use_fallback_bindings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Exercise production geometry consumers with private fallback bindings."""
-    from supervision.detection.overlap.iou import oriented_box_iou_batch
-    from supervision.detection.shapes.converters import (
-        mask_to_polygons,
-        polygon_to_mask,
-    )
-    from supervision.detection.shapes.masks import (
-        contains_multiple_segments,
-        filter_segments_by_distance,
-    )
-
     monkeypatch.setattr(_cv2, "connectedComponents", _connected_components)
     monkeypatch.setattr(
         _cv2, "connectedComponentsWithStats", _connected_components_with_stats
@@ -290,8 +286,6 @@ def test_geometry_consumers_use_fallback_bindings(
 
 def test_edge_distance_uses_chamfer_threshold_without_distance_image() -> None:
     """Preserve OpenCV's diagonal threshold while avoiding distanceTransform."""
-    from supervision.detection.shapes.masks import filter_segments_by_distance
-
     assert not hasattr(_cv2, "distanceTransform")
     mask = np.zeros((7, 7), dtype=bool)
     mask[1:3, 1:3] = True
@@ -314,8 +308,6 @@ def test_edge_distance_handles_non_finite_thresholds(
     threshold: float, keep_all: bool
 ) -> None:
     """Handle non-finite edge thresholds without unsafe allocations."""
-    from supervision.detection.shapes.masks import filter_segments_by_distance
-
     mask = np.zeros((7, 7), dtype=bool)
     mask[1:3, 1:3] = True
     mask[5, 5] = True

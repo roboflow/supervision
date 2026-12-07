@@ -1,3 +1,4 @@
+import logging
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any
@@ -792,8 +793,6 @@ def test_process_roboflow_result_compact_masks_batch_retry_logs_warning(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Batch RLE failure triggers per-prediction retry; mixed-modality drops masks."""
-    import logging
-
     roboflow_result = _result(
         _pred(rle={"size": [4, 4], "counts": "52203"}),
         _pred(rle={"size": [4, 4], "counts": "52203"}),

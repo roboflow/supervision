@@ -4,6 +4,8 @@ from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 
 import pytest
+from matplotlib import colormaps
+from matplotlib.colors import to_hex
 
 from supervision.draw.color import Color, ColorPalette, unify_to_bgr
 
@@ -393,9 +395,6 @@ def test_from_matplotlib_matches_matplotlib_hex(
     palette_name: str, color_count: int
 ) -> None:
     """Palette colors round to the same 8-bit values as Matplotlib's hex codes."""
-    from matplotlib import colormaps
-    from matplotlib.colors import to_hex
-
     mpl_palette = colormaps[palette_name].resampled(color_count)
     positions = [i / (color_count - 1) for i in range(color_count)]
     expected = [to_hex(mpl_palette(position)) for position in positions]

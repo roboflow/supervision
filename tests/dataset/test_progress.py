@@ -12,6 +12,7 @@ from tqdm.auto import tqdm as _real_tqdm
 
 from supervision import DetectionDataset
 from supervision import _cv2 as cv2
+from supervision.dataset.utils import save_dataset_images
 
 
 def _create_dummy_yolo_dataset(root: str, num_images: int = 3) -> tuple[str, str, str]:
@@ -375,8 +376,6 @@ class TestSaveImagesProgress:
         self, mock_tqdm: MagicMock, yolo_dataset: DetectionDataset, tmp_path: Path
     ) -> None:
         """save_dataset_images shows progress bar when show_progress=True."""
-        from supervision.dataset.utils import save_dataset_images
-
         out_images = str(tmp_path / "output_images")
         save_dataset_images(
             dataset=yolo_dataset,
@@ -391,8 +390,6 @@ class TestSaveImagesProgress:
         self, mock_tqdm: MagicMock, yolo_dataset: DetectionDataset, tmp_path: Path
     ) -> None:
         """save_dataset_images does not show progress bar by default."""
-        from supervision.dataset.utils import save_dataset_images
-
         save_dataset_images(
             dataset=yolo_dataset,
             images_directory_path=str(tmp_path / "output_images_default"),

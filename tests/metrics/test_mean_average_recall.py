@@ -6,6 +6,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from supervision import DetectionDataset
 from supervision.config import (
     AREA_DATA_FIELD,
     ISCROWD_DATA_FIELD,
@@ -1090,8 +1091,6 @@ def test_dataset_split_integration(yolo_dataset_two_classes: dict[str, Any]) -> 
     - Predictions with different confidence levels
     - mAR @ K correctly limits detections per class in each image
     """
-    from supervision import DetectionDataset
-
     dataset_info = yolo_dataset_two_classes
     rng = np.random.default_rng(42)  # Match fixture seed for offset generation
 

@@ -23,6 +23,7 @@ from supervision.detection.overlap.nms import (
     mask_non_max_merge,
 )
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import mask_to_xyxy
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -41,8 +42,6 @@ def _cm_from_masks(masks: np.ndarray, image_shape: tuple[int, int]) -> CompactMa
 
 def _cm_tight(masks: np.ndarray, image_shape: tuple[int, int]) -> CompactMask:
     """Build a CompactMask using tight per-mask bounding boxes."""
-    from supervision.detection.shapes.converters import mask_to_xyxy
-
     xyxy = mask_to_xyxy(masks).astype(np.float32)
     return CompactMask.from_dense(masks, xyxy, image_shape=image_shape)
 
@@ -476,8 +475,6 @@ class TestCompactMaskIouRandom:
     @pytest.mark.parametrize("seed", list(range(10)))
     def test_tight_bbox_parity(self, seed: int) -> None:
         """Tight bounding boxes (mask_to_xyxy) must still produce identical IoU."""
-        from supervision.detection.shapes.converters import mask_to_xyxy
-
         rng = np.random.default_rng(seed + 200)
         num_masks, img_h, img_w = _IOU_RANDOM_CONFIGS[seed]
         num_masks_b = max(3, num_masks - 2)

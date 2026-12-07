@@ -11,6 +11,7 @@ from matplotlib import pyplot as plt
 from supervision import _cv2 as cv2
 from supervision.dataset.core import DetectionDataset
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.metrics.core import MetricTarget
 from supervision.metrics.detection import (
     ConfusionMatrix,
@@ -2169,8 +2170,6 @@ class TestConfusionMatrixMasks:
     )
     def test_compact_masks_match_dense(self, compact: tuple[bool, bool]) -> None:
         """``CompactMask`` on either side scores exactly like dense masks."""
-        from supervision.detection.shapes.compact_mask import CompactMask
-
         predictions, targets = self._shared_box_pair()
         dense = ConfusionMatrix.from_detections(
             predictions=[predictions],
