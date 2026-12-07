@@ -201,28 +201,29 @@ def test_get_video_frames_generator_prefetch_early_termination(
     ],
 )
 def test_get_video_frames_generator_prefetch_matches_sync(
-    dummy_video_path: str,
+    indexed_video_path: str,
     prefetch: int,
     stride: int,
     start: int,
     end: int | None,
     expected_count: int,
 ) -> None:
-    """Prefetch path forwards stride/start/end and matches sync path frame for frame."""
+    """Prefetched frames match the requested indices and the synchronous output."""
     sync_frames = list(
         get_video_frames_generator(
-            dummy_video_path, stride=stride, start=start, end=end
+            indexed_video_path, stride=stride, start=start, end=end
         )
     )
     prefetched_frames = list(
         get_video_frames_generator(
-            dummy_video_path, stride=stride, start=start, end=end, prefetch=prefetch
+            indexed_video_path, stride=stride, start=start, end=end, prefetch=prefetch
         )
     )
 
     assert len(prefetched_frames) == len(sync_frames) == expected_count
-    for a, b in zip(prefetched_frames, sync_frames):
-        assert np.array_equal(a, b)
+    np.testing.assert_array_equal(prefetched_frames, sync_frames)
+    indices = [round((frame.mean() - 10) / 20) for frame in prefetched_frames]
+    assert indices == list(range(start, 10 if end is None else end, stride))
 
 
 def test_get_video_frames_generator_releases_on_early_break(
@@ -698,7 +699,7 @@ def test_empty_video_frame_range_does_not_seek_or_decode(
     reported_count: int,
     start: int,
 ) -> None:
-    """An empty range validates the capture without seeking or decoding."""
+    """An empty range checks the count and returns without seeking or reading frames."""
 
     class Capture(_UnreliableCountCapture):
         def grab(self) -> bool:

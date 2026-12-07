@@ -1,9 +1,11 @@
+"""Tests for writing detection data to JSON."""
+
 import json
 import os
 import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, SupportsIndex
 
 import numpy as np
 import pytest
@@ -681,6 +683,16 @@ def _load_strict(file_name: str) -> Any:
         return json.load(file, parse_constant=_reject_constant)
 
 
+class _EmptySliceList(list[Any]):
+    """Keep normal iteration while returning an empty list for slices."""
+
+    def __getitem__(self, index: SupportsIndex | slice, /) -> Any:
+        """Return an empty slice while preserving ordinary item access."""
+        if isinstance(index, slice):
+            return []
+        return super().__getitem__(index)
+
+
 class TestJSONSinkNonFiniteValues:
     """Non-finite floats are written as null so the file stays valid JSON."""
 
@@ -745,6 +757,19 @@ class TestJSONSinkNonFiniteValues:
             sink.append(detections)
 
         assert _load_strict(file_name)[0]["x_max"] is None
+
+    def test_write_and_close_keeps_items_before_first_replacement_in_list_subclass(
+        self, tmp_path: Path
+    ) -> None:
+        """Replacing NaN in a list subclass preserves its preceding items."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        custom_data = {"v": [[_EmptySliceList([1, float("nan")])]]}
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data=custom_data)
+
+        assert _load_strict(file_name)[0]["v"] == [[1, None]]
 
     @pytest.mark.parametrize(
         ("key", "value", "expected"),
@@ -861,8 +886,10 @@ class TestJSONSinkNonFiniteValues:
             ),
         ],
     )
-    def test_finite_nonnumeric_arrays_are_not_copied(self, value: np.ndarray) -> None:
-        """Reuse finite arrays and their enclosing rows during sanitization."""
+    def test_finite_nonnumeric_arrays_are_returned_unchanged(
+        self, value: np.ndarray
+    ) -> None:
+        """Return the same non-numeric arrays and rows when values are finite."""
         rows = [{"value": value}]
 
         sanitized = sv.JSONSink._replace_non_finite(rows)

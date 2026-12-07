@@ -275,7 +275,8 @@ class JSONSink:
         for index, item in enumerate(value):
             new_item = JSONSink._replace_non_finite(item)
             if replaced is None and new_item is not item:
-                replaced = list(value[:index])
+                # Use iteration for the prefix too, since subclasses can alter slicing.
+                replaced = list(itertools.islice(value, index))
             if replaced is not None:
                 replaced.append(new_item)
         return value if replaced is None else replaced
