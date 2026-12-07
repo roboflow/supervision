@@ -20,7 +20,10 @@ from supervision.draw.primitives import (
     draw_text,
 )
 from supervision.geometry.core import Point, Rect
-from supervision.image.conversion import ensure_cv2_image_for_class_method
+from supervision.image.conversion import (
+    _annotation_coverage_for,
+    ensure_cv2_image_for_class_method,
+)
 from supervision.image.ops import (
     _color_for_canvas,
     _composite_coverage_over_bgra,
@@ -272,6 +275,9 @@ class VertexAnnotator(BaseKeyPointAnnotator):
                     color=_color_for_canvas(color.as_bgr(), scene),
                     thickness=-1,
                 )
+                coverage = _annotation_coverage_for(scene)
+                if coverage is not None:
+                    cv2.circle(coverage, (int(x), int(y)), self.radius, 255, -1)
 
         return scene
 
@@ -471,6 +477,15 @@ class EdgeAnnotator(BaseKeyPointAnnotator):
                     color=_color_for_canvas(color.as_bgr(), scene),
                     thickness=self.thickness,
                 )
+                coverage = _annotation_coverage_for(scene)
+                if coverage is not None:
+                    cv2.line(
+                        coverage,
+                        (int(xy_a[0]), int(xy_a[1])),
+                        (int(xy_b[0]), int(xy_b[1])),
+                        255,
+                        self.thickness,
+                    )
 
         return scene
 
@@ -680,6 +695,7 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
     ) -> None:
         """Draw filled ellipses with native antialiasing, then blend their overlay."""
         overlay = scene.copy()
+        coverage = _annotation_coverage_for(scene)
         for level in self._iter_ellipse_params(key_points):
             for center, axis_lengths, angle, _sigma, color in level:
                 cv2.ellipse(
@@ -693,6 +709,20 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                     thickness=-1,
                     lineType=cv2.LINE_AA,
                 )
+                if coverage is not None and self.opacity > 0:
+                    footprint = np.zeros_like(coverage)
+                    cv2.ellipse(
+                        footprint,
+                        center,
+                        axis_lengths,
+                        angle,
+                        0,
+                        360,
+                        255,
+                        -1,
+                        cv2.LINE_AA,
+                    )
+                    coverage[(footprint > 0) & (scene == color.as_bgr()[0])] = 255
 
         cv2.addWeighted(overlay, self.opacity, scene, 1 - self.opacity, 0, dst=scene)
 
@@ -1018,6 +1048,7 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
         bgra = canvas.copy() if opaque is not None and not opaque.all() else None
         # Blend in an (H, W, C) view so a grayscale scene broadcasts like a BGR one.
         composite = np.atleast_3d(color_canvas).astype(np.float32)
+        coverage = _annotation_coverage_for(scene)
 
         for level in self._iter_ellipse_params(key_points):
             for center, axis_lengths, angle, _sigma, color in level:
@@ -1025,6 +1056,10 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
                     center, axis_lengths, angle, (h, w)
                 )
                 if region_alpha is not None:
+                    if coverage is not None:
+                        region, alpha = region_alpha
+                        same_color = scene[region] == color.as_bgr()[0]
+                        coverage[region][(alpha > 0) & same_color] = 255
                     _blend_ellipse_halo(
                         color_canvas, composite, bgra, region_alpha, color
                     )

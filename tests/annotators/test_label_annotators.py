@@ -303,6 +303,7 @@ class TestRichLabelAnnotator:
             pytest.param("1", 255, id="one-bit"),
             pytest.param("L", 200, id="eight-bit"),
             pytest.param("LA", (200, 255), id="eight-bit-alpha"),
+            pytest.param("La", (200, 255), id="eight-bit-premultiplied-alpha"),
             pytest.param("I", 200 * 257, id="signed-32-bit"),
             pytest.param("I;16", 200 * 257, id="sixteen-bit"),
             pytest.param("F", 200.0, id="float"),
