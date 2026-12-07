@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from importlib import import_module
 from typing import Any
 
 import numpy as np
@@ -1240,21 +1241,45 @@ class TestJointAngleAnnotator:
             atol=0.05,
         )
 
-    def test_label_text_carries_degree_sign(
-        self, scene: np.ndarray, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The label reads like 90° and never a bare number that could mean radians."""
-        drawn: list[str] = []
-
-        def record_text(**kwargs: Any) -> None:
-            drawn.append(kwargs["text"])
-
-        monkeypatch.setattr("supervision.key_points.annotators.draw_text", record_text)
+    def test_renders_degree_label_supported_by_backend(self, scene: np.ndarray) -> None:
+        """Draw a bare number with legacy OpenCV and a degree sign where supported."""
+        key_points = _right_angle()
         annotator = sv.JointAngleAnnotator(angles=[JOINT])
+        arc_only = sv.JointAngleAnnotator(angles=[JOINT], show_value=False)
+        arc = arc_only.annotate(scene=scene.copy(), key_points=key_points)
+        expected = arc.copy()
+        legacy_opencv = (
+            _cv2._IS_CV2_AVAILABLE and import_module("cv2").getVersionMajor() < 5
+        )
+        text = "90" if legacy_opencv else "90\N{DEGREE SIGN}"
+        annotator._draw_value(
+            expected,
+            text=text,
+            color=sv.Color.ROBOFLOW,
+            text_color=sv.Color.WHITE,
+            joint_xy=np.array([50.0, 50.0]),
+            bisector=_RIGHT_ANGLE_BISECTOR,
+        )
 
-        annotator.annotate(scene=scene.copy(), key_points=_right_angle())
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
 
-        assert drawn == ["90\N{DEGREE SIGN}"]
+        assert np.any(result != arc)
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.filterwarnings("error")
+    def test_extreme_off_canvas_joint_leaves_other_joints_drawable(
+        self, scene: np.ndarray
+    ) -> None:
+        """An off-canvas joint outside the pixel coordinate range is skipped."""
+        annotator = sv.JointAngleAnnotator(angles=[JOINT])
+        on_canvas = _right_angle()
+        off_canvas = np.array([[[1e308, 1.0], [-1e308, 1.0], [-1e308, 2.0]]])
+        key_points = sv.KeyPoints(xy=np.concatenate((on_canvas.xy, off_canvas)))
+        expected = annotator.annotate(scene=scene.copy(), key_points=on_canvas)
+
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        np.testing.assert_array_equal(result, expected)
 
     def test_folded_joint_draws_no_arc(self, scene: np.ndarray) -> None:
         """A joint narrower than one degree draws no arc."""

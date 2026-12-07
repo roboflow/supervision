@@ -699,6 +699,9 @@ def _read_source_bytes(source: Any) -> bytes:
 def _read_unchanged_pil_image(image: Any, data: bytes) -> npt.NDArray[Any]:
     """Keep the source bit depth and alpha, using raw bytes for color PNGs.
 
+    Very wide or tall 16-bit color PNGs decode at 8 bits through Pillow, which
+    can lose transparency keyed to a 16-bit RGB value.
+
     Example:
         ```pycon
         >>> from PIL import Image
@@ -847,6 +850,7 @@ _OPENCV_ENCODER_DTYPES: dict[str, frozenset[np.dtype[Any]]] = {
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_COLOR_TYPES = {3: 2, 4: 6}
+_PNG_MAX_UNFILTER_DIAGONALS = 16_384
 
 
 def _parse_png_16bit_header(data: bytes) -> tuple[int, int, int] | None:
@@ -989,13 +993,17 @@ def _unfilter_png_pixels(
 def _decode_png_16bit_color(data: bytes) -> npt.NDArray[np.uint16] | None:
     """Decode non-interlaced RGB(A) PNG samples that Pillow reduces to 8 bits.
 
-    Return native-endian RGB(A) uint16 samples, or None for unsupported or structurally
-    invalid input. Chunk CRCs are left unchecked.
+    Return native-endian RGB(A) uint16 samples, or None if input is unsupported,
+    structurally invalid, or exceeds the unfilter work limit. Chunk CRCs are left
+    unchecked.
     """
     header = _parse_png_16bit_header(data)
     if header is None:
         return None
     width, height, channels = header
+    # Each diagonal takes a Python iteration, even for one-pixel-wide images.
+    if width + height - 1 > _PNG_MAX_UNFILTER_DIAGONALS:
+        return None
     pixel_size = 2 * channels
     row_size = 1 + width * pixel_size
 

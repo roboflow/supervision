@@ -38,6 +38,8 @@ from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
 
+_DEGREE_SUFFIX = "\N{DEGREE SIGN}" if cv2._HERSHEY_SUPPORTS_DEGREE_SIGN else ""
+
 #: Color lookups keypoint annotators can resolve; ``KeyPoints`` carry no ``tracker_id``.
 _SUPPORTED_KEYPOINT_COLOR_LOOKUPS: frozenset[ColorLookup] = frozenset(
     {ColorLookup.INDEX, ColorLookup.CLASS, ColorLookup.KEYPOINT}
@@ -1556,8 +1558,7 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
             thickness: The line thickness of the arcs.
             radius: The radius of the arcs, in pixels.
             show_value: Whether to label each arc with its angle in whole degrees,
-                such as ``90°``. The label carries the degree sign, so a bare number
-                is never read as radians.
+                such as ``90°``. OpenCV versions below 5 draw the plain number.
             text_color: The :class:`~supervision.draw.color.Color` or
                 :class:`~supervision.draw.color.ColorPalette` of the label text.
             text_scale: The font scale of the label text.
@@ -1637,7 +1638,15 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
         """Resolve the measured joints and draw their arcs and optional labels."""
         values = joint_angles(key_points, self.angles)
         xy = key_points.xy[..., :2].astype(np.float64)
-        measured = list(zip(*np.nonzero(np.isfinite(values))))
+        skeleton_indices, angle_indices = np.nonzero(np.isfinite(values))
+        joint_indices = [self.angles[index].joint for index in angle_indices]
+        centers = xy[skeleton_indices, joint_indices]
+        # A measurable joint may lie outside the drawing backend's pixel range.
+        pixel_limits = np.iinfo(np.int32)
+        drawable = ((centers >= pixel_limits.min) & (centers <= pixel_limits.max)).all(
+            axis=1
+        )
+        measured = list(zip(skeleton_indices[drawable], angle_indices[drawable]))
         # Resolve every color before the first draw, as VertexLabelAnnotator does,
         # so a lookup that raises leaves the caller's scene untouched.
         joint_colors = [
@@ -1679,7 +1688,7 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
             if text_color is not None:
                 self._draw_value(
                     scene=scene,
-                    text=f"{values[skeleton_index, angle_index]:.0f}\N{DEGREE SIGN}",
+                    text=f"{values[skeleton_index, angle_index]:.0f}{_DEGREE_SUFFIX}",
                     color=color,
                     text_color=text_color,
                     joint_xy=joint_xy,

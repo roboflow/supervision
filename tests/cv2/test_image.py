@@ -837,6 +837,27 @@ def test_fallback_imdecode_returns_none_for_invalid_bytes() -> None:
     assert _imdecode(invalid, _IMREAD_COLOR) is None
 
 
+@pytest.mark.parametrize(
+    ("height", "width"),
+    [pytest.param(1, 20_000, id="wide"), pytest.param(20_000, 1, id="tall")],
+)
+def test_fallback_imdecode_reduces_thin_sixteen_bit_png_to_eight_bits(
+    height: int, width: int
+) -> None:
+    """An oversized 16-bit color PNG decodes with only its high bytes."""
+    pixel = np.array([0x1234, 0x5678, 0x9ABC], dtype=np.uint16)
+    image = np.broadcast_to(pixel, (height, width, 3))
+    success, encoded = _imencode(".png", image)
+    assert success
+    assert encoded is not None
+
+    decoded = _imdecode(encoded, _IMREAD_UNCHANGED)
+
+    assert decoded is not None
+    assert decoded.dtype == np.uint8
+    np.testing.assert_array_equal(decoded, (image >> 8).astype(np.uint8))
+
+
 def test_fallback_imencode_reports_failure_for_unknown_extension() -> None:
     """Report failure when encoding to an extension Pillow cannot handle."""
     image = np.zeros((2, 2, 3), dtype=np.uint8)
