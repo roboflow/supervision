@@ -161,6 +161,7 @@ class TestProcessTransformersDetectionResult:
             out = process_transformers_detection_result(result, None)
 
         assert out["class_id"] is None
+        assert out["data"][CLASS_NAME_DATA_FIELD].shape == (len(phrases),)
         assert out["data"][CLASS_NAME_DATA_FIELD].tolist() == phrases
 
     def test_phrase_labels_without_text_labels_become_class_names(self) -> None:

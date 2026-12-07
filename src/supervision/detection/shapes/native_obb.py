@@ -89,12 +89,32 @@ def _required_values(rows: Sequence[Mapping[str, Any]], field: str) -> list[Any]
         ) from error
 
 
+def _is_real_number(value: Any) -> bool:
+    """Check whether a Python or NumPy scalar is a real number.
+
+    Example:
+        ```pycon
+        >>> _is_real_number(np.float32(0.6))
+        True
+        >>> _is_real_number(True)
+        False
+        >>> _is_real_number(np.timedelta64(1, "ns"))
+        False
+
+        ```
+    """
+    return isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
+        value, (bool, np.bool_, np.timedelta64)
+    )
+
+
 def _integer(value: Any, field: str) -> int:
-    """Return an integral number as `int`, rejecting booleans and fractions."""
-    if isinstance(value, (int, np.integer)) and not isinstance(value, bool):
-        return int(value)
-    if isinstance(value, (float, np.floating)) and float(value).is_integer():
-        return int(value)
+    """Return an integral number as `int`, checking it at its original precision."""
+    if _is_real_number(value):
+        if isinstance(value, (int, np.integer)):
+            return int(value)
+        if np.isfinite(value) and value == np.trunc(value):
+            return int(value)
     raise ValueError(f"Native OBB {field} must be an integer, got {value!r}")
 
 
@@ -147,17 +167,27 @@ def _native_corners(
     rows: Sequence[Mapping[str, Any]],
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Return axis-aligned bounds and ordered float corners of native `obb` rows."""
+    if not rows:
+        return np.empty((0, 4), dtype=np.float64), np.empty((0, 4, 2), dtype=np.float64)
+
+    message = "Native OBB predictions require [cx,cy,width,height,theta] in 'obb'"
     try:
-        obb = np.asarray([row["obb"] for row in rows], dtype=np.float64).reshape(-1, 5)
-    except (KeyError, TypeError, ValueError, OverflowError) as error:
-        raise ValueError(
-            "Native OBB predictions require [cx,cy,width,height,theta] in 'obb'"
-        ) from error
-    if (
-        obb.shape != (len(rows), 5)
-        or not np.isfinite(obb).all()
-        or np.any(obb[:, 2:4] <= 0)
+        payloads = [row["obb"] for row in rows]
+    except KeyError as error:
+        raise ValueError(message) from error
+    if any(
+        not isinstance(payload, (list, tuple, np.ndarray))
+        or (isinstance(payload, np.ndarray) and payload.ndim != 1)
+        or len(payload) != 5
+        or any(not _is_real_number(value) for value in payload)
+        for payload in payloads
     ):
+        raise ValueError(message)
+    try:
+        obb = np.asarray(payloads, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError(message) from error
+    if not np.isfinite(obb).all() or np.any(obb[:, 2:4] <= 0):
         raise ValueError(
             "Native OBB 'obb' geometry must be finite with positive ordered sides"
         )
@@ -182,12 +212,12 @@ def _native_confidence(
 ) -> npt.NDArray[np.float64]:
     """Return one finite `confidence` in `[0, 1]` per native row."""
     values = _required_values(rows, "confidence")
+    if any(not _is_real_number(value) for value in values):
+        raise ValueError("Native OBB confidence must be a number per row")
     try:
         confidence = np.asarray(values, dtype=np.float64)
     except (TypeError, ValueError, OverflowError) as error:
         raise ValueError("Native OBB confidence must be a number per row") from error
-    if confidence.shape != (len(rows),):
-        raise ValueError("Native OBB confidence must be a number per row")
     if not np.isfinite(confidence).all() or np.any((confidence < 0) | (confidence > 1)):
         raise ValueError("Native OBB confidence must be finite and in [0,1]")
     return confidence
@@ -220,12 +250,15 @@ def _native_class_ids(
 def _native_tracker_ids(
     rows: Sequence[Mapping[str, Any]],
 ) -> npt.NDArray[np.int64] | None:
-    """Return tracker ids when every row has one, else `None` like ordinary rows."""
+    """Return integral tracker IDs only when every row has one."""
     values = [row.get("tracker_id") for row in rows]
-    try:
+    if not values or any(value is None for value in values):
         return _all_present_or_none(values, "tracker_id", dtype=np.int64)
-    except (TypeError, ValueError, OverflowError) as error:
-        raise ValueError("Native OBB tracker_id must be an integer per row") from error
+    tracker_ids = [_integer(value, "tracker_id") for value in values]
+    try:
+        return np.asarray(tracker_ids, dtype=np.int64)
+    except OverflowError as error:
+        raise ValueError("Native OBB tracker_id must fit in int64") from error
 
 
 def _native_image_dimensions(image: Any) -> list[int]:
