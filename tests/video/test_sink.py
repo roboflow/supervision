@@ -74,3 +74,37 @@ class TestVideoSink:
                 sink.write_frame(frame=np.full((64, 64, 3), i * 20, dtype=np.uint8))
 
         assert Path(target_many).stat().st_size > Path(target_one).stat().st_size
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            pytest.param((32, 64, 3), id="smaller-height"),
+            pytest.param((48, 32, 3), id="smaller-width"),
+            pytest.param((96, 128, 3), id="resized-up"),
+            pytest.param((48, 64), id="grayscale"),
+            pytest.param((48, 64, 4), id="bgra"),
+        ],
+    )
+    def test_write_frame_of_another_shape_raises(
+        self, tmp_path: Path, shape: tuple[int, ...]
+    ) -> None:
+        """A frame that does not match video_info raises instead of being dropped."""
+        target = str(tmp_path / "out.avi")
+        info = VideoInfo(width=64, height=48, fps=1, total_frames=None)
+
+        with sv.VideoSink(target_path=target, video_info=info, codec="MJPG") as sink:
+            with pytest.raises(ValueError, match=r"must have shape \(48, 64, 3\)"):
+                sink.write_frame(frame=np.zeros(shape, dtype=np.uint8))
+
+    def test_non_square_frames_round_trip(self, tmp_path: Path) -> None:
+        """Frames matching a non-square video_info are all written and read back."""
+        target = str(tmp_path / "out.avi")
+        info = VideoInfo(width=64, height=48, fps=5, total_frames=None)
+
+        with sv.VideoSink(target_path=target, video_info=info, codec="MJPG") as sink:
+            for _ in range(5):
+                sink.write_frame(frame=np.zeros((48, 64, 3), dtype=np.uint8))
+
+        frames = list(sv.get_video_frames_generator(target))
+        assert len(frames) == 5
+        assert frames[0].shape == (48, 64, 3)
