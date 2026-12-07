@@ -920,6 +920,22 @@ class TestIconAnnotator:
         assert info_after.misses - info_before.misses == 1
         assert info_after.hits - info_before.hits == 1
 
+    def test_keeps_scene_around_icon_without_alpha(self, tmp_path: Path) -> None:
+        """Letterbox padding of an opaque non-square icon leaves the scene as is."""
+        icon_path = tmp_path / "wide.png"
+        cv2.imwrite(str(icon_path), np.full((4, 8, 3), (0, 0, 255), dtype=np.uint8))
+        detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
+        expected = np.full((48, 48, 3), 100, dtype=np.uint8)
+        expected[12:20, 16:32] = (0, 0, 255)
+
+        result = IconAnnotator(icon_resolution_wh=(16, 16)).annotate(
+            scene=np.full((48, 48, 3), 100, dtype=np.uint8),
+            detections=detections,
+            icon_path=str(icon_path),
+        )
+
+        np.testing.assert_array_equal(result, expected)
+
 
 class TestSingleChannelOverlayAnnotators:
     """Verify crop and icon overlays on grayscale scenes."""

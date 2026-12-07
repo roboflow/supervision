@@ -15,9 +15,13 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
+- **Masks and key points**: `resize_masks` preserves exact whole-number resized dimensions using integer arithmetic, so the longest axis reaches the requested limit. Masks with a zero-sized spatial axis now raise `ValueError`. ([#3167](https://github.com/roboflow/supervision/pull/3167))
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: Added `sv.BackgroundBlurAnnotator`, which blurs everything outside the detections and keeps them sharp, like a video-call background blur. It uses masks when present and boxes otherwise (or with `force_box=True`), and `feather` softens the edge between sharp and blurred. ([#3173](https://github.com/roboflow/supervision/pull/3173))
+- **Annotators**: `sv.IconAnnotator` no longer draws black bars around icons without an alpha channel, such as JPEG or RGB PNG icons, whose aspect ratio differs from `icon_resolution_wh`. The padding added to keep the aspect ratio is now transparent, as it already was for icons with alpha. ([#3168](https://github.com/roboflow/supervision/pull/3168))
+
+- **Video and utilities**: `sv.process_video` raises `ValueError` when the input and output paths refer to the same file, preserving the source video. ([#3165](https://github.com/roboflow/supervision/pull/3165))
 
 - **Video and utilities**: `sv.VideoSink.write_frame` now raises `ValueError` when a frame's shape does not match the sink's `video_info`, and `sv.process_video` reports it as a `RuntimeError`. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. ([#3161](https://github.com/roboflow/supervision/pull/3161))
 
@@ -30,6 +34,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 - **Datasets and metrics**: YOLO dataset exports now write NumPy class names as plain YAML strings that safe loaders can read. The YAML writer also converts supported NumPy scalars and arrays to plain YAML values. ([#3121](https://github.com/roboflow/supervision/pull/3121))
 
 - `sv.DetectionDataset.from_coco` now loads a COCO file in which two categories have the same name, giving each category its own class as `sv.DetectionDataset.from_yolo` already does. Loading raised `ValueError: Detections class_id must be a subset of source_to_target_mapping keys` when an annotation used the one listed first, and `sv.get_coco_class_index_mapping` returned a mapping with a class index missing. ([#3123](https://github.com/roboflow/supervision/pull/3123))
+
+- **Annotators**: Added `sv.BackgroundBlurAnnotator`, which blurs everything outside the detections and keeps them sharp, like a video-call background blur. It uses masks when present and boxes otherwise (or with `force_box=True`), and `feather` softens the edge between sharp and blurred. ([#3173](https://github.com/roboflow/supervision/pull/3173))
 
 ## Releases
 
