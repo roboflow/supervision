@@ -214,6 +214,21 @@ class TestDetectionsSmoother:
         assert len(result) == 1
         assert_allclose(result.xyxy, [[0, 0, 10, 10]])
 
+    def test_get_smoothed_detections_raises_on_conflicting_metadata(self) -> None:
+        """The default query raises when cached tracks have different frame indices."""
+        smoother = DetectionsSmoother(length=3)
+        first = _track(0, 0.5, tracker_id=1)
+        second = _track(10, 0.5, tracker_id=2)
+        first.metadata = {"frame_index": 0}
+        second.metadata = {"frame_index": 1}
+        smoother.update_with_detections(first)
+        smoother.update_with_detections(second)
+
+        with pytest.raises(
+            ValueError, match=r"^Conflicting metadata for key: 'frame_index'\.$"
+        ):
+            smoother.get_smoothed_detections()
+
     @pytest.mark.parametrize("both_have_masks", [False, True])
     def test_get_smoothed_detections_combines_cached_tracks_with_optional_masks(
         self, both_have_masks: bool
