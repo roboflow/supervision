@@ -489,6 +489,22 @@ def assert_image_mostly_same(
     assert not np.array_equal(original, annotated), "Images are completely identical"
 
 
+class _FakeRasterDataset:
+    """Mimic rasterio windowed reads without requiring rasterio."""
+
+    def __init__(self, image_hwc: np.ndarray, crs: object | None = None) -> None:
+        """Store a raster in HWC order with optional CRS metadata."""
+        self._image = image_hwc  # numpy (H, W, C)
+        self.height, self.width = image_hwc.shape[:2]
+        self.crs = crs  # None or object with .is_projected
+
+    def read(self, window: tuple[tuple[int, int], tuple[int, int]]) -> np.ndarray:
+        """Return the requested raster window in CHW order."""
+        (row_start, row_stop), (col_start, col_stop) = window
+        crop = self._image[row_start:row_stop, col_start:col_stop, :]
+        return np.transpose(crop, (2, 0, 1))  # (C, H, W) like rasterio
+
+
 class _FakeTensor:
     """Minimal tensor wrapper for cpu().numpy() and int()."""
 
@@ -952,6 +968,28 @@ def create_predictions_with_class_iou_tests(
     return _create_detections(
         xyxy=pred_boxes, class_id=pred_classes, confidence=pred_confs
     )
+
+
+def _write_video(path: Path, values: list[int], fps: int = 5) -> None:
+    """Write a small deterministic MPEG-4 video for tests."""
+    import av
+
+    container = av.open(str(path), mode="w")
+    stream = container.add_stream("mpeg4", rate=fps)
+    stream.width = 16
+    stream.height = 16
+    stream.pix_fmt = "yuv420p"
+    try:
+        for value in values:
+            frame = av.VideoFrame.from_ndarray(
+                np.full((16, 16, 3), value, dtype=np.uint8), format="bgr24"
+            )
+            for packet in stream.encode(frame):
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+    finally:
+        container.close()
 
 
 def write_browser_recorded_webm(

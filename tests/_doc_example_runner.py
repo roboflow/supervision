@@ -23,9 +23,7 @@ from PIL import Image
 import supervision as sv
 from supervision import _cv2 as cv2
 from tests._doc_example_models import model_modules, vlm_globals
-from tests.cv2.test_video import _write_video
-from tests.detection.inference.test_inference_slicer_geotiff import _FakeRasterDataset
-from tests.helpers import create_yolo_dataset
+from tests.helpers import _FakeRasterDataset, _write_video, create_yolo_dataset
 
 _IMAGE_PATHS = ("example.png", "images/example.jpg", "roboflow.png", "lenny.png")
 _PATHS = {
@@ -46,6 +44,11 @@ _PATH_ARGUMENTS = {
     "video_path": "video.mp4",
     "source_path": "video.mp4",
     "target_path": "output.mp4",
+}
+_ELIDED_CALL_FIXTURES = {
+    "sv.DetectionDataset": "_example_dataset",
+    "sv.DetectionDataset.from_yolo": "_example_dataset",
+    "sv.DepthMap": "_example_depth_map",
 }
 _BLOCKED_NETWORK = {
     "socket.connect",
@@ -321,15 +324,19 @@ class _ExampleInputs(ast.NodeTransformer):
         self.generic_visit(node)
         return node
 
-    def visit_Call(self, node: ast.Call) -> ast.Call:
-        """Supply an omitted box array and route a webcam example to a local clip."""
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        """Seed elided inputs and route a webcam example to a local clip."""
         if isinstance(node.func, ast.Attribute) and len(node.args) == 1:
             (arg,) = node.args
             if isinstance(arg, ast.Constant):
-                if node.func.attr == "Detections" and arg.value is Ellipsis:
-                    node.args[0] = ast.copy_location(
-                        ast.Name("_example_boxes", ast.Load()), arg
-                    )
+                if arg.value is Ellipsis and not node.keywords:
+                    if node.func.attr == "Detections":
+                        node.args[0] = ast.copy_location(
+                            ast.Name("_example_boxes", ast.Load()), arg
+                        )
+                    fixture = _ELIDED_CALL_FIXTURES.get(ast.unparse(node.func))
+                    if fixture is not None:
+                        return ast.copy_location(ast.Name(fixture, ast.Load()), node)
                 elif node.func.attr == "VideoCapture" and arg.value == 0:
                     arg.value = "video.mp4"
         self.generic_visit(node)
@@ -394,6 +401,10 @@ def _prepare(code: str, module: str | None) -> dict[str, Any]:
         detections=detections,
         _example_image=pixels,
         _example_boxes=boxes,
+        _example_dataset=dataset,
+        _example_depth_map=sv.DepthMap(
+            np.ones(pixels.shape[:2], dtype=np.float32), "depth_m"
+        ),
         _example_label_map=np.indices((24, 32))[1] // 16,
         SOURCE_IMAGE_PATH="example.png",
         SOURCE_VIDEO_PATH="video.mp4",

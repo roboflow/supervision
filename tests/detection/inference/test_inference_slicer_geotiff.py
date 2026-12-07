@@ -10,6 +10,7 @@ import pytest
 from supervision.config import SOURCE_IMAGE_METADATA_FIELD
 from supervision.detection.core import Detections
 from supervision.detection.inference.inference_slicer import InferenceSlicer
+from tests.helpers import _FakeRasterDataset
 
 TileCallback = Callable[[np.ndarray], Detections]
 RecordingCallbackFactory = Callable[[list[np.ndarray]], TileCallback]
@@ -24,24 +25,6 @@ class _FakeCRS:
     def __repr__(self) -> str:
         kind = "projected" if self.is_projected else "geographic"
         return f"_FakeCRS({kind})"
-
-
-class _FakeRasterDataset:
-    """Lightweight rasterio-style dataset supporting windowed reads.
-
-    Mimics the duck-typed interface that ``InferenceSlicer`` relies on without requiring
-    ``rasterio`` to be installed.
-    """
-
-    def __init__(self, image_hwc: np.ndarray, crs: object | None = None):
-        self._image = image_hwc  # numpy (H, W, C)
-        self.height, self.width = image_hwc.shape[:2]
-        self.crs = crs  # None or object with .is_projected
-
-    def read(self, window: tuple[tuple[int, int], tuple[int, int]]) -> np.ndarray:
-        (row_start, row_stop), (col_start, col_stop) = window
-        crop = self._image[row_start:row_stop, col_start:col_stop, :]
-        return np.transpose(crop, (2, 0, 1))  # (C, H, W) like rasterio
 
 
 class _ConcurrencyCheckDataset:

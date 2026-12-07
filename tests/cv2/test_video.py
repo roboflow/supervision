@@ -24,30 +24,11 @@ from supervision._cv2._video import (
 )
 from supervision.video.info import VideoInfo, _video_timing
 from tests.helpers import (
+    _write_video,
     run_python_source,
     run_without_opencv,
     write_browser_recorded_webm,
 )
-
-
-def _write_video(path: Path, values: list[int], fps: int = 5) -> None:
-    """Write a small deterministic MPEG-4 video for fallback tests."""
-    container = av.open(str(path), mode="w")
-    stream = container.add_stream("mpeg4", rate=fps)
-    stream.width = 16
-    stream.height = 16
-    stream.pix_fmt = "yuv420p"
-    try:
-        for value in values:
-            frame = av.VideoFrame.from_ndarray(
-                np.full((16, 16, 3), value, dtype=np.uint8), format="bgr24"
-            )
-            for packet in stream.encode(frame):
-                container.mux(packet)
-        for packet in stream.encode():
-            container.mux(packet)
-    finally:
-        container.close()
 
 
 def _write_video_with_audio(

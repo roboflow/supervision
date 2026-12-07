@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
+from shlex import split
 from subprocess import CompletedProcess
 
 import pytest
@@ -55,8 +56,19 @@ def _python_fences(text: str) -> Iterator[str]:
         if not width:
             if fence:
                 width = len(fence[1])
-                language = fence[2].strip().split(maxsplit=1)
-                python = language[:1] == ["python"]
+                info = fence[2].strip()
+                if info.startswith("{") and info.endswith("}"):
+                    try:
+                        attributes = split(info[1:-1])
+                    except ValueError:
+                        # Malformed attributes do not declare a language.
+                        attributes = []
+                    language = next(
+                        (attr for attr in attributes if attr.startswith(".")), ""
+                    )
+                    python = language in {".py", ".python"}
+                else:
+                    python = info.split(maxsplit=1)[:1] == ["python"]
         elif fence and len(fence[1]) >= width and not fence[2].strip():
             if python:
                 yield textwrap.dedent("\n".join(lines)).strip("\n") + "\n"
@@ -143,6 +155,25 @@ def _assert_execution(
 def test_source_example_limits_match_collected_fences() -> None:
     """Each recorded runtime limitation identifies an existing source fence."""
     assert _FALLBACK_ONLY_LIMITS.keys() <= {example.id for example in _SOURCE}
+
+
+@pytest.mark.parametrize(
+    ("info", "expected"),
+    [
+        pytest.param("{ .python .numbered }", ["pass\n"], id="python-language"),
+        pytest.param("{ .pycon .python }", [], id="pycon-language"),
+        pytest.param("{ .bash .py }", [], id="bash-language"),
+        pytest.param('{ .bash title="Example .py" }', [], id="python-in-title"),
+        pytest.param('{ .bash title="Unclosed }', [], id="malformed-attributes"),
+    ],
+)
+def test_fences_follow_first_language_class(info: str, expected: list[str]) -> None:
+    """Python fences use the first class to determine the language."""
+    text = f"```{info}\npass\n```"
+
+    blocks = list(_python_fences(text))
+
+    assert blocks == expected
 
 
 @pytest.mark.parametrize(

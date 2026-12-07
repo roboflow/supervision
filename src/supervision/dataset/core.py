@@ -1237,7 +1237,7 @@ class DetectionDataset(BaseDataset):
             ```python
             import supervision as sv
 
-            ds = sv.DetectionDataset(classes, image_paths, annotations)
+            ds = sv.DetectionDataset(...)
 
             ds.as_labelme(
                 images_directory_path="<IMAGES_DIRECTORY_PATH>",

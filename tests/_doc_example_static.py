@@ -249,6 +249,15 @@ class _Checker(ast.NodeVisitor):
             self._error(node, f"{ast.unparse(node.func)} is not callable")
             return _UNKNOWN
 
+        result = _Instance(target) if isinstance(target, type) else _UNKNOWN
+        if (
+            len(node.args) == 1
+            and not node.keywords
+            and isinstance(node.args[0], ast.Constant)
+            and node.args[0].value is Ellipsis
+        ):
+            return result
+
         try:
             signature = inspect.signature(target)
         except (ValueError, TypeError):
@@ -263,7 +272,7 @@ class _Checker(ast.NodeVisitor):
                 _bind_call(signature, node)
             except TypeError as exc:
                 self._error(node, f"{ast.unparse(node.func)}{signature}: {exc}")
-        return _Instance(target) if isinstance(target, type) else _UNKNOWN
+        return result
 
     def _instance_callable(self, instance: _Instance) -> object:
         """Bind the class's call method without instantiating the object."""

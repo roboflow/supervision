@@ -256,7 +256,7 @@ If your dataset is not already split into train, test, and valid subsets, you ca
 ```python
 import supervision as sv
 
-ds = sv.DetectionDataset(classes, image_paths, annotations)
+ds = sv.DetectionDataset(...)
 
 len(ds)
 # 1000
@@ -447,7 +447,7 @@ There are two ways to loop over a `sv.DetectionDataset`: using a direct [for loo
 ```python
 import supervision as sv
 
-ds = sv.DetectionDataset(classes, image_paths, annotations)
+ds = sv.DetectionDataset(...)
 
 # Option 1
 for image_path, image, annotations in ds:
@@ -466,7 +466,7 @@ The Supervision library provides tools for easily visualizing your detection dat
 ```python
 import supervision as sv
 
-ds = sv.DetectionDataset(classes, image_paths, annotations)
+ds = sv.DetectionDataset(...)
 
 box_annotator = sv.BoxAnnotator()
 label_annotator = sv.LabelAnnotator()
@@ -499,7 +499,7 @@ sv.plot_images_grid(
     ```python
     import supervision as sv
 
-    ds = sv.DetectionDataset(classes, image_paths, annotations)
+    ds = sv.DetectionDataset(...)
 
     ds.as_coco(
         images_directory_path="<IMAGE_DIRECTORY_PATH>",
@@ -514,7 +514,7 @@ sv.plot_images_grid(
     ```python
     import supervision as sv
 
-    ds = sv.DetectionDataset(classes, image_paths, annotations)
+    ds = sv.DetectionDataset(...)
 
     ds.as_yolo(
         images_directory_path="<IMAGE_DIRECTORY_PATH>",
@@ -530,7 +530,7 @@ sv.plot_images_grid(
     ```python
     import supervision as sv
 
-    ds = sv.DetectionDataset(classes, image_paths, annotations)
+    ds = sv.DetectionDataset(...)
 
     ds.as_pascal_voc(
         images_directory_path="<IMAGE_DIRECTORY_PATH>",
@@ -545,7 +545,7 @@ sv.plot_images_grid(
     ```python
     import supervision as sv
 
-    ds = sv.DetectionDataset(classes, image_paths, annotations)
+    ds = sv.DetectionDataset(...)
 
     ds.as_createml(
         images_directory_path="<IMAGE_DIRECTORY_PATH>",
@@ -560,7 +560,7 @@ sv.plot_images_grid(
     ```python
     import supervision as sv
 
-    ds = sv.DetectionDataset(classes, image_paths, annotations)
+    ds = sv.DetectionDataset(...)
 
     ds.as_labelme(
         images_directory_path="<IMAGE_DIRECTORY_PATH>",
@@ -601,7 +601,7 @@ import numpy as np
 import supervision as sv
 from dataclasses import replace
 
-ds = sv.DetectionDataset(classes, image_paths, annotations)
+ds = sv.DetectionDataset(...)
 
 _, original_image, original_annotations = ds[0]
 
