@@ -6,7 +6,9 @@ from typing import Any
 import numpy as np
 import pytest
 
+import supervision as sv
 from supervision.config import ORIENTED_BOX_COORDINATES
+from supervision.detection import core
 from supervision.detection.core import (
     Detections,
 )
@@ -1751,7 +1753,4 @@ class TestDetectionsXyxyValidation:
 )
 def test_name_is_public_function(name: str) -> None:
     """Importing the name from the core module returns the public function."""
-    import supervision as sv
-    from supervision.detection import core
-
     assert getattr(core, name) is getattr(sv, name)

@@ -14,6 +14,7 @@ from supervision.dataset.core import DetectionDataset
 from supervision.dataset.formats.yolo import (
     _extract_class_names,
     _image_name_to_annotation_name,
+    _polygons_to_masks,
     _with_seg_mask,
     detections_to_yolo_annotations,
     load_yolo_annotations,
@@ -24,6 +25,7 @@ from supervision.dataset.formats.yolo import (
 )
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.io.file import read_yaml_file
 from tests.dataset.formats.helpers import (
     interleaved_paths,
     list_files_in_order,
@@ -1231,34 +1233,53 @@ def test_detections_to_yolo_annotations_raises_for_non_integer_class_id() -> Non
         )
 
 
+_BOX_LABEL = "0 0.5 0.5 0.4 0.4\n"
+
+
+def _write_labelled_images(
+    root: Path,
+    images: dict[str, tuple[int, int]],
+    labels: tuple[str, ...] = (),
+) -> None:
+    """Write blank images of the given sizes and one box label per `labels` name."""
+    (root / "images").mkdir()
+    (root / "labels").mkdir(exist_ok=True)
+    for name, size_wh in images.items():
+        Image.new("RGB", size_wh).save(root / "images" / name)
+    for name in labels:
+        (root / "labels" / name).write_text(_BOX_LABEL, encoding="utf-8")
+    (root / "data.yaml").write_text("names: [object]\n", encoding="utf-8")
+
+
+def _load_labelled_images(root: Path) -> DetectionDataset:
+    """Load the dataset written by `_write_labelled_images`."""
+    return DetectionDataset.from_yolo(
+        str(root / "images"), str(root / "labels"), str(root / "data.yaml")
+    )
+
+
 class TestSharedYoloLabels:
     @pytest.fixture
     def case_alias(self, tmp_path: Path) -> bool:
         """Prepare label paths and report whether case variants share a file."""
         labels = tmp_path / "labels"
         labels.mkdir()
-        label = labels / "frame.txt"
-        label.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+        (labels / "frame.txt").write_text(_BOX_LABEL, encoding="utf-8")
         alias = labels / "Frame.txt"
         shared = alias.exists()
         if not shared:
-            alias.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+            alias.write_text(_BOX_LABEL, encoding="utf-8")
         return shared
 
     def test_case_variant_labels_follow_filesystem_identity(
         self, tmp_path: Path, case_alias: bool, recwarn: pytest.WarningsRecorder
     ) -> None:
         """Warn for case aliases while preserving distinct case-sensitive labels."""
-        images = tmp_path / "images"
-        images.mkdir()
-        Image.new("RGB", (100, 100)).save(images / "frame.jpg")
-        Image.new("RGB", (100, 100)).save(images / "Frame.png")
-        yaml_path = tmp_path / "data.yaml"
-        yaml_path.write_text("names: [object]\n", encoding="utf-8")
-
-        dataset = DetectionDataset.from_yolo(
-            str(images), str(tmp_path / "labels"), str(yaml_path)
+        _write_labelled_images(
+            tmp_path, {"frame.jpg": (100, 100), "Frame.png": (100, 100)}
         )
+
+        dataset = _load_labelled_images(tmp_path)
 
         assert len(recwarn) == int(case_alias)
         assert [len(annotation) for annotation in dataset.annotations.values()] == [
@@ -1268,24 +1289,19 @@ class TestSharedYoloLabels:
 
     def test_warns_when_label_paths_reference_same_file(self, tmp_path: Path) -> None:
         """Warn when differently named label paths reference one file."""
-        images = tmp_path / "images"
-        labels = tmp_path / "labels"
-        images.mkdir()
-        labels.mkdir()
-        Image.new("RGB", (100, 100)).save(images / "first.jpg")
-        Image.new("RGB", (100, 100)).save(images / "second.png")
-        label = labels / "first.txt"
-        label.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
-        (labels / "second.txt").hardlink_to(label)
-        yaml_path = tmp_path / "data.yaml"
-        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+        _write_labelled_images(
+            tmp_path,
+            {"first.jpg": (100, 100), "second.png": (100, 100)},
+            labels=("first.txt",),
+        )
+        (tmp_path / "labels" / "second.txt").hardlink_to(
+            tmp_path / "labels" / "first.txt"
+        )
 
         with pytest.warns(
             UserWarning, match=r"first\.txt.*first\.jpg.*second\.png.*distinct label"
         ):
-            dataset = DetectionDataset.from_yolo(
-                str(images), str(labels), str(yaml_path)
-            )
+            dataset = _load_labelled_images(tmp_path)
 
         assert [len(annotation) for annotation in dataset.annotations.values()] == [
             1,
@@ -1296,18 +1312,13 @@ class TestSharedYoloLabels:
         self, tmp_path: Path, recwarn: pytest.WarningsRecorder
     ) -> None:
         """Keep separate label files separate even when their contents match."""
-        images = tmp_path / "images"
-        labels = tmp_path / "labels"
-        images.mkdir()
-        labels.mkdir()
-        Image.new("RGB", (100, 100)).save(images / "first.jpg")
-        Image.new("RGB", (100, 100)).save(images / "second.png")
-        (labels / "first.txt").write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
-        (labels / "second.txt").write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
-        yaml_path = tmp_path / "data.yaml"
-        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+        _write_labelled_images(
+            tmp_path,
+            {"first.jpg": (100, 100), "second.png": (100, 100)},
+            labels=("first.txt", "second.txt"),
+        )
 
-        dataset = DetectionDataset.from_yolo(str(images), str(labels), str(yaml_path))
+        dataset = _load_labelled_images(tmp_path)
 
         assert not recwarn
         assert [len(annotation) for annotation in dataset.annotations.values()] == [
@@ -1317,28 +1328,21 @@ class TestSharedYoloLabels:
 
     def test_warns_and_keeps_both_annotations(self, tmp_path: Path) -> None:
         """Warn when two images load one label file and keep their annotations."""
-        images = tmp_path / "images"
-        labels = tmp_path / "labels"
-        images.mkdir()
-        labels.mkdir()
-        first = images / "frame.jpg"
-        second = images / "frame.png"
-        Image.new("RGB", (100, 100), "black").save(first)
-        Image.new("RGB", (200, 100), "white").save(second)
-        (labels / "frame.txt").write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
-        yaml_path = tmp_path / "data.yaml"
-        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+        _write_labelled_images(
+            tmp_path,
+            {"frame.jpg": (100, 100), "frame.png": (200, 100)},
+            labels=("frame.txt",),
+        )
 
         with pytest.warns(UserWarning, match=r"frame\.txt.*frame\.jpg.*frame\.png"):
-            dataset = DetectionDataset.from_yolo(
-                str(images), str(labels), str(yaml_path)
-            )
+            dataset = _load_labelled_images(tmp_path)
 
+        images = tmp_path / "images"
         np.testing.assert_allclose(
-            dataset.annotations[str(first)].xyxy, [[30, 30, 70, 70]]
+            dataset.annotations[str(images / "frame.jpg")].xyxy, [[30, 30, 70, 70]]
         )
         np.testing.assert_allclose(
-            dataset.annotations[str(second)].xyxy, [[60, 30, 140, 70]]
+            dataset.annotations[str(images / "frame.png")].xyxy, [[60, 30, 140, 70]]
         )
 
     @pytest.mark.parametrize("empty_label_file", [False, True])
@@ -1346,18 +1350,13 @@ class TestSharedYoloLabels:
         self, tmp_path: Path, recwarn: pytest.WarningsRecorder, empty_label_file: bool
     ) -> None:
         """Allow same-stem background images without a shared object label."""
-        images = tmp_path / "images"
-        labels = tmp_path / "labels"
-        images.mkdir()
-        labels.mkdir()
-        for name in ("frame.jpg", "frame.png"):
-            Image.new("RGB", (100, 100)).save(images / name)
+        _write_labelled_images(
+            tmp_path, {"frame.jpg": (100, 100), "frame.png": (100, 100)}
+        )
         if empty_label_file:
-            (labels / "frame.txt").touch()
-        yaml_path = tmp_path / "data.yaml"
-        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+            (tmp_path / "labels" / "frame.txt").touch()
 
-        dataset = DetectionDataset.from_yolo(str(images), str(labels), str(yaml_path))
+        dataset = _load_labelled_images(tmp_path)
 
         assert len(recwarn) == 0
         assert all(len(annotation) == 0 for annotation in dataset.annotations.values())
@@ -1487,8 +1486,6 @@ def test_polygons_to_masks_multiple_polygons_shape() -> None:
     The original PR rewrite processed only a single polygon and always returned shape
     (1, H, W), breaking multi-polygon detections.
     """
-    from supervision.dataset.formats.yolo import _polygons_to_masks
-
     resolution_wh = (100, 100)
     # Fractional pixel coords ensure the rounding path inside the function is exercised
     polygon_a = np.array(
@@ -2249,32 +2246,26 @@ class TestAsYoloCrowdAnnotations:
         assert len(lines) == 2
 
 
-def test_save_data_yaml(tmp_path: Path) -> None:
-    """Verify save_data_yaml writes classes and class count and creates parents."""
-    from supervision.io.file import read_yaml_file
-
-    yaml_path = tmp_path / "nested" / "dir" / "data.yaml"
-    classes = ["dog", "cat", "horse"]
+@pytest.mark.parametrize(
+    ("relative_path", "classes"),
+    [
+        pytest.param(
+            "nested/dir/data.yaml",
+            ["dog", "cat", "horse"],
+            id="strings-into-missing-parents",
+        ),
+        # class names taken from a NumPy array, as in `class_name` data
+        pytest.param("data.yaml", list(np.array(["dog", "cat"])), id="numpy-strings"),
+    ],
+)
+def test_save_data_yaml(tmp_path: Path, relative_path: str, classes: list[str]) -> None:
+    """Verify save_data_yaml writes plain class names and count, creating parents."""
+    yaml_path = tmp_path / relative_path
 
     save_data_yaml(data_yaml_path=str(yaml_path), classes=classes)
 
     assert yaml_path.is_file()
-    data = read_yaml_file(str(yaml_path))
-    assert data == {"nc": 3, "names": ["dog", "cat", "horse"]}
-
-
-def test_save_data_yaml_writes_numpy_class_names_as_plain_strings(
-    tmp_path: Path,
-) -> None:
-    """Class names taken from a NumPy array, as in `class_name` data, load back."""
-    from supervision.io.file import read_yaml_file
-
-    yaml_path = tmp_path / "data.yaml"
-    classes = list(np.array(["dog", "cat"]))
-
-    save_data_yaml(data_yaml_path=str(yaml_path), classes=classes)
-
-    assert read_yaml_file(str(yaml_path)) == {"nc": 2, "names": ["dog", "cat"]}
+    assert read_yaml_file(str(yaml_path)) == {"nc": len(classes), "names": classes}
 
 
 _IMAGE_ORDER_STEMS = ["c", "a", "e", "b", "d"]

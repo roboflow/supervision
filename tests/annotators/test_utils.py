@@ -1,6 +1,7 @@
 import re
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from importlib import import_module
 from typing import cast
 
 import numpy as np
@@ -253,8 +254,6 @@ def test_resolve_color_accepts_negative_class_id() -> None:
 
 def test_resolve_color_accepts_palette_from_src_namespace() -> None:
     """Palette instances imported through src.supervision still resolve by index."""
-    from importlib import import_module
-
     SrcColorPalette = import_module("src.supervision.draw.color").ColorPalette
 
     detections = _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[0])

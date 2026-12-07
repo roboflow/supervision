@@ -167,13 +167,20 @@ class TestFloatingBoxSizeCategory:
                 ObjectSizeCategory.SMALL,
                 id="float32-just-below-medium",
             ),
+            # area 90000 exceeds the float16 maximum of 65504
+            pytest.param(
+                np.array([[0, 0, 300, 300]], dtype=np.float16),
+                ObjectSizeCategory.LARGE,
+                id="float16-area-past-dtype-maximum",
+            ),
         ],
     )
-    def test_box_just_below_a_threshold_stays_in_the_smaller_category(
+    def test_box_is_sized_from_exact_area(
         self, xyxy: np.ndarray, expected: ObjectSizeCategory
     ) -> None:
-        """An area that rounds up to a threshold in the box dtype is still below it."""
-        result = get_bbox_size_category(xyxy)
+        """Dtype rounding or overflow of the area must not change the category."""
+        with np.errstate(over="raise"):
+            result = get_bbox_size_category(xyxy)
 
         np.testing.assert_array_equal(result, [expected.value])
 
@@ -186,15 +193,6 @@ class TestFloatingBoxSizeCategory:
         result = get_detection_size_category(detections, MetricTarget.BOXES)
 
         np.testing.assert_array_equal(result, [ObjectSizeCategory.SMALL.value])
-
-    def test_float16_area_past_the_dtype_maximum_does_not_overflow(self) -> None:
-        """A float16 box whose area exceeds 65504 is sized without an overflow."""
-        xyxy = np.array([[0, 0, 300, 300]], dtype=np.float16)
-
-        with np.errstate(over="raise"):
-            result = get_bbox_size_category(xyxy)
-
-        np.testing.assert_array_equal(result, [ObjectSizeCategory.LARGE.value])
 
 
 @pytest.mark.parametrize(

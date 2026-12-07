@@ -19,9 +19,11 @@ from supervision.dataset.formats.yolo_pose import (
     _extract_kpt_shape,
     key_points_to_yolo_pose_annotations,
     load_yolo_pose_annotations,
+    save_pose_data_yaml,
     save_yolo_pose_annotations,
     yolo_pose_annotations_to_key_points,
 )
+from supervision.io.file import read_yaml_file
 from supervision.key_points.core import KeyPoints
 from supervision.metrics import KeyPointMeanAveragePrecision
 from tests.dataset.formats.helpers import (
@@ -1274,9 +1276,6 @@ class TestFlipIdx:
 
 def test_save_pose_data_yaml_creates_parents_and_content(tmp_path: Path) -> None:
     """Verify save_pose_data_yaml creates directories and writes metadata."""
-    from supervision.dataset.formats.yolo_pose import save_pose_data_yaml
-    from supervision.io.file import read_yaml_file
-
     yaml_path = tmp_path / "deeply" / "nested" / "pose_data.yaml"
     classes = ["athlete"]
 

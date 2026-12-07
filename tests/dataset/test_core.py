@@ -14,6 +14,7 @@ from supervision import (
     DetectionDataset,
     Detections,
     KeyPointsDataset,
+    _cv2,
 )
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.utils.internal import SupervisionWarnings
@@ -1305,8 +1306,6 @@ class TestClassificationDatasetExportCollisions:
 
     def test_allows_same_basename_in_different_classes(self, tmp_path: Path) -> None:
         """Distinct class directories preserve both images with a shared basename."""
-        from supervision import _cv2
-
         paths = ["first/image.png", "second/image.png"]
         images = {
             p: np.full((4, 4, 3), i * 255, dtype=np.uint8) for i, p in enumerate(paths)
@@ -1346,8 +1345,6 @@ class TestClassificationDatasetImageWrites:
 
     def test_writes_in_memory_pixels(self, tmp_path: Path) -> None:
         """A successful export keeps the image in its class directory unchanged."""
-        from supervision import _cv2
-
         image = np.full((4, 4, 3), 127, dtype=np.uint8)
         dataset = ClassificationDataset(
             classes=["cat"],
@@ -1366,8 +1363,6 @@ class TestClassificationDatasetFolderRoundTrip:
 
     def _make_folder_tree(self, root: Path) -> None:
         """Write a tiny 2-class folder structure under root."""
-        from supervision import _cv2
-
         for cls_name, colour in [("cats", 0), ("dogs", 128)]:
             cls_dir = root / cls_name
             cls_dir.mkdir(parents=True)

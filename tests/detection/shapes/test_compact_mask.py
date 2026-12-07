@@ -11,8 +11,14 @@ from supervision import _cv2 as cv2
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import (
     CompactMask,
+    _coco_rle_counts_to_array,
+    _nearest_source_index,
+    _resize_crop,
     _rle_area,
     _rle_counts_int32,
+    _rle_join_cols,
+    _rle_split_cols,
+    _rle_trim_col_runs,
 )
 from supervision.detection.shapes.converters import (
     _mask_to_rle_counts,
@@ -526,8 +532,6 @@ class TestCocoRleCountsToArray:
     )
     def test_str_and_bytes_decode_identically(self, counts: object) -> None:
         """Str and bytes inputs decode to the same run-length array."""
-        from supervision.detection.shapes.compact_mask import _coco_rle_counts_to_array
-
         result = _coco_rle_counts_to_array(counts)
         assert result.dtype == np.int32
         assert result.sum() == 16  # total pixels in a 4x4 image
@@ -546,8 +550,6 @@ class TestCocoRleCountsToArray:
         self, counts: object, err_match: str
     ) -> None:
         """Invalid COCO RLE counts raise ValueError."""
-        from supervision.detection.shapes.compact_mask import _coco_rle_counts_to_array
-
         with pytest.raises(ValueError, match=err_match):
             _coco_rle_counts_to_array(counts)
 
@@ -569,8 +571,6 @@ class TestRleTrimColRuns:
         self, col_runs: list[int], height: int, y1: int, y2: int
     ) -> None:
         """Trimmed column runs match dense slice then encode."""
-        from supervision.detection.shapes.compact_mask import _rle_trim_col_runs
-
         column = _rle_counts_to_mask(np.array(col_runs, dtype=np.int32), height, 1)
         expected = _mask_to_rle_counts(column[y1 : y2 + 1, :]).tolist()
 
@@ -581,8 +581,6 @@ class TestRleTrimColRuns:
 
     def test_returns_all_false_when_no_runs_reach_crop(self) -> None:
         """Truncated input before y1 returns an all-False crop."""
-        from supervision.detection.shapes.compact_mask import _rle_trim_col_runs
-
         result = _rle_trim_col_runs([2], y1=3, y2=4)
 
         assert result == [2]
@@ -1602,8 +1600,6 @@ class TestRleSplitCols:
         self, mask: np.ndarray, expected: list[list[int]]
     ) -> None:
         """F-order RLE splits into one run list for each mask column."""
-        from supervision.detection.shapes.compact_mask import _rle_split_cols
-
         crop_h, crop_w = mask.shape
         rle = _mask_to_rle_counts(mask)
 
@@ -1614,11 +1610,6 @@ class TestRleSplitCols:
     @pytest.mark.parametrize("seed", list(range(20)))
     def test_round_trip_random(self, seed: int) -> None:
         """Split then rejoin must reconstruct original mask for random inputs."""
-        from supervision.detection.shapes.compact_mask import (
-            _rle_join_cols,
-            _rle_split_cols,
-        )
-
         rng = np.random.default_rng(seed + 8000)
         crop_h = int(rng.integers(1, 30))
         crop_w = int(rng.integers(1, 30))
@@ -1647,8 +1638,6 @@ class TestRleSplitCols:
         between two True runs.  A zero-length run would inflate len(rle) and misroute
         density-based dispatch in _resize_crop.
         """
-        from supervision.detection.shapes.compact_mask import _rle_join_cols
-
         # col A: [0, 3] → T=3 (height=3, all True)
         # col B: [0, 3] → T=3 (height=3, all True)
         # Merged: should be [0, 6], NOT [0, 3, 0, 3].
@@ -2011,8 +2000,6 @@ class TestNearestSourceIndex:
     )
     def test_matches_resized_ramp(self, src_size: int, dst_size: int) -> None:
         """Map equals the source column each pixel of a resized column ramp takes."""
-        from supervision.detection.shapes.compact_mask import _nearest_source_index
-
         ramp = np.arange(src_size, dtype=np.int32).reshape(1, src_size)
         expected = cv2.resize(ramp, (dst_size, 1), interpolation=cv2.INTER_NEAREST)[0]
 
@@ -2025,8 +2012,6 @@ class TestNearestSourceIndex:
     )
     def test_is_non_decreasing_and_in_range(self, src_size: int, dst_size: int) -> None:
         """Map is non-decreasing and only references valid source indices."""
-        from supervision.detection.shapes.compact_mask import _nearest_source_index
-
         result = _nearest_source_index(src_size, dst_size)
 
         assert len(result) == dst_size
@@ -2040,8 +2025,6 @@ class TestResizeCrop:
 
     def test_gathers_rows_and_columns(self) -> None:
         """Output pixel (r, c) copies source pixel (row_idx[r], col_idx[c])."""
-        from supervision.detection.shapes.compact_mask import _resize_crop
-
         mask = np.array(
             [[True, False, False], [False, True, False], [False, False, True]]
         )
@@ -2056,8 +2039,6 @@ class TestResizeCrop:
 
     def test_all_false_crop_stays_all_false(self) -> None:
         """An all-False crop resizes to a single all-False run of the new size."""
-        from supervision.detection.shapes.compact_mask import _resize_crop
-
         rle = _mask_to_rle_counts(np.zeros((4, 4), dtype=bool))
         row_idx = np.arange(6, dtype=np.int32) // 2
         col_idx = np.arange(5, dtype=np.int32) // 2

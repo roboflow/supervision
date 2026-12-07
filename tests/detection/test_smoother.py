@@ -1030,8 +1030,6 @@ class TestDetectionsSmootherUnconfirmedTracks:
 
     def test_get_track_copies_compact_mask_independently(self) -> None:
         """Mutating a CompactMask returned by get_track leaves history intact."""
-        from supervision.detection.shapes.compact_mask import CompactMask
-
         smoother = DetectionsSmoother(length=3)
         dense = np.zeros((1, 16, 16), dtype=bool)
         dense[0, 2:6, 3:7] = True

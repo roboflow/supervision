@@ -11,6 +11,8 @@ import numpy as np
 import pytest
 
 from supervision import _cv2
+from supervision.draw.primitives import draw_text
+from supervision.geometry.core import Point
 from tests.helpers import requires_opencv
 
 cv2: Any
@@ -162,9 +164,6 @@ class TestNegativeTextScaleGuard:
     ) -> None:
         """`draw_text` passes its scale by keyword and still reaches the guard."""
         # given
-        from supervision.draw.primitives import draw_text
-        from supervision.geometry.core import Point
-
         monkeypatch.setattr(_cv2, "_NEGATIVE_TEXT_SCALE_ABORTS", True)
         scene = np.zeros((20, 40, 3), dtype=np.uint8)
 

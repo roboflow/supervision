@@ -1124,37 +1124,41 @@ def test_process_video_waits_for_delayed_writer_failure_before_releasing_sink(
     assert not release_overlapped_write[0]
 
 
-def test_process_video_rejects_callback_returning_none(
-    dummy_video_path: str, tmp_path: Path
+@pytest.mark.parametrize(
+    ("callback", "error", "match"),
+    [
+        # used to hang forever
+        pytest.param(
+            lambda frame, index: None,
+            TypeError,
+            "returned None for frame 0",
+            id="returns-none",
+        ),
+        # used to produce an empty file
+        pytest.param(
+            lambda frame, index: frame[:, :320],
+            RuntimeError,
+            r"must have shape \(480, 640, 3\)",
+            id="returns-cropped-frame",
+        ),
+    ],
+)
+def test_process_video_rejects_unusable_callback_frame(
+    dummy_video_path: str,
+    tmp_path: Path,
+    callback: Callable[[npt.NDArray[np.uint8], int], npt.NDArray[np.uint8]],
+    error: type[Exception],
+    match: str,
 ) -> None:
-    """A callback returning None raises TypeError instead of hanging forever."""
-    target_path = str(tmp_path / "target_callback_none.mp4")
+    """A callback returning no frame or a cropped one fails the run."""
+    target_path = str(tmp_path / "target.mp4")
 
-    with pytest.raises(TypeError, match="returned None for frame 0"):
+    with pytest.raises(error, match=match):
         _run_process_video_with_deadline(
             deadline_seconds=30,
             source_path=dummy_video_path,
             target_path=target_path,
-            callback=cast(
-                Callable[[npt.NDArray[np.uint8], int], npt.NDArray[np.uint8]],
-                lambda frame, index: None,
-            ),
-            writer_buffer=1,
-        )
-
-
-def test_process_video_rejects_callback_frame_of_another_size(
-    dummy_video_path: str, tmp_path: Path
-) -> None:
-    """A callback that crops frames fails the run instead of an empty file."""
-    target_path = str(tmp_path / "cropped.mp4")
-
-    with pytest.raises(RuntimeError, match=r"must have shape \(480, 640, 3\)"):
-        _run_process_video_with_deadline(
-            deadline_seconds=30,
-            source_path=dummy_video_path,
-            target_path=target_path,
-            callback=lambda frame, index: frame[:, :320],
+            callback=callback,
             writer_buffer=1,
         )
 

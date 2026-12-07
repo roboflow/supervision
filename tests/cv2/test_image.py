@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import io
 import platform
 from collections.abc import Callable
 from fractions import Fraction
@@ -11,6 +12,8 @@ from typing import Any
 
 import numpy as np
 import pytest
+from PIL import Image, JpegImagePlugin
+from PIL.JpegImagePlugin import JpegImageFile
 
 from supervision._cv2._image import (
     _add_weighted,
@@ -752,8 +755,6 @@ def test_fallback_imread_unchanged_matches_opencv_channels_and_depth(
     tmp_path: Path, pixels: np.ndarray, mode: str, transparency: object
 ) -> None:
     """Read PNGs unchanged with the channels and bit depth OpenCV returns."""
-    from PIL import Image
-
     image_path = tmp_path / "image.png"
     image = Image.fromarray(pixels).convert(mode)
     if transparency is None:
@@ -774,8 +775,6 @@ def test_fallback_imread_unchanged_converts_cmyk_like_opencv(
     tmp_path: Path, suffix: str
 ) -> None:
     """Read CMYK images unchanged as the color pixels OpenCV returns, not as ink."""
-    from PIL import Image
-
     image_path = tmp_path / f"image{suffix}"
     rng = np.random.default_rng(0)
     cmyk = rng.integers(0, 256, size=(8, 8, 4), dtype=np.uint8)
@@ -793,8 +792,6 @@ def test_fallback_imread_unchanged_expands_palette_with_alpha_like_opencv(
     tmp_path: Path,
 ) -> None:
     """Read a palette image carrying alpha as color, not as index and alpha."""
-    from PIL import Image
-
     image_path = tmp_path / "image.tif"
     rgba = np.zeros((4, 4, 4), dtype=np.uint8)
     rgba[..., :3] = (200, 30, 90)
@@ -852,10 +849,6 @@ def test_fallback_imencode_reports_failure_for_unknown_extension() -> None:
 
 def _encoded_image_format(data: bytes) -> str | None:
     """Return the image format Pillow identifies in the encoded `data`."""
-    import io
-
-    from PIL import Image
-
     with Image.open(io.BytesIO(data)) as image:
         image_format: str | None = image.format
     return image_format
@@ -927,11 +920,6 @@ def _encode_with_imencode(directory: Path, extension: str, image: np.ndarray) ->
 
 def _jpeg_quantization_tables(data: bytes) -> dict[int, list[int]]:
     """Return the quantization tables, which a JPEG's quality setting determines."""
-    import io
-
-    from PIL import Image
-    from PIL.JpegImagePlugin import JpegImageFile
-
     with Image.open(io.BytesIO(data)) as image:
         assert isinstance(image, JpegImageFile)
         tables: dict[int, list[int]] = dict(image.quantization)
@@ -940,10 +928,6 @@ def _jpeg_quantization_tables(data: bytes) -> dict[int, list[int]]:
 
 def _jpeg_chroma_subsampling(data: bytes) -> int:
     """Return the chroma subsampling factor, which a JPEG's quality also determines."""
-    import io
-
-    from PIL import Image, JpegImagePlugin
-
     with Image.open(io.BytesIO(data)) as image:
         sampling: int = JpegImagePlugin.get_sampling(image)
     return sampling
@@ -1061,8 +1045,6 @@ class TestFallbackSixteenBitImageRead:
         entrypoint: str,
     ) -> None:
         """Match OpenCV values while preserving unchanged storage dtype."""
-        from PIL import Image
-
         pixels = np.arange(65536, dtype=np.uint16).reshape(256, 256).astype(dtype)
         image_path = tmp_path / f"sixteen-bit.{image_format.lower()}"
         Image.fromarray(pixels).save(image_path)
@@ -1092,8 +1074,6 @@ class TestFallbackSixteenBitImageRead:
         self, tmp_path: Path, entrypoint: str
     ) -> None:
         """Leave signed 32-bit TIFF values untouched in unchanged mode."""
-        from PIL import Image
-
         pixels = np.array([[-(2**31), -1, 0], [129, 65535, 2**31 - 1]], dtype=np.int32)
         image_path = tmp_path / "signed.tiff"
         Image.fromarray(pixels).save(image_path)
@@ -1115,8 +1095,6 @@ class TestFallbackSixteenBitImageRead:
 
 def _write_png_with_exif_orientation(path: Path, orientation: int) -> None:
     """Write a small asymmetric PNG whose EXIF orientation tag is `orientation`."""
-    from PIL import Image
-
     pixels = np.arange(2 * 3 * 3, dtype=np.uint8).reshape(2, 3, 3) * 10
     exif = Image.Exif()
     exif[0x0112] = orientation

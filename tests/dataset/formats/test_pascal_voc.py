@@ -570,8 +570,6 @@ class TestLoadPascalVocImageFormats:
 
     def test_save_then_load_keeps_every_image(self, tmp_path: Path) -> None:
         """A dataset exported to VOC reloads with all of its images."""
-        from supervision.detection.core import Detections
-
         images_dir = tmp_path / "images"
         images_dir.mkdir()
         image_paths = [str(images_dir / f"img_{ext}.{ext}") for ext in ("jpg", "bmp")]
@@ -751,8 +749,6 @@ class TestSavePascalVocAnnotations:
         self, tmp_path: Path
     ) -> None:
         """Image with no detections produces one XML file with no object elements."""
-        from supervision.detection.core import Detections
-
         img_path = tmp_path / "img.jpg"
         cv2.imwrite(str(img_path), np.zeros((50, 50, 3), dtype=np.uint8))
 
@@ -772,8 +768,6 @@ class TestSavePascalVocAnnotations:
 
     def test_show_progress_true_is_accepted_without_error(self, tmp_path: Path) -> None:
         """show_progress=True is accepted by the function without raising."""
-        from supervision.detection.core import Detections
-
         img_path = tmp_path / "img.jpg"
         cv2.imwrite(str(img_path), np.zeros((50, 50, 3), dtype=np.uint8))
 
@@ -792,8 +786,6 @@ class TestSavePascalVocAnnotations:
         self, tmp_path: Path
     ) -> None:
         """A background image written to VOC reloads with integer, empty class_id."""
-        from supervision.detection.core import Detections
-
         images_dir = tmp_path / "images"
         images_dir.mkdir()
         img_path = images_dir / "background.jpg"
@@ -820,8 +812,6 @@ class TestSavePascalVocAnnotations:
         self, tmp_path: Path
     ) -> None:
         """Class names outside ASCII reload unchanged on every platform."""
-        from supervision.detection.core import Detections
-
         images_dir = tmp_path / "images"
         images_dir.mkdir()
         img_path = images_dir / "animals.jpg"

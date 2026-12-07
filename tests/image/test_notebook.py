@@ -6,6 +6,8 @@ import sys
 import numpy as np
 import pytest
 
+from supervision.image.notebook import plot_image, plot_images_grid
+
 
 def test_notebook_import_does_not_import_matplotlib_pyplot(
     monkeypatch: pytest.MonkeyPatch,
@@ -33,8 +35,6 @@ def test_plot_images_grid_draws_each_image_in_its_own_cell(
     """Every image is drawn with its title, whatever the shape of the grid."""
     import matplotlib.pyplot as plt
 
-    from supervision.image.notebook import plot_images_grid
-
     monkeypatch.setattr(plt, "show", lambda: None)
     image = np.zeros((4, 4, 3), dtype=np.uint8)
 
@@ -60,8 +60,6 @@ def test_plot_image_draws_single_channel_image_with_colormap(
     """A grayscale image is drawn with the colormap, with or without a channel axis."""
     import matplotlib.pyplot as plt
 
-    from supervision.image.notebook import plot_image
-
     monkeypatch.setattr(plt, "show", lambda: None)
     image = np.arange(16, dtype=np.uint8).reshape(shape)
 
@@ -86,8 +84,6 @@ def test_plot_images_grid_draws_single_channel_image_with_colormap(
 ) -> None:
     """A grayscale grid cell uses the colormap, with or without a channel axis."""
     import matplotlib.pyplot as plt
-
-    from supervision.image.notebook import plot_images_grid
 
     monkeypatch.setattr(plt, "show", lambda: None)
     image = np.arange(16, dtype=np.uint8).reshape(shape)

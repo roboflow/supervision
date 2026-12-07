@@ -31,8 +31,10 @@ from supervision.annotators.core import (
     RoundBoxAnnotator,
     TraceAnnotator,
     TriangleAnnotator,
+    _heatmap_hsv_to_bgr_luts,
 )
 from supervision.annotators.utils import ColorLookup
+from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.draw.color import Color, ColorPalette
 from supervision.geometry.core import Position
@@ -1027,8 +1029,6 @@ class TestAnnotatorRoiAndStripOptimizations:
 
     def test_heatmap_annotator_lut_matches_cvtcolor_for_all_hues(self) -> None:
         """Cached block and tail HSV-to-BGR LUTs match cv2.cvtColor for every hue."""
-        from supervision.annotators.core import _heatmap_hsv_to_bgr_luts
-
         hues = np.arange(256, dtype=np.uint8)
         hsv_block = np.full((1, 256, 3), 255, dtype=np.uint8)
         hsv_block[0, :, 0] = hues
@@ -1067,8 +1067,6 @@ class TestAnnotatorRoiAndStripOptimizations:
 
     def test_trace_annotator_preserves_obb_anchors_with_pending_tracks(self) -> None:
         """Confirmed tracks keep oriented-box anchors when pending tracks coexist."""
-        from supervision.config import ORIENTED_BOX_COORDINATES
-
         obb_corners = np.array(
             [
                 [[0, 0], [10, 0], [10, 10], [0, 10]],

@@ -22,6 +22,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from supervision import _cv2 as cv2
 from supervision.detection.core import Detections
 from supervision.key_points.core import KeyPoints
 
@@ -718,10 +719,6 @@ def create_yolo_dataset(
         >>> len(list(Path(dataset_info["images_dir"]).glob("*.jpg")))
         5
     """
-    from pathlib import Path
-
-    from supervision import _cv2 as cv2
-
     if classes is None:
         classes = ["class_0", "class_1"]
 

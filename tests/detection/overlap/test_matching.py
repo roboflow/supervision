@@ -8,7 +8,11 @@ import numpy as np
 import pytest
 
 from supervision.detection.core import Detections
-from supervision.detection.overlap.matching import _greedy_match, match_detections
+from supervision.detection.overlap.matching import (
+    _greedy_match,
+    _match_detection_batch_with_target_indices,
+    match_detections,
+)
 
 
 class TestGreedyMatch:
@@ -250,10 +254,6 @@ class TestMatchDetections:
 
     def test_match_detection_batch_multi_threshold_greedy_assignment(self) -> None:
         """Pre-sorted multi-threshold matching assigns each target at most once."""
-        from supervision.detection.overlap.matching import (
-            _match_detection_batch_with_target_indices,
-        )
-
         predictions_classes = np.array([0, 0, 0], dtype=np.int32)
         target_classes = np.array([0, 0], dtype=np.int32)
         # Shape (num_targets=2, num_predictions=3)

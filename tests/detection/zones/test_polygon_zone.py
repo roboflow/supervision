@@ -2248,33 +2248,16 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
 
         assert ratio == pytest.approx(0.5)
 
-    def test_raises_for_dense_masks_with_transform(self) -> None:
-        """Dense segmentation masks cannot be warped; NotImplementedError is raised."""
-        zone = sv.PolygonZone(OCCUPANCY_ZONE)
-        masks = np.zeros((1, 100, 100), dtype=bool)
-        masks[0, :, :50] = True
-        detections = sv.Detections(xyxy=np.array([[0.0, 0.0, 50.0, 100.0]]), mask=masks)
-
-        with pytest.raises(NotImplementedError, match="segmentation masks"):
-            zone.occupancy_ratio(detections, coord_transform=_ShiftTransform(10, 0))
-
-    def test_raises_for_compact_masks_with_transform(self) -> None:
-        """CompactMask detections also raise when a transform is requested."""
-        zone = sv.PolygonZone(OCCUPANCY_ZONE)
-        masks = np.zeros((1, 100, 100), dtype=bool)
-        masks[0, :, :50] = True
-        xyxy = np.array([[0.0, 0.0, 50.0, 100.0]], dtype=np.float32)
-        compact = CompactMask.from_dense(masks, xyxy, image_shape=(100, 100))
-        detections = sv.Detections(xyxy=xyxy, mask=compact)
-
-        with pytest.raises(NotImplementedError, match="segmentation masks"):
-            zone.occupancy_ratio(detections, coord_transform=_ShiftTransform(10, 0))
-
-    @pytest.mark.parametrize("compact", [False, True])
-    def test_raises_for_masks_filtered_to_empty_with_transform(
-        self, compact: bool
-    ) -> None:
-        """Detections filtered to none still carry masks, so the transform raises."""
+    @pytest.mark.parametrize(
+        "compact",
+        [pytest.param(False, id="dense"), pytest.param(True, id="compact")],
+    )
+    @pytest.mark.parametrize(
+        "keep",
+        [pytest.param(True, id="all-kept"), pytest.param(False, id="filtered-empty")],
+    )
+    def test_raises_for_masks_with_transform(self, compact: bool, keep: bool) -> None:
+        """Masks cannot be warped, even when no detection is left to carry them."""
         zone = sv.PolygonZone(OCCUPANCY_ZONE)
         masks = np.zeros((2, 100, 100), dtype=bool)
         masks[0, :, :50] = True
@@ -2283,11 +2266,11 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
         mask: npt.NDArray[np.bool_] | CompactMask = masks
         if compact:
             mask = CompactMask.from_dense(masks, xyxy, image_shape=(100, 100))
-        filtered = sv.Detections(xyxy=xyxy, mask=mask)[np.array([False, False])]
-        assert isinstance(filtered, sv.Detections)
+        detections = sv.Detections(xyxy=xyxy, mask=mask)[np.array([keep, keep])]
+        assert isinstance(detections, sv.Detections)
 
         with pytest.raises(NotImplementedError, match="segmentation masks"):
-            zone.occupancy_ratio(filtered, coord_transform=_ShiftTransform(10, 0))
+            zone.occupancy_ratio(detections, coord_transform=_ShiftTransform(10, 0))
 
     def test_rejects_transform_returning_wrong_shape(self) -> None:
         """A transform returning the wrong number of points raises ValueError."""

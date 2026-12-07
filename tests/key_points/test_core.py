@@ -1,3 +1,6 @@
+import dataclasses
+import inspect
+import warnings
 from contextlib import AbstractContextManager
 from contextlib import nullcontext as DoesNotRaise
 from typing import Any
@@ -1443,8 +1446,6 @@ class TestKeyPointsConstructor:
 
     def test_constructor_normal_keypoint_confidence_path(self) -> None:
         """Normal keypoint_confidence= path works and emits no deprecation warning."""
-        import warnings
-
         xy = np.array([[[1.0, 2.0], [3.0, 4.0]]], dtype=np.float32)
         kp_conf = np.array([[0.9, 0.8]], dtype=np.float32)
 
@@ -1464,9 +1465,6 @@ class TestKeyPointsConstructor:
 
     def test_keypoints_init_covers_all_dataclass_fields(self) -> None:
         """Custom __init__ must assign every dataclass field — guards against drift."""
-        import dataclasses
-        import inspect
-
         field_names = {f.name for f in dataclasses.fields(KeyPoints)}
         init_params = set(inspect.signature(KeyPoints.__init__).parameters) - {"self"}
         assert field_names == init_params, (
