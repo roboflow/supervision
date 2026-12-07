@@ -778,7 +778,7 @@ def test_fallback_imread_unchanged_converts_cmyk_like_opencv(
     image_path = tmp_path / f"image{suffix}"
     rng = np.random.default_rng(0)
     cmyk = rng.integers(0, 256, size=(8, 8, 4), dtype=np.uint8)
-    Image.fromarray(cmyk, mode="CMYK").save(image_path)
+    Image.frombytes("CMYK", (8, 8), cmyk.tobytes()).save(image_path)
 
     actual = _imread(str(image_path), _IMREAD_UNCHANGED)
     expected = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
@@ -796,7 +796,7 @@ def test_fallback_imread_unchanged_expands_palette_with_alpha_like_opencv(
     rgba = np.zeros((4, 4, 4), dtype=np.uint8)
     rgba[..., :3] = (200, 30, 90)
     rgba[:2, :, 3] = 255
-    Image.fromarray(rgba, mode="RGBA").convert("PA").save(image_path)
+    Image.fromarray(rgba).convert("PA").save(image_path)
 
     actual = _imread(str(image_path), _IMREAD_UNCHANGED)
     expected = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
