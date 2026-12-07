@@ -10,16 +10,19 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pytest
 import requests
+import yaml
 
 from supervision.io.file import (
     _download_to_file,
     _normalize_http_url,
+    _NumpyYamlDumper,
     list_files_with_extensions,
     read_json_file,
     read_txt_file,
     read_yaml_file,
     save_json_file,
     save_text_file,
+    save_yaml_file,
 )
 
 
@@ -328,3 +331,58 @@ class TestSaveJsonFile:
         result = json.loads(file_path.read_text(encoding="utf-8"))["value"]
         assert result == expected
         assert type(result) is type(expected)
+
+
+class TestSaveYamlFile:
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(np.str_("cat"), "cat", id="numpy-string"),
+            pytest.param(np.bool_(True), True, id="numpy-boolean"),
+            pytest.param(np.int64(7), 7, id="numpy-integer"),
+            pytest.param(np.uint8(255), 255, id="numpy-unsigned-integer"),
+            pytest.param(np.float32(0.5), 0.5, id="numpy-float"),
+            pytest.param(np.longdouble(1.5), 1.5, id="numpy-longdouble"),
+            pytest.param(np.array([1, 2]), [1, 2], id="numpy-array"),
+            pytest.param(
+                np.array([[0.5, 1.5]], dtype=np.float32),
+                [[0.5, 1.5]],
+                id="numpy-nested-float-array",
+            ),
+            pytest.param(
+                np.array([True, False]), [True, False], id="numpy-boolean-array"
+            ),
+            pytest.param(
+                np.array(["cat", "dog"]), ["cat", "dog"], id="numpy-string-array"
+            ),
+        ],
+    )
+    def test_saves_supported_numpy_values_as_plain_yaml(
+        self, tmp_path: Path, value: Any, expected: Any
+    ) -> None:
+        """NumPy strings, booleans and real numbers, and arrays of them, load back."""
+        file_path = tmp_path / "data.yaml"
+
+        save_yaml_file({"value": value}, file_path)
+
+        result = read_yaml_file(file_path)["value"]
+        assert result == expected
+        assert type(result) is type(expected)
+
+    def test_saves_numpy_integer_keys_as_plain_integers(self, tmp_path: Path) -> None:
+        """NumPy integer keys, as in a YOLO `names` mapping, stay integer keys."""
+        file_path = tmp_path / "data.yaml"
+        data = {"names": {np.int64(0): "cat", np.int64(1): "dog"}}
+
+        save_yaml_file(data, file_path)
+
+        assert read_yaml_file(file_path) == {"names": {0: "cat", 1: "dog"}}
+
+
+def test_numpy_yaml_dumper_writes_values_a_safe_loader_reads() -> None:
+    """NumPy strings and integers dumped with the dumper load with a safe loader."""
+    data = {"names": np.array(["cat", "dog"]), "nc": np.int64(2)}
+
+    text = yaml.dump(data, Dumper=_NumpyYamlDumper)
+
+    assert yaml.safe_load(text) == {"names": ["cat", "dog"], "nc": 2}
