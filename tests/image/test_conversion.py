@@ -372,6 +372,753 @@ def test_annotators_accept_grayscale_alpha_scenes(mode: str) -> None:
 
 
 class TestAnnotatePillowScene:
+    def test_empty_annotation_keeps_transparent_la_pixels(self) -> None:
+        """An empty annotation preserves transparent and translucent pixels."""
+        from supervision.annotators.core import BoxAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 128))
+
+        BoxAnnotator(color=Color.BLACK, thickness=1).annotate(scene, Detections.empty())
+
+        assert scene.getpixel((2, 7)) == (0, 128)
+        assert scene.getpixel((18, 18)) == (0, 128)
+
+    def test_zero_opacity_mask_keeps_transparent_la_pixels(self) -> None:
+        """A zero-opacity mask leaves its covered pixels unchanged."""
+        from supervision.annotators.core import MaskAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 128))
+        detections = Detections(
+            xyxy=np.array([[2, 2, 12, 12]], dtype=np.float32),
+            mask=np.ones((1, 20, 20), dtype=bool),
+            class_id=np.array([0]),
+        )
+
+        MaskAnnotator(color=Color.BLACK, opacity=0).annotate(scene, detections)
+
+        assert scene.getpixel((2, 7)) == (0, 128)
+        assert scene.getpixel((18, 18)) == (0, 128)
+
+    def test_mask_blending_keeps_existing_la_result(self) -> None:
+        """A half-opacity mask keeps the existing grayscale blending result."""
+        from supervision.annotators.core import MaskAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(50, 128))
+        detections = Detections(
+            xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
+            mask=np.ones((1, 20, 20), dtype=bool),
+            class_id=np.array([0]),
+        )
+
+        MaskAnnotator(color=Color.BLACK, opacity=0.5).annotate(scene, detections)
+
+        assert scene.getpixel((7, 7)) == (50, 255)
+
+    def test_tiny_opacity_mask_preserves_rounded_noop_on_la(self) -> None:
+        """A blend rounded to the original luminance keeps the original alpha."""
+        from supervision.annotators.core import MaskAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(50, 128))
+        detections = Detections(
+            xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
+            mask=np.ones((1, 20, 20), dtype=bool),
+            class_id=np.array([0]),
+        )
+
+        MaskAnnotator(color=Color.BLACK, opacity=0.0001).annotate(scene, detections)
+
+        assert scene.getpixel((7, 7)) == (50, 128)
+
+    @pytest.mark.parametrize("kind", ["area", "halo"])
+    def test_same_luminance_covariance_is_visible_on_la(self, kind: str) -> None:
+        """Covariance marks paint matching luminance and preserve distant pixels."""
+        from supervision.config import KEYPOINT_COVARIANCE_DATA_FIELD
+        from supervision.key_points.annotators import (
+            VertexEllipseAreaAnnotator,
+            VertexEllipseHaloAnnotator,
+        )
+        from supervision.key_points.core import KeyPoints
+
+        annotators = {
+            "area": VertexEllipseAreaAnnotator(sigma=1.0, color=Color.BLACK),
+            "halo": VertexEllipseHaloAnnotator(sigma=1.0, color=Color.BLACK),
+        }
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        key_points = KeyPoints(
+            xy=np.array([[[8, 8]]], dtype=np.float32),
+            data={
+                KEYPOINT_COVARIANCE_DATA_FIELD: np.array(
+                    [[[[9, 0], [0, 9]]]], dtype=np.float32
+                )
+            },
+        )
+
+        annotators[kind].annotate(scene, key_points)
+
+        assert scene.getpixel((8, 8)) == (0, 255)
+        assert scene.getpixel((18, 18)) == (0, 0)
+
+    @pytest.mark.parametrize(
+        ("region", "expected"),
+        [
+            pytest.param(np.s_[:, :], (3, 3), id="full-scene"),
+            pytest.param(np.s_[2:18:2, 2:18:2], (8, 8), id="strided-view"),
+        ],
+    )
+    def test_custom_opencv_coverage_is_visible_on_la(
+        self, region: tuple[slice, slice], expected: tuple[int, int]
+    ) -> None:
+        """Explicit coverage exposes same-luminance OpenCV paint on scene views."""
+        from supervision import _cv2 as cv2
+        from supervision import mark_annotation_coverage
+        from supervision.image.conversion import ensure_cv2_image_for_class_method
+
+        class CustomAnnotator:
+            @ensure_cv2_image_for_class_method
+            def annotate(self, scene: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+                """Draw on a copied view and report the exact footprint."""
+                view = scene[region]
+                drawable = view.copy()
+                footprint = np.zeros(view.shape, dtype=np.uint8)
+                cv2.circle(drawable, (3, 3), 1, (0,), -1)
+                cv2.circle(footprint, (3, 3), 1, (255,), -1)
+                view[:] = drawable
+                mark_annotation_coverage(view, footprint)
+                return scene
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        CustomAnnotator().annotate(scene)
+
+        assert scene.getpixel(expected) == (0, 255)
+        assert scene.getpixel((19, 19)) == (0, 0)
+
+    def test_custom_coverage_ignores_unrelated_scratch(self) -> None:
+        """A scratch array cannot mark pixels in the active Pillow scene."""
+        from supervision import mark_annotation_coverage
+        from supervision.image.conversion import ensure_cv2_image_for_class_method
+
+        class CustomAnnotator:
+            @ensure_cv2_image_for_class_method
+            def annotate(self, scene: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+                """Report a footprint for a separate scratch image."""
+                scratch = np.zeros_like(scene)
+                mark_annotation_coverage(scratch, np.ones_like(scratch))
+                return scene
+
+        scene = Image.new("La", (10, 10), color=(0, 0))
+        CustomAnnotator().annotate(scene)
+
+        assert scene.getpixel((3, 3)) == (0, 0)
+
+    def test_custom_coverage_leaves_numpy_scene_unchanged(self) -> None:
+        """Reporting coverage outside a Pillow annotation does not modify the scene."""
+        from supervision import mark_annotation_coverage
+
+        scene = np.zeros((4, 4), dtype=np.uint8)
+        mask = np.ones((4, 4), dtype=bool)
+
+        mark_annotation_coverage(scene, mask)
+
+        np.testing.assert_array_equal(scene, np.zeros((4, 4), dtype=np.uint8))
+
+    def test_custom_coverage_restores_outer_context_after_failure(self) -> None:
+        """A failed nested annotation does not lose the outer coverage context."""
+        from supervision import mark_annotation_coverage
+        from supervision.image.conversion import ensure_cv2_image_for_class_method
+
+        class FailingAnnotator:
+            @ensure_cv2_image_for_class_method
+            def annotate(self, scene: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+                """Fail after recording nested coverage."""
+                mark_annotation_coverage(scene, np.ones(scene.shape, dtype=bool))
+                raise RuntimeError("nested failure")
+
+        class OuterAnnotator:
+            @ensure_cv2_image_for_class_method
+            def annotate(self, scene: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+                """Record an outer footprint after a nested failure."""
+                try:
+                    FailingAnnotator().annotate(Image.new("La", (2, 2), (0, 0)))
+                except RuntimeError:
+                    mask = np.zeros(scene.shape, dtype=bool)
+                    mask[1, 1] = True
+                    mark_annotation_coverage(scene, mask)
+                return scene
+
+        scene = Image.new("La", (4, 4), color=(0, 0))
+        OuterAnnotator().annotate(scene)
+
+        assert scene.getpixel((1, 1)) == (0, 255)
+        assert scene.getpixel((2, 2)) == (0, 0)
+
+    @pytest.mark.parametrize(
+        "mask",
+        [
+            pytest.param(np.zeros((2, 3), dtype=np.uint8), id="wrong-shape"),
+            pytest.param(np.zeros((2, 2), dtype=np.float32), id="wrong-dtype"),
+        ],
+    )
+    def test_custom_coverage_rejects_invalid_mask(self, mask: np.ndarray) -> None:
+        """Coverage rejects masks with the wrong size or dtype."""
+        from supervision import mark_annotation_coverage
+
+        scene = np.zeros((2, 2), dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="Coverage mask"):
+            mark_annotation_coverage(scene, mask)
+
+    def test_same_luminance_vertex_is_visible_on_la(self) -> None:
+        """Keypoint vertices paint matching luminance and preserve distant pixels."""
+        from supervision.key_points.annotators import VertexAnnotator
+        from supervision.key_points.core import KeyPoints
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        key_points = KeyPoints(xy=np.array([[[5, 5], [12, 5]]], dtype=np.float32))
+
+        VertexAnnotator(color=Color.BLACK, radius=2).annotate(scene, key_points)
+
+        assert scene.getpixel((5, 5)) == (0, 255)
+        assert scene.getpixel((18, 18)) == (0, 0)
+
+    def test_same_luminance_edge_is_visible_on_la(self) -> None:
+        """Keypoint edges paint matching luminance without touching distant pixels."""
+        from supervision.key_points.annotators import EdgeAnnotator
+        from supervision.key_points.core import KeyPoints
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        key_points = KeyPoints(xy=np.array([[[5, 5], [12, 5]]], dtype=np.float32))
+
+        EdgeAnnotator(color=Color.BLACK, edges=[(1, 2)], thickness=1).annotate(
+            scene, key_points
+        )
+
+        assert scene.getpixel((5, 5)) == (0, 255)
+        assert scene.getpixel((18, 18)) == (0, 0)
+
+    @pytest.mark.parametrize("kind", ["rectangle", "filled", "rounded", "polygon"])
+    def test_same_luminance_shapes_are_visible_on_la(self, kind: str) -> None:
+        """Drawing primitives paint matching luminance and preserve distant pixels."""
+        from supervision.draw.primitives import (
+            draw_filled_polygon,
+            draw_filled_rectangle,
+            draw_rectangle,
+            draw_rounded_rectangle,
+        )
+        from supervision.geometry.core import Rect
+        from supervision.image.conversion import ensure_cv2_image_for_class_method
+
+        class ShapeAnnotator:
+            @ensure_cv2_image_for_class_method
+            def annotate(self, scene: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+                """Draw one black shape into the scene."""
+                rect = Rect(2, 2, 4, 4)
+                polygon = np.array([[2, 2], [6, 2], [6, 6], [2, 6]])
+                actions = {
+                    "rectangle": lambda: draw_rectangle(scene, rect, Color.BLACK),
+                    "filled": lambda: draw_filled_rectangle(scene, rect, Color.BLACK),
+                    "rounded": lambda: draw_rounded_rectangle(
+                        scene, rect, Color.BLACK, 1
+                    ),
+                    "polygon": lambda: draw_filled_polygon(scene, polygon, Color.BLACK),
+                }
+                return actions[kind]()
+
+        scene = Image.new("La", (10, 10), color=(0, 0))
+        ShapeAnnotator().annotate(scene)
+
+        assert scene.getpixel((4, 2)) == (0, 255)
+        assert scene.getpixel((8, 8)) == (0, 0)
+
+    def test_same_luminance_line_is_visible_on_la(self) -> None:
+        """A primitive line paints matching luminance and preserves distant pixels."""
+        from supervision.draw.primitives import draw_line
+        from supervision.geometry.core import Point
+        from supervision.image.conversion import ensure_cv2_image_for_class_method
+
+        class LineAnnotator:
+            @ensure_cv2_image_for_class_method
+            def annotate(self, scene: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+                """Draw a black line into the scene."""
+                return draw_line(scene, Point(2, 2), Point(6, 2), Color.BLACK)
+
+        scene = Image.new("La", (10, 10), color=(0, 0))
+        LineAnnotator().annotate(scene)
+
+        assert scene.getpixel((4, 2)) == (0, 255)
+        assert scene.getpixel((8, 8)) == (0, 0)
+
+    def test_same_luminance_icon_overlay_respects_alpha_on_la(self) -> None:
+        """An icon paints matching luminance only where its alpha is nonzero."""
+        from supervision.image.conversion import ensure_cv2_image_for_class_method
+        from supervision.image.ops import _overlay_image
+
+        class OverlayAnnotator:
+            @ensure_cv2_image_for_class_method
+            def annotate(self, scene: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+                """Draw an icon with one opaque pixel."""
+                icon = np.zeros((2, 2, 4), dtype=np.uint8)
+                icon[0, 0, 3] = 255
+                return _overlay_image(scene, icon, (2, 2))
+
+        scene = Image.new("La", (10, 10), color=(0, 0))
+        OverlayAnnotator().annotate(scene)
+
+        assert scene.getpixel((2, 2)) == (0, 255)
+        assert scene.getpixel((3, 3)) == (0, 0)
+
+    def test_same_luminance_overlay_is_visible_on_la(self) -> None:
+        """An opaque image overlay paints matching luminance within its rectangle."""
+        from supervision.draw.primitives import draw_image
+        from supervision.geometry.core import Rect
+        from supervision.image.conversion import ensure_cv2_image_for_class_method
+
+        class OverlayAnnotator:
+            @ensure_cv2_image_for_class_method
+            def annotate(self, scene: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+                """Draw a black overlay into the scene."""
+                return draw_image(
+                    scene, np.zeros((4, 4, 3), dtype=np.uint8), 1.0, Rect(2, 2, 4, 4)
+                )
+
+        scene = Image.new("La", (10, 10), color=(0, 0))
+        OverlayAnnotator().annotate(scene)
+
+        assert scene.getpixel((3, 3)) == (0, 255)
+        assert scene.getpixel((8, 8)) == (0, 0)
+
+    def test_same_luminance_crop_border_is_visible_on_la(self) -> None:
+        """A crop border paints beyond the overlay without touching distant pixels."""
+        from supervision.annotators.core import CropAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (24, 24), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[10, 10, 14, 14]], dtype=np.float32),
+            class_id=np.array([0]),
+        )
+
+        CropAnnotator(scale_factor=1, border_color=Color.BLACK).annotate(
+            scene, detections
+        )
+
+        assert scene.getpixel((9, 8)) == (0, 255)
+        assert scene.getpixel((20, 20)) == (0, 0)
+
+    def test_same_luminance_comparison_is_visible_on_la(self) -> None:
+        """Comparison paints matching luminance without touching the background."""
+        from supervision.annotators.core import ComparisonAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        detections = Detections(xyxy=np.array([[2, 2, 12, 12]], dtype=np.float32))
+
+        ComparisonAnnotator(color_1=Color.BLACK).annotate(
+            scene, detections, Detections.empty()
+        )
+
+        assert scene.getpixel((7, 7)) == (0, 255)
+        assert scene.getpixel((18, 18)) == (0, 0)
+
+    def test_same_luminance_percentage_bar_is_visible_on_la(self) -> None:
+        """A matching percentage bar paints its interior and border only."""
+        from supervision.annotators.core import PercentageBarAnnotator
+        from supervision.detection.core import Detections
+        from supervision.geometry.core import Position
+
+        scene = Image.new("La", (30, 30), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[10, 10, 20, 20]], dtype=np.float32),
+            confidence=np.array([1.0]),
+            class_id=np.array([0]),
+        )
+
+        PercentageBarAnnotator(
+            width=8, height=4, color=Color.BLACK, position=Position.TOP_LEFT
+        ).annotate(scene, detections)
+
+        assert scene.getpixel((5, 8)) == (0, 255)
+        assert scene.getpixel((25, 25)) == (0, 0)
+
+    def test_same_luminance_mask_is_visible_on_la(self) -> None:
+        """A painted mask is visible even when its luminance matches the scene."""
+        from supervision.annotators.core import MaskAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        mask = np.zeros((1, 20, 20), dtype=bool)
+        mask[0, 2:12, 2:12] = True
+        detections = Detections(
+            xyxy=np.array([[2, 2, 12, 12]], dtype=np.float32),
+            mask=mask,
+            class_id=np.array([0]),
+        )
+
+        MaskAnnotator(color=Color.BLACK, opacity=0.5).annotate(scene, detections)
+
+        assert scene.getpixel((7, 7)) == (0, 255)
+        assert scene.getpixel((18, 18)) == (0, 0)
+
+    def test_same_luminance_color_boxes_preserve_gaps_on_la(self) -> None:
+        """Box color coverage excludes gaps between separate detections."""
+        from supervision.annotators.core import ColorAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[1, 1, 4, 4], [12, 12, 15, 15]], dtype=np.float32),
+            class_id=np.array([0, 0]),
+        )
+
+        ColorAnnotator(color=Color.BLACK, opacity=0.5).annotate(scene, detections)
+
+        assert scene.getpixel((2, 2)) == (0, 255)
+        assert scene.getpixel((13, 13)) == (0, 255)
+        assert scene.getpixel((8, 8)) == (0, 0)
+
+    def test_same_luminance_dot_is_visible_on_la(self) -> None:
+        """A black dot is visible while pixels outside it remain transparent."""
+        from supervision.annotators.core import DotAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[2, 2, 12, 12]], dtype=np.float32), class_id=np.array([0])
+        )
+
+        DotAnnotator(color=Color.BLACK, radius=2).annotate(scene, detections)
+
+        assert scene.getpixel((7, 7)) == (0, 255)
+        assert scene.getpixel((18, 18)) == (0, 0)
+
+    @pytest.mark.parametrize(
+        ("annotator_name", "painted_pixel"),
+        [
+            pytest.param("CircleAnnotator", (14, 7), id="circle"),
+            pytest.param("BoxCornerAnnotator", (2, 2), id="box-corners"),
+        ],
+    )
+    def test_same_luminance_outline_is_visible_on_la(
+        self, annotator_name: str, painted_pixel: tuple[int, int]
+    ) -> None:
+        """Outline strokes are visible without changing distant pixels."""
+        import supervision.annotators.core as annotators
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[2, 2, 12, 12]], dtype=np.float32), class_id=np.array([0])
+        )
+        annotator = getattr(annotators, annotator_name)(color=Color.BLACK, thickness=1)
+
+        annotator.annotate(scene, detections)
+
+        assert scene.getpixel(painted_pixel) == (0, 255)
+        assert scene.getpixel((18, 18)) == (0, 0)
+
+    def test_same_luminance_oriented_box_is_visible_on_la(self) -> None:
+        """An oriented box stroke makes only its covered pixels opaque."""
+        from supervision.annotators.core import OrientedBoxAnnotator
+        from supervision.config import ORIENTED_BOX_COORDINATES
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[2, 2, 12, 12]], dtype=np.float32),
+            class_id=np.array([0]),
+            data={
+                ORIENTED_BOX_COORDINATES: np.array(
+                    [[[2, 2], [12, 2], [12, 12], [2, 12]]]
+                )
+            },
+        )
+
+        OrientedBoxAnnotator(color=Color.BLACK, thickness=1).annotate(scene, detections)
+
+        assert scene.getpixel((2, 7)) == (0, 255)
+        assert scene.getpixel((7, 7)) == (0, 0)
+
+    def test_same_luminance_triangle_is_visible_on_la(self) -> None:
+        """A triangle fill makes its covered pixels opaque."""
+        from supervision.annotators.core import TriangleAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[5, 10, 15, 15]], dtype=np.float32), class_id=np.array([0])
+        )
+
+        TriangleAnnotator(color=Color.BLACK, base=6, height=6).annotate(
+            scene, detections
+        )
+
+        assert scene.getpixel((10, 7)) == (0, 255)
+        assert scene.getpixel((18, 18)) == (0, 0)
+
+    def test_same_luminance_ellipse_is_visible_on_la(self) -> None:
+        """An ellipse stroke is visible on a transparent scene."""
+        from supervision.annotators.core import EllipseAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (24, 24), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[4, 4, 14, 14]], dtype=np.float32), class_id=np.array([0])
+        )
+
+        EllipseAnnotator(
+            color=Color.BLACK, thickness=1, start_angle=0, end_angle=360
+        ).annotate(scene, detections)
+
+        assert scene.getpixel((19, 14)) == (0, 255)
+        assert scene.getpixel((22, 22)) == (0, 0)
+
+    def test_same_luminance_polygon_is_visible_on_la(self) -> None:
+        """A mask polygon outline is visible on a transparent scene."""
+        from supervision.annotators.core import PolygonAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        mask = np.zeros((1, 20, 20), dtype=bool)
+        mask[0, 2:13, 2:13] = True
+        detections = Detections(
+            xyxy=np.array([[2, 2, 13, 13]], dtype=np.float32),
+            mask=mask,
+            class_id=np.array([0]),
+        )
+
+        PolygonAnnotator(color=Color.BLACK, thickness=1).annotate(scene, detections)
+
+        assert scene.getpixel((2, 7)) == (0, 255)
+        assert scene.getpixel((7, 7)) == (0, 0)
+
+    def test_same_luminance_label_is_visible_on_la(self) -> None:
+        """A label's black background paints the same footprint as a white one."""
+        from supervision.annotators.core import LabelAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (60, 60), color=(0, 0))
+        reference = Image.new("L", (60, 60), color=0)
+        detections = Detections(
+            xyxy=np.array([[10, 30, 40, 50]], dtype=np.float32), class_id=np.array([0])
+        )
+
+        LabelAnnotator(color=Color.BLACK, text_color=Color.BLACK).annotate(
+            scene, detections, labels=["A"]
+        )
+        LabelAnnotator(color=Color.WHITE, text_color=Color.WHITE).annotate(
+            reference, detections, labels=["A"]
+        )
+
+        expected = np.asarray(reference) > 0
+        assert expected.any()
+        np.testing.assert_array_equal(np.asarray(scene)[..., 1] > 0, expected)
+
+    def test_same_luminance_round_box_is_visible_on_la(self) -> None:
+        """A rounded box stroke is visible on a transparent scene."""
+        from supervision.annotators.core import RoundBoxAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[2, 2, 12, 12]], dtype=np.float32), class_id=np.array([0])
+        )
+
+        RoundBoxAnnotator(color=Color.BLACK, thickness=1).annotate(scene, detections)
+
+        assert scene.getpixel((7, 2)) == (0, 255)
+        assert scene.getpixel((7, 7)) == (0, 0)
+
+    def test_same_luminance_trace_is_visible_on_la(self) -> None:
+        """A stateful trace is drawn once per frame on a transparent scene."""
+        from supervision.annotators.core import TraceAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        first = Detections(
+            xyxy=np.array([[1, 1, 3, 3]], dtype=np.float32),
+            class_id=np.array([0]),
+            tracker_id=np.array([1]),
+        )
+        second = Detections(
+            xyxy=np.array([[9, 1, 11, 3]], dtype=np.float32),
+            class_id=np.array([0]),
+            tracker_id=np.array([1]),
+        )
+        annotator = TraceAnnotator(color=Color.BLACK, thickness=1)
+
+        annotator.annotate(scene, first)
+        annotator.annotate(scene, second)
+
+        assert scene.getpixel((5, 2)) == (0, 255)
+        assert scene.getpixel((18, 18)) == (0, 0)
+
+    def test_same_luminance_background_overlay_keeps_box_transparent(self) -> None:
+        """The background overlay paints only outside the protected box."""
+        from supervision.annotators.core import BackgroundOverlayAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[4, 4, 12, 12]], dtype=np.float32), class_id=np.array([0])
+        )
+
+        BackgroundOverlayAnnotator(color=Color.BLACK, opacity=0.5).annotate(
+            scene, detections
+        )
+
+        assert scene.getpixel((2, 2)) == (0, 255)
+        assert scene.getpixel((7, 7)) == (0, 0)
+
+    def test_same_luminance_heat_map_is_visible_on_la(self) -> None:
+        """A heat-map overlay marks its active area without replaying the frame."""
+        from supervision.annotators.core import HeatMapAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(51, 170))
+        detections = Detections(xyxy=np.array([[6, 6, 10, 10]], dtype=np.float32))
+        annotator = HeatMapAnnotator(
+            opacity=0.5, radius=2, kernel_size=None, top_hue=0, low_hue=0
+        )
+
+        annotator.annotate(scene, detections)
+
+        assert scene.getpixel((8, 10)) == (76, 255)
+        assert scene.getpixel((18, 18)) == (51, 170)
+        assert annotator.heat_mask is not None
+        assert annotator.heat_mask[10, 8] == 1
+
+    def test_same_luminance_halo_excludes_detection_mask_on_la(self) -> None:
+        """The halo paints outside its detection without changing the mask interior."""
+        from supervision.annotators.core import HaloAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        mask = np.zeros((1, 20, 20), dtype=bool)
+        mask[0, 6:10, 6:10] = True
+        detections = Detections(
+            xyxy=np.array([[6, 6, 10, 10]], dtype=np.float32),
+            mask=mask,
+            class_id=np.array([0]),
+        )
+
+        HaloAnnotator(color=Color.RED, opacity=0.5, kernel_size=3).annotate(
+            scene, detections
+        )
+
+        assert scene.getpixel((5, 7)) == (0, 255)
+        assert scene.getpixel((7, 7)) == (0, 0)
+        assert scene.getpixel((18, 18)) == (0, 0)
+
+    def test_nested_scratch_drawing_does_not_change_la(self) -> None:
+        """Drawing on an unrelated array does not mark the Pillow scene."""
+        from supervision.annotators.core import BoxAnnotator
+        from supervision.detection.core import Detections
+        from supervision.image.conversion import ensure_cv2_image_for_class_method
+
+        class ScratchAnnotator:
+            @ensure_cv2_image_for_class_method
+            def annotate(self, scene: np.ndarray, detections: Detections) -> np.ndarray:
+                """Draw on a separate scratch image and return the input scene."""
+                scratch = np.zeros((20, 20), dtype=np.uint8)
+                BoxAnnotator(color=Color.BLACK, thickness=1).annotate(
+                    scratch, detections
+                )
+                return scene
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[2, 2, 12, 12]], dtype=np.float32), class_id=np.array([0])
+        )
+
+        ScratchAnnotator().annotate(scene, detections)
+
+        assert scene.getpixel((2, 7)) == (0, 0)
+
+    def test_nested_view_drawing_marks_offset_la_pixels(self) -> None:
+        """Nested drawing on a scene view marks the corresponding source pixels."""
+        from supervision.annotators.core import BoxAnnotator
+        from supervision.detection.core import Detections
+        from supervision.image.conversion import ensure_cv2_image_for_class_method
+
+        class ViewAnnotator:
+            @ensure_cv2_image_for_class_method
+            def annotate(self, scene: np.ndarray, detections: Detections) -> np.ndarray:
+                """Draw on a view and return the original scene."""
+                BoxAnnotator(color=Color.BLACK, thickness=1).annotate(
+                    scene[5:, 5:], detections
+                )
+                return scene
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[2, 2, 10, 10]], dtype=np.float32), class_id=np.array([0])
+        )
+
+        ViewAnnotator().annotate(scene, detections)
+
+        assert scene.getpixel((7, 10)) == (0, 255)
+        assert scene.getpixel((2, 5)) == (0, 0)
+
+    def test_nested_strided_view_marks_la_pixels(self) -> None:
+        """Drawing on a strided view marks the corresponding source pixels."""
+        from supervision.annotators.core import BoxAnnotator
+        from supervision.detection.core import Detections
+        from supervision.image.conversion import ensure_cv2_image_for_class_method
+
+        class ViewAnnotator:
+            @ensure_cv2_image_for_class_method
+            def annotate(self, scene: np.ndarray, detections: Detections) -> np.ndarray:
+                """Draw on a strided view and return the original scene."""
+                BoxAnnotator(color=Color.BLACK, thickness=1).annotate(
+                    scene[::2, ::2], detections
+                )
+                return scene
+
+        scene = Image.new("La", (20, 20), color=(0, 0))
+        detections = Detections(
+            xyxy=np.array([[2, 2, 7, 7]], dtype=np.float32), class_id=np.array([0])
+        )
+
+        ViewAnnotator().annotate(scene, detections)
+
+        assert scene.getpixel((4, 8)) == (0, 255)
+        assert scene.getpixel((5, 8)) == (0, 0)
+
+    def test_uniform_blur_keeps_transparent_la_pixels(self) -> None:
+        """Blurring uniform luminance leaves its alpha unchanged."""
+        from supervision.annotators.core import BlurAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, 128))
+        detections = Detections(
+            xyxy=np.array([[2, 2, 12, 12]], dtype=np.float32), class_id=np.array([0])
+        )
+
+        BlurAnnotator(kernel_size=3).annotate(scene, detections)
+
+        assert scene.getpixel((7, 7)) == (0, 128)
+        assert scene.getpixel((18, 18)) == (0, 128)
+
+    @pytest.mark.parametrize("alpha", [0, 128])
+    def test_same_luminance_box_is_visible_on_la(self, alpha: int) -> None:
+        """Drawing black makes the box opaque without changing untouched pixels."""
+        from supervision.annotators.core import BoxAnnotator
+        from supervision.detection.core import Detections
+
+        scene = Image.new("La", (20, 20), color=(0, alpha))
+        detections = Detections(
+            xyxy=np.array([[2, 2, 12, 12]], dtype=np.float32), class_id=np.array([0])
+        )
+
+        BoxAnnotator(color=Color.BLACK, thickness=1).annotate(scene, detections)
+
+        assert scene.getpixel((2, 7)) == (0, 255)
+        assert scene.getpixel((7, 7)) == (0, alpha)
+        assert scene.getpixel((18, 18)) == (0, alpha)
+
     @pytest.mark.parametrize(
         ("make_scene", "background"),
         [

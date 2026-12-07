@@ -29,6 +29,8 @@ from supervision.geometry.core import (
     _transform_points,
 )
 from supervision.image.conversion import (
+    _annotation_coverage_for,
+    _annotation_coverage_for_copy,
     _draw_into_region,
     _draw_into_scene,
     _needs_contiguous_copy,
@@ -456,20 +458,32 @@ def _draw_shapes(
             npt.NDArray[np.uint8],
             _draw_into_scene(lambda copy: _draw_all(copy, shapes), scene),
         )
-    written: list[tuple[_UInt8Image, _UInt8Image]] = []
+    written: list[
+        tuple[
+            _UInt8Image,
+            _UInt8Image,
+            _UInt8Image | None,
+            _UInt8Image | None,
+        ]
+    ] = []
     try:
         for (x_min, y_min, x_max, y_max), draw in patches:
             destination = scene[y_min:y_max, x_min:x_max]
             original = destination.copy()
             patch = original.copy()
-            draw(patch, (x_min, y_min))
-            # Recorded before the write, so a failure during it is also undone.
-            written.append((destination, original))
-            destination[...] = patch
+            coverage = _annotation_coverage_for(destination)
+            old_coverage = coverage.copy() if coverage is not None else None
+            with _annotation_coverage_for_copy(destination, patch):
+                draw(patch, (x_min, y_min))
+                # Recorded before the write, so a failure during it is also undone.
+                written.append((destination, original, coverage, old_coverage))
+                destination[...] = patch
     except BaseException:
         # Regions may overlap, so they are restored in reverse order.
-        for destination, original in reversed(written):
+        for destination, original, coverage, old_coverage in reversed(written):
             destination[...] = original
+            if coverage is not None and old_coverage is not None:
+                coverage[...] = old_coverage
         raise
     return scene
 
@@ -520,6 +534,15 @@ def draw_line(
             _color_for_scene(color, destination),
             thickness=thickness,
         )
+        coverage = _annotation_coverage_for(destination)
+        if coverage is not None:
+            cv2.line(
+                coverage,
+                (x_start - x_offset, y_start - y_offset),
+                (x_end - x_offset, y_end - y_offset),
+                255,
+                thickness=thickness,
+            )
 
     _draw_into_region(
         scene,
@@ -575,6 +598,15 @@ def draw_rectangle(
             _color_for_scene(color, destination),
             thickness=thickness,
         )
+        coverage = _annotation_coverage_for(destination)
+        if coverage is not None:
+            cv2.rectangle(
+                coverage,
+                (x_min - x_offset, y_min - y_offset),
+                (x_max - x_offset, y_max - y_offset),
+                255,
+                thickness=thickness,
+            )
 
     _draw_into_region(
         scene,
@@ -656,6 +688,11 @@ def draw_filled_rectangle(
             )
 
         region = _touched_region((x_min, x_max), (y_min, y_max), 2)
+        paint_coverage = _annotation_coverage_for(scene)
+        if paint_coverage is not None and opacity > 0:
+            footprint = np.zeros_like(paint_coverage)
+            cv2.rectangle(footprint, (x_min, y_min), (x_max, y_max), 255, -1)
+            paint_coverage[(footprint > 0) & (scene == color.as_bgr()[0])] = 255
         _blend_filled_region(scene, region, fill, opacity)
 
     return scene
@@ -745,6 +782,9 @@ def draw_rounded_rectangle(
             )
 
     _draw_into_region(scene, lambda: _touched_region((x1, x2), (y1, y2), 2), draw)
+    coverage = _annotation_coverage_for(scene)
+    if coverage is not None:
+        draw_rounded_rectangle(coverage, rect, Color.WHITE, border_radius)
     return scene
 
 
@@ -788,6 +828,15 @@ def draw_polygon(
             color=_color_for_scene(color, destination),
             thickness=thickness,
         )
+        coverage = _annotation_coverage_for(destination)
+        if coverage is not None:
+            cv2.polylines(
+                coverage,
+                [_shift_polygon(polygon, offset)],
+                isClosed=True,
+                color=255,
+                thickness=thickness,
+            )
 
     _draw_into_region(scene, lambda: _polygon_region(polygon, abs(thickness) + 2), draw)
     return scene
@@ -841,6 +890,9 @@ def draw_filled_polygon(
             [_shift_polygon(polygon, offset)],
             color=_color_for_scene(color, destination),
         )
+        coverage = _annotation_coverage_for(destination)
+        if coverage is not None:
+            cv2.fillPoly(coverage, [_shift_polygon(polygon, offset)], color=(255,))
 
     if opacity == 1:
         _draw_into_region(scene, lambda: _polygon_region(polygon, 2), fill)
@@ -849,6 +901,11 @@ def draw_filled_polygon(
         cv2.fillPoly(coverage, [polygon], color=(255,))
         _fill_over_bgra(scene, coverage, color, opacity)
     else:
+        paint_coverage = _annotation_coverage_for(scene)
+        if paint_coverage is not None and opacity > 0:
+            footprint = np.zeros_like(paint_coverage)
+            cv2.fillPoly(footprint, [polygon], color=(255,))
+            paint_coverage[(footprint > 0) & (scene == color.as_bgr()[0])] = 255
         _blend_filled_region(scene, _polygon_region(polygon, 2), fill, opacity)
 
     return scene
@@ -1164,6 +1221,9 @@ def _draw_antialiased(
     """Draw antialiased coverage over a straight-alpha canvas."""
     if not _is_bgra(scene):
         draw(scene, _color_for_canvas(color, scene))
+        coverage = _annotation_coverage_for(scene)
+        if coverage is not None:
+            draw(coverage, (255,))
         return
 
     # Draw coverage separately so hidden RGB does not tint partially covered pixels.
@@ -1338,6 +1398,10 @@ def draw_image(
 
     # Perform blending
     scene_roi = scene[rect_y : rect_y + rect_height, rect_x : rect_x + rect_width]
+    coverage = _annotation_coverage_for(scene_roi)
+    if coverage is not None:
+        overlay_gray = _match_overlay_to_scene_channels(image_np[:, :, :3], scene_roi)
+        coverage[(alpha_scaled > 0) & (overlay_gray == scene_roi)] = 255
     blended_roi = _blend_overlay(
         scene_roi, image_np, alpha_scaled, rect_width, rect_height
     )

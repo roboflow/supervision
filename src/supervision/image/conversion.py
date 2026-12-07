@@ -1,6 +1,8 @@
 import functools
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, TypeVar, cast
 
 import numpy as np
@@ -13,6 +15,93 @@ from supervision.image.types import ImageType, _is_bgra
 F = TypeVar("F", bound=Callable[..., Any])
 
 _PALETTE_MATCH_BATCH_SIZE = 4096
+_ANNOTATION_COVERAGE: ContextVar[
+    tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]] | None
+] = ContextVar("annotation_coverage", default=None)
+
+
+def _annotation_coverage_for(
+    image: npt.NDArray[np.uint8],
+) -> npt.NDArray[np.uint8] | None:
+    """Return the active coverage view corresponding to a grayscale scene or view."""
+    active = _ANNOTATION_COVERAGE.get()
+    if active is None or image.ndim != 2 or image.dtype != np.uint8:
+        return None
+    original, coverage = active
+    if not np.shares_memory(image, original):
+        return None
+    # The source and coverage are contiguous uint8 arrays with identical layouts,
+    # so a shared scene view maps to the same offset and strides in the mask.
+    offset = image.ctypes.data - original.ctypes.data
+    return cast(
+        npt.NDArray[np.uint8],
+        np.ndarray(
+            image.shape,
+            dtype=np.uint8,
+            buffer=coverage,
+            offset=offset,
+            strides=image.strides,
+        ),
+    )
+
+
+@contextmanager
+def _annotation_coverage_for_copy(
+    original: npt.NDArray[Any], copied: npt.NDArray[Any]
+) -> Iterator[None]:
+    """Transfer recorded paint coverage from a temporary copy to its scene view."""
+    coverage = _annotation_coverage_for(original)
+    if coverage is None:
+        yield
+        return
+    copied_coverage = np.zeros(copied.shape, dtype=np.uint8)
+    token = _ANNOTATION_COVERAGE.set((copied, copied_coverage))
+    try:
+        yield
+        coverage |= copied_coverage
+    finally:
+        _ANNOTATION_COVERAGE.reset(token)
+
+
+def mark_annotation_coverage(
+    scene: npt.NDArray[np.uint8],
+    mask: npt.NDArray[np.bool_] | npt.NDArray[np.uint8],
+) -> None:
+    """Record pixels painted by custom drawing on a Pillow ``La`` scene.
+
+    Custom annotators that draw directly with OpenCV can call this after drawing
+    to make matching-luminance pixels visible. Pass the original scene array or
+    a view of it, and mark only pixels actually painted. Outside an active
+    ``La`` annotation this function leaves the scene unchanged.
+
+    Args:
+        scene: Scene array, or a view of the array passed to the annotator.
+        mask: Boolean or uint8 mask with the scene's height and width. Nonzero
+            pixels identify the painted footprint.
+
+    Raises:
+        ValueError: If the mask shape or dtype does not match the contract.
+
+    Example:
+        ```python
+        import cv2
+        import numpy as np
+        import supervision as sv
+
+        # Inside an annotator, `scene` is the array passed by its decorator.
+        footprint = np.zeros(scene.shape[:2], dtype=np.uint8)
+        cv2.circle(scene, (10, 10), 3, 0, -1)
+        cv2.circle(footprint, (10, 10), 3, 255, -1)
+        sv.mark_annotation_coverage(scene, footprint)
+        ```
+    """
+    if mask.shape != scene.shape[:2] or mask.dtype not in (np.bool_, np.uint8):
+        raise ValueError(
+            "Coverage mask must match the scene size and be bool or uint8."
+        )
+    coverage = _annotation_coverage_for(scene)
+    if coverage is not None:
+        coverage[mask != 0] = 255
 
 
 def ensure_cv2_image_for_class_method(
@@ -63,8 +152,19 @@ def _annotate_on_cv2_image(annotate_func: F, copy_views: bool) -> F:
         if isinstance(scene, Image.Image):
             scene_np = pillow_to_cv2(scene)
             original_np = scene_np.copy()
-            annotated_np = annotate_func(self, scene_np, *args, **kwargs)
-            _paste_annotated_pixels(scene, original_np, annotated_np)
+            coverage = (
+                np.zeros(scene_np.shape[:2], dtype=np.uint8)
+                if scene.mode == "La"
+                else None
+            )
+            token = _ANNOTATION_COVERAGE.set(
+                (scene_np, coverage) if coverage is not None else None
+            )
+            try:
+                annotated_np = annotate_func(self, scene_np, *args, **kwargs)
+            finally:
+                _ANNOTATION_COVERAGE.reset(token)
+            _paste_annotated_pixels(scene, original_np, annotated_np, coverage)
             return scene
 
         raise TypeError(f"Unsupported image type: {type(scene)}")
@@ -119,7 +219,9 @@ def _draw_into_scene(
     # contract for slices, flips and transposes. `copy()` always makes positive
     # strides; `np.ascontiguousarray` returns a one-pixel wide flip unchanged
     # because NumPy already treats it as contiguous.
-    scene[...] = draw(scene.copy())
+    copied = scene.copy()
+    with _annotation_coverage_for_copy(scene, copied):
+        scene[...] = draw(copied)
     return scene
 
 
@@ -166,8 +268,9 @@ def _draw_into_region(
     _reject_overlapping_pixels(scene)
     # `copy()` rather than `np.ascontiguousarray`, as in `_draw_into_scene`.
     patch = destination.copy()
-    draw(patch, (x_min, y_min))
-    destination[...] = patch
+    with _annotation_coverage_for_copy(destination, patch):
+        draw(patch, (x_min, y_min))
+        destination[...] = patch
 
 
 def _reject_overlapping_pixels(scene: npt.NDArray[Any]) -> None:
@@ -234,6 +337,7 @@ def _paste_annotated_pixels(
     scene: Image.Image,
     original: npt.NDArray[np.uint8],
     annotated: npt.NDArray[np.uint8],
+    coverage: npt.NDArray[np.uint8] | None = None,
 ) -> None:
     """Write the pixels an annotator changed back into the Pillow scene in place.
 
@@ -247,6 +351,7 @@ def _paste_annotated_pixels(
         scene: Pillow image the annotator was called with, updated in place.
         original: 8-bit copy of `scene` taken before annotation.
         annotated: The same copy after annotation.
+        coverage: Optional pixels known to have been painted even if unchanged.
     """
     if annotated.shape != original.shape:
         scene.paste(cv2_to_pillow(annotated))
@@ -255,6 +360,8 @@ def _paste_annotated_pixels(
     changed = annotated != original
     if changed.ndim == 3:
         changed = changed.any(axis=2)
+    if coverage is not None:
+        changed |= coverage.astype(bool)
     if not changed.any():
         return
 
