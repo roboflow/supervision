@@ -166,7 +166,6 @@ examples/compact_mask/results_*
 
 # some artifacts
 /*.py
-!/conftest.py
 /*.jpg
 /*.png
 /*.tif

@@ -244,8 +244,7 @@ wrap-summaries = 88
 wrap-descriptions = 88
 
 [tool.mypy]
-# `.github` as a base keeps its `_tests/conftest.py` distinct from the root one.
-mypy_path = [ "src", ".github" ]
+mypy_path = "src"
 explicit_package_bases = true
 ignore_missing_imports = false
 python_version = "3.10"

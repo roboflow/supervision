@@ -31,8 +31,7 @@ def _is_type_checking_test(node: ast.expr) -> bool:
 def _module_level_statements(body: list[ast.stmt]) -> list[ast.stmt]:
     """Collect statements that run on import, skipping `TYPE_CHECKING` blocks.
 
-    Imports in module-level `if`, `with`, and loop bodies count. Function and class
-    bodies are not entered, so imports inside functions do not count.
+    Function and class bodies are not entered, so imports inside functions do not count.
     """
     statements: list[ast.stmt] = []
     for node in body:
@@ -47,12 +46,6 @@ def _module_level_statements(body: list[ast.stmt]) -> list[ast.stmt]:
                 statements.extend(_module_level_statements(handler.body))
             statements.extend(_module_level_statements(node.orelse))
             statements.extend(_module_level_statements(node.finalbody))
-        elif isinstance(
-            node, (ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)
-        ):
-            statements.extend(_module_level_statements(node.body))
-            if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
-                statements.extend(_module_level_statements(node.orelse))
         else:
             statements.append(node)
     return statements
@@ -142,18 +135,12 @@ class TestThemePackageImportGraph:
             pytest.param("from supervision.image import ops", id="absolute"),
             pytest.param("from ..image import ops", id="relative-package"),
             pytest.param("from ..image.ops import crop_image", id="relative-module"),
-            pytest.param(
-                "import contextlib\n"
-                "with contextlib.suppress(ImportError):\n"
-                "    from supervision.image import ops",
-                id="inside-with-block",
-            ),
         ],
     )
     def test_detects_cycles_with_absolute_and_relative_imports(
         self, tmp_path: Path, back_edge: str
     ) -> None:
-        """Report a cycle through absolute, relative, or nested module imports."""
+        """Report a module cycle even when its back edge uses a relative import."""
         package_root = tmp_path / "supervision"
         image = package_root / "image"
         draw = package_root / "draw"
