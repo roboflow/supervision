@@ -35,12 +35,17 @@ def _count_metrics(markexpr: str, root: Path, environment: dict[str, str]) -> in
         timeout=30,
     )
     stdout = completed.stdout.decode("utf-8", errors="replace")
-    match = re.search(r"^(no|\d+)(?:/\d+)? tests? collected ", stdout, re.MULTILINE)
+    # Zero must mean nothing was imported, so a "(N deselected)" zero does not match.
+    match = re.search(
+        r"^(?:no tests collected in |(\d+)(?:/\d+)? tests? collected )",
+        stdout,
+        re.MULTILINE,
+    )
     assert match, (
         f"Unexpected collection summary: {stdout.splitlines()[-1:]}\n"
         f"{completed.stderr!r}"
     )
-    count = 0 if match[1] == "no" else int(match[1])
+    count = int(match[1] or 0)
     expected_exit = pytest.ExitCode.OK if count else pytest.ExitCode.NO_TESTS_COLLECTED
     assert completed.returncode == expected_exit, completed.stderr
     return count
