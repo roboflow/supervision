@@ -79,6 +79,29 @@ class JointAngle:
             )
 
 
+def _joint_rays(
+    points: npt.NDArray[np.float64], joint: npt.NDArray[np.float64]
+) -> npt.NDArray[np.float64]:
+    """Form rays from joint to end point, preserving direction at extreme scales.
+
+    Halve the operands only on overflowing rows so other rows retain subnormal
+    components.
+
+    Example:
+        ```pycon
+        >>> _joint_rays(np.array([[5.0, 7.0]]), np.array([[2.0, 3.0]]))
+        array([[3., 4.]])
+
+        ```
+    """
+    with np.errstate(over="ignore"):
+        rays = points - joint
+    overflow = ~np.isfinite(rays).all(axis=1)
+    if overflow.any():
+        rays[overflow] = points[overflow] / 2 - joint[overflow] / 2
+    return rays
+
+
 def joint_angles(
     key_points: KeyPoints, angles: Sequence[JointAngle]
 ) -> npt.NDArray[np.float64]:
@@ -158,8 +181,8 @@ def joint_angles(
             usable[:, angle.start] & usable[:, angle.joint] & usable[:, angle.end]
         )
         joint_xy = xy[rows, angle.joint]
-        ray_start = xy[rows, angle.start] - joint_xy
-        ray_end = xy[rows, angle.end] - joint_xy
+        ray_start = _joint_rays(xy[rows, angle.start], joint_xy)
+        ray_end = _joint_rays(xy[rows, angle.end], joint_xy)
         # An end point on the joint leaves no direction to measure from.
         has_length = np.any(ray_start != 0, axis=1) & np.any(ray_end != 0, axis=1)
         rows = rows[has_length]

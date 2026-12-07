@@ -576,8 +576,10 @@ def _compact_masks_to_roi(
         image_shape: Image dimensions as ``(height, width)``.
 
     Returns:
-        Exclusive ``(x1, y1, x2, y2)`` bounds, or ``None`` when the foreground
-        bounds are empty or outside the image.
+        Exclusive ``(x1, y1, x2, y2)`` union of the stored crop boxes of non-empty
+        masks, clipped to the image, or ``None`` when no mask has foreground or the
+        clipped union is empty. A loose crop can yield bounds even when its true
+        pixels lie outside the image.
     """
     bboxes = masks.bbox_xyxy[masks.area > 0]
     if len(bboxes) == 0:

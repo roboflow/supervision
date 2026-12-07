@@ -56,6 +56,9 @@ def _exact_integers_to_array(
     Returns:
         An int64 array when every value fits, otherwise a float64 array that may round.
 
+    Raises:
+        OverflowError: If a value exceeds the float64 range.
+
     Example:
         ```pycon
         >>> values = np.array([2**63], dtype=object)
@@ -134,6 +137,12 @@ def pad_boxes(
             values. Integer inputs produce `int64` output, or `float64` if a padded
             coordinate exceeds the `int64` range. Floating-point inputs preserve
             their dtype.
+
+    Raises:
+        OverflowError: If `xyxy` has an integer dtype and a padded coordinate
+            exceeds the float64 range.
+        TypeError: If `xyxy` has a floating dtype and `px` or `py` is an integer
+            outside `[-2**63, 2**64)`.
 
     Examples:
         ```pycon
@@ -423,6 +432,10 @@ def obb_polygon_area(corners: npt.NDArray[np.number]) -> npt.NDArray[np.float64]
     Returns:
         Area of each box as a 1-D float64 array of shape `(N,)`.
 
+    Note:
+        Areas within a factor of two of the float64 maximum can return `inf`
+        because the shoelace sum can overflow before it is halved.
+
     Raises:
         ValueError:
             - If `corners` does not have shape `(N, 4, 2)`.
@@ -648,8 +661,11 @@ def scale_boxes(
             factor less than 1 shrinks them.
 
     Returns:
-        Scaled bounding boxes. Integer input arrays produce `float64` output;
-        floating-point inputs preserve their existing dtype.
+        Scaled bounding boxes. Integer input arrays produce `float64` output.
+        Floating-point inputs follow NumPy type promotion with `factor`. With
+        NumPy 2, a Python `float` factor keeps the input dtype, while a NumPy
+        floating scalar can widen it, as when scaling a `float32` array by
+        `np.float64(1.5)` to produce `float64` output.
 
     Note:
         Finite corners whose full span overflows the coordinate dtype are scaled

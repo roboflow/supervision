@@ -375,8 +375,8 @@ class TestOrientedBoxIouBatch:
                 np.array([[[0, 0], [2, 0], [2, 2], [0, 2]]], dtype=np.float32),
                 id="collinear-box-vs-normal",
             ),
-            # Self-comparison of zero-area box returns 0.0, not 1.0: diverges from
-            # `box_iou_batch`, which returns 1.0 for degenerate AABB self-comparison.
+            # Self-comparison of a zero-area box returns 0.0, as `box_iou_batch` does
+            # for a degenerate AABB: the union is zero.
             pytest.param(
                 np.array([[[5, 5], [5, 5], [5, 5], [5, 5]]], dtype=np.float32),
                 np.array([[[5, 5], [5, 5], [5, 5], [5, 5]]], dtype=np.float32),

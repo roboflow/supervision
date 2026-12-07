@@ -443,10 +443,12 @@ def test_pillow_to_cv2_ycbcr_converted_to_color() -> None:
     np.testing.assert_allclose(result, [[[30, 20, 10]]], atol=2)
 
 
-def test_pillow_to_cv2_matches_opencv_reads_of_same_file(tmp_path: Path) -> None:
-    """With OpenCV installed, each converted mode equals ``cv2.imread`` of the same
-    picture written to disk (the 16-bit case keeps the high byte, as libpng's
-    ``png_set_strip_16`` does)."""
+def test_pillow_to_cv2_matches_opencv_pixels_of_same_file(tmp_path: Path) -> None:
+    """Match ``cv2.imread`` pixel values on disk for each tested Pillow mode.
+
+    Grayscale comparisons use one of the three equal OpenCV channels. The 16-bit case
+    keeps the high byte, as libpng's ``png_set_strip_16`` does.
+    """
     cv2 = pytest.importorskip("cv2")
 
     rgb = Image.new("RGB", (4, 3))

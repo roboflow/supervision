@@ -1,3 +1,5 @@
+"""Tests for decoding and caching images loaded from URLs."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -8,8 +10,20 @@ import pytest
 import requests
 
 from supervision import _cv2 as cv2
-from supervision._cv2._image import _imdecode
-from supervision.image.url import load_image_from_url
+from supervision._cv2._image import _encode_png_16bit_color, _imdecode
+from supervision.image.url import _decode_image_from_bytes, load_image_from_url
+
+
+def test_decode_unchanged_16bit_png_keeps_depth() -> None:
+    """Unchanged decoding preserves 16-bit color samples and their layout."""
+    pixels = np.full((2, 2, 3), (129, 513, 1025), dtype=np.uint16)
+    data = _encode_png_16bit_color(pixels[..., ::-1])  # PNG stores RGB.
+
+    result = _decode_image_from_bytes(data, cv2.IMREAD_UNCHANGED)
+
+    assert result.dtype == np.uint16
+    assert result.shape == (2, 2, 3)
+    np.testing.assert_array_equal(result, pixels)
 
 
 class TestLoadImageFromUrl:

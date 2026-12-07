@@ -692,18 +692,24 @@ class DetectionDataset(BaseDataset):
 
         The image is not read: like the rest of the dataset, it is loaded lazily from
         `image_path` when accessed or exported, so the file must exist by then. The
-        dataset stores an independent copy of `annotation` and fills in class names
-        only when `annotation.class_id` is not `None`.
+        dataset stores a deep copy (`copy.deepcopy`) of `annotation`, as the
+        constructor does, and fills in class names only when `annotation.class_id`
+        is not `None`.
 
         Args:
             image_path: Path of the image file. It must not already be in the dataset.
             annotation: Detections for the image. Its `class_id` values index
-                :attr:`~supervision.dataset.core.DetectionDataset.classes`.
+                :attr:`~supervision.dataset.core.DetectionDataset.classes`. They are
+                optional here, but YOLO, COCO and Pascal VOC export require them
+                for non-empty annotations.
 
         Raises:
             ValueError: If `image_path` is already in the dataset, or if
                 `annotation` has a non-integer `class_id` or one outside the range
                 of `classes`.
+            TypeError: If `annotation` holds a `data` or `metadata` value that
+                `copy.deepcopy` cannot copy, such as a `threading.Lock`. The dataset
+                is left unchanged.
 
         Examples:
             ```pycon
@@ -786,13 +792,13 @@ class DetectionDataset(BaseDataset):
             annotations_directory_path: The path to
                 the directory where the annotations in PASCAL VOC format should be
                 saved. If not provided, annotations will not be saved.
-            min_image_area_percentage: The minimum percentage of
-                detection area relative to
-                the image area for a detection to be included.
+            min_image_area_percentage: Minimum area of each mask contour, relative
+                to the mask's height times width. This limit is skipped when the
+                mask yields just one valid contour.
                 Argument is used only for segmentation datasets.
-            max_image_area_percentage: The maximum percentage
-                of detection area relative to
-                the image area for a detection to be included.
+            max_image_area_percentage: Maximum area of each mask contour, relative
+                to the mask's height times width. Parts are filtered one by one, so
+                an object written with several parts can exceed this limit in total.
                 Argument is used only for segmentation datasets.
             approximation_percentage: The percentage of
                 polygon points to be removed from the input polygon,

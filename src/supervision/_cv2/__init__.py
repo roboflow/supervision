@@ -170,6 +170,11 @@ if _IS_CV2_AVAILABLE:
 
     BACKEND_NAME = "opencv"
 
+    #: Older native Hershey fonts render the degree sign as question marks.
+    _HERSHEY_SUPPORTS_DEGREE_SIGN = (
+        int(getattr(cv2, "__version__", "0").partition(".")[0]) >= 5
+    )
+
     #: Whether the installed OpenCV can abort the interpreter when it lays out text at
     #: a negative scale, as OpenCV 5.0 does for some strings in every Hershey font.
     _NEGATIVE_TEXT_SCALE_ABORTS = (
@@ -335,6 +340,7 @@ if _IS_CV2_AVAILABLE:
         return True
 else:
     BACKEND_NAME = "fallback"
+    _HERSHEY_SUPPORTS_DEGREE_SIGN = True
 
     warnings.warn(
         "OpenCV (`opencv-python`) is not installed; supervision is using its "

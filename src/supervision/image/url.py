@@ -13,7 +13,7 @@ import tempfile
 import urllib.parse
 from hashlib import md5
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -45,7 +45,7 @@ def _get_image_url_cache_path(value: str, cache_dir: str | Path | None) -> Path:
 def _decode_image_from_bytes(
     value: bytes,
     cv_imread_flags: int,
-) -> npt.NDArray[np.uint8]:
+) -> npt.NDArray[Any]:
     """Decode raw image bytes into an OpenCV image, raising on undecodable data."""
     image = cv2.imdecode(
         np.frombuffer(value, dtype=np.uint8),
@@ -54,7 +54,7 @@ def _decode_image_from_bytes(
     if image is None:
         raise ValueError("Data pointed by URL could not be decoded into image.")
 
-    return cast(npt.NDArray[np.uint8], image)
+    return cast(npt.NDArray[Any], image)
 
 
 def load_image_from_url(
@@ -64,7 +64,7 @@ def load_image_from_url(
     use_cache: bool = True,
     cache_dir: str | Path | None = None,
     force_reload: bool = False,
-) -> npt.NDArray[np.uint8]:
+) -> npt.NDArray[Any]:
     """Load an image from a URL as an OpenCV image.
 
     Args:
@@ -82,6 +82,9 @@ def load_image_from_url(
 
     Returns:
         Image as a NumPy array in the format selected by `cv_imread_flags`.
+        `cv2.IMREAD_COLOR` and `cv2.IMREAD_GRAYSCALE` return `uint8` arrays.
+        `cv2.IMREAD_UNCHANGED` (`-1`) can preserve the source sample depth and
+        alpha. A 16-bit PNG can return `uint16` with or without OpenCV.
 
     Raises:
         ValueError: If the URL is invalid.

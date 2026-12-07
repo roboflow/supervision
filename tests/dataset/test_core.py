@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 import numpy.typing as npt
@@ -684,8 +685,8 @@ class TestDetectionDatasetAdd:
             np.array(["person", "dog"]),
         )
 
-    def test_add_without_class_id_stores_no_class_name(self) -> None:
-        """An annotation without class ids is stored with its boxes but no names."""
+    def test_add_without_class_id_generates_no_class_name(self) -> None:
+        """Add() derives no class names for an annotation without class ids."""
         dataset = DetectionDataset.empty(classes=["dog", "person"])
 
         dataset.add("img1.png", _create_detections(xyxy=[[0, 0, 10, 10]]))
@@ -714,6 +715,18 @@ class TestDetectionDatasetAdd:
         annotation.xyxy[0, 0] = 5
 
         assert dataset.annotations["img1.png"].xyxy[0, 0] == 0
+
+    def test_add_raises_for_uncopyable_metadata(self) -> None:
+        """Uncopyable annotation metadata raises and leaves the dataset empty."""
+        dataset = DetectionDataset.empty(classes=["a"])
+        annotation = _create_detections(xyxy=[[0, 0, 1, 1]], class_id=[0])
+        annotation.metadata["lock"] = Lock()
+
+        with pytest.raises(TypeError):
+            dataset.add("img1.png", annotation)
+
+        assert len(dataset) == 0
+        assert dataset.annotations == {}
 
     def test_add_rejects_duplicate_image_path(self) -> None:
         """An image path already in the dataset raises and leaves it unchanged."""

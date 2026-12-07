@@ -1,8 +1,9 @@
 """Tests for the `KeyPoints.from_*` model connectors."""
 
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 from supervision.config import (
@@ -972,8 +973,10 @@ class TestFromMediapipeHandedness:
         np.testing.assert_array_equal(key_points.class_id, np.array([0, 1]))
         handedness_score = key_points.data[HANDEDNESS_SCORE_DATA_FIELD]
         assert isinstance(handedness_score, np.ndarray)
+        assert handedness_score.dtype == np.float32
+        float32_score = cast("npt.NDArray[np.float32]", handedness_score)
         np.testing.assert_allclose(
-            handedness_score.astype(np.float64), np.array([0.98, 0.75])
+            float32_score, np.array([0.98, 0.75], dtype=np.float32)
         )
 
     @pytest.mark.parametrize(

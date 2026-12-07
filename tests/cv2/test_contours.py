@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import importlib
+from collections.abc import Sequence
 
 import numpy as np
 import pytest
 
 from supervision import _cv2
+from supervision._cv2 import _contours
 from supervision._cv2._components import (
     _connected_components,
     _connected_components_with_stats,
@@ -190,11 +192,26 @@ def test_wide_contour_row_scans_remain_linear(
         scanned_sizes.append(values.size)
         return any_nonzero(values)
 
+    def counting_range(*args: int) -> range:
+        """Count iterations available to the fallback's Python loops."""
+        indices = range(*args)
+        scanned_sizes.append(len(indices))
+        return indices
+
+    def counting_any(values: Sequence[int]) -> bool:
+        """Count elements available to Python emptiness checks."""
+        scanned_sizes.append(len(values))
+        return any(values)
+
     monkeypatch.setattr(np, "flatnonzero", record_scan)
     monkeypatch.setattr(np, "any", record_any)
+    monkeypatch.setattr(_contours, "range", counting_range, raising=False)
+    monkeypatch.setattr(_contours, "any", counting_any, raising=False)
+
     _find_contours(source, _RETR_TREE, _CHAIN_APPROX_SIMPLE)
 
-    assert sum(scanned_sizes) <= 8 * source.size
+    # Allow for border tracing and block checks while bounding total scan work.
+    assert sum(scanned_sizes) <= 16 * source.size
 
 
 def test_randomized_contours_preserve_opencv_geometry() -> None:

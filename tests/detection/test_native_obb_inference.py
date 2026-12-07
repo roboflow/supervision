@@ -392,7 +392,6 @@ class TestNativeOBBInference:
             pytest.param({"obb": [math.nan, 30, 12, 20, 0]}, id="nan-center"),
             pytest.param({"obb": [40, 30, 12, 20, math.inf]}, id="infinite-angle"),
             pytest.param({"obb": [40, 30, 12, 20]}, id="incomplete-tuple"),
-            pytest.param({"obb": [40, 30, 12, 20, 0] * 2}, id="extra-tuple"),
             pytest.param({"confidence": math.nan}, id="nan-confidence"),
             pytest.param({"confidence": math.inf}, id="infinite-confidence"),
             pytest.param({"confidence": -0.1}, id="negative-confidence"),
@@ -422,15 +421,60 @@ class TestNativeOBBInference:
         np.testing.assert_equal(detections.data, expected.data)
         assert detections.metadata == expected.metadata
 
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        ("field", "value", "message"),
+        [
+            pytest.param(
+                "obb", [40, 30, 12, 20, 0] * 2, r"require \[cx", id="extra-tuple"
+            ),
+            pytest.param(
+                "obb", [[40, 30, 12, 20, 0]], r"require \[cx", id="nested-tuple"
+            ),
+            pytest.param(
+                "obb",
+                ["40", "30", "12", "20", "0"],
+                r"require \[cx",
+                id="string-coordinates",
+            ),
+            pytest.param(
+                "confidence",
+                "0.6",
+                "confidence must be a number",
+                id="string-confidence",
+            ),
+        ],
+    )
+    def test_warns_and_falls_back_on_invalid_native_numeric_fields(
+        self,
+        native_response_with_boxes: dict[str, Any],
+        field: str,
+        value: Any,
+        message: str,
+    ) -> None:
+        """Malformed numeric fields trigger the native warning and ordinary parser."""
+        response = native_response_with_boxes
+        response["predictions"] = response["predictions"][:1]
+        response["predictions"][0][field] = value
+        expected = _ordinary_detections(response)
+
+        with pytest.warns(SupervisionWarnings, match=message):
+            detections = sv.Detections.from_inference(response)
+
+        assert detections == expected
+
     @pytest.mark.parametrize(
         "tracker_ids",
         [
             pytest.param([3, 4], id="two-rows"),
             pytest.param([0, 2**40], id="large-and-zero"),
+            pytest.param([3, 4.0], id="integral-float"),
         ],
     )
     def test_parses_tracker_id_present_on_every_row(
-        self, tracker_ids: list[int]
+        self, tracker_ids: list[int | float]
     ) -> None:
         """A tracker_id on every native row becomes an int64 tracker_id array."""
         response = _response()
@@ -442,6 +486,33 @@ class TestNativeOBBInference:
         assert detections.tracker_id is not None
         assert detections.tracker_id.dtype == np.int64
         np.testing.assert_array_equal(detections.tracker_id, tracker_ids)
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "tracker_ids",
+        [
+            pytest.param([7, 7.9], id="fractional"),
+            pytest.param([7, "8"], id="string"),
+            pytest.param([7, True], id="boolean"),
+        ],
+    )
+    def test_warns_and_falls_back_on_non_integer_tracker_id(
+        self,
+        native_response_with_boxes: dict[str, Any],
+        tracker_ids: list[int | float | str],
+    ) -> None:
+        """A non-integer tracker ID forces the ordinary parser for the whole batch."""
+        response = native_response_with_boxes
+        first, second = response["predictions"]
+        first["tracker_id"], second["tracker_id"] = tracker_ids
+        expected = _ordinary_detections(response)
+
+        with pytest.warns(SupervisionWarnings, match="tracker_id must be an integer"):
+            detections = sv.Detections.from_inference(response)
+
+        assert detections == expected
 
     @pytest.mark.parametrize(
         ("tracker_ids", "row_count"),
@@ -548,6 +619,19 @@ class TestNativeOBBInference:
             result.data[DETECTION_ID_DATA_FIELD], source_ids[[winner]]
         )
         np.testing.assert_array_equal(result.confidence, [confidences[winner]])
+
+    def test_nmm_box_overlap_keeps_highest_confidence_row_mask(self) -> None:
+        """Overlapping native boxes merge while retaining only the winner's mask."""
+        source = sv.Detections.from_inference(_response())
+        masks = np.zeros((2, 79, 101), dtype=bool)
+        masks[0, :5, :10] = True
+        masks[1, 5:10, :10] = True
+        source.mask = masks
+
+        result = source.with_nmm(overlap_on="box")
+
+        assert len(result) == 1
+        np.testing.assert_array_equal(result.mask, masks[1:])
 
     @pytest.mark.parametrize("method", ["with_nms", "with_nmm"])
     def test_equal_confidence_tie_keeps_one_input_row_unchanged(

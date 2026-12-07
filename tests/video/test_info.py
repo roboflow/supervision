@@ -155,7 +155,7 @@ class TestVideoInfoFrameRate:
     def test_does_not_decode_frames_for_plausible_rate(
         self, measure_fps: MagicMock, dummy_video_path: str
     ) -> None:
-        """A 25 fps video is read from metadata alone, without sampling frames."""
+        """Keep the 25 fps metadata rate without sampling frames to measure it."""
         VideoInfo.from_video_path(dummy_video_path)
 
         measure_fps.assert_not_called()
