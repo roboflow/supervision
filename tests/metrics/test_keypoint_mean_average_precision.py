@@ -728,11 +728,11 @@ class TestKeyPointMeanAveragePrecision:
         assert result.map50_95 == pytest.approx(1.0)
 
     @pytest.mark.parametrize(
-        ("sigmas", "predictions", "targets", "match"),
+        ("metric_kwargs", "predictions", "targets", "match"),
         [
             # A 3-point skeleton without sigmas is rejected on update.
             pytest.param(
-                None,
+                {},
                 _triangle_key_points(confidence=0.9),
                 _triangle_key_points(),
                 "sigmas",
@@ -740,7 +740,7 @@ class TestKeyPointMeanAveragePrecision:
             ),
             # Every skeleton evaluated together must have the same keypoint count.
             pytest.param(
-                TRIANGLE_SIGMAS,
+                {"sigmas": TRIANGLE_SIGMAS},
                 _triangle_key_points(confidence=0.9),
                 KeyPoints(xy=np.zeros((1, 4, 2), dtype=np.float32)),
                 "same number of keypoints",
@@ -748,7 +748,7 @@ class TestKeyPointMeanAveragePrecision:
             ),
             # Predictions and targets must be given for the same images.
             pytest.param(
-                TRIANGLE_SIGMAS,
+                {"sigmas": TRIANGLE_SIGMAS},
                 [KeyPoints.empty()],
                 [KeyPoints.empty()] * 2,
                 "must be the same",
@@ -758,13 +758,13 @@ class TestKeyPointMeanAveragePrecision:
     )
     def test_update_raises_for_incompatible_input(
         self,
-        sigmas: list[float] | None,
+        metric_kwargs: dict[str, Any],
         predictions: KeyPoints | list[KeyPoints],
         targets: KeyPoints | list[KeyPoints],
         match: str,
     ) -> None:
         """Inputs which cannot be evaluated together are rejected on update."""
-        metric = KeyPointMeanAveragePrecision(sigmas=sigmas)
+        metric = KeyPointMeanAveragePrecision(**metric_kwargs)
 
         with pytest.raises(ValueError, match=match):
             metric.update(predictions, targets)
