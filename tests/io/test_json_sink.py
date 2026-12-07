@@ -2,6 +2,7 @@ import json
 import os
 import tracemalloc
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -780,6 +781,32 @@ class TestJSONSinkNonFiniteValues:
             sink.append(detections, custom_data={key: value})
 
         assert _load_strict(file_name)[0][key] == expected
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(2.5, 2.5, id="finite"),
+            pytest.param(np.nan, None, id="nan-becomes-null"),
+        ],
+    )
+    def test_writes_arrays_without_ufuncs(
+        self, tmp_path: Path, value: float, expected: float | None
+    ) -> None:
+        """Float array subclasses without ufuncs are written as strict JSON."""
+
+        class NoUfuncArray(np.ndarray):
+            """Represent an array subclass that disables NumPy ufuncs."""
+
+            __array_ufunc__ = None  # type: ignore[assignment]
+
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        array = np.array([1.5, value]).view(NoUfuncArray)
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"scores": array})
+
+        assert _load_strict(file_name)[0]["scores"] == [1.5, expected]
 
     def test_finite_values_unchanged(self, tmp_path: Any) -> None:
         """Finite numbers, booleans, strings and None are written as before."""

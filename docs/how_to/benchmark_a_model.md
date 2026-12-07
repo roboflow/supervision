@@ -364,6 +364,7 @@ The first step in evaluating your model’s performance is to visualize its pred
 
 ```python
 import supervision as sv
+from PIL import Image
 
 N = 9
 GRID_SIZE = (3, 3)
@@ -378,12 +379,12 @@ annotated_images = []
 for image_path, predictions, targets in zip(
     image_paths[:N], predictions_list[:N], targets_list[:N]
 ):
-    annotated_image = cv2.imread(image_path)
+    annotated_image = sv.pillow_to_cv2(Image.open(image_path).convert("RGB"))
     annotated_image = target_annotator.annotate(
         scene=annotated_image, detections=targets
     )
     annotated_image = prediction_annotator.annotate(
-        scene=annotated_image, detections=prediction
+        scene=annotated_image, detections=predictions
     )
     annotated_images.append(annotated_image)
 
@@ -428,6 +429,12 @@ Here, the most popular value is `mAP 50:95`. It represents the average precision
 
 Let's compute the mAP:
 
+Set `metric_target` to the geometry that both your predictions and targets carry, here and for the F1 score below. The examples use `MASKS` because this guide benchmarks a segmentation model.
+
+- Axis-aligned boxes: `MetricTarget.BOXES`, the default, so `MeanAveragePrecision()` and `F1Score()`.
+- Instance masks: `MetricTarget.MASKS`. Non-empty detections without masks raise `ValueError`.
+- Oriented boxes: `MetricTarget.ORIENTED_BOUNDING_BOXES`, with `data["xyxyxyxy"]` on both sides. Load YOLO labels with `is_obb=True`.
+
 ```python
 from supervision.metrics import MeanAveragePrecision, MetricTarget
 
@@ -442,21 +449,15 @@ print(map_result)
 ```
 
 ```
-MeanAveragePrecisionResult:
-Metric target: MetricTarget.MASKS
-Class agnostic: False
-mAP @ 50:95: 0.2409
-mAP @ 50:    0.3591
-mAP @ 75:    0.2915
-mAP scores: [0.35909 0.3468 0.34556 ...]
-IoU thresh: [0.5 0.55 0.6 ...]
-AP per class:
-  0: [0.35909 0.3468 0.34556 ...]
-...
-Small objects: ...
-Medium objects: ...
-Large objects: ...
+Average Precision (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = 0.241
+Average Precision (AP) @[ IoU=0.50      | area=   all | maxDets=100 ] = 0.359
+Average Precision (AP) @[ IoU=0.75      | area=   all | maxDets=100 ] = 0.292
+Average Precision (AP) @[ IoU=0.50:0.95 | area= small | maxDets=100 ] = ...
+Average Precision (AP) @[ IoU=0.50:0.95 | area=medium | maxDets=100 ] = ...
+Average Precision (AP) @[ IoU=0.50:0.95 | area= large | maxDets=100 ] = ...
 ```
+
+A value of `-1.000` means that no ground-truth object fell in that size bucket.
 
 You can also plot the results:
 
@@ -466,7 +467,7 @@ map_result.plot()
 
 ![mAP Plot](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/mAP-plot-corgi.png)
 
-The metric also breaks down the results by detected object area. Small, medium and large are simply those with area less than 32², between 32² and 96², and greater than 96² pixels respectively.
+The metric also breaks down the results by object area. It follows the COCO convention with inclusive limits: small is area ≤ 32², medium is 32² ≤ area ≤ 96², and large is area ≥ 96² pixels, so an object exactly on a limit counts in both neighbouring buckets. A target's area is `detections.data["area"]` when present. Otherwise, and always for predictions, it is the box area, mask pixel count or oriented-box area, matching `metric_target`.
 
 ### F1 Score
 
@@ -511,7 +512,7 @@ f1_result.plot()
 
 ![F1 Plot](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/f1-score-corgi.png)
 
-As with mAP, the metric also breaks down the results by detected object area. Small, medium and large are simply those with area less than 32², between 32² and 96², and greater than 96² pixels respectively.
+F1 reports the same three sizes with different limits: small is area < 32², medium is 32² ≤ area < 96², and large is area ≥ 96² pixels. For targets and predictions alike, `detections.data["area"]` takes precedence when present. Otherwise the area is the box area, mask pixel count or oriented-box area, matching `metric_target`.
 
 ## Model Leaderboard
 
@@ -543,7 +544,7 @@ It computes mAP over IoU thresholds from 0.50 to 0.95 in steps of 0.05 (mAP@50:9
 
 ### Can I benchmark segmentation models?
 
-Yes, if you want to evaluate their bounding boxes. Convert model outputs to `Detections` and pass them to `MeanAveragePrecision.update(...)`; the current mAP path prepares COCO-style bounding boxes from `detections.xyxy`.
+Yes. Convert model outputs to `Detections` with masks and use `MeanAveragePrecision(metric_target=MetricTarget.MASKS)` to score mask overlap; predictions and targets both need masks. The default, `MetricTarget.BOXES`, scores only the `xyxy` boxes.
 
 ### What is a ConfusionMatrix and how do I use it?
 

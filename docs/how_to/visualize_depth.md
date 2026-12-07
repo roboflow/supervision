@@ -22,7 +22,7 @@ Open the image, then load its depth map from a model or a file.
 import supervision as sv
 from PIL import Image
 
-image = sv.pillow_to_cv2(Image.open("<SOURCE_IMAGE_PATH>"))
+image = sv.pillow_to_cv2(Image.open("<SOURCE_IMAGE_PATH>").convert("RGB"))
 ```
 
 === "Inference"
@@ -110,8 +110,13 @@ annotated_image = depth_annotator.annotate(image.copy(), depth_map)
 To show the depth alone, annotate a blank canvas instead of the image. To paint the pixels without depth in one colour:
 
 ```python
+import numpy as np
+
 height, width = annotated_image.shape[:2]
-annotated_image[~depth_map.resize((width, height)).valid_mask] = sv.Color.BLACK.as_bgr()
+# resample the validity mask itself: resizing a disparity map also rescales its values
+mask = np.where(depth_map.valid_mask, 1.0, np.nan).astype(np.float32)
+holes = ~sv.DepthMap(mask, kind="relative_inverse").resize((width, height)).valid_mask
+annotated_image[holes] = sv.Color.BLACK.as_bgr()
 ```
 
 ## Colour a Video with One Range
@@ -197,7 +202,7 @@ annotated_image = sv.GradientMapAnnotator(
 
 To derive normals and gradients from a depth map and try both annotators end to end, see the [depth maps cookbook](../notebooks/depth-maps.ipynb).
 
-Both annotators accept NumPy BGR scenes and Pillow images, draw in place, and stretch a map over the whole scene when their dimensions differ. Nonfinite values remain transparent. `sv.GradientMapAnnotator` clamps values outside its range to the range's ends, except when the bounds are equal: a `(low, high)` tuple with `low == high`, or `"auto"` on a map whose valid values are all the same, paints every valid pixel the colormap's low-end colour. When the 2nd and 98th percentiles coincide on a map that is not constant, such as a mostly flat map with a few edges, `"auto"` spans the valid minimum to maximum instead.
+Both annotators accept 3-channel `uint8` NumPy BGR scenes and `RGB` or `RGBA` Pillow images, draw in place, and stretch a map over the whole scene when their dimensions differ. A grayscale scene raises `ValueError`; convert a Pillow one with `.convert("RGB")` first. `sv.DepthAnnotator` has the same scene requirement. Nonfinite values remain transparent, and so does a two-component pixel whose Euclidean magnitude overflows `float64` (above about `1.8e308`), even with a fixed range. `sv.GradientMapAnnotator` clamps values outside its range to the range's ends, except when the bounds are equal: a `(low, high)` tuple with `low == high`, or `"auto"` on a map whose valid values are all the same, paints every valid pixel the colormap's low-end colour. When the 2nd and 98th percentiles coincide on a map that is not constant, such as a mostly flat map with a few edges, `"auto"` spans the valid minimum to maximum instead.
 
 ## Attribution
 
