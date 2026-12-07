@@ -699,7 +699,7 @@ def _read_source_bytes(source: Any) -> bytes:
 def _read_unchanged_pil_image(image: Any, data: bytes) -> npt.NDArray[Any]:
     """Keep the source bit depth and alpha, using raw bytes for color PNGs.
 
-    Very wide or tall 16-bit color PNGs decode at 8 bits through Pillow, which
+    Long, thin, filtered 16-bit color PNGs decode at 8 bits through Pillow, which
     can lose transparency keyed to a 16-bit RGB value.
 
     Example:
@@ -851,6 +851,7 @@ _OPENCV_ENCODER_DTYPES: dict[str, frozenset[np.dtype[Any]]] = {
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_COLOR_TYPES = {3: 2, 4: 6}
 _PNG_MAX_UNFILTER_DIAGONALS = 16_384
+_PNG_MIN_UNFILTER_SIDE = 256
 
 
 def _parse_png_16bit_header(data: bytes) -> tuple[int, int, int] | None:
@@ -1001,9 +1002,6 @@ def _decode_png_16bit_color(data: bytes) -> npt.NDArray[np.uint16] | None:
     if header is None:
         return None
     width, height, channels = header
-    # Each diagonal takes a Python iteration, even for one-pixel-wide images.
-    if width + height - 1 > _PNG_MAX_UNFILTER_DIAGONALS:
-        return None
     pixel_size = 2 * channels
     row_size = 1 + width * pixel_size
 
@@ -1016,6 +1014,14 @@ def _decode_png_16bit_color(data: bytes) -> npt.NDArray[np.uint16] | None:
         return None
     filters = rows[:, 0]
     if np.any(filters > 4):
+        return None
+    # Unfiltering takes one Python iteration per diagonal. That overhead only
+    # dominates long, thin images, and unfiltered rows skip the sweep.
+    if (
+        np.any(filters)
+        and width + height - 1 > _PNG_MAX_UNFILTER_DIAGONALS
+        and min(width, height) < _PNG_MIN_UNFILTER_SIDE
+    ):
         return None
     pixels = rows[:, 1:].reshape(height, width, pixel_size)
     pixels = _unfilter_png_pixels(pixels, filters)

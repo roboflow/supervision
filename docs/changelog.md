@@ -25,7 +25,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Masks and key points**: `sv.JointAngleAnnotator` draws the plain number on OpenCV below 5, where the degree sign appeared as `??`. ([#3181](https://github.com/roboflow/supervision/pull/3181))
 
-- **Video and utilities**: Without OpenCV, a 16-bit RGB or RGBA PNG whose width plus height exceeds 16,385 pixels now decodes at 8 bits, and transparency keyed to a 16-bit RGB value can be lost. Keeping 16 bits for very wide or tall images could take seconds per image. ([#3181](https://github.com/roboflow/supervision/pull/3181))
+- **Video and utilities**: Without OpenCV, a long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels, width plus height above 16,385) now decodes at 8 bits, and transparency keyed to a 16-bit RGB value can be lost. Keeping 16 bits for such images could take seconds each. ([#3181](https://github.com/roboflow/supervision/pull/3181))
 
 - **Video and utilities**: `sv.process_video` raises `ValueError` when the input and output paths refer to the same file, preserving the source video. ([#3165](https://github.com/roboflow/supervision/pull/3165))
 
