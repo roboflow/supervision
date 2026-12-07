@@ -3726,6 +3726,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Video and utilities</strong>: <code>sv.VideoSink.write_frame</code> now raises <code>ValueError</code> when a frame's shape does not match the sink's <code>video_info</code>, and <code>sv.process_video</code> reports it as a <code>RuntimeError</code>. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. (<a href="https://github.com/roboflow/supervision/pull/3161">#3161</a>)</p>
 </li>
 <li>
+<p><strong>Detections</strong>: <code>sv.Detections.from_inference</code> is stricter about native oriented-box responses. Numeric strings or nested values in <code>obb</code>, strings or booleans in <code>confidence</code>, and fractional, string or boolean <code>tracker_id</code> values now fail native validation, so the response warns and falls back to ordinary parsing; it will raise <code>ValueError</code> from <code>0.36.0</code>. Previously such values were converted, and fractional tracker IDs were truncated. (<a href="https://github.com/roboflow/supervision/pull/3178">#3178</a>)</p>
+</li>
+<li>
 <p><strong>Datasets and metrics</strong>: <code>sv.metrics.Precision</code>, <code>sv.metrics.Recall</code> and <code>sv.metrics.F1Score</code> now size <code>float16</code> and <code>float32</code> boxes from an area computed in float64, as <code>sv.metrics.MeanAveragePrecision</code> and <code>sv.metrics.MeanAverageRecall</code> already do. <code>supervision.metrics.utils.object_size.get_bbox_size_category</code> multiplied the width and height of floating-point boxes in their own dtype, so an area just below 32² or 96² could round up onto the threshold and put the box in the larger size bucket, for example a <code>float16</code> box of 32.03125 × 31.96875 pixels, and sufficiently large <code>float16</code> areas could overflow to infinity. (<a href="https://github.com/roboflow/supervision/pull/3125">#3125</a>)</p>
 </li>
 <li>
@@ -3856,7 +3859,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 14:42:11 UTC">December 7, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 20:20:03 UTC">December 7, 2026</span>
   </span>
 
     
@@ -3884,9 +3887,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/shubhamgoel27" class="md-author" title="@shubhamgoel27">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/6277335?v=4&size=72" alt="shubhamgoel27">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -3894,14 +3897,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/shubhamgoel27" class="md-author" title="@shubhamgoel27">
+          
+          <img src="https://avatars.githubusercontent.com/u/6277335?v=4&size=72" alt="shubhamgoel27">
+        </a>
+      
         <a href="https://github.com/aswanth-07" class="md-author" title="@aswanth-07">
           
           <img src="https://avatars.githubusercontent.com/u/169923758?v=4&size=72" alt="aswanth-07">
-        </a>
-      
-        <a href="https://github.com/AhmetMert01" class="md-author" title="@AhmetMert01">
-          
-          <img src="https://avatars.githubusercontent.com/u/190357674?v=4&size=72" alt="AhmetMert01">
         </a>
       
       
