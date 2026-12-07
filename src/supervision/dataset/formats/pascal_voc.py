@@ -124,10 +124,12 @@ def detections_to_pascal_voc(
     """Converts a :class:`~supervision.detection.core.Detections` object to Pascal VOC
     XML format.
 
-    A mask is written as one object with one polygon per connected component, which
+    A mask is written as one object with one polygon per retained connected component.
+    Contours with fewer than three points, such as a single pixel, are dropped when
+    other parts yield polygons.
     :func:`~supervision.dataset.formats.pascal_voc.load_pascal_voc_annotations`
-    merges back into one mask. Each hole is joined to its outer contour by a
-    zero-width seam.
+    merges the polygons back into one mask. Each retained hole is joined to its outer
+    contour by a zero-width seam.
 
     Args:
         detections: A :class:`~supervision.detection.core.Detections` object
@@ -139,10 +141,12 @@ def detections_to_pascal_voc(
         filename: The name of the image file associated with the detections.
         image_shape: The shape of the image
             file associated with the detections.
-        min_image_area_percentage: Minimum detection area
-            relative to area of image associated with it.
-        max_image_area_percentage: Maximum detection area
-            relative to area of image associated with it.
+        min_image_area_percentage: Minimum area of each mask contour, relative
+            to the mask's height times width. This limit is skipped when the mask
+            yields just one valid contour.
+        max_image_area_percentage: Maximum area of each mask contour, relative
+            to the mask's height times width. Parts are filtered one by one, so an
+            object written with several parts can exceed this limit in total.
         approximation_percentage: The percentage of
             polygon points to be removed from the input polygon, in the range [0, 1).
     Returns:

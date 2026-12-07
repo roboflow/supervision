@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import tracemalloc
 from fractions import Fraction
 from typing import Any
 
 import numpy as np
 import pytest
 
+from supervision.config import ORIENTED_BOX_COORDINATES
+from supervision.detection.core import Detections
 from supervision.detection.overlap import _fusion
 from supervision.detection.overlap._fusion import (
     _box_overlap_one_to_many,
@@ -16,6 +19,7 @@ from supervision.detection.overlap._fusion import (
 )
 from supervision.detection.overlap._mask_fusion import _mask_weighted_fusion_clusters
 from supervision.detection.overlap.iou import OverlapMetric, _box_overlap_float64
+from supervision.detection.shapes.compact_mask import CompactMask
 
 
 def _random_boxes(count: int, seed: int) -> np.ndarray:
@@ -245,6 +249,24 @@ class TestSeededShortcut:
 
         assert visits == [0, 1]
         assert calls == [0]
+
+    def test_rejected_visits_exhaust_cache_budget(self) -> None:
+        """Repeated rejections fall back to ordinary matching without a refresh."""
+        rows = np.arange(4096, dtype=np.intp)
+        labels = np.full(len(rows), -1, dtype=np.int64)
+        eligible: np.ndarray = (rows < 128) & (rows != 1)
+        suffix_sizes: list[int] = []
+
+        def can_join(cluster: int, start: int) -> np.ndarray:
+            """Record cache comparisons and return eligibility for the suffix."""
+            suffix_sizes.append(len(rows) - start)
+            return eligible[start:]
+
+        visits = list(_fusion._rows_with_open_cluster(rows, 1, can_join, labels))
+
+        # Skip row 1 while the cache is active and visit the tail after fallback.
+        np.testing.assert_array_equal(visits, rows[rows != 1])
+        assert suffix_sizes == [len(rows)]
 
     def test_sparse_tail_yields_only_the_rows_that_join(self) -> None:
         """Many joins in one cluster never force a visit to a row that cannot join."""
@@ -657,3 +679,45 @@ class TestRowsLeftOutOfOtherPaths:
         np.testing.assert_array_equal(result[0], expected[0])
         np.testing.assert_array_equal(result[1], expected[1])
         assert result[2].tolist() == [*expected[2].tolist(), -1]
+
+
+@pytest.mark.parametrize("geometry", ["box", "oriented", "mask"])
+@pytest.mark.parametrize(
+    "source_count",
+    [pytest.param(4000, id="distinct"), pytest.param(3999, id="repeated")],
+)
+def test_one_seed_fusion_keeps_membership_table_small(
+    geometry: str, source_count: int
+) -> None:
+    """Many sources and one seedable row use little memory and keep one cluster."""
+    count = 4000
+    rows = np.arange(count)
+    offsets = np.column_stack((rows % 64, rows // 64)).astype(np.int32) * 3
+    xyxy = np.column_stack((offsets, offsets + 2)).astype(np.float64)
+    detections = Detections(
+        xyxy=xyxy,
+        confidence=np.linspace(0.9, 0.1, count),
+        class_id=np.zeros(count, dtype=int),
+    )
+    if geometry == "oriented":
+        corners = xyxy[:, [0, 1, 2, 1, 2, 3, 0, 3]].reshape(count, 4, 2)
+        detections.data[ORIENTED_BOX_COORDINATES] = corners
+    if geometry == "mask":
+        detections.mask = CompactMask(
+            [np.array([0, 4], dtype=np.int32)] * count,
+            np.full((count, 2), 2, dtype=np.int32),
+            offsets,
+            (192, 192),
+        )
+
+    tracemalloc.start()
+    try:
+        result = detections.with_fusion(
+            sources=rows % source_count, num_models=source_count, can_seed=rows == 0
+        )
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 8 * 2**20
+    np.testing.assert_allclose(result.xyxy, xyxy[:1])

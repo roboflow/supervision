@@ -529,6 +529,16 @@ def _renders_mirrored_text_reliably() -> bool:
     return (major, minor) >= (5, 1)
 
 
+def _opencv_mirrors_text_reliably() -> bool:
+    """Check whether OpenCV can render mirrored, negatively scaled text.
+
+    OpenCV 5.0 can crash on negative scales. The NumPy backend draws unmirrored
+    text with its smallest font at negative scales. Mirroring requires OpenCV
+    5.1 or later.
+    """
+    return cv2._IS_CV2_AVAILABLE and _renders_mirrored_text_reliably()
+
+
 class TestDrawOnBgraScene:
     """Verify the shape and text helpers on BGRA scenes."""
 
@@ -775,8 +785,8 @@ class TestDrawOnBgraScene:
         np.testing.assert_array_equal(result, before)
 
     @pytest.mark.skipif(
-        not _renders_mirrored_text_reliably(),
-        reason="OpenCV 5.0 renders negatively scaled text nondeterministically.",
+        not _opencv_mirrors_text_reliably(),
+        reason="Needs OpenCV 5.1 or later, which mirrors negatively scaled text.",
     )
     @pytest.mark.parametrize(
         ("text", "anchor", "text_scale"),

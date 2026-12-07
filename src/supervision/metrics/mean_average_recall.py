@@ -92,14 +92,17 @@ class MeanAverageRecallResult(MetricResult):
         max_detections: the array with maximum number of detections
             considered.
         iou_thresholds: the IoU thresholds used in the calculations.
-        matched_classes: the class IDs of all matched classes.
+        matched_classes: the class IDs with evaluated targets, including classes
+            with no matched prediction. Classes seen only in predictions are excluded.
             Corresponds to the class axis of `recall_per_class`.
         small_objects: the Mean Average Recall
-            metric results for small objects (area < 32²).
+            metric results for small objects (0 ≤ area ≤ 32²).
         medium_objects: the Mean Average Recall
-            metric results for medium objects (32² ≤ area < 96²).
+            metric results for medium objects (32² ≤ area ≤ 96²).
         large_objects: the Mean Average Recall
-            metric results for large objects (area ≥ 96²).
+            metric results for large objects (96² ≤ area ≤ 10¹⁰). Bounds are
+            inclusive, as in COCO, so a target whose area equals 32² or 96² counts
+            in both neighbouring buckets.
     """
 
     metric_target: MetricTarget
@@ -275,8 +278,8 @@ class MeanAverageRecallResult(MetricResult):
 
 class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
     """Mean Average Recall (mAR) measures how well the model detects and retrieves
-    relevant objects by averaging recall over multiple IoU thresholds, classes and
-    detection limits.
+    relevant objects by averaging recall over multiple IoU thresholds and classes,
+    separately for each detection limit (`mAR @ 1`, `mAR @ 10` and `mAR @ 100`).
 
     Intuitively, while Recall measures the ability to find all relevant
     objects, mAR narrows down how many detections are considered for each
@@ -391,8 +394,9 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
     ) -> None:
         """Validate one image, compute its IoU once, and collect stats per size bucket.
 
-        Processes all requested size buckets per image so each image's IoU matrix is
-        released before advancing, keeping memory O(1 image) rather than O(dataset).
+        Processes all requested size buckets per image and releases that image's IoU
+        matrix before advancing. Per-prediction match arrays for all size buckets are
+        retained until aggregation.
         """
         # Always validate target/prediction contents before empty-side branches so
         # maskless detections under `MetricTarget.MASKS` still raise on background,
@@ -577,8 +581,8 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         stats_by_size: dict[ObjectSizeCategory, list[Any]] = {
             cat: [] for cat in categories
         }
-        # Compute all 4 size buckets per image and release each IoU matrix
-        # immediately before advancing to keep memory O(1 image).
+        # Reuse each image's IoU matrix across all four size buckets, then release it.
+        # Keep per-prediction match arrays for all buckets until aggregation.
         for predictions, targets in zip(self._predictions_list, self._targets_list):
             base_targets = self._drop_ignored_targets(targets)
             self._collect_image_stats(

@@ -271,18 +271,22 @@ class TestNmsWithCompactMask:
 
         np.testing.assert_array_equal(keep_compact, keep_dense)
 
-    def test_nms_compact_matches_dense_borderline(self) -> None:
-        """Borderline IoU pair (≈ threshold) must agree — catches the resize bug.
-
-        With resize-to-640, sub-pixel rounding on a pair whose true IoU is very close to
-        the threshold flips the keep/suppress decision.  Both paths now compute exact
-        pixel-level IoU so results are identical.
-        """
+    @pytest.mark.parametrize(
+        ("shift", "expected_keep"),
+        [
+            pytest.param(66, [True, False], id="iou-just-above-half"),
+            pytest.param(67, [True, True], id="iou-just-below-half"),
+        ],
+    )
+    def test_nms_compact_matches_dense_borderline(
+        self, shift: int, expected_keep: list[bool]
+    ) -> None:
+        """A pair straddling IoU 0.5 gives the same keep decision on both paths."""
         img_h, img_w = 1080, 1920
         masks = np.zeros((2, img_h, img_w), dtype=bool)
-        # Mask 0: 200x200 square; mask 1: shifted 141 px → true IoU ≈ 0.50.
+        # Mask 0: 200x200 square. Mask 1: horizontal shift to bring IoU near 0.5.
         masks[0, 100:300, 100:300] = True
-        masks[1, 241:441, 241:441] = True
+        masks[1, 100:300, 100 + shift : 300 + shift] = True
 
         scores = np.array([0.9, 0.8])
         predictions = np.column_stack([np.zeros((2, 4)), scores])
@@ -291,6 +295,7 @@ class TestNmsWithCompactMask:
         keep_dense = _mask_non_max_suppression(predictions, masks, iou_threshold=0.5)
         keep_compact = _mask_non_max_suppression(predictions, cm, iou_threshold=0.5)
 
+        assert keep_dense.tolist() == expected_keep
         np.testing.assert_array_equal(keep_compact, keep_dense)
 
     def test_nms_compact_no_suppression(self) -> None:

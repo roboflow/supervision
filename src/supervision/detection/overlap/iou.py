@@ -365,6 +365,8 @@ def box_iou_batch(
 
     Bounding boxes whose summed areas overflow `float64`, such as squares with
     side lengths near `1e154`, are unsupported and can produce unreliable IoU scores.
+    Spans that overflow `float64` or areas that underflow to zero can also give
+    an overlap score of `0.0`.
 
     Args:
         boxes_true: Array of reference boxes in
@@ -827,13 +829,15 @@ def oriented_box_iou_batch(
     """Compute pairwise overlap scores between two sets of oriented bounding boxes using
     the configured `overlap_metric`.
 
-    Overlap areas are computed exactly via convex-polygon intersection, gated by
+    Overlap areas are computed via convex-polygon intersection, gated by
     a cheap axis-aligned envelope pre-filter. No rasterization is involved, so
-    the result is free of pixel-quantization error and independent of the
-    coordinate magnitudes. It is not bit-exact: each pair's corners are rounded
-    to float32 in a local frame before the intersection, while the polygon areas
-    use the input coordinates, so identical float64 boxes can score slightly
-    below `1.0`. Compare scores with thresholds that leave a float32 margin.
+    the result is free of pixel-quantization error. Each pair is moved to a
+    local origin to minimize precision loss from a common translation. The
+    intersection uses corners rounded to float32, while the polygon areas use
+    the input coordinates, so identical float64 boxes can score slightly below
+    `1.0`. Compare scores with thresholds that leave a float32 margin. Float32
+    represents every integer up to `2**24` in magnitude. Beyond that local span,
+    features a few units wide can be lost and a small real overlap can score `0.0`.
 
     `boxes_true` and `boxes_detection` are expected to be in
     `((x1, y1), (x2, y2), (x3, y3), (x4, y4))` format.
@@ -1176,8 +1180,9 @@ def compact_mask_iou_batch(
 
     1. Vectorised bounding-box pre-filter — pairs whose boxes do not overlap
        get IoU = 0 without any mask decoding.
-    2. Sub-crop decoding — for overlapping pairs, only the intersection region
-       of each crop is decoded and compared.
+    2. Intersection-only comparison — each overlapping crop is decoded in full
+       and only the intersection region is compared. Each decoded crop uses
+       memory proportional to its full area, even for one pixel of overlap.
     3. Crop caching — each individual crop is decoded at most once even when it
        participates in many pairs.
 

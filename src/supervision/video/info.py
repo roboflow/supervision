@@ -97,6 +97,9 @@ class VideoInfo:
         total_frames: total number of frames in the video,
             default is None. An estimate from container metadata that can be zero,
             negative, or lower than the number of frames the video holds.
+            Without OpenCV, when the container stores no frame count,
+            :meth:`~supervision.video.info.VideoInfo.from_video_path` decodes the
+            whole video once to count its frames.
 
     Examples:
         ```python

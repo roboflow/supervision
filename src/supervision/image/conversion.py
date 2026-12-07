@@ -112,9 +112,12 @@ def ensure_cv2_image_for_class_method(
     and converts back when annotation is complete.
 
     Assumes the annotators modify the scene in-place. A Pillow scene is updated in
-    place and only the pixels the annotator drew change. On a palette scene (modes
-    `P` and `PA`), RGB palettes add drawn colors in opaque slots unused by untouched
-    pixels; RGBA palettes and colors without a free slot use the nearest opaque entry.
+    place and only the pixels the annotator drew change. In `RGBA` and `LA` scenes,
+    only pixels whose colour changes are written back and made opaque. A transparent
+    pixel stays transparent if its hidden colour matches the drawn colour.
+    On a palette scene (modes `P` and `PA`), RGB palettes add drawn colors in opaque
+    slots unused by untouched pixels; RGBA palettes and colors without a free slot
+    use the nearest opaque entry.
 
     Raises:
         TypeError: If `scene` is not a `numpy.ndarray` or `PIL.Image.Image`.
@@ -577,12 +580,13 @@ _SINGLE_CHANNEL_MODES = frozenset({"L", "1", "LA", "La", "F"})
 def pillow_to_cv2(image: Image.Image) -> npt.NDArray[np.uint8]:
     """Converts Pillow image into OpenCV image, handling RGB -> BGR conversion.
 
-    Every Pillow mode is reduced to the 8-bit layout OpenCV would hand back for the
-    same picture: an `(H, W)` grayscale array for single-channel modes and an
-    `(H, W, 3)` BGR array for everything else. Palette images are expanded to RGB so
+    Every Pillow mode is reduced to an 8-bit layout: an `(H, W)` grayscale array for
+    single-channel modes and an `(H, W, 3)` BGR array for everything else. When
+    `cv2.imread` reads a grayscale file with its default flags, it returns those
+    pixel values in three equal channels. Palette images are expanded to RGB so
     palette indices are resolved to their actual colors, and CMYK ink values are
     converted to color instead of being read as RGB plus an extra channel. Alpha is
-    dropped, matching `cv2.imread` with its default flags, so RGBA becomes BGR and
+    dropped, as `cv2.imread` drops it with its default flags, so RGBA becomes BGR and
     LA becomes grayscale. A premultiplied `La` image is converted to `LA` first, which
     undoes the premultiplication. A 1-bit image becomes `0` and `255`. An integer image
     deeper than 8 bits (`I;16` and its endian variants, or the signed 32-bit `I`) is

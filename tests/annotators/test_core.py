@@ -3,6 +3,7 @@
 from collections.abc import Callable, Iterator
 from functools import partial
 from typing import Any, cast
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -33,7 +34,7 @@ from supervision.annotators.core import (
     TriangleAnnotator,
     _heatmap_hsv_to_bgr_luts,
 )
-from supervision.annotators.utils import ColorLookup
+from supervision.annotators.utils import PENDING_TRACK_ID, ColorLookup
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.draw.color import Color, ColorPalette
@@ -1011,21 +1012,38 @@ class TestAnnotatorRoiAndStripOptimizations:
         """TraceAnnotator smooth mode skips mask copies and updates spline caches."""
         scene = np.zeros((120, 120, 3), dtype=np.uint8)
         annotator = TraceAnnotator(trace_length=10, smooth=True)
-        for step in range(4):
-            x = 10 + step * 20
-            y = 20 + (step % 2) * 30
-            mask = np.zeros((1, 120, 120), dtype=bool)
-            mask[0, y : y + 10, x : x + 10] = True
-            det = Detections(
-                xyxy=np.array([[x, y, x + 10, y + 10]], dtype=np.float32),
-                mask=mask,
-                class_id=np.array([0]),
-                tracker_id=np.array([1]),
-            )
-            annotated = annotator.annotate(scene=scene.copy(), detections=det)
+        spline_points = []
+        with patch.object(
+            Detections,
+            "__getitem__",
+            autospec=True,
+            side_effect=AssertionError("mask rows copied"),
+        ):
+            for step in range(5):
+                x = 10 + step * 20
+                y = 20 + (step % 2) * 30
+                mask = np.zeros((2, 120, 120), dtype=bool)
+                mask[0, y : y + 10, x : x + 10] = True
+                mask[1, 3:8, 3:8] = True
+                det = Detections(
+                    xyxy=np.array(
+                        [[x, y, x + 10, y + 10], [3, 3, 8, 8]], dtype=np.float32
+                    ),
+                    mask=mask,
+                    class_id=np.array([0, 0]),
+                    tracker_id=np.array([1, PENDING_TRACK_ID]),
+                )
 
+                annotated = annotator.annotate(scene=scene.copy(), detections=det)
+
+                cache_key, points = annotator._spline_cache[1]
+                assert cache_key == annotator.trace.get(tracker_id=1).tobytes()
+                spline_points.append(points.copy())
+
+        assert not np.array_equal(spline_points[3], spline_points[4])
         assert np.any(annotated)
-        assert len(annotator.trace.get(tracker_id=1)) == 4
+        assert len(annotator.trace.get(tracker_id=1)) == 5
+        assert len(annotator.trace.get(tracker_id=PENDING_TRACK_ID)) == 0
 
     def test_heatmap_annotator_lut_matches_cvtcolor_for_all_hues(self) -> None:
         """Cached block and tail HSV-to-BGR LUTs match cv2.cvtColor for every hue."""
@@ -1131,7 +1149,8 @@ class TestAnnotatorRoiAndStripOptimizations:
         assert len(cache) == 0
 
     def test_heatmap_annotator_skips_offscreen_anchors_cleanly(self) -> None:
-        """Anchors completely outside the frame leave the scene untouched."""
+        """Anchors whose heat disk lies wholly outside the frame leave the scene
+        untouched."""
         scene = np.full((40, 40, 3), 50, dtype=np.uint8)
         detections = _create_detections(xyxy=[[500, 500, 520, 520]])
 
@@ -1140,3 +1159,34 @@ class TestAnnotatorRoiAndStripOptimizations:
         )
 
         assert np.array_equal(result, scene)
+
+    def test_heatmap_annotator_paints_disk_overlapping_frame_from_offscreen_anchor(
+        self,
+    ) -> None:
+        """An offscreen anchor paints the part of its heat disk inside the frame."""
+        scene = np.full((40, 40, 3), 50, dtype=np.uint8)
+        detections = _create_detections(xyxy=[[10, 30, 30, 41]])
+
+        result = HeatMapAnnotator(radius=10).annotate(
+            scene=scene.copy(), detections=detections
+        )
+
+        assert (result != scene).any()
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            pytest.param((0, 40, 3), id="zero-height"),
+            pytest.param((40, 0, 3), id="zero-width"),
+        ],
+    )
+    def test_heat_map_returns_zero_size_scene_unchanged(
+        self, shape: tuple[int, int, int]
+    ) -> None:
+        """A scene with zero height or width bypasses heatmap blending."""
+        scene = np.zeros(shape, dtype=np.uint8)
+        detections = Detections(xyxy=np.array([[10.0, 10.0, 20.0, 20.0]]))
+
+        result = HeatMapAnnotator().annotate(scene=scene, detections=detections)
+
+        assert result.shape == shape
