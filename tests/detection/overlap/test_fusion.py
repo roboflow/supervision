@@ -246,6 +246,24 @@ class TestSeededShortcut:
         assert visits == [0, 1]
         assert calls == [0]
 
+    def test_rejected_visits_exhaust_cache_budget(self) -> None:
+        """Repeated rejections fall back to ordinary matching without a refresh."""
+        rows = np.arange(4096, dtype=np.intp)
+        labels = np.full(len(rows), -1, dtype=np.int64)
+        eligible: np.ndarray = (rows < 128) & (rows != 1)
+        suffix_sizes: list[int] = []
+
+        def can_join(cluster: int, start: int) -> np.ndarray:
+            """Record cache comparisons and return eligibility for the suffix."""
+            suffix_sizes.append(len(rows) - start)
+            return eligible[start:]
+
+        visits = list(_fusion._rows_with_open_cluster(rows, 1, can_join, labels))
+
+        # Skip row 1 while the cache is active and visit the tail after fallback.
+        np.testing.assert_array_equal(visits, rows[rows != 1])
+        assert suffix_sizes == [len(rows)]
+
     def test_sparse_tail_yields_only_the_rows_that_join(self) -> None:
         """Many joins in one cluster never force a visit to a row that cannot join."""
         rows = np.arange(4096, dtype=np.intp)

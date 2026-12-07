@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import tracemalloc
+
 import numpy as np
 import pytest
 
+from supervision.detection.core import Detections
 from supervision.detection.overlap._fusion import _box_weighted_fusion_clusters
 from supervision.detection.overlap._mask_fusion import (
     _FusedMask,
@@ -37,6 +40,38 @@ def _paint(fused: _FusedMask, shape: tuple[int, int]) -> np.ndarray:
     height, width = fused.crop.shape
     image[fused.y : fused.y + height, fused.x : fused.x + width] = fused.crop
     return image
+
+
+def test_distinct_sources_skip_membership_table() -> None:
+    """Disjoint masks with distinct sources use little memory and keep one seed."""
+    count = 4000
+    sources = np.arange(count)
+    offsets = np.column_stack((sources % 64, sources // 64)).astype(np.int32) * 3
+    masks = CompactMask(
+        [np.array([0, 4], dtype=np.int32)] * count,
+        np.full((count, 2), 2, dtype=np.int32),
+        offsets,
+        (192, 192),
+    )
+    detections = Detections(
+        xyxy=np.column_stack((offsets, offsets + 2)).astype(np.float64),
+        confidence=np.linspace(0.9, 0.1, count),
+        class_id=np.zeros(count, dtype=int),
+        mask=masks,
+    )
+    can_seed = sources == 0
+
+    tracemalloc.start()
+    try:
+        result = detections.with_fusion(
+            sources=sources, num_models=count, can_seed=can_seed
+        )
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 8 * 2**20
+    assert len(result) == 1
 
 
 class TestMaskWeightedFusionClusters:
@@ -317,7 +352,7 @@ class TestMaskFusionEdgeCases:
 
     def test_zero_score_member_joins_without_voting(self) -> None:
         """A member with score zero adds no vote, so the fused mask is unchanged."""
-        rectangles = [(2, 2, 12, 12)] * 3
+        rectangles = [(2, 2, 12, 12), (3, 3, 13, 13), (3, 3, 13, 13)]
         masks = _rect_masks((20, 20), rectangles)
 
         _, scores, labels, fused_masks = _mask_weighted_fusion_clusters(

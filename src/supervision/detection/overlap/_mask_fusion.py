@@ -504,7 +504,15 @@ def _fuse_single_class_masks(
         source_in_cluster = None
     else:
         _, source_codes = np.unique(sources, return_inverse=True)
-        source_in_cluster = np.zeros((count, source_codes.max() + 1), dtype=bool)
+        source_count = int(source_codes.max()) + 1
+        if source_count == count:
+            source_in_cluster = None
+        else:
+            # Only seedable rows can open clusters.
+            cluster_capacity = (
+                count if can_seed is None else int(np.count_nonzero(can_seed))
+            )
+            source_in_cluster = np.zeros((cluster_capacity, source_count), dtype=bool)
 
     for position in visit_order:
         may_seed = can_seed is None or bool(can_seed[position])
