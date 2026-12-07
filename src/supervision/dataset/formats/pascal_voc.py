@@ -142,11 +142,11 @@ def detections_to_pascal_voc(
         image_shape: The shape of the image
             file associated with the detections.
         min_image_area_percentage: Minimum area of each mask contour, relative
-            to the image area. This limit is skipped when the mask yields just one
-            valid contour.
+            to the mask's height times width. This limit is skipped when the mask
+            yields just one valid contour.
         max_image_area_percentage: Maximum area of each mask contour, relative
-            to the image area. Parts are filtered one by one, so an object written
-            with several parts can exceed this limit in total.
+            to the mask's height times width. Parts are filtered one by one, so an
+            object written with several parts can exceed this limit in total.
         approximation_percentage: The percentage of
             polygon points to be removed from the input polygon, in the range [0, 1).
     Returns:

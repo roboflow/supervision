@@ -1106,11 +1106,12 @@ class TestAsPascalVocMaskWithDisconnectedParts:
         assert actual == ["71", "11", "111", "91"]
 
     def test_area_filter_applies_to_each_mask_part(self) -> None:
-        """Two parts survive when only their total area exceeds the limit."""
+        """Small parts survive and an oversized part is dropped on its own."""
         mask = np.zeros((1, 20, 20), dtype=bool)
         mask[0, 2:7, 2:7] = True
         mask[0, 12:17, 12:17] = True
-        detections = _create_detections(xyxy=[[2, 2, 17, 17]], class_id=[0], mask=mask)
+        mask[0, 2:10, 10:18] = True
+        detections = _create_detections(xyxy=[[2, 2, 18, 17]], class_id=[0], mask=mask)
 
         xml_string = detections_to_pascal_voc(
             detections,

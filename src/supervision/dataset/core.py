@@ -793,12 +793,12 @@ class DetectionDataset(BaseDataset):
                 the directory where the annotations in PASCAL VOC format should be
                 saved. If not provided, annotations will not be saved.
             min_image_area_percentage: Minimum area of each mask contour, relative
-                to the image area. This limit is skipped when the mask yields just
-                one valid contour.
+                to the mask's height times width. This limit is skipped when the
+                mask yields just one valid contour.
                 Argument is used only for segmentation datasets.
             max_image_area_percentage: Maximum area of each mask contour, relative
-                to the image area. Parts are filtered one by one, so an object
-                written with several parts can exceed this limit in total.
+                to the mask's height times width. Parts are filtered one by one, so
+                an object written with several parts can exceed this limit in total.
                 Argument is used only for segmentation datasets.
             approximation_percentage: The percentage of
                 polygon points to be removed from the input polygon,
