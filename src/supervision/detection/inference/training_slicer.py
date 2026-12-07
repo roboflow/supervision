@@ -176,10 +176,10 @@ def _empty_tile_detections(
 
 def _crop_tile_image(image: ImageType, offset: npt.NDArray[np.int_]) -> ImageType:
     """Crop a tile image and return an independent copy."""
-    tile = crop_image(image=image, xyxy=offset)
-    if isinstance(tile, np.ndarray):
-        return cast(ImageType, tile.copy())
-    return tile
+    if isinstance(image, np.ndarray):
+        tx1, ty1, tx2, ty2 = (int(v) for v in offset)
+        return cast(ImageType, image[ty1:ty2, tx1:tx2].copy())
+    return crop_image(image=image, xyxy=offset)
 
 
 class TrainingSlicer:
