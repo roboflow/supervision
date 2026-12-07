@@ -44,12 +44,17 @@ class TestMD5HashMatching:
 import json
 import sys
 import tracemalloc
-from supervision.assets.downloader import is_md5_hash_matching
+
+import supervision.assets.downloader
 
 tracemalloc.start()
-matches = is_md5_hash_matching(sys.argv[1], sys.argv[2])
+matches = supervision.assets.downloader.is_md5_hash_matching(sys.argv[1], sys.argv[2])
 _, peak_bytes = tracemalloc.get_traced_memory()
-print(json.dumps({"matches": matches, "peak_bytes": peak_bytes}))
+print(json.dumps({
+    "matches": matches,
+    "peak_bytes": peak_bytes,
+    "module": supervision.assets.downloader.__file__,
+}))
 """
 
         completed = subprocess.run(
@@ -59,9 +64,11 @@ print(json.dumps({"matches": matches, "peak_bytes": peak_bytes}))
             text=True,
             timeout=30,
             env=environment,
+            cwd=tmp_path,
         )
 
         measurement = json.loads(completed.stdout)
+        assert Path(measurement["module"]).resolve().is_relative_to(Path(source_root))
         assert measurement["matches"]
         # A whole-file buffer or a retained list of chunks exceeds this bound.
         assert measurement["peak_bytes"] < len(content) // 2

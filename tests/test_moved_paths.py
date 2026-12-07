@@ -1,11 +1,18 @@
+"""Verify that deprecated module paths guide users and preserve old imports."""
+
 from __future__ import annotations
 
 import importlib
 import pickle
+import re
+import sys
+from importlib.util import find_spec, module_from_spec
 from typing import Any
 
 import numpy as np
 import pytest
+
+from supervision.utils.internal import SupervisionWarnings
 
 SHIMS: dict[str, tuple[str, ...]] = {
     "supervision.detection.compact_mask": (
@@ -61,6 +68,243 @@ SHIMS: dict[str, tuple[str, ...]] = {
 }
 
 
+LEGACY_PUBLIC_NAMES: dict[str, frozenset[str]] = {
+    "supervision.detection.compact_mask": frozenset({"CompactMask"}),
+    "supervision.detection.line_zone": frozenset(
+        {
+            "TEXT_MARGIN",
+            "LineZone",
+            "LineZoneAnnotator",
+            "LineZoneAnnotatorMulticlass",
+            "cross_product",
+        }
+    ),
+    "supervision.detection.vlm": frozenset(
+        {
+            "ALLOWED_ARGUMENTS",
+            "REQUIRED_ARGUMENTS",
+            "RESULT_TYPES",
+            "SUPPORTED_TASKS_FLORENCE_2",
+            "VLM",
+            "from_deepseek_vl_2",
+            "from_florence_2",
+            "from_google_gemini_2_0",
+            "from_google_gemini_2_5",
+            "from_google_gemini_3_5",
+            "from_google_gemini_3_6",
+            "from_google_gemini_3_7",
+            "from_kosmos_2",
+            "from_moondream",
+            "from_paligemma",
+            "from_qwen_2_5_vl",
+            "from_qwen_3_vl",
+            "recover_truncated_qwen_2_5_vl_response",
+        }
+    ),
+    "supervision.detection.tools.csv_sink": frozenset(
+        {
+            "BASE_HEADER",
+            "CSVSink",
+            "WriterProtocol",
+        }
+    ),
+    "supervision.detection.tools.inference_slicer": frozenset(
+        {
+            "InferenceSlicer",
+            "WindowedRasterDataset",
+            "move_detections",
+        }
+    ),
+    "supervision.detection.tools.json_sink": frozenset({"JSONSink"}),
+    "supervision.detection.tools.polygon_zone": frozenset(
+        {
+            "PolygonZone",
+            "PolygonZoneAnnotator",
+        }
+    ),
+    "supervision.detection.tools.smoother": frozenset({"DetectionsSmoother"}),
+    "supervision.detection.tools.transformers": frozenset(
+        {
+            "append_class_names_to_data",
+            "png_string_to_segmentation_array",
+            "process_transformers_detection_result",
+            "process_transformers_v4_panoptic_segmentation_result",
+            "process_transformers_v4_segmentation_result",
+            "process_transformers_v5_panoptic_segmentation_result",
+            "process_transformers_v5_segmentation_result",
+            "process_transformers_v5_semantic_or_instance_segmentation_result",
+        }
+    ),
+    "supervision.detection.utils.boxes": frozenset(
+        {
+            "clip_boxes",
+            "denormalize_boxes",
+            "move_boxes",
+            "move_oriented_boxes",
+            "obb_polygon_area",
+            "pad_boxes",
+            "scale_boxes",
+            "spread_out_boxes",
+            "xyxyxyxy_to_xyxy",
+        }
+    ),
+    "supervision.detection.utils.converters": frozenset(
+        {
+            "MIN_POLYGON_POINT_COUNT",
+            "CoordinateConvention",
+            "is_compressed_rle",
+            "mask_to_polygons",
+            "mask_to_rle",
+            "mask_to_xyxy",
+            "polygon_to_mask",
+            "polygon_to_xyxy",
+            "rle_to_mask",
+            "xcycwh_to_xyxy",
+            "xywh_to_xyxy",
+            "xyxy_to_mask",
+            "xyxy_to_polygons",
+            "xyxy_to_xcycarh",
+            "xyxy_to_xywh",
+        }
+    ),
+    "supervision.detection.utils.internal": frozenset(
+        {
+            "cross_product",
+            "decode_semantic_label_map",
+            "extract_ultralytics_masks",
+            "extract_ultralytics_semantic_masks",
+            "get_data_item",
+            "is_data_equal",
+            "is_metadata_equal",
+            "merge_data",
+            "merge_metadata",
+            "merge_metadata_lenient",
+            "metadata_values_equal",
+            "process_roboflow_result",
+            "process_semantic_segmentation",
+            "read_semantic_result",
+        }
+    ),
+    "supervision.detection.utils.iou": frozenset(
+        {
+            "OverlapFilter",
+            "OverlapMetric",
+            "OverlapOn",
+            "box_iou",
+            "box_iou_batch",
+            "box_iou_batch_with_jaccard",
+            "compact_mask_iou_batch",
+            "mask_iou_batch",
+            "oriented_box_iou_batch",
+        }
+    ),
+    "supervision.detection.utils.masks": frozenset(
+        {
+            "calculate_masks_centroids",
+            "contains_holes",
+            "contains_multiple_segments",
+            "count_mask_pixels",
+            "filter_segments_by_distance",
+            "mask_to_roi",
+            "move_masks",
+            "resize_masks",
+        }
+    ),
+    "supervision.detection.utils.matching": frozenset({"match_detections"}),
+    "supervision.detection.utils.nms": frozenset(
+        {
+            "FusionBoxWeights",
+            "box_non_max_merge",
+            "box_non_max_suppression",
+            "box_soft_non_max_suppression",
+            "box_weighted_box_fusion",
+            "mask_non_max_merge",
+            "mask_non_max_suppression",
+            "mask_soft_non_max_suppression",
+            "oriented_box_non_max_merge",
+            "oriented_box_non_max_suppression",
+            "oriented_box_soft_non_max_suppression",
+        }
+    ),
+    "supervision.detection.utils.polygons": frozenset(
+        {
+            "approximate_polygon",
+            "filter_polygons_by_area",
+            "merge_multi_segment",
+        }
+    ),
+    "supervision.detection.utils.vlms": frozenset(
+        {
+            "edit_distance",
+            "fuzzy_match_index",
+        }
+    ),
+    "supervision.draw.base": frozenset({"ImageType"}),
+    "supervision.draw.utils": frozenset(
+        {
+            "calculate_optimal_line_thickness",
+            "calculate_optimal_text_scale",
+            "draw_filled_polygon",
+            "draw_filled_rectangle",
+            "draw_image",
+            "draw_line",
+            "draw_polygon",
+            "draw_rectangle",
+            "draw_rounded_rectangle",
+            "draw_text",
+        }
+    ),
+    "supervision.utils.conversion": frozenset(
+        {
+            "cv2_to_pillow",
+            "ensure_cv2_image_for_class_method",
+            "ensure_cv2_image_for_standalone_function",
+            "ensure_pil_image_for_class_method",
+            "images_to_cv2",
+            "pillow_to_cv2",
+        }
+    ),
+    "supervision.utils.file": frozenset(
+        {
+            "SUPERVISION_CACHE_DIR",
+            "NumpyJsonEncoder",
+            "list_files_with_extensions",
+            "read_json_file",
+            "read_txt_file",
+            "read_yaml_file",
+            "save_json_file",
+            "save_text_file",
+            "save_yaml_file",
+        }
+    ),
+    "supervision.utils.image": frozenset(
+        {
+            "DEFAULT_IMAGE_URL_CACHE_DIR",
+            "ImageSink",
+            "crop_image",
+            "get_image_resolution_wh",
+            "grayscale_image",
+            "letterbox_image",
+            "load_image_from_url",
+            "resize_image",
+            "scale_image",
+            "tint_image",
+        }
+    ),
+    "supervision.utils.image_window": frozenset({"ImageWindow", "MouseCallback"}),
+    "supervision.utils.notebook": frozenset({"plot_image", "plot_images_grid"}),
+    "supervision.utils.video": frozenset(
+        {
+            "FPSMonitor",
+            "VideoInfo",
+            "VideoSink",
+            "get_video_frames_generator",
+            "process_video",
+        }
+    ),
+}
+
+
 def _new_object(new_modules: tuple[str, ...], name: str) -> Any:
     """Return `name` from the first new module that defines it."""
     for module_name in new_modules:
@@ -68,6 +312,27 @@ def _new_object(new_modules: tuple[str, ...], name: str) -> Any:
         if hasattr(module, name):
             return getattr(module, name)
     raise AssertionError(f"{name} is defined in none of {new_modules}")
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+@pytest.mark.parametrize(
+    ("old_module", "new_module"),
+    [pytest.param(old, new[0], id=old) for old, new in SHIMS.items() if len(new) == 1],
+)
+def test_shim_warning_names_replacement_module(
+    old_module: str, new_module: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Point users to the replacement path when they access a legacy export."""
+    spec = find_spec(old_module)
+    assert spec is not None
+    assert spec.loader is not None
+    # A fresh module gets its own warning budget. Reloading retains the old budget.
+    module = module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, old_module, module)
+    spec.loader.exec_module(module)
+
+    with pytest.warns(SupervisionWarnings, match=re.escape(f"`{new_module}`")):
+        getattr(module, module.__all__[0])
 
 
 @pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
@@ -90,6 +355,17 @@ class TestOldPathsForward:
             if getattr(module, name) is not _new_object(new_modules, name)
         ]
         assert not mismatches
+
+    @pytest.mark.parametrize("old_module", list(SHIMS))
+    def test_legacy_names_stay_exported(self, old_module: str) -> None:
+        """Keep every legacy public name listed and accessible at its old path."""
+        expected = LEGACY_PUBLIC_NAMES[old_module]
+        missing = object()
+
+        module = importlib.import_module(old_module)
+
+        assert set(module.__all__) >= expected
+        assert all(getattr(module, name, missing) is not missing for name in expected)
 
     def test_loads_csv_sink_pickled_before_move(self) -> None:
         """A saved sink resolves its legacy class name and restores its state."""
