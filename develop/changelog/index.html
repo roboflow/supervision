@@ -3738,6 +3738,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Video and utilities</strong>: <code>sv.process_video</code> raises <code>ValueError</code> when the input and output paths refer to the same file, preserving the source video. (<a href="https://github.com/roboflow/supervision/pull/3165">#3165</a>)</p>
 </li>
 <li>
+<p><strong>Video and utilities</strong>: <code>sv.JSONSink</code> keeps every item of <code>list</code> and <code>tuple</code> subclasses whose slicing differs from iteration when it replaces <code>NaN</code> or infinite values with <code>null</code>. Items before the first replaced value could be lost. (<a href="https://github.com/roboflow/supervision/pull/3182">#3182</a>)</p>
+</li>
+<li>
 <p><strong>Video and utilities</strong>: <code>sv.VideoSink.write_frame</code> now raises <code>ValueError</code> when a frame's shape does not match the sink's <code>video_info</code>, and <code>sv.process_video</code> reports it as a <code>RuntimeError</code>. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. (<a href="https://github.com/roboflow/supervision/pull/3161">#3161</a>)</p>
 </li>
 <li>
@@ -3877,7 +3880,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 21:47:51 UTC">December 7, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 21:49:28 UTC">December 7, 2026</span>
   </span>
 
     
