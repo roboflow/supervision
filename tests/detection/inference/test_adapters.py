@@ -13,6 +13,7 @@ from supervision.detection.inference.adapters import (
     process_roboflow_result,
 )
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import mask_to_rle
 
 
 class _FakeMasksData:
@@ -524,19 +525,19 @@ def test_process_roboflow_result_compact_masks_returns_compact_mask() -> None:
             ),
             id="rle-mask-key-size-mismatch",
         ),
-        # A valid `rle_mask` is used when `rle` is present but invalid.
+        # A valid `rle_mask` is used when `rle` lacks `size` or `counts`.
         pytest.param(
             _result(
                 _pred(rle={"foo": "bar"}, rle_mask={"size": [4, 4], "counts": "52203"})
             ),
-            id="rle-mask-fallback-for-invalid-rle",
+            id="rle-mask-fallback-for-incomplete-rle",
         ),
     ],
 )
 def test_process_roboflow_result_compact_masks_match_dense_masks(
     roboflow_result: dict[str, Any],
 ) -> None:
-    """Compact RLE decoding yields the same pixels as the dense path."""
+    """Compact RLE decoding matches the dense path when foreground lies in the box."""
     dense_result = process_roboflow_result(roboflow_result=roboflow_result)
 
     compact_result = process_roboflow_result(
@@ -546,6 +547,32 @@ def test_process_roboflow_result_compact_masks_match_dense_masks(
     assert isinstance(dense_result[3], np.ndarray)
     assert isinstance(compact_result[3], CompactMask)
     np.testing.assert_array_equal(compact_result[3].to_dense(), dense_result[3])
+
+
+def test_process_roboflow_result_compact_masks_crop_size_matched_rle_to_box() -> None:
+    """Size-matched compact RLE drops foreground outside the detection box."""
+    mask = np.zeros((4, 4), dtype=bool)
+    mask[1:3, 1:3] = True
+    mask[0, 0] = True
+    roboflow_result = _result(
+        _pred(
+            yx=(2.0, 2.0),
+            size=(2.0, 2.0),
+            rle={"size": [4, 4], "counts": mask_to_rle(mask)},
+        )
+    )
+
+    dense_result = process_roboflow_result(roboflow_result=roboflow_result)
+    compact_result = process_roboflow_result(
+        roboflow_result=roboflow_result, compact_masks=True
+    )
+
+    assert isinstance(dense_result[3], np.ndarray)
+    assert isinstance(compact_result[3], CompactMask)
+    compact_mask = compact_result[3].to_dense()
+    assert dense_result[3].sum() == 5
+    assert compact_mask.sum() == 4
+    assert not compact_mask[0, 0, 0]
 
 
 def test_process_roboflow_result_compact_masks_invalid_rle_is_box_only() -> None:

@@ -36,7 +36,7 @@ class TestInferenceSlicerCompactMasks:
     """Tests that compact_masks=True keeps masks in RLE form end-to-end.
 
     The pipeline inside InferenceSlicer goes:
-      callback → CompactMask.from_dense (tile coords)
+      callback → CompactMask._from_dense_tight (foreground crop, tile coords)
                → with_offset (full-image coords)
                → CompactMask.merge (all tiles)
                → mask_non_max_suppression → compact_mask_iou_batch (RLE IoU)
@@ -241,8 +241,7 @@ class TestInferenceSlicerCompactMasks:
         )
 
     def test_compact_masks_preserve_pixels_outside_detector_box(self) -> None:
-        """compact_masks=True crops to the full tile, so mask pixels outside the
-        detection xyxy box (but inside the tile) are preserved."""
+        """Compact masks crop to their foreground, keeping pixels outside the box."""
         image = np.zeros((100, 100, 3), dtype=np.uint8)
 
         def callback(tile: np.ndarray) -> Detections:
@@ -303,31 +302,49 @@ class TestInferenceSlicerCompactMasks:
         assert result.mask.offsets.tolist() == [[15, 10]]
         assert result.mask._crop_shapes.tolist() == [[12, 15]]
 
-    def test_nms_with_overlapping_tiles_uses_rle_iou(self) -> None:
-        """With overlapping tiles, NMS must suppress duplicates using RLE IoU."""
+    def test_nms_with_overlapping_tiles_suppresses_duplicates(self) -> None:
+        """Overlapping tiles see one object.
+
+        Compact NMS keeps one detection.
+        """
         image = np.zeros((300, 300, 3), dtype=np.uint8)
+        image[120:180, 120:180] = 255
 
-        call_count = 0
+        def callback(tile: np.ndarray) -> Detections:
+            """Detect the foreground object in tile coordinates."""
+            mask = tile[..., 0] > 0
+            ys, xs = np.nonzero(mask)
+            return Detections(
+                xyxy=np.array(
+                    [[xs.min(), ys.min(), xs.max() + 1, ys.max() + 1]],
+                    dtype=np.float32,
+                ),
+                mask=mask[None],
+                confidence=np.array([0.9], dtype=np.float32),
+                class_id=np.array([0]),
+            )
 
-        def counting_callback(tile: np.ndarray) -> Detections:
-            nonlocal call_count
-            call_count += 1
-            return _fake_seg_callback(tile)
-
-        slicer = sv.InferenceSlicer(
-            callback=counting_callback,
+        keep_all = sv.InferenceSlicer(
+            callback=callback,
             slice_wh=200,
             overlap_wh=100,  # heavy overlap → many duplicate detections
+            overlap_filter=sv.OverlapFilter.KEEP_ALL,
+            iou_threshold=0.3,
+            compact_masks=True,
+        )(image)
+        result = sv.InferenceSlicer(
+            callback=callback,
+            slice_wh=200,
+            overlap_wh=100,
             overlap_filter=sv.OverlapFilter.NON_MAX_SUPPRESSION,
             iou_threshold=0.3,
             compact_masks=True,
-        )
-        result = slicer(image)
+        )(image)
 
-        assert call_count > 1, "Should have run on multiple tiles"
-        assert isinstance(result.mask, CompactMask), (
-            "Result mask must remain CompactMask after cross-tile NMS"
-        )
+        assert len(keep_all) == 4
+        assert len(result) == 1
+        assert isinstance(result.mask, CompactMask)
+        np.testing.assert_array_equal(result.mask.to_dense()[0], image[..., 0] > 0)
 
     def test_no_mask_callback_unaffected(self) -> None:
         """compact_masks=True must not crash when callback returns no masks."""

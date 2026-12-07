@@ -206,6 +206,10 @@ def xcycwh_to_xyxy(xcycwh: npt.NDArray[np.number]) -> npt.NDArray[np.number]:
         A numpy array of shape `(N, 4)` where each row corresponds
             to a bounding box in the format `(x_min, y_min, x_max, y_max)`.
 
+    Note:
+        Integer center coordinates with magnitude above `2**53` can round to
+        float64 before the half-width or half-height is added or subtracted.
+
     Examples:
         ```pycon
         >>> import numpy as np
