@@ -897,13 +897,12 @@ class PolygonAnnotator(BaseAnnotator):
 
         Note:
             When `detections.mask` is a
-            :class:`~supervision.detection.shapes.compact_mask.CompactMask`, each
-            detection's polygon is decoded from a bbox-sized crop (O(crop_area))
-            rather than a full-frame ``(H, W)`` allocation (O(H·W)). Polygon
-            coordinates are
-            shifted from crop-local space to image space via the stored
-            ``(x1, y1)`` bbox origin. Pixels outside the declared ``xyxy`` box
-            are not represented in compact storage and will not be drawn.
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`, the
+            annotator decodes only the stored mask crop (O(crop_area)), avoiding
+            a full-frame ``(H, W)`` allocation. It uses the entire crop to find
+            polygons and shifts their coordinates into image space using the
+            stored ``(x1, y1)`` offset. The crop can extend beyond the detection's
+            ``xyxy`` box.
 
         ![polygon-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/polygon-annotator-example-purple.png)

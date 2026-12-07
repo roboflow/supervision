@@ -226,13 +226,13 @@ Deprecated APIs must stay for at least **3 minor releases** before removal. For 
 The documentation lives in the `docs` folder and is built with [mkdocs](https://www.mkdocs.org/). To preview it locally:
 
 ```bash
-uv run mkdocs serve
+uv run --group docs mkdocs serve
 ```
 
 Then open `http://127.0.0.1:8000` in your browser.
 
 - New public functions and classes need an entry in the docs so the API reference is generated, and a reference in the `mkdocs.yml` navigation where applicable.
-- Add an entry to [`docs/changelog.md`](https://github.com/roboflow/supervision/blob/develop/docs/changelog.md) for every functional change or bug fix. Skip it for lint-only, type-only, formatting-only and documentation-only changes.
+- Add an entry under `## Unreleased` in [`docs/changelog.md`](https://github.com/roboflow/supervision/blob/develop/docs/changelog.md) for every functional change or bug fix, starting with a bold topic label (`**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**` or `**Datasets and metrics**`). Skip it for lint-only, type-only, formatting-only and documentation-only changes. The release owner moves entries to the topic pages in `docs/changelog/`.
 
 ## Cookbooks
 
