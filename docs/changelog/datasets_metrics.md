@@ -363,13 +363,13 @@ Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and con
     ```python
     import supervision as sv
 
-    ds_1 = sv.DetectionDataset(...)
+    ds_1 = sv.DetectionDataset(classes_1, image_paths_1, annotations_1)
     len(ds_1)
     # 100
     ds_1.classes
     # ['dog', 'person']
 
-    ds_2 = sv.DetectionDataset(...)
+    ds_2 = sv.DetectionDataset(classes_2, image_paths_2, annotations_2)
     len(ds_2)
     # 200
     ds_2.classes
@@ -424,7 +424,7 @@ Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and con
     ```python
     import supervision as sv
 
-    ds = sv.DetectionDataset(...)
+    ds = sv.DetectionDataset(classes, image_paths, annotations)
     train_ds, test_ds = ds.split(split_ratio=0.7, random_state=42, shuffle=True)
 
     len(train_ds), len(test_ds)

@@ -1,0 +1,446 @@
+"""Run an example in a disposable process with local inputs and external fakes."""
+
+from __future__ import annotations
+
+import ast
+import importlib
+import json
+import linecache
+import os
+import re
+import sys
+import traceback
+from collections.abc import Callable
+from contextlib import nullcontext
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from typing import Any
+
+import numpy as np
+import requests
+from PIL import Image
+
+import supervision as sv
+from supervision import _cv2 as cv2
+from tests._doc_example_models import model_modules, vlm_globals
+from tests.cv2.test_video import _write_video
+from tests.detection.inference.test_inference_slicer_geotiff import _FakeRasterDataset
+from tests.helpers import create_yolo_dataset
+
+_IMAGE_PATHS = ("example.png", "images/example.jpg", "roboflow.png", "lenny.png")
+_PATHS = {
+    "<SOURCE_IMAGE_PATH>": "example.png",
+    "<SOURCE_VIDEO_PATH>": "video.mp4",
+    "<SOURCE_VIDEO_FILE>": "video.mp4",
+    "<SOURCE_FILE_PATH>": "video.mp4",
+    "<TARGET_VIDEO_PATH>": "output.mp4",
+    "<TARGET_FILE_PATH>": "output.mp4",
+    "<RESULT_JSON_FILE_PATH>": "output.json",
+    "<IMAGES_DIRECTORY_PATH>": "sample/images",
+    "<ANNOTATIONS_DIRECTORY_PATH>": "sample/labels",
+    "<DATA_YAML_PATH>": "sample/data.yaml",
+    "/tmp/images": "local_tmp/images",  # noqa: S108
+    "/tmp/annotations.json": "local_tmp/annotations.json",  # noqa: S108
+}
+_PATH_ARGUMENTS = {
+    "video_path": "video.mp4",
+    "source_path": "video.mp4",
+    "target_path": "output.mp4",
+}
+_BLOCKED_NETWORK = {
+    "socket.connect",
+    "socket.getaddrinfo",
+    "socket.gethostbyname",
+    "socket.sendto",
+    "socket.sendmsg",
+}
+
+
+def _block_network(event: str, args: tuple[object, ...]) -> None:
+    """Reject network access before an example reaches the operating system."""
+    if event in _BLOCKED_NETWORK:
+        raise RuntimeError(f"Network access in documentation example: {event}")
+
+
+def _module(name: str, **attributes: object) -> ModuleType:
+    """Create an external module with only its supported fixture attributes."""
+    module = ModuleType(name)
+    vars(module).update(attributes)
+    return module
+
+
+def _write_image(path: str, image: Image.Image) -> None:
+    """Save an image fixture at the path used by a documentation example."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    image.save(target)
+
+
+def _dataset_files(code: str, image: Image.Image, dataset: sv.DetectionDataset) -> None:
+    """Generate the local dataset formats referenced by the example."""
+    if "Roboflow" in code or '"train/images"' in code:
+        create_yolo_dataset(
+            "train",
+            num_images=1,
+            image_size=(24, 32, 3),
+            classes=["dog", "person"],
+            objects_per_image_range=(1, 1),
+        )
+        Path("data.yaml").write_bytes(Path("train/data.yaml").read_bytes())
+        _write_image("train/dog/example.jpg", image)
+        if 'download("voc")' in code:
+            dataset.as_pascal_voc("train/images", "train/labels")
+        if 'download("createml")' in code:
+            dataset.as_createml("train", "train/_annotations.createml.json")
+        if 'download("coco")' in code:
+            dataset.as_coco("train", "train/_annotations.coco.json")
+    if "load_yolo_annotations(" in code:
+        create_yolo_dataset(
+            "dataset",
+            num_images=1,
+            image_size=(24, 32, 3),
+            objects_per_image_range=(1, 1),
+        )
+    if "<IMAGES_DIRECTORY_PATH>" in code:
+        if "KeyPointsDataset.from_yolo" in code:
+            _write_image("sample/images/example.png", image)
+            label = Path("sample/labels/example.txt")
+            label.parent.mkdir(parents=True, exist_ok=True)
+            label.write_text("0 0.5 0.5 0.5 0.5 0.5 0.5 2\n", encoding="utf-8")
+            Path("sample/data.yaml").write_text(
+                "names: [person]\nkpt_shape: [1, 3]\n", encoding="utf-8"
+            )
+        elif "from_labelme(" in code or "load_labelme_annotations(" in code:
+            dataset.as_labelme("sample/images", "sample/labels")
+        elif "DetectionDataset.from_yolo" in code:
+            create_yolo_dataset(
+                "sample",
+                num_images=1,
+                image_size=(24, 32, 3),
+                classes=["dog"],
+                objects_per_image_range=(1, 1),
+            )
+
+
+class _RoboflowDataset:
+    """Supply the local root for Roboflow's workspace/project/version workflow."""
+
+    def workspace(self, workspace_id: str) -> _RoboflowDataset:
+        """Select the workspace containing the fixture data."""
+        return self
+
+    def project(self, project_id: str) -> _RoboflowDataset:
+        """Select the project containing the fixture data."""
+        return self
+
+    def version(self, version: int) -> _RoboflowDataset:
+        """Select the version containing the fixture data."""
+        return self
+
+    def download(self, export_format: str) -> SimpleNamespace:
+        """Return the directory populated by the local dataset setup."""
+        return SimpleNamespace(location=".")
+
+
+class _TkWidget:
+    """Track the handful of GUI operations needed by ImageWindow off-screen."""
+
+    def __init__(self, master: object = None, **options: object) -> None:
+        """Create an open widget with an empty callback queue."""
+        self.open = True
+        self.callbacks: list[Callable[[], None]] = []
+
+    def configure(self, **options: object) -> None:
+        """Retain the options that the widget would display."""
+        self.options = options
+
+    def title(self, title: str) -> None:
+        """Set the preview title."""
+        self.configure(title=title)
+
+    def geometry(self, geometry: str) -> None:
+        """Set the preview dimensions."""
+        self.configure(geometry=geometry)
+
+    def pack(self, **options: object) -> None:
+        """Accept label layout options."""
+        self.configure(**options)
+
+    def pack_propagate(self, enabled: bool) -> None:
+        """Accept the widget's resize policy."""
+        self.configure(propagate=enabled)
+
+    def bind(self, event: str, callback: Callable[..., None]) -> None:
+        """Record a callback without opening a GUI event loop."""
+        self.configure(**{event: callback})
+
+    protocol = bind
+
+    def winfo_exists(self) -> bool:
+        """Report whether the widget has been destroyed."""
+        return self.open
+
+    def winfo_screenwidth(self) -> int:
+        """Return a screen width large enough for the fixture."""
+        return 800
+
+    def winfo_screenheight(self) -> int:
+        """Return a screen height large enough for the fixture."""
+        return 600
+
+    def update(self) -> None:
+        """Run scheduled callbacks without entering an external event loop."""
+        while self.callbacks:
+            self.callbacks.pop(0)()
+
+    update_idletasks = update
+
+    def after(self, delay: int, callback: Callable[[], None]) -> Callable[[], None]:
+        """Schedule the example's timeout and return its handle."""
+        self.callbacks.append(callback)
+        return callback
+
+    def after_cancel(self, callback: Callable[[], None]) -> None:
+        """Remove a timeout that has not fired."""
+        if callback in self.callbacks:
+            self.callbacks.remove(callback)
+
+    def wait_variable(self, variable: _TkVariable) -> None:
+        """Deliver the scheduled timeout instead of waiting for keyboard input."""
+        self.update()
+
+    def destroy(self) -> None:
+        """Close the simulated widget."""
+        self.open = False
+
+
+class _TkVariable:
+    """Provide the integer synchronization variable used by ImageWindow."""
+
+    def __init__(self, master: _TkWidget, value: int) -> None:
+        """Set the initial value."""
+        self.value = value
+
+    def get(self) -> int:
+        """Read the current value."""
+        return self.value
+
+    def set(self, value: int) -> None:
+        """Store the updated value."""
+        self.value = value
+
+
+def _local_http(method: str, url: str, **kwargs: Any) -> requests.Response:
+    """Serve the example's image and Azure detection from local fixtures."""
+    response = requests.Response()
+    response.status_code = 200
+    if (
+        method.lower() == "get"
+        and url == "https://media.roboflow.com/quickstart/dog.jpeg"
+    ):
+        response._content = Path("example.png").read_bytes()
+    elif method.lower() == "post" and "cognitiveservices.azure.com" in url:
+        response._content = json.dumps(
+            {
+                "objectsResult": {
+                    "values": [
+                        {
+                            "boundingBox": {"x": 4, "y": 4, "w": 12, "h": 10},
+                            "tags": [{"name": "dog", "confidence": 0.9}],
+                        }
+                    ]
+                }
+            }
+        ).encode()
+    else:
+        raise RuntimeError(f"No HTTP example fixture for {method} {url}")
+    return response
+
+
+def _install_fakes(code: str, image: np.ndarray) -> None:
+    """Replace only external packages and I/O in this disposable process."""
+    sys.modules.update(model_modules())
+    sys.modules["roboflow"] = _module(
+        "roboflow", Roboflow=_RoboflowDataset, login=nullcontext
+    )
+    requests.sessions.Session.request = lambda self, method, url, **kwargs: _local_http(  # type: ignore[method-assign]
+        method, url, **kwargs
+    )
+    if "cv2" not in sys.modules:
+        sys.modules["cv2"] = cv2
+    if "rasterio" in code:
+        sys.modules["rasterio"] = _module(
+            "rasterio", open=lambda path: nullcontext(_FakeRasterDataset(image))
+        )
+    if "ImageWindow" in code:
+        sys.modules["tkinter"] = _module(
+            "tkinter", Tk=_TkWidget, Label=_TkWidget, IntVar=_TkVariable
+        )
+        image_tk = importlib.import_module("PIL.ImageTk")
+        vars(image_tk)["PhotoImage"] = lambda image: image
+
+
+class _ExampleInputs(ast.NodeTransformer):
+    """Substitute documented placeholders without changing calls under test."""
+
+    def visit_Constant(self, node: ast.Constant) -> ast.Constant:
+        """Map example-only placeholder paths to portable local paths."""
+        if isinstance(node.value, str) and node.value in _PATHS:
+            return ast.copy_location(ast.Constant(_PATHS[node.value]), node)
+        return node
+
+    def visit_keyword(self, node: ast.keyword) -> ast.keyword:
+        """Supply filenames for named video paths shown as ellipses."""
+        if (
+            node.arg in _PATH_ARGUMENTS
+            and isinstance(node.value, ast.Constant)
+            and node.value.value == "..."
+        ):
+            node.value.value = _PATH_ARGUMENTS[node.arg]
+        self.generic_visit(node)
+        return node
+
+    def visit_Assign(self, node: ast.Assign) -> ast.Assign:
+        """Supply named image and label data omitted by the example."""
+        if (
+            isinstance(node.value, ast.Constant)
+            and node.value.value is Ellipsis
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+        ):
+            name = node.targets[0].id
+            replacements = {
+                "image": "_example_image",
+                "label_map": "_example_label_map",
+                "annotated": "frame",
+            }
+            if name in replacements:
+                node.value = ast.copy_location(
+                    ast.Name(replacements[name], ast.Load()), node.value
+                )
+        self.generic_visit(node)
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.Call:
+        """Supply an omitted box array and route a webcam example to a local clip."""
+        if isinstance(node.func, ast.Attribute) and len(node.args) == 1:
+            (arg,) = node.args
+            if isinstance(arg, ast.Constant):
+                if node.func.attr == "Detections" and arg.value is Ellipsis:
+                    node.args[0] = ast.copy_location(
+                        ast.Name("_example_boxes", ast.Load()), arg
+                    )
+                elif node.func.attr == "VideoCapture" and arg.value == 0:
+                    arg.value = "video.mp4"
+        self.generic_visit(node)
+        return node
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        """Supply a model for a raster callback whose entire body is a placeholder."""
+        if (
+            node.name == "callback"
+            and len(node.body) == 1
+            and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant)
+            and node.body[0].value.value is Ellipsis
+        ):
+            node.body[0] = ast.copy_location(
+                ast.Return(ast.Name("detections", ast.Load())), node.body[0]
+            )
+        self.generic_visit(node)
+        return node
+
+
+def _prepare(code: str, module: str | None) -> dict[str, Any]:
+    """Build fresh media, dataset inputs, and a starting namespace."""
+    image = Image.new("RGB", (32, 24), color=(90, 130, 180))
+    pixels = np.array(image)[:, :, ::-1].copy()
+    boxes = np.array([[4.0, 4.0, 16.0, 14.0]])
+    detections = sv.Detections(
+        xyxy=boxes, confidence=np.array([0.9]), class_id=np.array([0])
+    )
+    for path in _IMAGE_PATHS:
+        _write_image(path, image)
+    if re.search(
+        r"\.mp4\b|<\w*(?:VIDEO|FILE)\w*>|VideoCapture\(0\)|video_path='\.\.\.'"
+        r"|_raise_on_decode_error\(capture,",
+        code,
+    ):
+        for path in ("video.mp4", "source.mp4", "vehicles.mp4"):
+            _write_video(Path(path), [50, 90])
+    if "disp_occ_0/000000_10.png" in code:
+        depth_path = Path("disp_occ_0/000000_10.png")
+        depth_path.parent.mkdir()
+        Image.fromarray(np.full((24, 32), 256, dtype=np.uint16)).save(depth_path)
+    if "Adirondack/disp0.pfm" in code:
+        depth_path = Path("Adirondack/disp0.pfm")
+        depth_path.parent.mkdir()
+        depth_path.write_bytes(
+            b"Pf\n32 24\n-1.0\n" + np.ones((24, 32), dtype="<f4").tobytes()
+        )
+
+    dataset = sv.DetectionDataset(
+        ["dog"],
+        [str(Path("example.png").resolve())],
+        {str(Path("example.png").resolve()): detections},
+    )
+    _dataset_files(code, image, dataset)
+    _install_fakes(code, pixels)
+    namespace = dict(vars(importlib.import_module(module))) if module else {}
+    namespace.update(
+        image=pixels,
+        frame=pixels.copy(),
+        scene=pixels.copy(),
+        detections=detections,
+        _example_image=pixels,
+        _example_boxes=boxes,
+        _example_label_map=np.indices((24, 32))[1] // 16,
+        SOURCE_IMAGE_PATH="example.png",
+        SOURCE_VIDEO_PATH="video.mp4",
+        WORKSPACE_ID="workspace",
+        PROJECT_ID="project",
+        PROJECT_VERSION=1,
+        train_ds=dataset,
+        valid_ds=dataset,
+        test_ds=dataset,
+        ds=dataset,
+        classes=dataset.classes,
+        image_paths=dataset.image_paths,
+        annotations=dataset.annotations,
+        IMAGE=pixels,
+        images="example.png",
+        MODEL_TYPE="vit_h",
+        CHECKPOINT_PATH="weights.pth",
+        DEVICE="cpu",
+    )
+    if module == "supervision.detection.core" and "model.generate_content(" in code:
+        namespace.update(vlm_globals(), image_bytes=Path("example.png").read_bytes())
+    if (
+        module == "supervision.video.frames"
+        and "_raise_on_decode_error(capture," in code
+    ):
+        capture = cv2.VideoCapture("video.mp4")
+        assert capture.isOpened()
+        while capture.grab():
+            pass
+        namespace.update(capture=capture, source_path="video.mp4")
+    return namespace
+
+
+def run_example(code: str, identity: str, module: str | None, directory: str) -> None:
+    """Execute one fence and distinguish example errors from fixture failures."""
+    os.chdir(directory)
+    sys.addaudithook(_block_network)
+    np.random.seed(0)
+    namespace = _prepare(code, module)
+    tree = _ExampleInputs().visit(ast.parse(code, filename=identity))
+    compiled = compile(
+        ast.fix_missing_locations(tree), identity, "exec", dont_inherit=True
+    )
+    lines = code.splitlines(keepends=True)
+    linecache.cache[identity] = (len(code), None, lines, identity)
+    try:
+        exec(compiled, namespace)  # noqa: S102
+    except Exception:
+        traceback.print_exc()
+        raise SystemExit(3) from None

@@ -1353,7 +1353,11 @@ class ConfusionMatrix:
             import supervision as sv
             from rfdetr import RFDETRMedium
 
-            dataset = sv.DetectionDataset.from_yolo(...)
+            dataset = sv.DetectionDataset.from_yolo(
+                images_directory_path="<IMAGES_DIRECTORY_PATH>",
+                annotations_directory_path="<ANNOTATIONS_DIRECTORY_PATH>",
+                data_yaml_path="<DATA_YAML_PATH>",
+            )
 
             model = RFDETRMedium()
             def callback(image: np.ndarray) -> sv.Detections:

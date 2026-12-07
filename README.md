@@ -176,13 +176,13 @@ for path, image, annotation in ds:
 - merge
 
   ```python
-  ds_1 = sv.DetectionDataset(...)
+  ds_1 = sv.DetectionDataset(classes_1, image_paths_1, annotations_1)
   len(ds_1)
   # 100
   ds_1.classes
   # ['dog', 'person']
 
-  ds_2 = sv.DetectionDataset(...)
+  ds_2 = sv.DetectionDataset(classes_2, image_paths_2, annotations_2)
   len(ds_2)
   # 200
   ds_2.classes

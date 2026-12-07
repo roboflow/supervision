@@ -13,7 +13,7 @@ description: Colour depth, disparity, normal and gradient maps over images with 
     import supervision as sv
 
     image = ...
-    depth_map = sv.DepthMap(...)
+    depth_map = sv.DepthMap(disparity, kind="disparity_px")
 
     depth_annotator = sv.DepthAnnotator(opacity=0.65)
     annotated_image = depth_annotator.annotate(
