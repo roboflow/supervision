@@ -13,6 +13,12 @@ import numpy as np
 from PIL import Image
 
 import supervision as sv
+from supervision.config import CLASS_NAME_DATA_FIELD
+from tests._doc_example_map_pages import (
+    Tensor,
+    inference_semantic_result,
+    semantic_labels,
+)
 from tests.helpers import (
     _FakeDeepSparseResults,
     _FakeDetectron2Instances,
@@ -38,6 +44,15 @@ _CLASSES = np.array([0])
 _SCORES = np.array([0.9], dtype=np.float32)
 _POINTS = np.array([[[6, 8, 0.9], [8, 12, 0.8]]], dtype=np.float32)
 _POLYGON = [[4, 5], [14, 5], [14, 17], [4, 17]]
+_SEMANTIC_NAMES = {0: "background", 1: "road", 2: "sky"}
+_COCO_POINTS = np.concatenate((_POINTS, np.zeros((1, 15, 3), dtype=np.float32)), axis=1)
+
+
+def _object_mask(shape: tuple[int, int]) -> np.ndarray:
+    """Rasterize the fixture box as a binary foreground mask."""
+    mask = np.zeros(shape, dtype=bool)
+    mask[5:17, 4:14] = True
+    return mask
 
 
 class _Tensor(_FakeTensor):
@@ -47,6 +62,11 @@ class _Tensor(_FakeTensor):
     def dtype(self) -> np.dtype:
         """Expose the array's numeric type."""
         return self._arr.dtype
+
+    @property
+    def shape(self) -> tuple[int, ...]:
+        """Expose dimensions used to remove Ultralytics mask padding."""
+        return self._arr.shape
 
     def unsqueeze(self, dim: int) -> _Tensor:
         """Insert the example's batch axis."""
@@ -69,18 +89,34 @@ class _YOLO:
         """Record the checkpoint and expose the model's label mapping."""
         self.checkpoint = checkpoint
         self.names = {0: "person"}
+        if "-cls" in checkpoint:
+            self.names = {0: "dog", 1: "cat"}
+        elif checkpoint == "yolo11s-seg.pt":
+            self.names = {16: "dog"}
         self.model = SimpleNamespace(names=self.names)
 
-    def __call__(self, image: object) -> list[object]:
+    def __call__(self, image: object, imgsz: int | None = None) -> list[object]:
         """Build a nonempty result in the representation used by the connector."""
         if "-cls" in self.checkpoint:
-            return [SimpleNamespace(probs=SimpleNamespace(data=np.array([0.9, 0.1])))]
+            return [
+                SimpleNamespace(
+                    probs=SimpleNamespace(data=np.array([0.9, 0.1])), names=self.names
+                )
+            ]
         if "-depth" in self.checkpoint:
             depth = _Tensor(np.full(_IMAGE_SHAPE, 2.0, dtype=np.float32))
             return [SimpleNamespace(depth=SimpleNamespace(data=depth))]
+        if "-sem" in self.checkpoint:
+            shape = image.shape[:2] if isinstance(image, np.ndarray) else _IMAGE_SHAPE
+            return [
+                SimpleNamespace(
+                    names=_SEMANTIC_NAMES,
+                    semantic_mask=SimpleNamespace(data=Tensor(semantic_labels(shape))),
+                )
+            ]
 
-        boxes = _FakeUltralyticsBoxes(_BOXES.copy(), _SCORES.copy(), _CLASSES.copy())
-        result = _FakeUltralyticsResults(boxes, self.names, length=1)
+        class_ids = np.array([next(iter(self.names))])
+        boxes = _FakeUltralyticsBoxes(_BOXES.copy(), _SCORES.copy(), class_ids)
         if "-obb" in self.checkpoint:
             return [
                 SimpleNamespace(
@@ -93,31 +129,62 @@ class _YOLO:
             ]
         if "-pose" in self.checkpoint:
             keypoints = SimpleNamespace(
-                xy=_FakeTensor(_POINTS[..., :2]),
-                conf=_FakeTensor(_POINTS[..., 2]),
+                xy=_FakeTensor(_COCO_POINTS[..., :2]),
+                conf=_FakeTensor(_COCO_POINTS[..., 2]),
             )
             return [SimpleNamespace(boxes=boxes, names=self.names, keypoints=keypoints)]
-        return [result]
+        if "-seg" in self.checkpoint:
+            shape = image.shape[:2] if isinstance(image, np.ndarray) else _IMAGE_SHAPE
+            return [
+                SimpleNamespace(
+                    boxes=boxes,
+                    names=self.names,
+                    masks=SimpleNamespace(data=_Tensor(_object_mask(shape)[None])),
+                    orig_shape=shape,
+                )
+            ]
+        return [_FakeUltralyticsResults(boxes, self.names, length=1)]
 
 
 class _RFDETR:
     """Return the same nonempty Supervision detection type as RF-DETR."""
 
-    def predict(self, image: np.ndarray) -> sv.Detections:
+    def __init__(self, resolution: int | None = None) -> None:
+        """Accept the resolution selected by the tutorial."""
+        assert resolution is None or resolution > 0
+
+    def predict(self, image: np.ndarray, threshold: float = 0.5) -> sv.Detections:
         """Predict one box with a stable class and confidence."""
         return sv.Detections(
-            _BOXES.copy(), confidence=_SCORES.copy(), class_id=_CLASSES.copy()
+            _BOXES.copy(),
+            confidence=_SCORES.copy(),
+            class_id=_CLASSES.copy(),
+            data={CLASS_NAME_DATA_FIELD: np.array(["person"])},
+        )
+
+
+class _RFDETRSeg(_RFDETR):
+    """Return a nonempty segmentation in the input image's resolution."""
+
+    def predict(self, image: np.ndarray, threshold: float = 0.5) -> sv.Detections:
+        """Predict one COCO dog with a dense binary mask."""
+        return sv.Detections(
+            _BOXES.copy(),
+            mask=_object_mask(image.shape[:2])[None],
+            confidence=_SCORES.copy(),
+            class_id=np.array([18]),
+            data={CLASS_NAME_DATA_FIELD: np.array(["dog"])},
         )
 
 
 class _RFDETRKeypoints:
     """Return the same nonempty Supervision pose type as RF-DETR's pose model."""
 
-    def predict(self, image: np.ndarray) -> sv.KeyPoints:
-        """Predict one pose with two scored joints."""
+    def predict(self, image: np.ndarray, threshold: float = 0.5) -> sv.KeyPoints:
+        """Predict one COCO pose with two visible joints."""
         return sv.KeyPoints(
-            _POINTS[..., :2].copy(),
-            keypoint_confidence=_POINTS[..., 2].copy(),
+            _COCO_POINTS[..., :2].copy(),
+            keypoint_confidence=_COCO_POINTS[..., 2].copy(),
             class_id=_CLASSES.copy(),
             detection_confidence=_SCORES.copy(),
         )
@@ -141,6 +208,36 @@ class _Tracker:
         return detections
 
 
+class _Translation:
+    """Expose the frame-to-reference coordinate interface used by zones."""
+
+    def __init__(self, dx: float) -> None:
+        """Store the horizontal shift relative to the reference frame."""
+        self.offset = np.array([dx, 0.0])
+
+    def abs_to_rel(self, points: np.ndarray) -> np.ndarray:
+        """Map reference points into the current frame."""
+        return np.asarray(points + self.offset)
+
+    def rel_to_abs(self, points: np.ndarray) -> np.ndarray:
+        """Map current-frame points into the reference frame."""
+        return np.asarray(points - self.offset)
+
+
+class _MotionEstimator:
+    """Supply a deterministic camera shift for each tutorial video frame."""
+
+    def __init__(self) -> None:
+        """Start at the unshifted reference frame."""
+        self.frames = 0
+
+    def update(self, frame: np.ndarray) -> _Translation:
+        """Return the transform for the next frame."""
+        transform = _Translation(float(self.frames))
+        self.frames += 1
+        return transform
+
+
 class _InferenceModel:
     """Produce model-specific response fields consumed by the real adapters."""
 
@@ -150,22 +247,16 @@ class _InferenceModel:
 
     def infer(self, image: object) -> list[dict[str, Any]]:
         """Return the single-image response format of the selected model."""
+        height, width = (
+            image.shape[:2] if isinstance(image, np.ndarray) else _IMAGE_SHAPE
+        )
         if "depth" in self.model_id:
             depth = np.linspace(0, 1, num=24 * 32, dtype=np.float32).reshape(
                 _IMAGE_SHAPE
             )
             return [{"normalized_depth": depth}]
-        if "semantic" in self.model_id:
-            labels = np.zeros(_IMAGE_SHAPE, dtype=np.uint8)
-            labels[5:17, 4:14] = 1
-            return [
-                {
-                    "predictions": {
-                        "segmentation_mask": labels,
-                        "class_map": {1: "person"},
-                    }
-                }
-            ]
+        if "-sem-" in self.model_id or "semantic" in self.model_id:
+            return [inference_semantic_result((height, width))]
 
         prediction: dict[str, Any] = {
             "x": 9,
@@ -183,7 +274,11 @@ class _InferenceModel:
             ]
         if "seg" in self.model_id:
             prediction["points"] = [{"x": x, "y": y} for x, y in _POLYGON]
-        return [{"image": {"width": 32, "height": 24}, "predictions": [prediction]}]
+        if self.model_id == "yolov11s-seg-640":
+            prediction.update({"class": "dog", "class_id": 16})
+        return [
+            {"image": {"width": width, "height": height}, "predictions": [prediction]}
+        ]
 
 
 class _InferenceHTTPClient:
@@ -272,6 +367,24 @@ class _TransformerProcessor:
             ]
         ]
 
+    def post_process_panoptic_segmentation(
+        self, outputs: object, target_sizes: list[tuple[int, int]]
+    ) -> list[dict[str, Any]]:
+        """Return a segment-ID map with one scored foreground object."""
+        return [
+            {
+                "segmentation": _Tensor(_object_mask(shape).astype(np.int32)),
+                "segments_info": [{"id": 1, "label_id": 0, "score": 0.9}],
+            }
+            for shape in target_sizes
+        ]
+
+    def post_process_semantic_segmentation(
+        self, outputs: object, target_sizes: list[tuple[int, int]]
+    ) -> list[Tensor]:
+        """Return a class-ID map at each requested image size."""
+        return [Tensor(semantic_labels(shape)) for shape in target_sizes]
+
 
 class _TransformerModel:
     """Expose model configuration and hold model inputs for postprocessing."""
@@ -291,6 +404,12 @@ class _TransformerModel:
         return SimpleNamespace(
             logits=_Tensor(_SCORES[None]), pred_boxes=_Tensor(_BOXES[None])
         )
+
+
+class _SemanticTransformerModel(_TransformerModel):
+    """Expose the label mapping for semantic segmentation results."""
+
+    config = SimpleNamespace(id2label=_SEMANTIC_NAMES)
 
 
 class _MediaPipeLandmarker:
@@ -339,6 +458,10 @@ def _preprocess(image: Image.Image) -> _Tensor:
 
 class _TimmModel:
     """Produce finite logits from a batched image input."""
+
+    pretrained_cfg: ClassVar[dict[str, list[str]]] = {
+        "label_names": ["dog", "cat", "rabbit"]
+    }
 
     def eval(self) -> _TimmModel:
         """Return this inference-only model."""
@@ -547,8 +670,14 @@ def model_modules() -> dict[str, ModuleType]:
     _module(
         modules, "rfdetr", RFDETRMedium=_RFDETR, RFDETRKeypointPreview=_RFDETRKeypoints
     )
-    _module(modules, "trackers", ByteTrackTracker=_Tracker)
+    _module(
+        modules, "rfdetr.detr", RFDETRSegSmall=_RFDETRSeg, RFDETRSegMedium=_RFDETRSeg
+    )
+    _module(
+        modules, "trackers", ByteTrackTracker=_Tracker, MotionEstimator=_MotionEstimator
+    )
     _module(modules, "inference", get_model=_InferenceModel)
+    _module(modules, "inference.models.utils", get_roboflow_model=_InferenceModel)
     _module(modules, "inference_sdk", InferenceHTTPClient=_InferenceHTTPClient)
     _module(modules, "inference.models.sam3", SegmentAnything3=_Sam3)
     _module(
@@ -572,10 +701,13 @@ def model_modules() -> dict[str, ModuleType]:
     _module(
         modules,
         "transformers",
+        AutoImageProcessor=_TransformerProcessor,
         DetrImageProcessor=_TransformerProcessor,
         AutoProcessor=_TransformerProcessor,
         DetrForObjectDetection=_TransformerModel,
+        DetrForSegmentation=_TransformerModel,
         RTDetrForObjectDetection=_TransformerModel,
+        SegformerForSemanticSegmentation=_SemanticTransformerModel,
         VitPoseForPoseEstimation=_TransformerModel,
         pipeline=lambda task, model: (
             lambda image: {
@@ -607,7 +739,7 @@ def model_modules() -> dict[str, ModuleType]:
     _module(
         modules,
         "clip",
-        load=lambda name: (_clip_predict, _preprocess),
+        load=lambda name, device="cpu": (_clip_predict, _preprocess),
         tokenize=lambda texts: _Tensor(np.array([[len(value)] for value in texts])),
     )
     _module(modules, "timm", create_model=lambda model_name, pretrained: _TimmModel())

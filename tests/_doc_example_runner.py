@@ -12,8 +12,9 @@ import sys
 import traceback
 from collections.abc import Callable
 from contextlib import nullcontext
+from hashlib import md5
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import CodeType, ModuleType, SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -22,11 +23,23 @@ from PIL import Image
 
 import supervision as sv
 from supervision import _cv2 as cv2
+from supervision.assets import VideoAssets
+from supervision.assets.list import MEDIA_ASSETS
+from tests._doc_example_dataset_pages import DATASET_PATHS, prepare_dataset_page
+from tests._doc_example_map_pages import MAP_PATHS, write_map_inputs
 from tests._doc_example_models import model_modules, vlm_globals
 from tests.helpers import _FakeRasterDataset, _write_video, create_yolo_dataset
 
-_IMAGE_PATHS = ("example.png", "images/example.jpg", "roboflow.png", "lenny.png")
+_IMAGE_PATHS = (
+    "example.png",
+    "images/example.jpg",
+    "roboflow.png",
+    "lenny.png",
+    "dog.jpeg",
+)
 _PATHS = {
+    **DATASET_PATHS,
+    **MAP_PATHS,
     "<SOURCE_IMAGE_PATH>": "example.png",
     "<SOURCE_VIDEO_PATH>": "video.mp4",
     "<SOURCE_VIDEO_FILE>": "video.mp4",
@@ -128,6 +141,10 @@ def _dataset_files(code: str, image: Image.Image, dataset: sv.DetectionDataset) 
 class _RoboflowDataset:
     """Supply the local root for Roboflow's workspace/project/version workflow."""
 
+    def __init__(self, api_key: str | None = None) -> None:
+        """Accept optional credentials for local fixture access."""
+        self.api_key = api_key
+
     def workspace(self, workspace_id: str) -> _RoboflowDataset:
         """Select the workspace containing the fixture data."""
         return self
@@ -136,7 +153,7 @@ class _RoboflowDataset:
         """Select the project containing the fixture data."""
         return self
 
-    def version(self, version: int) -> _RoboflowDataset:
+    def version(self, version: int | str) -> _RoboflowDataset:
         """Select the version containing the fixture data."""
         return self
 
@@ -286,10 +303,19 @@ def _install_fakes(code: str, image: np.ndarray) -> None:
 class _ExampleInputs(ast.NodeTransformer):
     """Substitute documented placeholders without changing calls under test."""
 
-    def visit_Constant(self, node: ast.Constant) -> ast.Constant:
+    def __init__(self, page: str) -> None:
+        """Select tutorial-specific input substitutions."""
+        self.page = page
+
+    def visit_Constant(self, node: ast.Constant) -> ast.Constant | ast.Name:
         """Map example-only placeholder paths to portable local paths."""
         if isinstance(node.value, str) and node.value in _PATHS:
             return ast.copy_location(ast.Constant(_PATHS[node.value]), node)
+        if (
+            node.value == "YOUR_RLE_COUNTS_STRING_HERE"
+            and self.page == "use_compact_masks"
+        ):
+            return ast.copy_location(ast.Name("_example_rle_counts", ast.Load()), node)
         return node
 
     def visit_keyword(self, node: ast.keyword) -> ast.keyword:
@@ -334,6 +360,25 @@ class _ExampleInputs(ast.NodeTransformer):
                         node.args[0] = ast.copy_location(
                             ast.Name("_example_boxes", ast.Load()), arg
                         )
+                        if self.page == "filter_detections":
+                            node.keywords.extend(
+                                ast.keyword(
+                                    arg=field,
+                                    value=ast.Attribute(
+                                        ast.Name("detections", ast.Load()),
+                                        field,
+                                        ast.Load(),
+                                    ),
+                                )
+                                for field in ("confidence", "class_id")
+                            )
+                    if (
+                        node.func.attr == "PolygonZone"
+                        and self.page == "filter_detections"
+                    ):
+                        node.args[0] = ast.copy_location(
+                            ast.Name("_example_polygon", ast.Load()), arg
+                        )
                     fixture = _ELIDED_CALL_FIXTURES.get(ast.unparse(node.func))
                     if fixture is not None:
                         return ast.copy_location(ast.Name(fixture, ast.Load()), node)
@@ -343,16 +388,19 @@ class _ExampleInputs(ast.NodeTransformer):
         return node
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
-        """Supply a model for a raster callback whose entire body is a placeholder."""
+        """Supply results for callbacks whose entire body is a placeholder."""
+        replacement = {"callback": "detections"}.get(node.name)
+        if self.page == "visualize_depth" and node.name == "estimate_depth":
+            replacement = "_example_depth_map"
         if (
-            node.name == "callback"
+            replacement is not None
             and len(node.body) == 1
             and isinstance(node.body[0], ast.Expr)
             and isinstance(node.body[0].value, ast.Constant)
             and node.body[0].value.value is Ellipsis
         ):
             node.body[0] = ast.copy_location(
-                ast.Return(ast.Name("detections", ast.Load())), node.body[0]
+                ast.Return(ast.Name(replacement, ast.Load())), node.body[0]
             )
         self.generic_visit(node)
         return node
@@ -406,24 +454,27 @@ def _prepare(code: str, module: str | None) -> dict[str, Any]:
             np.ones(pixels.shape[:2], dtype=np.float32), "depth_m"
         ),
         _example_label_map=np.indices((24, 32))[1] // 16,
-        SOURCE_IMAGE_PATH="example.png",
-        SOURCE_VIDEO_PATH="video.mp4",
-        WORKSPACE_ID="workspace",
-        PROJECT_ID="project",
-        PROJECT_VERSION=1,
-        train_ds=dataset,
-        valid_ds=dataset,
-        test_ds=dataset,
-        ds=dataset,
-        classes=dataset.classes,
-        image_paths=dataset.image_paths,
-        annotations=dataset.annotations,
-        IMAGE=pixels,
-        images="example.png",
-        MODEL_TYPE="vit_h",
-        CHECKPOINT_PATH="weights.pth",
-        DEVICE="cpu",
     )
+    if module is not None:
+        namespace.update(
+            SOURCE_IMAGE_PATH="example.png",
+            SOURCE_VIDEO_PATH="video.mp4",
+            WORKSPACE_ID="workspace",
+            PROJECT_ID="project",
+            PROJECT_VERSION=1,
+            train_ds=dataset,
+            valid_ds=dataset,
+            test_ds=dataset,
+            ds=dataset,
+            classes=dataset.classes,
+            image_paths=dataset.image_paths,
+            annotations=dataset.annotations,
+            IMAGE=pixels,
+            images="example.png",
+            MODEL_TYPE="vit_h",
+            CHECKPOINT_PATH="weights.pth",
+            DEVICE="cpu",
+        )
     if module == "supervision.detection.core" and "model.generate_content(" in code:
         namespace.update(vlm_globals(), image_bytes=Path("example.png").read_bytes())
     if (
@@ -438,18 +489,93 @@ def _prepare(code: str, module: str | None) -> dict[str, Any]:
     return namespace
 
 
-def run_example(code: str, identity: str, module: str | None, directory: str) -> None:
-    """Execute one fence and distinguish example errors from fixture failures."""
+def _compile_example(code: str, identity: str, page: str) -> CodeType:
+    """Compile a fence and register its source for tracebacks."""
+    tree = _ExampleInputs(page).visit(ast.parse(code, filename=identity))
+    assert isinstance(tree, ast.Module)
+    lines = code.splitlines(keepends=True)
+    linecache.cache[identity] = (len(code), None, lines, identity)
+    return compile(ast.fix_missing_locations(tree), identity, "exec", dont_inherit=True)
+
+
+def _fusion_prediction(view: np.ndarray) -> sv.Detections:
+    """Return a detection in original-image coordinates for a tutorial view."""
+    return sv.Detections(
+        xyxy=np.array([[4.0, 4.0, 16.0, 14.0]]),
+        confidence=np.array([0.9]),
+        class_id=np.array([0]),
+    )
+
+
+def _prepare_how_to(page: str, code: str, namespace: dict[str, Any]) -> None:
+    """Supply inputs that the tutorial explicitly leaves to its reader."""
+    pixels = namespace["image"]
+    prepare_dataset_page(page, code, namespace)
+    if page in {"semantic_segmentation", "visualize_depth"}:
+        write_map_inputs(code, pixels.shape[:2])
+    if page == "filter_detections":
+        namespace["_example_polygon"] = np.array([[0, 8], [31, 8], [31, 23], [0, 23]])
+    elif page == "fuse_detections":
+        namespace.update(
+            views=[pixels, pixels[:, ::-1]], predict_view=_fusion_prediction
+        )
+    elif page == "use_compact_masks":
+        namespace["_example_rle_counts"] = sv.CompactMask.from_coco_rle(
+            [{"size": [720, 1280], "counts": [0, 720 * 1280]}],
+            image_shape=(720, 1280),
+        ).to_coco_rle()[0]["counts"]
+        namespace["result"] = {
+            "image": {"height": 24, "width": 32},
+            "predictions": [
+                {
+                    "x": 9,
+                    "y": 11,
+                    "width": 10,
+                    "height": 12,
+                    "class": "person",
+                    "class_id": 0,
+                    "confidence": 0.9,
+                    "rle": {"size": [24, 32], "counts": [0, 24 * 32]},
+                }
+            ],
+        }
+        detections = namespace["detections"]
+        detections.mask = np.ones((1, *pixels.shape[:2]), dtype=bool)
+    elif page in {"count_in_zone", "track_objects"}:
+        for asset in (
+            VideoAssets.VEHICLES_2,
+            VideoAssets.PEOPLE_WALKING,
+            VideoAssets.SKIING,
+        ):
+            if asset.filename in code or f"VideoAssets.{asset.name}" in code:
+                path = Path(asset.filename)
+                _write_video(path, [50, 90])
+                # Verify the cached clip against its fixture hash in the downloader.
+                url, _ = MEDIA_ASSETS[asset.filename]
+                digest = md5(path.read_bytes(), usedforsecurity=False).hexdigest()
+                MEDIA_ASSETS[asset.filename] = (url, digest)
+
+
+def run_example(
+    code: str,
+    identity: str,
+    module: str | None,
+    directory: str,
+    prerequisites: tuple[tuple[str, str], ...] = (),
+) -> None:
+    """Execute any prerequisite fences before testing the target in isolation."""
     os.chdir(directory)
     sys.addaudithook(_block_network)
     np.random.seed(0)
-    namespace = _prepare(code, module)
-    tree = _ExampleInputs().visit(ast.parse(code, filename=identity))
-    compiled = compile(
-        ast.fix_missing_locations(tree), identity, "exec", dont_inherit=True
-    )
-    lines = code.splitlines(keepends=True)
-    linecache.cache[identity] = (len(code), None, lines, identity)
+    all_code = "\n".join([*(earlier for earlier, _ in prerequisites), code])
+    namespace = _prepare(all_code, module)
+    page = ""
+    if identity.startswith("docs/how_to/"):
+        page = Path(identity.split(":", 1)[0]).stem
+        _prepare_how_to(page, all_code, namespace)
+    for earlier, earlier_id in prerequisites:
+        exec(_compile_example(earlier, earlier_id, page), namespace)  # noqa: S102
+    compiled = _compile_example(code, identity, page)
     try:
         exec(compiled, namespace)  # noqa: S102
     except Exception:
