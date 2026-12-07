@@ -52,7 +52,7 @@ def _detection_dataset(
 
 
 def _process_datasets(code: str, namespace: dict[str, Any]) -> None:
-    """Populate only the export format and sources read by the fence."""
+    """Populate each export format and source read during page replay."""
     shape = namespace["_example_image"].shape[:2]
     if "sv.DetectionDataset(...)" in code:
         count = 16 if "range(16)" in code else 4
@@ -68,13 +68,13 @@ def _process_datasets(code: str, namespace: dict[str, Any]) -> None:
         dataset = _detection_dataset(split, "dog", 1, shape)
         if "from_coco(" in code:
             dataset.as_coco(split, f"{split}/_annotations.coco.json")
-        elif "from_yolo(" in code:
+        if "from_yolo(" in code:
             dataset.as_yolo(f"{split}/images", f"{split}/labels", "data.yaml")
-        elif "from_pascal_voc(" in code:
+        if "from_pascal_voc(" in code:
             dataset.as_pascal_voc(f"{split}/images", f"{split}/labels")
-        elif "from_createml(" in code:
+        if "from_createml(" in code:
             dataset.as_createml(split, f"{split}/_annotations.createml.json")
-        elif "from_labelme(" in code:
+        if "from_labelme(" in code:
             dataset.as_labelme(f"{split}/images", f"{split}/labels")
 
     if "import albumentations" in code:

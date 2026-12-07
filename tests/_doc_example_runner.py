@@ -11,7 +11,7 @@ import re
 import sys
 import traceback
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from hashlib import md5
 from pathlib import Path
 from types import CodeType, ModuleType, SimpleNamespace
@@ -365,7 +365,7 @@ class _ExampleInputs(ast.NodeTransformer):
                                 ast.keyword(
                                     arg=field,
                                     value=ast.Attribute(
-                                        ast.Name("detections", ast.Load()),
+                                        ast.Name("_example_detections", ast.Load()),
                                         field,
                                         ast.Load(),
                                     ),
@@ -449,6 +449,7 @@ def _prepare(code: str, module: str | None) -> dict[str, Any]:
         detections=detections,
         _example_image=pixels,
         _example_boxes=boxes,
+        _example_detections=detections,
         _example_dataset=dataset,
         _example_depth_map=sv.DepthMap(
             np.ones(pixels.shape[:2], dtype=np.float32), "depth_m"
@@ -574,7 +575,9 @@ def run_example(
         page = Path(identity.split(":", 1)[0]).stem
         _prepare_how_to(page, all_code, namespace)
     for earlier, earlier_id in prerequisites:
-        exec(_compile_example(earlier, earlier_id, page), namespace)  # noqa: S102
+        # Each earlier fence is tested on its own, including its runtime limits.
+        with suppress(Exception):
+            exec(_compile_example(earlier, earlier_id, page), namespace)  # noqa: S102
     compiled = _compile_example(code, identity, page)
     try:
         exec(compiled, namespace)  # noqa: S102

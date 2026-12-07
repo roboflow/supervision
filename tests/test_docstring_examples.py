@@ -24,7 +24,35 @@ from tests.conftest import REPO_ROOT
 from tests.helpers import run_python_source
 
 _FENCE = re.compile(r"^\s*(`{3,})([^`]*)$")
+_HEADING = re.compile(r"^ {0,3}#{1,6} +(.+?)\s*#*\s*$")
+_TAB = re.compile(r'^ *===(?P<new_group>!)? "(?P<label>[^"]+)"\s*$')
 Definition = ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+_TabChoice = tuple[int, int]
+
+# These sections explicitly refer back to one workflow on a page with several.
+_REPLAY_OVERRIDES: dict[tuple[str, str], tuple[str, set[str]]] = {
+    ("docs/how_to/classify_images.md", "Sort Images by Predicted Class"): (
+        "",
+        {"Load a Result", "Ultralytics"},
+    ),
+    ("docs/how_to/semantic_segmentation.md", "Paint the Raw Class Map"): (
+        "Class map",
+        {"Load a Result"},
+    ),
+    ("docs/how_to/semantic_segmentation.md", "Keep Memory Low with Compact Masks"): (
+        "Class map",
+        {"Load a Result"},
+    ),
+}
+
+
+@dataclass(frozen=True)
+class _Fence:
+    """Record a Python fence and its section and tabs."""
+
+    code: str
+    section: str
+    choices: tuple[_TabChoice, ...]
 
 
 @dataclass(frozen=True)
@@ -34,6 +62,7 @@ class _Example:
     id: str
     code: str
     module: str | None
+    prerequisites: tuple[tuple[str, str], ...] = ()
 
 
 def _iter_definitions(node: ast.AST, qualname: str) -> Iterator[tuple[str, Definition]]:
@@ -47,14 +76,36 @@ def _iter_definitions(node: ast.AST, qualname: str) -> Iterator[tuple[str, Defin
             yield from _iter_definitions(child, qualname)
 
 
-def _python_fences(text: str) -> Iterator[str]:
-    """Collect Python fences while respecting the delimiters of other code fences."""
+def _python_fences(text: str) -> tuple[list[_Fence], dict[int, list[str]]]:
+    """Collect Python fences with their enclosing Markdown tab choices."""
+    blocks: list[_Fence] = []
+    groups: dict[int, list[str]] = {}
+    active_tabs: list[tuple[int, int, int]] = []
+    section = ""
     width = 0
     python = False
     lines: list[str] = []
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines()):
         fence = _FENCE.fullmatch(line)
         if not width:
+            if not line.strip():
+                continue
+            if heading := _HEADING.fullmatch(line):
+                section = heading[1]
+            tab = _TAB.fullmatch(line)
+            indent = len(line) - len(line.lstrip())
+            # A sibling tab continues the group until content dedents out of it.
+            group = number
+            while active_tabs and indent < active_tabs[-1][0] + 4:
+                tab_indent, previous_group, _ = active_tabs.pop()
+                if tab and indent == tab_indent and not tab["new_group"]:
+                    group = previous_group
+                    break
+            if tab:
+                labels = groups.setdefault(group, [])
+                active_tabs.append((indent, group, len(labels)))
+                labels.append(tab["label"].partition(",")[0].strip())
+                continue
             if fence:
                 width = len(fence[1])
                 info = fence[2].strip()
@@ -72,23 +123,50 @@ def _python_fences(text: str) -> Iterator[str]:
                     python = info.split(maxsplit=1)[:1] == ["python"]
         elif fence and len(fence[1]) >= width and not fence[2].strip():
             if python:
-                yield textwrap.dedent("\n".join(lines)).strip("\n") + "\n"
+                choices = tuple((group, variant) for _, group, variant in active_tabs)
+                code = textwrap.dedent("\n".join(lines)).strip("\n") + "\n"
+                blocks.append(_Fence(code, section, choices))
             lines.clear()
             width = 0
         elif python:
             lines.append(line)
     if width and python:
         raise ValueError("Unclosed Python fence")
+    return blocks, groups
 
 
 def _examples(text: str, owner: str, module: str | None = None) -> Iterator[_Example]:
-    """Attach stable IDs, distinguishing identical copies within the same owner."""
+    """Identify fences and select earlier Markdown fences on the reader's tab path."""
     occurrences: Counter[str] = Counter()
-    for code in _python_fences(text):
-        digest = sha256(code.encode()).hexdigest()[:12]
+    earlier: list[tuple[_Fence, str]] = []
+    blocks, groups = _python_fences(text)
+    for block in blocks:
+        digest = sha256(block.code.encode()).hexdigest()[:12]
         occurrences[digest] += 1
         suffix = f"-{occurrences[digest]}" if occurrences[digest] > 1 else ""
-        yield _Example(f"{owner}:{digest}{suffix}", code, module)
+        identity = f"{owner}:{digest}{suffix}"
+        label = ""
+        if block.choices:
+            group, variant = block.choices[-1]
+            label = groups[group][variant]
+        override = _REPLAY_OVERRIDES.get((owner, block.section))
+        sections = None
+        if override is not None:
+            label, sections = override
+        selected = {
+            group: labels.index(label) if label in labels else 0
+            for group, labels in groups.items()
+        }
+        selected.update(block.choices)
+        prerequisites = tuple(
+            (previous.code, previous_id)
+            for previous, previous_id in earlier
+            if (sections is None or previous.section in sections)
+            and all(selected[group] == variant for group, variant in previous.choices)
+        )
+        yield _Example(identity, block.code, module, prerequisites)
+        if module is None:
+            earlier.append((block, identity))
 
 
 def _source_examples(path: Path) -> Iterator[_Example]:
@@ -110,127 +188,83 @@ _SOURCE = [
     for path in sorted((REPO_ROOT / "src/supervision").rglob("*.py"))
     for example in _source_examples(path)
 ]
-_MARKDOWN = [
-    example
-    for path in [REPO_ROOT / "README.md", *sorted((REPO_ROOT / "docs").rglob("*.md"))]
-    for example in _examples(
-        path.read_text(encoding="utf-8"), path.relative_to(REPO_ROOT).as_posix()
+_MARKDOWN_PAGES = {
+    path.relative_to(REPO_ROOT).as_posix(): list(
+        _examples(
+            path.read_text(encoding="utf-8"), path.relative_to(REPO_ROOT).as_posix()
+        )
     )
+    for path in [REPO_ROOT / "README.md", *sorted((REPO_ROOT / "docs").rglob("*.md"))]
+}
+_MARKDOWN = [example for page in _MARKDOWN_PAGES.values() for example in page]
+# These pages still receive static API checks while their runtime fixtures are pending.
+_DEFERRED_MARKDOWN_PAGES = {
+    "README.md",
+    "docs/about.md",
+    "docs/assets.md",
+    "docs/changelog/annotators.md",
+    "docs/changelog/datasets_metrics.md",
+    "docs/changelog/detections.md",
+    "docs/changelog/masks_key_points.md",
+    "docs/changelog/video_io.md",
+    "docs/changelog.md",
+    "docs/classification/core.md",
+    "docs/code_of_conduct.md",
+    "docs/contact.md",
+    "docs/contributing/ai_assisted.md",
+    "docs/contributing/development.md",
+    "docs/contributing/first_contribution.md",
+    "docs/contributing/index.md",
+    "docs/cookbooks.md",
+    "docs/datasets/core.md",
+    "docs/deprecated.md",
+    "docs/depth/annotators.md",
+    "docs/depth/core.md",
+    "docs/detection/annotators.md",
+    "docs/detection/compact_mask.md",
+    "docs/detection/core.md",
+    "docs/detection/metrics.md",
+    "docs/detection/tools/inference_slicer.md",
+    "docs/detection/tools/line_zone.md",
+    "docs/detection/tools/polygon_zone.md",
+    "docs/detection/tools/save_detections.md",
+    "docs/detection/tools/smoother.md",
+    "docs/detection/utils/boxes.md",
+    "docs/detection/utils/converters.md",
+    "docs/detection/utils/iou_and_nms.md",
+    "docs/detection/utils/masks.md",
+    "docs/detection/utils/polygons.md",
+    "docs/detection/utils/vlms.md",
+    "docs/faq.md",
+    "docs/index.md",
+    "docs/keypoint/angles.md",
+    "docs/keypoint/annotators.md",
+    "docs/keypoint/core.md",
+    "docs/license.md",
+    "docs/metrics/aggregate.md",
+    "docs/metrics/common_values.md",
+    "docs/metrics/f1_score.md",
+    "docs/metrics/match_detections.md",
+    "docs/metrics/mean_average_precision.md",
+    "docs/metrics/mean_average_recall.md",
+    "docs/metrics/precision.md",
+    "docs/metrics/recall.md",
+    "docs/utils/conversion.md",
+    "docs/utils/draw.md",
+    "docs/utils/file.md",
+    "docs/utils/geometry.md",
+    "docs/utils/image.md",
+    "docs/utils/image_window.md",
+    "docs/utils/iterables.md",
+    "docs/utils/notebook.md",
+    "docs/utils/video.md",
+}
+_RUNNABLE_MARKDOWN = [
+    example
+    for path, page in _MARKDOWN_PAGES.items()
+    if path not in _DEFERRED_MARKDOWN_PAGES
+    for example in page
 ]
-_EXECUTED_HOW_TO_PAGES = {
-    "benchmark_a_model",
-    "classify_images",
-    "count_in_zone",
-    "detect_and_annotate",
-    "detect_small_objects",
-    "filter_detections",
-    "fuse_detections",
-    "opencv_migration",
-    "process_datasets",
-    "save_detections",
-    "semantic_segmentation",
-    "track_objects",
-    "use_compact_masks",
-    "visualize_depth",
-}
-# Most fences are self-contained; these recreate the exact earlier tutorial steps used.
-_BENCHMARK_DATASET = ("fde2692ea604",)
-_RFDETR_EVALUATION = (*_BENCHMARK_DATASET, "2e67d5c98bdd", "8f6e72b59772")
-_BENCHMARK_RESULTS = (*_RFDETR_EVALUATION, "012a66629ffe", "20a0e4ece4df")
-_HOW_TO_PREREQUISITES = {
-    "benchmark_a_model": {
-        "8f6e72b59772": (*_BENCHMARK_DATASET, "2e67d5c98bdd"),
-        "6fe7338e7b76": (*_BENCHMARK_DATASET, "a8aa98ecb0d7"),
-        "4178be67e53e": (*_BENCHMARK_DATASET, "d3962820f5f6"),
-        "012a66629ffe": _RFDETR_EVALUATION,
-        "20a0e4ece4df": (*_RFDETR_EVALUATION, "012a66629ffe"),
-        "5ca8b73dcb61": (
-            *_BENCHMARK_DATASET,
-            "a8aa98ecb0d7",
-            "6fe7338e7b76",
-            "012a66629ffe",
-        ),
-        "7b2e69817ec5": (
-            *_BENCHMARK_DATASET,
-            "d3962820f5f6",
-            "4178be67e53e",
-            "012a66629ffe",
-        ),
-        "45771e760597": _BENCHMARK_RESULTS,
-        "27b78a8846d9": _BENCHMARK_RESULTS,
-        "c387ece75330": _BENCHMARK_RESULTS,
-        "761c5e987784": _BENCHMARK_RESULTS,
-        "b9c4b8200756": (*_BENCHMARK_RESULTS, "c387ece75330"),
-        "edb6d9867949": (*_BENCHMARK_RESULTS, "c387ece75330"),
-        "9c1fe3244e1a": (*_BENCHMARK_RESULTS, "761c5e987784"),
-        "02814b428e27": (*_BENCHMARK_RESULTS, "761c5e987784"),
-    },
-    "classify_images": {
-        "34029177aa67": ("88b6b2e6fa93",),
-        "ed108fb3c37a": ("88b6b2e6fa93",),
-        "524b02702dc1": ("88b6b2e6fa93",),
-        "d987cd709751": ("88b6b2e6fa93",),
-        "fea97bec226c": ("88b6b2e6fa93",),
-        "6462e92d3e4d": ("88b6b2e6fa93", "d987cd709751"),
-        "0219ae4cb9bb": ("88b6b2e6fa93", "d987cd709751", "6462e92d3e4d"),
-        "a37ace926d41": ("88b6b2e6fa93", "fea97bec226c"),
-        "bb1c68c02b82": ("88b6b2e6fa93", "34029177aa67"),
-    },
-    "count_in_zone": {
-        "67801a0140eb": ("2690b746fee3",),
-        "1028998ede2b": ("2690b746fee3",),
-        "f433d4c322a9": ("2690b746fee3", "1028998ede2b"),
-        "1a41e127a63e": ("2690b746fee3", "1028998ede2b", "f433d4c322a9"),
-        "a71d2f941b68": ("2690b746fee3", "1028998ede2b"),
-    },
-    "fuse_detections": {
-        "43826129e343": ("6de53ac0249e",),
-        "9b8b23dc43c1": ("2bf510ad4067",),
-        "734a31e15c78": ("6de53ac0249e",),
-        "6401649f904d": ("6de53ac0249e",),
-        "e9b2961d1fa3": ("6de53ac0249e", "6401649f904d"),
-        "c9527c41eaaf": ("6de53ac0249e",),
-    },
-    "process_datasets": {
-        "d842372cd43e": ("1a99ff1199df",),
-        "32fe99181df9": ("1a99ff1199df",),
-        "1496e42411dd": ("1a99ff1199df",),
-        "d8f1ce403195": ("637e48e71bd0",),
-        "123e0c75fc2e": ("637e48e71bd0", "d8f1ce403195"),
-        "2bc78f3066af": ("637e48e71bd0",),
-        "908878afe6be": ("2642527f376c",),
-        "5db7e4eb3aec": ("2642527f376c",),
-        "f9c789a55a63": ("949491fbab23",),
-        "1a1eba786f5b": ("949491fbab23",),
-        "92d98e498cdd": ("25096949b0a9",),
-    },
-    "semantic_segmentation": {
-        "6f9d1f46519e": ("0d873341a577",),
-        "56431fd56511": ("0d873341a577",),
-        "c509356d9995": ("0d873341a577",),
-        "489977c93d89": ("0d873341a577",),
-        "584299b2c32d": ("0e3f18a7a726",),
-        "fcabc3704b47": ("0e3f18a7a726",),
-        "e6a08ba9e649": ("0d873341a577", "489977c93d89"),
-        "007a8735535b": ("0d873341a577", "489977c93d89"),
-        "c51c8a2c1ebe": ("0d873341a577", "489977c93d89"),
-        "6dbcb7bb2293": ("0d873341a577", "6f9d1f46519e"),
-        "68cdd464e63f": ("0d873341a577", "6f9d1f46519e"),
-        "98cf3e3f62c3": ("0d873341a577", "6f9d1f46519e"),
-    },
-    "visualize_depth": {
-        "4daeb965e785": ("3d4b94a99e3e",),
-        "3cfbc94820ad": ("3d4b94a99e3e",),
-        "7daeed57bb3e": ("3d4b94a99e3e",),
-        "1000cd48f939": ("3d4b94a99e3e",),
-        "097ab8500d07": ("3d4b94a99e3e",),
-        "911be1a0e29d": ("3d4b94a99e3e",),
-        "201f2439b9b5": ("3d4b94a99e3e",),
-        "6dece4bc8465": ("3d4b94a99e3e", "097ab8500d07"),
-        "bae172bd2fb8": ("3d4b94a99e3e", "097ab8500d07", "6dece4bc8465"),
-        "4bdad4b8c3f5": ("3d4b94a99e3e", "1000cd48f939", "6dece4bc8465"),
-    },
-}
 _HOW_TO_LIMITS = {
     "docs/how_to/process_datasets.md:32fe99181df9": (
         "COCO polygon rasterization requires the optional pycocotools package.",
@@ -238,19 +272,6 @@ _HOW_TO_LIMITS = {
         'Install it with: pip install "supervision[coco]"',
         "pycocotools",
     ),
-}
-_HOW_TO_PAGES = {f"docs/how_to/{page}.md" for page in _EXECUTED_HOW_TO_PAGES}
-_HOW_TO = {
-    example.id: example
-    for example in _MARKDOWN
-    if example.id.rsplit(":", 1)[0] in _HOW_TO_PAGES
-}
-_PREREQUISITES = {
-    f"docs/how_to/{page}.md:{digest}": tuple(
-        f"docs/how_to/{page}.md:{earlier}" for earlier in prerequisites
-    )
-    for page, page_prerequisites in _HOW_TO_PREREQUISITES.items()
-    for digest, prerequisites in page_prerequisites.items()
 }
 _FALLBACK_ONLY_LIMITS = {
     "src/supervision/_cv2/__init__.py:_reject_aborting_text_scale:"
@@ -298,26 +319,14 @@ def _assert_execution(
 
 
 def test_example_limits_match_collected_fences() -> None:
-    """Each recorded runtime limitation identifies an existing source fence."""
+    """Each recorded runtime limitation identifies an existing runnable fence."""
     assert _FALLBACK_ONLY_LIMITS.keys() <= {example.id for example in _SOURCE}
-    assert _HOW_TO_LIMITS.keys() <= _HOW_TO.keys()
-    assert _HOW_TO_PAGES == {identity.rsplit(":", 1)[0] for identity in _HOW_TO}
+    assert _HOW_TO_LIMITS.keys() <= {example.id for example in _RUNNABLE_MARKDOWN}
 
 
-def test_how_to_prerequisites_precede_target_fences() -> None:
-    """Replay only fences that a reader encounters before the target fence."""
-    positions = {identity: index for index, identity in enumerate(_HOW_TO)}
-
-    invalid = {
-        (target, earlier)
-        for target, prerequisites in _PREREQUISITES.items()
-        for earlier in prerequisites
-        if target not in positions
-        or earlier not in positions
-        or positions[earlier] >= positions[target]
-    }
-
-    assert not invalid
+def test_deferred_markdown_pages_exist() -> None:
+    """Each deferred runtime entry names a page in the collection."""
+    assert not _DEFERRED_MARKDOWN_PAGES.difference(_MARKDOWN_PAGES)
 
 
 @pytest.mark.parametrize(
@@ -334,9 +343,62 @@ def test_fences_follow_first_language_class(info: str, expected: list[str]) -> N
     """Python fences use the first class to determine the language."""
     text = f"```{info}\npass\n```"
 
-    blocks = list(_python_fences(text))
+    blocks, _ = _python_fences(text)
 
-    assert blocks == expected
+    assert [block.code for block in blocks] == expected
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        pytest.param("matching_target", ["common", "local"], id="matching-label"),
+        pytest.param(
+            "same_tab_target", ["common", "local", "matching_target"], id="same-tab"
+        ),
+        pytest.param(
+            "untabbed_target", ["common", "default", "other"], id="default-variants"
+        ),
+    ],
+)
+def test_markdown_replays_earlier_fences_on_selected_tabs(
+    target: str, expected: list[str]
+) -> None:
+    """Replay untabbed steps and only the selected variant of each earlier tab group."""
+    page = textwrap.dedent("""\
+        ```python
+        common
+        ```
+        === "First"
+            ```python
+            default
+            ```
+        === "Inference, Local"
+            ```python
+            # Editing a setup step leaves it on the same tab path.
+            local
+            ```
+
+        ## Run
+        === "Other"
+            ```python
+            other
+            ```
+        === "Inference"
+            ```python
+            matching_target
+            ```
+            ```python
+            same_tab_target
+            ```
+
+        ```python
+        untabbed_target
+        ```
+        """)
+
+    example = next(e for e in _examples(page, "guide.md") if e.code.strip() == target)
+
+    assert [code.splitlines()[-1] for code, _ in example.prerequisites] == expected
 
 
 @pytest.mark.parametrize(
@@ -355,7 +417,7 @@ def test_python_example_resolves_supervision_api(example: _Example) -> None:
 
 @pytest.mark.parametrize(
     ("example", "expected_error"),
-    [_execution_parameter(example) for example in [*_SOURCE, *_HOW_TO.values()]],
+    [_execution_parameter(example) for example in [*_SOURCE, *_RUNNABLE_MARKDOWN]],
 )
 def test_python_example_runs(
     example: _Example,
@@ -374,14 +436,10 @@ def test_python_example_runs(
             (str(REPO_ROOT), os.environ.get("PYTHONPATH", ""))
         ),
     }
-    prerequisites = tuple(
-        (_HOW_TO[identity].code, identity)
-        for identity in _PREREQUISITES.get(example.id, ())
-    )
     source = (
         "from tests._doc_example_runner import run_example\n"
         f"run_example({example.code!r}, {example.id!r}, "
-        f"{example.module!r}, {str(tmp_path)!r}, {prerequisites!r})"
+        f"{example.module!r}, {str(tmp_path)!r}, {example.prerequisites!r})"
     )
 
     result = run_python_source(source, env=environment, timeout=30)
