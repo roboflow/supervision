@@ -13,14 +13,14 @@ def _is_metrics_path(path: Path) -> bool:
 
 
 def _deselects_metrics(markexpr: str) -> bool:
-    """Tell whether the expression safely excludes metrics items.
+    """Tell whether the expression rejects every item marked `metrics`.
 
-    Use pytest's private ``Expression`` parser for its `-m` syntax. Defer to
-    normal collection if evaluation depends on another marker or keyword filter.
-    Invalid expressions are left for pytest to report.
+    Use pytest's private ``Expression`` parser for its `-m` syntax, and try every
+    value of the other markers and keyword filters the evaluation reads. Invalid
+    expressions are left for pytest to report.
 
     Example:
-        >>> _deselects_metrics("not metrics")
+        >>> _deselects_metrics("not slow and not metrics")
         True
         >>> _deselects_metrics("not metrics or metrics")
         False
@@ -34,18 +34,26 @@ def _deselects_metrics(markexpr: str) -> bool:
     except SyntaxError:
         return False
 
-    uncertain = False
+    pending: list[dict[str, bool]] = [{}]
+    while pending:
+        fixed = pending.pop()
+        seen = dict(fixed)
 
-    def matches(name: str, /, **kwargs: object) -> bool:
-        """Match the guaranteed marker and record any unknown conditions."""
-        nonlocal uncertain
-        if name != "metrics" or kwargs:
-            uncertain = True
+        def matches(name: str, /, **kwargs: object) -> bool:
+            """Hold `metrics` true and any other condition at its tried value."""
+            if name == "metrics" and not kwargs:
+                return True
+            return seen.setdefault(f"{name}{sorted(kwargs.items())}", False)
+
+        if expression.evaluate(matches):
             return False
-        return True
-
-    selected = expression.evaluate(matches)
-    return not selected and not uncertain
+        # Revisit each newly read condition as true, earlier new ones held false.
+        new = [key for key in seen if key not in fixed]
+        pending.extend(
+            {**fixed, **dict.fromkeys(new[:index], False), key: True}
+            for index, key in enumerate(new)
+        )
+    return True
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:

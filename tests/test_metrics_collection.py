@@ -50,6 +50,7 @@ def _count_metrics(markexpr: str, root: Path, environment: dict[str, str]) -> in
     ("markexpr", "expected_count"),
     [
         pytest.param("not metrics", 0, id="excludes-metrics"),
+        pytest.param("not slow and not metrics", 0, id="excludes-metrics-last"),
         pytest.param(
             "not metrics or metrics",
             None,
