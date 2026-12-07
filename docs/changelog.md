@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: Added `sv.BackgroundBlurAnnotator`, which blurs everything outside the detections and keeps them sharp, like a video-call background blur. It uses masks when present and boxes otherwise (or with `force_box=True`), and `feather` softens the edge between sharp and blurred. ([#3173](https://github.com/roboflow/supervision/pull/3173))
+
 ## Releases
 
 Each release links to its GitHub release page.
