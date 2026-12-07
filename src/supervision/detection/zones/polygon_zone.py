@@ -1180,7 +1180,7 @@ class PolygonZone:
         Segmentation masks cannot be warped
         here: drop the mask from ``detections`` to fall back to oriented boxes
         (if present) or bounding boxes, or warp it into the zone's reference frame
-        before calling this method.
+        and call without ``coord_transform``.
 
         The detections must be in the pixel coordinates of the frame the zone's
         polygon was drawn on (or the current frame when ``coord_transform`` is

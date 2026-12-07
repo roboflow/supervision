@@ -52,6 +52,7 @@ from supervision.draw.primitives import (
 )
 from supervision.geometry.core import Point, Position, Rect
 from supervision.image.conversion import (
+    _annotation_coverage_for,
     _ensure_cv2_image_for_numpy_writes,
     ensure_cv2_image_for_class_method,
     ensure_pil_image_for_class_method,
@@ -205,6 +206,15 @@ def _draw_circle(
         _color_for_canvas(color.as_bgr(), image),
         thickness,
     )
+    coverage = _annotation_coverage_for(image)
+    if coverage is not None:
+        cv2.circle(
+            coverage,
+            (center[0] - offset[0], center[1] - offset[1]),
+            radius,
+            255,
+            thickness,
+        )
 
 
 class _BaseLabelAnnotator(BaseAnnotator):
@@ -439,6 +449,12 @@ class BoxAnnotator(BaseAnnotator):
             color=_color_for_canvas(color.as_bgr(), image),
             thickness=self.thickness,
         )
+        coverage = _annotation_coverage_for(image)
+        if coverage is not None:
+            # A same-value stroke is invisible to the grayscale difference mask.
+            cv2.rectangle(
+                coverage, (x1 - dx, y1 - dy), (x2 - dx, y2 - dy), 255, self.thickness
+            )
 
 
 class OrientedBoxAnnotator(BaseAnnotator):
@@ -541,6 +557,9 @@ class OrientedBoxAnnotator(BaseAnnotator):
                 _color_for_canvas(color.as_bgr(), scene),
                 self.thickness,
             )
+            coverage = _annotation_coverage_for(scene)
+            if coverage is not None:
+                cv2.drawContours(coverage, [obb], 0, 255, self.thickness)
 
         return scene
 
@@ -608,7 +627,8 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
         return 255 if color.b >= 128 else 0
     if mode in ("L", "F"):
         return color.b
-    if mode == "LA":
+    if mode in ("LA", "La"):
+        # The fill is opaque, so the premultiplied `La` value equals the `LA` one.
         return (color.b, 255)
     if mode == "I" or mode.startswith("I;16"):
         return color.b * 257
@@ -808,12 +828,13 @@ class MaskAnnotator(BaseAnnotator):
         scene_roi = scene[y1:y2, x1:x2]
         colored_mask = np.array(scene_roi, copy=True, dtype=np.uint8)
         is_bgra = _is_bgra(scene)
+        coverage = _annotation_coverage_for(scene)
         mask_union = _paint_masks_by_area(
             colored_mask,
             detections,
             self.color,
             effective_lookup,
-            collect_union=is_bgra,
+            collect_union=is_bgra or coverage is not None,
             canvas_origin=(x1, y1),
         )
         if is_bgra:
@@ -825,6 +846,10 @@ class MaskAnnotator(BaseAnnotator):
                 colored_mask, self.opacity, scene_roi, 1 - self.opacity, 0
             )
         scene_roi[:] = _keep_single_channel_axis(tmp, scene_roi)
+        if coverage is not None and self.opacity > 0:
+            assert mask_union is not None
+            unchanged_color = colored_mask == scene_roi
+            coverage[y1:y2, x1:x2][mask_union & unchanged_color] = 255
         return scene
 
 
@@ -897,13 +922,12 @@ class PolygonAnnotator(BaseAnnotator):
 
         Note:
             When `detections.mask` is a
-            :class:`~supervision.detection.shapes.compact_mask.CompactMask`, each
-            detection's polygon is decoded from a bbox-sized crop (O(crop_area))
-            rather than a full-frame ``(H, W)`` allocation (O(H·W)). Polygon
-            coordinates are
-            shifted from crop-local space to image space via the stored
-            ``(x1, y1)`` bbox origin. Pixels outside the declared ``xyxy`` box
-            are not represented in compact storage and will not be drawn.
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`, the
+            annotator decodes only the stored mask crop (O(crop_area)), avoiding
+            a full-frame ``(H, W)`` allocation. It uses the entire crop to find
+            polygons and shifts their coordinates into image space using the
+            stored ``(x1, y1)`` offset. The crop can extend beyond the detection's
+            ``xyxy`` box.
 
         ![polygon-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/polygon-annotator-example-purple.png)
@@ -1048,6 +1072,12 @@ class ColorAnnotator(BaseAnnotator):
         # Copy and blend only the bounding ROI of drawn boxes instead of the full frame.
         scene_roi = scene[ry1 : ry2 + 1, rx1 : rx2 + 1]
         roi_with_boxes = scene_roi.copy()
+        paint_coverage = _annotation_coverage_for(scene)
+        painted = (
+            np.zeros(scene_roi.shape[:2], dtype=bool)
+            if paint_coverage is not None
+            else None
+        )
         for bx1, by1, bx2, by2, color in boxes_to_draw:
             cv2.rectangle(
                 img=roi_with_boxes,
@@ -1055,6 +1085,13 @@ class ColorAnnotator(BaseAnnotator):
                 pt2=(bx2 - rx1, by2 - ry1),
                 color=_color_for_canvas(color.as_bgr(), roi_with_boxes),
                 thickness=-1,
+            )
+            if painted is not None:
+                painted[by1 - ry1 : by2 - ry1 + 1, bx1 - rx1 : bx2 - rx1 + 1] = True
+        if paint_coverage is not None and painted is not None and self.opacity > 0:
+            unchanged_color = roi_with_boxes == scene_roi
+            paint_coverage[ry1 : ry2 + 1, rx1 : rx2 + 1][painted & unchanged_color] = (
+                255
             )
 
         blended_roi = cv2.addWeighted(
@@ -1247,6 +1284,10 @@ class HaloAnnotator(BaseAnnotator):
                     )
                     blended_strip[translucent] = composited[translucent]
                 blended_strip[..., 3][~translucent] = 255
+            coverage = _annotation_coverage_for(scene)
+            if coverage is not None:
+                same_color = color_strip == scene_strip
+                coverage[start:stop][(alpha > 0) & same_color] = 255
             scene[start:stop] = blended_strip
 
 
@@ -1337,6 +1378,19 @@ class EllipseAnnotator(BaseAnnotator):
                 thickness=self.thickness,
                 lineType=cv2.LINE_4,
             )
+            coverage = _annotation_coverage_for(scene)
+            if coverage is not None:
+                cv2.ellipse(
+                    coverage,
+                    center=center,
+                    axes=(int(width), int(0.35 * width)),
+                    angle=0.0,
+                    startAngle=self.start_angle,
+                    endAngle=self.end_angle,
+                    color=255,
+                    thickness=self.thickness,
+                    lineType=cv2.LINE_4,
+                )
         return scene
 
 
@@ -1437,6 +1491,10 @@ class BoxCornerAnnotator(BaseAnnotator):
                     _color_for_canvas(color.as_bgr(), scene),
                     thickness=self.thickness,
                 )
+                coverage = _annotation_coverage_for(scene)
+                if coverage is not None:
+                    cv2.line(coverage, (x, y), (x_end, y), 255, self.thickness)
+                    cv2.line(coverage, (x, y), (x, y_end), 255, self.thickness)
         return scene
 
 
@@ -1518,6 +1576,9 @@ class CircleAnnotator(BaseAnnotator):
                 color=_color_for_canvas(color.as_bgr(), scene),
                 thickness=self.thickness,
             )
+            coverage = _annotation_coverage_for(scene)
+            if coverage is not None:
+                cv2.circle(coverage, center, int(distance), 255, self.thickness)
 
         return scene
 
@@ -2067,6 +2128,7 @@ class LabelAnnotator(_BaseLabelAnnotator):
         height = y2 - y1
 
         border_radius = min(border_radius, min(width, height) // 2)
+        coverage = _annotation_coverage_for(scene)
 
         if border_radius <= 0:
             # square corners: a single fill rectangle (the common default), rather
@@ -2078,6 +2140,8 @@ class LabelAnnotator(_BaseLabelAnnotator):
                 color=color,
                 thickness=-1,
             )
+            if coverage is not None:
+                cv2.rectangle(coverage, (x1, y1), (x2, y2), 255, -1)
             return scene
 
         rectangle_coordinates = [
@@ -2099,6 +2163,8 @@ class LabelAnnotator(_BaseLabelAnnotator):
                 color=color,
                 thickness=-1,
             )
+            if coverage is not None:
+                cv2.rectangle(coverage, coordinates[0], coordinates[1], 255, -1)
         for center in circle_centers:
             cv2.circle(
                 img=scene,
@@ -2107,6 +2173,8 @@ class LabelAnnotator(_BaseLabelAnnotator):
                 color=color,
                 thickness=-1,
             )
+            if coverage is not None:
+                cv2.circle(coverage, center, border_radius, 255, -1)
         return scene
 
 
@@ -2935,6 +3003,11 @@ class TraceAnnotator(BaseAnnotator):
                     color=_color_for_canvas(color.as_bgr(), scene),
                     thickness=self.thickness,
                 )
+                coverage = _annotation_coverage_for(scene)
+                if coverage is not None:
+                    cv2.polylines(
+                        coverage, [spline_points], False, 255, thickness=self.thickness
+                    )
         return scene
 
 
@@ -3187,6 +3260,10 @@ class HeatMapAnnotator(BaseAnnotator):
         heat_overlay_roi = _match_overlay_to_scene_channels(
             overlay=heat_bgr_roi, roi=scene_roi
         )
+        coverage = _annotation_coverage_for(scene)
+        if coverage is not None and self.opacity > 0:
+            same_color = heat_overlay_roi == scene_roi
+            coverage[hy1:hy2, hx1:hx2][mask2d_roi & same_color] = 255
         # Blend only the active pixels in `mask2d_roi` (exact 1D addWeighted),
         # avoiding full-frame temporary allocations on both OpenCV and fallback.
         blended_pixels = cv2.addWeighted(
@@ -3461,6 +3538,12 @@ class TriangleAnnotator(BaseAnnotator):
             cv2.fillPoly(image, [shifted], bgr)
         else:
             cv2.polylines(image, [shifted], True, bgr, thickness=thickness)
+        coverage = _annotation_coverage_for(image)
+        if coverage is not None:
+            if thickness is None:
+                cv2.fillPoly(coverage, [shifted], 255)
+            else:
+                cv2.polylines(coverage, [shifted], True, 255, thickness=thickness)
 
 
 class RoundBoxAnnotator(BaseAnnotator):
@@ -3586,6 +3669,19 @@ class RoundBoxAnnotator(BaseAnnotator):
                     color=_color_for_canvas(color.as_bgr(), scene),
                     thickness=self.thickness,
                 )
+                coverage = _annotation_coverage_for(scene)
+                if coverage is not None:
+                    cv2.ellipse(
+                        img=coverage,
+                        center=center_coordinates,
+                        axes=(radius, radius),
+                        angle=0,
+                        startAngle=start_angle,
+                        endAngle=end_angle,
+                        color=255,
+                        thickness=self.thickness,
+                    )
+                    cv2.line(coverage, line[0], line[1], 255, self.thickness)
 
         return scene
 
@@ -3722,6 +3818,19 @@ class PercentageBarAnnotator(BaseAnnotator):
                 color=_color_for_canvas(self.border_color.as_bgr(), scene),
                 thickness=self.border_thickness,
             )
+            coverage = _annotation_coverage_for(scene)
+            if coverage is not None:
+                cv2.rectangle(
+                    coverage,
+                    border_coordinates[0],
+                    (
+                        border_coordinates[0][0] + int(border_width * value),
+                        border_coordinates[1][1],
+                    ),
+                    255,
+                    -1,
+                )
+                cv2.rectangle(coverage, *border_coordinates, 255, self.border_thickness)
         return scene
 
     @staticmethod
@@ -3904,6 +4013,9 @@ class CropAnnotator(BaseAnnotator):
                 color=border_color,
                 thickness=self.border_thickness,
             )
+            coverage = _annotation_coverage_for(scene)
+            if coverage is not None:
+                cv2.rectangle(coverage, (x1, y1), (x2, y2), 255, self.border_thickness)
 
         return scene
 
@@ -4020,6 +4132,10 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
         """
         if not isinstance(scene, np.ndarray):
             return scene
+        coverage = _annotation_coverage_for(scene)
+        painted = (
+            scene == self.color.b if coverage is not None and self.opacity > 0 else None
+        )
         # OpenCV's `addWeighted` can only write into a C-ordered overlay, so use C
         # order with OpenCV even for a transposed or Fortran-ordered scene. The NumPy
         # backend blends faster when the overlay keeps the scene's own layout.
@@ -4047,12 +4163,18 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
             ).astype(np.int32)
             for x1, y1, x2, y2 in clipped_xyxy:
                 colored_mask[y1:y2, x1:x2] = scene[y1:y2, x1:x2]
+                if painted is not None:
+                    painted[y1:y2, x1:x2] = False
         else:
             for mask in detections.mask:
                 mask_bool = np.asarray(mask, dtype=bool)
                 colored_mask[mask_bool] = scene[mask_bool]
+                if painted is not None:
+                    painted[mask_bool] = False
 
         np.copyto(scene, colored_mask)
+        if coverage is not None and painted is not None:
+            coverage[painted] = 255
         return scene
 
 
@@ -4179,6 +4301,11 @@ class ComparisonAnnotator:
         )
         color_layer[mask_1] = _color_for_canvas(self.color_1.as_bgr(), scene)
         color_layer[mask_2] = _color_for_canvas(self.color_2.as_bgr(), scene)
+
+        coverage = _annotation_coverage_for(scene)
+        if coverage is not None and self.opacity > 0:
+            union = mask_overlap | mask_1 | mask_2
+            coverage[union & (color_layer == scene)] = 255
 
         if _is_bgra(scene):
             union = mask_overlap | mask_1 | mask_2

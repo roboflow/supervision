@@ -113,8 +113,8 @@ Running a standard detection model on the full image establishes a baseline for 
     with torch.no_grad():
         outputs = model(**inputs)
 
-    width, height = image_slice.size
-    target_size = torch.tensor([[width, height]])
+    width, height = image.size
+    target_size = torch.tensor([[height, width]])
     results = processor.post_process_object_detection(
         outputs=outputs, target_sizes=target_size
     )[0]
@@ -296,7 +296,7 @@ Modifying the input resolution of images before detection can enhance small obje
             outputs = model(**inputs)
 
         width, height = image_slice.size
-        target_size = torch.tensor([[width, height]])
+        target_size = torch.tensor([[height, width]])
         results = processor.post_process_object_detection(
             outputs=outputs, target_sizes=target_size)[0]
         return sv.Detections.from_transformers(results)
@@ -419,7 +419,7 @@ Use `sv.InferenceSlicer` to split a high-resolution image into overlapping tiles
 
 ### Can I use InferenceSlicer with any detection model?
 
-Yes. Wrap any model or converter path that can produce `sv.Detections` in a callback, pass that callback to `sv.InferenceSlicer(callback=...)`, and then call the slicer with your image.
+Yes. Wrap any model or converter path that can produce `sv.Detections` in a callback, pass that callback to `sv.InferenceSlicer(callback=...)`, and then call the slicer with your image. For native oriented-box results, every tile, including empty ones, must report the same `class_heading` map, so use one model for all tiles.
 
 ## Author
 

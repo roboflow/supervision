@@ -814,8 +814,11 @@ def mask_to_rle(
 
     Produces RLE in the COCO format used by ``pycocotools``: pixels are counted
     in **column-major (Fortran) order** — top-to-bottom within each column,
-    left-to-right across columns. The output is directly compatible with
-    ``pycocotools.mask.decode`` and COCO annotation JSON files.
+    left-to-right across columns. The output is the ``counts`` value of a COCO
+    RLE, not a complete RLE object. To decode it with ``pycocotools``, wrap it as
+    ``{"size": [height, width], "counts": counts}``. Pass that dictionary to
+    ``pycocotools.mask.decode`` when ``compressed=True``; convert uncompressed
+    counts first with ``pycocotools.mask.frPyObjects(rle, height, width)``.
 
     Args:
         mask: 2D binary mask where `True` indicates foreground
