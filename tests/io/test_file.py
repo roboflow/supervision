@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -343,7 +345,15 @@ class TestSaveYamlFile:
             pytest.param(np.uint8(255), 255, id="numpy-unsigned-integer"),
             pytest.param(np.float32(0.5), 0.5, id="numpy-float"),
             pytest.param(np.longdouble(1.5), 1.5, id="numpy-longdouble"),
+            pytest.param(
+                np.longdouble(np.inf), float("inf"), id="numpy-longdouble-infinity"
+            ),
             pytest.param(np.array([1, 2]), [1, 2], id="numpy-array"),
+            pytest.param(
+                np.array(np.longdouble(1.5)),
+                1.5,
+                id="numpy-zero-dimensional-longdouble-array",
+            ),
             pytest.param(
                 np.array([[0.5, 1.5]], dtype=np.float32),
                 [[0.5, 1.5]],
@@ -369,6 +379,39 @@ class TestSaveYamlFile:
         assert result == expected
         assert type(result) is type(expected)
 
+    @pytest.mark.skipif(
+        np.finfo(np.longdouble).max <= np.finfo(np.float64).max,
+        reason="np.longdouble has the float64 range on this platform",
+    )
+    @pytest.mark.parametrize(
+        "make_value",
+        [
+            pytest.param(
+                lambda: np.longdouble(np.finfo(np.float64).max) * 4,
+                id="beyond-float-range",
+            ),
+            pytest.param(
+                lambda: np.longdouble(np.nextafter(0.0, 1.0)) / 4,
+                id="rounds-to-zero",
+            ),
+            pytest.param(
+                lambda: np.array(np.longdouble(np.nextafter(0.0, 1.0)) / 4),
+                id="zero-dimensional-rounds-to-zero",
+            ),
+        ],
+    )
+    def test_keeps_longdouble_outside_float_range(
+        self, tmp_path: Path, make_value: Callable[[], Any]
+    ) -> None:
+        """A finite nonzero long double is written neither as infinity nor as zero."""
+        file_path = tmp_path / "data.yaml"
+        value = make_value()
+
+        save_yaml_file({"value": value}, file_path)
+
+        text = file_path.read_text(encoding="utf-8")
+        assert yaml.unsafe_load(text)["value"] == value
+
     def test_saves_numpy_integer_keys_as_plain_integers(self, tmp_path: Path) -> None:
         """NumPy integer keys, as in a YOLO `names` mapping, stay integer keys."""
         file_path = tmp_path / "data.yaml"
@@ -377,6 +420,17 @@ class TestSaveYamlFile:
         save_yaml_file(data, file_path)
 
         assert read_yaml_file(file_path) == {"names": {0: "cat", 1: "dog"}}
+
+
+def test_import_succeeds_when_numpy_raises_on_every_float_error() -> None:
+    """Importing the package keeps working under a strict caller error policy."""
+    code = "import numpy as np; np.seterr(all='raise'); import supervision"
+
+    completed = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+    )
+
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_numpy_yaml_dumper_writes_values_a_safe_loader_reads() -> None:

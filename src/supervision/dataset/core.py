@@ -700,8 +700,9 @@ class DetectionDataset(BaseDataset):
             image_path: Path of the image file. It must not already be in the dataset.
             annotation: Detections for the image. Its `class_id` values index
                 :attr:`~supervision.dataset.core.DetectionDataset.classes`. They are
-                optional here, but YOLO, COCO and Pascal VOC export require them
-                for non-empty annotations.
+                optional here, but COCO and Pascal VOC export require them for
+                non-empty annotations, and YOLO export for every detection it
+                writes; by default it skips crowd detections before checking.
 
         Raises:
             ValueError: If `image_path` is already in the dataset, or if
@@ -936,7 +937,9 @@ class DetectionDataset(BaseDataset):
 
         Label files are matched by image filename without the extension. When
         images such as `frame.jpg` and `frame.png` share a nonempty label file,
-        loading warns and still applies the labels to both images.
+        loading warns and still applies the labels to both images. The warning needs
+        the device and inode number of the label file, so it is skipped where the
+        filesystem reports inode `0` or cannot read the file status.
 
         Args:
             images_directory_path: The path to the

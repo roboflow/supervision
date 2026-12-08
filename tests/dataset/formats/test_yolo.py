@@ -1,9 +1,13 @@
+import os
 import re
+import stat
+import sys
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import numpy as np
 import pytest
@@ -25,7 +29,7 @@ from supervision.dataset.formats.yolo import (
 )
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
-from supervision.io.file import read_yaml_file
+from supervision.io.file import _read_txt_lines, read_yaml_file
 from tests.dataset.formats.helpers import (
     interleaved_paths,
     list_files_in_order,
@@ -1235,6 +1239,14 @@ def test_detections_to_yolo_annotations_raises_for_non_integer_class_id() -> Non
 
 _BOX_LABEL = "0 0.5 0.5 0.4 0.4\n"
 
+#: A second box label, distinct from `_BOX_LABEL`.
+_SECOND_BOX_LABEL = "0 0.2 0.2 0.2 0.2\n"
+
+#: Windows refuses to remove a file that is open, so the race cannot happen there.
+_SKIP_OPEN_FILE_REMOVAL = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows cannot remove a file that is open"
+)
+
 
 def _write_labelled_images(
     root: Path,
@@ -1256,6 +1268,92 @@ def _load_labelled_images(root: Path) -> DetectionDataset:
     return DetectionDataset.from_yolo(
         str(root / "images"), str(root / "labels"), str(root / "data.yaml")
     )
+
+
+def _keep_label_files(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Leave the label files, and what the filesystem reports for them, as written."""
+
+
+def _change_second_label_after_read(
+    monkeypatch: pytest.MonkeyPatch, labels: Path, relink_to_first: bool
+) -> None:
+    """Give `second.txt` its own box, then remove or relink it right after reading.
+
+    The change lands between reading the lines and identifying the file, so a loader
+    that identified the label by its path would fail or take it for `first.txt`.
+    """
+    (labels / "second.txt").write_text(_SECOND_BOX_LABEL, encoding="utf-8")
+
+    def read_then_change(file: TextIO, skip_empty: bool = False) -> list[str]:
+        """Read the lines of `file`, then change `second.txt` while it is open."""
+        lines = _read_txt_lines(file, skip_empty=skip_empty)
+        if Path(file.name).name == "second.txt":
+            (labels / "second.txt").unlink()
+            if relink_to_first:
+                (labels / "second.txt").hardlink_to(labels / "first.txt")
+        return lines
+
+    monkeypatch.setattr(
+        "supervision.dataset.formats.yolo._read_txt_lines", read_then_change
+    )
+
+
+def _with_zero_inode(
+    stat_function: Callable[..., os.stat_result],
+) -> Callable[..., os.stat_result]:
+    """Wrap a stat function so that it reports inode 0."""
+
+    def stat_without_inode(*args: Any, **kwargs: Any) -> os.stat_result:
+        """Return the real file status with its inode number cleared."""
+        fields = list(stat_function(*args, **kwargs))
+        fields[stat.ST_INO] = 0
+        return os.stat_result(fields)
+
+    return stat_without_inode
+
+
+def _report_zero_inodes(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Report inode 0 for every file, which `st_ino` allows when it has no file ID."""
+    for name in ("stat", "fstat"):
+        monkeypatch.setattr(os, name, _with_zero_inode(getattr(os, name)))
+
+
+class _OsWithoutFstat:
+    """Stand-in for the `os` module whose `fstat` fails and whose rest is real."""
+
+    def __getattr__(self, name: str) -> Any:
+        """Return the real `os` attribute for everything but `fstat`."""
+        return getattr(os, name)
+
+    @staticmethod
+    def fstat(fd: int) -> os.stat_result:
+        """Raise the error of a handle whose status cannot be read."""
+        raise OSError(f"cannot read the status of file descriptor {fd}")
+
+
+def _fail_fstat(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Make the YOLO loader's `os.fstat` fail, as on a filesystem without file status.
+
+    Only the loader's `os` is replaced: other code in the process, such as the test
+    runner, may call `os.fstat` while the test runs and must keep working.
+    """
+    monkeypatch.setattr("supervision.dataset.formats.yolo.os", _OsWithoutFstat())
+
+
+class _OsWithOneInode(_OsWithoutFstat):
+    """Stand-in for the `os` module whose `fstat` reports one inode for every file."""
+
+    @staticmethod
+    def fstat(fd: int) -> os.stat_result:
+        """Return the real file status with a fixed inode number."""
+        fields = list(os.fstat(fd))
+        fields[stat.ST_INO] = 1
+        return os.stat_result(fields)
+
+
+def _recycle_inodes(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Give both labels one identity, as when a removed label's inode is reused."""
+    monkeypatch.setattr("supervision.dataset.formats.yolo.os", _OsWithOneInode())
 
 
 class TestSharedYoloLabels:
@@ -1308,23 +1406,53 @@ class TestSharedYoloLabels:
             1,
         ]
 
+    @pytest.mark.parametrize(
+        ("change_labels", "second_xyxy"),
+        [
+            pytest.param(_keep_label_files, [[30, 30, 70, 70]], id="unchanged"),
+            pytest.param(
+                partial(_change_second_label_after_read, relink_to_first=False),
+                [[10, 10, 30, 30]],
+                id="second-removed-after-read",
+                marks=_SKIP_OPEN_FILE_REMOVAL,
+            ),
+            pytest.param(
+                partial(_change_second_label_after_read, relink_to_first=True),
+                [[10, 10, 30, 30]],
+                id="second-relinked-to-first-after-read",
+                marks=_SKIP_OPEN_FILE_REMOVAL,
+            ),
+            pytest.param(_report_zero_inodes, [[30, 30, 70, 70]], id="zero-inode"),
+            pytest.param(_fail_fstat, [[30, 30, 70, 70]], id="status-unavailable"),
+            pytest.param(_recycle_inodes, [[30, 30, 70, 70]], id="recycled-inode"),
+        ],
+    )
     def test_does_not_warn_for_distinct_label_files(
-        self, tmp_path: Path, recwarn: pytest.WarningsRecorder
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        recwarn: pytest.WarningsRecorder,
+        change_labels: Callable[[pytest.MonkeyPatch, Path], None],
+        second_xyxy: list[list[int]],
     ) -> None:
-        """Keep separate label files separate even when their contents match."""
+        """Keep matching labels apart, even if changed after read or unidentifiable."""
         _write_labelled_images(
             tmp_path,
             {"first.jpg": (100, 100), "second.png": (100, 100)},
             labels=("first.txt", "second.txt"),
         )
+        change_labels(monkeypatch, tmp_path / "labels")
 
         dataset = _load_labelled_images(tmp_path)
 
+        images = tmp_path / "images"
         assert not recwarn
-        assert [len(annotation) for annotation in dataset.annotations.values()] == [
-            1,
-            1,
-        ]
+        np.testing.assert_allclose(
+            dataset.annotations[str(images / "first.jpg")].xyxy, [[30, 30, 70, 70]]
+        )
+        np.testing.assert_allclose(
+            dataset.annotations[str(images / "second.png")].xyxy, second_xyxy
+        )
 
     def test_warns_and_keeps_both_annotations(self, tmp_path: Path) -> None:
         """Warn when two images load one label file and keep their annotations."""
