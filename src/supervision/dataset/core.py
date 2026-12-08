@@ -21,6 +21,7 @@ from supervision.classification.core import Classifications
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.dataset.formats.coco import (
     _load_coco_annotations,
+    _validate_coco_starting_ids,
     save_coco_annotations,
 )
 from supervision.dataset.formats.coco import (
@@ -1239,6 +1240,13 @@ class DetectionDataset(BaseDataset):
                 LabelMe ``.json`` files should be saved.
                 If not provided, annotations will not be saved.
 
+        Raises:
+            ValueError: If two image paths share the same basename (when
+                images_directory_path is set) or the same stem (when
+                annotations_directory_path is set), which would cause one
+                output file to overwrite another. Nothing is written in that
+                case.
+
         Examples:
             ```python
             import supervision as sv
@@ -1251,6 +1259,14 @@ class DetectionDataset(BaseDataset):
             )
             ```
         """
+        # Check the annotation names before copying any image, as as_yolo and
+        # as_pascal_voc do, so a collision does not leave a partial export behind.
+        if annotations_directory_path is not None:
+            check_no_basename_collisions(
+                image_paths=self.image_paths,
+                key=lambda image_path: f"{Path(image_path).stem}.json",
+                output_kind="LabelMe annotation",
+            )
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self, images_directory_path=images_directory_path
@@ -1524,6 +1540,12 @@ class DetectionDataset(BaseDataset):
             ``None`` (images-only export) the starting ids are returned
             unchanged so chaining still composes.
 
+        Raises:
+            ValueError: If two image paths share the same basename, or if
+                ``annotations_path`` is set and ``starting_image_id`` or
+                ``starting_annotation_id`` is below ``1``. Nothing is written
+                in that case.
+
         Example:
             ```python
             # Exporting train, valid, and test splits with non-colliding ids
@@ -1546,6 +1568,13 @@ class DetectionDataset(BaseDataset):
             )  # return value not needed — no further split
             ```
         """
+        # Reject invalid ids before copying any image, so the error does not
+        # leave a partial export behind.
+        if annotations_path is not None:
+            _validate_coco_starting_ids(
+                starting_image_id=starting_image_id,
+                starting_annotation_id=starting_annotation_id,
+            )
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self,
