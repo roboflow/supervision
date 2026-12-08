@@ -700,9 +700,7 @@ class TestVertexLabelAnnotator:
                 _float32_key_points([[[np.nan, np.nan], [50.0, 50.0]]]),
                 id="finite-neighbour-of-non-finite",
             ),
-            # With `visible` set, the zero-coordinate sentinel branch never runs (it
-            # is an `elif` on `visible is None`), so this pins that the finiteness
-            # check still applies on its own and is not bypassed alongside it.
+            # Pins that the finiteness check still applies when `visible` is set.
             pytest.param(
                 _float32_key_points(
                     [[[np.nan, np.nan], [50.0, 50.0]]], visible=[[True, True]]
@@ -722,6 +720,25 @@ class TestVertexLabelAnnotator:
         annotator = sv.VertexLabelAnnotator()
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert not np.array_equal(result, scene)
+
+    @pytest.mark.parametrize(
+        "visible",
+        [
+            pytest.param([[True, True]], id="visible-true"),
+            pytest.param(None, id="visible-none"),
+        ],
+    )
+    def test_origin_vertex_label_skipped(
+        self, scene: np.ndarray, visible: list[list[bool]] | None
+    ) -> None:
+        """A label is drawn for the point at (50, 50) but not for the one at [0, 0]."""
+        key_points = _float32_key_points([[[0.0, 0.0], [50.0, 50.0]]], visible=visible)
+        annotator = sv.VertexLabelAnnotator()
+
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        assert not result[:20, :20].any()
+        assert result[40:60, 40:60].any()
 
     @pytest.mark.parametrize(
         ("labels", "points_count", "class_id", "expected"),
