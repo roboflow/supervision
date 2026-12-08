@@ -227,9 +227,10 @@ def test_resize_image_for_opencv_image() -> None:
     )
 
     # then
-    assert np.allclose(result, expected_result), (
+    assert result.shape == expected_result.shape, (
         "Expected output shape to be (w, h): (1024, 768)"
     )
+    assert np.allclose(result, expected_result)
 
 
 def test_resize_image_for_pillow_image() -> None:
