@@ -802,7 +802,10 @@ class TestDrawTouchedRegion:
         scene = np.full((30, 40, 3), 100, dtype=np.uint8)
         filled = scene.copy()
         fill_reference(filled)
-        expected = cv2.addWeighted(filled, opacity, scene, 1 - opacity, 0)
+        # Blend in place like the drawing code: at an extreme opacity OpenCV rounds
+        # the last pixels differently when the destination is a separate array.
+        expected = scene.copy()
+        cv2.addWeighted(filled, opacity, expected, 1 - opacity, 0, dst=expected)
 
         # when
         draw(scene, opacity)

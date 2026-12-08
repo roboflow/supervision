@@ -15,7 +15,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
-- **Video and utilities**: Without OpenCV, boolean images are now saved as 0 and 255 instead of 0 and 1, matching OpenCV 5.1. This affects boolean arrays written through `sv.ImageSink` or dataset export; pass `array.astype(np.uint8)` to keep 0 and 1.
+- **Video and utilities**: Without OpenCV, boolean images are now saved as 0 and 255 instead of 0 and 1, matching OpenCV 5.1. This affects boolean arrays written through `sv.ImageSink` or dataset export; pass `array.astype(np.uint8)` to keep 0 and 1. ([#3207](https://github.com/roboflow/supervision/pull/3207))
 
 - **Masks and key points**: `resize_masks` preserves exact whole-number resized dimensions using integer arithmetic, so the longest axis reaches the requested limit. Masks with a zero-sized spatial axis now raise `ValueError`. ([#3167](https://github.com/roboflow/supervision/pull/3167))
 
