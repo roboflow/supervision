@@ -1337,7 +1337,8 @@ class Detections:
             import requests
             import supervision as sv
 
-            image = open(input, "rb").read()
+            with open("<SOURCE_IMAGE_PATH>", "rb") as image_file:
+                image = image_file.read()
 
             endpoint = "https://.cognitiveservices.azure.com/"
             subscription_key = ""
@@ -1348,7 +1349,7 @@ class Detections:
              }
 
             response = requests.post(endpoint,
-                headers=self.headers,
+                headers=headers,
                 data=image
              ).json()
 
