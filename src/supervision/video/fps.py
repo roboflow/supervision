@@ -27,17 +27,16 @@ class FPSMonitor:
             OverflowError: If the sample size is outside the Python index range.
 
         Examples:
-            ```python
-            import supervision as sv
+            ```pycon
+            >>> import supervision as sv
+            >>> fps_monitor = sv.FPSMonitor()
+            >>> # Tick once per processed frame, for example while iterating over
+            >>> # `sv.get_video_frames_generator(source_path=...)`.
+            >>> for _ in range(3):
+            ...     fps_monitor.tick()
+            >>> fps_monitor.fps >= 0.0
+            True
 
-            frames_generator = sv.get_video_frames_generator(
-                source_path="<SOURCE_FILE_PATH>")
-            fps_monitor = sv.FPSMonitor()
-
-            for frame in frames_generator:
-                # your processing code here
-                fps_monitor.tick()
-                fps = fps_monitor.fps
             ```
         """
         self.all_timestamps: deque[float] = deque(maxlen=sample_size)

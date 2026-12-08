@@ -74,7 +74,8 @@ These supplement [CONTRIBUTING.md](.github/CONTRIBUTING.md) — covering gaps or
 - Use `# doctest: +ELLIPSIS` for floats that vary by platform.
 - Seed any RNG before calling it.
 - Never assert `dict` or `set` iteration order.
-- No network or filesystem access outside `supervision/assets/`.
+- No network access. Read and write files only inside a `tempfile` directory or file, or `supervision/assets/`.
+- An example that needs no optional extra, external data, network or device must be a `pycon` doctest, not a `python` block ([CONTRIBUTING.md §Doctests](.github/CONTRIBUTING.md#doctests)).
 
 **⚠ Test structure** — agents frequently fail here; read [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#tests) carefully: AAA structure, class grouping (a class needs two or more tests; a lone test is a plain function), extend or parametrize an existing test before writing a new one, module-level imports unless the test depends on a local one, repeated case-building in a private helper or fixture, bare simple parametrized values, `pytest.param(..., id="semantic-slug")` for compound or unclear cases (never parallel `ids`), one-line docstring per test.
 

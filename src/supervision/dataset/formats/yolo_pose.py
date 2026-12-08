@@ -838,15 +838,21 @@ def save_pose_data_yaml(
         flip_idx: Optional keypoint index permutation for flip augmentation.
 
     Example:
-        ```python
-        import supervision as sv
+        ```pycon
+        >>> import tempfile
+        >>> import supervision as sv
+        >>> import yaml
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     sv.dataset.formats.yolo_pose.save_pose_data_yaml(
+        ...         data_yaml_path=f"{tmp}/data.yaml",
+        ...         classes=["person"],
+        ...         keypoint_count=17,
+        ...         value_dim=3,
+        ...     )
+        ...     data = yaml.safe_load(Path(tmp, "data.yaml").read_text())
+        >>> data["names"], data["kpt_shape"]
+        (['person'], [17, 3])
 
-        sv.dataset.formats.yolo_pose.save_pose_data_yaml(
-            data_yaml_path="dataset/data.yaml",
-            classes=["person"],
-            keypoint_count=17,
-            value_dim=3,
-        )
         ```
     """
     data: dict[str, object] = {
