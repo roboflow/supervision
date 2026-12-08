@@ -277,14 +277,14 @@ class KeyPoints:
         DETECTION_MODEL_ID = "PekingU/rtdetr_r50vd_coco_o365"
 
         detection_processor = AutoProcessor.from_pretrained(DETECTION_MODEL_ID, use_fast=True)
-        detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID, device_map=DEVICE)
+        detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID, device_map=device)
 
-        inputs = detection_processor(images=frame, return_tensors="pt").to(DEVICE)
+        inputs = detection_processor(images=image, return_tensors="pt").to(device)
 
         with torch.no_grad():
             outputs = detection_model(**inputs)
 
-        target_size = torch.tensor([(frame.height, frame.width)])
+        target_size = torch.tensor([(image.height, image.width)])
         results = detection_processor.post_process_object_detection(
             outputs, target_sizes=target_size, threshold=0.3)
 
@@ -295,9 +295,9 @@ class KeyPoints:
 
         pose_estimation_processor = AutoProcessor.from_pretrained(POSE_ESTIMATION_MODEL_ID)
         pose_estimation_model = VitPoseForPoseEstimation.from_pretrained(
-            POSE_ESTIMATION_MODEL_ID, device_map=DEVICE)
+            POSE_ESTIMATION_MODEL_ID, device_map=device)
 
-        inputs = pose_estimation_processor(frame, boxes=[boxes], return_tensors="pt").to(DEVICE)
+        inputs = pose_estimation_processor(image, boxes=[boxes], return_tensors="pt").to(device)
 
         with torch.no_grad():
             outputs = pose_estimation_model(**inputs)
@@ -1042,12 +1042,12 @@ class KeyPoints:
             detection_processor = AutoProcessor.from_pretrained(DETECTION_MODEL_ID, use_fast=True)
             detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID, device_map=device)
 
-            inputs = detection_processor(images=frame, return_tensors="pt").to(device)
+            inputs = detection_processor(images=image, return_tensors="pt").to(device)
 
             with torch.no_grad():
                 outputs = detection_model(**inputs)
 
-            target_size = torch.tensor([(frame.height, frame.width)])
+            target_size = torch.tensor([(image.height, image.width)])
             results = detection_processor.post_process_object_detection(
                 outputs, target_sizes=target_size, threshold=0.3)
 
@@ -1060,7 +1060,7 @@ class KeyPoints:
             pose_estimation_model = VitPoseForPoseEstimation.from_pretrained(
                 POSE_ESTIMATION_MODEL_ID, device_map=device)
 
-            inputs = pose_estimation_processor(frame, boxes=[boxes], return_tensors="pt").to(device)
+            inputs = pose_estimation_processor(image, boxes=[boxes], return_tensors="pt").to(device)
 
             with torch.no_grad():
                 outputs = pose_estimation_model(**inputs)
@@ -1514,7 +1514,7 @@ class KeyPoints:
             from ultralytics import YOLO
 
             image = cv2.imread("<SOURCE_IMAGE_PATH>")
-            model = YOLO('yolov8s.pt')
+            model = YOLO('yolov8s-pose.pt')
 
             result = model(image)[0]
             key_points = sv.KeyPoints.from_ultralytics(result)
