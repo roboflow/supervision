@@ -722,7 +722,7 @@ class _RaisesOnCompare:
 def test_metadata_values_equal_returns_verdict_without_raising(
     value_a: Any, value_b: Any, expected: bool
 ) -> None:
-    """Every value pair yields a boolean verdict instead of propagating an error."""
+    """Return a boolean verdict even on TypeError, ValueError or RuntimeError."""
     assert metadata_values_equal(value_a, value_b) is expected
 
 

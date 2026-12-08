@@ -74,9 +74,10 @@ These supplement [CONTRIBUTING.md](.github/CONTRIBUTING.md) — covering gaps or
 - Use `# doctest: +ELLIPSIS` for floats that vary by platform.
 - Seed any RNG before calling it.
 - Never assert `dict` or `set` iteration order.
-- No network or filesystem access outside `supervision/assets/`.
+- No network access. Read and write files only inside a `tempfile` directory or file, or `supervision/assets/`.
+- An example that needs no optional extra, external data, network or device must be a `pycon` doctest, not a `python` block ([CONTRIBUTING.md §Doctests](.github/CONTRIBUTING.md#doctests)).
 
-**⚠ Test structure** — agents frequently fail here; read [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#tests) carefully: AAA structure, class grouping (a class needs two or more tests; a lone test is a plain function), bare simple parametrized values, `pytest.param(..., id="semantic-slug")` for compound or unclear cases (never parallel `ids`), one-line docstring per test.
+**⚠ Test structure** — agents frequently fail here; read [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#tests) carefully: AAA structure, class grouping (a class needs two or more tests; a lone test is a plain function), extend or parametrize an existing test before writing a new one, module-level imports unless the test depends on a local one, repeated case-building in a private helper or fixture, bare simple parametrized values, `pytest.param(..., id="semantic-slug")` for compound or unclear cases (never parallel `ids`), one-line docstring per test.
 
 **Reference parity tests** — follow [CONTRIBUTING.md §Reference parity tests](.github/CONTRIBUTING.md#reference-parity-tests): evaluate the live reference package on the same inputs, and keep it in development dependencies only.
 
@@ -94,7 +95,7 @@ ______________________________________________________________________
 
 **Minimum window**: deprecated APIs must remain for at least **3 minor releases** before removal. Example: deprecated in `0.29.0` → removed in `0.32.0`.
 
-- Moved or renamed module: leave a file at the old path that imports the public names from the new modules, lists them in `__all__` and calls `deprecate.deprecated_module` with `stream=_DEPRECATION_WARNING_STREAM` (a module that splits across several new modules also passes a `message_template` naming them); the plain imports and `__all__` keep the names typed
+- Moved or renamed module: leave a file at the old path that imports the public names from the replacement modules, lists them in `__all__` and calls `deprecate.deprecated_module` with `stream=_DEPRECATION_WARNING_STREAM` and `target=` set to the new module, so the warning names it (a module that splits across several new modules passes a `message_template` naming them instead). The plain imports and `__all__` keep the names typed.
 - Module with no new home: `supervision.utils.internal.warn_deprecated` in the deprecated module's own `__init__.py`
 - Parameter renamed (old→new): `supervision.utils.internal.deprecated_parameter` decorator
 - Public function, method, or class: `@deprecated` from `pydeprecate`

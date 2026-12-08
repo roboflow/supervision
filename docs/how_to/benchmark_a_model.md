@@ -403,10 +403,23 @@ Here, predictions in purple are targets (ground truth), and predictions in teal 
 
 ## Visual Benchmarking
 
-To inspect where a model succeeds and fails, pass `save_directory_path` to `sv.ConfusionMatrix.benchmark(...)`. For every dataset image it writes a 2x2 result grid — `Ground Truth`, `True Positives`, `False Positives`, and `False Negatives` panels — directly into that directory, reusing the original image filenames. This makes it easy to skim through per-image outcomes alongside the aggregate confusion matrix.
+To inspect where a model succeeds and fails, pass `save_directory_path` to `sv.ConfusionMatrix.benchmark(...)`. For every dataset image it writes a 2x2 result grid — `Ground Truth`, `True Positives`, `False Positives`, and `False Negatives` panels — directly into that directory, reusing the original image filenames. This makes it easy to skim through per-image outcomes alongside the aggregate confusion matrix. The callback below uses the RF-DETR model and class mappings from the preceding example.
 
 ```python
+import numpy as np
 import supervision as sv
+
+
+def callback(image: np.ndarray) -> sv.Detections:
+    """Predict instances and remap them to the dataset's classes."""
+    predictions = model.predict(image[:, :, ::-1], threshold=0.0)
+    remap_classes(
+        detections=predictions,
+        class_ids_from_to={18: 0},
+        class_names_from_to={"dog": "Corgi"},
+    )
+    return predictions[np.isin(predictions.class_id, np.arange(len(test_set.classes)))]
+
 
 confusion_matrix = sv.ConfusionMatrix.benchmark(
     dataset=test_set,

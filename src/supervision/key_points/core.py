@@ -277,14 +277,14 @@ class KeyPoints:
         DETECTION_MODEL_ID = "PekingU/rtdetr_r50vd_coco_o365"
 
         detection_processor = AutoProcessor.from_pretrained(DETECTION_MODEL_ID, use_fast=True)
-        detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID, device_map=DEVICE)
+        detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID, device_map=device)
 
-        inputs = detection_processor(images=frame, return_tensors="pt").to(DEVICE)
+        inputs = detection_processor(images=image, return_tensors="pt").to(device)
 
         with torch.no_grad():
             outputs = detection_model(**inputs)
 
-        target_size = torch.tensor([(frame.height, frame.width)])
+        target_size = torch.tensor([(image.height, image.width)])
         results = detection_processor.post_process_object_detection(
             outputs, target_sizes=target_size, threshold=0.3)
 
@@ -295,9 +295,9 @@ class KeyPoints:
 
         pose_estimation_processor = AutoProcessor.from_pretrained(POSE_ESTIMATION_MODEL_ID)
         pose_estimation_model = VitPoseForPoseEstimation.from_pretrained(
-            POSE_ESTIMATION_MODEL_ID, device_map=DEVICE)
+            POSE_ESTIMATION_MODEL_ID, device_map=device)
 
-        inputs = pose_estimation_processor(frame, boxes=[boxes], return_tensors="pt").to(DEVICE)
+        inputs = pose_estimation_processor(image, boxes=[boxes], return_tensors="pt").to(device)
 
         with torch.no_grad():
             outputs = pose_estimation_model(**inputs)
@@ -1042,12 +1042,12 @@ class KeyPoints:
             detection_processor = AutoProcessor.from_pretrained(DETECTION_MODEL_ID, use_fast=True)
             detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID, device_map=device)
 
-            inputs = detection_processor(images=frame, return_tensors="pt").to(device)
+            inputs = detection_processor(images=image, return_tensors="pt").to(device)
 
             with torch.no_grad():
                 outputs = detection_model(**inputs)
 
-            target_size = torch.tensor([(frame.height, frame.width)])
+            target_size = torch.tensor([(image.height, image.width)])
             results = detection_processor.post_process_object_detection(
                 outputs, target_sizes=target_size, threshold=0.3)
 
@@ -1060,7 +1060,7 @@ class KeyPoints:
             pose_estimation_model = VitPoseForPoseEstimation.from_pretrained(
                 POSE_ESTIMATION_MODEL_ID, device_map=device)
 
-            inputs = pose_estimation_processor(frame, boxes=[boxes], return_tensors="pt").to(device)
+            inputs = pose_estimation_processor(image, boxes=[boxes], return_tensors="pt").to(device)
 
             with torch.no_grad():
                 outputs = pose_estimation_model(**inputs)
@@ -1514,7 +1514,7 @@ class KeyPoints:
             from ultralytics import YOLO
 
             image = cv2.imread("<SOURCE_IMAGE_PATH>")
-            model = YOLO('yolov8s.pt')
+            model = YOLO('yolov8s-pose.pt')
 
             result = model(image)[0]
             key_points = sv.KeyPoints.from_ultralytics(result)
@@ -1718,7 +1718,9 @@ class KeyPoints:
             data=data,
         )
 
-    def _usable_mask(self) -> npt.NDArray[np.bool_]:
+    def _usable_mask(
+        self, indices: npt.NDArray[np.intp] | None = None
+    ) -> npt.NDArray[np.bool_]:
         """Return the ``(n, m)`` mask of key points whose x/y position can be used.
 
         A key point is usable when its x/y coordinates are finite, are not exactly
@@ -1728,12 +1730,19 @@ class KeyPoints:
         ignored. :meth:`~supervision.key_points.core.KeyPoints.with_nms`,
         :meth:`~supervision.key_points.core.KeyPoints.as_detections` and
         :func:`~supervision.key_points.angles.joint_angles` share this rule.
+
+        When ``indices`` is provided, check only the selected key points.
         """
         xy = self.xy[..., :2]
+        visible = self.visible
+        if indices is not None:
+            xy = xy[:, indices, :]
+            if visible is not None:
+                visible = visible[:, indices]
         not_missing = ~np.all(xy == 0, axis=-1)
         usable: npt.NDArray[np.bool_] = not_missing & np.isfinite(xy).all(axis=-1)
-        if self.visible is not None:
-            usable &= self.visible.astype(bool)
+        if visible is not None:
+            usable &= visible.astype(bool)
         return usable
 
     def with_nms(
@@ -1933,10 +1942,9 @@ class KeyPoints:
             return detections.select(np.zeros(count, dtype=bool))
 
         xy = self.xy[..., :2]
-        valid = self._usable_mask()  # (N, M)
+        valid = self._usable_mask(indices)  # (N, M)
         if indices is not None:
             xy = xy[:, indices, :]
-            valid = valid[:, indices]
         has_valid = cast(npt.NDArray[np.bool_], valid.any(axis=1))  # (N,)
 
         x, y = xy[:, :, 0], xy[:, :, 1]

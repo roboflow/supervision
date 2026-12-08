@@ -2,6 +2,7 @@
 
 from deprecate import deprecated_module
 
+from supervision.detection.overlap import nms as _target
 from supervision.detection.overlap.nms import (
     FusionBoxWeights,
     box_non_max_merge,
@@ -33,6 +34,7 @@ __all__ = [
 
 deprecated_module(
     __name__,
+    target=_target,
     deprecated_in="0.33.0",
     remove_in="0.36.0",
     stream=_DEPRECATION_WARNING_STREAM,

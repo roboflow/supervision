@@ -71,7 +71,7 @@ dependencies = [
   "pyyaml>=5.3",
   "requests>=2.26",
   "scipy>=1.10",
-  "tqdm>=4.62.3"
+  "tqdm>=4.62.3",
 ]
 optional-dependencies.coco = [
   "pycocotools>=2.0.11",
@@ -116,7 +116,7 @@ docs = [
   "mkdocs-git-revision-date-localized-plugin>=1.2.4",
   "mkdocs-jupyter>=0.24.3",
   "mkdocs-material[imaging]>=9.7",
-  "mkdocs-redirects>=1.2.2,<1.2.3",
+  "mkdocs-redirects>=1.2.2,<1.2.4",
   "mkdocstrings>=1,<1.1",
   "mkdocstrings-python>=2,<3",
 ]

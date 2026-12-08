@@ -703,8 +703,9 @@ class Detections:
                 `segmentation`, or a `torch.Tensor` holding a segmentation map
                 where values represent class IDs.
             id2label: A dictionary mapping class IDs to labels, typically part of
-                the `transformers` model configuration. If provided, the resulting
-                dictionary will include class names.
+                the `transformers` model configuration. When provided, detections
+                with numeric class IDs get class names. Zero-shot results take names
+                from `text_labels`, and class-agnostic results get none.
 
         Returns:
             A new Detections object.
@@ -909,6 +910,9 @@ class Detections:
                 `class_heading` or fails native oriented-box validation. For a
                 validation failure, the warning includes the original error and
                 the response will raise `ValueError` from `0.36.0`.
+                When every native prediction carries `tracker_id`, the values must
+                be integral numbers within the int64 range. Native validation
+                rejects booleans, fractions and strings as tracker IDs.
 
         Example:
             ```python
@@ -1333,7 +1337,8 @@ class Detections:
             import requests
             import supervision as sv
 
-            image = open(input, "rb").read()
+            with open("<SOURCE_IMAGE_PATH>", "rb") as image_file:
+                image = image_file.read()
 
             endpoint = "https://.cognitiveservices.azure.com/"
             subscription_key = ""
@@ -1344,7 +1349,7 @@ class Detections:
              }
 
             response = requests.post(endpoint,
-                headers=self.headers,
+                headers=headers,
                 data=image
              ).json()
 
@@ -2363,30 +2368,29 @@ class Detections:
 
         Compact mask merge example:
 
-            ```python
-            import numpy as np
-            import supervision as sv
-            from supervision.detection.shapes.compact_mask import CompactMask
+            ```pycon
+            >>> import supervision as sv
+            >>> H, W = 720, 1280
+            >>> masks_a = np.zeros((2, H, W), dtype=bool)
+            >>> masks_a[0, 100:200, 100:300] = True
+            >>> xyxy_a = np.array([[100., 100., 299., 199.], [400., 300., 600., 500.]])
+            >>> cm_a = CompactMask.from_dense(masks_a, xyxy_a, image_shape=(H, W))
+            >>> det_compact = sv.Detections(
+            ...     xyxy=xyxy_a, mask=cm_a, class_id=np.array([0, 1])
+            ... )
+            >>> masks_b = np.zeros((1, H, W), dtype=bool)
+            >>> masks_b[0, 50:100, 50:150] = True
+            >>> xyxy_b = np.array([[50., 50., 149., 99.]])
+            >>> det_dense = sv.Detections(
+            ...     xyxy=xyxy_b, mask=masks_b, class_id=np.array([2])
+            ... )
+            >>> # Dense mask is converted to CompactMask; no (N, H, W) stack allocated.
+            >>> merged = sv.Detections.merge([det_compact, det_dense])
+            >>> isinstance(merged.mask, CompactMask)
+            True
+            >>> len(merged)
+            3
 
-            H, W = 720, 1280
-            masks_a = np.zeros((2, H, W), dtype=bool)
-            masks_a[0, 100:200, 100:300] = True
-            xyxy_a = np.array([[100., 100., 299., 199.], [400., 300., 600., 500.]])
-            cm_a = CompactMask.from_dense(masks_a, xyxy_a, image_shape=(H, W))
-
-            det_compact = sv.Detections(
-                xyxy=xyxy_a, mask=cm_a, class_id=np.array([0, 1])
-            )
-
-            masks_b = np.zeros((1, H, W), dtype=bool)
-            masks_b[0, 50:100, 50:150] = True
-            xyxy_b = np.array([[50., 50., 149., 99.]])
-            det_dense = sv.Detections(xyxy=xyxy_b, mask=masks_b, class_id=np.array([2]))
-
-            # Dense mask is converted to CompactMask; no (N, H, W) stack allocated.
-            merged = sv.Detections.merge([det_compact, det_dense])
-            assert isinstance(merged.mask, CompactMask)
-            assert len(merged) == 3
             ```
         """
         detections_list = [
@@ -3511,8 +3515,9 @@ class Detections:
             overlap_on: Geometry to measure overlap on: `"box"` uses the
                 oriented box when `data["xyxyxyxy"]` is present and the
                 axis-aligned box otherwise, ignoring masks for overlap (the
-                masks of a merge group are still unioned); `"mask"` uses the
-                masks. `None` (default) picks the richest geometry present:
+                masks of a merge group are still unioned except for native
+                Inference OBBs, as described in the note below). `"mask"` uses
+                the masks. `None` (default) picks the richest geometry present:
                 mask, then oriented box, then box.
 
         Returns:
@@ -3534,7 +3539,7 @@ class Detections:
             Groups of size 1 keep the original OBB unchanged.
             Native Inference OBBs (`data["native_obb"]`) instead retain the exact
             highest-confidence contributor, including its ordered geometry,
-            front, confidence and identity. Equal-confidence ties keep one
+            front, mask, confidence and identity. Equal-confidence ties keep one
             tied contributor unchanged; which one is not guaranteed. Opposite
             fronts can localize the same footprint; this policy
             selects one observed front and does not assert directional agreement.
@@ -3718,6 +3723,8 @@ class Detections:
         `class_id` into one array would give, widened to at least float32; a
         float32 input with `class_agnostic=True` therefore stays float32 and
         integer boxes become floating point.
+        Axis-aligned boxes whose areas or pairwise area sums overflow `float64`
+        are unsupported for box fusion and can produce unreliable overlap scores.
 
         To fuse the output of several models or test-time augmentation passes, use
         :meth:`~supervision.detection.core.Detections.fuse`, which labels each
@@ -3855,7 +3862,7 @@ class Detections:
             ...     class_id=np.array([0, 0]),
             ... )
             >>> ensemble = sv.Detections.merge([model_a, model_b])
-            >>> fused = ensemble.with_fusion(num_models=2)
+            >>> fused = ensemble.with_fusion(num_models=2, sources=[0, 1, 1])
             >>> fused.confidence.round(2).tolist()
             [0.85, 0.35]
 

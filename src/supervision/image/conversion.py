@@ -1,6 +1,8 @@
 import functools
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, TypeVar, cast
 
 import numpy as np
@@ -13,6 +15,93 @@ from supervision.image.types import ImageType, _is_bgra
 F = TypeVar("F", bound=Callable[..., Any])
 
 _PALETTE_MATCH_BATCH_SIZE = 4096
+_ANNOTATION_COVERAGE: ContextVar[
+    tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]] | None
+] = ContextVar("annotation_coverage", default=None)
+
+
+def _annotation_coverage_for(
+    image: npt.NDArray[np.uint8],
+) -> npt.NDArray[np.uint8] | None:
+    """Return the active coverage view corresponding to a grayscale scene or view."""
+    active = _ANNOTATION_COVERAGE.get()
+    if active is None or image.ndim != 2 or image.dtype != np.uint8:
+        return None
+    original, coverage = active
+    if not np.shares_memory(image, original):
+        return None
+    # The source and coverage are contiguous uint8 arrays with identical layouts,
+    # so a shared scene view maps to the same offset and strides in the mask.
+    offset = image.ctypes.data - original.ctypes.data
+    return cast(
+        npt.NDArray[np.uint8],
+        np.ndarray(
+            image.shape,
+            dtype=np.uint8,
+            buffer=coverage,
+            offset=offset,
+            strides=image.strides,
+        ),
+    )
+
+
+@contextmanager
+def _annotation_coverage_for_copy(
+    original: npt.NDArray[Any], copied: npt.NDArray[Any]
+) -> Iterator[None]:
+    """Transfer recorded paint coverage from a temporary copy to its scene view."""
+    coverage = _annotation_coverage_for(original)
+    if coverage is None:
+        yield
+        return
+    copied_coverage = np.zeros(copied.shape, dtype=np.uint8)
+    token = _ANNOTATION_COVERAGE.set((copied, copied_coverage))
+    try:
+        yield
+        coverage |= copied_coverage
+    finally:
+        _ANNOTATION_COVERAGE.reset(token)
+
+
+def mark_annotation_coverage(
+    scene: npt.NDArray[np.uint8],
+    mask: npt.NDArray[np.bool_] | npt.NDArray[np.uint8],
+) -> None:
+    """Record pixels painted by custom drawing on a Pillow ``La`` scene.
+
+    Custom annotators that draw directly with OpenCV can call this after drawing
+    to make matching-luminance pixels visible. Pass the original scene array or
+    a view of it, and mark only pixels actually painted. Outside an active
+    ``La`` annotation this function leaves the scene unchanged.
+
+    Args:
+        scene: Scene array, or a view of the array passed to the annotator.
+        mask: Boolean or uint8 mask with the scene's height and width. Nonzero
+            pixels identify the painted footprint.
+
+    Raises:
+        ValueError: If the mask shape or dtype does not match the contract.
+
+    Example:
+        ```pycon
+        >>> import supervision as sv
+        >>> # Inside an annotator, `scene` is the array passed by its decorator.
+        >>> # A plain array stands in here, so the final call changes nothing.
+        >>> scene = np.zeros((20, 20, 3), dtype=np.uint8)
+        >>> footprint = np.zeros(scene.shape[:2], dtype=np.uint8)
+        >>> result = cv2.circle(scene, (10, 10), 3, 0, -1)
+        >>> result = cv2.circle(footprint, (10, 10), 3, 255, -1)
+        >>> sv.mark_annotation_coverage(scene, footprint)
+
+        ```
+    """
+    if mask.shape != scene.shape[:2] or mask.dtype not in (np.bool_, np.uint8):
+        raise ValueError(
+            "Coverage mask must match the scene size and be bool or uint8."
+        )
+    coverage = _annotation_coverage_for(scene)
+    if coverage is not None:
+        coverage[mask != 0] = 255
 
 
 def ensure_cv2_image_for_class_method(
@@ -23,9 +112,12 @@ def ensure_cv2_image_for_class_method(
     and converts back when annotation is complete.
 
     Assumes the annotators modify the scene in-place. A Pillow scene is updated in
-    place and only the pixels the annotator drew change. On a palette scene (modes
-    `P` and `PA`), RGB palettes add drawn colors in opaque slots unused by untouched
-    pixels; RGBA palettes and colors without a free slot use the nearest opaque entry.
+    place and only the pixels the annotator drew change. In `RGBA` and `LA` scenes,
+    only pixels whose colour changes are written back and made opaque. A transparent
+    pixel stays transparent if its hidden colour matches the drawn colour.
+    On a palette scene (modes `P` and `PA`), RGB palettes add drawn colors in opaque
+    slots unused by untouched pixels; RGBA palettes and colors without a free slot
+    use the nearest opaque entry.
 
     Raises:
         TypeError: If `scene` is not a `numpy.ndarray` or `PIL.Image.Image`.
@@ -63,8 +155,19 @@ def _annotate_on_cv2_image(annotate_func: F, copy_views: bool) -> F:
         if isinstance(scene, Image.Image):
             scene_np = pillow_to_cv2(scene)
             original_np = scene_np.copy()
-            annotated_np = annotate_func(self, scene_np, *args, **kwargs)
-            _paste_annotated_pixels(scene, original_np, annotated_np)
+            coverage = (
+                np.zeros(scene_np.shape[:2], dtype=np.uint8)
+                if scene.mode == "La"
+                else None
+            )
+            token = _ANNOTATION_COVERAGE.set(
+                (scene_np, coverage) if coverage is not None else None
+            )
+            try:
+                annotated_np = annotate_func(self, scene_np, *args, **kwargs)
+            finally:
+                _ANNOTATION_COVERAGE.reset(token)
+            _paste_annotated_pixels(scene, original_np, annotated_np, coverage)
             return scene
 
         raise TypeError(f"Unsupported image type: {type(scene)}")
@@ -119,7 +222,9 @@ def _draw_into_scene(
     # contract for slices, flips and transposes. `copy()` always makes positive
     # strides; `np.ascontiguousarray` returns a one-pixel wide flip unchanged
     # because NumPy already treats it as contiguous.
-    scene[...] = draw(scene.copy())
+    copied = scene.copy()
+    with _annotation_coverage_for_copy(scene, copied):
+        scene[...] = draw(copied)
     return scene
 
 
@@ -166,8 +271,9 @@ def _draw_into_region(
     _reject_overlapping_pixels(scene)
     # `copy()` rather than `np.ascontiguousarray`, as in `_draw_into_scene`.
     patch = destination.copy()
-    draw(patch, (x_min, y_min))
-    destination[...] = patch
+    with _annotation_coverage_for_copy(destination, patch):
+        draw(patch, (x_min, y_min))
+        destination[...] = patch
 
 
 def _reject_overlapping_pixels(scene: npt.NDArray[Any]) -> None:
@@ -234,6 +340,7 @@ def _paste_annotated_pixels(
     scene: Image.Image,
     original: npt.NDArray[np.uint8],
     annotated: npt.NDArray[np.uint8],
+    coverage: npt.NDArray[np.uint8] | None = None,
 ) -> None:
     """Write the pixels an annotator changed back into the Pillow scene in place.
 
@@ -247,6 +354,7 @@ def _paste_annotated_pixels(
         scene: Pillow image the annotator was called with, updated in place.
         original: 8-bit copy of `scene` taken before annotation.
         annotated: The same copy after annotation.
+        coverage: Optional pixels known to have been painted even if unchanged.
     """
     if annotated.shape != original.shape:
         scene.paste(cv2_to_pillow(annotated))
@@ -255,6 +363,8 @@ def _paste_annotated_pixels(
     changed = annotated != original
     if changed.ndim == 3:
         changed = changed.any(axis=2)
+    if coverage is not None:
+        changed |= coverage.astype(bool)
     if not changed.any():
         return
 
@@ -264,6 +374,10 @@ def _paste_annotated_pixels(
         patch = Image.fromarray(annotated.astype(np.int32) * 257)
     elif scene.mode in ("P", "PA"):
         patch = _palette_index_patch(scene, annotated, changed)
+    elif scene.mode == "La":
+        # Pillow cannot convert the grayscale patch to premultiplied `La` directly,
+        # so `paste` would raise; `LA` is a mode it can take the rest of the way.
+        patch = cv2_to_pillow(annotated).convert("LA")
     else:
         patch = cv2_to_pillow(annotated)
     scene.paste(patch, mask=Image.fromarray(changed))
@@ -466,13 +580,15 @@ _SINGLE_CHANNEL_MODES = frozenset({"L", "1", "LA", "La", "F"})
 def pillow_to_cv2(image: Image.Image) -> npt.NDArray[np.uint8]:
     """Converts Pillow image into OpenCV image, handling RGB -> BGR conversion.
 
-    Every Pillow mode is reduced to the 8-bit layout OpenCV would hand back for the
-    same picture: an `(H, W)` grayscale array for single-channel modes and an
-    `(H, W, 3)` BGR array for everything else. Palette images are expanded to RGB so
+    Every Pillow mode is reduced to an 8-bit layout: an `(H, W)` grayscale array for
+    single-channel modes and an `(H, W, 3)` BGR array for everything else. When
+    `cv2.imread` reads a grayscale file with its default flags, it returns those
+    pixel values in three equal channels. Palette images are expanded to RGB so
     palette indices are resolved to their actual colors, and CMYK ink values are
     converted to color instead of being read as RGB plus an extra channel. Alpha is
-    dropped, matching `cv2.imread` with its default flags, so RGBA becomes BGR and
-    LA becomes grayscale. A 1-bit image becomes `0` and `255`. An integer image
+    dropped, as `cv2.imread` drops it with its default flags, so RGBA becomes BGR and
+    LA becomes grayscale. A premultiplied `La` image is converted to `LA` first, which
+    undoes the premultiplication. A 1-bit image becomes `0` and `255`. An integer image
     deeper than 8 bits (`I;16` and its endian variants, or the signed 32-bit `I`) is
     clipped to the 16-bit range and keeps its high byte, as `cv2.imread` does when
     it reads a 16-bit PNG as 8-bit. A 32-bit float image is clipped to `0`-`255`
@@ -511,6 +627,10 @@ def pillow_to_cv2(image: Image.Image) -> npt.NDArray[np.uint8]:
     if image.mode in _SINGLE_CHANNEL_MODES:
         # Annotators draw into the returned array, so hand back a writable copy
         # rather than the read-only view `np.asarray` makes of a Pillow buffer.
+        if image.mode == "La":
+            # Pillow cannot convert premultiplied `La` to `L` directly; going
+            # through `LA` first restores the luminance the alpha was multiplied into.
+            image = image.convert("LA")
         if image.mode != "L":
             return np.array(image.convert("L"), dtype=np.uint8)
         return np.array(values, dtype=np.uint8)

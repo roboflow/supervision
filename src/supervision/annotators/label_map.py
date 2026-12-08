@@ -20,10 +20,10 @@ class LabelMapAnnotator:
     """Colours a dense class-id map over an image, one palette colour per class.
 
     A semantic segmentation model labels every pixel with a class id. This annotator
-    paints that `(H, W)` map directly through a colour lookup table, so it holds one
-    array the size of the image instead of one mask per class, which is what
-    :class:`~supervision.annotators.core.MaskAnnotator` draws from
-    :class:`~supervision.detection.core.Detections`.
+    paints that `(H, W)` map directly through a colour lookup table, so it builds no
+    mask per class, only a few temporary arrays the size of the image.
+    When :class:`~supervision.detection.core.Detections` holds one mask per class,
+    :class:`~supervision.annotators.core.MaskAnnotator` draws those masks.
 
     Class `i` takes palette colour `i`, wrapping around a palette shorter than the
     class list, as :class:`~supervision.annotators.core.MaskAnnotator` does, so the
@@ -31,15 +31,17 @@ class LabelMapAnnotator:
 
     === "Image"
 
-        ```python
-        import supervision as sv
-        from PIL import Image
+        ```pycon
+        >>> import supervision as sv
+        >>> from PIL import Image
+        >>> image = Image.new("RGB", (4, 4))
+        >>> # (H, W) integer class ids, as a semantic segmentation model returns them
+        >>> label_map = np.zeros((4, 4), dtype=np.int64)
+        >>> label_map_annotator = sv.LabelMapAnnotator(opacity=0.6)
+        >>> annotated_image = label_map_annotator.annotate(image.copy(), label_map)
+        >>> annotated_image.size
+        (4, 4)
 
-        image = Image.open("<SOURCE_IMAGE_PATH>")
-        label_map = ...  # (H, W) integer class ids from a semantic segmentation model
-
-        label_map_annotator = sv.LabelMapAnnotator(opacity=0.6)
-        annotated_image = label_map_annotator.annotate(image.copy(), label_map)
         ```
     """
 
@@ -76,7 +78,9 @@ class LabelMapAnnotator:
 
         Args:
             scene: The image to draw on, a 3-channel `uint8` `numpy.ndarray` (BGR) or
-                a `PIL.Image.Image`. It is drawn on in place.
+                a color `PIL.Image.Image` such as `RGB`, `RGBA` or `P`. Convert a
+                grayscale image (`L`, `LA`, `I;16`) to `RGB` first. It is drawn on in
+                place.
             label_map: Per-pixel class ids, an `(H, W)` integer array or tensor with
                 the scene's height and width.
 

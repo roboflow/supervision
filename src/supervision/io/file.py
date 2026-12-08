@@ -114,6 +114,50 @@ class NumpyJsonEncoder(json.JSONEncoder):
         return super().default(obj)
 
 
+class _NumpyYamlDumper(yaml.Dumper):
+    """YAML dumper that writes common NumPy values as plain YAML values.
+
+    NumPy strings, booleans, integers and real floating-point numbers, and arrays of
+    them, are written as plain YAML values. PyYAML picks a representer by exact type,
+    so without this dumper such a scalar is not written as the ``str``, ``bool``,
+    ``int`` or ``float`` it stands for: it becomes a
+    ``!!python/object/apply:numpy...`` tag, which ``yaml.safe_load`` refuses to read.
+
+    Other NumPy values, such as complex numbers, may still be written with
+    Python-specific tags, which safe loaders reject.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> import yaml
+        >>> from supervision.io.file import _NumpyYamlDumper
+        >>> data = {"names": np.array(["cat", "dog"])}
+        >>> text = yaml.dump(data, Dumper=_NumpyYamlDumper)
+        >>> yaml.safe_load(text)["names"]
+        ['cat', 'dog']
+
+        ```
+    """
+
+    def represent_data(self, data: Any) -> yaml.Node:
+        """Represent the supported NumPy values as their plain Python equivalents."""
+        if isinstance(data, np.ndarray):
+            data = data.tolist()
+        elif isinstance(data, np.generic):
+            # The dtype kind, not the class, decides: `np.timedelta64` subclasses
+            # `np.signedinteger`, and `tolist()` hands `np.longdouble` back unchanged.
+            kind = data.dtype.kind
+            if kind == "U":
+                data = str(data)
+            elif kind == "b":
+                data = bool(data)
+            elif kind in "iu":
+                data = int(data)
+            elif kind == "f":
+                data = float(data)
+        return super().represent_data(data)
+
+
 def list_files_with_extensions(
     directory: str | Path, extensions: Sequence[str] | None = None
 ) -> list[Path]:
@@ -301,9 +345,21 @@ def read_yaml_file(file_path: str | Path) -> dict[str, Any]:
 def save_yaml_file(data: dict[str, Any], file_path: str | Path) -> None:
     """Save a dict to a yaml file.
 
+    NumPy strings, booleans, integers and real floating-point numbers, and arrays of
+    them, are written as plain YAML values that
+    :func:`~supervision.io.file.read_yaml_file` and other safe YAML loaders can
+    read. Other NumPy values, such as complex numbers, may still be written with
+    Python-specific tags, which safe loaders reject.
+
     Args:
         data: dict with unique keys and value as pair.
         file_path: The file path as a string or Path object.
     """
     with open(str(file_path), "w") as outfile:
-        yaml.dump(data, outfile, sort_keys=False, default_flow_style=None)
+        yaml.dump(
+            data,
+            outfile,
+            Dumper=_NumpyYamlDumper,
+            sort_keys=False,
+            default_flow_style=None,
+        )

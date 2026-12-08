@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 import numpy.typing as npt
@@ -14,6 +15,7 @@ from supervision import (
     DetectionDataset,
     Detections,
     KeyPointsDataset,
+    _cv2,
 )
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.utils.internal import SupervisionWarnings
@@ -683,8 +685,8 @@ class TestDetectionDatasetAdd:
             np.array(["person", "dog"]),
         )
 
-    def test_add_without_class_id_stores_no_class_name(self) -> None:
-        """An annotation without class ids is stored with its boxes but no names."""
+    def test_add_without_class_id_generates_no_class_name(self) -> None:
+        """Add() derives no class names for an annotation without class ids."""
         dataset = DetectionDataset.empty(classes=["dog", "person"])
 
         dataset.add("img1.png", _create_detections(xyxy=[[0, 0, 10, 10]]))
@@ -713,6 +715,18 @@ class TestDetectionDatasetAdd:
         annotation.xyxy[0, 0] = 5
 
         assert dataset.annotations["img1.png"].xyxy[0, 0] == 0
+
+    def test_add_raises_for_uncopyable_metadata(self) -> None:
+        """Uncopyable annotation metadata raises and leaves the dataset empty."""
+        dataset = DetectionDataset.empty(classes=["a"])
+        annotation = _create_detections(xyxy=[[0, 0, 1, 1]], class_id=[0])
+        annotation.metadata["lock"] = Lock()
+
+        with pytest.raises(TypeError):
+            dataset.add("img1.png", annotation)
+
+        assert len(dataset) == 0
+        assert dataset.annotations == {}
 
     def test_add_rejects_duplicate_image_path(self) -> None:
         """An image path already in the dataset raises and leaves it unchanged."""
@@ -1305,8 +1319,6 @@ class TestClassificationDatasetExportCollisions:
 
     def test_allows_same_basename_in_different_classes(self, tmp_path: Path) -> None:
         """Distinct class directories preserve both images with a shared basename."""
-        from supervision import _cv2
-
         paths = ["first/image.png", "second/image.png"]
         images = {
             p: np.full((4, 4, 3), i * 255, dtype=np.uint8) for i, p in enumerate(paths)
@@ -1346,8 +1358,6 @@ class TestClassificationDatasetImageWrites:
 
     def test_writes_in_memory_pixels(self, tmp_path: Path) -> None:
         """A successful export keeps the image in its class directory unchanged."""
-        from supervision import _cv2
-
         image = np.full((4, 4, 3), 127, dtype=np.uint8)
         dataset = ClassificationDataset(
             classes=["cat"],
@@ -1366,8 +1376,6 @@ class TestClassificationDatasetFolderRoundTrip:
 
     def _make_folder_tree(self, root: Path) -> None:
         """Write a tiny 2-class folder structure under root."""
-        from supervision import _cv2
-
         for cls_name, colour in [("cats", 0), ("dogs", 128)]:
             cls_dir = root / cls_name
             cls_dir.mkdir(parents=True)

@@ -692,18 +692,24 @@ class DetectionDataset(BaseDataset):
 
         The image is not read: like the rest of the dataset, it is loaded lazily from
         `image_path` when accessed or exported, so the file must exist by then. The
-        dataset stores an independent copy of `annotation` and fills in class names
-        only when `annotation.class_id` is not `None`.
+        dataset stores a deep copy (`copy.deepcopy`) of `annotation`, as the
+        constructor does, and fills in class names only when `annotation.class_id`
+        is not `None`.
 
         Args:
             image_path: Path of the image file. It must not already be in the dataset.
             annotation: Detections for the image. Its `class_id` values index
-                :attr:`~supervision.dataset.core.DetectionDataset.classes`.
+                :attr:`~supervision.dataset.core.DetectionDataset.classes`. They are
+                optional here, but YOLO, COCO and Pascal VOC export require them
+                for non-empty annotations.
 
         Raises:
             ValueError: If `image_path` is already in the dataset, or if
                 `annotation` has a non-integer `class_id` or one outside the range
                 of `classes`.
+            TypeError: If `annotation` holds a `data` or `metadata` value that
+                `copy.deepcopy` cannot copy, such as a `threading.Lock`. The dataset
+                is left unchanged.
 
         Examples:
             ```pycon
@@ -786,13 +792,13 @@ class DetectionDataset(BaseDataset):
             annotations_directory_path: The path to
                 the directory where the annotations in PASCAL VOC format should be
                 saved. If not provided, annotations will not be saved.
-            min_image_area_percentage: The minimum percentage of
-                detection area relative to
-                the image area for a detection to be included.
+            min_image_area_percentage: Minimum area of each mask contour, relative
+                to the mask's height times width. This limit is skipped when the
+                mask yields just one valid contour.
                 Argument is used only for segmentation datasets.
-            max_image_area_percentage: The maximum percentage
-                of detection area relative to
-                the image area for a detection to be included.
+            max_image_area_percentage: Maximum area of each mask contour, relative
+                to the mask's height times width. Parts are filtered one by one, so
+                an object written with several parts can exceed this limit in total.
                 Argument is used only for segmentation datasets.
             approximation_percentage: The percentage of
                 polygon points to be removed from the input polygon,
@@ -927,6 +933,10 @@ class DetectionDataset(BaseDataset):
         Images load in sorted path order, so `image_paths` and seeded
         :meth:`~supervision.dataset.core.DetectionDataset.split` results do not
         depend on the order in which the filesystem lists files.
+
+        Label files are matched by image filename without the extension. When
+        images such as `frame.jpg` and `frame.png` share a nonempty label file,
+        loading warns and still applies the labels to both images.
 
         Args:
             images_directory_path: The path to the
@@ -1230,15 +1240,29 @@ class DetectionDataset(BaseDataset):
                 If not provided, annotations will not be saved.
 
         Examples:
-            ```python
-            import supervision as sv
+            ```pycon
+            >>> import tempfile
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     image_path = str(Path(tmp) / "dog.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     detections = sv.Detections(
+            ...         xyxy=np.array([[1, 1, 5, 5]]), class_id=np.array([0])
+            ...     )
+            ...     ds = sv.DetectionDataset(
+            ...         classes=["dog"],
+            ...         images=[image_path],
+            ...         annotations={image_path: detections},
+            ...     )
+            ...     ds.as_labelme(
+            ...         images_directory_path=f"{tmp}/images",
+            ...         annotations_directory_path=f"{tmp}/annotations",
+            ...     )
+            ...     names = [path.name for path in Path(tmp, "annotations").iterdir()]
+            ...     print(sorted(names))
+            ['dog.json']
 
-            ds = sv.DetectionDataset(...)
-
-            ds.as_labelme(
-                images_directory_path="<IMAGES_DIRECTORY_PATH>",
-                annotations_directory_path="<ANNOTATIONS_DIRECTORY_PATH>",
-            )
             ```
         """
         if images_directory_path is not None:
@@ -1325,14 +1349,28 @@ class DetectionDataset(BaseDataset):
             None. Side-effects only: writes images and/or annotation file.
 
         Examples:
-            ```python
-            import supervision as sv
+            ```pycon
+            >>> import tempfile
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     image_path = str(Path(tmp) / "dog.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     detections = sv.Detections(
+            ...         xyxy=np.array([[1, 1, 5, 5]]), class_id=np.array([0])
+            ...     )
+            ...     ds = sv.DetectionDataset(
+            ...         classes=["dog"],
+            ...         images=[image_path],
+            ...         annotations={image_path: detections},
+            ...     )
+            ...     ds.as_createml(
+            ...         images_directory_path=f"{tmp}/images",
+            ...         annotations_path=f"{tmp}/annotations.json",
+            ...     )
+            ...     print(Path(tmp, "annotations.json").is_file())
+            True
 
-            ds = sv.DetectionDataset(classes=["dog"], images=[], annotations={})
-            ds.as_createml(
-                images_directory_path="/tmp/images",
-                annotations_path="/tmp/annotations.json",
-            )
             ```
         """
         if images_directory_path is not None:
@@ -1515,25 +1553,42 @@ class DetectionDataset(BaseDataset):
             unchanged so chaining still composes.
 
         Example:
-            ```python
-            # Exporting train, valid, and test splits with non-colliding ids
-            # so the three annotation files can later be merged into one COCO.
-            next_image_id, next_annotation_id = train_ds.as_coco(
-                images_directory_path="out/train/images",
-                annotations_path="out/train/annotations.json",
-            )
-            next_image_id, next_annotation_id = valid_ds.as_coco(
-                images_directory_path="out/valid/images",
-                annotations_path="out/valid/annotations.json",
-                starting_image_id=next_image_id,
-                starting_annotation_id=next_annotation_id,
-            )
-            _, _ = test_ds.as_coco(
-                images_directory_path="out/test/images",
-                annotations_path="out/test/annotations.json",
-                starting_image_id=next_image_id,
-                starting_annotation_id=next_annotation_id,
-            )  # return value not needed — no further split
+            ```pycon
+            >>> import tempfile
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> def make_split(root: str, name: str) -> sv.DetectionDataset:
+            ...     image_path = str(Path(root) / f"{name}.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     detections = sv.Detections(
+            ...         xyxy=np.array([[1, 1, 5, 5]]), class_id=np.array([0])
+            ...     )
+            ...     annotations = {image_path: detections}
+            ...     return sv.DetectionDataset(["dog"], [image_path], annotations)
+            >>> # Exporting train, valid, and test splits with non-colliding ids
+            >>> # so the three annotation files can later be merged into one COCO.
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     train_ds = make_split(tmp, "train")
+            ...     next_image_id, next_annotation_id = train_ds.as_coco(
+            ...         images_directory_path=f"{tmp}/out/train/images",
+            ...         annotations_path=f"{tmp}/out/train/annotations.json",
+            ...     )
+            ...     valid_ds = make_split(tmp, "valid")
+            ...     next_image_id, next_annotation_id = valid_ds.as_coco(
+            ...         images_directory_path=f"{tmp}/out/valid/images",
+            ...         annotations_path=f"{tmp}/out/valid/annotations.json",
+            ...         starting_image_id=next_image_id,
+            ...         starting_annotation_id=next_annotation_id,
+            ...     )
+            ...     last_ids = make_split(tmp, "test").as_coco(
+            ...         images_directory_path=f"{tmp}/out/test/images",
+            ...         annotations_path=f"{tmp}/out/test/annotations.json",
+            ...         starting_image_id=next_image_id,
+            ...         starting_annotation_id=next_annotation_id,
+            ...     )
+            >>> last_ids
+            (4, 4)
+
             ```
         """
         if images_directory_path is not None:
@@ -2042,14 +2097,30 @@ class KeyPointsDataset(BaseDataset):
                 non-empty annotation carries a negative visibility value.
 
         Examples:
-            ```python
-            import supervision as sv
+            ```pycon
+            >>> import tempfile
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     image_path = str(Path(tmp) / "person.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     key_points = sv.KeyPoints(
+            ...         xy=np.array([[[2.0, 2.0], [8.0, 8.0]]]), class_id=np.array([0])
+            ...     )
+            ...     ds = sv.KeyPointsDataset(
+            ...         classes=["person"],
+            ...         images=[image_path],
+            ...         annotations={image_path: key_points},
+            ...         keypoint_count=2,
+            ...     )
+            ...     ds.as_yolo(
+            ...         images_directory_path=f"{tmp}/images",
+            ...         annotations_directory_path=f"{tmp}/labels",
+            ...         data_yaml_path=f"{tmp}/data.yaml",
+            ...     )
+            ...     print(sorted(path.name for path in Path(tmp, "labels").iterdir()))
+            ['person.txt']
 
-            ds.as_yolo(
-                images_directory_path="<IMAGES_DIRECTORY_PATH>",
-                annotations_directory_path="<ANNOTATIONS_DIRECTORY_PATH>",
-                data_yaml_path="<DATA_YAML_PATH>",
-            )
             ```
         """
         export_dataset = self

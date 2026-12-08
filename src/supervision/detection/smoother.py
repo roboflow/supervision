@@ -344,6 +344,10 @@ class DetectionsSmoother:
             The merged smoothed detections. Masks and oriented-box corners are each
             included only when every returned track has the corresponding field.
 
+        Raises:
+            ValueError: If the most recent detections for the included tracks have
+                different metadata keys or conflicting values for the same key.
+
         Example:
             ```pycon
             >>> import supervision as sv

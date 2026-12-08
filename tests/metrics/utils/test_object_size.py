@@ -135,6 +135,66 @@ def test_size_category_avoids_overflow_and_precision_loss(
     )
 
 
+class TestFloatingBoxSizeCategory:
+    @pytest.mark.skipif(
+        np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+        reason="longdouble has no additional precision",
+    )
+    def test_wide_float_preserves_box_extent(self) -> None:
+        """Classify a small extent at a large offset using its original precision."""
+        origin = np.longdouble(2**53)
+        xyxy = np.array([[origin, 0, origin + 1, 1024]], dtype=np.longdouble)
+
+        result = get_bbox_size_category(xyxy)
+
+        np.testing.assert_array_equal(result, [ObjectSizeCategory.MEDIUM.value])
+
+    @pytest.mark.parametrize(
+        ("xyxy", "expected"),
+        [
+            pytest.param(
+                np.array([[0, 0, 32.03125, 31.96875]], dtype=np.float16),
+                ObjectSizeCategory.SMALL,
+                id="float16-just-below-medium",
+            ),
+            pytest.param(
+                np.array([[0, 0, 96.0625, 95.9375]], dtype=np.float16),
+                ObjectSizeCategory.MEDIUM,
+                id="float16-just-below-large",
+            ),
+            pytest.param(
+                np.array([[0, 0, 32.00390625, 31.99609375]], dtype=np.float32),
+                ObjectSizeCategory.SMALL,
+                id="float32-just-below-medium",
+            ),
+            # area 90000 exceeds the float16 maximum of 65504
+            pytest.param(
+                np.array([[0, 0, 300, 300]], dtype=np.float16),
+                ObjectSizeCategory.LARGE,
+                id="float16-area-past-dtype-maximum",
+            ),
+        ],
+    )
+    def test_box_is_sized_from_exact_area(
+        self, xyxy: np.ndarray, expected: ObjectSizeCategory
+    ) -> None:
+        """Dtype rounding or overflow of the area must not change the category."""
+        with np.errstate(over="raise"):
+            result = get_bbox_size_category(xyxy)
+
+        np.testing.assert_array_equal(result, [expected.value])
+
+    def test_detection_just_below_medium_is_sized_as_small(self) -> None:
+        """A float16 detection whose box area is just below 32 * 32 is small."""
+        detections = Detections(
+            xyxy=np.array([[0, 0, 32.03125, 31.96875]], dtype=np.float16)
+        )
+
+        result = get_detection_size_category(detections, MetricTarget.BOXES)
+
+        np.testing.assert_array_equal(result, [ObjectSizeCategory.SMALL.value])
+
+
 @pytest.mark.parametrize(
     ("detections", "metric_target", "expected_category"),
     [

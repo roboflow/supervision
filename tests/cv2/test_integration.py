@@ -15,8 +15,8 @@ from types import ModuleType
 import numpy as np
 import pytest
 
-from supervision import _cv2
-from supervision._cv2._image import _add_weighted, _flip
+from supervision import ClassificationDataset, Classifications, _cv2
+from supervision._cv2._image import _add_weighted, _flip, _imwrite
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SOURCE_ROOT = PROJECT_ROOT / "src" / "supervision"
@@ -227,9 +227,6 @@ def test_folder_export_writes_jpeg_images(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, channels: int
 ) -> None:
     """Export JPEGs for grayscale channel axes and BGRA dataset images."""
-    from supervision import ClassificationDataset, Classifications
-    from supervision._cv2._image import _imwrite
-
     image = np.full((8, 10, channels), 120, dtype=np.uint8)
     dataset = ClassificationDataset(
         classes=["object"],

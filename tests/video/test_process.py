@@ -72,6 +72,28 @@ def test_process_video_success(dummy_video_path: str, tmp_path: Path) -> None:
     assert os.path.exists(target_path)
 
 
+@pytest.mark.parametrize("alias", ["same-path", "symlink", "hard-link"])
+def test_process_video_rejects_output_alias_of_source(
+    dummy_video_path: str, tmp_path: Path, alias: str
+) -> None:
+    """Reject an output path that points to the input without changing the video."""
+    source = Path(dummy_video_path)
+    target = source if alias == "same-path" else tmp_path / "alias.mp4"
+    try:
+        if alias == "symlink":
+            target.symlink_to(source)
+        elif alias == "hard-link":
+            target.hardlink_to(source)
+    except OSError as exc:
+        pytest.skip(f"Cannot create a {alias}: {exc}")
+    original = source.read_bytes()
+
+    with pytest.raises(ValueError, match="source_path and target_path"):
+        process_video(str(source), str(target), lambda frame, _: frame)
+
+    assert source.read_bytes() == original
+
+
 def test_process_video_exception_with_small_buffer(
     dummy_video_path: str, tmp_path: Path
 ) -> None:
@@ -1102,21 +1124,41 @@ def test_process_video_waits_for_delayed_writer_failure_before_releasing_sink(
     assert not release_overlapped_write[0]
 
 
-def test_process_video_rejects_callback_returning_none(
-    dummy_video_path: str, tmp_path: Path
+@pytest.mark.parametrize(
+    ("callback", "error", "match"),
+    [
+        # used to hang forever
+        pytest.param(
+            lambda frame, index: None,
+            TypeError,
+            "returned None for frame 0",
+            id="returns-none",
+        ),
+        # used to produce an empty file
+        pytest.param(
+            lambda frame, index: frame[:, :320],
+            RuntimeError,
+            r"must have shape \(480, 640, 3\)",
+            id="returns-cropped-frame",
+        ),
+    ],
+)
+def test_process_video_rejects_unusable_callback_frame(
+    dummy_video_path: str,
+    tmp_path: Path,
+    callback: Callable[[npt.NDArray[np.uint8], int], npt.NDArray[np.uint8]],
+    error: type[Exception],
+    match: str,
 ) -> None:
-    """A callback returning None raises TypeError instead of hanging forever."""
-    target_path = str(tmp_path / "target_callback_none.mp4")
+    """A callback returning no frame or a cropped one fails the run."""
+    target_path = str(tmp_path / "target.mp4")
 
-    with pytest.raises(TypeError, match="returned None for frame 0"):
+    with pytest.raises(error, match=match):
         _run_process_video_with_deadline(
             deadline_seconds=30,
             source_path=dummy_video_path,
             target_path=target_path,
-            callback=cast(
-                Callable[[npt.NDArray[np.uint8], int], npt.NDArray[np.uint8]],
-                lambda frame, index: None,
-            ),
+            callback=callback,
             writer_buffer=1,
         )
 

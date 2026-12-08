@@ -308,10 +308,11 @@ def _rows_with_open_cluster(
     The overlaps of all rows with all clusters are computed per cluster in one call.
     After a yielded row has joined, only the column of its cluster is computed again,
     because no other cluster has moved. A row that can join nothing at its turn is
-    skipped, exactly as when every row is matched one by one. Refreshing a column
-    costs more than it saves when most rows join, so the iterator falls back to
-    visiting every remaining row once the refreshes have cost more than the rows
-    skipped so far by a quarter of the cost of matching the whole tail.
+    skipped, exactly as when every row is matched one by one. Every cached visit
+    counts toward the budget for scanning the remaining rows, even if the caller
+    rejects the candidate. The iterator falls back to visiting every remaining
+    row once cache work exceeds the savings from skipped rows plus a quarter of
+    the cost of matching the whole tail.
 
     Args:
         rows: The remaining rows, in visit order.
@@ -366,7 +367,7 @@ def _rows_with_open_cluster(
     position = 0
     # Costs are in row-cluster pairs: one call matches a row against every cluster.
     row_cost = _SEEDED_SHORTCUT_CALL_PAIRS + cluster_count
-    # What the refreshes may still cost: an allowance, plus every skipped match.
+    # What the cache may still cost: an allowance, plus every skipped match.
     credit = len(rows) * row_cost // 4
     while position < len(rows):
         waiting = open_counts[position:] > 0
@@ -378,14 +379,14 @@ def _rows_with_open_cluster(
         row = rows[position]
         yield row
         position += 1
+        credit -= _SEEDED_SHORTCUT_CALL_PAIRS + len(rows) - position
+        if credit < 0:
+            yield from rows[position:]
+            return
         # A cached candidate can be rejected by the ordinary matcher, for
         # example when argmax selects an overlap that overflowed to NaN.
         cluster = int(row_clusters[row])
         if cluster >= 0 and position < len(rows):
-            credit -= _SEEDED_SHORTCUT_CALL_PAIRS + len(rows) - position
-            if credit < 0:
-                yield from rows[position:]
-                return
             update(cluster, position)
 
 
@@ -607,6 +608,7 @@ def _fuse_single_class_boxes(
     back at the end. Sums of finite scores near the float64 limit therefore stay
     finite. When coordinate sums can overflow or scaling can underflow a
     positive score, exact arithmetic accumulates coordinates until division.
+    Boxes whose areas overflow float64 are unsupported.
 
     Args:
         boxes: Boxes of a single class, shape `(n, 4)` in `[x1, y1, x2, y2]`
@@ -660,7 +662,15 @@ def _fuse_single_class_boxes(
         source_in_cluster = None
     else:
         _, source_codes = np.unique(sources, return_inverse=True)
-        source_in_cluster = np.zeros((box_count, source_codes.max() + 1), dtype=bool)
+        source_count = int(source_codes.max()) + 1
+        if source_count == box_count:
+            source_in_cluster = None
+        else:
+            # Only seedable rows can open clusters.
+            cluster_capacity = (
+                box_count if can_seed is None else int(np.count_nonzero(can_seed))
+            )
+            source_in_cluster = np.zeros((cluster_capacity, source_count), dtype=bool)
     limits = np.finfo(np.float64)
     # A box's weight is its score times its source factor (the factor is 1 without
     # source weights), so the smallest effective weight drives the range check.
@@ -1230,7 +1240,15 @@ def _fuse_single_class_oriented_boxes(
         source_in_cluster = None
     else:
         _, source_codes = np.unique(sources, return_inverse=True)
-        source_in_cluster = np.zeros((box_count, source_codes.max() + 1), dtype=bool)
+        source_count = int(source_codes.max()) + 1
+        if source_count == box_count:
+            source_in_cluster = None
+        else:
+            # Only seedable rows can open clusters.
+            cluster_capacity = (
+                box_count if can_seed is None else int(np.count_nonzero(can_seed))
+            )
+            source_in_cluster = np.zeros((cluster_capacity, source_count), dtype=bool)
 
     # Like the axis-aligned kernel, the visit is sequential because every box is
     # matched against fused boxes that earlier boxes have already moved.

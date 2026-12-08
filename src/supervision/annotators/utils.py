@@ -1,4 +1,5 @@
 import re
+import string
 import textwrap
 from collections.abc import Iterator
 from enum import Enum
@@ -722,13 +723,12 @@ def hex_to_rgba(hex_color: str) -> tuple[int, int, int, int]:
         hex_color += "FF"  # default full opacity
     if len(hex_color) != 8:
         raise ValueError(f"Invalid hex color format: {hex_color}")
-    try:
-        r = int(hex_color[0:2], 16)
-        g = int(hex_color[2:4], 16)
-        b = int(hex_color[4:6], 16)
-        a = int(hex_color[6:8], 16)
-    except ValueError as exc:
-        raise ValueError(f"Invalid hex digits in {hex_color}") from exc
+    if not all(digit in string.hexdigits for digit in hex_color):
+        raise ValueError(f"Invalid hex digits in {hex_color}")
+    r = int(hex_color[0:2], 16)
+    g = int(hex_color[2:4], 16)
+    b = int(hex_color[4:6], 16)
+    a = int(hex_color[6:8], 16)
     return (r, g, b, a)
 
 

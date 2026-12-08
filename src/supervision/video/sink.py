@@ -25,13 +25,21 @@ logger = _get_logger(__name__)
 
 
 class VideoSink:
-    """Context manager that saves video frames to a file using OpenCV.
+    """Save video frames to a file through a context manager.
+
+    Uses OpenCV's `VideoWriter` when OpenCV is installed and a PyAV writer otherwise.
 
     Attributes:
         target_path: The path to the output file where the video will be saved.
         video_info: Information about the video resolution, fps,
             and total frame count.
-        codec: FOURCC code for video format
+
+    Args:
+        target_path: Path of the output file.
+        video_info: Resolution and frame rate of the output.
+        codec: Four-character FOURCC code of the output codec, `"mp4v"` by default.
+            If FOURCC conversion raises `TypeError`, the sink logs a warning and
+            uses `"mp4v"`.
 
     Example:
         ```python
@@ -54,6 +62,7 @@ class VideoSink:
         self.__codec = codec
         self.__fourcc: int = 0
         self.__writer: cv2.VideoWriter | None = None
+        self.__frame_shape: tuple[int, int, int] | None = None
 
     def __enter__(self) -> VideoSink:
         """Open the underlying video writer for context-managed frame output."""
@@ -76,6 +85,8 @@ class VideoSink:
             self.__writer.release()
             self.__writer = None
             raise RuntimeError(f"Could not open video writer for {self.target_path}")
+        width, height = self.video_info.resolution_wh
+        self.__frame_shape = (height, width, 3)
         return self
 
     def write_frame(self, frame: npt.NDArray[np.uint8]) -> None:
@@ -83,11 +94,22 @@ class VideoSink:
 
         Args:
             frame: The video frame to be written to the file. The frame
-                must be in BGR color format.
+                must be in BGR color format, with the ``(height, width, 3)``
+                shape given by ``video_info``.
+
+        Raises:
+            RuntimeError: If the sink is not open.
+            ValueError: If the frame shape does not match the video.
         """
         # Preserve the context-manager invariant instead of silently dropping frames.
         if self.__writer is None:
             raise RuntimeError("write_frame requires an open VideoSink context.")
+        # OpenCV's VideoWriter drops such frames with only a log warning, which
+        # leaves an empty, unreadable file. Raise like the PyAV fallback does.
+        if frame.shape != self.__frame_shape:
+            raise ValueError(
+                f"Video frame must have shape {self.__frame_shape}, got {frame.shape}"
+            )
         self.__writer.write(frame)
 
     def __exit__(

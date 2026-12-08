@@ -33,6 +33,7 @@ from supervision.detection.overlap.nms import (
     oriented_box_non_max_merge,
 )
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import mask_to_xyxy
 from tests.helpers import _generate_random_boxes
 
 
@@ -1031,8 +1032,6 @@ class TestMaskIouBatch:
 
     def test_compact_masks_mismatched_spatial_shape_raises(self) -> None:
         """Compact masks must reject different image canvases like dense masks."""
-        from supervision.detection.shapes.compact_mask import CompactMask
-
         true_mask = np.zeros((1, 10, 10), dtype=bool)
         detection_mask = np.zeros((1, 20, 20), dtype=bool)
         true_compact = CompactMask.from_dense(
@@ -1047,8 +1046,6 @@ class TestMaskIouBatch:
 
     def test_compact_masks_match_dense_precision_at_nms_threshold(self) -> None:
         """Compact and dense NMS must make the same threshold decision."""
-        from supervision.detection.shapes.compact_mask import CompactMask
-
         masks = np.zeros((2, 1, 10), dtype=bool)
         masks[0, 0, 0] = True
         masks[1, 0, :] = True
@@ -1069,8 +1066,6 @@ class TestMaskIouBatch:
         self,
     ) -> None:
         """Invalid metrics must fail even when the bbox pre-filter finds no pairs."""
-        from supervision.detection.shapes.compact_mask import CompactMask
-
         true_mask = np.zeros((1, 4, 4), dtype=bool)
         true_mask[0, 0, 0] = True
         detection_mask = np.zeros((1, 4, 4), dtype=bool)
@@ -1145,9 +1140,6 @@ class TestMaskIouBatch:
 
     def test_compact_mask_mixed_input_gives_same_result(self) -> None:
         """CompactMask + dense mixed dispatch must match dense + dense."""
-        from supervision.detection.shapes.compact_mask import CompactMask
-        from supervision.detection.shapes.converters import mask_to_xyxy
-
         rng = np.random.default_rng(3)
         masks = (rng.random((4, 20, 24)) > 0.3).astype(bool)
         xyxy = mask_to_xyxy(masks)

@@ -206,6 +206,16 @@ class TestJointAngles:
 
         np.testing.assert_allclose(angles, [[np.degrees(np.arctan(0.1))]], rtol=1e-6)
 
+    @pytest.mark.filterwarnings("error")
+    def test_rays_spanning_float64_range_keep_angle(self) -> None:
+        """Finite points on opposite sides of the float64 range still form an angle."""
+        xy = np.array([[[1e308, 1.0], [-1e308, 1.0], [-1e308, 2.0]]])
+        key_points = sv.KeyPoints(xy=xy)
+
+        angles = sv.joint_angles(key_points, [JOINT])
+
+        np.testing.assert_allclose(angles, [[90.0]])
+
     @pytest.mark.parametrize("depth", [0.5, np.nan, np.inf])
     def test_third_coordinate_is_ignored(self, depth: float) -> None:
         """Angles use x/y only, so depth never changes or invalidates them."""

@@ -270,11 +270,6 @@ class TestHeatMapAnnotator:
             id="pixelate-zero-area-box",
         ),
         pytest.param(CropAnnotator, Detections.empty(), id="crop-empty"),
-        pytest.param(
-            BackgroundOverlayAnnotator,
-            Detections.empty(),
-            id="background-overlay-empty",
-        ),
     ],
 )
 def test_nothing_to_draw_leaves_scene_unchanged(
@@ -682,6 +677,16 @@ class TestBgraOverlayAnnotators:
         assert np.all(result[..., 2][visible] == 0)
 
 
+def _annotate_icon(icon_path: Path, background: int = 0) -> np.ndarray:
+    """Draw a 16x16 icon for one box on a uniform 48x48 BGR scene."""
+    result: np.ndarray = IconAnnotator(icon_resolution_wh=(16, 16)).annotate(
+        scene=np.full((48, 48, 3), background, dtype=np.uint8),
+        detections=_create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0]),
+        icon_path=str(icon_path),
+    )
+    return result
+
+
 class TestIconAnnotator:
     """Tests for IconAnnotator class."""
 
@@ -690,7 +695,7 @@ class TestIconAnnotator:
         icon = np.zeros((16, 16, 4), dtype=np.uint8)
         icon[4:12, 4:12] = (255, 0, 0, 255)
         icon_path = tmp_path / "icon.png"
-        Image.fromarray(icon[..., [2, 1, 0, 3]], mode="RGBA").save(icon_path)
+        Image.fromarray(icon[..., [2, 1, 0, 3]]).save(icon_path)
         detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
         annotator = IconAnnotator(icon_resolution_wh=(16, 16))
         expected = annotator.annotate(
@@ -710,43 +715,52 @@ class TestIconAnnotator:
         np.testing.assert_array_equal(result[..., 3], np.any(expected, axis=2) * 255)
 
     @pytest.mark.parametrize(
-        ("icon_shape_hw", "expected_slice"),
+        ("icon", "background", "expected_slice", "expected_color"),
         [
             pytest.param(
-                (16, 16),
-                (slice(8, 24), slice(16, 32)),
-                id="matches-resolution-pad-only",
+                np.full((16, 16), 200, dtype=np.uint8),
+                0,
+                np.s_[8:24, 16:32],
+                200,
+                id="gray-matches-resolution-pad-only",
             ),
             pytest.param(
-                (4, 8),
-                (slice(12, 20), slice(16, 32)),
-                id="smaller-than-resolution-resize-and-pad",
+                np.full((4, 8), 200, dtype=np.uint8),
+                0,
+                np.s_[12:20, 16:32],
+                200,
+                id="gray-smaller-than-resolution-resize-and-pad",
+            ),
+            # letterbox padding of an opaque icon must leave the scene as is
+            pytest.param(
+                np.full((4, 8, 3), (255, 0, 0), dtype=np.uint8),
+                100,
+                np.s_[12:20, 16:32],
+                (0, 0, 255),
+                id="color-non-square-keeps-scene-around",
             ),
         ],
     )
-    def test_draws_grayscale_icon(
+    def test_draws_icon_without_alpha(
         self,
         tmp_path: Path,
-        icon_shape_hw: tuple[int, int],
+        icon: np.ndarray,
+        background: int,
         expected_slice: tuple[slice, slice],
+        expected_color: int | tuple[int, int, int],
     ) -> None:
-        """A grayscale PNG icon without alpha is drawn as its gray pixels.
+        """A PNG icon without alpha is drawn as its own pixels and nothing else.
 
         When the icon's own shape does not match `icon_resolution_wh`, the post-
         GRAY2BGR-conversion array must still go through the letterbox resize and padding
         correctly, not just an already-matching pad-only case.
         """
-        icon_path = tmp_path / "gray.png"
-        Image.fromarray(np.full(icon_shape_hw, 200, dtype=np.uint8)).save(icon_path)
-        detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
-        expected = np.zeros((48, 48, 3), dtype=np.uint8)
-        expected[expected_slice] = 200
+        icon_path = tmp_path / "icon.png"
+        Image.fromarray(icon).save(icon_path)
+        expected = np.full((48, 48, 3), background, dtype=np.uint8)
+        expected[expected_slice] = expected_color
 
-        result = IconAnnotator(icon_resolution_wh=(16, 16)).annotate(
-            scene=np.zeros((48, 48, 3), dtype=np.uint8),
-            detections=detections,
-            icon_path=str(icon_path),
-        )
+        result = _annotate_icon(icon_path, background=background)
 
         np.testing.assert_array_equal(result, expected)
 
@@ -760,18 +774,13 @@ class TestIconAnnotator:
         icon[0, : values.size] = values
         icon_path = tmp_path / "gray16.png"
         Image.fromarray(icon).save(icon_path)
-        detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
         expected = np.zeros((48, 48, 3), dtype=np.uint8)
         expected[8:24, 16:32] = 234
         rounded = np.clip(np.rint(values / 256), 0, 255).astype(np.uint8)
         expected[8, 16 : 16 + values.size] = rounded[:, np.newaxis]
 
         # when
-        result = IconAnnotator(icon_resolution_wh=(16, 16)).annotate(
-            scene=np.zeros((48, 48, 3), dtype=np.uint8),
-            detections=detections,
-            icon_path=str(icon_path),
-        )
+        result = _annotate_icon(icon_path)
 
         # then
         np.testing.assert_array_equal(result, expected)
@@ -782,15 +791,10 @@ class TestIconAnnotator:
         """A 16-bit color icon is scaled down to 8 bits, not wrapped."""
         icon = np.full((16, 16, 3), 60000, dtype=np.uint16)
         monkeypatch.setattr(cv2, "imread", lambda path, flags: icon)
-        detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
         expected = np.zeros((48, 48, 3), dtype=np.uint8)
         expected[8:24, 16:32] = 234
 
-        result = IconAnnotator(icon_resolution_wh=(16, 16)).annotate(
-            scene=np.zeros((48, 48, 3), dtype=np.uint8),
-            detections=detections,
-            icon_path=str(tmp_path / "color16.png"),
-        )
+        result = _annotate_icon(tmp_path / "color16.png")
 
         np.testing.assert_array_equal(result, expected)
 
@@ -799,15 +803,10 @@ class TestIconAnnotator:
         icon_path = tmp_path / "cmyk.jpg"
         icon_rgb = np.full((16, 16, 3), (200, 30, 90), dtype=np.uint8)
         Image.fromarray(icon_rgb).convert("CMYK").save(icon_path)
-        detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
         expected = np.zeros((48, 48, 3), dtype=np.uint8)
         expected[8:24, 16:32] = (90, 30, 200)
 
-        result = IconAnnotator(icon_resolution_wh=(16, 16)).annotate(
-            scene=np.zeros((48, 48, 3), dtype=np.uint8),
-            detections=detections,
-            icon_path=str(icon_path),
-        )
+        result = _annotate_icon(icon_path)
 
         np.testing.assert_allclose(result.astype(np.int16), expected, atol=2)
 
@@ -817,15 +816,9 @@ class TestIconAnnotator:
         """An icon that is neither 8-bit nor 16-bit is rejected by path and type."""
         icon = np.zeros((16, 16, 3), dtype=np.float32)
         monkeypatch.setattr(cv2, "imread", lambda path, flags: icon)
-        detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
-        icon_path = str(tmp_path / "float32.tiff")
 
         with pytest.raises(ValueError, match="unsupported pixel type"):
-            IconAnnotator(icon_resolution_wh=(16, 16)).annotate(
-                scene=np.zeros((48, 48, 3), dtype=np.uint8),
-                detections=detections,
-                icon_path=icon_path,
-            )
+            _annotate_icon(tmp_path / "float32.tiff")
 
     def test_annotate_emits_no_deprecation_warning(
         self, test_image: np.ndarray, tmp_path: Path
@@ -881,15 +874,10 @@ class TestIconAnnotator:
         icon[4:12, 4:12] = (200, 255)
         icon_path = tmp_path / "gray_alpha.png"
         Image.fromarray(icon).save(icon_path)
-        detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
         expected = np.zeros((48, 48, 3), dtype=np.uint8)
         expected[12:20, 20:28] = 200
 
-        result = IconAnnotator(icon_resolution_wh=(16, 16)).annotate(
-            scene=np.zeros((48, 48, 3), dtype=np.uint8),
-            detections=detections,
-            icon_path=str(icon_path),
-        )
+        result = _annotate_icon(icon_path)
 
         np.testing.assert_array_equal(result, expected)
 
@@ -981,6 +969,16 @@ class TestSingleChannelOverlayAnnotators:
 
 class TestBackgroundOverlayAnnotator:
     """Tests for BackgroundOverlayAnnotator class."""
+
+    def test_background_overlay_without_detections_dims_whole_scene(self) -> None:
+        """Without detections, the default overlay dims every pixel."""
+        scene = np.full((100, 100, 3), 100, dtype=np.uint8)
+        annotator = BackgroundOverlayAnnotator()
+        detections = Detections.empty()
+
+        result = annotator.annotate(scene.copy(), detections)
+
+        assert (result == 50).all()
 
     def test_blends_higher_rank_single_channel_scene_without_opencv(self) -> None:
         """Preserve the fallback's blue-channel blend for higher-rank scenes."""

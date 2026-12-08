@@ -10,6 +10,7 @@ from typing import Any, NoReturn
 import numpy as np
 import numpy.typing as npt
 import pytest
+from PIL import Image
 
 import supervision.dataset.utils as dataset_utils
 from supervision import DetectionDataset, Detections
@@ -851,8 +852,6 @@ class TestSaveCocoAnnotationsHeaderSizeReads:
 
     def test_header_sizes_follow_exif_orientation(self, tmp_path: Path) -> None:
         """Sizes follow the EXIF rotation that loading the image applies."""
-        from PIL import Image
-
         image_path = str(tmp_path / "photo.jpg")
         exif = Image.Exif()
         exif[0x0112] = 6

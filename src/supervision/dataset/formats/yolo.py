@@ -699,6 +699,8 @@ def load_yolo_annotations(
     """Loads YOLO annotations and returns class names, images, and their corresponding
     detections.
 
+    Warns when images with the same filename stem load the same nonempty label file.
+
     Args:
         images_directory_path: The path to the directory containing the images.
         annotations_directory_path: The path to the directory
@@ -776,6 +778,7 @@ def load_yolo_annotations(
         # is still validated by the call above.
         pose_value_count = 0
     annotations = {}
+    label_images: dict[tuple[int, int], tuple[str, str]] = {}
 
     for image_path in tqdm(
         image_paths,
@@ -815,6 +818,21 @@ def load_yolo_annotations(
             raise ValueError(
                 f"Invalid YOLO annotation file '{annotation_path}': {error}"
             ) from error
+        if len(annotation):
+            # File identity detects aliases without merging distinct files.
+            label_stat = os.stat(annotation_path)
+            label_identity = (label_stat.st_dev, label_stat.st_ino)
+            first_image, first_label = label_images.setdefault(
+                label_identity, (image_path, annotation_path)
+            )
+            if first_image != image_path:
+                warnings.warn(
+                    f"YOLO annotation file {first_label!r} is shared by images "
+                    f"{first_image!r} and {image_path!r}. Use unique image filenames "
+                    "without their extensions and distinct label files for each image.",
+                    UserWarning,
+                    stacklevel=2,
+                )
         annotations[image_path] = annotation
     return classes, image_paths, annotations
 
@@ -1133,13 +1151,18 @@ def save_data_yaml(data_yaml_path: str, classes: list[str]) -> None:
         classes: List of class names ordered by class ID.
 
     Example:
-        ```python
-        import supervision as sv
+        ```pycon
+        >>> import tempfile
+        >>> import supervision as sv
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     sv.dataset.formats.yolo.save_data_yaml(
+        ...         data_yaml_path=f"{tmp}/data.yaml",
+        ...         classes=["dog", "cat"],
+        ...     )
+        ...     data = yaml.safe_load(Path(tmp, "data.yaml").read_text())
+        >>> data["nc"], data["names"]
+        (2, ['dog', 'cat'])
 
-        sv.dataset.formats.yolo.save_data_yaml(
-            data_yaml_path="dataset/data.yaml",
-            classes=["dog", "cat"],
-        )
         ```
     """
     data = {"nc": len(classes), "names": classes}

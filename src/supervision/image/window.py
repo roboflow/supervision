@@ -49,7 +49,7 @@ class ImageWindow:
 
         window = sv.ImageWindow("preview")
         for frame in sv.get_video_frames_generator(source_path="video.mp4"):
-            annotated = ...  # annotate frame
+            annotated = frame.copy()  # draw annotations on this copy
             window.show(annotated)
             if window.wait_key(delay_ms=1) == "q":
                 break
@@ -128,13 +128,17 @@ class ImageWindow:
         """Wait for a keypress and return its name.
 
         Args:
-            delay_ms: How long to wait in milliseconds. ``0`` blocks until a
-                key is pressed. Positive values poll for up to `delay_ms` ms
-                and return ``None`` if no key arrives in time.
+            delay_ms: How long to wait in milliseconds. ``0`` waits until a key
+                is pressed or the window closes. Positive values wait for up to
+                `delay_ms` ms and return ``None`` if no key arrives in time.
 
         Returns:
-            The tkinter keysym string (e.g. ``"q"``, ``"Return"``, ``"Escape"``)
-            or ``None`` if the timeout elapsed without a key event.
+            The tkinter keysym string (e.g. ``"q"``, ``"Return"``, ``"Escape"``),
+            or ``None`` if the timeout elapsed or the window closed without a key
+            event. With no open window and no queued key, as before the first
+            :meth:`~supervision.image.window.ImageWindow.show` or after
+            :meth:`~supervision.image.window.ImageWindow.close`, it returns
+            ``None`` immediately.
         """
         if self._root is None and not self._key_queue:
             return None

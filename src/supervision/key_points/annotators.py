@@ -20,7 +20,10 @@ from supervision.draw.primitives import (
     draw_text,
 )
 from supervision.geometry.core import Point, Rect
-from supervision.image.conversion import ensure_cv2_image_for_class_method
+from supervision.image.conversion import (
+    _annotation_coverage_for,
+    ensure_cv2_image_for_class_method,
+)
 from supervision.image.ops import (
     _color_for_canvas,
     _composite_coverage_over_bgra,
@@ -34,6 +37,8 @@ from supervision.utils.internal import warn_deprecated
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
+
+_DEGREE_SUFFIX = "\N{DEGREE SIGN}" if cv2._HERSHEY_SUPPORTS_DEGREE_SIGN else ""
 
 #: Color lookups keypoint annotators can resolve; ``KeyPoints`` carry no ``tracker_id``.
 _SUPPORTED_KEYPOINT_COLOR_LOOKUPS: frozenset[ColorLookup] = frozenset(
@@ -272,6 +277,9 @@ class VertexAnnotator(BaseKeyPointAnnotator):
                     color=_color_for_canvas(color.as_bgr(), scene),
                     thickness=-1,
                 )
+                coverage = _annotation_coverage_for(scene)
+                if coverage is not None:
+                    cv2.circle(coverage, (int(x), int(y)), self.radius, 255, -1)
 
         return scene
 
@@ -471,6 +479,15 @@ class EdgeAnnotator(BaseKeyPointAnnotator):
                     color=_color_for_canvas(color.as_bgr(), scene),
                     thickness=self.thickness,
                 )
+                coverage = _annotation_coverage_for(scene)
+                if coverage is not None:
+                    cv2.line(
+                        coverage,
+                        (int(xy_a[0]), int(xy_a[1])),
+                        (int(xy_b[0]), int(xy_b[1])),
+                        255,
+                        self.thickness,
+                    )
 
         return scene
 
@@ -680,6 +697,7 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
     ) -> None:
         """Draw filled ellipses with native antialiasing, then blend their overlay."""
         overlay = scene.copy()
+        coverage = _annotation_coverage_for(scene)
         for level in self._iter_ellipse_params(key_points):
             for center, axis_lengths, angle, _sigma, color in level:
                 cv2.ellipse(
@@ -693,6 +711,20 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                     thickness=-1,
                     lineType=cv2.LINE_AA,
                 )
+                if coverage is not None and self.opacity > 0:
+                    footprint = np.zeros_like(coverage)
+                    cv2.ellipse(
+                        footprint,
+                        center,
+                        axis_lengths,
+                        angle,
+                        0,
+                        360,
+                        255,
+                        -1,
+                        cv2.LINE_AA,
+                    )
+                    coverage[(footprint > 0) & (scene == color.as_bgr()[0])] = 255
 
         cv2.addWeighted(overlay, self.opacity, scene, 1 - self.opacity, 0, dst=scene)
 
@@ -1018,6 +1050,7 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
         bgra = canvas.copy() if opaque is not None and not opaque.all() else None
         # Blend in an (H, W, C) view so a grayscale scene broadcasts like a BGR one.
         composite = np.atleast_3d(color_canvas).astype(np.float32)
+        coverage = _annotation_coverage_for(scene)
 
         for level in self._iter_ellipse_params(key_points):
             for center, axis_lengths, angle, _sigma, color in level:
@@ -1025,6 +1058,10 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
                     center, axis_lengths, angle, (h, w)
                 )
                 if region_alpha is not None:
+                    if coverage is not None:
+                        region, alpha = region_alpha
+                        same_color = scene[region] == color.as_bgr()[0]
+                        coverage[region][(alpha > 0) & same_color] = 255
                     _blend_ellipse_halo(
                         color_canvas, composite, bgra, region_alpha, color
                     )
@@ -1521,8 +1558,7 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
             thickness: The line thickness of the arcs.
             radius: The radius of the arcs, in pixels.
             show_value: Whether to label each arc with its angle in whole degrees,
-                such as ``90°``. The label carries the degree sign, so a bare number
-                is never read as radians.
+                such as ``90°``. OpenCV versions below 5 draw the plain number.
             text_color: The :class:`~supervision.draw.color.Color` or
                 :class:`~supervision.draw.color.ColorPalette` of the label text.
             text_scale: The font scale of the label text.
@@ -1602,7 +1638,18 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
         """Resolve the measured joints and draw their arcs and optional labels."""
         values = joint_angles(key_points, self.angles)
         xy = key_points.xy[..., :2].astype(np.float64)
-        measured = list(zip(*np.nonzero(np.isfinite(values))))
+        skeleton_indices, angle_indices = np.nonzero(np.isfinite(values))
+        # An explicit dtype: mixed NumPy integer types would promote to float.
+        joint_indices = np.array(
+            [self.angles[index].joint for index in angle_indices], dtype=np.intp
+        )
+        centers = xy[skeleton_indices, joint_indices]
+        # A measurable joint may lie outside the drawing backend's pixel range.
+        pixel_limits = np.iinfo(np.int32)
+        drawable = ((centers >= pixel_limits.min) & (centers <= pixel_limits.max)).all(
+            axis=1
+        )
+        measured = list(zip(skeleton_indices[drawable], angle_indices[drawable]))
         # Resolve every color before the first draw, as VertexLabelAnnotator does,
         # so a lookup that raises leaves the caller's scene untouched.
         joint_colors = [
@@ -1644,7 +1691,7 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
             if text_color is not None:
                 self._draw_value(
                     scene=scene,
-                    text=f"{values[skeleton_index, angle_index]:.0f}\N{DEGREE SIGN}",
+                    text=f"{values[skeleton_index, angle_index]:.0f}{_DEGREE_SUFFIX}",
                     color=color,
                     text_color=text_color,
                     joint_xy=joint_xy,
