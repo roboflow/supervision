@@ -1009,11 +1009,11 @@ class TestNativeOBBInference:
         response = native_response_with_boxes
         for row in response["predictions"]:
             row["tracker_id"] = "7.0"
+        caplog.set_level("WARNING", logger="supervision.detection.shapes.native_obb")
         monkeypatch.setattr(
             "supervision.detection.shapes.native_obb.logger.handlers",
             [caplog.handler],
         )
-
         with pytest.raises(ValueError, match="invalid literal"):
             sv.Detections.from_inference(response)
 
