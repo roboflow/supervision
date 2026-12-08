@@ -518,7 +518,7 @@ def _ordinary_fallback_result(
     if not isinstance(rows, (list, tuple)):
         return result
     keep_masks = keep_masks and "image" in result
-    # Native parsing, which these responses used before, ignores NumPy error settings.
+    # Preparing the copy must not fail on values native parsing never read.
     with np.errstate(all="ignore"):
         fallback_rows = [_ordinary_fallback_row(row, keep_masks) for row in rows]
     return {**result, "predictions": fallback_rows}
@@ -529,8 +529,9 @@ def _parse_ordinary_fallback(
 ) -> tuple[Any, ...]:
     """Parse a fallback copy, giving boxes without masks when its parsing fails.
 
-    `0.33.0` parsed these responses natively, which read no mask data and was not
-    affected by NumPy error settings, so neither may stop the load.
+    `0.33.0` parsed many of these responses natively, which read no mask data, so
+    mask data must not stop the load. NumPy error settings are ignored for this
+    fallback parse only.
 
     Args:
         response: Inference response that failed native oriented-box validation.
@@ -558,11 +559,13 @@ def _parse_ordinary_fallback(
             )
         except Exception as error:
             # Any mask decoder can fail here, `cv2.error` included.
-            logger.warning("Loading oriented-box fallback without masks: %s", error)
-            return process_roboflow_result(
+            parsed = process_roboflow_result(
                 roboflow_result=_ordinary_fallback_result(response, keep_masks=False),
                 compact_masks=compact_masks,
             )
+            # Warn only now: a retry that also raised was not a mask failure.
+            logger.warning("Loaded oriented-box fallback without masks: %s", error)
+            return parsed
 
 
 def _try_parse_native_obb_result(

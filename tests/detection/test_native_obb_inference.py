@@ -996,6 +996,29 @@ class TestNativeOBBInference:
 
         assert len(detections) == len(response["predictions"])
 
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_fallback_that_still_raises_logs_no_mask_warning(
+        self,
+        native_response_with_boxes: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A failure unrelated to masks is not reported as a mask failure."""
+        response = native_response_with_boxes
+        for row in response["predictions"]:
+            row["tracker_id"] = "7.0"
+        monkeypatch.setattr(
+            "supervision.detection.shapes.native_obb.logger.handlers",
+            [caplog.handler],
+        )
+
+        with pytest.raises(ValueError, match="invalid literal"):
+            sv.Detections.from_inference(response)
+
+        assert not caplog.records
+
     def test_ordinary_response_still_rejects_malformed_points(
         self, native_response_with_boxes: dict[str, Any]
     ) -> None:
