@@ -15,7 +15,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
-- **Detections**: Axis-aligned box NMS computes pairwise overlaps in blocks, reducing temporary memory from quadratic to linear in the number of detections while preserving suppression results.
+- **Detections**: Axis-aligned box NMS computes pairwise overlaps in blocks, reducing temporary memory from quadratic to linear in the number of detections while preserving suppression results. ([#3203](https://github.com/roboflow/supervision/pull/3203))
 
 - **Masks and key points**: `resize_masks` preserves exact whole-number resized dimensions using integer arithmetic, so the longest axis reaches the requested limit. Masks with a zero-sized spatial axis now raise `ValueError`. ([#3167](https://github.com/roboflow/supervision/pull/3167))
 
