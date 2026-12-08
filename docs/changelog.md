@@ -53,7 +53,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - `sv.DetectionDataset.from_coco` now loads a COCO file in which two categories have the same name, giving each category its own class as `sv.DetectionDataset.from_yolo` already does. Loading raised `ValueError: Detections class_id must be a subset of source_to_target_mapping keys` when an annotation used the one listed first, and `sv.get_coco_class_index_mapping` returned a mapping with a class index missing. ([#3123](https://github.com/roboflow/supervision/pull/3123))
 
-- **Detections**: `sv.InferenceSlicer` no longer raises `ValueError` with its default `NON_MAX_SUPPRESSION` or `NON_MAX_MERGE` overlap filter when the callback returns detections without `class_id`, such as `sv.Detections.from_easyocr` results. These detections are now filtered class-agnostically; detections with `class_id` are still filtered per class.
+- **Detections**: `sv.InferenceSlicer` no longer raises `ValueError` with its default `NON_MAX_SUPPRESSION` or `NON_MAX_MERGE` overlap filter when the callback returns detections without `class_id`, such as `sv.Detections.from_easyocr` results. These detections are now filtered class-agnostically; detections with `class_id` are still filtered per class. ([#3191](https://github.com/roboflow/supervision/pull/3191))
 
 ## Releases
 
