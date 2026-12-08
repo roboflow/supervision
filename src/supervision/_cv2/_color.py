@@ -101,7 +101,7 @@ def _hsv_to_bgr(image: npt.NDArray[Any]) -> npt.NDArray[Any]:
     the AVX2 code of OpenCV's x86-64 wheels: whole blocks of 32 pixels are truncated
     and the rest of the row is rounded. OpenCV converting other block sizes, such as
     on ARM (16 pixels) or on AVX-512 CPUs since 5.1 (64 pixels), can differ by one
-    level only in the last pixels of a row.
+    level in up to 32 pixels at the end of a row.
 
     Example:
         ```pycon
