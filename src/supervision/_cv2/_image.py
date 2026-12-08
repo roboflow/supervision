@@ -1042,7 +1042,7 @@ def _opencv_encoder_values(
     OpenCV writes JPEG, BMP and WebP as 8-bit, PNG as 8- or 16-bit and TIFF in most
     types. It saturates any other type to `uint8`, rounding half to even with NaN
     becoming 0, and logs an "Unsupported depth" warning instead of failing. Boolean
-    images are written as 0 and 1 in every format.
+    images are written as 0 and 255 in every format, as OpenCV 5.1 does.
 
     Example:
         ```pycon
@@ -1054,7 +1054,7 @@ def _opencv_encoder_values(
     """
     values = np.asarray(image)
     if values.dtype == np.bool_:
-        return values.astype(np.uint8)
+        return values.astype(np.uint8) * 255
     supported = _OPENCV_ENCODER_DTYPES.get(image_format or "")
     if supported is None or values.dtype in supported:
         return values
