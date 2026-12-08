@@ -7,9 +7,11 @@ from typing import Any
 from unittest.mock import Mock, patch
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 import supervision.detection.overlap.nms as nms_module
+from supervision import Detections
 from supervision.detection.overlap._fusion import (
     _box_weighted_box_fusion,
     _box_weighted_fusion_clusters,
@@ -18,10 +20,12 @@ from supervision.detection.overlap._fusion import (
 from supervision.detection.overlap.iou import OverlapMetric, box_iou_batch
 from supervision.detection.overlap.nms import (
     _box_non_max_suppression,
+    _box_non_max_suppression_from_arrays,
     _box_soft_non_max_suppression,
     _group_overlapping_boxes,
     _mask_non_max_suppression,
     _mask_soft_non_max_suppression,
+    _nms_loop_from_iou_matrix,
     _oriented_box_soft_non_max_suppression,
     _update_mask_candidate,
     box_non_max_merge,
@@ -262,6 +266,109 @@ def test_box_non_max_suppression(
         )
         assert expected_result is not None
         assert np.array_equal(result, expected_result)
+
+
+class TestBoxNonMaxSuppressionBlocks:
+    @pytest.mark.parametrize("count", [0, 1, 63, 64, 65, 129])
+    @pytest.mark.parametrize("overlap_metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    @pytest.mark.parametrize("class_agnostic", [False, True])
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64, np.int64])
+    def test_matches_dense_suppression(
+        self,
+        count: int,
+        overlap_metric: OverlapMetric,
+        class_agnostic: bool,
+        dtype: type,
+    ) -> None:
+        """Preserve dense results across block boundaries, ties and degenerate boxes."""
+        rng = np.random.default_rng(42)
+        starts = rng.integers(0, 20, size=(count, 2))
+        sizes = rng.integers(0, 20, size=(count, 2))
+        boxes: npt.NDArray[np.number] = np.concatenate(
+            (starts, starts + sizes), axis=1
+        ).astype(dtype)
+        if dtype == np.int64:
+            boxes += 2**53
+        scores = rng.integers(0, 4, size=count).astype(np.float64)
+        categories = None
+        if not class_agnostic:
+            categories = rng.integers(0, 3, size=count) + 2**53
+        order = np.flip(scores.argsort())
+        sorted_categories = (
+            np.zeros(count, dtype=np.intp) if categories is None else categories[order]
+        )
+        expected = _nms_loop_from_iou_matrix(
+            box_iou_batch(boxes[order], boxes[order], overlap_metric),
+            sorted_categories,
+            0.3,
+        )[order.argsort()]
+
+        result = _box_non_max_suppression_from_arrays(
+            boxes, scores, categories, iou_threshold=0.3, overlap_metric=overlap_metric
+        )
+
+        np.testing.assert_array_equal(result, expected)
+        assert result.dtype == np.bool_
+
+    @pytest.mark.parametrize("count", [2, 65, 129])
+    @pytest.mark.parametrize(
+        ("overlap_metric", "second_box"),
+        [
+            pytest.param(OverlapMetric.IOU, [0, 0, 1, 1], id="iou"),
+            pytest.param(OverlapMetric.IOS, [1, 0, 3, 1], id="ios"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("threshold", "keep_second"),
+        [
+            pytest.param(0.0, False, id="positive-overlap"),
+            pytest.param(np.nextafter(0.5, 0.0), False, id="just-below-half"),
+            pytest.param(0.5, True, id="exactly-half"),
+            pytest.param(1.0, True, id="unit-threshold"),
+        ],
+    )
+    def test_preserves_threshold_boundaries(
+        self,
+        count: int,
+        overlap_metric: OverlapMetric,
+        second_box: list[int],
+        threshold: float,
+        keep_second: bool,
+    ) -> None:
+        """Compare rounded overlaps in float64 while keeping disjoint boxes at zero."""
+        starts = np.arange(count) * 4
+        boxes = np.column_stack((starts, np.zeros(count), starts + 2, np.ones(count)))
+        boxes[1] = second_box
+        detections = Detections(
+            xyxy=boxes,
+            confidence=np.linspace(1.0, 0.0, count),
+            data={"index": np.arange(count)},
+        )
+        expected = np.arange(count) if keep_second else np.r_[0, np.arange(2, count)]
+
+        result = detections.with_nms(
+            threshold=threshold,
+            class_agnostic=True,
+            overlap_metric=overlap_metric,
+        )
+
+        np.testing.assert_array_equal(result.data["index"], expected)
+
+    @pytest.mark.parametrize("count", [129, 257])
+    def test_bounds_pairwise_allocation(self, count: int) -> None:
+        """Large inputs never request the full square overlap matrix."""
+        starts = np.arange(count) * 2
+        boxes = np.column_stack((starts, starts, starts + 1, starts + 1))
+        scores = np.linspace(1.0, 0.0, count)
+
+        with patch.object(nms_module, "box_iou_batch", wraps=box_iou_batch) as overlap:
+            result = _box_non_max_suppression_from_arrays(boxes, scores, None)
+
+        assert result.all()
+        assert overlap.call_count > 1
+        for call in overlap.call_args_list:
+            assert len(call.args[0]) <= count // 2
+            assert len(call.args[1]) == count
 
 
 def test_box_soft_non_max_suppression_preserves_agnostic_score_precision() -> None:
