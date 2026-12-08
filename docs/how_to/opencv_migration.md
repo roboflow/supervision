@@ -50,6 +50,8 @@ It prints `fallback` without OpenCV and the OpenCV backend name when `cv2` is av
 
 Supervision's video helpers support file paths through either backend. Live camera capture remains application-owned, so install your chosen OpenCV wheel if you use `cv2.VideoCapture(0)`:
 
+<!--phmdoctest-skip-->
+
 ```python
 import cv2
 import supervision as sv

@@ -102,14 +102,11 @@ jobs:
           name: codecov-umbrella
           fail_ci_if_error: false
 
-      - name: 📖 Run selected documentation examples
+      - name: 📖 Run documentation examples
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13' && matrix.cv2 == 'none'
-        # Trial: only pages whose blocks need no models or files. Other blocks carry a skip marker.
+        # Pages are selected in [tool.phmdoctest] of pyproject.toml.
         run: |
-          mkdir doc-tests
-          phmdoctest docs/how_to/fuse_detections.md --fail-nocode --outfile doc-tests/test_fuse_detections.py
-          phmdoctest docs/how_to/semantic_segmentation.md --fail-nocode --outfile doc-tests/test_semantic_segmentation.py
-          phmdoctest docs/metrics/aggregate.md --fail-nocode --outfile doc-tests/test_aggregate.py
+          phmdoctest pyproject.toml
           pytest doc-tests
 
       - name: Minimize uv cache

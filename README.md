@@ -62,6 +62,8 @@ Supervision was designed to be model agnostic. Just plug in any classification, 
 
 Install the optional dependencies for this example with `pip install pillow rfdetr`.
 
+<!--phmdoctest-skip-->
+
 ```python
 import supervision as sv
 from PIL import Image
@@ -81,6 +83,8 @@ len(detections)
 - inference
 
   Running with [Inference](https://github.com/roboflow/inference) requires a [Roboflow API KEY](https://docs.roboflow.com/api-reference/authentication#retrieve-an-api-key).
+
+  <!--phmdoctest-skip-->
 
   ```python
   import supervision as sv
@@ -102,6 +106,8 @@ len(detections)
 
 Supervision offers a wide range of highly customizable [annotators](https://supervision.roboflow.com/latest/detection/annotators/), allowing you to compose the perfect visualization for your use case.
 
+<!--phmdoctest-skip-->
+
 ```python
 import cv2
 import supervision as sv
@@ -119,6 +125,8 @@ https://github.com/roboflow/supervision/assets/26109316/691e219c-0565-4403-9218-
 ### Datasets
 
 Supervision provides a set of [utils](https://supervision.roboflow.com/latest/datasets/core/) that allow you to load, split, merge, and save datasets in one of the supported formats.
+
+<!--phmdoctest-skip-->
 
 ```python
 import supervision as sv
@@ -145,6 +153,8 @@ for path, image, annotation in ds:
 
 - load
 
+  <!--phmdoctest-skip-->
+
   ```python
   dataset = sv.DetectionDataset.from_yolo(
       images_directory_path=...,
@@ -165,6 +175,8 @@ for path, image, annotation in ds:
 
 - split
 
+  <!--phmdoctest-skip-->
+
   ```python
   train_dataset, test_dataset = dataset.split(split_ratio=0.7)
   test_dataset, valid_dataset = test_dataset.split(split_ratio=0.5)
@@ -174,6 +186,8 @@ for path, image, annotation in ds:
   ```
 
 - merge
+
+  <!--phmdoctest-skip-->
 
   ```python
   ds_1 = sv.DetectionDataset(...)
@@ -197,6 +211,8 @@ for path, image, annotation in ds:
 
 - save
 
+  <!--phmdoctest-skip-->
+
   ```python
   dataset.as_yolo(
       images_directory_path=...,
@@ -216,6 +232,8 @@ for path, image, annotation in ds:
   ```
 
 - convert
+
+  <!--phmdoctest-skip-->
 
   ```python
   sv.DetectionDataset.from_yolo(

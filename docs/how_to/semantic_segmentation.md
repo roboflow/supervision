@@ -115,8 +115,6 @@ assert patches.area.tolist() == [2, 1]
 
 The boxes hold inclusive pixel bounds: `x_max` and `y_max` are the last column and row of the mask, so the one-pixel patch above has the box `[3, 0, 3, 0]`. [crop_image][supervision.image.ops.crop_image] treats them as exclusive endpoints, so add `1` to both before cropping:
 
-<!--phmdoctest-share-names-->
-
 ```python
 scene = np.zeros((*label_map.shape, 3), dtype=np.uint8)
 box = patches.xyxy[1]
@@ -166,8 +164,6 @@ When the result carries a per-pixel `confidence_mask`, as an Inference result do
 
 Pass a map of your own as `confidence_mask`, an 8-bit array or PNG with the same shape as the class map, to override the one in the result.
 
-<!--phmdoctest-share-names-->
-
 ```python
 if detections.confidence is not None:
     for name, confidence in zip(detections["class_name"], detections.confidence):
@@ -214,8 +210,6 @@ Pass `background_id=None` to paint every class, or another id to leave that one 
 ## Keep Memory Low with Compact Masks
 
 A dense mask array holds one `(H, W)` boolean frame per detection. On a large image with many classes or patches, pass `compact_masks=True` to get a [CompactMask][supervision.detection.shapes.compact_mask.CompactMask] built one detection at a time. It decodes to the same pixels as the dense array; see [Use Compact Masks](use_compact_masks.md). This example also uses `label_map` and `names` from the **Class map** tab above.
-
-<!--phmdoctest-share-names-->
 
 ```python
 detections = sv.Detections.from_semantic_segmentation(

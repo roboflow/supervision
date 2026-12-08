@@ -78,6 +78,8 @@ Keep dense masks for very small images where masks fill most of the frame, such 
 
 You do not need a new API to start. Convert existing dense detections, or ask the parser for compact masks from the start:
 
+<!--phmdoctest-skip-->
+
 ```python
 import supervision as sv
 
@@ -105,6 +107,8 @@ This guide covers the main integration points:
 ## Ingest COCO RLE Payloads
 
 If your model or API returns masks in the COCO RLE format (`{"size": [H, W], "counts": "..."}`) you can convert them directly to `CompactMask` without allocating an `(N, H, W)` boolean array:
+
+<!--phmdoctest-skip-->
 
 ```python
 import numpy as np
@@ -141,6 +145,8 @@ On images of more than 16,384 pixels (the area of 128×128), `from_coco_rle` wit
 ## Parse Inference Results
 
 `Detections.from_inference` accepts a `compact_masks=True` flag. Image-sized RLE uses `CompactMask.from_coco_rle` with the detector boxes; RLE on a different grid uses the same method with `resize=True` and no boxes, which resizes the runs directly without decoding a dense image. When any side of the RLE grid or of the image is above 32768 pixels, whether or not the sizes match, the parser instead decodes a dense mask (resizing it if the grid differs), then compacts it full-frame:
+
+<!--phmdoctest-skip-->
 
 ```python
 import supervision as sv
@@ -202,6 +208,8 @@ For parsed results, call `detections.mask.to_coco_rle()` after checking that `de
 
 To convert an existing dense-mask `Detections` to compact at any point:
 
+<!--phmdoctest-skip-->
+
 ```python
 detections_compact = detections.to_compact_masks()
 ```
@@ -211,6 +219,8 @@ detections_compact = detections.to_compact_masks()
 ## Skip Unnecessary Materialisation
 
 Annotators expose `requires_mask`, set to `True` for those that need `Detections.mask`. An integration can read it to decide whether to ask a model or decoder for masks at all. Once `Detections` holds compact masks, pass it to every annotator unchanged. A copy built from a few fields loses `tracker_id` and `data` such as class names, and some annotators with `requires_mask = False` still use the mask when present, such as `sv.LabelAnnotator(text_position=sv.Position.CENTER_OF_MASS)`.
+
+<!--phmdoctest-skip-->
 
 ```python
 import supervision as sv
@@ -235,6 +245,8 @@ All others default to `requires_mask = False`.
 ## Merge Mixed Detections
 
 When merging `Detections` objects that mix dense `ndarray` masks and `CompactMask` instances, `Detections.merge` converts dense inputs to `CompactMask` automatically. No full `(N, H, W)` stack is allocated:
+
+<!--phmdoctest-skip-->
 
 ```python
 import numpy as np
@@ -316,6 +328,8 @@ A reproducible benchmark varying canvas size and mask fragmentation is included 
 ## Load YOLO Datasets
 
 `DetectionDataset.from_yolo` accepts `compact_masks=True` to keep each polygon mask as a `CompactMask` instead of a dense `(N, H, W)` array, so a loaded segmentation dataset does not retain a full-frame boolean array per image:
+
+<!--phmdoctest-skip-->
 
 ```python
 import supervision as sv

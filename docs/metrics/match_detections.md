@@ -6,6 +6,8 @@ comments: true
 
 Match two `sv.Detections` objects into one-to-one pairs by greedy, highest-IoU-first assignment. The function returns index arrays, so the result composes with `sv.Detections` slicing.
 
+<!--phmdoctest-skip-->
+
 ```python
 import supervision as sv
 

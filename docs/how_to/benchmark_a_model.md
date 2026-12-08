@@ -47,6 +47,8 @@ pip install roboflow inference "supervision[metrics]"
 
 Here's how you can download a dataset:
 
+<!--phmdoctest-skip-->
+
 ```python
 from roboflow import Roboflow
 
@@ -60,6 +62,8 @@ If your dataset is from Universe, go to `Dataset` > `Download Dataset` > select 
 If labeling your own data, go to the [dashboard](https://app.roboflow.com/) and check this [guide](https://docs.roboflow.com/api-reference/workspace-and-project-ids) to find your workspace and project IDs.
 
 In this guide, we shall use a small [Corgi v2](https://universe.roboflow.com/model-examples/segmented-animals-basic) dataset. It is well-labeled and comes with a test set.
+
+<!--phmdoctest-skip-->
 
 ```python
 from roboflow import Roboflow
@@ -232,6 +236,8 @@ Did you notice an issue in the above logic? Since we're using an unrelated datas
 
 We need to remap them to match the dataset classes. Here's how to do it:
 
+<!--phmdoctest-skip-->
+
 ```python
 import numpy as np
 
@@ -362,6 +368,8 @@ Let's also remove the predictions that are not in the dataset classes.
 
 The first step in evaluating your model’s performance is to visualize its predictions. This gives an intuitive sense of how well your model is detecting objects and where it might be failing.
 
+<!--phmdoctest-skip-->
+
 ```python
 import supervision as sv
 from PIL import Image
@@ -405,6 +413,8 @@ Here, predictions in purple are targets (ground truth), and predictions in teal 
 
 To inspect where a model succeeds and fails, pass `save_directory_path` to `sv.ConfusionMatrix.benchmark(...)`. For every dataset image it writes a 2x2 result grid — `Ground Truth`, `True Positives`, `False Positives`, and `False Negatives` panels — directly into that directory, reusing the original image filenames. This makes it easy to skim through per-image outcomes alongside the aggregate confusion matrix.
 
+<!--phmdoctest-skip-->
+
 ```python
 import supervision as sv
 
@@ -435,6 +445,8 @@ Set `metric_target` to the geometry that both your predictions and targets carry
 - Instance masks: `MetricTarget.MASKS`. Non-empty detections without masks raise `ValueError`.
 - Oriented boxes: `MetricTarget.ORIENTED_BOUNDING_BOXES`, with `data["xyxyxyxy"]` on both sides. Load YOLO labels with `is_obb=True`.
 
+<!--phmdoctest-skip-->
+
 ```python
 from supervision.metrics import MeanAveragePrecision, MetricTarget
 
@@ -443,6 +455,8 @@ map_result = map_metric.update(predictions_list, targets_list).compute()
 ```
 
 Try printing the result to see it at a glance:
+
+<!--phmdoctest-skip-->
 
 ```python
 print(map_result)
@@ -461,6 +475,8 @@ A value of `-1.000` means that no ground-truth object fell in that size bucket.
 
 You can also plot the results:
 
+<!--phmdoctest-skip-->
+
 ```python
 map_result.plot()
 ```
@@ -475,6 +491,8 @@ The [F1 Score](https://supervision.roboflow.com/latest/metrics/f1_score/) is ano
 
 Here's how you can compute the F1 score:
 
+<!--phmdoctest-skip-->
+
 ```python
 from supervision.metrics import F1Score, MetricTarget
 
@@ -483,6 +501,8 @@ f1_result = f1_metric.update(predictions_list, targets_list).compute()
 ```
 
 As with mAP, you can also print the result:
+
+<!--phmdoctest-skip-->
 
 ```python
 print(f1_result)
@@ -505,6 +525,8 @@ Large objects: ...
 ```
 
 Similarly, you can plot the results:
+
+<!--phmdoctest-skip-->
 
 ```python
 f1_result.plot()

@@ -272,6 +272,12 @@ ini_options.filterwarnings = [
 ]
 ini_options.doctest_optionflags = "ELLIPSIS NORMALIZE_WHITESPACE"
 
+[tool.phmdoctest]
+markdown_globs = [ "README.md", "docs/**/*.md" ]
+exclude_globs = [ "docs/changelog.md", "docs/changelog/**/*.md" ]
+output_directory = "doc-tests"
+print = [ "summary" ]
+
 [tool.autoflake]
 check = true
 imports = [ "cv2", "supervision" ]

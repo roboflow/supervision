@@ -18,6 +18,8 @@ A depth map holds a distance for every pixel of an image: stereo disparity in pi
 
 Open the image, then load its depth map from a model or a file.
 
+<!--phmdoctest-skip-->
+
 ```python
 import supervision as sv
 from PIL import Image
@@ -88,6 +90,8 @@ image = sv.pillow_to_cv2(Image.open("<SOURCE_IMAGE_PATH>").convert("RGB"))
 
 For `"relative_inverse"`, larger values are nearer and 0 is the farthest valid value, so set pixels without depth to `NaN`. Invert a relative map that grows with distance, such as raw Depth Anything V3 output, before wrapping it (`from_inference` maps need no inverting); negating it instead would leave every pixel negative, and so without depth:
 
+<!--phmdoctest-skip-->
+
 ```python
 import numpy as np
 
@@ -97,6 +101,8 @@ depth_map = sv.DepthMap(1 / relative_depth, kind="relative_inverse")
 ```
 
 ## Colour a Depth Map
+
+<!--phmdoctest-skip-->
 
 ```python
 depth_annotator = sv.DepthAnnotator(opacity=0.65)
@@ -108,6 +114,8 @@ annotated_image = depth_annotator.annotate(image.copy(), depth_map)
 - `display_range="auto"` uses the map's 2nd to 98th percentile; a `(low, high)` tuple fixes the range in the map's own unit, whatever the scale, such as `(1.0, 10.0)` metres for a metric map (a disparity range is in pixels of that map, so it changes meaning if you `resize` the map), and `sv.DepthClipRange` holds one range across a video.
 
 To show the depth alone, annotate a blank canvas instead of the image. To paint the pixels without depth in one colour:
+
+<!--phmdoctest-skip-->
 
 ```python
 import numpy as np
@@ -122,6 +130,8 @@ annotated_image[holes] = sv.Color.BLACK.as_bgr()
 ## Colour a Video with One Range
 
 Colouring each frame with its own range makes a still wall change colour whenever something enters the frame. Compute one range for the whole clip in a first pass, then colour every frame with it:
+
+<!--phmdoctest-skip-->
 
 ```python
 import numpy as np
@@ -152,6 +162,8 @@ The first pass reads one map at a time, so memory stays bounded however long the
 
 [measure_detections][supervision.depth.core.DepthMap.measure_detections] stores the median depth inside each mask, or each box without masks, in `detections.data["depth_m"]`, ready for labels drawn with [sv.LabelAnnotator][supervision.annotators.core.LabelAnnotator]. Here `depth_map` is the stereo map with a camera from [Load a Depth Map](#load-a-depth-map). When the map has another size than the image, such as a monocular model's output, pass the image's size as `resolution_wh`: the map is stretched over the image as `sv.DepthAnnotator` draws it, and its values keep their unit.
 
+<!--phmdoctest-skip-->
+
 ```python
 import numpy as np
 from inference import get_model
@@ -178,6 +190,8 @@ For one pixel, `depth_map.value_at(x, y)` returns the value in the map's own uni
 
 Normal maps hold an x, y and z component at every pixel. `sv.NormalMapAnnotator` normalizes each vector and maps its components to red, green and blue. Zero vectors and vectors with a nonfinite component are left unpainted:
 
+<!--phmdoctest-skip-->
+
 ```python
 import numpy as np
 
@@ -188,6 +202,8 @@ annotated_image = sv.NormalMapAnnotator(opacity=0.7).annotate(image.copy(), norm
 ![Normals coloured with sv.NormalMapAnnotator](../assets/depth/normal-map-annotator-example.jpg){ align=center width="800" }
 
 Gradient maps may hold a scalar magnitude shaped `(H, W)` or x and y derivative components shaped `(H, W, 2)`. Scalar magnitudes must be nonnegative: a finite negative value raises `ValueError`. The component form is visualized by its Euclidean magnitude. By default, the colormap spans the valid values' 2nd to 98th percentile; set a fixed range to compare frames on the same scale:
+
+<!--phmdoctest-skip-->
 
 ```python
 import numpy as np
