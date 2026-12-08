@@ -53,7 +53,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - `sv.DetectionDataset.from_coco` now loads a COCO file in which two categories have the same name, giving each category its own class as `sv.DetectionDataset.from_yolo` already does. Loading raised `ValueError: Detections class_id must be a subset of source_to_target_mapping keys` when an annotation used the one listed first, and `sv.get_coco_class_index_mapping` returned a mapping with a class index missing. ([#3123](https://github.com/roboflow/supervision/pull/3123))
 
-- **Datasets and metrics**: `sv.DetectionDataset.as_labelme` and `sv.DetectionDataset.as_coco` now raise before writing any file, as `as_yolo` and `as_pascal_voc` already do. `as_labelme` copied every image before rejecting images that share a stem, such as `frame.jpg` and `frame.png`, which would write the same `.json` file, and `as_coco` copied every image before rejecting a `starting_image_id` or `starting_annotation_id` below 1, leaving a partial export behind.
+- **Datasets and metrics**: `sv.DetectionDataset.as_labelme` and `sv.DetectionDataset.as_coco` now raise before writing any file, as `as_yolo` and `as_pascal_voc` already do. `as_labelme` copied every image before rejecting images that share a stem, such as `frame.jpg` and `frame.png`, which would write the same `.json` file, and `as_coco` copied every image before rejecting a `starting_image_id` or `starting_annotation_id` below 1, leaving a partial export behind. ([#3197](https://github.com/roboflow/supervision/pull/3197))
 
 ## Releases
 
