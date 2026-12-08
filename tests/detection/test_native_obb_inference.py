@@ -893,6 +893,68 @@ class TestNativeOBBInference:
 
         assert len(result) == 2
 
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        ("extra", "expected_xyxy"),
+        [
+            pytest.param({"points": None}, [40, 35, 60, 45], id="null-points"),
+            pytest.param({"points": 5}, [40, 35, 60, 45], id="scalar-points"),
+            pytest.param(
+                {"points": [{"x": 1}, {"x": 2}, {"x": 3}]},
+                [40, 35, 60, 45],
+                id="points-without-y",
+            ),
+            pytest.param(
+                {"_supervision_bounds": None},
+                [40, 35, 60, 45],
+                id="reserved-looking-key",
+            ),
+            pytest.param(
+                {"x": 1.7e308, "width": 1.7e308},
+                [34, 20, 46, 40],
+                id="ordinary-edge-overflows",
+            ),
+        ],
+    )
+    def test_fallback_loads_rows_with_fields_native_parsing_ignored(
+        self,
+        native_response_with_boxes: dict[str, Any],
+        extra: dict[str, Any],
+        expected_xyxy: list[int],
+    ) -> None:
+        """A field native parsing never read cannot stop or move a fallback box."""
+        response = native_response_with_boxes
+        row = response["predictions"][0]
+        row.update({"obb": [40, 30, 12, 20, 0], "confidence": "0.6", **extra})
+
+        detections = sv.Detections.from_inference(response)
+
+        np.testing.assert_array_equal(detections.xyxy[0], expected_xyxy)
+        assert detections.mask is None
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_fallback_keeps_masks_of_readable_string_vertices(
+        self, native_response_with_boxes: dict[str, Any]
+    ) -> None:
+        """Vertices the ordinary parser can convert still produce masks."""
+        response = native_response_with_boxes
+        for row in response["predictions"]:
+            row["confidence"] = "0.6"
+            row["points"] = [
+                {"x": "10", "y": "10"},
+                {"x": "20", "y": "10"},
+                {"x": "20", "y": "20"},
+            ]
+
+        detections = sv.Detections.from_inference(response)
+
+        assert detections.mask is not None
+        assert np.asarray(detections.mask).any(axis=(1, 2)).all()
+
 
 class TestNativeOBBInferenceSlicer:
     @pytest.mark.parametrize(
@@ -1028,3 +1090,25 @@ def test_unmarked_obb_extension_keeps_ordinary_detection_contract() -> None:
 
     np.testing.assert_array_equal(detections.xyxy, [[15, 26, 25, 34]])
     assert ORIENTED_BOX_COORDINATES not in detections.data
+
+
+def test_ordinary_response_ignores_reserved_looking_bounds_key() -> None:
+    """A caller key cannot replace the centre box of an ordinary prediction."""
+    response = {
+        "predictions": [
+            {
+                "x": 40,
+                "y": 30,
+                "width": 12,
+                "height": 20,
+                "class": "plane",
+                "class_id": 7,
+                "confidence": 0.6,
+                "_supervision_bounds": [0, 0, 1, 1],
+            }
+        ]
+    }
+
+    detections = sv.Detections.from_inference(response)
+
+    np.testing.assert_array_equal(detections.xyxy, [[34, 20, 46, 40]])

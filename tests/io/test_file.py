@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -418,6 +420,17 @@ class TestSaveYamlFile:
         save_yaml_file(data, file_path)
 
         assert read_yaml_file(file_path) == {"names": {0: "cat", 1: "dog"}}
+
+
+def test_import_succeeds_when_numpy_raises_on_every_float_error() -> None:
+    """Importing the package keeps working under a strict caller error policy."""
+    code = "import numpy as np; np.seterr(all='raise'); import supervision"
+
+    completed = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+    )
+
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_numpy_yaml_dumper_writes_values_a_safe_loader_reads() -> None:

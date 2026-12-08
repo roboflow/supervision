@@ -2,7 +2,7 @@ import base64
 import binascii
 import io
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Literal, cast, overload
 
 import numpy as np
@@ -26,9 +26,27 @@ from supervision.utils.internal import _to_numpy
 
 logger = logging.getLogger(__name__)
 
-#: Prediction key with exact ``[x_min, y_min, x_max, y_max]`` bounds, read instead of
-#: the centre box. Only the oriented-box fallback sets it, on its own row copies.
-_PREDICTION_BOUNDS_FIELD = "_supervision_bounds"
+
+class _BoundedPrediction(dict):  # type: ignore[type-arg]
+    """Prediction that carries exact `[x_min, y_min, x_max, y_max]` bounds.
+
+    Only the library builds it, so no key of a caller's prediction can set a box.
+
+    Example:
+        ```pycon
+        >>> row = _BoundedPrediction({"class": "a"}, [1.0, 2.0, 3.0, 4.0])
+        >>> row["class"], row.bounds
+        ('a', [1.0, 2.0, 3.0, 4.0])
+
+        ```
+    """
+
+    def __init__(
+        self, prediction: Mapping[str, Any], bounds: npt.NDArray[Any] | Sequence[float]
+    ) -> None:
+        """Copy `prediction` and remember its bounds."""
+        super().__init__(prediction)
+        self.bounds = bounds
 
 
 def _full_image_xyxy(
@@ -228,20 +246,20 @@ def _prediction_xyxy(prediction: Mapping[str, Any]) -> list[Any]:
     """Return the `[x_min, y_min, x_max, y_max]` box of one prediction.
 
     The box comes from the prediction's centre `x` and `y` and its `width` and
-    `height`, unless the prediction carries exact bounds, which no centre box can
+    `height`, unless the library attached exact bounds, which no centre box can
     always represent in floating point.
 
     Example:
         ```pycon
         >>> _prediction_xyxy({"x": 40, "y": 30, "width": 12, "height": 20})
         [34.0, 20.0, 46.0, 40.0]
-        >>> _prediction_xyxy({_PREDICTION_BOUNDS_FIELD: [-1e308, 0.0, 1e308, 1.0]})
+        >>> _prediction_xyxy(_BoundedPrediction({}, [-1e308, 0.0, 1e308, 1.0]))
         [-1e+308, 0.0, 1e+308, 1.0]
 
         ```
     """
-    if _PREDICTION_BOUNDS_FIELD in prediction:
-        return list(prediction[_PREDICTION_BOUNDS_FIELD])
+    if isinstance(prediction, _BoundedPrediction):
+        return list(prediction.bounds)
     x = prediction["x"]
     y = prediction["y"]
     width = prediction["width"]

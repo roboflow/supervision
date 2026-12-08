@@ -1340,6 +1340,22 @@ def _fail_fstat(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
     monkeypatch.setattr("supervision.dataset.formats.yolo.os", _OsWithoutFstat())
 
 
+class _OsWithOneInode(_OsWithoutFstat):
+    """Stand-in for the `os` module whose `fstat` reports one inode for every file."""
+
+    @staticmethod
+    def fstat(fd: int) -> os.stat_result:
+        """Return the real file status with a fixed inode number."""
+        fields = list(os.fstat(fd))
+        fields[stat.ST_INO] = 1
+        return os.stat_result(fields)
+
+
+def _recycle_inodes(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Give both labels one identity, as when a removed label's inode is reused."""
+    monkeypatch.setattr("supervision.dataset.formats.yolo.os", _OsWithOneInode())
+
+
 class TestSharedYoloLabels:
     @pytest.fixture
     def case_alias(self, tmp_path: Path) -> bool:
@@ -1408,6 +1424,7 @@ class TestSharedYoloLabels:
             ),
             pytest.param(_report_zero_inodes, [[30, 30, 70, 70]], id="zero-inode"),
             pytest.param(_fail_fstat, [[30, 30, 70, 70]], id="status-unavailable"),
+            pytest.param(_recycle_inodes, [[30, 30, 70, 70]], id="recycled-inode"),
         ],
     )
     def test_does_not_warn_for_distinct_label_files(

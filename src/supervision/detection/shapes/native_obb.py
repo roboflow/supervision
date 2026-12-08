@@ -16,8 +16,9 @@ from supervision.config import (
     ORIENTED_BOX_COORDINATES,
 )
 from supervision.detection.inference.adapters import (
-    _PREDICTION_BOUNDS_FIELD,
     _all_present_or_none,
+    _BoundedPrediction,
+    _prediction_xyxy,
 )
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
 from supervision.utils.internal import warn_deprecated
@@ -214,7 +215,8 @@ def _obb_corners(obb: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
 
     Returns:
         Corners of each box, starting at its rotated `(-width/2, -height/2)` offset
-        from the centre, so the first edge has length `width`.
+        from the centre, so the first edge has length `width` up to floating-point
+        rounding.
 
     Example:
         ```pycon
@@ -381,7 +383,9 @@ def _obb_bounds(payload: Any) -> npt.NDArray[np.float64] | None:
 
 
 def _has_ordinary_box(row: Mapping[str, Any]) -> bool:
-    """Tell whether the `x`, `y`, `width` and `height` of a row are finite numbers.
+    """Tell whether `x`, `y`, `width` and `height` give a finite box.
+
+    All four must be finite numbers, and so must the edges derived from them.
 
     Example:
         ```pycon
@@ -391,6 +395,8 @@ def _has_ordinary_box(row: Mapping[str, Any]) -> bool:
         False
         >>> _has_ordinary_box({"x": "40", "y": 30, "width": 12, "height": 20})
         False
+        >>> _has_ordinary_box({"x": 1.7e308, "y": 30, "width": 1.7e308, "height": 20})
+        False
 
         ```
     """
@@ -398,17 +404,44 @@ def _has_ordinary_box(row: Mapping[str, Any]) -> bool:
     if not all(_is_real_number(value) for value in values):
         return False
     try:
-        return bool(np.isfinite(np.asarray(values, dtype=np.float64)).all())
+        with np.errstate(over="ignore", invalid="ignore"):
+            # The ordinary parser's own arithmetic decides: finite inputs can still
+            # give an edge beyond the `float` range.
+            edges = np.asarray(_prediction_xyxy(row), dtype=np.float64)
     except OverflowError:
         return False
+    return bool(np.isfinite(edges).all())
+
+
+def _has_readable_points(points: Any) -> bool:
+    """Tell whether the ordinary parser can turn `points` into finite vertices.
+
+    Example:
+        ```pycon
+        >>> _has_readable_points([{"x": "1", "y": 2}])
+        True
+        >>> _has_readable_points(None), _has_readable_points([{"x": 1}])
+        (False, False)
+
+        ```
+    """
+    try:
+        len(points)
+        vertices = np.array(
+            [[point["x"], point["y"]] for point in points], dtype=np.float64
+        )
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+    return bool(np.isfinite(vertices).all())
 
 
 def _ordinary_fallback_row(row: Any, keep_masks: bool) -> Any:
     """Return a copy of one row that the ordinary parser loads as `0.33.0` did.
 
-    A row without finite `x`, `y`, `width` and `height` takes the exact bounds of a
-    readable `obb`. Without `keep_masks` the copy drops its mask fields, since the
-    ordinary parser needs the response `image` to decode them.
+    A row whose `x`, `y`, `width` and `height` give no finite box takes the exact
+    bounds of a readable `obb`. The copy drops `points` the ordinary parser cannot
+    read, which native parsing never looked at. Without `keep_masks` it drops every
+    mask field, since the ordinary parser needs the response `image` to decode them.
 
     Args:
         row: One prediction of an Inference response.
@@ -421,8 +454,8 @@ def _ordinary_fallback_row(row: Any, keep_masks: bool) -> Any:
         ```pycon
         >>> row = {"obb": [40, 30, 12, 20, 0], "points": []}
         >>> fallback = _ordinary_fallback_row(row, keep_masks=False)
-        >>> sorted(fallback), fallback[_PREDICTION_BOUNDS_FIELD].tolist()
-        (['_supervision_bounds', 'obb'], [34.0, 20.0, 46.0, 40.0])
+        >>> sorted(fallback), fallback.bounds.tolist()
+        (['obb'], [34.0, 20.0, 46.0, 40.0])
         >>> row == {"obb": [40, 30, 12, 20, 0], "points": []}
         True
 
@@ -435,13 +468,15 @@ def _ordinary_fallback_row(row: Any, keep_masks: bool) -> Any:
         for key, value in row.items()
         if keep_masks or key not in _MASK_FIELDS
     }
+    if "points" in fallback and not _has_readable_points(fallback["points"]):
+        del fallback["points"]
     if "obb" in row and not _has_ordinary_box(row):
         bounds = _obb_bounds(row["obb"])
         if bounds is not None:
             # A centre box cannot represent every bound in floating point: the
             # extent of a huge box can overflow, and the half extent of a small
             # box far from the origin can round away.
-            fallback[_PREDICTION_BOUNDS_FIELD] = bounds
+            return _BoundedPrediction(fallback, bounds)
     return fallback
 
 
@@ -464,7 +499,7 @@ def _ordinary_fallback_result(result: dict[str, Any]) -> dict[str, Any]:
         ```pycon
         >>> response = {"predictions": [{"obb": [40, 30, 12, 20, 0]}]}
         >>> fallback = _ordinary_fallback_result(response)
-        >>> fallback["predictions"][0][_PREDICTION_BOUNDS_FIELD].tolist()
+        >>> fallback["predictions"][0].bounds.tolist()
         [34.0, 20.0, 46.0, 40.0]
         >>> response == {"predictions": [{"obb": [40, 30, 12, 20, 0]}]}
         True

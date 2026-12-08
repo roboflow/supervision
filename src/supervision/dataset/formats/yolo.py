@@ -727,6 +727,25 @@ def _read_label_file(file_path: str) -> tuple[list[str], tuple[int, int] | None]
     return lines, (label_stat.st_dev, label_stat.st_ino)
 
 
+def _is_same_label_file(first_path: str, second_path: str) -> bool:
+    """Confirm that two label paths still name one file.
+
+    A filesystem can give the inode of a removed file to a new one, so an equal
+    identity recorded during the load is not proof by itself.
+
+    Example:
+        ```pycon
+        >>> _is_same_label_file("missing-first.txt", "missing-second.txt")
+        False
+
+        ```
+    """
+    try:
+        return os.path.samefile(first_path, second_path)
+    except OSError:
+        return False
+
+
 def load_yolo_annotations(
     images_directory_path: str,
     annotations_directory_path: str,
@@ -866,7 +885,9 @@ def load_yolo_annotations(
             first_image, first_label = label_images.setdefault(
                 label_identity, (image_path, annotation_path)
             )
-            if first_image != image_path:
+            if first_image != image_path and _is_same_label_file(
+                first_label, annotation_path
+            ):
                 warnings.warn(
                     f"YOLO annotation file {first_label!r} is shared by images "
                     f"{first_image!r} and {image_path!r}. Use unique image filenames "

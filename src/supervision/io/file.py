@@ -116,7 +116,9 @@ class NumpyJsonEncoder(json.JSONEncoder):
 
 #: Largest magnitude that ``float()`` rounds to zero: half the smallest subnormal
 #: ``float``. It is itself zero unless ``np.longdouble`` is wider than ``float``.
-_FLOAT_ROUNDS_TO_ZERO = np.longdouble(np.nextafter(0.0, 1.0)) / 2
+with np.errstate(under="ignore"):
+    # A caller may have set NumPy to raise on underflow before importing.
+    _FLOAT_ROUNDS_TO_ZERO = np.longdouble(np.nextafter(0.0, 1.0)) / 2
 
 
 def _fits_float(value: np.generic) -> bool:
