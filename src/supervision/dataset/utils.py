@@ -577,7 +577,6 @@ def map_detections_class_id(
 
     Examples:
         ```pycon
-        >>> import numpy as np
         >>> import supervision as sv
         >>> from supervision.dataset.utils import map_detections_class_id
         >>> detections = sv.Detections(

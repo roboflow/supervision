@@ -84,9 +84,7 @@ def mark_annotation_coverage(
 
     Example:
         ```pycon
-        >>> import numpy as np
         >>> import supervision as sv
-        >>> from supervision import _cv2 as cv2
         >>> # Inside an annotator, `scene` is the array passed by its decorator.
         >>> # A plain array stands in here, so the final call changes nothing.
         >>> scene = np.zeros((20, 20, 3), dtype=np.uint8)

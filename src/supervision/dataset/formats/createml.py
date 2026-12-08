@@ -330,7 +330,6 @@ def save_createml_annotations(
         ```pycon
         >>> import json
         >>> import tempfile
-        >>> from pathlib import Path
         >>> import supervision as sv
         >>> from supervision.dataset.formats.createml import save_createml_annotations
         >>> dataset = sv.DetectionDataset(classes=["dog"], images=[], annotations={})

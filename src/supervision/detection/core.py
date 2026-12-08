@@ -2368,9 +2368,7 @@ class Detections:
         Compact mask merge example:
 
             ```pycon
-            >>> import numpy as np
             >>> import supervision as sv
-            >>> from supervision.detection.shapes.compact_mask import CompactMask
             >>> H, W = 720, 1280
             >>> masks_a = np.zeros((2, H, W), dtype=bool)
             >>> masks_a[0, 100:200, 100:300] = True

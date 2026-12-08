@@ -338,7 +338,6 @@ class InferenceSlicer:
         that benefit from batched forward passes:
 
         ```pycon
-        >>> import numpy as np
         >>> import supervision as sv
         >>> # Batch callback: receives list[np.ndarray], returns list[Detections]
         >>> def batch_callback(tiles: list[np.ndarray]) -> list[sv.Detections]:

@@ -32,7 +32,6 @@ class LabelMapAnnotator:
     === "Image"
 
         ```pycon
-        >>> import numpy as np
         >>> import supervision as sv
         >>> from PIL import Image
         >>> image = Image.new("RGB", (4, 4))

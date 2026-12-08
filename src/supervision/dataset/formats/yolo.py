@@ -1153,9 +1153,7 @@ def save_data_yaml(data_yaml_path: str, classes: list[str]) -> None:
     Example:
         ```pycon
         >>> import tempfile
-        >>> from pathlib import Path
         >>> import supervision as sv
-        >>> import yaml
         >>> with tempfile.TemporaryDirectory() as tmp:
         ...     sv.dataset.formats.yolo.save_data_yaml(
         ...         data_yaml_path=f"{tmp}/data.yaml",

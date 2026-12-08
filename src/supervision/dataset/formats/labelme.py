@@ -400,8 +400,6 @@ def save_labelme_annotations(
     Examples:
         ```pycon
         >>> import tempfile
-        >>> from pathlib import Path
-        >>> import numpy as np
         >>> import supervision as sv
         >>> from PIL import Image
         >>> from supervision.dataset.formats.labelme import save_labelme_annotations

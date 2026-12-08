@@ -1242,8 +1242,6 @@ class DetectionDataset(BaseDataset):
         Examples:
             ```pycon
             >>> import tempfile
-            >>> from pathlib import Path
-            >>> import numpy as np
             >>> import supervision as sv
             >>> from PIL import Image
             >>> with tempfile.TemporaryDirectory() as tmp:
@@ -1353,8 +1351,6 @@ class DetectionDataset(BaseDataset):
         Examples:
             ```pycon
             >>> import tempfile
-            >>> from pathlib import Path
-            >>> import numpy as np
             >>> import supervision as sv
             >>> from PIL import Image
             >>> with tempfile.TemporaryDirectory() as tmp:
@@ -1559,8 +1555,6 @@ class DetectionDataset(BaseDataset):
         Example:
             ```pycon
             >>> import tempfile
-            >>> from pathlib import Path
-            >>> import numpy as np
             >>> import supervision as sv
             >>> from PIL import Image
             >>> def make_split(root: str, name: str) -> sv.DetectionDataset:
@@ -2105,8 +2099,6 @@ class KeyPointsDataset(BaseDataset):
         Examples:
             ```pycon
             >>> import tempfile
-            >>> from pathlib import Path
-            >>> import numpy as np
             >>> import supervision as sv
             >>> from PIL import Image
             >>> with tempfile.TemporaryDirectory() as tmp:

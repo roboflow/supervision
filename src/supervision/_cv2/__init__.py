@@ -264,7 +264,6 @@ if _IS_CV2_AVAILABLE:
 
         Example:
             ```pycon
-            >>> import numpy as np
             >>> image = np.zeros((40, 100, 3), dtype=np.uint8)
             >>> result = putText(
             ...     image, "Hello", (0, 20), FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255)

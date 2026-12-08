@@ -840,7 +840,6 @@ def save_pose_data_yaml(
     Example:
         ```pycon
         >>> import tempfile
-        >>> from pathlib import Path
         >>> import supervision as sv
         >>> import yaml
         >>> with tempfile.TemporaryDirectory() as tmp:
