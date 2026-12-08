@@ -33,6 +33,7 @@ from supervision.image.conversion import (
     _annotation_coverage_for_copy,
     _draw_into_region,
     _draw_into_scene,
+    _mark_annotation_coverage,
     _needs_contiguous_copy,
     _opencv_can_draw_into,
     _reject_overlapping_pixels,
@@ -689,10 +690,12 @@ def draw_filled_rectangle(
 
         region = _touched_region((x_min, x_max), (y_min, y_max), 2)
         paint_coverage = _annotation_coverage_for(scene)
-        if paint_coverage is not None and opacity > 0:
+        if paint_coverage is not None:
             footprint = np.zeros_like(paint_coverage)
             cv2.rectangle(footprint, (x_min, y_min), (x_max, y_max), 255, -1)
-            paint_coverage[(footprint > 0) & (scene == color.as_bgr()[0])] = 255
+            _mark_annotation_coverage(
+                paint_coverage, (footprint > 0) & (scene == color.as_bgr()[0]), opacity
+            )
         _blend_filled_region(scene, region, fill, opacity)
 
     return scene
@@ -902,10 +905,12 @@ def draw_filled_polygon(
         _fill_over_bgra(scene, coverage, color, opacity)
     else:
         paint_coverage = _annotation_coverage_for(scene)
-        if paint_coverage is not None and opacity > 0:
+        if paint_coverage is not None:
             footprint = np.zeros_like(paint_coverage)
             cv2.fillPoly(footprint, [polygon], color=(255,))
-            paint_coverage[(footprint > 0) & (scene == color.as_bgr()[0])] = 255
+            _mark_annotation_coverage(
+                paint_coverage, (footprint > 0) & (scene == color.as_bgr()[0]), opacity
+            )
         _blend_filled_region(scene, _polygon_region(polygon, 2), fill, opacity)
 
     return scene
@@ -1401,7 +1406,9 @@ def draw_image(
     coverage = _annotation_coverage_for(scene_roi)
     if coverage is not None:
         overlay_gray = _match_overlay_to_scene_channels(image_np[:, :, :3], scene_roi)
-        coverage[(alpha_scaled > 0) & (overlay_gray == scene_roi)] = 255
+        _mark_annotation_coverage(
+            coverage, overlay_gray == scene_roi, alpha_scaled / 255
+        )
     blended_roi = _blend_overlay(
         scene_roi, image_np, alpha_scaled, rect_width, rect_height
     )

@@ -58,9 +58,32 @@ def _annotation_coverage_for_copy(
     token = _ANNOTATION_COVERAGE.set((copied, copied_coverage))
     try:
         yield
-        coverage |= copied_coverage
+        # Coverage holds paint opacities, so merge by maximum; a bitwise OR would
+        # turn two translucent strokes, such as 128 and 127, into opaque 255.
+        np.maximum(coverage, copied_coverage, out=coverage)
     finally:
         _ANNOTATION_COVERAGE.reset(token)
+
+
+def _mark_annotation_coverage(
+    coverage: npt.NDArray[np.uint8],
+    painted: npt.NDArray[np.bool_],
+    opacity: npt.ArrayLike = 1.0,
+) -> None:
+    """Record the 8-bit opacity of paint at `painted` pixels of a coverage map.
+
+    Each pixel keeps the strongest paint recorded for it, so translucent paint never
+    lowers an opaque stroke drawn earlier. Paint whose opacity rounds to `0` in 8 bits
+    records nothing, like a blend too faint to change an 8-bit pixel.
+
+    Args:
+        coverage: Coverage map, or a view of it, updated in place.
+        painted: Boolean mask of the pixels the paint covers, shaped like `coverage`.
+        opacity: Paint opacity from `0` to `1`, a scalar or an array broadcastable
+            to `painted`.
+    """
+    weight = np.clip(np.rint(np.multiply(opacity, 255.0)), 0, 255).astype(np.uint8)
+    np.maximum(coverage, weight, out=coverage, where=painted)
 
 
 def mark_annotation_coverage(
@@ -71,11 +94,13 @@ def mark_annotation_coverage(
 
     Custom annotators that draw directly with OpenCV can call this after drawing
     to make matching-luminance pixels visible. Pass the original scene array or
-    a view of it, and mark only pixels actually painted. Outside an active
-    ``La`` annotation this function leaves the scene unchanged.
+    a view of it, and mark only pixels actually painted. Marked pixels count as
+    opaque paint and are written back opaque. Outside an active ``La`` annotation
+    this function leaves the scene unchanged.
 
     Args:
-        scene: Scene array, or a view of the array passed to the annotator.
+        scene: Scene array, or a view of the array passed to the annotator, shaped
+            `(H, W)` or `(H, W, 1)`.
         mask: Boolean or uint8 mask with the scene's height and width. Nonzero
             pixels identify the painted footprint.
 
@@ -99,9 +124,11 @@ def mark_annotation_coverage(
         raise ValueError(
             "Coverage mask must match the scene size and be bool or uint8."
         )
-    coverage = _annotation_coverage_for(scene)
+    # A singleton channel axis adds no pixels; its plane maps onto the coverage map.
+    plane = scene[:, :, 0] if scene.ndim == 3 and scene.shape[2] == 1 else scene
+    coverage = _annotation_coverage_for(plane)
     if coverage is not None:
-        coverage[mask != 0] = 255
+        _mark_annotation_coverage(coverage, mask != 0)
 
 
 def ensure_cv2_image_for_class_method(
@@ -115,6 +142,9 @@ def ensure_cv2_image_for_class_method(
     place and only the pixels the annotator drew change. In `RGBA` and `LA` scenes,
     only pixels whose colour changes are written back and made opaque. A transparent
     pixel stays transparent if its hidden colour matches the drawn colour.
+    A premultiplied `La` scene hides no colour under transparent pixels, so its
+    pixels painted with their own luminance also count: they keep that luminance
+    and composite the paint's opacity over their alpha.
     On a palette scene (modes `P` and `PA`), RGB palettes add drawn colors in opaque
     slots unused by untouched pixels; RGBA palettes and colors without a free slot
     use the nearest opaque entry.
@@ -354,7 +384,8 @@ def _paste_annotated_pixels(
         scene: Pillow image the annotator was called with, updated in place.
         original: 8-bit copy of `scene` taken before annotation.
         annotated: The same copy after annotation.
-        coverage: Optional pixels known to have been painted even if unchanged.
+        coverage: Optional 8-bit paint opacity per pixel, recorded even where the
+            paint left the pixel value unchanged.
     """
     if annotated.shape != original.shape:
         scene.paste(cv2_to_pillow(annotated))
@@ -363,9 +394,8 @@ def _paste_annotated_pixels(
     changed = annotated != original
     if changed.ndim == 3:
         changed = changed.any(axis=2)
-    if coverage is not None:
-        changed |= coverage.astype(bool)
-    if not changed.any():
+    painted = changed if coverage is None else changed | (coverage > 0)
+    if not painted.any():
         return
 
     if scene.mode == "I" or scene.mode.startswith("I;16"):
@@ -373,14 +403,45 @@ def _paste_annotated_pixels(
         # 257 maps 0-255 back onto 0-65535 so drawn pixels keep their brightness.
         patch = Image.fromarray(annotated.astype(np.int32) * 257)
     elif scene.mode in ("P", "PA"):
-        patch = _palette_index_patch(scene, annotated, changed)
+        patch = _palette_index_patch(scene, annotated, painted)
     elif scene.mode == "La":
-        # Pillow cannot convert the grayscale patch to premultiplied `La` directly,
-        # so `paste` would raise; `LA` is a mode it can take the rest of the way.
-        patch = cv2_to_pillow(annotated).convert("LA")
+        patch = _premultiplied_gray_patch(scene, annotated, changed, coverage)
     else:
         patch = cv2_to_pillow(annotated)
-    scene.paste(patch, mask=Image.fromarray(changed))
+    scene.paste(patch, mask=Image.fromarray(painted))
+
+
+def _premultiplied_gray_patch(
+    scene: Image.Image,
+    annotated: npt.NDArray[np.uint8],
+    changed: npt.NDArray[np.bool_],
+    coverage: npt.NDArray[np.uint8] | None,
+) -> Image.Image:
+    """Return the annotated pixels of a premultiplied `La` scene as an `LA` patch.
+
+    Changed pixels turn opaque, as they do in an `LA` scene. Pixels painted with
+    their own luminance keep it, and the paint's opacity from `coverage` is
+    composited over their alpha, so translucent paint does not make them opaque.
+
+    Args:
+        scene: Pillow image in mode `La`.
+        annotated: Annotated `(H, W)` grayscale copy of `scene`.
+        changed: Boolean `(H, W)` array of the pixels whose luminance changed.
+        coverage: Optional `(H, W)` 8-bit paint opacity per pixel.
+
+    Returns:
+        `LA` image with straight luminance, which `paste` premultiplies; Pillow
+        cannot convert grayscale to `La` directly.
+    """
+    alpha = np.array(scene.getchannel("a"), dtype=np.uint8)
+    if coverage is not None:
+        covered = ~changed & (coverage > 0)
+        paint = coverage[covered].astype(np.float32) / 255
+        under = alpha[covered].astype(np.float32)
+        # Source-over alpha: the paint covers `paint` of what the pixel left open.
+        alpha[covered] = np.rint(under + paint * (255 - under)).astype(np.uint8)
+    alpha[changed] = 255
+    return Image.merge("LA", (cv2_to_pillow(annotated), Image.fromarray(alpha)))
 
 
 def _opaque_palette_entries(scene: Image.Image) -> npt.NDArray[np.bool_]:

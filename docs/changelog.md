@@ -45,7 +45,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: Box, oriented-box and mask fusion with `sources`, as in `sv.Detections.fuse` or `sv.Detections.with_fusion`, use much less memory when there are many sources. No source-membership table is allocated when every row has its own source, and otherwise it is sized by the rows that can start a cluster. ([#3179](https://github.com/roboflow/supervision/pull/3179))
 
-- **Video and utilities**: Image helpers and grayscale Pillow annotators now accept mode `La` (grayscale with premultiplied alpha), including `RichLabelAnnotator`; matching-luminance annotations remain visible while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with `mark_annotation_coverage`. ([#3122](https://github.com/roboflow/supervision/pull/3122))
+- **Video and utilities**: Image helpers and grayscale Pillow annotators now accept mode `La` (grayscale with premultiplied alpha), including `RichLabelAnnotator`; matching-luminance annotations remain visible, composited at their opacity over the pixel's alpha, while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with `sv.mark_annotation_coverage`, also on an `(H, W, 1)` view of the scene. ([#3122](https://github.com/roboflow/supervision/pull/3122))
 
 - **Video and utilities**: Deprecation warnings for module paths moved in `0.33.0`, such as `supervision.utils.file` or `supervision.detection.vlm`, now name the module to import from. ([#3183](https://github.com/roboflow/supervision/pull/3183))
 

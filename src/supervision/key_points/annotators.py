@@ -22,6 +22,7 @@ from supervision.draw.primitives import (
 from supervision.geometry.core import Point, Rect
 from supervision.image.conversion import (
     _annotation_coverage_for,
+    _mark_annotation_coverage,
     ensure_cv2_image_for_class_method,
 )
 from supervision.image.ops import (
@@ -711,7 +712,7 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                     thickness=-1,
                     lineType=cv2.LINE_AA,
                 )
-                if coverage is not None and self.opacity > 0:
+                if coverage is not None:
                     footprint = np.zeros_like(coverage)
                     cv2.ellipse(
                         footprint,
@@ -724,7 +725,12 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                         -1,
                         cv2.LINE_AA,
                     )
-                    coverage[(footprint > 0) & (scene == color.as_bgr()[0])] = 255
+                    # Antialiased edge pixels carry only part of the paint.
+                    _mark_annotation_coverage(
+                        coverage,
+                        scene == color.as_bgr()[0],
+                        footprint * (self.opacity / 255),
+                    )
 
         cv2.addWeighted(overlay, self.opacity, scene, 1 - self.opacity, 0, dst=scene)
 
@@ -1061,7 +1067,7 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
                     if coverage is not None:
                         region, alpha = region_alpha
                         same_color = scene[region] == color.as_bgr()[0]
-                        coverage[region][(alpha > 0) & same_color] = 255
+                        _mark_annotation_coverage(coverage[region], same_color, alpha)
                     _blend_ellipse_halo(
                         color_canvas, composite, bgra, region_alpha, color
                     )
