@@ -16,13 +16,14 @@ from supervision.image.url import _decode_image_from_bytes, load_image_from_url
 
 def test_decode_unchanged_16bit_png_keeps_depth() -> None:
     """Unchanged decoding preserves 16-bit color samples and their layout."""
-    pixels = np.full((2, 2, 3), (129, 513, 1025), dtype=np.uint16)
+    # Unequal sides and distinct samples expose any flip, transpose or byte swap.
+    pixels = np.arange(18, dtype=np.uint16).reshape(2, 3, 3) * 1021 + 129
     data = _encode_png_16bit_color(pixels[..., ::-1])  # PNG stores RGB.
 
     result = _decode_image_from_bytes(data, cv2.IMREAD_UNCHANGED)
 
     assert result.dtype == np.uint16
-    assert result.shape == (2, 2, 3)
+    assert result.shape == (2, 3, 3)
     np.testing.assert_array_equal(result, pixels)
 
 

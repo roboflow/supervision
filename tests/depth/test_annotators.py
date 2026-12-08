@@ -890,7 +890,7 @@ class TestDepthClipRange:
         """The clip range matches the selected percentiles of valid depths."""
         clip_range = sv.DepthClipRange.from_depth_maps(frames, **percentiles)
 
-        assert clip_range.display_range == expected_ends
+        assert clip_range == sv.DepthClipRange(display_range=expected_ends)
 
     def test_many_one_pixel_frames_keep_every_value(self) -> None:
         """Merging the per-frame samples of a long, sparse clip loses no value.

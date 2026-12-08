@@ -251,10 +251,10 @@ class TestSeededShortcut:
         assert calls == [0]
 
     def test_rejected_visits_exhaust_cache_budget(self) -> None:
-        """Repeated rejections fall back to ordinary matching without a refresh."""
+        """Repeated rejections fall back to plain matching once the budget is spent."""
         rows = np.arange(4096, dtype=np.intp)
         labels = np.full(len(rows), -1, dtype=np.int64)
-        eligible: np.ndarray = (rows < 128) & (rows != 1)
+        eligible: np.ndarray = rows % 2 == 0
         suffix_sizes: list[int] = []
 
         def can_join(cluster: int, start: int) -> np.ndarray:
@@ -262,10 +262,19 @@ class TestSeededShortcut:
             suffix_sizes.append(len(rows) - start)
             return eligible[start:]
 
-        visits = list(_fusion._rows_with_open_cluster(rows, 1, can_join, labels))
+        visits = np.array(
+            list(_fusion._rows_with_open_cluster(rows, 1, can_join, labels))
+        )
 
-        # Skip row 1 while the cache is active and visit the tail after fallback.
-        np.testing.assert_array_equal(visits, rows[rows != 1])
+        # Cached visits skip every odd row, so the first odd row marks the fallback.
+        cached_visits = int(np.argmax(visits % 2 == 1))
+        allowance = len(rows) * (_fusion._SEEDED_SHORTCUT_CALL_PAIRS + 1) // 4
+        dearest_visit = _fusion._SEEDED_SHORTCUT_CALL_PAIRS + len(rows)
+        np.testing.assert_array_equal(
+            visits[cached_visits:], rows[2 * cached_visits - 1 :]
+        )
+        # Skipped rows only extend the budget, so spending it takes at least this many.
+        assert cached_visits >= allowance // dearest_visit
         assert suffix_sizes == [len(rows)]
 
     def test_sparse_tail_yields_only_the_rows_that_join(self) -> None:
@@ -710,14 +719,19 @@ def test_one_seed_fusion_keeps_membership_table_small(
             (192, 192),
         )
 
-    tracemalloc.start()
+    already_tracing = tracemalloc.is_tracing()
+    if not already_tracing:
+        tracemalloc.start()
     try:
+        tracemalloc.reset_peak()
+        baseline, _ = tracemalloc.get_traced_memory()
         result = detections.with_fusion(
             sources=rows % source_count, num_models=source_count, can_seed=rows == 0
         )
         _, peak = tracemalloc.get_traced_memory()
     finally:
-        tracemalloc.stop()
+        if not already_tracing:
+            tracemalloc.stop()
 
-    assert peak < 8 * 2**20
+    assert peak - baseline < 8 * 2**20
     np.testing.assert_allclose(result.xyxy, xyxy[:1])

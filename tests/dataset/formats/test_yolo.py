@@ -1359,7 +1359,10 @@ class TestSharedYoloLabels:
         dataset = _load_labelled_images(tmp_path)
 
         assert len(recwarn) == 0
-        assert all(len(annotation) == 0 for annotation in dataset.annotations.values())
+        assert [len(annotation) for annotation in dataset.annotations.values()] == [
+            0,
+            0,
+        ]
 
 
 @pytest.mark.parametrize(

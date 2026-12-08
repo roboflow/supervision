@@ -52,10 +52,9 @@ def _normalize_whitespace(text: str) -> str:
 def test_release_docs_explain_opencv_migration() -> None:
     """Keep the no-OpenCV install and ambient-backend migration discoverable."""
     faq = (PROJECT_ROOT / "docs" / "faq.md").read_text(encoding="utf-8")
-    changelog = "\n".join(
-        page.read_text(encoding="utf-8")
-        for page in sorted((PROJECT_ROOT / "docs" / "changelog").glob("*.md"))
-    )
+    changelog_page = "changelog/video_io.md"
+    changelog = (PROJECT_ROOT / "docs" / changelog_page).read_text(encoding="utf-8")
+    nav = (PROJECT_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     migration = PROJECT_ROOT / "docs" / "how_to" / "opencv_migration.md"
 
     assert _normalize_whitespace("does not install OpenCV") in _normalize_whitespace(
@@ -64,6 +63,7 @@ def test_release_docs_explain_opencv_migration() -> None:
     assert _normalize_whitespace("no longer installs an OpenCV distribution") in (
         _normalize_whitespace(changelog)
     )
+    assert f": {changelog_page}" in nav
     assert migration.is_file()
     migration_text = _normalize_whitespace(migration.read_text(encoding="utf-8"))
     assert _normalize_whitespace("opencv-python-headless supervision") in migration_text
