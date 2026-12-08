@@ -309,7 +309,15 @@ When tests claim parity with or compare results to a reference implementation or
 
 ### Doctests
 
-When an example uses only `supervision`, NumPy, and the standard library, with no optional extras, external files, network or devices, prefer `>>>` doctest format so the test suite verifies it automatically. Fenced ```` ```python ```` blocks are appropriate when the example cannot reasonably be executed (for example loading a third-party model or reading a video file) or when it demonstrates error behavior rather than return values.
+An example that runs on a base install of `supervision`, with no optional extras, external files, network or devices, **must** be a doctest, so the test suite verifies it. Reviewers ask for the change when such an example is a plain ```` ```python ```` block.
+
+Needing input is not a reason to skip the doctest when a few lines can stand in for it:
+
+- Build arrays, `Detections`, `KeyPoints` or datasets in the example, and create small images with NumPy or Pillow.
+- Replace a model with a stub callback that returns `sv.Detections`.
+- Write files only inside `tempfile.TemporaryDirectory()`. Never use a hard-coded path such as `/tmp/...` or a path relative to the working directory.
+
+Use a plain ```` ```python ```` block only when the example needs a third-party package or optional extra, model weights or an API key, a real input file that the example cannot create in a few lines (for example a video), the network, a display or camera, is intentionally incomplete pseudocode, or only shows the shape of a data structure that a doctest in the same docstring already exercises.
 
 Doctests run as part of the test suite via `--doctest-modules` in `pyproject.toml`. The `ELLIPSIS` and `NORMALIZE_WHITESPACE` flags are enabled globally, so `...` matches any output fragment and minor whitespace differences are ignored.
 
@@ -317,9 +325,9 @@ Doctests run as part of the test suite via `--doctest-modules` in `pyproject.tom
 uv run pytest --doctest-modules src/
 ```
 
-Use the `Example:` section of a Google-style docstring. Prefix each input line with `>>>` and each continuation line with `...`, and place the expected output immediately after the last input line:
+Use the `Example:` section of a Google-style docstring and wrap the doctest in a ```` ```pycon ```` fence, with exactly one blank line before the closing fence (without it, the fence is read as expected output). The `check-doctest-fences` pre-commit hook rejects `>>>` lines outside a `pycon` fence and a wrong blank line. Prefix each input line with `>>>` and each continuation line with `...`, and place the expected output immediately after the last input line:
 
-```python
+````python
 def clip_boxes(xyxy: np.ndarray, resolution_wh: tuple) -> np.ndarray:
     """Clip bounding boxes to frame boundaries.
 
@@ -331,21 +339,26 @@ def clip_boxes(xyxy: np.ndarray, resolution_wh: tuple) -> np.ndarray:
         Clipped boxes as (N, 4) float array.
 
     Example:
+        ```pycon
         >>> import numpy as np
         >>> import supervision as sv
         >>> boxes = np.array([[-10, -5, 120, 80]], dtype=np.float32)
         >>> sv.clip_boxes(boxes, resolution_wh=(100, 60))
         array([[ 0.,  0., 100.,  60.]], dtype=float32)
+
+        ```
     """
-```
+````
 
 Rules of thumb:
 
 - **Print output**: write the printed string as expected output, without quotes.
 - **`None` return**: no output line needed; suppress it with an assignment or `_ =`.
 - **Large or variable arrays**: use `ELLIPSIS`, for example `array([...])`.
+- **Integer arrays**: assert `.tolist()` when the dtype can differ between platforms or NumPy versions.
+- **Unstable values**: do not assert timings, `dict` or `set` iteration order, or pixel measurements that depend on the OpenCV version. Assert a property that always holds, such as `fps >= 0.0`.
+- **Errors**: show them with `Traceback (most recent call last):` followed by the exception line.
 - **`# doctest: +SKIP`**: a last resort for genuinely non-runnable lines, such as a GPU-only call inside an otherwise runnable example. Prefer splitting the example into two blocks.
-- **Fenced blocks** remain appropriate for examples that import optional extras (`supervision[metrics]`, `torch`, `ultralytics`), read files or capture video, or are intentionally incomplete pseudocode.
 
 <!-- --8<-- [end:tests] -->
 
