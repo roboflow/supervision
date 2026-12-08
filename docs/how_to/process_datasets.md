@@ -255,12 +255,23 @@ RLE masks decode identically in both modes, and `as_coco` export is unchanged. U
 
 If your dataset is not already split into train, test, and valid subsets, you can easily do so using the [`sv.DetectionDataset.split`](https://supervision.roboflow.com/latest/datasets/core/#supervision.dataset.core.DetectionDataset.split) method. We can split it as follows, ensuring a random shuffle of the data.
 
-<!--phmdoctest-skip-->
+<!--phmdoctest-share-names-->
 
 ```python
-import supervision as sv
+from tempfile import TemporaryDirectory
 
-ds = sv.DetectionDataset(...)
+import supervision as sv
+from PIL import Image
+
+image_directory = TemporaryDirectory()
+image_paths = [f"{image_directory.name}/image_{i}.png" for i in range(1000)]
+for image_path in image_paths:
+    Image.new("RGB", (8, 8)).save(image_path)
+
+annotations = {path: sv.Detections.empty() for path in image_paths}
+ds = sv.DetectionDataset(
+    classes=["person"], images=image_paths, annotations=annotations
+)
 
 len(ds)
 # 1000
@@ -448,12 +459,8 @@ If you have multiple datasets that you would like to merge, you can do so using 
 
 There are two ways to loop over a `sv.DetectionDataset`: using a direct [for loop](https://supervision.roboflow.com/latest/datasets/core/#supervision.dataset.core.DetectionDataset.__iter__) called on the `sv.DetectionDataset` instance or loading `sv.DetectionDataset` entries [by index](https://supervision.roboflow.com/latest/datasets/core/#supervision.dataset.core.DetectionDataset.__getitem__).
 
-<!--phmdoctest-skip-->
-
 ```python
 import supervision as sv
-
-ds = sv.DetectionDataset(...)
 
 # Option 1
 for image_path, image, annotations in ds:

@@ -236,10 +236,9 @@ Did you notice an issue in the above logic? Since we're using an unrelated datas
 
 We need to remap them to match the dataset classes. Here's how to do it:
 
-<!--phmdoctest-skip-->
-
 ```python
 import numpy as np
+import supervision as sv
 
 
 def remap_classes(

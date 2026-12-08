@@ -106,15 +106,12 @@ len(detections)
 
 Supervision offers a wide range of highly customizable [annotators](https://supervision.roboflow.com/latest/detection/annotators/), allowing you to compose the perfect visualization for your use case.
 
-<!--phmdoctest-skip-->
-
 ```python
-import cv2
+import numpy as np
 import supervision as sv
 
-image = cv2.imread("path/to/image.jpg")
-# Assuming detections are obtained from a model
-detections = sv.Detections(...)
+image = np.zeros((120, 160, 3), dtype=np.uint8)
+detections = sv.Detections(xyxy=np.array([[20, 15, 100, 90]]), class_id=np.array([0]))
 
 box_annotator = sv.BoxAnnotator()
 annotated_frame = box_annotator.annotate(scene=image.copy(), detections=detections)
@@ -175,9 +172,13 @@ for path, image, annotation in ds:
 
 - split
 
-  <!--phmdoctest-skip-->
-
   ```python
+  import supervision as sv
+
+  images = [f"image_{i}.jpg" for i in range(1000)]
+  annotations = {path: sv.Detections.empty() for path in images}
+  dataset = sv.DetectionDataset(classes=["dog"], images=images, annotations=annotations)
+
   train_dataset, test_dataset = dataset.split(split_ratio=0.7)
   test_dataset, valid_dataset = test_dataset.split(split_ratio=0.5)
 
@@ -187,16 +188,26 @@ for path, image, annotation in ds:
 
 - merge
 
-  <!--phmdoctest-skip-->
-
   ```python
-  ds_1 = sv.DetectionDataset(...)
+  import supervision as sv
+
+  images_1 = [f"park_{i}.jpg" for i in range(100)]
+  ds_1 = sv.DetectionDataset(
+      classes=["dog", "person"],
+      images=images_1,
+      annotations={path: sv.Detections.empty() for path in images_1},
+  )
   len(ds_1)
   # 100
   ds_1.classes
   # ['dog', 'person']
 
-  ds_2 = sv.DetectionDataset(...)
+  images_2 = [f"home_{i}.jpg" for i in range(200)]
+  ds_2 = sv.DetectionDataset(
+      classes=["cat"],
+      images=images_2,
+      annotations={path: sv.Detections.empty() for path in images_2},
+  )
   len(ds_2)
   # 200
   ds_2.classes

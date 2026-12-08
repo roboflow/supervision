@@ -14,15 +14,16 @@ An image classification model scores a whole image against a set of classes, suc
 
 ## Load a Result
 
-Open the image, then load the model's result.
+Prepare the image, then load the model's result.
 
-<!--phmdoctest-skip-->
+<!--phmdoctest-share-names-->
 
 ```python
 import supervision as sv
 from PIL import Image
 
-pil_image = Image.open("<SRC_IMAGE_PATH>").convert("RGB")
+# To use a file instead, open it with Image.open(...).convert("RGB").
+pil_image = Image.new("RGB", (320, 240))
 image = sv.pillow_to_cv2(pil_image)
 ```
 
@@ -90,7 +91,7 @@ classifications = sv.Classifications.from_clip(logits_per_image)
 
 For a model without a connector, you need to pass one score per class as a NumPy array.
 
-<!--phmdoctest-skip-->
+<!--phmdoctest-share-names-->
 
 ```python
 import numpy as np
@@ -105,7 +106,7 @@ classifications = sv.Classifications(class_id=np.arange(len(scores)), confidence
 
 The get `Classifications.get_top_k` method returns the `k` most confident class ids alongside their corresponding confidence scores, highest first. You may use a for loop to look up each name by its id.
 
-<!--phmdoctest-skip-->
+<!--phmdoctest-share-names-->
 
 ```python
 class_ids, confidences = classifications.get_top_k(3)
@@ -117,8 +118,6 @@ for class_id, confidence in zip(class_ids, confidences):
 ## Draw Labels
 
 No annotator takes `sv.Classifications`. Write the label on the image with the `draw_text()` function, which centers the text on `text_anchor` argument value.
-
-<!--phmdoctest-skip-->
 
 ```python
 label = f"{class_names[class_ids[0]]} {confidences[0]:.2f}"
@@ -136,12 +135,19 @@ annotated_image = sv.draw_text(
 
 `ClassificationDataset` reads a dataset stored as one folder per class. The `from_folder_structure()` function uses folder names as class names in sorted order. It loads images only when they are read.
 
-<!--phmdoctest-skip-->
+<!--phmdoctest-share-names-->
 
 ```python
-ds = sv.ClassificationDataset.from_folder_structure(
-    root_directory_path="<DATASET_DIR_PATH>"
-)
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+dataset_directory = TemporaryDirectory()
+root = Path(dataset_directory.name)
+for class_name in ("cat", "dog"):
+    (root / class_name).mkdir()
+    pil_image.save(root / class_name / "example.png")
+
+ds = sv.ClassificationDataset.from_folder_structure(root_directory_path=str(root))
 
 for image_path, image, annotation in ds:
     print(image_path, ds.classes[annotation.class_id[0]])
@@ -153,13 +159,13 @@ Each annotation is a `sv.Classifications` with one class id and no confidence. F
 
 The `split()` function divides images at random, so two parts can hold different shares of each class. `as_folder_structure()` writes each part back as one folder per class.
 
-<!--phmdoctest-skip-->
-
 ```python
 ds_train, ds_test = ds.split(split_ratio=0.8, random_state=42)
 
-ds_train.as_folder_structure(root_directory_path="<TRAIN_DIR_PATH>")
-ds_test.as_folder_structure(root_directory_path="<TEST_DIR_PATH>")
+with TemporaryDirectory() as output_directory:
+    output = Path(output_directory)
+    ds_train.as_folder_structure(root_directory_path=str(output / "train"))
+    ds_test.as_folder_structure(root_directory_path=str(output / "test"))
 ```
 
 ## Sort Images by Predicted Class

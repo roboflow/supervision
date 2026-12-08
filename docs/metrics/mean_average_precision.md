@@ -23,6 +23,8 @@ For Hugging Face DETR, `Detections.from_transformers` accepts **post-processed p
 
 The following helper converts image-normalized boxes into pixel coordinates. `image_size_hw` is `(height, width)`, while the scale applied to boxes is `(width, height, width, height)`.
 
+<!--phmdoctest-share-names-->
+
 ```python
 import numpy as np
 import numpy.typing as npt
@@ -121,10 +123,15 @@ Detection AP uses COCO's default prediction limits `(1, 10, 100)`. The highest l
 
 Use an explicit larger limit when evaluating dense scenes:
 
-<!--phmdoctest-skip-->
-
 ```python
 from supervision.metrics import MeanAveragePrecision
+
+targets = [target]
+predictions = [
+    sv.Detections(
+        xyxy=target.xyxy, class_id=target.class_id, confidence=np.array([0.9])
+    )
+]
 
 metric = MeanAveragePrecision(max_detection_thresholds=(1, 10, 1000))
 result = metric.update(predictions, targets).compute()
@@ -139,11 +146,15 @@ Custom-limit AP is a different metric from standard COCO AP@100: report the cap 
 
 `KeyPointMeanAveragePrecision` scores pose estimation models the way COCO keypoint evaluation does: predictions are matched to targets by Object Keypoint Similarity (OKS) instead of IoU. Pass one `sv.KeyPoints` per image for predictions and targets. COCO visibility `v=1` (occluded) and `v=2` (visible) both map to `KeyPoints.visible=True` and `v=0` to `False`, since `pycocotools` counts every keypoint with `v>0`. To reproduce COCO numbers, store each target's annotated area in `targets.data["area"]`; otherwise the area of the box spanning its visible keypoints is used. Targets with no visible keypoint are COCO ignore regions only when their boxes are given as `targets.data["xyxy"]` in `(x_min, y_min, x_max, y_max)`; without boxes they are skipped, so a prediction on one counts as a false positive, and a class whose only targets are skipped scores `-1`. A prediction box in `predictions.data["xyxy"]` sets its object-size bucket, as the `bbox` of a COCO result entry does in `pycocotools`. Mark COCO crowd targets with `targets.data["iscrowd"]`; like `pycocotools`, they are ignore regions that any number of predictions may match. Predictions are ranked by `detection_confidence`, not keypoint `confidence`. Non-finite (NaN or infinite) coordinates are not rejected: a non-finite target keypoint counts as unlabelled, like `visible=False`, and a non-finite prediction keypoint adds nothing to OKS while its finite keypoints still count; `pycocotools` instead returns a NaN OKS when a labelled keypoint of the pair is NaN. A target area must be finite and non-negative; a zero area is accepted but leaves only exact-match keypoints counting. Clean such labels first.
 
-<!--phmdoctest-skip-->
-
 ```python
+import numpy as np
 import supervision as sv
 from supervision.metrics import KeyPointMeanAveragePrecision
+
+# One image with one person: 17 keypoints in COCO order.
+xy = np.random.default_rng(0).uniform(0, 100, size=(1, 17, 2))
+TARGETS = [sv.KeyPoints(xy=xy)]
+PREDICTIONS = [sv.KeyPoints(xy=xy + 1, detection_confidence=np.array([0.9]))]
 
 metric = KeyPointMeanAveragePrecision()  # COCO sigmas for 17-point skeletons
 for predictions, targets in zip(PREDICTIONS, TARGETS):

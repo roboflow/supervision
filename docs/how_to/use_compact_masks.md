@@ -108,19 +108,17 @@ This guide covers the main integration points:
 
 If your model or API returns masks in the COCO RLE format (`{"size": [H, W], "counts": "..."}`) you can convert them directly to `CompactMask` without allocating an `(N, H, W)` boolean array:
 
-<!--phmdoctest-skip-->
-
 ```python
 import numpy as np
 import supervision as sv
 from supervision.detection.shapes.compact_mask import CompactMask
 
 # Example: two COCO RLE masks for a 720×1280 frame.
-# Replace the counts strings with actual compressed RLE payloads from your
+# Replace the run lengths with actual compressed RLE strings from your
 # model or API — e.g., from pycocotools mask.encode() or an Inference response.
 rles = [
-    {"size": [720, 1280], "counts": "YOUR_RLE_COUNTS_STRING_HERE"},
-    {"size": [720, 1280], "counts": "YOUR_RLE_COUNTS_STRING_HERE"},
+    {"size": [720, 1280], "counts": [72050, 250, 849300]},
+    {"size": [720, 1280], "counts": [360200, 400, 561000]},
 ]
 xyxy = np.array(
     [
@@ -246,8 +244,6 @@ All others default to `requires_mask = False`.
 
 When merging `Detections` objects that mix dense `ndarray` masks and `CompactMask` instances, `Detections.merge` converts dense inputs to `CompactMask` automatically. No full `(N, H, W)` stack is allocated:
 
-<!--phmdoctest-skip-->
-
 ```python
 import numpy as np
 import supervision as sv
@@ -256,8 +252,8 @@ from supervision.detection.shapes.compact_mask import CompactMask
 H, W = 720, 1280
 
 # Compact detections from an RLE-based source.
-# Replace the counts string with a real compressed RLE payload from your model or API.
-rles = [{"size": [H, W], "counts": "YOUR_RLE_COUNTS_STRING_HERE"}]
+# Replace the run lengths with a real compressed RLE string from your model or API.
+rles = [{"size": [H, W], "counts": [H * 100 + 50, 250, H * (W - 100) - 300]}]
 xyxy_a = np.array([[100.0, 50.0, 400.0, 300.0]])
 cm = CompactMask.from_coco_rle(rles, xyxy_a, image_shape=(H, W))
 det_a = sv.Detections(xyxy=xyxy_a, mask=cm, class_id=np.array([0]))

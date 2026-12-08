@@ -16,15 +16,16 @@ A depth map holds a distance for every pixel of an image: stereo disparity in pi
 
 ## Load a Depth Map
 
-Open the image, then load its depth map from a model or a file.
+Prepare the image, then load its depth map from a model or a file.
 
-<!--phmdoctest-skip-->
+<!--phmdoctest-share-names-->
 
 ```python
 import supervision as sv
 from PIL import Image
 
-image = sv.pillow_to_cv2(Image.open("<SOURCE_IMAGE_PATH>").convert("RGB"))
+# To use a file instead, open it with Image.open(...).convert("RGB").
+image = sv.pillow_to_cv2(Image.new("RGB", (320, 240)))
 ```
 
 === "Inference"
@@ -90,19 +91,20 @@ image = sv.pillow_to_cv2(Image.open("<SOURCE_IMAGE_PATH>").convert("RGB"))
 
 For `"relative_inverse"`, larger values are nearer and 0 is the farthest valid value, so set pixels without depth to `NaN`. Invert a relative map that grows with distance, such as raw Depth Anything V3 output, before wrapping it (`from_inference` maps need no inverting); negating it instead would leave every pixel negative, and so without depth:
 
-<!--phmdoctest-skip-->
+<!--phmdoctest-share-names-->
 
 ```python
 import numpy as np
 
-relative_depth = np.load("<RELATIVE_DEPTH_NPY_PATH>")  # float32, grows with distance
+# float32, grows with distance, e.g. loaded with np.load
+relative_depth = np.array([[1, 2, 0], [2, 3, 4]], dtype=np.float32)
 relative_depth[relative_depth <= 0] = np.nan  # pixels without depth
 depth_map = sv.DepthMap(1 / relative_depth, kind="relative_inverse")
 ```
 
 ## Colour a Depth Map
 
-<!--phmdoctest-skip-->
+<!--phmdoctest-share-names-->
 
 ```python
 depth_annotator = sv.DepthAnnotator(opacity=0.65)
@@ -114,8 +116,6 @@ annotated_image = depth_annotator.annotate(image.copy(), depth_map)
 - `display_range="auto"` uses the map's 2nd to 98th percentile; a `(low, high)` tuple fixes the range in the map's own unit, whatever the scale, such as `(1.0, 10.0)` metres for a metric map (a disparity range is in pixels of that map, so it changes meaning if you `resize` the map), and `sv.DepthClipRange` holds one range across a video.
 
 To show the depth alone, annotate a blank canvas instead of the image. To paint the pixels without depth in one colour:
-
-<!--phmdoctest-skip-->
 
 ```python
 import numpy as np
@@ -190,12 +190,11 @@ For one pixel, `depth_map.value_at(x, y)` returns the value in the map's own uni
 
 Normal maps hold an x, y and z component at every pixel. `sv.NormalMapAnnotator` normalizes each vector and maps its components to red, green and blue. Zero vectors and vectors with a nonfinite component are left unpainted:
 
-<!--phmdoctest-skip-->
-
 ```python
 import numpy as np
 
-normal_map = np.load("<NORMAL_MAP_NPY_PATH>")  # float32 array shaped (H, W, 3)
+# float32 array shaped (H, W, 3)
+normal_map = np.array([[[0, 0, 1], [1, 0, 1]]], dtype=np.float32)
 annotated_image = sv.NormalMapAnnotator(opacity=0.7).annotate(image.copy(), normal_map)
 ```
 
@@ -203,12 +202,11 @@ annotated_image = sv.NormalMapAnnotator(opacity=0.7).annotate(image.copy(), norm
 
 Gradient maps may hold a scalar magnitude shaped `(H, W)` or x and y derivative components shaped `(H, W, 2)`. Scalar magnitudes must be nonnegative: a finite negative value raises `ValueError`. The component form is visualized by its Euclidean magnitude. By default, the colormap spans the valid values' 2nd to 98th percentile; set a fixed range to compare frames on the same scale:
 
-<!--phmdoctest-skip-->
-
 ```python
 import numpy as np
 
-gradient_map = np.load("<GRADIENT_MAP_NPY_PATH>")  # magnitude or two components
+# magnitude or two components
+gradient_map = np.array([[0, 5], [10, 25]], dtype=np.float32)
 annotated_image = sv.GradientMapAnnotator(
     colormap="turbo", display_range=(0.0, 25.0), opacity=0.7
 ).annotate(image.copy(), gradient_map)

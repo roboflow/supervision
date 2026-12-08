@@ -104,12 +104,11 @@ Boxes from one pass never fuse with each other. A low-confidence near-copy canno
 
 At a low model threshold every pass returns hundreds of weak detections, and each of them can start a cluster you will throw away. Pass `can_seed`, one boolean per detection, to say which detections may start a cluster:
 
-<!--phmdoctest-skip-->
-
 ```python
 import numpy as np
 import supervision as sv
 
+passes = [model_a, model_b]  # use the detections from the first example
 threshold = 0.5
 # one score per detection, in argument order; the leading empty array covers
 # the case where every pass is empty

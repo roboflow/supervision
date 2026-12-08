@@ -71,9 +71,11 @@ PolygonZone will give you NumPy arrays that you can use with supervision to coun
 
 Save the coordinates in an array:
 
-<!--phmdoctest-skip-->
+<!--phmdoctest-share-names-->
 
 ```python
+import numpy as np
+
 polygons = [
     np.array([[718, 595], [927, 592], [851, 1062], [42, 1059]]),
     np.array([[987, 595], [1199, 595], [1893, 1056], [1015, 1062]]),
@@ -86,9 +88,10 @@ With the coordinates of the zones to draw ready, we can set up our zones:
 
 Instantiate a `PolygonZone` for each polygon array, pairing it with a `PolygonZoneAnnotator` for visual overlay and a `BoxAnnotator` for drawing detection boxes. Each zone will later trigger on incoming detections to determine which objects fall inside its boundaries, enabling per-zone counting in the inference callback.
 
-<!--phmdoctest-skip-->
-
 ```python
+import supervision as sv
+
+colors = sv.ColorPalette.DEFAULT
 zones = [sv.PolygonZone(polygon=polygon) for polygon in polygons]
 zone_annotators = [
     sv.PolygonZoneAnnotator(
