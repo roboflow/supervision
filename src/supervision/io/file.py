@@ -5,7 +5,7 @@ import urllib.parse
 from collections.abc import Sequence
 from pathlib import Path
 from shutil import copyfileobj
-from typing import Any
+from typing import Any, TextIO
 
 import numpy as np
 import requests
@@ -257,13 +257,33 @@ def read_txt_file(file_path: str | Path, skip_empty: bool = False) -> list[str]:
 
         ```
     """
-    with open(str(file_path), encoding="utf-8-sig") as file:
-        if skip_empty:
-            lines = [line.rstrip("\n") for line in file if line.strip()]
-        else:
-            lines = [line.rstrip("\n") for line in file]
+    with _open_txt_file(file_path) as file:
+        return _read_txt_lines(file, skip_empty=skip_empty)
 
-    return lines
+
+def _open_txt_file(file_path: str | Path) -> TextIO:
+    """Open a text file for reading as UTF-8, ignoring a leading byte order mark.
+
+    The decoding matches :func:`~supervision.io.file.read_txt_file`. Callers that also
+    need the open handle, for example to identify the file they read with
+    :func:`os.fstat`, pair it with :func:`~supervision.io.file._read_txt_lines`.
+    """
+    return open(str(file_path), encoding="utf-8-sig")
+
+
+def _read_txt_lines(file: TextIO, skip_empty: bool = False) -> list[str]:
+    """Read the lines of an open text file without their newline characters.
+
+    Args:
+        file: Text file opened with :func:`~supervision.io.file._open_txt_file`.
+        skip_empty: If True, skip lines that are empty or contain only whitespace.
+
+    Returns:
+        The remaining lines of `file`.
+    """
+    if skip_empty:
+        return [line.rstrip("\n") for line in file if line.strip()]
+    return [line.rstrip("\n") for line in file]
 
 
 def save_text_file(lines: list[str], file_path: str | Path) -> None:

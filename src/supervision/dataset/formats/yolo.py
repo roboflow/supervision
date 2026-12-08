@@ -34,8 +34,9 @@ from supervision.detection.shapes.converters import (
 )
 from supervision.detection.shapes.polygons import merge_multi_segment
 from supervision.io.file import (
+    _open_txt_file,
+    _read_txt_lines,
     list_files_with_extensions,
-    read_txt_file,
     save_text_file,
     save_yaml_file,
 )
@@ -686,6 +687,27 @@ def _remap_yolo_export_lines(lines: list[str], class_ids: list[int]) -> list[str
     return remapped
 
 
+def _read_label_file(file_path: str) -> tuple[list[str], tuple[int, int] | None]:
+    """Read the non-blank lines of a YOLO label file and identify that file.
+
+    The identity, ``(st_dev, st_ino)``, comes from the handle the lines are read from,
+    so a label file removed or replaced after it is read can neither abort the load nor
+    be taken for another file. It is ``None`` when the filesystem cannot report one; the
+    shared-label warning is then skipped for that file.
+    """
+    with _open_txt_file(file_path) as label_file:
+        lines = _read_txt_lines(label_file, skip_empty=True)
+        try:
+            label_stat = os.fstat(label_file.fileno())
+        except OSError:
+            return lines, None
+    # st_ino identifies a file only when non-zero; a zero inode would make distinct
+    # label files on the same device look shared.
+    if label_stat.st_ino == 0:
+        return lines, None
+    return lines, (label_stat.st_dev, label_stat.st_ino)
+
+
 def load_yolo_annotations(
     images_directory_path: str,
     annotations_directory_path: str,
@@ -793,7 +815,7 @@ def load_yolo_annotations(
             continue
 
         w, h = _image_file_resolution_wh(image_path)
-        lines = read_txt_file(file_path=annotation_path, skip_empty=True)
+        lines, label_identity = _read_label_file(annotation_path)
         if pose_value_count:
             lines = _drop_keypoints(lines=lines, pose_value_count=pose_value_count)
         resolution_wh = (w, h)
@@ -818,10 +840,8 @@ def load_yolo_annotations(
             raise ValueError(
                 f"Invalid YOLO annotation file '{annotation_path}': {error}"
             ) from error
-        if len(annotation):
+        if len(annotation) and label_identity is not None:
             # File identity detects aliases without merging distinct files.
-            label_stat = os.stat(annotation_path)
-            label_identity = (label_stat.st_dev, label_stat.st_ino)
             first_image, first_label = label_images.setdefault(
                 label_identity, (image_path, annotation_path)
             )

@@ -1,7 +1,10 @@
+import os
 import re
+import stat
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -1258,6 +1261,62 @@ def _load_labelled_images(root: Path) -> DetectionDataset:
     )
 
 
+def _keep_label_files(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Leave the label files, and what the filesystem reports for them, as written."""
+
+
+def _change_second_label_after_read(
+    monkeypatch: pytest.MonkeyPatch, labels: Path, relink_to_first: bool
+) -> None:
+    """Remove `second.txt`, or relink it to `first.txt`, right after it is read."""
+    parsed_label_count = 0
+
+    def parse_after_change(**kwargs: Any) -> Detections:
+        """Change `second.txt` before its already-read lines are parsed."""
+        nonlocal parsed_label_count
+        parsed_label_count += 1
+        if parsed_label_count == 2:
+            (labels / "second.txt").unlink()
+            if relink_to_first:
+                (labels / "second.txt").hardlink_to(labels / "first.txt")
+        return yolo_annotations_to_detections(**kwargs)
+
+    monkeypatch.setattr(
+        "supervision.dataset.formats.yolo.yolo_annotations_to_detections",
+        parse_after_change,
+    )
+
+
+def _with_zero_inode(
+    stat_function: Callable[..., os.stat_result],
+) -> Callable[..., os.stat_result]:
+    """Wrap a stat function so that it reports inode 0."""
+
+    def stat_without_inode(*args: Any, **kwargs: Any) -> os.stat_result:
+        """Return the real file status with its inode number cleared."""
+        fields = list(stat_function(*args, **kwargs))
+        fields[stat.ST_INO] = 0
+        return os.stat_result(fields)
+
+    return stat_without_inode
+
+
+def _report_zero_inodes(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Report inode 0 for every file, which `st_ino` allows when it has no file ID."""
+    for name in ("stat", "fstat"):
+        monkeypatch.setattr(os, name, _with_zero_inode(getattr(os, name)))
+
+
+def _fail_fstat(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Make `os.fstat` fail, as on a filesystem that cannot report file status."""
+
+    def fstat_unavailable(fd: int) -> os.stat_result:
+        """Raise the error of a handle whose status cannot be read."""
+        raise OSError(f"cannot read the status of file descriptor {fd}")
+
+    monkeypatch.setattr(os, "fstat", fstat_unavailable)
+
+
 class TestSharedYoloLabels:
     @pytest.fixture
     def case_alias(self, tmp_path: Path) -> bool:
@@ -1308,15 +1367,36 @@ class TestSharedYoloLabels:
             1,
         ]
 
+    @pytest.mark.parametrize(
+        "change_labels",
+        [
+            pytest.param(_keep_label_files, id="unchanged"),
+            pytest.param(
+                partial(_change_second_label_after_read, relink_to_first=False),
+                id="second-removed-after-read",
+            ),
+            pytest.param(
+                partial(_change_second_label_after_read, relink_to_first=True),
+                id="second-relinked-to-first-after-read",
+            ),
+            pytest.param(_report_zero_inodes, id="zero-inode"),
+            pytest.param(_fail_fstat, id="status-unavailable"),
+        ],
+    )
     def test_does_not_warn_for_distinct_label_files(
-        self, tmp_path: Path, recwarn: pytest.WarningsRecorder
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        recwarn: pytest.WarningsRecorder,
+        change_labels: Callable[[pytest.MonkeyPatch, Path], None],
     ) -> None:
-        """Keep separate label files separate even when their contents match."""
+        """Keep matching labels apart, even if changed after read or unidentifiable."""
         _write_labelled_images(
             tmp_path,
             {"first.jpg": (100, 100), "second.png": (100, 100)},
             labels=("first.txt", "second.txt"),
         )
+        change_labels(monkeypatch, tmp_path / "labels")
 
         dataset = _load_labelled_images(tmp_path)
 
