@@ -765,7 +765,11 @@ def _pil_to_bgr_values(values: npt.NDArray[Any]) -> npt.NDArray[Any]:
 
 
 def _read_pil_source(source: Any, flags: int) -> npt.NDArray[Any] | None:
-    """Decode grayscale, BGR or BGRA arrays, preserving 16-bit PNG color samples."""
+    """Decode grayscale, BGR or BGRA arrays.
+
+    Unchanged reads keep the 16-bit color of non-interlaced PNGs, except long, thin,
+    filtered ones.
+    """
     from PIL import Image
 
     values: npt.NDArray[Any]

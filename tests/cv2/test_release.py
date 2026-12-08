@@ -6,6 +6,8 @@ import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+import yaml
+
 try:
     import tomllib
 except ModuleNotFoundError:  # Python 3.10 has no stdlib tomllib
@@ -49,21 +51,50 @@ def _normalize_whitespace(text: str) -> str:
     return " ".join(text.split())
 
 
+class _MkDocsConfigLoader(yaml.SafeLoader):
+    """Read mkdocs.yml, loading its MkDocs-specific tags such as `!ENV` as `None`."""
+
+
+def _ignore_tag(loader: yaml.SafeLoader, suffix: str, node: yaml.Node) -> None:
+    """Load a node with an unknown tag as `None`, which no navigation entry uses."""
+    del loader, suffix, node
+
+
+_MkDocsConfigLoader.add_multi_constructor("", _ignore_tag)
+
+
+def _nav_pages(entries: object) -> Iterator[str]:
+    """Yield every page path in an active, parsed mkdocs navigation tree."""
+    if isinstance(entries, str):
+        yield entries
+    elif isinstance(entries, list):
+        for entry in entries:
+            yield from _nav_pages(entry)
+    elif isinstance(entries, dict):
+        for entry in entries.values():
+            yield from _nav_pages(entry)
+
+
 def test_release_docs_explain_opencv_migration() -> None:
     """Keep the no-OpenCV install and ambient-backend migration discoverable."""
     faq = (PROJECT_ROOT / "docs" / "faq.md").read_text(encoding="utf-8")
-    changelog = "\n".join(
-        page.read_text(encoding="utf-8")
-        for page in sorted((PROJECT_ROOT / "docs" / "changelog").glob("*.md"))
-    )
-    migration = PROJECT_ROOT / "docs" / "how_to" / "opencv_migration.md"
+    changelog_page = "changelog/video_io.md"
+    changelog = (PROJECT_ROOT / "docs" / changelog_page).read_text(encoding="utf-8")
+    config_text = (PROJECT_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    # The loader subclasses yaml.SafeLoader, so it builds no arbitrary objects.
+    config = yaml.load(config_text, _MkDocsConfigLoader)  # noqa: S506
+    nav_pages = set(_nav_pages(config["nav"]))
+    migration_page = "how_to/opencv_migration.md"
+    migration = PROJECT_ROOT / "docs" / migration_page
 
     assert _normalize_whitespace("does not install OpenCV") in _normalize_whitespace(
         faq
     )
+    assert f"]({migration_page})" in faq
     assert _normalize_whitespace("no longer installs an OpenCV distribution") in (
         _normalize_whitespace(changelog)
     )
+    assert {changelog_page, migration_page} <= nav_pages
     assert migration.is_file()
     migration_text = _normalize_whitespace(migration.read_text(encoding="utf-8"))
     assert _normalize_whitespace("opencv-python-headless supervision") in migration_text
