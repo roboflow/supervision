@@ -66,6 +66,8 @@ These supplement [CONTRIBUTING.md](.github/CONTRIBUTING.md) — covering gaps or
 
 **Readable argument lists**: do not put multi-branch conditional expressions inside function or constructor arguments. If an argument needs more than a simple `a if condition else b`, assign it to a named local variable before the call.
 
+**Keyword arguments in wrapped calls**: when formatting already spreads a call over several lines, prefer passing its arguments by keyword where the signature allows it, as long as that adds no lines.
+
 **Inline comments**: write code so the intent is clear from names, small helpers, and straightforward control flow. For non-trivial logic inside a function that still needs context, add concise inline comments explaining why the code exists, what invariant it protects, and how the tricky part works. Do not put comments before functions; use the function docstring instead. Do not comment obvious assignments, mechanical plumbing, lint-only changes, typing-only changes, or pure docs edits.
 
 **Naming**: follow [CONTRIBUTING.md §Naming](.github/CONTRIBUTING.md#naming). Drop only general-purpose words the module path already states; keep domain words and any name imported by another module explicit; never alias a module function inside a class; merge duplicate helpers.
