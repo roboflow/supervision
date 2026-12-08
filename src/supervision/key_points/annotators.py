@@ -439,7 +439,9 @@ class EdgeAnnotator(BaseKeyPointAnnotator):
                 if class_id not in self.edges:
                     raise ValueError(f"No edges defined for class_id={class_id}.")
                 edges = self.edges[class_id]
-            elif self.edges:
+            elif self.edges is not None:
+                # Only `None` asks for auto-detection; an explicit empty sequence
+                # means "draw no edges", as an empty list in the dict form does.
                 edges = self.edges
             else:
                 _looked_up = SKELETONS_BY_VERTEX_COUNT.get(len(xy))
