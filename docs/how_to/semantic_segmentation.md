@@ -16,16 +16,15 @@ For a side-by-side comparison of several models on one image, see the [semantic 
 
 ## Load a Result
 
-Prepare the image, then load the model's result.
+Open the image, then load the model's result.
 
-<!--phmdoctest-share-names-->
+<!--phmdoctest-skip-->
 
 ```python
 import supervision as sv
 from PIL import Image
 
-# To use a file instead, open it with Image.open(...).convert("RGB").
-pil_image = Image.new("RGB", (320, 240))
+pil_image = Image.open("<SOURCE_IMAGE_PATH>").convert("RGB")
 image = sv.pillow_to_cv2(pil_image)
 ```
 
