@@ -1151,13 +1151,18 @@ def save_data_yaml(data_yaml_path: str, classes: list[str]) -> None:
         classes: List of class names ordered by class ID.
 
     Example:
-        ```python
-        import supervision as sv
+        ```pycon
+        >>> import tempfile
+        >>> import supervision as sv
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     sv.dataset.formats.yolo.save_data_yaml(
+        ...         data_yaml_path=f"{tmp}/data.yaml",
+        ...         classes=["dog", "cat"],
+        ...     )
+        ...     data = yaml.safe_load(Path(tmp, "data.yaml").read_text())
+        >>> data["nc"], data["names"]
+        (2, ['dog', 'cat'])
 
-        sv.dataset.formats.yolo.save_data_yaml(
-            data_yaml_path="dataset/data.yaml",
-            classes=["dog", "cat"],
-        )
         ```
     """
     data = {"nc": len(classes), "names": classes}

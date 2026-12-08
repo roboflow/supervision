@@ -83,16 +83,16 @@ def mark_annotation_coverage(
         ValueError: If the mask shape or dtype does not match the contract.
 
     Example:
-        ```python
-        import cv2
-        import numpy as np
-        import supervision as sv
+        ```pycon
+        >>> import supervision as sv
+        >>> # Inside an annotator, `scene` is the array passed by its decorator.
+        >>> # A plain array stands in here, so the final call changes nothing.
+        >>> scene = np.zeros((20, 20, 3), dtype=np.uint8)
+        >>> footprint = np.zeros(scene.shape[:2], dtype=np.uint8)
+        >>> result = cv2.circle(scene, (10, 10), 3, 0, -1)
+        >>> result = cv2.circle(footprint, (10, 10), 3, 255, -1)
+        >>> sv.mark_annotation_coverage(scene, footprint)
 
-        # Inside an annotator, `scene` is the array passed by its decorator.
-        footprint = np.zeros(scene.shape[:2], dtype=np.uint8)
-        cv2.circle(scene, (10, 10), 3, 0, -1)
-        cv2.circle(footprint, (10, 10), 3, 255, -1)
-        sv.mark_annotation_coverage(scene, footprint)
         ```
     """
     if mask.shape != scene.shape[:2] or mask.dtype not in (np.bool_, np.uint8):
