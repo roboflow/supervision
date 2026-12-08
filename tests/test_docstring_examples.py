@@ -1,6 +1,7 @@
-"""Guard that the fenced Python examples in docstrings are valid Python."""
+"""Guard that fenced Python examples are valid Python and name existing APIs."""
 
 import ast
+import inspect
 import re
 import textwrap
 from collections.abc import Iterator
@@ -11,7 +12,14 @@ import pytest
 import supervision as sv
 
 PACKAGE_ROOT = Path(sv.__file__).parent
+REPO_ROOT = Path(__file__).parents[1]
 PYTHON_FENCE = re.compile(r"```python\n(.*?)```", re.DOTALL)
+# Plain fences and the MkDocs `{ .py hl_lines="1" }` form, at any indent.
+MARKDOWN_FENCE = re.compile(
+    r"^(?P<indent>[ \t]*)```[ \t]*(?:\{[ \t]*\.)?(?:python|py)\b[^\n]*\n"
+    r"(?P<body>.*?)^(?P=indent)```",
+    re.MULTILINE | re.DOTALL,
+)
 
 Definition = ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 
@@ -51,6 +59,44 @@ def _collect_python_examples() -> list[tuple[str, str]]:
     return examples
 
 
+def _collect_markdown_examples() -> list[tuple[str, str]]:
+    """Return ``(path:line, code)`` for every Python block in README and docs."""
+    pages = [REPO_ROOT / "README.md", *sorted((REPO_ROOT / "docs").rglob("*.md"))]
+    examples = []
+    for path in pages:
+        name = path.relative_to(REPO_ROOT).as_posix()
+        # The changelog describes APIs as they were at each release.
+        if name.startswith("docs/changelog"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for match in MARKDOWN_FENCE.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            examples.append((f"{name}:{line}", textwrap.dedent(match["body"])))
+    return examples
+
+
+def _supervision_chain(node: ast.Attribute) -> list[str]:
+    """Return ``["a", "b"]`` for ``sv.a.b`` and an empty list for other chains."""
+    names: list[str] = []
+    value: ast.expr = node
+    while isinstance(value, ast.Attribute):
+        names.insert(0, value.attr)
+        value = value.value
+    return names if isinstance(value, ast.Name) and value.id == "sv" else []
+
+
+def _resolves(names: list[str]) -> bool:
+    """Follow ``names`` through modules and classes, as far as is known statically."""
+    target: object = sv
+    for name in names:
+        if not (inspect.ismodule(target) or inspect.isclass(target)):
+            return True
+        if not hasattr(target, name):
+            return name in getattr(target, "__dataclass_fields__", {})
+        target = getattr(target, name)
+    return True
+
+
 @pytest.mark.parametrize(
     "example",
     [
@@ -61,3 +107,26 @@ def _collect_python_examples() -> list[tuple[str, str]]:
 def test_docstring_python_example_parses(example: str) -> None:
     """A fenced ``python`` example in a docstring must be valid Python syntax."""
     ast.parse(example)
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        pytest.param(code, id=example_id)
+        for example_id, code in [
+            *_collect_python_examples(),
+            *_collect_markdown_examples(),
+        ]
+    ],
+)
+def test_python_example_names_resolve(example: str) -> None:
+    """Every ``sv.`` name in an example exists, even where the example never runs."""
+    chains = [
+        _supervision_chain(node)
+        for node in ast.walk(ast.parse(example))
+        if isinstance(node, ast.Attribute)
+    ]
+
+    missing = [f"sv.{'.'.join(names)}" for names in chains if not _resolves(names)]
+
+    assert missing == []

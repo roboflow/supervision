@@ -24,9 +24,11 @@ def is_md5_hash_matching(filename: str | Path, original_md5_hash: str) -> bool:
 
     Example:
         ```pycon
-        >>> from supervision.assets.downloader import is_md5_hash_matching
+        >>> import tempfile
         >>> # A file that does not exist never matches.
-        >>> is_md5_hash_matching("missing-file.mp4", "8155ff4e4de08cfa25f39de96483f918")
+        >>> with tempfile.TemporaryDirectory() as directory:
+        ...     missing = f"{directory}/missing-file.mp4"
+        ...     is_md5_hash_matching(missing, "8155ff4e4de08cfa25f39de96483f918")
         False
 
         ```
