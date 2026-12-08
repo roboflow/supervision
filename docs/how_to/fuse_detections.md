@@ -32,6 +32,8 @@ Fusion is the right choice when every source sees the whole object and the sourc
 
 Run each model on the same image and convert each result into its own `Detections`. Pass them to `fuse` as separate arguments. Every argument is one source. The example below uses hand-written detections so it runs without any model:
 
+<!--phmdoctest-share-names-->
+
 ```python
 import numpy as np
 import supervision as sv
@@ -49,10 +51,12 @@ model_b = sv.Detections(
 
 fused = sv.Detections.fuse(model_a, model_b)
 
-fused.xyxy.round(1).tolist()
-# [[101.9, 99.1, 202.8, 201.9], [500.0, 100.0, 560.0, 160.0], [300.0, 300.0, 380.0, 380.0]]
-fused.confidence.round(2).tolist()
-# [0.85, 0.35, 0.3]
+assert fused.xyxy.round(1).tolist() == [
+    [101.9, 99.1, 202.8, 201.9],
+    [500.0, 100.0, 560.0, 160.0],
+    [300.0, 300.0, 380.0, 380.0],
+]
+assert fused.confidence.round(2).tolist() == [0.85, 0.35, 0.3]
 ```
 
 Three things happen here:
@@ -75,13 +79,14 @@ fused = merged.with_fusion(num_models=2, sources=sources)
 groups = merged.fusion_groups(num_models=2, sources=sources)
 found_by_both = fused[np.array([len(group) for group in groups]) == 2]
 
-found_by_both.confidence.round(2).tolist()
-# [0.85]
+assert found_by_both.confidence.round(2).tolist() == [0.85]
 ```
 
 ## Fuse Test-Time Augmentation Passes
 
 Test-time augmentation runs one model on several versions of an image (shifted, zoomed, flipped) and combines the results. Map every pass's boxes back to the coordinates of the original image first, then fuse them, one `Detections` per pass:
+
+<!--phmdoctest-skip-->
 
 ```python
 import supervision as sv
@@ -104,6 +109,7 @@ At a low model threshold every pass returns hundreds of weak detections, and eac
 import numpy as np
 import supervision as sv
 
+passes = [model_a, model_b]  # use the detections from the first example
 threshold = 0.5
 # one score per detection, in argument order; the leading empty array covers
 # the case where every pass is empty
@@ -135,12 +141,10 @@ pass_b = sv.Detections(
 )
 
 everything = sv.Detections.fuse(pass_a, pass_b)
-everything[everything.confidence > 0.5].confidence.tolist()
-# []
+assert everything[everything.confidence > 0.5].confidence.tolist() == []
 
 seeded = sv.Detections.fuse(pass_a, pass_b, can_seed=np.array([True, False, False]))
-seeded[seeded.confidence > 0.5].confidence.round(2).tolist()
-# [0.6]
+assert seeded[seeded.confidence > 0.5].confidence.round(2).tolist() == [0.6]
 ```
 
 ## Tune the Fusion
@@ -168,6 +172,8 @@ fused = sv.Detections.fuse(
 
 If you already have the detections of all sources in one `Detections`, for example from `Detections.merge`, use `with_fusion` and tell it which source produced each row:
 
+<!--phmdoctest-share-names-->
+
 ```python
 import numpy as np
 
@@ -175,6 +181,7 @@ merged = sv.Detections.merge([model_a, model_b])
 sources = np.array([0, 0, 1, 1])  # model_a produced rows 0 and 1, model_b rows 2 and 3
 
 fused = merged.with_fusion(num_models=2, sources=sources)
+assert fused.confidence.round(2).tolist() == [0.85, 0.35, 0.3]
 ```
 
 `num_models` is the number of sources, including those that found nothing, and is required with `sources`. This is what `Detections.fuse` does for you. Without `sources`, a cluster may hold several boxes of one model, and `num_models` only rescales the confidence.
@@ -185,7 +192,7 @@ fused = merged.with_fusion(num_models=2, sources=sources)
 
 ```python
 groups = merged.fusion_groups(num_models=2, sources=sources)
-# [[0, 2], [3], [1]]
+assert groups == [[0, 2], [3], [1]]
 ```
 
 `groups[i]` belongs to row `i` of the fused result. The first index of every group is its most confident member, the one whose `class_id` and `data` the fused detection takes. With oriented boxes, `data["xyxyxyxy"]` is the exception. It holds the fused corners.
