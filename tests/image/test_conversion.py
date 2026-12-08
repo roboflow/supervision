@@ -130,14 +130,16 @@ def _covariance_key_points(count: int, center: tuple[int, int]) -> KeyPoints:
 
 
 def _draw_translucent_layers(scene: Image.Image) -> None:
-    """Draw a 0.6-opacity band, then a 0.4-opacity ellipse through a drawing copy.
+    """Draw a 0.6-opacity band, then a 0.4-opacity ellipse on a transposed view.
+
+    OpenCV draws the ellipse through a copy; the NumPy backend draws into the view.
 
     The ellipse is drawn at `(4, 14)` of the transposed scene, so it lands at `(14, 4)`
     inside the band, while its mirror image `(4, 14)` stays unpainted.
     """
 
     def draw(array: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
-        """Paint the band directly and the ellipse on a view OpenCV cannot draw into."""
+        """Paint the band directly and the ellipse on the transposed view."""
         ColorAnnotator(color=Color.BLACK, opacity=0.6).annotate(
             array, _make_detections((0, 0, 20, 7))
         )
