@@ -19,6 +19,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `sv.LabelAnnotator` and `sv.RichLabelAnnotator` with `max_line_length` set now split a label into lines at the same line boundaries as `str.splitlines`, as they already did without it. A label ending in a newline no longer gets an extra blank line in its box, and a carriage return no longer stays inside a line as a raw character. ([#XXXX](https://github.com/roboflow/supervision/pull/XXXX))
+
 - **Annotators**: `sv.hex_to_rgba` and hex-string annotator colours now raise `ValueError` for signs, spaces or non-ASCII digits, such as `"#-10000"` or `"# 1 1 1"`, matching `sv.Color.from_hex` and `sv.is_valid_hex`. Previously they were parsed, and a minus sign could give a negative channel. ([#3180](https://github.com/roboflow/supervision/pull/3180))
 
 - **Annotators**: Missing from the `0.33.0` notes: since that release `sv.HeatMapAnnotator.annotate` returns a scene with zero height or width unchanged instead of raising `ValueError`. ([#3148](https://github.com/roboflow/supervision/pull/3148))
