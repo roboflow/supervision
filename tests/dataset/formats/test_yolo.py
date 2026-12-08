@@ -1307,14 +1307,26 @@ def _report_zero_inodes(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
         monkeypatch.setattr(os, name, _with_zero_inode(getattr(os, name)))
 
 
-def _fail_fstat(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
-    """Make `os.fstat` fail, as on a filesystem that cannot report file status."""
+class _OsWithoutFstat:
+    """Stand-in for the `os` module whose `fstat` fails and whose rest is real."""
 
-    def fstat_unavailable(fd: int) -> os.stat_result:
+    def __getattr__(self, name: str) -> Any:
+        """Return the real `os` attribute for everything but `fstat`."""
+        return getattr(os, name)
+
+    @staticmethod
+    def fstat(fd: int) -> os.stat_result:
         """Raise the error of a handle whose status cannot be read."""
         raise OSError(f"cannot read the status of file descriptor {fd}")
 
-    monkeypatch.setattr(os, "fstat", fstat_unavailable)
+
+def _fail_fstat(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Make the YOLO loader's `os.fstat` fail, as on a filesystem without file status.
+
+    Only the loader's `os` is replaced: other code in the process, such as the test
+    runner, may call `os.fstat` while the test runs and must keep working.
+    """
+    monkeypatch.setattr("supervision.dataset.formats.yolo.os", _OsWithoutFstat())
 
 
 class TestSharedYoloLabels:
