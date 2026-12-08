@@ -40,6 +40,14 @@ from supervision.assets import VideoAssets, download_assets
 model = RFDETRMedium()
 
 VIDEO = download_assets(VideoAssets.VEHICLES_2)
+```
+
+Pick the palette that colors each zone and its boxes:
+
+<!--phmdoctest-share-names-->
+
+```python
+import supervision as sv
 
 colors = sv.ColorPalette.DEFAULT
 ```
@@ -91,7 +99,6 @@ Instantiate a `PolygonZone` for each polygon array, pairing it with a `PolygonZo
 ```python
 import supervision as sv
 
-colors = sv.ColorPalette.DEFAULT
 zones = [sv.PolygonZone(polygon=polygon) for polygon in polygons]
 zone_annotators = [
     sv.PolygonZoneAnnotator(

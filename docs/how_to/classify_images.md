@@ -162,10 +162,11 @@ The `split()` function divides images at random, so two parts can hold different
 ```python
 ds_train, ds_test = ds.split(split_ratio=0.8, random_state=42)
 
-with TemporaryDirectory() as output_directory:
-    output = Path(output_directory)
-    ds_train.as_folder_structure(root_directory_path=str(output / "train"))
-    ds_test.as_folder_structure(root_directory_path=str(output / "test"))
+# A temporary directory keeps this example runnable and is deleted on exit;
+# replace it with a real directory such as `"datasets/classification"` to keep the files.
+with TemporaryDirectory() as split_directory:
+    ds_train.as_folder_structure(root_directory_path=f"{split_directory}/train")
+    ds_test.as_folder_structure(root_directory_path=f"{split_directory}/test")
 ```
 
 ## Sort Images by Predicted Class
