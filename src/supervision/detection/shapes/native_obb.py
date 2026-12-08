@@ -28,6 +28,9 @@ _NativeOBBResult = tuple[
     _MetadataType,
 ]
 
+#: Centre-box keys the ordinary Inference parser reads from every prediction.
+_ORDINARY_BOX_FIELDS = ("x", "y", "width", "height")
+
 
 def _is_native_obb_result(result: Mapping[str, Any]) -> bool:
     """Tell whether to attempt native oriented-box parsing.
@@ -191,9 +194,16 @@ def _native_corners(
         raise ValueError(
             "Native OBB 'obb' geometry must be finite with positive ordered sides"
         )
+    corners = _obb_corners(obb)
+    bounds = np.concatenate((corners.min(1), corners.max(1)), axis=1)
+    return bounds, corners
+
+
+def _obb_corners(obb: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Return the ordered `(N, 4, 2)` corners of `(N, 5)` `[cx,cy,w,h,theta]` rows."""
     local = obb[:, None, 2:4] * np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) / 2
     c, s = np.cos(obb[:, 4, None]), np.sin(obb[:, 4, None])
-    corners = (
+    corners: npt.NDArray[np.float64] = (
         np.stack(
             (
                 local[:, :, 0] * c - local[:, :, 1] * s,
@@ -203,8 +213,7 @@ def _native_corners(
         )
         + obb[:, None, :2]
     )
-    bounds = np.concatenate((corners.min(1), corners.max(1)), axis=1)
-    return bounds, corners
+    return corners
 
 
 def _native_confidence(
@@ -310,20 +319,85 @@ def _parse_native_obb_result(result: dict[str, Any]) -> _NativeOBBResult:
     return bounds, confidence, class_id, tracker_id, data, metadata
 
 
-def _try_parse_native_obb_result(result: dict[str, Any]) -> _NativeOBBResult | None:
-    """Return native arrays and metadata, or warn on invalid data before fallback.
+def _ordinary_box_from_obb(payload: Any) -> dict[str, float] | None:
+    """Return the ordinary centre box enclosing one `obb`, or `None` if unreadable.
+
+    The `obb` is converted as leniently as `0.33.0` did, so numeric strings,
+    `decimal.Decimal`, booleans and a single nested tuple still give a box.
 
     Example:
         ```pycon
-        >>> _try_parse_native_obb_result({"task_type": "object-detection"}) is None
+        >>> box = _ordinary_box_from_obb(["40", "30", "12", "20", "0"])
+        >>> box["x"], box["y"], box["width"], box["height"]
+        (40.0, 30.0, 12.0, 20.0)
+        >>> _ordinary_box_from_obb([40, 30, 0, 20, 0]) is None
         True
 
         ```
     """
-    if not _is_native_obb_result(result):
-        return None
     try:
-        return _parse_native_obb_result(result)
+        obb = np.asarray(payload, dtype=np.float64).reshape(-1, 5)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if obb.shape != (1, 5) or not np.isfinite(obb).all() or np.any(obb[:, 2:4] <= 0):
+        return None
+    corners = _obb_corners(obb)[0]
+    (x_min, y_min), (x_max, y_max) = corners.min(0), corners.max(0)
+    return {
+        "x": float(x_min + x_max) / 2,
+        "y": float(y_min + y_max) / 2,
+        "width": float(x_max - x_min),
+        "height": float(y_max - y_min),
+    }
+
+
+def _with_ordinary_box(row: Any) -> Any:
+    """Return a row copy boxed by its `obb` bounds when it lacks an ordinary box."""
+    if (
+        not isinstance(row, Mapping)
+        or "obb" not in row
+        or all(field in row for field in _ORDINARY_BOX_FIELDS)
+    ):
+        return row
+    box = _ordinary_box_from_obb(row["obb"])
+    return row if box is None else {**row, **box}
+
+
+def _ordinary_fallback_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Return a response copy whose box-less rows carry the box enclosing their `obb`.
+
+    Rows that already carry `x`, `y`, `width` and `height` keep them. The caller's
+    response is never modified.
+    """
+    rows = result.get("predictions")
+    if not isinstance(rows, (list, tuple)):
+        return result
+    return {**result, "predictions": [_with_ordinary_box(row) for row in rows]}
+
+
+def _try_parse_native_obb_result(
+    result: dict[str, Any],
+) -> tuple[_NativeOBBResult | None, dict[str, Any]]:
+    """Return native arrays, or `None` with the response for the ordinary parser.
+
+    A response that fails native validation warns before the fallback. Its rows
+    without an ordinary box take the box enclosing their `obb`, so payloads that
+    `0.33.0` parsed natively still load.
+
+    Example:
+        ```pycon
+        >>> native, ordinary = _try_parse_native_obb_result(
+        ...     {"task_type": "object-detection"}
+        ... )
+        >>> native is None, ordinary
+        (True, {'task_type': 'object-detection'})
+
+        ```
+    """
+    if not _is_native_obb_result(result):
+        return None, result
+    try:
+        return _parse_native_obb_result(result), result
     except ValueError as error:
         warn_deprecated(
             "The `oriented-object-detection` response failed native oriented-box "
@@ -331,4 +405,4 @@ def _try_parse_native_obb_result(result: dict[str, Any]) -> _NativeOBBResult | N
             "corners or headings. This fallback is deprecated in `0.33.0` and "
             f"will raise `ValueError` from `0.36.0`. Original error: {error}"
         )
-    return None
+    return None, _ordinary_fallback_result(result)

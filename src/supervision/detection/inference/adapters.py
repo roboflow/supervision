@@ -206,6 +206,20 @@ def _resolve_rle_mask(
         return None, None
 
 
+def _image_height_width(roboflow_result: dict[str, Any]) -> tuple[int, int]:
+    """Return the response image `(height, width)`; only mask decoding needs it.
+
+    Example:
+        ```pycon
+        >>> _image_height_width({"image": {"width": 640, "height": 480}})
+        (480, 640)
+
+        ```
+    """
+    image = roboflow_result["image"]
+    return int(image["height"]), int(image["width"])
+
+
 def _all_present_or_none(
     values: list[Any],
     label: str,
@@ -440,9 +454,6 @@ def process_roboflow_result(
     _polygon_compact_map: dict[int, CompactMask] = {}  # xyxy_idx → CompactMask
     tracker_ids: list[int | None] = []
 
-    image_width = int(roboflow_result["image"]["width"])
-    image_height = int(roboflow_result["image"]["height"])
-
     for prediction in roboflow_result["predictions"]:
         x = prediction["x"]
         y = prediction["y"]
@@ -457,6 +468,7 @@ def process_roboflow_result(
         mask: npt.NDArray[np.bool_] | None = None
         compact_mask: CompactMask | None = None
         if rle_data is not None:
+            image_height, image_width = _image_height_width(roboflow_result)
             _resolved_mask, _pending = _resolve_rle_mask(
                 rle_data, image_height, image_width, compact_masks
             )
@@ -506,6 +518,7 @@ def process_roboflow_result(
             masks.append(None)
             tracker_ids.append(prediction.get("tracker_id"))
         elif len(prediction["points"]) >= 3:
+            image_height, image_width = _image_height_width(roboflow_result)
             vertices = np.array(
                 [[point["x"], point["y"]] for point in prediction["points"]],
                 dtype=np.float64,
@@ -565,16 +578,17 @@ def process_roboflow_result(
         np.array(class_name) if len(class_name) > 0 else np.empty(0, dtype=str)
     )
     masks_arr: npt.NDArray[np.bool_] | CompactMask | None
-    if compact_masks:
+    if not compact_masks:
+        masks_arr = _all_present_or_none(masks, "mask", dtype=bool)
+    elif _coco_rle_pending or _polygon_compact_map:
         masks_arr = _decode_compact_masks(
             _coco_rle_pending,
             _polygon_compact_map,
-            image_height,
-            image_width,
+            *_image_height_width(roboflow_result),
             len(xyxy),
         )
     else:
-        masks_arr = _all_present_or_none(masks, "mask", dtype=bool)
+        masks_arr = None
     tracker_id_arr: npt.NDArray[np.integer] | None = _all_present_or_none(
         tracker_ids, "tracker_id", dtype=np.int64
     )

@@ -1,6 +1,7 @@
 """Test native Inference oriented boxes and their compatibility fallbacks."""
 
 import math
+from decimal import Decimal
 from typing import Any
 
 import numpy as np
@@ -65,6 +66,9 @@ def _ordinary_detections(response: dict[str, Any]) -> sv.Detections:
 
 
 _CLASS_IDS = {"plane": 7, "stone": 8}
+
+#: The first ``_response`` row's ``obb`` written as text, for lenient conversions.
+_FIRST_OBB_TEXT = ("40.25", "30.75", "12.5", "25.75", "-2.9")
 
 
 def _tile_callback(tile_responses: list[dict[str, Any]]) -> Any:
@@ -334,10 +338,24 @@ class TestNativeOBBInference:
         assert np.asarray(detections.data[CLASS_NAME_DATA_FIELD]).shape == (0,)
         assert response == {"task_type": "oriented-object-detection"}
 
-    def test_missing_image_is_tolerated_without_dimensions(self) -> None:
-        """A response without ``image`` parses and records no image dimensions."""
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            pytest.param({}, id="valid-native"),
+            pytest.param({"tracker_id": "7"}, id="invalid-native-fallback"),
+        ],
+    )
+    def test_missing_image_is_tolerated_without_dimensions(
+        self, overrides: dict[str, Any]
+    ) -> None:
+        """A response without ``image`` loads, with or without native validation."""
         response = _response()
         del response["image"]
+        for prediction in response["predictions"]:
+            prediction.update(overrides)
 
         detections = sv.Detections.from_inference(response)
 
@@ -513,6 +531,37 @@ class TestNativeOBBInference:
             detections = sv.Detections.from_inference(response)
 
         assert detections == expected
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            pytest.param({"tracker_id": "7"}, id="string-tracker-id"),
+            pytest.param({"tracker_id": 7.9}, id="fractional-tracker-id"),
+            pytest.param({"tracker_id": Decimal(7)}, id="decimal-tracker-id"),
+            pytest.param({"confidence": "0.6"}, id="string-confidence"),
+            pytest.param({"confidence": Decimal("0.6")}, id="decimal-confidence"),
+            pytest.param({"confidence": True}, id="boolean-confidence"),
+            pytest.param({"obb": list(_FIRST_OBB_TEXT)}, id="string-obb"),
+            pytest.param(
+                {"obb": [Decimal(value) for value in _FIRST_OBB_TEXT]}, id="decimal-obb"
+            ),
+            pytest.param({"obb": [[40.25, 30.75, 12.5, 25.75, -2.9]]}, id="nested-obb"),
+        ],
+    )
+    def test_warns_and_falls_back_to_obb_bounds_without_ordinary_box(
+        self, overrides: dict[str, Any]
+    ) -> None:
+        """An invalid row without ordinary box keys falls back to its ``obb`` bounds."""
+        response = _response()
+        response["predictions"] = response["predictions"][:1]
+        expected = sv.Detections.from_inference(response)
+        response["predictions"][0].update(overrides)
+
+        with pytest.warns(SupervisionWarnings, match="failed native oriented-box"):
+            detections = sv.Detections.from_inference(response)
+
+        np.testing.assert_allclose(detections.xyxy, expected.xyxy)
+        assert detections.data.keys() == {CLASS_NAME_DATA_FIELD}
 
     @pytest.mark.parametrize(
         ("tracker_ids", "row_count"),

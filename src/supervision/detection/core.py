@@ -705,7 +705,8 @@ class Detections:
             id2label: A dictionary mapping class IDs to labels, typically part of
                 the `transformers` model configuration. When provided, detections
                 with numeric class IDs get class names. Zero-shot results take names
-                from `text_labels`, and class-agnostic results get none.
+                from `text_labels`, or from phrase `labels` when `text_labels` is
+                absent, and class-agnostic results get none.
 
         Returns:
             A new Detections object.
@@ -902,8 +903,10 @@ class Detections:
                 explicit direction capability. An `oriented-object-detection`
                 response without `class_heading` or with a native validation
                 error is parsed as ordinary detections, without ordered corners
-                or headings. Both fallbacks are deprecated in `0.33.0` and will
-                be removed in `0.36.0`.
+                or headings. After a native validation error, predictions without
+                `x`, `y`, `width` or `height` take the box enclosing a readable
+                `obb`. Both fallbacks are deprecated in `0.33.0` and will be
+                removed in `0.36.0`.
 
         Warns:
             SupervisionWarnings: If an `oriented-object-detection` response lacks
@@ -934,11 +937,9 @@ class Detections:
             roboflow_result = roboflow_result.dict(exclude_none=True, by_alias=True)
         elif hasattr(roboflow_result, "json"):
             roboflow_result = roboflow_result.json()
-        native_obb = (
-            _try_parse_native_obb_result(roboflow_result)
-            if isinstance(roboflow_result, dict)
-            else None
-        )
+        native_obb = None
+        if isinstance(roboflow_result, dict):
+            native_obb, roboflow_result = _try_parse_native_obb_result(roboflow_result)
         if native_obb is not None:
             (
                 native_xyxy,
