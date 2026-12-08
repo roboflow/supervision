@@ -53,7 +53,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - `sv.DetectionDataset.from_coco` now loads a COCO file in which two categories have the same name, giving each category its own class as `sv.DetectionDataset.from_yolo` already does. Loading raised `ValueError: Detections class_id must be a subset of source_to_target_mapping keys` when an annotation used the one listed first, and `sv.get_coco_class_index_mapping` returned a mapping with a class index missing. ([#3123](https://github.com/roboflow/supervision/pull/3123))
 
-- **Masks and key points**: `sv.VertexLabelAnnotator` no longer labels key points at `[0, 0]`, the missing key point marker, when `visible` is set, for example with `key_points.visible = key_points.keypoint_confidence > 0.3`. It drew their labels in the top-left corner of the image, while `sv.VertexAnnotator` and `sv.EdgeAnnotator` already skipped these points.
+- **Masks and key points**: `sv.VertexLabelAnnotator` no longer labels key points at `[0, 0]`, the missing key point marker, when `visible` is set, for example with `key_points.visible = key_points.keypoint_confidence > 0.3`. It drew their labels in the top-left corner of the image, while `sv.VertexAnnotator` and `sv.EdgeAnnotator` already skipped these points. ([#3196](https://github.com/roboflow/supervision/pull/3196))
 
 ## Releases
 
