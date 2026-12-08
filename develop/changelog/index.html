@@ -3711,13 +3711,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 <h2 id="unreleased">Unreleased<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Masks and key points</strong>: <code>resize_masks</code> preserves exact whole-number resized dimensions using integer arithmetic, so the longest axis reaches the requested limit. Masks with a zero-sized spatial axis now raise <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3167">#3167</a>)</li>
+<li><strong>Masks and key points</strong>: <code>resize_masks</code> computes downscaled dimensions with integer arithmetic, so an exactly whole-number size is no longer one pixel short and, when <code>max_dimension</code> is positive and the mask is larger than it, the longest axis reaches the limit. Each spatial axis retains at least one pixel. Masks smaller than or equal to the limit are returned unchanged. Masks with a zero-sized spatial axis now raise <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3167">#3167</a>)</li>
 </ul>
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 <ul>
 <li>
-<p><strong>Annotators</strong>: <code>sv.hex_to_rgba</code> and hex-string annotator colours now raise <code>ValueError</code> for signs, spaces or non-ASCII digits, such as <code>"#-10000"</code> or <code>"# 1 1 1"</code>, matching <code>sv.Color.from_hex</code> and <code>sv.is_valid_hex</code>. Previously they were parsed, and a minus sign could give a negative channel. (<a href="https://github.com/roboflow/supervision/pull/3180">#3180</a>)</p>
+<p><strong>Annotators</strong>: <code>sv.hex_to_rgba</code> and hex-string annotator colours now raise <code>ValueError</code> for signs, spaces inside the digits or non-ASCII digits like a fullwidth <code>１</code>: <code>"#-10000"</code> and <code>"# 1 1 1"</code> are rejected, as in <code>sv.Color.from_hex</code> and <code>sv.is_valid_hex</code>. Only ASCII hexadecimal digits are accepted; underscores remain invalid, and whitespace around the whole string is still ignored. Previously signs, internal spaces and non-ASCII digits could be parsed, and a minus sign could give a negative channel. (<a href="https://github.com/roboflow/supervision/pull/3180">#3180</a>)</p>
 </li>
 <li>
 <p><strong>Annotators</strong>: Missing from the <code>0.33.0</code> notes: since that release <code>sv.HeatMapAnnotator.annotate</code> returns a scene with zero height or width unchanged instead of raising <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3148">#3148</a>)</p>
@@ -3726,13 +3726,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Annotators</strong>: <code>sv.IconAnnotator</code> no longer draws black bars around icons without an alpha channel, such as JPEG or RGB PNG icons, whose aspect ratio differs from <code>icon_resolution_wh</code>. The padding added to keep the aspect ratio is now transparent, as it already was for icons with alpha. (<a href="https://github.com/roboflow/supervision/pull/3168">#3168</a>)</p>
 </li>
 <li>
-<p><strong>Masks and key points</strong>: <code>sv.joint_angles</code> now measures finite key points so far apart that their difference overflows <code>float64</code>, instead of returning <code>NaN</code> with a <code>RuntimeWarning</code>. <code>sv.JointAngleAnnotator</code> skips a joint whose position is outside the 32-bit pixel range and still draws the others. (<a href="https://github.com/roboflow/supervision/pull/3181">#3181</a>)</p>
+<p><strong>Masks and key points</strong>: <code>sv.joint_angles</code> now measures key points whose <code>float64</code> coordinates are finite but so far apart that their difference overflows, instead of returning <code>NaN</code> with a <code>RuntimeWarning</code>. Coordinates beyond the <code>float64</code> range, possible with a wider <code>np.longdouble</code> array, are cast to <code>float64</code> first and are not covered by this fix. <code>sv.JointAngleAnnotator</code> skips a joint whose position is outside the 32-bit pixel range and still draws the others. (<a href="https://github.com/roboflow/supervision/pull/3181">#3181</a>)</p>
 </li>
 <li>
 <p><strong>Masks and key points</strong>: <code>sv.JointAngleAnnotator</code> draws the plain number on OpenCV below 5, where the degree sign appeared as <code>??</code>. (<a href="https://github.com/roboflow/supervision/pull/3181">#3181</a>)</p>
 </li>
 <li>
-<p><strong>Video and utilities</strong>: Without OpenCV, a long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels, width plus height above 16,385) now decodes at 8 bits, and transparency keyed to a 16-bit RGB value can be lost. Keeping 16 bits for such images could take seconds each. (<a href="https://github.com/roboflow/supervision/pull/3181">#3181</a>)</p>
+<p><strong>Video and utilities</strong>: Without OpenCV, a long, thin, filtered, non-interlaced 16-bit RGB or RGBA PNG (one side under 256 pixels, width plus height above 16,385) read with <code>cv2.IMREAD_UNCHANGED</code> (<code>-1</code>) now decodes at 8 bits instead of 16, so it returns <code>uint8</code> rather than <code>uint16</code> and transparency keyed to a 16-bit RGB value can be lost; OpenCV keeps 16 bits for the same read. Other non-interlaced 16-bit color PNGs read with <code>cv2.IMREAD_UNCHANGED</code> keep full precision. The default color flag returns 8 bits with either backend. Keeping 16 bits for such images could take seconds each. (<a href="https://github.com/roboflow/supervision/pull/3181">#3181</a>)</p>
 </li>
 <li>
 <p><strong>Video and utilities</strong>: <code>sv.process_video</code> raises <code>ValueError</code> when the input and output paths refer to the same file, preserving the source video. (<a href="https://github.com/roboflow/supervision/pull/3165">#3165</a>)</p>
@@ -3756,7 +3756,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Datasets and metrics</strong>: <code>sv.DetectionDataset.from_yolo</code> warns when images such as <code>frame.jpg</code> and <code>frame.png</code> both load annotations from the same nonempty <code>frame.txt</code>. The warning names both images and the shared label file. The labels are still loaded for both images. An empty shared label file does not warn, and neither does a label file whose status cannot be read or whose inode is reported as <code>0</code>. (<a href="https://github.com/roboflow/supervision/pull/3124">#3124</a>)</p>
 </li>
 <li>
-<p><strong>Detections</strong>: Box, oriented-box and mask fusion with <code>sources</code>, as in <code>sv.Detections.fuse</code> or <code>sv.Detections.with_fusion</code>, use much less memory when there are many sources. No source-membership table is allocated when every row has its own source, and otherwise it is sized by the rows that can start a cluster. (<a href="https://github.com/roboflow/supervision/pull/3179">#3179</a>)</p>
+<p><strong>Detections</strong>: Box, oriented-box and mask fusion with <code>sources</code>, as in <code>sv.Detections.fuse</code> or <code>sv.Detections.with_fusion</code>, build one source-membership table per class (one for all rows with <code>class_agnostic=True</code>). A class in which every row has its own source no longer allocates it, a class with no row that can start a cluster allocates none, and otherwise it is sized as the class's rows that can start a cluster times its distinct sources, instead of all its rows times its distinct sources. For a class with repeated sources, the table-size saving is largest when few of its rows can seed a cluster (<code>can_seed</code>) and zero when all can, so a class with many sources and many seedable rows still needs a large table. The seeded-fusion shortcut now counts cached visits against its budget, so it falls back to row-by-row matching sooner, without changing results. (<a href="https://github.com/roboflow/supervision/pull/3179">#3179</a>)</p>
 </li>
 <li>
 <p><strong>Video and utilities</strong>: Image helpers and grayscale Pillow annotators now accept mode <code>La</code> (grayscale with premultiplied alpha), including <code>RichLabelAnnotator</code>; matching-luminance annotations remain visible, composited at their opacity over the pixel's alpha, while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with <code>sv.mark_annotation_coverage</code>, also on an <code>(H, W, 1)</code> view of the scene. (<a href="https://github.com/roboflow/supervision/pull/3122">#3122</a>)</p>
@@ -3886,7 +3886,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 8, 2026 20:54:10 UTC">December 8, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 8, 2026 20:55:29 UTC">December 8, 2026</span>
   </span>
 
     
