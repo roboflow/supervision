@@ -3947,15 +3947,20 @@ APIs described here may change or may never ship in a release, so use the <a hre
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../classification/core/#supervision.classification.core.Classifications">sv.Classifications</a>, which holds a <code>class_id</code> integer and a <code>confidence</code> score for every class. It stores no class names, so each example below keeps them in <code>class_names</code>.</p>
 <h2 id="load-a-result">Load a Result<a class="headerlink" href="#load-a-result" title="Permanent link">&para;</a></h2>
-<p>Open the image, then load the model's result.</p>
+<p>Prepare the image, then load the model's result.</p>
+<!--phmdoctest-share-names-->
+
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">PIL</span><span class="w"> </span><span class="kn">import</span> <span class="n">Image</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">pil_image</span> <span class="o">=</span> <span class="n">Image</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">&quot;&lt;SRC_IMAGE_PATH&gt;&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">convert</span><span class="p">(</span><span class="s2">&quot;RGB&quot;</span><span class="p">)</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">image</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">pillow_to_cv2</span><span class="p">(</span><span class="n">pil_image</span><span class="p">)</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># To use a file instead, open it with Image.open(...).convert(&quot;RGB&quot;).</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">pil_image</span> <span class="o">=</span> <span class="n">Image</span><span class="o">.</span><span class="n">new</span><span class="p">(</span><span class="s2">&quot;RGB&quot;</span><span class="p">,</span> <span class="p">(</span><span class="mi">320</span><span class="p">,</span> <span class="mi">240</span><span class="p">))</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">image</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">pillow_to_cv2</span><span class="p">(</span><span class="n">pil_image</span><span class="p">)</span>
 </span></code></pre></div>
 <h3 id="ultralytics">Ultralytics<a class="headerlink" href="#ultralytics" title="Permanent link">&para;</a></h3>
 <p>Ultralytics classification models return class probabilities and class names respectively in the forms <code>Results.probs</code> and and <code>Results.names</code>. Use <code>sv.Classifications.from_ultralytics</code> to read the probabilities.</p>
+<!--phmdoctest-skip-->
+
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">ultralytics</span><span class="w"> </span><span class="kn">import</span> <span class="n">YOLO</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">YOLO</span><span class="p">(</span><span class="s2">&quot;yolov8n-cls.pt&quot;</span><span class="p">)</span>
@@ -3966,6 +3971,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <h3 id="timm">timm<a class="headerlink" href="#timm" title="Permanent link">&para;</a></h3>
 <p>timm models return raw logits. Use <code>sv.Classifications.from_timm</code> to apply softmax to logits so confidence scores sum to 1.</p>
+<!--phmdoctest-skip-->
+
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">timm</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">timm.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_transform</span><span class="p">,</span> <span class="n">resolve_data_config</span>
@@ -3983,6 +3990,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <h3 id="clip">CLIP<a class="headerlink" href="#clip" title="Permanent link">&para;</a></h3>
 <p>CLIP scores an image against text prompts, with prompts being class names. Much like <code>from_timm</code>, use <code>sv.Classifications.from_clip</code> to apply softmax to image logits.</p>
+<!--phmdoctest-skip-->
+
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">clip</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
@@ -3998,6 +4007,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <h3 id="other-models">Other models<a class="headerlink" href="#other-models" title="Permanent link">&para;</a></h3>
 <p>For a model without a connector, you need to pass one score per class as a NumPy array.</p>
+<!--phmdoctest-share-names-->
+
 <div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">scores</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.7</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">])</span>
@@ -4007,6 +4018,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <h2 id="read-top-classes">Read Top Classes<a class="headerlink" href="#read-top-classes" title="Permanent link">&para;</a></h2>
 <p>The get <code>Classifications.get_top_k</code> method returns the <code>k</code> most confident class ids alongside their corresponding confidence scores, highest first. You may use a for loop to look up each name by its id.</p>
+<!--phmdoctest-share-names-->
+
 <div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">class_ids</span><span class="p">,</span> <span class="n">confidences</span> <span class="o">=</span> <span class="n">classifications</span><span class="o">.</span><span class="n">get_top_k</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="k">for</span> <span class="n">class_id</span><span class="p">,</span> <span class="n">confidence</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">class_ids</span><span class="p">,</span> <span class="n">confidences</span><span class="p">):</span>
@@ -4026,23 +4039,36 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <h2 id="load-dataset">Load Dataset<a class="headerlink" href="#load-dataset" title="Permanent link">&para;</a></h2>
 <p><code>ClassificationDataset</code> reads a dataset stored as one folder per class. The <code>from_folder_structure()</code> function uses folder names as class names in sorted order. It loads images only when they are read.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">ds</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">ClassificationDataset</span><span class="o">.</span><span class="n">from_folder_structure</span><span class="p">(</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="n">root_directory_path</span><span class="o">=</span><span class="s2">&quot;&lt;DATASET_DIR_PATH&gt;&quot;</span>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="p">)</span>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="k">for</span> <span class="n">image_path</span><span class="p">,</span> <span class="n">image</span><span class="p">,</span> <span class="n">annotation</span> <span class="ow">in</span> <span class="n">ds</span><span class="p">:</span>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">image_path</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">classes</span><span class="p">[</span><span class="n">annotation</span><span class="o">.</span><span class="n">class_id</span><span class="p">[</span><span class="mi">0</span><span class="p">]])</span>
+<!--phmdoctest-share-names-->
+
+<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">tempfile</span><span class="w"> </span><span class="kn">import</span> <span class="n">TemporaryDirectory</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="n">dataset_directory</span> <span class="o">=</span> <span class="n">TemporaryDirectory</span><span class="p">()</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="n">root</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">dataset_directory</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="k">for</span> <span class="n">class_name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;cat&quot;</span><span class="p">,</span> <span class="s2">&quot;dog&quot;</span><span class="p">):</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="p">(</span><span class="n">root</span> <span class="o">/</span> <span class="n">class_name</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">()</span>
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>    <span class="n">pil_image</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">root</span> <span class="o">/</span> <span class="n">class_name</span> <span class="o">/</span> <span class="s2">&quot;example.png&quot;</span><span class="p">)</span>
+</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>
+</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="n">ds</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">ClassificationDataset</span><span class="o">.</span><span class="n">from_folder_structure</span><span class="p">(</span><span class="n">root_directory_path</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">root</span><span class="p">))</span>
+</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>
+</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="k">for</span> <span class="n">image_path</span><span class="p">,</span> <span class="n">image</span><span class="p">,</span> <span class="n">annotation</span> <span class="ow">in</span> <span class="n">ds</span><span class="p">:</span>
+</span><span id="__span-7-13"><a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">image_path</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">classes</span><span class="p">[</span><span class="n">annotation</span><span class="o">.</span><span class="n">class_id</span><span class="p">[</span><span class="mi">0</span><span class="p">]])</span>
 </span></code></pre></div>
 <p>Each annotation is a <code>sv.Classifications</code> with one class id and no confidence. For detection and segmentation datasets, see <a href="../process_datasets/">Process Datasets</a>.</p>
 <h2 id="split-and-save-dataset">Split and Save Dataset<a class="headerlink" href="#split-and-save-dataset" title="Permanent link">&para;</a></h2>
 <p>The <code>split()</code> function divides images at random, so two parts can hold different shares of each class. <code>as_folder_structure()</code> writes each part back as one folder per class.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">ds_train</span><span class="p">,</span> <span class="n">ds_test</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">split_ratio</span><span class="o">=</span><span class="mf">0.8</span><span class="p">,</span> <span class="n">random_state</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span>
 </span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>
-</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">ds_train</span><span class="o">.</span><span class="n">as_folder_structure</span><span class="p">(</span><span class="n">root_directory_path</span><span class="o">=</span><span class="s2">&quot;&lt;TRAIN_DIR_PATH&gt;&quot;</span><span class="p">)</span>
-</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="n">ds_test</span><span class="o">.</span><span class="n">as_folder_structure</span><span class="p">(</span><span class="n">root_directory_path</span><span class="o">=</span><span class="s2">&quot;&lt;TEST_DIR_PATH&gt;&quot;</span><span class="p">)</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="k">with</span> <span class="n">TemporaryDirectory</span><span class="p">()</span> <span class="k">as</span> <span class="n">output_directory</span><span class="p">:</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>    <span class="n">output</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">output_directory</span><span class="p">)</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>    <span class="n">ds_train</span><span class="o">.</span><span class="n">as_folder_structure</span><span class="p">(</span><span class="n">root_directory_path</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">output</span> <span class="o">/</span> <span class="s2">&quot;train&quot;</span><span class="p">))</span>
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>    <span class="n">ds_test</span><span class="o">.</span><span class="n">as_folder_structure</span><span class="p">(</span><span class="n">root_directory_path</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">output</span> <span class="o">/</span> <span class="s2">&quot;test&quot;</span><span class="p">))</span>
 </span></code></pre></div>
 <h2 id="sort-images-by-predicted-class">Sort Images by Predicted Class<a class="headerlink" href="#sort-images-by-predicted-class" title="Permanent link">&para;</a></h2>
 <p><code>as_folder_structure</code> files an image under its most confident class when the annotation has confidences. Build a dataset from predictions to sort unlabeled images into class folders. A folder is created for every class, including classes to which no image was assigned. This example uses <code>model</code> from the <strong>Ultralytics</strong> tab.</p>
+<!--phmdoctest-skip-->
+
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">image_paths</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">list_files_with_extensions</span><span class="p">(</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="n">directory</span><span class="o">=</span><span class="s2">&quot;&lt;IMAGES_DIR_PATH&gt;&quot;</span><span class="p">,</span> <span class="n">extensions</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;jpg&quot;</span><span class="p">,</span> <span class="s2">&quot;png&quot;</span><span class="p">]</span>
 </span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="p">)</span>
@@ -4081,7 +4107,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 25, 2026 23:49:52 UTC">November 25, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 8, 2026 13:46:19 UTC">December 8, 2026</span>
   </span>
 
     
@@ -4109,9 +4135,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/69796643?v=4&size=72" alt="jmurel">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4119,21 +4145,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/pre-commit-ci%5Bbot%5D" class="md-author" title="@pre-commit-ci[bot]">
+        <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
           
-          <img src="https://avatars.githubusercontent.com/in/68672?v=4&size=72" alt="GitHub user">
+          <img src="https://avatars.githubusercontent.com/u/69796643?v=4&size=72" alt="jmurel">
         </a>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/claude%5Bbot%5D" class="md-author" title="@claude[bot]">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?u=7c22640672aa21785bef224ee8cee1a52e5fc1c1&v=4&size=72" alt="Jirka Borovec">
+          <img src="https://avatars.githubusercontent.com/in/1236702?v=4&size=72" alt="GitHub user">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/how_to/classify_images.md" class="md-author md-author--more">
-            +1
+            +2
           </a>
         
       
