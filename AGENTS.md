@@ -11,6 +11,7 @@ ______________________________________________________________________
 - Check whether the feature already exists under a different name.
 - Confirm alignment with `src/supervision/` architecture.
 - For pull request reviews, follow [.github/skills/code-review/SKILL.md](.github/skills/code-review/SKILL.md), whose rules decide what is reported and the outcome.
+- A review covers every change in the pull request: the whole diff from the merge base to the head, never only the latest commits. A review that ran on an earlier head no longer covers the pull request once later commits change code, tests, docs, or the changelog, including commits that answer review findings and merges that edit `docs/changelog.md`; before merging, review the whole diff again at the final head. Do not merge on a **Review incomplete** outcome, or while a **Must fix** or an unconfirmed finding from any reviewer, local or on GitHub, has neither a fix nor a reply. When an AI agent wrote the change, a different agent reviews it, for example Codex reviewing a change Claude implemented; the agent that wrote the code does not review it, and that includes a fix a reviewing agent writes for its own finding.
 
 ______________________________________________________________________
 
@@ -130,7 +131,7 @@ ______________________________________________________________________
 - Minimal implementation; type hints and Google docstrings with usage examples.
 - Tests covering new functionality and edge cases (see [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#tests)).
 - Update docstrings and mkdocs entries as needed.
-- Add an entry under `## Unreleased` in [docs/changelog.md](docs/changelog.md) for every functional change or bug fix, including user-visible behavior changes. Skip changelog entries for lint-only, type-only, formatting-only, and pure documentation-only changes. Never write to the topic pages under `docs/changelog/`; only the release step does.
+- Add an entry under `## Unreleased` in [docs/changelog.md](docs/changelog.md) for every functional change or bug fix, including user-visible behavior changes. Skip changelog entries for lint-only, type-only, formatting-only, and pure documentation-only changes. A changed public parameter or return annotation, such as a return type widened to `Any`, is user-visible and needs an entry. Never write to the topic pages under `docs/changelog/`; only the release step does.
 - Start each entry with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**` or `**Datasets and metrics**`. The label decides which topic page the entry moves to at release.
 - If work has open PR, changelog entry must link that PR (`[#N](https://github.com/roboflow/supervision/pull/N)`), not source issue. PR link only, even if issue exists.
 
