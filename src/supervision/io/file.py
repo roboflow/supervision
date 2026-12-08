@@ -296,12 +296,31 @@ def _open_txt_file(file_path: str | Path) -> TextIO:
     The decoding matches :func:`~supervision.io.file.read_txt_file`. Callers that also
     need the open handle, for example to identify the file they read with
     :func:`os.fstat`, pair it with :func:`~supervision.io.file._read_txt_lines`.
+
+    Args:
+        file_path: Path to the text file.
+
+    Returns:
+        The open text handle, which the caller owns and must close, for example by
+        using it in a ``with`` statement.
+
+    Example:
+        ```pycon
+        >>> with tempfile.TemporaryDirectory() as directory:
+        ...     path = Path(directory) / "labels.txt"
+        ...     _ = path.write_text("0 0.5 0.5", encoding="utf-8-sig")
+        ...     with _open_txt_file(path) as file:
+        ...         text = file.read()
+        >>> text
+        '0 0.5 0.5'
+
+        ```
     """
     return open(str(file_path), encoding="utf-8-sig")
 
 
 def _read_txt_lines(file: TextIO, skip_empty: bool = False) -> list[str]:
-    """Read the lines of an open text file without their newline characters.
+    r"""Read the lines of an open text file without their newline characters.
 
     Args:
         file: Text file opened with :func:`~supervision.io.file._open_txt_file`.
@@ -309,6 +328,16 @@ def _read_txt_lines(file: TextIO, skip_empty: bool = False) -> list[str]:
 
     Returns:
         The remaining lines of `file`.
+
+    Example:
+        ```pycon
+        >>> import io
+        >>> _read_txt_lines(io.StringIO("a\n\n  \n b\n"), skip_empty=True)
+        ['a', ' b']
+        >>> _read_txt_lines(io.StringIO("a\n\n b"))
+        ['a', '', ' b']
+
+        ```
     """
     if skip_empty:
         return [line.rstrip("\n") for line in file if line.strip()]

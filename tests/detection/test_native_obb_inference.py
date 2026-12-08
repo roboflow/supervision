@@ -533,27 +533,37 @@ class TestNativeOBBInference:
         assert detections == expected
 
     @pytest.mark.parametrize(
-        "overrides",
+        ("native", "overrides"),
         [
-            pytest.param({"tracker_id": "7"}, id="string-tracker-id"),
-            pytest.param({"tracker_id": 7.9}, id="fractional-tracker-id"),
-            pytest.param({"tracker_id": Decimal(7)}, id="decimal-tracker-id"),
-            pytest.param({"confidence": "0.6"}, id="string-confidence"),
-            pytest.param({"confidence": Decimal("0.6")}, id="decimal-confidence"),
-            pytest.param({"confidence": True}, id="boolean-confidence"),
-            pytest.param({"obb": list(_FIRST_OBB_TEXT)}, id="string-obb"),
+            pytest.param({}, {"tracker_id": "7"}, id="string-tracker-id"),
+            pytest.param({}, {"tracker_id": 7.9}, id="fractional-tracker-id"),
+            pytest.param({}, {"tracker_id": Decimal(7)}, id="decimal-tracker-id"),
+            pytest.param({}, {"confidence": "0.6"}, id="string-confidence"),
+            pytest.param({}, {"confidence": Decimal("0.6")}, id="decimal-confidence"),
+            pytest.param({}, {"confidence": True}, id="boolean-confidence"),
+            pytest.param({}, {"obb": list(_FIRST_OBB_TEXT)}, id="string-obb"),
             pytest.param(
-                {"obb": [Decimal(value) for value in _FIRST_OBB_TEXT]}, id="decimal-obb"
+                {},
+                {"obb": [Decimal(value) for value in _FIRST_OBB_TEXT]},
+                id="decimal-obb",
             ),
-            pytest.param({"obb": [[40.25, 30.75, 12.5, 25.75, -2.9]]}, id="nested-obb"),
+            pytest.param(
+                {}, {"obb": [[40.25, 30.75, 12.5, 25.75, -2.9]]}, id="nested-obb"
+            ),
+            pytest.param(
+                {"obb": [1e308, 30, 1e307, 20, 0]},
+                {"tracker_id": "7"},
+                id="huge-finite-obb",
+            ),
         ],
     )
     def test_warns_and_falls_back_to_obb_bounds_without_ordinary_box(
-        self, overrides: dict[str, Any]
+        self, native: dict[str, Any], overrides: dict[str, Any]
     ) -> None:
         """An invalid row without ordinary box keys falls back to its ``obb`` bounds."""
         response = _response()
         response["predictions"] = response["predictions"][:1]
+        response["predictions"][0].update(native)
         expected = sv.Detections.from_inference(response)
         response["predictions"][0].update(overrides)
 
@@ -562,6 +572,29 @@ class TestNativeOBBInference:
 
         np.testing.assert_allclose(detections.xyxy, expected.xyxy)
         assert detections.data.keys() == {CLASS_NAME_DATA_FIELD}
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "obb",
+        [
+            pytest.param([40, 30, 0, 20, 0], id="zero-width"),
+            pytest.param(
+                [0, 0, 1.7e308, 1.7e308, math.pi / 4], id="extent-beyond-float-range"
+            ),
+        ],
+    )
+    def test_obb_without_finite_box_keeps_ordinary_key_error(
+        self, obb: list[float]
+    ) -> None:
+        """An invalid row whose ``obb`` gives no finite box gets no ordinary box."""
+        response = _response()
+        response["predictions"] = response["predictions"][:1]
+        response["predictions"][0].update(obb=obb, tracker_id="7")
+
+        with pytest.raises(KeyError, match=r"^'x'$"):
+            sv.Detections.from_inference(response)
 
     @pytest.mark.parametrize(
         ("tracker_ids", "row_count"),

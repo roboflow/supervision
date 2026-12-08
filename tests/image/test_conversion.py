@@ -108,13 +108,14 @@ def _annotate_custom(
 def _draw_covariance(
     scene: npt.NDArray[np.uint8] | Image.Image,
     annotator_type: type[VertexEllipseAreaAnnotator | VertexEllipseHaloAnnotator],
+    count: int = 1,
 ) -> None:
-    """Draw one round covariance ellipse at (8, 8) on a Pillow scene or an array."""
+    """Draw `count` round covariance ellipses at (8, 8) in one annotation call."""
     key_points = KeyPoints(
-        xy=np.array([[[8, 8]]], dtype=np.float32),
+        xy=np.full((1, count, 2), 8, dtype=np.float32),
         data={
-            KEYPOINT_COVARIANCE_DATA_FIELD: np.array(
-                [[[[9, 0], [0, 9]]]], dtype=np.float32
+            KEYPOINT_COVARIANCE_DATA_FIELD: np.tile(
+                np.array([[9, 0], [0, 9]], dtype=np.float32), (1, count, 1, 1)
             )
         },
     )
@@ -597,11 +598,27 @@ class TestAnnotatePillowScene:
             ),
             pytest.param(
                 20,
+                lambda scene: _draw_covariance(scene, VertexEllipseAreaAnnotator, 2),
+                [(8, 8)],
+                102,
+                [(18, 18)],
+                id="stacked-areas-share-one-blend",
+            ),
+            pytest.param(
+                20,
+                lambda scene: _draw_covariance(scene, VertexEllipseHaloAnnotator, 2),
+                [(8, 8)],
+                214,
+                [(18, 18)],
+                id="stacked-halos-composite",
+            ),
+            pytest.param(
+                20,
                 _draw_translucent_layers,
                 [(8, 8)],
-                153,
+                194,
                 [(18, 18)],
-                id="weaker-copied-paint-keeps-stronger-alpha",
+                id="copied-paint-composites-over-earlier-paint",
             ),
             pytest.param(
                 20,

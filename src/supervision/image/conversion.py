@@ -58,9 +58,10 @@ def _annotation_coverage_for_copy(
     token = _ANNOTATION_COVERAGE.set((copied, copied_coverage))
     try:
         yield
-        # Coverage holds paint opacities, so merge by maximum; a bitwise OR would
-        # turn two translucent strokes, such as 128 and 127, into opaque 255.
-        np.maximum(coverage, copied_coverage, out=coverage)
+        # Coverage holds paint opacities. The copy was painted after the paint
+        # already recorded, so its coverage composites over it like one more layer;
+        # a bitwise OR would turn two translucent strokes, 128 and 127, into 255.
+        _mark_annotation_coverage(coverage, copied_coverage > 0, copied_coverage / 255)
     finally:
         _ANNOTATION_COVERAGE.reset(token)
 
@@ -70,20 +71,42 @@ def _mark_annotation_coverage(
     painted: npt.NDArray[np.bool_],
     opacity: npt.ArrayLike = 1.0,
 ) -> None:
-    """Record the 8-bit opacity of paint at `painted` pixels of a coverage map.
+    """Record one blended layer of paint at `painted` pixels of a coverage map.
 
-    Each pixel keeps the strongest paint recorded for it, so translucent paint never
-    lowers an opaque stroke drawn earlier. Paint whose opacity rounds to `0` in 8 bits
-    records nothing, like a blend too faint to change an 8-bit pixel.
+    Each call stands for one blend, so its 8-bit opacity composites over the coverage
+    already recorded, like source-over alpha: two separate blends at `0.6` record
+    `214`, as two layers of paint on a pixel would, and coverage never drops. Shapes
+    painted into one overlay and blended once belong in one call, with their overlap
+    counted once. Paint whose opacity rounds to `0` in 8 bits records nothing, like
+    a blend too faint to change an 8-bit pixel.
 
     Args:
         coverage: Coverage map, or a view of it, updated in place.
         painted: Boolean mask of the pixels the paint covers, shaped like `coverage`.
         opacity: Paint opacity from `0` to `1`, a scalar or an array broadcastable
             to `painted`.
+
+    Example:
+        ```pycon
+        >>> coverage = np.zeros((1, 2), dtype=np.uint8)
+        >>> painted = np.array([[True, False]])
+        >>> _mark_annotation_coverage(coverage, painted, 0.6)
+        >>> coverage.tolist()
+        [[153, 0]]
+        >>> _mark_annotation_coverage(coverage, painted, 0.6)
+        >>> coverage.tolist()
+        [[214, 0]]
+        >>> _mark_annotation_coverage(coverage, painted, 0.001)
+        >>> coverage.tolist()
+        [[214, 0]]
+
+        ```
     """
-    weight = np.clip(np.rint(np.multiply(opacity, 255.0)), 0, 255).astype(np.uint8)
-    np.maximum(coverage, weight, out=coverage, where=painted)
+    weight = np.clip(np.rint(np.multiply(opacity, 255.0)), 0, 255)
+    paint = np.broadcast_to(weight, painted.shape)[painted].astype(np.float32) / 255
+    under = coverage[painted].astype(np.float32)
+    # Source-over: new paint covers its share of what earlier paint left open.
+    coverage[painted] = np.rint(under + paint * (255 - under)).astype(np.uint8)
 
 
 def mark_annotation_coverage(
@@ -432,6 +455,18 @@ def _premultiplied_gray_patch(
     Returns:
         `LA` image with straight luminance, which `paste` premultiplies; Pillow
         cannot convert grayscale to `La` directly.
+
+    Example:
+        ```pycon
+        >>> scene = Image.new("La", (1, 1), color=(0, 128))
+        >>> annotated = np.zeros((1, 1), dtype=np.uint8)
+        >>> unchanged = np.zeros((1, 1), dtype=bool)
+        >>> coverage = np.full((1, 1), 128, dtype=np.uint8)
+        >>> patch = _premultiplied_gray_patch(scene, annotated, unchanged, coverage)
+        >>> patch.mode, patch.getpixel((0, 0))
+        ('LA', (0, 192))
+
+        ```
     """
     alpha = np.array(scene.getchannel("a"), dtype=np.uint8)
     if coverage is not None:

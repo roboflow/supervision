@@ -694,6 +694,25 @@ def _read_label_file(file_path: str) -> tuple[list[str], tuple[int, int] | None]
     so a label file removed or replaced after it is read can neither abort the load nor
     be taken for another file. It is ``None`` when the filesystem cannot report one; the
     shared-label warning is then skipped for that file.
+
+    Args:
+        file_path: Path to the YOLO label file.
+
+    Returns:
+        The non-blank lines without newline characters, and the file identity or
+        ``None``.
+
+    Example:
+        ```pycon
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as directory:
+        ...     label_path = os.path.join(directory, "frame.txt")
+        ...     save_text_file(["0 0.5 0.5 0.2 0.2", ""], label_path)
+        ...     lines, _ = _read_label_file(label_path)
+        >>> lines
+        ['0 0.5 0.5 0.2 0.2']
+
+        ```
     """
     with _open_txt_file(file_path) as label_file:
         lines = _read_txt_lines(label_file, skip_empty=True)

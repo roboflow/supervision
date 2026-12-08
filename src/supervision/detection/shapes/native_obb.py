@@ -200,7 +200,23 @@ def _native_corners(
 
 
 def _obb_corners(obb: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
-    """Return the ordered `(N, 4, 2)` corners of `(N, 5)` `[cx,cy,w,h,theta]` rows."""
+    """Return the ordered `(N, 4, 2)` corners of `(N, 5)` `[cx,cy,w,h,theta]` rows.
+
+    Args:
+        obb: Oriented boxes as `[cx, cy, width, height, theta]` rows, with `theta`
+            in radians.
+
+    Returns:
+        Corners of each box, starting at its rotated `(-width/2, -height/2)` offset
+        from the centre, so the first edge has length `width`.
+
+    Example:
+        ```pycon
+        >>> _obb_corners(np.array([[10.0, 20.0, 4.0, 2.0, 0.0]])).tolist()
+        [[[8.0, 19.0], [12.0, 19.0], [12.0, 21.0], [8.0, 21.0]]]
+
+        ```
+    """
     local = obb[:, None, 2:4] * np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) / 2
     c, s = np.cos(obb[:, 4, None]), np.sin(obb[:, 4, None])
     corners: npt.NDArray[np.float64] = (
@@ -323,7 +339,16 @@ def _ordinary_box_from_obb(payload: Any) -> dict[str, float] | None:
     """Return the ordinary centre box enclosing one `obb`, or `None` if unreadable.
 
     The `obb` is converted as leniently as `0.33.0` did, so numeric strings,
-    `decimal.Decimal`, booleans and a single nested tuple still give a box.
+    `decimal.Decimal`, booleans and a single nested tuple still give a box. A box
+    whose corners or enclosing width or height exceed the `float` range is
+    unreadable too.
+
+    Args:
+        payload: The `obb` value of one prediction, `[cx, cy, width, height, theta]`.
+
+    Returns:
+        The `x`, `y`, `width` and `height` the ordinary parser reads, centred on
+        the `obb` centre, or `None` when the `obb` gives no finite box.
 
     Example:
         ```pycon
@@ -341,18 +366,48 @@ def _ordinary_box_from_obb(payload: Any) -> dict[str, float] | None:
         return None
     if obb.shape != (1, 5) or not np.isfinite(obb).all() or np.any(obb[:, 2:4] <= 0):
         return None
-    corners = _obb_corners(obb)[0]
-    (x_min, y_min), (x_max, y_max) = corners.min(0), corners.max(0)
+    # Huge but finite boxes can overflow their corners or extents. An overflowed
+    # corner makes its extent infinite or NaN, so checking the extents rejects both
+    # and the overflow itself need not be reported.
+    with np.errstate(over="ignore", invalid="ignore"):
+        corners = _obb_corners(obb)[0]
+        width, height = corners.max(0) - corners.min(0)
+    if not np.isfinite((width, height)).all():
+        return None
+    # The centre comes from `obb` itself: halving the sum of the extrema would
+    # overflow for huge boxes whose extrema are finite.
     return {
-        "x": float(x_min + x_max) / 2,
-        "y": float(y_min + y_max) / 2,
-        "width": float(x_max - x_min),
-        "height": float(y_max - y_min),
+        "x": float(obb[0, 0]),
+        "y": float(obb[0, 1]),
+        "width": float(width),
+        "height": float(height),
     }
 
 
 def _with_ordinary_box(row: Any) -> Any:
-    """Return a row copy boxed by its `obb` bounds when it lacks an ordinary box."""
+    """Return a row copy boxed by its `obb` bounds when it lacks an ordinary box.
+
+    Args:
+        row: One prediction of an Inference response.
+
+    Returns:
+        A copy of `row` with the `x`, `y`, `width` and `height` of the box enclosing
+        its `obb`, or `row` itself when it is not a mapping, has no `obb`, already
+        has all four keys, or its `obb` gives no finite box.
+
+    Example:
+        ```pycon
+        >>> row = {"obb": [40, 30, 12, 20, 0]}
+        >>> boxed = _with_ordinary_box(row)
+        >>> boxed["x"], boxed["y"], boxed["width"], boxed["height"]
+        (40.0, 30.0, 12.0, 20.0)
+        >>> row == {"obb": [40, 30, 12, 20, 0]}
+        True
+        >>> _with_ordinary_box(boxed) is boxed
+        True
+
+        ```
+    """
     if (
         not isinstance(row, Mapping)
         or "obb" not in row
@@ -368,6 +423,24 @@ def _ordinary_fallback_result(result: dict[str, Any]) -> dict[str, Any]:
 
     Rows that already carry `x`, `y`, `width` and `height` keep them. The caller's
     response is never modified.
+
+    Args:
+        result: Inference response that failed native oriented-box validation.
+
+    Returns:
+        A shallow copy of `result` with new prediction rows, or `result` itself when
+        its `predictions` is not a list or tuple.
+
+    Example:
+        ```pycon
+        >>> response = {"predictions": [{"obb": [40, 30, 12, 20, 0]}]}
+        >>> fallback = _ordinary_fallback_result(response)
+        >>> fallback["predictions"][0]["width"], fallback["predictions"][0]["height"]
+        (12.0, 20.0)
+        >>> response == {"predictions": [{"obb": [40, 30, 12, 20, 0]}]}
+        True
+
+        ```
     """
     rows = result.get("predictions")
     if not isinstance(rows, (list, tuple)):

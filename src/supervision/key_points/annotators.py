@@ -699,6 +699,9 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
         """Draw filled ellipses with native antialiasing, then blend their overlay."""
         overlay = scene.copy()
         coverage = _annotation_coverage_for(scene)
+        # All ellipses share the one blend below, so overlapping ellipses keep their
+        # strongest footprint and the layer is recorded once, after the loop.
+        layer = None if coverage is None else np.zeros_like(coverage)
         for level in self._iter_ellipse_params(key_points):
             for center, axis_lengths, angle, _sigma, color in level:
                 cv2.ellipse(
@@ -712,8 +715,8 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                     thickness=-1,
                     lineType=cv2.LINE_AA,
                 )
-                if coverage is not None:
-                    footprint = np.zeros_like(coverage)
+                if layer is not None:
+                    footprint = np.zeros_like(layer)
                     cv2.ellipse(
                         footprint,
                         center,
@@ -725,12 +728,12 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                         -1,
                         cv2.LINE_AA,
                     )
-                    # Antialiased edge pixels carry only part of the paint.
-                    _mark_annotation_coverage(
-                        coverage,
-                        scene == color.as_bgr()[0],
-                        footprint * (self.opacity / 255),
+                    np.maximum(
+                        layer, footprint, out=layer, where=scene == color.as_bgr()[0]
                     )
+        if coverage is not None and layer is not None:
+            # Antialiased edge pixels carry only part of the paint.
+            _mark_annotation_coverage(coverage, layer > 0, layer * (self.opacity / 255))
 
         cv2.addWeighted(overlay, self.opacity, scene, 1 - self.opacity, 0, dst=scene)
 
