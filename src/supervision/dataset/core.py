@@ -8,7 +8,7 @@ from collections.abc import Iterator, Sequence
 from copy import copy, deepcopy
 from dataclasses import dataclass
 from itertools import chain
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Literal, cast
 
 import numpy as np
@@ -2301,8 +2301,29 @@ class ClassificationDataset(BaseDataset):
 
         Raises:
             ValueError: If two images would be saved to the same output path.
+            ValueError: If a class name is not a single path component or an output
+                path resolves outside `root_directory_path`.
             OSError: If an in-memory image cannot be written to its destination.
         """
+        root_directory = Path(root_directory_path)
+        resolved_root = root_directory.resolve()
+        for class_name in self.classes:
+            if (
+                not class_name
+                or class_name in {".", ".."}
+                or Path(class_name).name != class_name
+                or PureWindowsPath(class_name).name != class_name
+            ):
+                raise ValueError(
+                    f"Class names must be single path components, got {class_name!r}."
+                )
+            resolved_class_directory = (root_directory / class_name).resolve()
+            if not resolved_class_directory.is_relative_to(resolved_root):
+                raise ValueError(
+                    "Classification output path resolves outside the requested "
+                    f"root directory: {root_directory_path!r} / {class_name!r}."
+                )
+
         output_paths = {}
         for image_path in self.image_paths:
             annotation = self.annotations[image_path]
@@ -2314,6 +2335,14 @@ class ClassificationDataset(BaseDataset):
             output_paths[image_path] = os.path.join(
                 self.classes[class_id], Path(image_path).name
             )
+
+        for relative_path in output_paths.values():
+            resolved_output_path = (root_directory / relative_path).resolve()
+            if not resolved_output_path.is_relative_to(resolved_root):
+                raise ValueError(
+                    "Classification output path resolves outside the requested "
+                    f"root directory: {relative_path!r}."
+                )
 
         check_no_basename_collisions(
             image_paths=self.image_paths,

@@ -1337,6 +1337,78 @@ class TestClassificationDatasetExportCollisions:
             saved = _cv2.imread(str(tmp_path / class_name / "image.png"))
             np.testing.assert_array_equal(saved, images[path])
 
+    @pytest.mark.parametrize(
+        "class_name",
+        [
+            pytest.param("../escaped", id="parent-directory"),
+            pytest.param(r"..\escaped", id="windows-parent-directory"),
+            pytest.param("<absolute>", id="absolute-path"),
+            pytest.param(r"C:\escaped", id="windows-drive-path"),
+        ],
+    )
+    def test_rejects_class_names_that_escape_output_root(
+        self, tmp_path: Path, class_name: str
+    ) -> None:
+        """Reject path-like class names before creating any export files."""
+        if class_name == "<absolute>":
+            class_name = str(tmp_path / "absolute-class")
+        source = tmp_path / "source.png"
+        source.write_bytes(b"source image")
+        output = tmp_path / "export"
+        dataset = ClassificationDataset(
+            classes=[class_name],
+            images=[str(source)],
+            annotations={str(source): Classifications(class_id=np.array([0]))},
+        )
+
+        with pytest.raises(ValueError, match=r"Class names|Classification output"):
+            dataset.as_folder_structure(str(output))
+
+        assert not output.exists()
+        assert not (tmp_path / "escaped" / source.name).exists()
+        assert not (tmp_path / "absolute-class" / source.name).exists()
+
+    def test_rejects_class_directory_symlink_outside_output_root(
+        self, tmp_path: Path
+    ) -> None:
+        """Reject an existing class-directory symlink that points outside the root."""
+        source = tmp_path / "source.png"
+        source.write_bytes(b"source image")
+        output = tmp_path / "export"
+        output.mkdir()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        try:
+            (output / "cat").symlink_to(outside, target_is_directory=True)
+        except (NotImplementedError, OSError) as error:
+            pytest.skip(f"directory symlinks are unavailable: {error}")
+        dataset = ClassificationDataset(
+            classes=["cat"],
+            images=[str(source)],
+            annotations={str(source): Classifications(class_id=np.array([0]))},
+        )
+
+        with pytest.raises(ValueError, match="output path"):
+            dataset.as_folder_structure(str(output))
+
+        assert not (outside / source.name).exists()
+
+    def test_allows_space_and_unicode_class_names(self, tmp_path: Path) -> None:
+        """Preserve ordinary class labels that contain spaces or Unicode."""
+        source = tmp_path / "source.png"
+        source.write_bytes(b"source image")
+        output = tmp_path / "export"
+        dataset = ClassificationDataset(
+            classes=["red fox", "猫"],
+            images=[str(source)],
+            annotations={str(source): Classifications(class_id=np.array([0]))},
+        )
+
+        dataset.as_folder_structure(str(output))
+
+        assert (output / "red fox" / source.name).read_bytes() == b"source image"
+        assert (output / "猫").is_dir()
+
 
 class TestClassificationDatasetImageWrites:
     """Classification folder exports surface failed in-memory image writes."""
