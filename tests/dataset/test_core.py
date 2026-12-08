@@ -1368,20 +1368,28 @@ class TestClassificationDatasetExportCollisions:
         assert not (tmp_path / "escaped" / source.name).exists()
         assert not (tmp_path / "absolute-class" / source.name).exists()
 
-    def test_rejects_class_directory_symlink_outside_output_root(
-        self, tmp_path: Path
+    @pytest.mark.parametrize("target_is_directory", [False, True])
+    def test_rejects_symlink_outside_output_root(
+        self, tmp_path: Path, target_is_directory: bool
     ) -> None:
-        """Reject an existing class-directory symlink that points outside the root."""
+        """Reject class or image symlinks without overwriting their outside targets."""
         source = tmp_path / "source.png"
         source.write_bytes(b"source image")
         output = tmp_path / "export"
         output.mkdir()
         outside = tmp_path / "outside"
         outside.mkdir()
+        outside_image = outside / source.name
+        outside_image.write_bytes(b"keep existing image")
+        symlink = output / "cat"
+        if not target_is_directory:
+            symlink = symlink / source.name
+        symlink.parent.mkdir(parents=True, exist_ok=True)
+        target = outside if target_is_directory else outside_image
         try:
-            (output / "cat").symlink_to(outside, target_is_directory=True)
+            symlink.symlink_to(target, target_is_directory=target_is_directory)
         except (NotImplementedError, OSError) as error:
-            pytest.skip(f"directory symlinks are unavailable: {error}")
+            pytest.skip(f"symlinks are unavailable: {error}")
         dataset = ClassificationDataset(
             classes=["cat"],
             images=[str(source)],
@@ -1391,7 +1399,8 @@ class TestClassificationDatasetExportCollisions:
         with pytest.raises(ValueError, match="output path"):
             dataset.as_folder_structure(str(output))
 
-        assert not (outside / source.name).exists()
+        assert outside_image.read_bytes() == b"keep existing image"
+        assert symlink.is_symlink()
 
     def test_allows_space_and_unicode_class_names(self, tmp_path: Path) -> None:
         """Preserve ordinary class labels that contain spaces or Unicode."""
