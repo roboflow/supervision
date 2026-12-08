@@ -480,7 +480,9 @@ def _ordinary_fallback_row(row: Any, keep_masks: bool) -> Any:
     return fallback
 
 
-def _ordinary_fallback_result(result: dict[str, Any]) -> dict[str, Any]:
+def _ordinary_fallback_result(
+    result: dict[str, Any], keep_masks: bool = True
+) -> dict[str, Any]:
     """Return a response copy that the ordinary parser loads as `0.33.0` did natively.
 
     Rows without a finite ordinary box take the bounds of their `obb`, and rows of a
@@ -490,6 +492,7 @@ def _ordinary_fallback_result(result: dict[str, Any]) -> dict[str, Any]:
 
     Args:
         result: Inference response that failed native oriented-box validation.
+        keep_masks: Whether rows of a response with `image` keep their mask fields.
 
     Returns:
         A shallow copy of `result` with new prediction rows, or `result` itself when
@@ -509,7 +512,7 @@ def _ordinary_fallback_result(result: dict[str, Any]) -> dict[str, Any]:
     rows = result.get("predictions")
     if not isinstance(rows, (list, tuple)):
         return result
-    keep_masks = "image" in result
+    keep_masks = keep_masks and "image" in result
     return {
         **result,
         "predictions": [_ordinary_fallback_row(row, keep_masks) for row in rows],

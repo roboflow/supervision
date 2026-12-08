@@ -907,6 +907,11 @@ class TestNativeOBBInference:
                 id="points-without-y",
             ),
             pytest.param(
+                {"points": [{"x": [1, 2], "y": [1, 2]}] * 3},
+                [40, 35, 60, 45],
+                id="list-valued-points",
+            ),
+            pytest.param(
                 {"_supervision_bounds": None},
                 [40, 35, 60, 45],
                 id="reserved-looking-key",
@@ -918,18 +923,20 @@ class TestNativeOBBInference:
             ),
         ],
     )
+    @pytest.mark.parametrize("compact_masks", [False, True])
     def test_fallback_loads_rows_with_fields_native_parsing_ignored(
         self,
         native_response_with_boxes: dict[str, Any],
         extra: dict[str, Any],
         expected_xyxy: list[int],
+        compact_masks: bool,
     ) -> None:
         """A field native parsing never read cannot stop or move a fallback box."""
         response = native_response_with_boxes
         row = response["predictions"][0]
         row.update({"obb": [40, 30, 12, 20, 0], "confidence": "0.6", **extra})
 
-        detections = sv.Detections.from_inference(response)
+        detections = sv.Detections.from_inference(response, compact_masks=compact_masks)
 
         np.testing.assert_array_equal(detections.xyxy[0], expected_xyxy)
         assert detections.mask is None
@@ -954,6 +961,17 @@ class TestNativeOBBInference:
 
         assert detections.mask is not None
         assert np.asarray(detections.mask).any(axis=(1, 2)).all()
+
+    def test_ordinary_response_still_rejects_malformed_points(
+        self, native_response_with_boxes: dict[str, Any]
+    ) -> None:
+        """The box-only retry does not hide mask errors of ordinary responses."""
+        response = native_response_with_boxes
+        response["task_type"] = "object-detection"
+        response["predictions"][0]["points"] = [{"x": [1, 2], "y": [1, 2]}] * 3
+
+        with pytest.raises(ValueError, match="Polygon must have shape"):
+            sv.Detections.from_inference(response)
 
 
 class TestNativeOBBInferenceSlicer:

@@ -107,7 +107,10 @@ from supervision.detection.shapes.converters import (
 from supervision.detection.shapes.masks import (
     calculate_masks_centroids,
 )
-from supervision.detection.shapes.native_obb import _try_parse_native_obb_result
+from supervision.detection.shapes.native_obb import (
+    _ordinary_fallback_result,
+    _try_parse_native_obb_result,
+)
 from supervision.geometry.core import Position
 from supervision.utils.internal import (
     SupervisionWarnings,
@@ -706,8 +709,8 @@ class Detections:
                 the `transformers` model configuration. When provided, detections
                 with numeric class IDs get class names. Results with `labels` take
                 names from `text_labels` instead when it is present, or from phrase
-                `labels`. Results without `labels`, such as class-agnostic ones, get
-                no names, even with `text_labels`.
+                `labels`. Detection results without `labels`, such as class-agnostic
+                ones, get no names, even with `text_labels`.
 
         Returns:
             A new Detections object.
@@ -940,6 +943,7 @@ class Detections:
         elif hasattr(roboflow_result, "json"):
             roboflow_result = roboflow_result.json()
         native_obb = None
+        response = roboflow_result
         if isinstance(roboflow_result, dict):
             native_obb, roboflow_result = _try_parse_native_obb_result(roboflow_result)
         if native_obb is not None:
@@ -978,14 +982,20 @@ class Detections:
         # consumer must branch on `isinstance(detections.mask, CompactMask)`. A
         # typed factory / `mask_format=` enum would be cleaner but would require a
         # deprecation cycle if introduced later.
-        if compact_masks:
-            xyxy, confidence, class_id, masks, trackers, data = process_roboflow_result(
-                roboflow_result=roboflow_result, compact_masks=True
+        try:
+            parsed = process_roboflow_result(
+                roboflow_result=roboflow_result, compact_masks=compact_masks
             )
-        else:
-            xyxy, confidence, class_id, masks, trackers, data = process_roboflow_result(
-                roboflow_result=roboflow_result
+        except (IndexError, KeyError, OverflowError, TypeError, ValueError):
+            # Only a failed native response was swapped for a fallback copy. Native
+            # parsing never read masks, so mask data must not stop that copy loading.
+            if roboflow_result is response:
+                raise
+            parsed = process_roboflow_result(
+                roboflow_result=_ordinary_fallback_result(response, keep_masks=False),
+                compact_masks=compact_masks,
             )
+        xyxy, confidence, class_id, masks, trackers, data = parsed
 
         if np.asarray(xyxy).shape[0] == 0:
             empty_detection = cls.empty()
