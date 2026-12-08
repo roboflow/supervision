@@ -48,8 +48,7 @@ target = normalized_targets_to_detections(
     class_ids=np.array([0], dtype=np.int64),
     image_size_hw=(480, 640),
 )
-print(target.xyxy)
-# [[240. 120. 400. 360.]]
+assert target.xyxy.tolist() == [[240.0, 120.0, 400.0, 360.0]]
 ```
 
 An image without objects should still have one target entry: pass boxes with shape `(0, 4)` and class IDs with shape `(0,)`. The helper preserves these shapes and does not modify the input arrays.

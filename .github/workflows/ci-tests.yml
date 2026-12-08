@@ -127,9 +127,11 @@ jobs:
 
       - name: 📖 Run documentation examples
         # Pages are selected in [tool.phmdoctest] of pyproject.toml.
+        # Pages with every block skipped get a `test_nothing_passes` placeholder;
+        # deselecting it makes a run with no real example fail.
         run: |
           phmdoctest pyproject.toml
-          pytest doc-tests
+          pytest doc-tests -k "not test_nothing_passes"
 
       - name: Minimize uv cache
         run: uv cache prune --ci
