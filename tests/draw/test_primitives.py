@@ -521,16 +521,17 @@ def _renders_negative_scale_text_reliably() -> bool:
     """Check, without drawing, whether negative-scale text renders deterministically.
 
     OpenCV 5.0's ``putText`` with a negative scale is not deterministic and can crash,
-    so it is never called to find out; OpenCV 5.1 and the NumPy backend are reliable.
+    so it is never called to find out; other OpenCV versions and the NumPy backend are
+    reliable.
     """
     if not cv2._IS_CV2_AVAILABLE:
         return True
     major, minor = (int(part) for part in sys.modules["cv2"].__version__.split(".")[:2])
-    return (major, minor) >= (5, 1)
+    return (major, minor) != (5, 0)
 
 
 def _opencv_mirrors_text() -> bool:
-    """Check whether OpenCV draws negatively scaled text mirrored, which needs 5.1+.
+    """Check whether OpenCV draws negatively scaled text mirrored; 5.0 is excluded.
 
     The NumPy backend draws such text unmirrored with its smallest font instead.
     """
@@ -784,7 +785,7 @@ class TestDrawOnBgraScene:
 
     @pytest.mark.skipif(
         not _opencv_mirrors_text(),
-        reason="Needs OpenCV 5.1 or later, which mirrors negatively scaled text.",
+        reason="Needs OpenCV, other than 5.0, to mirror negatively scaled text.",
     )
     @pytest.mark.parametrize(
         ("text", "anchor", "text_scale"),

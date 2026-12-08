@@ -912,6 +912,21 @@ class TestNativeOBBInference:
                 id="list-valued-points",
             ),
             pytest.param(
+                {"points": [{"x": [], "y": []}] * 3},
+                [40, 35, 60, 45],
+                id="empty-list-points",
+            ),
+            pytest.param(
+                {"points": np.array([1, 2, 3])},
+                [40, 35, 60, 45],
+                id="numpy-points",
+            ),
+            pytest.param(
+                {"rle": {"size": [0, 1], "counts": [0]}},
+                [40, 35, 60, 45],
+                id="zero-size-rle",
+            ),
+            pytest.param(
                 {"_supervision_bounds": None},
                 [40, 35, 60, 45],
                 id="reserved-looking-key",
@@ -931,10 +946,13 @@ class TestNativeOBBInference:
         expected_xyxy: list[int],
         compact_masks: bool,
     ) -> None:
-        """A field native parsing never read cannot stop or move a fallback box."""
+        """Unread fields cannot stop a load; an unusable box gives `obb` bounds."""
         response = native_response_with_boxes
+        for prediction in response["predictions"]:
+            # Every row carries the field, so no mask is dropped only for being partial.
+            prediction.update(extra)
         row = response["predictions"][0]
-        row.update({"obb": [40, 30, 12, 20, 0], "confidence": "0.6", **extra})
+        row.update({"obb": [40, 30, 12, 20, 0], "confidence": "0.6"})
 
         detections = sv.Detections.from_inference(response, compact_masks=compact_masks)
 
@@ -961,6 +979,22 @@ class TestNativeOBBInference:
 
         assert detections.mask is not None
         assert np.asarray(detections.mask).any(axis=(1, 2)).all()
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_fallback_ignores_numpy_error_settings(
+        self, native_response_with_boxes: dict[str, Any]
+    ) -> None:
+        """Strict NumPy error settings cannot stop a fallback load."""
+        response = native_response_with_boxes
+        row = response["predictions"][0]
+        row.update({"confidence": "0.6", "width": np.float64(5e-324)})
+
+        with np.errstate(all="raise"):
+            detections = sv.Detections.from_inference(response)
+
+        assert len(detections) == len(response["predictions"])
 
     def test_ordinary_response_still_rejects_malformed_points(
         self, native_response_with_boxes: dict[str, Any]

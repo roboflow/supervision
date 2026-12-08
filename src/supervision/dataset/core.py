@@ -701,8 +701,9 @@ class DetectionDataset(BaseDataset):
             annotation: Detections for the image. Its `class_id` values index
                 :attr:`~supervision.dataset.core.DetectionDataset.classes`. They are
                 optional here, but COCO and Pascal VOC export require them for
-                non-empty annotations, and YOLO export for every detection it
-                writes; by default it skips crowd detections before checking.
+                non-empty annotations. YOLO export requires them for every
+                detection left after its default crowd filter, including ones its
+                polygon area filter then drops.
 
         Raises:
             ValueError: If `image_path` is already in the dataset, or if

@@ -19,9 +19,13 @@ from supervision.detection.inference.adapters import (
     _all_present_or_none,
     _BoundedPrediction,
     _prediction_xyxy,
+    process_roboflow_result,
 )
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
 from supervision.utils.internal import warn_deprecated
+from supervision.utils.logger import _get_logger
+
+logger = _get_logger(__name__)
 
 _NativeOBBResult = tuple[
     npt.NDArray[np.float64],
@@ -430,9 +434,10 @@ def _has_readable_points(points: Any) -> bool:
         vertices = np.array(
             [[point["x"], point["y"]] for point in points], dtype=np.float64
         )
-    except (KeyError, TypeError, ValueError, OverflowError):
+    except (IndexError, KeyError, TypeError, ValueError, OverflowError):
         return False
-    return bool(np.isfinite(vertices).all())
+    # List coordinates, even empty ones, would add a third dimension.
+    return vertices.ndim == 2 and bool(np.isfinite(vertices).all())
 
 
 def _ordinary_fallback_row(row: Any, keep_masks: bool) -> Any:
@@ -513,10 +518,51 @@ def _ordinary_fallback_result(
     if not isinstance(rows, (list, tuple)):
         return result
     keep_masks = keep_masks and "image" in result
-    return {
-        **result,
-        "predictions": [_ordinary_fallback_row(row, keep_masks) for row in rows],
-    }
+    # Native parsing, which these responses used before, ignores NumPy error settings.
+    with np.errstate(all="ignore"):
+        fallback_rows = [_ordinary_fallback_row(row, keep_masks) for row in rows]
+    return {**result, "predictions": fallback_rows}
+
+
+def _parse_ordinary_fallback(
+    response: dict[str, Any], fallback: dict[str, Any], compact_masks: bool
+) -> tuple[Any, ...]:
+    """Parse a fallback copy, giving boxes without masks when its parsing fails.
+
+    `0.33.0` parsed these responses natively, which read no mask data and was not
+    affected by NumPy error settings, so neither may stop the load.
+
+    Args:
+        response: Inference response that failed native oriented-box validation.
+        fallback: Copy of `response` prepared for the ordinary parser.
+        compact_masks: Whether masks are returned as
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
+
+    Returns:
+        The result of
+        :func:`~supervision.detection.inference.adapters.process_roboflow_result`.
+
+    Example:
+        ```pycon
+        >>> response = {"predictions": []}
+        >>> parsed = _parse_ordinary_fallback(response, response, compact_masks=False)
+        >>> parsed[0].shape
+        (0, 4)
+
+        ```
+    """
+    with np.errstate(all="ignore"):
+        try:
+            return process_roboflow_result(
+                roboflow_result=fallback, compact_masks=compact_masks
+            )
+        except Exception as error:
+            # Any mask decoder can fail here, `cv2.error` included.
+            logger.warning("Loading oriented-box fallback without masks: %s", error)
+            return process_roboflow_result(
+                roboflow_result=_ordinary_fallback_result(response, keep_masks=False),
+                compact_masks=compact_masks,
+            )
 
 
 def _try_parse_native_obb_result(

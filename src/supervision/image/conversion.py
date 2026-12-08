@@ -466,7 +466,8 @@ def _premultiplied_gray_patch(
 
     Changed pixels turn opaque, as they do in an `LA` scene. Pixels painted with
     their own luminance keep it, and the paint's opacity from `coverage` is
-    composited over their alpha, so translucent paint does not make them opaque.
+    composited over their alpha, so translucent paint makes them opaque only when
+    that alpha rounds to 255.
 
     Args:
         scene: Pillow image in mode `La`.
