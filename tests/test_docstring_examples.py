@@ -85,11 +85,19 @@ def _supervision_chain(node: ast.Attribute) -> list[str]:
     return names if isinstance(value, ast.Name) and value.id == "sv" else []
 
 
+def _is_inspectable(value: object) -> bool:
+    """Tell whether the attributes of ``value`` are known without running an example."""
+    if inspect.ismodule(value) or inspect.isclass(value):
+        return True
+    # Constants such as ``sv.Color.BLACK`` and enum members.
+    return type(value).__module__.partition(".")[0] == "supervision"
+
+
 def _resolves(names: list[str]) -> bool:
-    """Follow ``names`` through modules and classes, as far as is known statically."""
+    """Follow ``names`` from ``sv``, as far as is known statically."""
     target: object = sv
     for name in names:
-        if not (inspect.ismodule(target) or inspect.isclass(target)):
+        if not _is_inspectable(target):
             return True
         if not hasattr(target, name):
             return name in getattr(target, "__dataclass_fields__", {})
@@ -107,6 +115,21 @@ def _resolves(names: list[str]) -> bool:
 def test_docstring_python_example_parses(example: str) -> None:
     """A fenced ``python`` example in a docstring must be valid Python syntax."""
     ast.parse(example)
+
+
+@pytest.mark.parametrize(
+    ("chain", "expected"),
+    [
+        pytest.param("Color.BLACK.as_bgr", True, id="constant-method"),
+        pytest.param("Color.BLACK.removed_method", False, id="removed-constant-method"),
+        pytest.param("Position.CENTER.value", True, id="enum-member-value"),
+        pytest.param("Detections.xyxy", True, id="field-without-default"),
+        pytest.param("BoundingBoxAnnotator", False, id="removed-class"),
+    ],
+)
+def test_name_resolution(chain: str, expected: bool) -> None:
+    """Names are followed through constants, and removed ones are reported."""
+    assert _resolves(chain.split(".")) is expected
 
 
 @pytest.mark.parametrize(

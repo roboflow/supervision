@@ -411,6 +411,24 @@ class TestDetectionMetrics:
             np.testing.assert_allclose(result, expected_result, atol=1e-5)
 
     @pytest.mark.parametrize(
+        "confidence_dtype",
+        [np.float16, np.float32, np.float64, np.longdouble, np.int64],
+    )
+    def test_detections_to_tensor_dtype_follows_confidence(
+        self, confidence_dtype: type[np.number]
+    ) -> None:
+        """The confidence column widens the tensor dtype by NumPy promotion."""
+        detections = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float64),
+            class_id=np.array([0]),
+            confidence=np.array([1], dtype=confidence_dtype),
+        )
+
+        result = detections_to_tensor(detections, with_confidence=True)
+
+        assert result.dtype == np.result_type(np.float32, confidence_dtype)
+
+    @pytest.mark.parametrize(
         (
             "predictions",
             "targets",

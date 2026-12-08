@@ -272,7 +272,7 @@ def detections_to_tensor(
     detections: Detections,
     with_confidence: bool = False,
     metric_target: MetricTarget = MetricTarget.BOXES,
-) -> npt.NDArray[np.float32 | np.float64]:
+) -> npt.NDArray[np.floating[Any]]:
     """Convert :class:`~supervision.detection.core.Detections` to a NumPy tensor for
     metric computation.
 
@@ -288,8 +288,10 @@ def detections_to_tensor(
             for masks.
 
     Returns:
-        Detections as a float32 numpy array, or float64 when `with_confidence=True`
-        and `detections.confidence` is float64. Shape depends on `metric_target`
+        Detections as a floating-point numpy array. The dtype is float32, except
+        that `with_confidence=True` gives
+        `np.result_type(np.float32, detections.confidence.dtype)`, so a wider
+        confidence dtype such as float64 is kept. Shape depends on `metric_target`
         and `with_confidence`:
 
         | `metric_target`                        | `with_confidence` | shape     |
@@ -389,15 +391,13 @@ def detections_to_tensor(
             )
         arrays_to_concat.append(np.expand_dims(detections.confidence, 1))
 
-    result: npt.NDArray[np.float32 | np.float64] = np.concatenate(
-        arrays_to_concat, axis=1
-    )
+    result: npt.NDArray[np.floating[Any]] = np.concatenate(arrays_to_concat, axis=1)
     return result
 
 
 def _validate_input_tensors(
-    predictions: Sequence[npt.NDArray[np.float32 | np.float64]],
-    targets: Sequence[npt.NDArray[np.float32 | np.float64]],
+    predictions: Sequence[npt.NDArray[np.floating[Any]]],
+    targets: Sequence[npt.NDArray[np.floating[Any]]],
     metric_target: MetricTarget = MetricTarget.BOXES,
 ) -> None:
     """Checks for shape consistency of input tensors."""
@@ -1083,8 +1083,8 @@ class ConfusionMatrix:
     @classmethod
     def from_tensors(
         cls,
-        predictions: Sequence[npt.NDArray[np.float32 | np.float64]],
-        targets: Sequence[npt.NDArray[np.float32 | np.float64]],
+        predictions: Sequence[npt.NDArray[np.floating[Any]]],
+        targets: Sequence[npt.NDArray[np.floating[Any]]],
         classes: list[str],
         conf_threshold: float = 0.3,
         iou_threshold: float = 0.5,
@@ -1178,8 +1178,8 @@ class ConfusionMatrix:
 
     @staticmethod
     def evaluate_detection_batch(
-        predictions: npt.NDArray[np.float32 | np.float64],
-        targets: npt.NDArray[np.float32 | np.float64],
+        predictions: npt.NDArray[np.floating[Any]],
+        targets: npt.NDArray[np.floating[Any]],
         num_classes: int,
         conf_threshold: float,
         iou_threshold: float,
