@@ -3741,31 +3741,34 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Video and utilities</strong>: <code>sv.JSONSink</code> keeps every item of <code>list</code> and <code>tuple</code> subclasses whose slicing differs from iteration when it replaces <code>NaN</code> or infinite values with <code>null</code>. Items before the first replaced value could be lost. (<a href="https://github.com/roboflow/supervision/pull/3182">#3182</a>)</p>
 </li>
 <li>
+<p><strong>Video and utilities</strong>: Type checkers now see <code>sv.load_image_from_url</code> return <code>npt.NDArray[Any]</code> instead of <code>npt.NDArray[np.uint8]</code> when <code>cv_imread_flags</code> is passed, because a flag such as <code>cv2.IMREAD_UNCHANGED</code> can return <code>uint16</code>. Calls without the flag keep <code>npt.NDArray[np.uint8]</code>, and runtime behavior is unchanged. (<a href="https://github.com/roboflow/supervision/pull/3205">#3205</a>)</p>
+</li>
+<li>
 <p><strong>Video and utilities</strong>: <code>sv.VideoSink.write_frame</code> now raises <code>ValueError</code> when a frame's shape does not match the sink's <code>video_info</code>, and <code>sv.process_video</code> reports it as a <code>RuntimeError</code>. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. (<a href="https://github.com/roboflow/supervision/pull/3161">#3161</a>)</p>
 </li>
 <li>
-<p><strong>Detections</strong>: <code>sv.Detections.from_inference</code> is stricter about native oriented-box responses. Numeric strings or nested values in <code>obb</code>, strings or booleans in <code>confidence</code>, and fractional, string or boolean <code>tracker_id</code> values now fail native validation, so the response warns and falls back to ordinary parsing; it will raise <code>ValueError</code> from <code>0.36.0</code>. Previously such values were converted, and fractional tracker IDs were truncated. (<a href="https://github.com/roboflow/supervision/pull/3178">#3178</a>)</p>
+<p><strong>Detections</strong>: <code>sv.Detections.from_inference</code> is stricter about native oriented-box responses. Numeric strings, booleans and non-NumPy numbers such as <code>decimal.Decimal</code> in <code>obb</code> or <code>confidence</code>, a nested <code>obb</code> such as <code>[[cx, cy, w, h, theta]]</code>, and fractional, numeric-string, boolean or <code>decimal.Decimal</code> <code>tracker_id</code> values when every prediction has one now fail native validation. Previously these responses were parsed natively. Now they warn and fall back to ordinary parsing, without ordered corners, headings or <code>detection_id</code>, and will raise <code>ValueError</code> from <code>0.36.0</code>. The ordinary parser still converts such values and truncates fractional tracker IDs. In the fallback, predictions whose <code>x</code>, <code>y</code>, <code>width</code> and <code>height</code> give no finite box take the bounds of their <code>obb</code>, and predictions load without masks when their mask data cannot be read or the response has no <code>image</code>, so these responses still load. A usable <code>rle</code> still gives a mask when <code>points</code> cannot be read. The ordinary parser now reads <code>image</code> only to decode masks, so a response whose predictions carry no mask also loads without <code>image</code>. Native oriented-box parsing still validates <code>image</code> when it is present, for <code>metadata["image_dimensions"]</code>, and falls back to ordinary parsing with the same warning when it is invalid. (<a href="https://github.com/roboflow/supervision/pull/3178">#3178</a>)</p>
 </li>
 <li>
 <p><strong>Datasets and metrics</strong>: <code>sv.metrics.Precision</code>, <code>sv.metrics.Recall</code> and <code>sv.metrics.F1Score</code> now size <code>float16</code> and <code>float32</code> boxes from an area computed in float64, as <code>sv.metrics.MeanAveragePrecision</code> and <code>sv.metrics.MeanAverageRecall</code> already do. <code>supervision.metrics.utils.object_size.get_bbox_size_category</code> multiplied the width and height of floating-point boxes in their own dtype, so an area just below 32² or 96² could round up onto the threshold and put the box in the larger size bucket, for example a <code>float16</code> box of 32.03125 × 31.96875 pixels, and sufficiently large <code>float16</code> areas could overflow to infinity. (<a href="https://github.com/roboflow/supervision/pull/3125">#3125</a>)</p>
 </li>
 <li>
-<p><strong>Datasets and metrics</strong>: <code>sv.DetectionDataset.from_yolo</code> warns when images such as <code>frame.jpg</code> and <code>frame.png</code> both load annotations from <code>frame.txt</code>. The warning names both images and the shared label file. The labels are still loaded for both images. (<a href="https://github.com/roboflow/supervision/pull/3124">#3124</a>)</p>
+<p><strong>Datasets and metrics</strong>: <code>sv.DetectionDataset.from_yolo</code> warns when images such as <code>frame.jpg</code> and <code>frame.png</code> both load annotations from the same nonempty <code>frame.txt</code>. The warning names both images and the shared label file. The labels are still loaded for both images. An empty shared label file does not warn, and neither does a label file whose status cannot be read or whose inode is reported as <code>0</code>. (<a href="https://github.com/roboflow/supervision/pull/3124">#3124</a>)</p>
 </li>
 <li>
 <p><strong>Detections</strong>: Box, oriented-box and mask fusion with <code>sources</code>, as in <code>sv.Detections.fuse</code> or <code>sv.Detections.with_fusion</code>, use much less memory when there are many sources. No source-membership table is allocated when every row has its own source, and otherwise it is sized by the rows that can start a cluster. (<a href="https://github.com/roboflow/supervision/pull/3179">#3179</a>)</p>
 </li>
 <li>
-<p><strong>Video and utilities</strong>: Image helpers and grayscale Pillow annotators now accept mode <code>La</code> (grayscale with premultiplied alpha), including <code>RichLabelAnnotator</code>; matching-luminance annotations remain visible while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with <code>mark_annotation_coverage</code>. (<a href="https://github.com/roboflow/supervision/pull/3122">#3122</a>)</p>
+<p><strong>Video and utilities</strong>: Image helpers and grayscale Pillow annotators now accept mode <code>La</code> (grayscale with premultiplied alpha), including <code>RichLabelAnnotator</code>; matching-luminance annotations remain visible, composited at their opacity over the pixel's alpha, while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with <code>sv.mark_annotation_coverage</code>, also on an <code>(H, W, 1)</code> view of the scene. (<a href="https://github.com/roboflow/supervision/pull/3122">#3122</a>)</p>
 </li>
 <li>
 <p><strong>Video and utilities</strong>: Deprecation warnings for module paths moved in <code>0.33.0</code>, such as <code>supervision.utils.file</code> or <code>supervision.detection.vlm</code>, now name the module to import from. (<a href="https://github.com/roboflow/supervision/pull/3183">#3183</a>)</p>
 </li>
 <li>
-<p><strong>Datasets and metrics</strong>: YOLO dataset exports now write NumPy class names as plain YAML strings that safe loaders can read. The YAML writer also converts supported NumPy scalars and arrays to plain YAML values. (<a href="https://github.com/roboflow/supervision/pull/3121">#3121</a>)</p>
+<p><strong>Datasets and metrics</strong>: YOLO dataset exports now write NumPy class names as plain YAML strings that safe loaders can read. The YAML writer also converts supported NumPy scalars and arrays, including zero-dimensional ones, to plain YAML values. A finite <code>np.longdouble</code> too large for a <code>float</code>, or a nonzero one too small for it, keeps its Python-specific tag rather than being written as infinity or zero. (<a href="https://github.com/roboflow/supervision/pull/3121">#3121</a>)</p>
 </li>
 <li>
-<p><code>sv.DetectionDataset.from_coco</code> now loads a COCO file in which two categories have the same name, giving each category its own class as <code>sv.DetectionDataset.from_yolo</code> already does. Loading raised <code>ValueError: Detections class_id must be a subset of source_to_target_mapping keys</code> when an annotation used the one listed first, and <code>sv.get_coco_class_index_mapping</code> returned a mapping with a class index missing. (<a href="https://github.com/roboflow/supervision/pull/3123">#3123</a>)</p>
+<p><strong>Datasets and metrics</strong>: <code>sv.DetectionDataset.from_coco</code> now loads a COCO file in which two categories have the same name, giving each category its own class as <code>sv.DetectionDataset.from_yolo</code> already does. Loading raised <code>ValueError: Detections class_id must be a subset of source_to_target_mapping keys</code> when an annotation used the one listed first, and <code>sv.get_coco_class_index_mapping</code> returned a mapping with a class index missing. (<a href="https://github.com/roboflow/supervision/pull/3123">#3123</a>)</p>
 </li>
 </ul>
 <h2 id="releases">Releases<a class="headerlink" href="#releases" title="Permanent link">&para;</a></h2>
@@ -3883,7 +3886,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 7, 2026 22:26:30 UTC">December 7, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 8, 2026 20:54:10 UTC">December 8, 2026</span>
   </span>
 
     
@@ -3935,7 +3938,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog.md" class="md-author md-author--more">
-            +31
+            +30
           </a>
         
       
