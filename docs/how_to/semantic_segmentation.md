@@ -169,7 +169,7 @@ confidence_mask = np.full(label_map.shape, 204, dtype=np.uint8)
 detections = sv.Detections.from_semantic_segmentation(
     label_map, class_map=names, confidence_mask=confidence_mask
 )
-assert detections.confidence.round(2).tolist() == [0.8]
+assert np.allclose(detections.confidence, 204 / 255)
 
 if detections.confidence is not None:
     for name, confidence in zip(detections["class_name"], detections.confidence):
