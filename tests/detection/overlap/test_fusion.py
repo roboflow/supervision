@@ -250,8 +250,11 @@ class TestSeededShortcut:
         assert visits == [0, 1]
         assert calls == [0]
 
-    def test_rejected_visits_exhaust_cache_budget(self) -> None:
+    def test_rejected_visits_exhaust_cache_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Repeated rejections fall back to plain matching once the budget is spent."""
+        monkeypatch.setattr(_fusion, "_SEEDED_SHORTCUT_CALL_PAIRS", 400)
         rows = np.arange(4096, dtype=np.intp)
         labels = np.full(len(rows), -1, dtype=np.int64)
         eligible: np.ndarray = rows % 2 == 0
@@ -262,19 +265,15 @@ class TestSeededShortcut:
             suffix_sizes.append(len(rows) - start)
             return eligible[start:]
 
-        visits = np.array(
-            list(_fusion._rows_with_open_cluster(rows, 1, can_join, labels))
-        )
+        visits = list(_fusion._rows_with_open_cluster(rows, 1, can_join, labels))
 
-        # Cached visits skip every odd row, so the first odd row marks the fallback.
-        cached_visits = int(np.argmax(visits % 2 == 1))
-        allowance = len(rows) * (_fusion._SEEDED_SHORTCUT_CALL_PAIRS + 1) // 4
-        dearest_visit = _fusion._SEEDED_SHORTCUT_CALL_PAIRS + len(rows)
+        # Cached visit c reaches row 2c - 2 and leaves the credit
+        # 4096 * 401 // 4 + 401 * (c - 1) - sum(4497 - 2k for k in 1..c), that is
+        # c**2 - 4095c + 410223. It first turns negative at c = 103, after row 204,
+        # so the cache skips odd rows up to there and plain matching resumes at 205.
         np.testing.assert_array_equal(
-            visits[cached_visits:], rows[2 * cached_visits - 1 :]
+            visits, np.concatenate((rows[:205:2], rows[205:]))
         )
-        # Skipped rows only extend the budget, so spending it takes at least this many.
-        assert cached_visits >= allowance // dearest_visit
         assert suffix_sizes == [len(rows)]
 
     def test_sparse_tail_yields_only_the_rows_that_join(self) -> None:
@@ -719,6 +718,9 @@ def test_one_seed_fusion_keeps_membership_table_small(
             (192, 192),
         )
 
+    expected = detections[:1]
+    assert isinstance(expected, Detections)
+
     already_tracing = tracemalloc.is_tracing()
     if not already_tracing:
         tracemalloc.start()
@@ -734,4 +736,13 @@ def test_one_seed_fusion_keeps_membership_table_small(
             tracemalloc.stop()
 
     assert peak - baseline < 8 * 2**20
-    np.testing.assert_allclose(result.xyxy, xyxy[:1])
+    np.testing.assert_allclose(result.xyxy, expected.xyxy)
+    # Each geometry keeps its own payload for the single cluster, not only a box.
+    np.testing.assert_equal(
+        None if result.mask is None else np.asarray(result.mask),
+        None if expected.mask is None else np.asarray(expected.mask),
+    )
+    np.testing.assert_equal(
+        result.data.get(ORIENTED_BOX_COORDINATES),
+        expected.data.get(ORIENTED_BOX_COORDINATES),
+    )

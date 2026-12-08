@@ -57,7 +57,8 @@ def _exact_integers_to_array(
         An int64 array when every value fits, otherwise a float64 array that may round.
 
     Raises:
-        OverflowError: If a value exceeds the float64 range.
+        OverflowError: If the magnitude of a value is at least `2**1024 - 2**970`,
+            which rounds to infinity in float64.
 
     Example:
         ```pycon
@@ -139,10 +140,10 @@ def pad_boxes(
             their dtype.
 
     Raises:
-        OverflowError: If `xyxy` has an integer dtype and a padded coordinate is
-            too large to convert to float64. An integer that rounds to the largest
-            finite float64 does not raise; the limit is that value plus half its
-            last-place unit (`2**970`).
+        OverflowError: If `xyxy` has an integer dtype and the magnitude of a
+            padded coordinate is at least `2**1024 - 2**970`, halfway between the
+            largest finite float64 and `2**1024`. Any smaller magnitude rounds to a
+            finite float64.
         TypeError: If `xyxy` has a floating dtype and `px` or `py` is an integer
             outside `[-2**63, 2**64)`.
 

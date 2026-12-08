@@ -132,14 +132,14 @@ demo_predictions = [
     )
 ]
 
-metric = MeanAveragePrecision(max_detection_thresholds=(1, 10, 1000))
-result = metric.update(demo_predictions, demo_targets).compute()
-print(result.max_detection_thresholds)  # (1, 10, 1000)
+dense_metric = MeanAveragePrecision(max_detection_thresholds=(1, 10, 1000))
+dense_result = dense_metric.update(demo_predictions, demo_targets).compute()
+print(dense_result.max_detection_thresholds)  # (1, 10, 1000)
 ```
 
 The sequence must contain exactly three strictly increasing positive integers. AP uses its largest value; the smaller values preserve the evaluator's COCO limit structure. The default remains unchanged. Higher limits also increase matching work and memory use, especially for masks.
 
-Custom-limit AP is a different metric from standard COCO AP@100: report the cap when comparing results. Text summaries and custom-limit plot titles display it; results, including each object-size result, retain `max_detection_thresholds`. `result.to_pandas().attrs["max_detection_thresholds"]` retains the limits in memory without changing the score columns. CSV export does not retain DataFrame attributes, so store the configuration alongside exported scores.
+Custom-limit AP is a different metric from standard COCO AP@100: report the cap when comparing results. Text summaries and custom-limit plot titles display it; results, including each object-size result, retain `max_detection_thresholds`. `dense_result.to_pandas().attrs["max_detection_thresholds"]` retains the limits in memory without changing the score columns. CSV export does not retain DataFrame attributes, so store the configuration alongside exported scores.
 
 ## Pose estimation
 

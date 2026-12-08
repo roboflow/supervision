@@ -162,20 +162,26 @@ detections = sv.Detections.from_semantic_segmentation(
 
 When the result carries a per-pixel `confidence_mask`, as an Inference result does, each detection's `confidence` is the mean of that map over its mask pixels, divided by 255. This covers the whole class by default and one patch with `split_components=True`. Without a confidence map, `confidence` is `None`.
 
-Pass a map of your own as `confidence_mask`, an 8-bit array or PNG with the same shape as the class map, to override the one in the result. This standalone example builds its own detections from the raw `label_map` and `names` of the **Class map** tab above, with the default background filtering, and leaves your `detections` unchanged.
+Pass a map of your own as `confidence_mask` to override the one in the result: an 8-bit array with the same shape as the class map, or that map as a raw base64-encoded PNG string without a data-URI prefix. A file path raises `ValueError`. This standalone example builds a small class map of its own, with the default background filtering, and leaves your `label_map`, `names` and `detections` unchanged.
 
 ```python
-confidence_mask = np.full(label_map.shape, 204, dtype=np.uint8)
+import numpy as np
+import supervision as sv
+
+demo_label_map = np.array([[0, 1, 1], [2, 2, 1]], dtype=np.uint8)
+demo_names = {0: "background", 1: "road", 2: "sky"}
+demo_confidence_mask = np.full(demo_label_map.shape, 204, dtype=np.uint8)
+
 confident_detections = sv.Detections.from_semantic_segmentation(
-    label_map, class_map=names, confidence_mask=confidence_mask
+    demo_label_map, class_map=demo_names, confidence_mask=demo_confidence_mask
 )
 assert np.allclose(confident_detections.confidence, 204 / 255)
 
 if confident_detections.confidence is not None:
-    for name, confidence in zip(
+    for class_name, confidence in zip(
         confident_detections["class_name"], confident_detections.confidence
     ):
-        print(f"{name}: {confidence:.2f}")
+        print(f"{class_name}: {confidence:.2f}")
 ```
 
 ## Annotate the Result

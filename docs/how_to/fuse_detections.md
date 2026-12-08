@@ -109,19 +109,20 @@ At a low model threshold every pass returns hundreds of weak detections, and eac
 import numpy as np
 import supervision as sv
 
-passes = [model_a, model_b]  # use the detections from the first example
+demo_passes = [model_a, model_b]  # the detections from the first example
 # the 0.60 detection of `model_a` is below the threshold, so it cannot start a cluster
 threshold = 0.65
 # one score per detection, in argument order; the leading empty array covers
 # the case where every pass is empty
 confidence = np.concatenate(
-    [np.empty(0)] + [item.confidence for item in passes if len(item)]
+    [np.empty(0)] + [item.confidence for item in demo_passes if len(item)]
 )
-fused = sv.Detections.fuse(*passes, can_seed=confidence > threshold)
-if len(fused):
-    fused = fused[fused.confidence > threshold]
+demo_fused = sv.Detections.fuse(*demo_passes, can_seed=confidence > threshold)
+# without `can_seed`, the 0.60 box would form a third cluster with confidence 0.30
+assert demo_fused.confidence.round(2).tolist() == [0.85, 0.35]
 
-assert len(fused) == 1  # the box seen only by `model_a` at 0.60 never starts a cluster
+if len(demo_fused):
+    demo_fused = demo_fused[demo_fused.confidence > threshold]
 ```
 
 The other detections still join a cluster when one qualifies, so they count in its box and confidence, and are otherwise left out of the result and of `fusion_groups`. The booleans follow the detections of all inputs in argument order.
