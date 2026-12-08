@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -333,6 +333,13 @@ class TestSaveJsonFile:
         assert type(result) is type(expected)
 
 
+class _Point(NamedTuple):
+    """Tuple subclass whose instances PyYAML would tag as Python objects."""
+
+    x: int
+    y: int
+
+
 class TestSaveYamlFile:
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -355,12 +362,17 @@ class TestSaveYamlFile:
             pytest.param(
                 np.array(["cat", "dog"]), ["cat", "dog"], id="numpy-string-array"
             ),
+            pytest.param(("cat", "dog"), ["cat", "dog"], id="tuple"),
+            pytest.param((1, (2, (3,))), [1, [2, [3]]], id="nested-tuple"),
+            pytest.param([(1, 2), (3, 4)], [[1, 2], [3, 4]], id="list-of-tuples"),
+            pytest.param((np.int64(1), np.str_("a")), [1, "a"], id="tuple-of-numpy"),
+            pytest.param(_Point(1, 2), [1, 2], id="named-tuple"),
         ],
     )
-    def test_saves_supported_numpy_values_as_plain_yaml(
+    def test_saves_values_as_plain_yaml(
         self, tmp_path: Path, value: Any, expected: Any
     ) -> None:
-        """NumPy strings, booleans and real numbers, and arrays of them, load back."""
+        """NumPy values and tuples load back as plain Python values."""
         file_path = tmp_path / "data.yaml"
 
         save_yaml_file({"value": value}, file_path)
@@ -380,9 +392,9 @@ class TestSaveYamlFile:
 
 
 def test_numpy_yaml_dumper_writes_values_a_safe_loader_reads() -> None:
-    """NumPy strings and integers dumped with the dumper load with a safe loader."""
-    data = {"names": np.array(["cat", "dog"]), "nc": np.int64(2)}
+    """NumPy strings, integers and tuples dumped with it load with a safe loader."""
+    data = {"names": np.array(["cat", "dog"]), "nc": np.int64(2), "wh": (4, 3)}
 
     text = yaml.dump(data, Dumper=_NumpyYamlDumper)
 
-    assert yaml.safe_load(text) == {"names": ["cat", "dog"], "nc": 2}
+    assert yaml.safe_load(text) == {"names": ["cat", "dog"], "nc": 2, "wh": [4, 3]}

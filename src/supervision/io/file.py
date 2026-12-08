@@ -115,13 +115,18 @@ class NumpyJsonEncoder(json.JSONEncoder):
 
 
 class _NumpyYamlDumper(yaml.Dumper):
-    """YAML dumper that writes common NumPy values as plain YAML values.
+    """YAML dumper that writes common NumPy values and tuples as plain YAML values.
 
     NumPy strings, booleans, integers and real floating-point numbers, and arrays of
     them, are written as plain YAML values. PyYAML picks a representer by exact type,
     so without this dumper such a scalar is not written as the ``str``, ``bool``,
     ``int`` or ``float`` it stands for: it becomes a
     ``!!python/object/apply:numpy...`` tag, which ``yaml.safe_load`` refuses to read.
+
+    A ``tuple`` value, including an instance of a ``tuple`` subclass such as a
+    ``NamedTuple``, is written as a plain YAML sequence instead of a
+    ``!!python/tuple`` tag, which ``yaml.safe_load`` also refuses to read. A safe
+    loader reads it back as a ``list``.
 
     Other NumPy values, such as complex numbers, may still be written with
     Python-specific tags, which safe loaders reject.
@@ -140,8 +145,13 @@ class _NumpyYamlDumper(yaml.Dumper):
     """
 
     def represent_data(self, data: Any) -> yaml.Node:
-        """Represent the supported NumPy values as their plain Python equivalents."""
-        if isinstance(data, np.ndarray):
+        """Represent tuples and the supported NumPy values as plain Python values."""
+        if isinstance(data, tuple):
+            # `isinstance` also catches tuple subclasses, such as named tuples, which
+            # PyYAML would otherwise tag `!!python/object/apply`. Items are
+            # represented in turn, so nested tuples are covered.
+            data = list(data)
+        elif isinstance(data, np.ndarray):
             data = data.tolist()
         elif isinstance(data, np.generic):
             # The dtype kind, not the class, decides: `np.timedelta64` subclasses
@@ -348,7 +358,9 @@ def save_yaml_file(data: dict[str, Any], file_path: str | Path) -> None:
     NumPy strings, booleans, integers and real floating-point numbers, and arrays of
     them, are written as plain YAML values that
     :func:`~supervision.io.file.read_yaml_file` and other safe YAML loaders can
-    read. Other NumPy values, such as complex numbers, may still be written with
+    read. A ``tuple`` value, including an instance of a ``tuple`` subclass such as a
+    ``NamedTuple``, is written as a plain YAML sequence and loads back as a ``list``.
+    Other NumPy values, such as complex numbers, may still be written with
     Python-specific tags, which safe loaders reject.
 
     Args:
