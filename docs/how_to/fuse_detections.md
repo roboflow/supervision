@@ -110,7 +110,8 @@ import numpy as np
 import supervision as sv
 
 passes = [model_a, model_b]  # use the detections from the first example
-threshold = 0.5
+# the 0.60 detection of `model_a` is below the threshold, so it cannot start a cluster
+threshold = 0.65
 # one score per detection, in argument order; the leading empty array covers
 # the case where every pass is empty
 confidence = np.concatenate(
@@ -119,6 +120,8 @@ confidence = np.concatenate(
 fused = sv.Detections.fuse(*passes, can_seed=confidence > threshold)
 if len(fused):
     fused = fused[fused.confidence > threshold]
+
+assert len(fused) == 1  # the box seen only by `model_a` at 0.60 never starts a cluster
 ```
 
 The other detections still join a cluster when one qualifies, so they count in its box and confidence, and are otherwise left out of the result and of `fusion_groups`. The booleans follow the detections of all inputs in argument order.

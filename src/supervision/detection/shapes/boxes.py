@@ -139,8 +139,10 @@ def pad_boxes(
             their dtype.
 
     Raises:
-        OverflowError: If `xyxy` has an integer dtype and a padded coordinate
-            exceeds the float64 range.
+        OverflowError: If `xyxy` has an integer dtype and a padded coordinate is
+            too large to convert to float64. An integer that rounds to the largest
+            finite float64 does not raise; the limit is that value plus half its
+            last-place unit (`2**970`).
         TypeError: If `xyxy` has a floating dtype and `px` or `py` is an integer
             outside `[-2**63, 2**64)`.
 

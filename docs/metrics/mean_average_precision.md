@@ -120,20 +120,20 @@ Keep low-confidence predictions when computing mAP: filtering at `0.5` before ev
 
 Detection AP uses COCO's default prediction limits `(1, 10, 100)`. The highest limit caps the highest-confidence predictions **per image and category**, after any class mapping or class-agnostic merging. Ground truths are not capped. A perfect prediction of 1,000 objects of one class therefore reaches about 0.109 AP@100. The same objects spread evenly over ten categories can reach 1.0.
 
-Use an explicit larger limit when evaluating dense scenes:
+Use an explicit larger limit when evaluating dense scenes. This example feeds the metric one synthetic perfect match, built from `target` above, only to show the setting: its AP describes that demo data, not your model, and it leaves the `predictions` and `targets` of your own evaluation untouched. In a real evaluation, pass the lists you collected from your loader:
 
 ```python
 from supervision.metrics import MeanAveragePrecision
 
-targets = [target]
-predictions = [
+demo_targets = [target]
+demo_predictions = [
     sv.Detections(
         xyxy=target.xyxy, class_id=target.class_id, confidence=np.array([0.9])
     )
 ]
 
 metric = MeanAveragePrecision(max_detection_thresholds=(1, 10, 1000))
-result = metric.update(predictions, targets).compute()
+result = metric.update(demo_predictions, demo_targets).compute()
 print(result.max_detection_thresholds)  # (1, 10, 1000)
 ```
 

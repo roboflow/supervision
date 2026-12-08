@@ -15,21 +15,21 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
-- **Masks and key points**: `resize_masks` preserves exact whole-number resized dimensions using integer arithmetic, so the longest axis reaches the requested limit. Masks with a zero-sized spatial axis now raise `ValueError`. ([#3167](https://github.com/roboflow/supervision/pull/3167))
+- **Masks and key points**: `resize_masks` computes downscaled dimensions with integer arithmetic, so an exactly whole-number size is no longer one pixel short and, when the mask is larger than `max_dimension`, the longest axis reaches the limit. Masks smaller than or equal to the limit are returned unchanged. Masks with a zero-sized spatial axis now raise `ValueError`. ([#3167](https://github.com/roboflow/supervision/pull/3167))
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.hex_to_rgba` and hex-string annotator colours now raise `ValueError` for signs, spaces or non-ASCII digits, such as `"#-10000"` or `"# 1 1 1"`, matching `sv.Color.from_hex` and `sv.is_valid_hex`. Previously they were parsed, and a minus sign could give a negative channel. ([#3180](https://github.com/roboflow/supervision/pull/3180))
+- **Annotators**: `sv.hex_to_rgba` and hex-string annotator colours now raise `ValueError` for any character that is not an ASCII hexadecimal digit, such as a sign, an underscore, a space inside the digits or a non-ASCII digit like a fullwidth `１`: `"#-10000"` and `"# 1 1 1"` are rejected, as in `sv.Color.from_hex` and `sv.is_valid_hex`. Whitespace around the whole string is still ignored. Previously such strings were parsed, and a minus sign could give a negative channel. ([#3180](https://github.com/roboflow/supervision/pull/3180))
 
 - **Annotators**: Missing from the `0.33.0` notes: since that release `sv.HeatMapAnnotator.annotate` returns a scene with zero height or width unchanged instead of raising `ValueError`. ([#3148](https://github.com/roboflow/supervision/pull/3148))
 
 - **Annotators**: `sv.IconAnnotator` no longer draws black bars around icons without an alpha channel, such as JPEG or RGB PNG icons, whose aspect ratio differs from `icon_resolution_wh`. The padding added to keep the aspect ratio is now transparent, as it already was for icons with alpha. ([#3168](https://github.com/roboflow/supervision/pull/3168))
 
-- **Masks and key points**: `sv.joint_angles` now measures finite key points so far apart that their difference overflows `float64`, instead of returning `NaN` with a `RuntimeWarning`. `sv.JointAngleAnnotator` skips a joint whose position is outside the 32-bit pixel range and still draws the others. ([#3181](https://github.com/roboflow/supervision/pull/3181))
+- **Masks and key points**: `sv.joint_angles` now measures key points whose `float64` coordinates are finite but so far apart that their difference overflows, instead of returning `NaN` with a `RuntimeWarning`. Coordinates beyond the `float64` range, possible with a wider `np.longdouble` array, are cast to `float64` first and are not covered by this fix. `sv.JointAngleAnnotator` skips a joint whose position is outside the 32-bit pixel range and still draws the others. ([#3181](https://github.com/roboflow/supervision/pull/3181))
 
 - **Masks and key points**: `sv.JointAngleAnnotator` draws the plain number on OpenCV below 5, where the degree sign appeared as `??`. ([#3181](https://github.com/roboflow/supervision/pull/3181))
 
-- **Video and utilities**: Without OpenCV, a long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels, width plus height above 16,385) now decodes at 8 bits, and transparency keyed to a 16-bit RGB value can be lost. Keeping 16 bits for such images could take seconds each. ([#3181](https://github.com/roboflow/supervision/pull/3181))
+- **Video and utilities**: Without OpenCV, a long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels, width plus height above 16,385) now decodes at 8 bits instead of 16, so an unchanged read returns `uint8` rather than `uint16` and transparency keyed to a 16-bit RGB value can be lost; OpenCV still keeps 16 bits. Other non-interlaced 16-bit color PNGs keep full precision. Keeping 16 bits for such images could take seconds each. ([#3181](https://github.com/roboflow/supervision/pull/3181))
 
 - **Video and utilities**: `sv.process_video` raises `ValueError` when the input and output paths refer to the same file, preserving the source video. ([#3165](https://github.com/roboflow/supervision/pull/3165))
 
@@ -43,7 +43,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Datasets and metrics**: `sv.DetectionDataset.from_yolo` warns when images such as `frame.jpg` and `frame.png` both load annotations from `frame.txt`. The warning names both images and the shared label file. The labels are still loaded for both images. ([#3124](https://github.com/roboflow/supervision/pull/3124))
 
-- **Detections**: Box, oriented-box and mask fusion with `sources`, as in `sv.Detections.fuse` or `sv.Detections.with_fusion`, use much less memory when there are many sources. No source-membership table is allocated when every row has its own source, and otherwise it is sized by the rows that can start a cluster. ([#3179](https://github.com/roboflow/supervision/pull/3179))
+- **Detections**: Box, oriented-box and mask fusion with `sources`, as in `sv.Detections.fuse` or `sv.Detections.with_fusion`, no longer allocate the source-membership table when every row has its own source, and otherwise size it as rows that can start a cluster times distinct sources, instead of all rows times distinct sources. The saving is largest when few rows can seed a cluster (`can_seed`) and nil when most rows can, so many sources with many seedable rows still need a large table. The seeded-fusion shortcut now counts cached visits against its budget, so it falls back to row-by-row matching sooner, without changing results. ([#3179](https://github.com/roboflow/supervision/pull/3179))
 
 - **Video and utilities**: Image helpers and grayscale Pillow annotators now accept mode `La` (grayscale with premultiplied alpha), including `RichLabelAnnotator`; matching-luminance annotations remain visible while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with `mark_annotation_coverage`. ([#3122](https://github.com/roboflow/supervision/pull/3122))
 

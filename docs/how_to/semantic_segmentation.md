@@ -162,17 +162,19 @@ detections = sv.Detections.from_semantic_segmentation(
 
 When the result carries a per-pixel `confidence_mask`, as an Inference result does, each detection's `confidence` is the mean of that map over its mask pixels, divided by 255. This covers the whole class by default and one patch with `split_components=True`. Without a confidence map, `confidence` is `None`.
 
-Pass a map of your own as `confidence_mask`, an 8-bit array or PNG with the same shape as the class map, to override the one in the result. This example does so for `label_map` and `names` from the **Class map** tab above.
+Pass a map of your own as `confidence_mask`, an 8-bit array or PNG with the same shape as the class map, to override the one in the result. This standalone example builds its own detections from the raw `label_map` and `names` of the **Class map** tab above, with the default background filtering, and leaves your `detections` unchanged.
 
 ```python
 confidence_mask = np.full(label_map.shape, 204, dtype=np.uint8)
-detections = sv.Detections.from_semantic_segmentation(
+confident_detections = sv.Detections.from_semantic_segmentation(
     label_map, class_map=names, confidence_mask=confidence_mask
 )
-assert np.allclose(detections.confidence, 204 / 255)
+assert np.allclose(confident_detections.confidence, 204 / 255)
 
-if detections.confidence is not None:
-    for name, confidence in zip(detections["class_name"], detections.confidence):
+if confident_detections.confidence is not None:
+    for name, confidence in zip(
+        confident_detections["class_name"], confident_detections.confidence
+    ):
         print(f"{name}: {confidence:.2f}")
 ```
 
