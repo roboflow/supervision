@@ -19,7 +19,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Masks and key points**: `sv.VertexLabelAnnotator` now skips a vertex at `[0, 0]` when `key_points.visible` is given, as `sv.VertexAnnotator` does. Previously its label was drawn in the top-left corner of the image for such a vertex marked visible. ([#XXXX](https://github.com/roboflow/supervision/pull/XXXX))
+- **Masks and key points**: `sv.VertexLabelAnnotator` now skips a vertex at `[0, 0]` when `key_points.visible` is given, as `sv.VertexAnnotator` does. Previously its label was drawn in the top-left corner of the image for such a vertex marked visible. ([#3198](https://github.com/roboflow/supervision/pull/3198))
 
 - **Annotators**: `sv.hex_to_rgba` and hex-string annotator colours now raise `ValueError` for signs, spaces or non-ASCII digits, such as `"#-10000"` or `"# 1 1 1"`, matching `sv.Color.from_hex` and `sv.is_valid_hex`. Previously they were parsed, and a minus sign could give a negative channel. ([#3180](https://github.com/roboflow/supervision/pull/3180))
 
