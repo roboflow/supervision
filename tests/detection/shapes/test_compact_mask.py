@@ -1234,6 +1234,22 @@ class TestCalculateMasksCentroidsCompact:
                 np.array([[3, 4, 7, 8]], dtype=np.float32),
                 id="empty-mask-tight-box",
             ),
+            pytest.param(
+                np.pad(
+                    np.ones((1, 3, 2), dtype=bool),
+                    ((0, 0), (3, 2), (4, 3)),
+                ),
+                np.array([[4, 3, 5, 5]], dtype=np.float32),
+                id="full-crop-crosses-column-boundary",
+            ),
+            pytest.param(
+                np.pad(
+                    np.ones((1, 1, 5), dtype=bool),
+                    ((0, 0), (4, 3), (3, 4)),
+                ),
+                np.array([[3, 4, 7, 4]], dtype=np.float32),
+                id="wide-single-row-crop",
+            ),
         ],
     )
     def test_centroids_compact_matches_dense(
