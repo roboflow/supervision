@@ -4118,11 +4118,18 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Exception:</strong> a reference package that is also a documented, opt-in runtime backend may additionally appear in an optional extra. Currently this covers only <code>pycocotools</code> in the <code>coco</code> extra, which backs <code>mask_rasterizer="pycocotools"</code>; test-only reference packages stay in the development group. Revisit this exception when the default rasterizer changes (no earlier than <code>0.35.0</code>), after deciding whether to port the algorithm natively or make <code>pycocotools</code> a core dependency.</p>
 </blockquote>
 <h3 id="doctests">Doctests<a class="headerlink" href="#doctests" title="Permanent link">&para;</a></h3>
-<p>When an example uses only <code>supervision</code>, NumPy, and the standard library, with no optional extras, external files, network or devices, prefer <code>&gt;&gt;&gt;</code> doctest format so the test suite verifies it automatically. Fenced <code>```python</code> blocks are appropriate when the example cannot reasonably be executed (for example loading a third-party model or reading a video file) or when it demonstrates error behavior rather than return values.</p>
+<p>An example that runs on a base install of <code>supervision</code>, with no optional extras, external files, network or devices, <strong>must</strong> be a doctest, so the test suite verifies it. Reviewers ask for the change when such an example is a plain <code>```python</code> block.</p>
+<p>Needing input is not a reason to skip the doctest when a few lines can stand in for it:</p>
+<ul>
+<li>Build arrays, <code>Detections</code>, <code>KeyPoints</code> or datasets in the example, and create small images with NumPy or Pillow.</li>
+<li>Replace a model with a stub callback that returns <code>sv.Detections</code>.</li>
+<li>Write files only inside <code>tempfile.TemporaryDirectory()</code>. Never use a hard-coded path such as <code>/tmp/...</code> or a path relative to the working directory.</li>
+</ul>
+<p>Use a plain <code>```python</code> block only when the example needs a third-party package or optional extra, model weights or an API key, a real input file that the example cannot create in a few lines (for example a video), the network, a display or camera, is intentionally incomplete pseudocode, or only shows the shape of a data structure that a doctest in the same docstring already exercises.</p>
 <p>Doctests run as part of the test suite via <code>--doctest-modules</code> in <code>pyproject.toml</code>. The <code>ELLIPSIS</code> and <code>NORMALIZE_WHITESPACE</code> flags are enabled globally, so <code>...</code> matches any output fragment and minor whitespace differences are ignored.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>--doctest-modules<span class="w"> </span>src/
 </span></code></pre></div>
-<p>Use the <code>Example:</code> section of a Google-style docstring. Prefix each input line with <code>&gt;&gt;&gt;</code> and each continuation line with <code>...</code>, and place the expected output immediately after the last input line:</p>
+<p>Use the <code>Example:</code> section of a Google-style docstring and wrap the doctest in a <code>```pycon</code> fence, with exactly one blank line before the closing fence (without it, the fence is read as expected output). The <code>check-doctest-fences</code> pre-commit hook rejects <code>&gt;&gt;&gt;</code> lines outside a <code>pycon</code> fence and a wrong blank line. Prefix each input line with <code>&gt;&gt;&gt;</code> and each continuation line with <code>...</code>, and place the expected output immediately after the last input line:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="k">def</span><span class="w"> </span><span class="nf">clip_boxes</span><span class="p">(</span><span class="n">xyxy</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">resolution_wh</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 </span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Clip bounding boxes to frame boundaries.</span>
 </span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
@@ -4134,20 +4141,25 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="sd">        Clipped boxes as (N, 4) float array.</span>
 </span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>
 </span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="sd">    Example:</span>
-</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="sd">        &gt;&gt;&gt; import numpy as np</span>
-</span><span id="__span-7-13"><a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a><span class="sd">        &gt;&gt;&gt; import supervision as sv</span>
-</span><span id="__span-7-14"><a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a><span class="sd">        &gt;&gt;&gt; boxes = np.array([[-10, -5, 120, 80]], dtype=np.float32)</span>
-</span><span id="__span-7-15"><a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a><span class="sd">        &gt;&gt;&gt; sv.clip_boxes(boxes, resolution_wh=(100, 60))</span>
-</span><span id="__span-7-16"><a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a><span class="sd">        array([[ 0.,  0., 100.,  60.]], dtype=float32)</span>
-</span><span id="__span-7-17"><a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="sd">        ```pycon</span>
+</span><span id="__span-7-13"><a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a><span class="sd">        &gt;&gt;&gt; import numpy as np</span>
+</span><span id="__span-7-14"><a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a><span class="sd">        &gt;&gt;&gt; import supervision as sv</span>
+</span><span id="__span-7-15"><a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a><span class="sd">        &gt;&gt;&gt; boxes = np.array([[-10, -5, 120, 80]], dtype=np.float32)</span>
+</span><span id="__span-7-16"><a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a><span class="sd">        &gt;&gt;&gt; sv.clip_boxes(boxes, resolution_wh=(100, 60))</span>
+</span><span id="__span-7-17"><a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a><span class="sd">        array([[ 0.,  0., 100.,  60.]], dtype=float32)</span>
+</span><span id="__span-7-18"><a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a>
+</span><span id="__span-7-19"><a id="__codelineno-7-19" name="__codelineno-7-19" href="#__codelineno-7-19"></a><span class="sd">        ```</span>
+</span><span id="__span-7-20"><a id="__codelineno-7-20" name="__codelineno-7-20" href="#__codelineno-7-20"></a><span class="sd">    &quot;&quot;&quot;</span>
 </span></code></pre></div>
 <p>Rules of thumb:</p>
 <ul>
 <li><strong>Print output</strong>: write the printed string as expected output, without quotes.</li>
 <li><strong><code>None</code> return</strong>: no output line needed; suppress it with an assignment or <code>_ =</code>.</li>
 <li><strong>Large or variable arrays</strong>: use <code>ELLIPSIS</code>, for example <code>array([...])</code>.</li>
+<li><strong>Integer arrays</strong>: assert <code>.tolist()</code> when the dtype can differ between platforms or NumPy versions.</li>
+<li><strong>Unstable values</strong>: do not assert timings, <code>dict</code> or <code>set</code> iteration order, or pixel measurements that depend on the OpenCV version. Assert a property that always holds, such as <code>fps &gt;= 0.0</code>.</li>
+<li><strong>Errors</strong>: show them with <code>Traceback (most recent call last):</code> followed by the exception line.</li>
 <li><strong><code># doctest: +SKIP</code></strong>: a last resort for genuinely non-runnable lines, such as a GPU-only call inside an otherwise runnable example. Prefer splitting the example into two blocks.</li>
-<li><strong>Fenced blocks</strong> remain appropriate for examples that import optional extras (<code>supervision[metrics]</code>, <code>torch</code>, <code>ultralytics</code>), read files or capture video, or are intentionally incomplete pseudocode.</li>
 </ul>
 
 
