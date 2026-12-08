@@ -114,6 +114,32 @@ class NumpyJsonEncoder(json.JSONEncoder):
         return super().default(obj)
 
 
+def _fits_float(value: np.generic) -> bool:
+    """Return whether a NumPy float keeps its magnitude as a Python ``float``.
+
+    A wider ``np.longdouble`` can hold finite values beyond the ``float`` range,
+    which ``float()`` would turn into infinity. The range is checked before any
+    conversion, so the result does not depend on how NumPy reports the overflow.
+
+    Args:
+        value: NumPy floating-point scalar.
+
+    Returns:
+        ``True`` for values within the ``float`` range and for ``NaN`` and
+        infinities, ``False`` for finite values beyond it.
+
+    Example:
+        ```pycon
+        >>> _fits_float(np.float32(0.5))
+        True
+        >>> _fits_float(np.longdouble("inf"))
+        True
+
+        ```
+    """
+    return not np.isfinite(value) or bool(np.abs(value) <= np.finfo(np.float64).max)
+
+
 class _NumpyYamlDumper(yaml.Dumper):
     """YAML dumper that writes common NumPy values as plain YAML values.
 
@@ -124,7 +150,8 @@ class _NumpyYamlDumper(yaml.Dumper):
     ``!!python/object/apply:numpy...`` tag, which ``yaml.safe_load`` refuses to read.
 
     Other NumPy values, such as complex numbers, may still be written with
-    Python-specific tags, which safe loaders reject.
+    Python-specific tags, which safe loaders reject. So is a finite ``np.longdouble``
+    beyond the ``float`` range, which a plain value would turn into infinity.
 
     Example:
         ```pycon
@@ -142,8 +169,10 @@ class _NumpyYamlDumper(yaml.Dumper):
     def represent_data(self, data: Any) -> yaml.Node:
         """Represent the supported NumPy values as their plain Python equivalents."""
         if isinstance(data, np.ndarray):
+            # A zero-dimensional `np.longdouble` array gives back a NumPy scalar, so
+            # the scalar conversion below still has to run on the result.
             data = data.tolist()
-        elif isinstance(data, np.generic):
+        if isinstance(data, np.generic):
             # The dtype kind, not the class, decides: `np.timedelta64` subclasses
             # `np.signedinteger`, and `tolist()` hands `np.longdouble` back unchanged.
             kind = data.dtype.kind
@@ -153,7 +182,7 @@ class _NumpyYamlDumper(yaml.Dumper):
                 data = bool(data)
             elif kind in "iu":
                 data = int(data)
-            elif kind == "f":
+            elif kind == "f" and _fits_float(data):
                 data = float(data)
         return super().represent_data(data)
 
@@ -369,7 +398,9 @@ def save_yaml_file(data: dict[str, Any], file_path: str | Path) -> None:
     them, are written as plain YAML values that
     :func:`~supervision.io.file.read_yaml_file` and other safe YAML loaders can
     read. Other NumPy values, such as complex numbers, may still be written with
-    Python-specific tags, which safe loaders reject.
+    Python-specific tags, which safe loaders reject. So is a finite
+    ``np.longdouble`` beyond the ``float`` range, which a plain value would turn into
+    infinity.
 
     Args:
         data: dict with unique keys and value as pair.

@@ -343,7 +343,15 @@ class TestSaveYamlFile:
             pytest.param(np.uint8(255), 255, id="numpy-unsigned-integer"),
             pytest.param(np.float32(0.5), 0.5, id="numpy-float"),
             pytest.param(np.longdouble(1.5), 1.5, id="numpy-longdouble"),
+            pytest.param(
+                np.longdouble(np.inf), float("inf"), id="numpy-longdouble-infinity"
+            ),
             pytest.param(np.array([1, 2]), [1, 2], id="numpy-array"),
+            pytest.param(
+                np.array(np.longdouble(1.5)),
+                1.5,
+                id="numpy-zero-dimensional-longdouble-array",
+            ),
             pytest.param(
                 np.array([[0.5, 1.5]], dtype=np.float32),
                 [[0.5, 1.5]],
@@ -368,6 +376,20 @@ class TestSaveYamlFile:
         result = read_yaml_file(file_path)["value"]
         assert result == expected
         assert type(result) is type(expected)
+
+    @pytest.mark.skipif(
+        np.finfo(np.longdouble).max <= np.finfo(np.float64).max,
+        reason="np.longdouble has the float64 range on this platform",
+    )
+    def test_keeps_longdouble_beyond_float_range(self, tmp_path: Path) -> None:
+        """A finite long double too large for a float is not written as infinity."""
+        file_path = tmp_path / "data.yaml"
+        value = np.longdouble(np.finfo(np.float64).max) * 4
+
+        save_yaml_file({"value": value}, file_path)
+
+        text = file_path.read_text(encoding="utf-8")
+        assert yaml.unsafe_load(text)["value"] == value
 
     def test_saves_numpy_integer_keys_as_plain_integers(self, tmp_path: Path) -> None:
         """NumPy integer keys, as in a YOLO `names` mapping, stay integer keys."""
