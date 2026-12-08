@@ -937,7 +937,9 @@ class DetectionDataset(BaseDataset):
 
         Label files are matched by image filename without the extension. When
         images such as `frame.jpg` and `frame.png` share a nonempty label file,
-        loading warns and still applies the labels to both images.
+        loading warns and still applies the labels to both images. The warning needs
+        the device and inode number of the label file, so it is skipped where the
+        filesystem reports inode `0` or cannot read the file status.
 
         Args:
             images_directory_path: The path to the

@@ -704,9 +704,10 @@ class Detections:
                 where values represent class IDs.
             id2label: A dictionary mapping class IDs to labels, typically part of
                 the `transformers` model configuration. When provided, detections
-                with numeric class IDs get class names. Zero-shot results take names
-                from `text_labels`, or from phrase `labels` when `text_labels` is
-                absent, and class-agnostic results get none.
+                with numeric class IDs get class names. Results with `labels` take
+                names from `text_labels` instead when it is present, or from phrase
+                `labels`. Results without `labels`, such as class-agnostic ones, get
+                no names, even with `text_labels`.
 
         Returns:
             A new Detections object.
@@ -904,9 +905,10 @@ class Detections:
                 response without `class_heading` or with a native validation
                 error is parsed as ordinary detections, without ordered corners
                 or headings. After a native validation error, predictions without
-                `x`, `y`, `width` or `height` take the box enclosing a readable
-                `obb`. Both fallbacks are deprecated in `0.33.0` and will be
-                removed in `0.36.0`.
+                finite numbers in `x`, `y`, `width` and `height` take the bounds of
+                a readable `obb`, and predictions of a response without `image`
+                load without their masks. Both fallbacks are deprecated in `0.33.0`
+                and will be removed in `0.36.0`.
 
         Warns:
             SupervisionWarnings: If an `oriented-object-detection` response lacks

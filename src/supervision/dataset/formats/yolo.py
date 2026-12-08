@@ -740,7 +740,9 @@ def load_yolo_annotations(
     """Loads YOLO annotations and returns class names, images, and their corresponding
     detections.
 
-    Warns when images with the same filename stem load the same nonempty label file.
+    Warns when two images load the same nonempty label file, identified by its
+    device and inode number. A label file whose status cannot be read, or whose
+    inode is reported as `0`, does not warn.
 
     Args:
         images_directory_path: The path to the directory containing the images.

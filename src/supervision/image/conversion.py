@@ -45,23 +45,47 @@ def _annotation_coverage_for(
     )
 
 
+def _gray_plane(image: npt.NDArray[Any]) -> npt.NDArray[Any]:
+    """Return the `(H, W)` plane of an `(H, W, 1)` image, or the image itself.
+
+    A singleton channel axis adds no pixels, so the plane shares the image's memory
+    and maps onto a coverage map like a grayscale scene does.
+
+    Example:
+        ```pycon
+        >>> image = np.zeros((2, 3, 1), dtype=np.uint8)
+        >>> _gray_plane(image).shape, np.shares_memory(_gray_plane(image), image)
+        ((2, 3), True)
+        >>> _gray_plane(np.zeros((2, 3, 3), dtype=np.uint8)).shape
+        (2, 3, 3)
+
+        ```
+    """
+    if image.ndim == 3 and image.shape[2] == 1:
+        return image[:, :, 0]
+    return image
+
+
 @contextmanager
 def _annotation_coverage_for_copy(
     original: npt.NDArray[Any], copied: npt.NDArray[Any]
 ) -> Iterator[None]:
     """Transfer recorded paint coverage from a temporary copy to its scene view."""
-    coverage = _annotation_coverage_for(original)
+    coverage = _annotation_coverage_for(_gray_plane(original))
     if coverage is None:
         yield
         return
-    copied_coverage = np.zeros(copied.shape, dtype=np.uint8)
-    token = _ANNOTATION_COVERAGE.set((copied, copied_coverage))
+    copied_plane = _gray_plane(copied)
+    # The copy's coverage starts from the coverage already recorded, so paint on the
+    # copy composites over it in the same order, with the same rounding, as paint
+    # drawn on the scene itself. It has the copy's own layout, which the coverage
+    # lookup requires.
+    copied_coverage = np.empty_like(copied_plane, dtype=np.uint8)
+    copied_coverage[...] = coverage
+    token = _ANNOTATION_COVERAGE.set((copied_plane, copied_coverage))
     try:
         yield
-        # Coverage holds paint opacities. The copy was painted after the paint
-        # already recorded, so its coverage composites over it like one more layer;
-        # a bitwise OR would turn two translucent strokes, 128 and 127, into 255.
-        _mark_annotation_coverage(coverage, copied_coverage > 0, copied_coverage / 255)
+        coverage[...] = copied_coverage
     finally:
         _ANNOTATION_COVERAGE.reset(token)
 
@@ -147,9 +171,7 @@ def mark_annotation_coverage(
         raise ValueError(
             "Coverage mask must match the scene size and be bool or uint8."
         )
-    # A singleton channel axis adds no pixels; its plane maps onto the coverage map.
-    plane = scene[:, :, 0] if scene.ndim == 3 and scene.shape[2] == 1 else scene
-    coverage = _annotation_coverage_for(plane)
+    coverage = _annotation_coverage_for(_gray_plane(scene))
     if coverage is not None:
         _mark_annotation_coverage(coverage, mask != 0)
 

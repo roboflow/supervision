@@ -91,7 +91,7 @@ def _make_one_pixel_icon() -> npt.NDArray[np.uint8]:
 
 
 def _annotate_custom(
-    scene: Image.Image,
+    scene: Image.Image | npt.NDArray[np.uint8],
     draw: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]],
 ) -> None:
     """Run `draw` on `scene` the way a user-defined annotator would."""
@@ -109,31 +109,103 @@ def _draw_covariance(
     scene: npt.NDArray[np.uint8] | Image.Image,
     annotator_type: type[VertexEllipseAreaAnnotator | VertexEllipseHaloAnnotator],
     count: int = 1,
+    center: tuple[int, int] = (8, 8),
 ) -> None:
-    """Draw `count` round covariance ellipses at (8, 8) in one annotation call."""
-    key_points = KeyPoints(
-        xy=np.full((1, count, 2), 8, dtype=np.float32),
+    """Draw `count` round covariance ellipses at `center` in one annotation call."""
+    annotator_type(sigma=1.0, color=Color.BLACK).annotate(
+        scene, _covariance_key_points(count, center)
+    )
+
+
+def _covariance_key_points(count: int, center: tuple[int, int]) -> KeyPoints:
+    """Build `count` key points at `center`, each with a round 3-pixel covariance."""
+    return KeyPoints(
+        xy=np.tile(np.array(center, dtype=np.float32), (1, count, 1)),
         data={
             KEYPOINT_COVARIANCE_DATA_FIELD: np.tile(
                 np.array([[9, 0], [0, 9]], dtype=np.float32), (1, count, 1, 1)
             )
         },
     )
-    annotator_type(sigma=1.0, color=Color.BLACK).annotate(scene, key_points)
 
 
 def _draw_translucent_layers(scene: Image.Image) -> None:
-    """Draw a 0.6-opacity box, then a 0.4-opacity ellipse through a drawing copy."""
+    """Draw a 0.6-opacity band, then a 0.4-opacity ellipse through a drawing copy.
+
+    The ellipse is drawn at `(4, 14)` of the transposed scene, so it lands at `(14, 4)`
+    inside the band, while its mirror image `(4, 14)` stays unpainted.
+    """
 
     def draw(array: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
-        """Paint the box directly and the ellipse on a view OpenCV cannot draw into."""
+        """Paint the band directly and the ellipse on a view OpenCV cannot draw into."""
         ColorAnnotator(color=Color.BLACK, opacity=0.6).annotate(
-            array, _make_detections()
+            array, _make_detections((0, 0, 20, 7))
         )
-        _draw_covariance(array.T, VertexEllipseAreaAnnotator)
+        _draw_covariance(array.T, VertexEllipseAreaAnnotator, center=(4, 14))
         return array
 
     _annotate_custom(scene, draw)
+
+
+def _fill_faint_layers(scene: Image.Image, copy_last_two: bool) -> None:
+    """Fill black at opacities 1/255, 1/255 and 128/255, maybe the last two on a copy.
+
+    With `copy_last_two`, a custom annotator nested on a flipped view fills the last two
+    layers, which OpenCV draws on one copy written back afterwards.
+    """
+
+    def fill(array: npt.NDArray[np.uint8], opacities: tuple[float, ...]) -> None:
+        """Fill the whole `array` black once per opacity."""
+        for opacity in opacities:
+            draw_filled_rectangle(array, Rect(0, 0, 19, 19), Color.BLACK, opacity)
+
+    def fill_later(array: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Fill the last two layers."""
+        fill(array, (1 / 255, 128 / 255))
+        return array
+
+    def draw(array: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Fill the first layer, then the last two directly or on a flipped view."""
+        fill(array, (1 / 255,))
+        if copy_last_two:
+            _annotate_custom(array[:, ::-1], fill_later)
+        else:
+            fill_later(array)
+        return array
+
+    _annotate_custom(scene, draw)
+
+
+def _mark_from_nested_channel_view(scene: Image.Image) -> None:
+    """Mark paint from a custom annotator nested on a strided `(H, W, 1)` view."""
+
+    def mark(view: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Paint view pixel `(3, 3)` black and report it."""
+        footprint = np.zeros(view.shape[:2], dtype=np.uint8)
+        footprint[3, 3] = 255
+        view[3, 3] = 0
+        mark_annotation_coverage(view, footprint)
+        return view
+
+    def draw(array: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Run `mark` in a nested annotation on every second column of `array`."""
+        _annotate_custom(array[:, ::2, np.newaxis], mark)
+        return array
+
+    _annotate_custom(scene, draw)
+
+
+def _draw_black_image_on_channel_view(
+    array: npt.NDArray[np.uint8],
+) -> npt.NDArray[np.uint8]:
+    """Overlay an opaque black image through an `(H, W, 1)` view of `array`."""
+    draw_image(
+        array[..., np.newaxis],
+        np.zeros((4, 4, 3), dtype=np.uint8),
+        1.0,
+        Rect(2, 2, 4, 4),
+    )
+    return array
 
 
 def _draw_two_frame_trace(scene: Image.Image) -> None:
@@ -615,10 +687,34 @@ class TestAnnotatePillowScene:
             pytest.param(
                 20,
                 _draw_translucent_layers,
-                [(8, 8)],
+                [(14, 4)],
                 194,
-                [(18, 18)],
+                [(4, 14), (18, 18)],
                 id="copied-paint-composites-over-earlier-paint",
+            ),
+            pytest.param(
+                20,
+                lambda scene: _fill_faint_layers(scene, copy_last_two=False),
+                [(4, 4)],
+                129,
+                [],
+                id="faint-layers-composite-directly",
+            ),
+            pytest.param(
+                20,
+                lambda scene: _fill_faint_layers(scene, copy_last_two=True),
+                [(4, 4)],
+                129,
+                [],
+                id="faint-layers-composite-alike-through-copy",
+            ),
+            pytest.param(
+                20,
+                _mark_from_nested_channel_view,
+                [(6, 3)],
+                255,
+                [(18, 18)],
+                id="nested-mark-on-strided-channel-view",
             ),
             pytest.param(
                 20,
@@ -720,6 +816,16 @@ class TestAnnotatePillowScene:
                 255,
                 [(8, 8)],
                 id="opaque-image-overlay",
+            ),
+            pytest.param(
+                10,
+                lambda scene: _annotate_custom(
+                    scene, _draw_black_image_on_channel_view
+                ),
+                [(3, 3)],
+                255,
+                [(8, 8)],
+                id="opaque-image-overlay-on-channel-view",
             ),
             pytest.param(
                 10,
@@ -989,6 +1095,21 @@ class TestAnnotatePillowScene:
 
         assert scene.getpixel(expected) == (0, 255)
         assert scene.getpixel((19, 19)) == (0, 0)
+
+    def test_stacked_area_edges_composite_on_la(self) -> None:
+        """Antialiased edges of stacked areas in one overlay composite like paint."""
+        annotator = VertexEllipseAreaAnnotator(
+            sigma=1.0, color=Color.BLACK, opacity=1.0
+        )
+        single = Image.new("La", (20, 20), color=(0, 0))
+        annotator.annotate(single, _covariance_key_points(1, (8, 8)))
+        one = np.asarray(single.getchannel("a"), dtype=np.float64)
+        stacked = Image.new("La", (20, 20), color=(0, 0))
+
+        annotator.annotate(stacked, _covariance_key_points(2, (8, 8)))
+
+        expected = np.rint(255 - (255 - one) ** 2 / 255)
+        np.testing.assert_array_equal(np.asarray(stacked.getchannel("a")), expected)
 
     def test_custom_coverage_ignores_unrelated_scratch(self) -> None:
         """A scratch array cannot mark pixels in the active Pillow scene."""

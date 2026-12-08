@@ -114,19 +114,26 @@ class NumpyJsonEncoder(json.JSONEncoder):
         return super().default(obj)
 
 
+#: Largest magnitude that ``float()`` rounds to zero: half the smallest subnormal
+#: ``float``. It is itself zero unless ``np.longdouble`` is wider than ``float``.
+_FLOAT_ROUNDS_TO_ZERO = np.longdouble(np.nextafter(0.0, 1.0)) / 2
+
+
 def _fits_float(value: np.generic) -> bool:
     """Return whether a NumPy float keeps its magnitude as a Python ``float``.
 
     A wider ``np.longdouble`` can hold finite values beyond the ``float`` range,
-    which ``float()`` would turn into infinity. The range is checked before any
+    which ``float()`` would turn into infinity, and nonzero values so small that
+    ``float()`` would turn them into zero. The range is checked before any
     conversion, so the result does not depend on how NumPy reports the overflow.
 
     Args:
         value: NumPy floating-point scalar.
 
     Returns:
-        ``True`` for values within the ``float`` range and for ``NaN`` and
-        infinities, ``False`` for finite values beyond it.
+        ``True`` for zero, ``NaN``, infinities and values that convert to a nonzero
+        finite ``float``, ``False`` for finite values beyond the ``float`` range
+        and nonzero values that round to zero.
 
     Example:
         ```pycon
@@ -134,10 +141,17 @@ def _fits_float(value: np.generic) -> bool:
         True
         >>> _fits_float(np.longdouble("inf"))
         True
+        >>> _fits_float(np.float64(5e-324))
+        True
 
         ```
     """
-    return not np.isfinite(value) or bool(np.abs(value) <= np.finfo(np.float64).max)
+    if not np.isfinite(value) or value == 0:
+        return True
+    magnitude = np.abs(value)
+    return bool(
+        _FLOAT_ROUNDS_TO_ZERO < magnitude and magnitude <= np.finfo(np.float64).max
+    )
 
 
 class _NumpyYamlDumper(yaml.Dumper):
@@ -151,7 +165,8 @@ class _NumpyYamlDumper(yaml.Dumper):
 
     Other NumPy values, such as complex numbers, may still be written with
     Python-specific tags, which safe loaders reject. So is a finite ``np.longdouble``
-    beyond the ``float`` range, which a plain value would turn into infinity.
+    too large for a ``float``, or a nonzero one too small for it, which a plain value
+    would turn into infinity or zero.
 
     Example:
         ```pycon
@@ -428,8 +443,8 @@ def save_yaml_file(data: dict[str, Any], file_path: str | Path) -> None:
     :func:`~supervision.io.file.read_yaml_file` and other safe YAML loaders can
     read. Other NumPy values, such as complex numbers, may still be written with
     Python-specific tags, which safe loaders reject. So is a finite
-    ``np.longdouble`` beyond the ``float`` range, which a plain value would turn into
-    infinity.
+    ``np.longdouble`` too large for a ``float``, or a nonzero one too small for it,
+    which a plain value would turn into infinity or zero.
 
     Args:
         data: dict with unique keys and value as pair.

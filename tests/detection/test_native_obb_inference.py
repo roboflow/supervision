@@ -70,6 +70,12 @@ _CLASS_IDS = {"plane": 7, "stone": 8}
 #: The first ``_response`` row's ``obb`` written as text, for lenient conversions.
 _FIRST_OBB_TEXT = ("40.25", "30.75", "12.5", "25.75", "-2.9")
 
+#: Ordinary centre box that a prediction may carry beside its ``obb``.
+_ORDINARY_BOX = {"x": 40, "y": 30, "width": 12, "height": 20}
+
+#: Polygon points of a mask that only a response ``image`` can decode.
+_TRIANGLE = [{"x": 35, "y": 25}, {"x": 45, "y": 25}, {"x": 40, "y": 35}]
+
 
 def _tile_callback(tile_responses: list[dict[str, Any]]) -> Any:
     """Build a slicer callback answering each tile with its marked native response.
@@ -342,16 +348,33 @@ class TestNativeOBBInference:
         "ignore::supervision.utils.internal.SupervisionWarnings"
     )
     @pytest.mark.parametrize(
-        "overrides",
+        ("overrides", "native", "tracker_id"),
         [
-            pytest.param({}, id="valid-native"),
-            pytest.param({"tracker_id": "7"}, id="invalid-native-fallback"),
+            pytest.param({}, True, None, id="valid-native"),
+            pytest.param(
+                {"tracker_id": "7"}, None, [7, 7], id="invalid-native-fallback"
+            ),
+            pytest.param(
+                {"confidence": "0.6", "points": _TRIANGLE},
+                None,
+                None,
+                id="fallback-polygon-loads-box-only",
+            ),
+            pytest.param(
+                {"confidence": "0.6", "points": _TRIANGLE, **_ORDINARY_BOX},
+                None,
+                None,
+                id="fallback-boxed-polygon-loads-box-only",
+            ),
         ],
     )
     def test_missing_image_is_tolerated_without_dimensions(
-        self, overrides: dict[str, Any]
+        self,
+        overrides: dict[str, Any],
+        native: bool | None,
+        tracker_id: list[int] | None,
     ) -> None:
-        """A response without ``image`` loads, with or without native validation."""
+        """A response without ``image`` loads box-only, natively or after fallback."""
         response = _response()
         del response["image"]
         for prediction in response["predictions"]:
@@ -361,6 +384,9 @@ class TestNativeOBBInference:
 
         assert len(detections) == len(response["predictions"])
         assert IMAGE_DIMENSIONS_METADATA_FIELD not in detections.metadata
+        assert detections.metadata.get(NATIVE_OBB_DATA_FIELD) is native
+        np.testing.assert_equal(detections.tracker_id, tracker_id)
+        assert detections.mask is None
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
@@ -533,34 +559,85 @@ class TestNativeOBBInference:
         assert detections == expected
 
     @pytest.mark.parametrize(
-        ("native", "overrides"),
+        ("native", "overrides", "tracker_id", "confidence"),
         [
-            pytest.param({}, {"tracker_id": "7"}, id="string-tracker-id"),
-            pytest.param({}, {"tracker_id": 7.9}, id="fractional-tracker-id"),
-            pytest.param({}, {"tracker_id": Decimal(7)}, id="decimal-tracker-id"),
-            pytest.param({}, {"confidence": "0.6"}, id="string-confidence"),
-            pytest.param({}, {"confidence": Decimal("0.6")}, id="decimal-confidence"),
-            pytest.param({}, {"confidence": True}, id="boolean-confidence"),
-            pytest.param({}, {"obb": list(_FIRST_OBB_TEXT)}, id="string-obb"),
+            pytest.param({}, {"tracker_id": "7"}, [7], 0.6, id="string-tracker-id"),
+            pytest.param({}, {"tracker_id": 7.9}, [7], 0.6, id="fractional-tracker-id"),
+            pytest.param(
+                {}, {"tracker_id": Decimal(7)}, [7], 0.6, id="decimal-tracker-id"
+            ),
+            pytest.param({}, {"confidence": "0.6"}, None, 0.6, id="string-confidence"),
+            pytest.param(
+                {},
+                {"confidence": Decimal("0.6")},
+                None,
+                0.6,
+                id="decimal-confidence",
+            ),
+            pytest.param({}, {"confidence": True}, None, 1.0, id="boolean-confidence"),
+            pytest.param(
+                {}, {"obb": list(_FIRST_OBB_TEXT)}, None, 0.6, id="string-obb"
+            ),
             pytest.param(
                 {},
                 {"obb": [Decimal(value) for value in _FIRST_OBB_TEXT]},
+                None,
+                0.6,
                 id="decimal-obb",
             ),
             pytest.param(
-                {}, {"obb": [[40.25, 30.75, 12.5, 25.75, -2.9]]}, id="nested-obb"
+                {},
+                {"obb": [[40.25, 30.75, 12.5, 25.75, -2.9]]},
+                None,
+                0.6,
+                id="nested-obb",
             ),
             pytest.param(
                 {"obb": [1e308, 30, 1e307, 20, 0]},
                 {"tracker_id": "7"},
+                [7],
+                0.6,
                 id="huge-finite-obb",
+            ),
+            pytest.param(
+                {"obb": [0, 0, 1.7e308, 1.7e308, math.pi / 4]},
+                {"tracker_id": "7"},
+                [7],
+                0.6,
+                id="extent-beyond-float-range",
+            ),
+            pytest.param(
+                {"obb": [2.0**53, 30, 2, 20, 0]},
+                {"tracker_id": "7"},
+                [7],
+                0.6,
+                id="large-centre-small-extent",
+            ),
+            pytest.param(
+                {},
+                {"confidence": "0.6", **dict.fromkeys(_ORDINARY_BOX)},
+                None,
+                0.6,
+                id="null-ordinary-box",
+            ),
+            pytest.param(
+                {},
+                {"tracker_id": "7", **{k: str(v) for k, v in _ORDINARY_BOX.items()}},
+                [7],
+                0.6,
+                id="string-ordinary-box",
             ),
         ],
     )
     def test_warns_and_falls_back_to_obb_bounds_without_ordinary_box(
-        self, native: dict[str, Any], overrides: dict[str, Any]
+        self,
+        native: dict[str, Any],
+        overrides: dict[str, Any],
+        tracker_id: list[int] | None,
+        confidence: float,
     ) -> None:
-        """An invalid row without ordinary box keys falls back to its ``obb`` bounds."""
+        """An invalid row without a finite ordinary box takes its exact ``obb``
+        bounds."""
         response = _response()
         response["predictions"] = response["predictions"][:1]
         response["predictions"][0].update(native)
@@ -570,30 +647,35 @@ class TestNativeOBBInference:
         with pytest.warns(SupervisionWarnings, match="failed native oriented-box"):
             detections = sv.Detections.from_inference(response)
 
-        np.testing.assert_allclose(detections.xyxy, expected.xyxy)
+        np.testing.assert_array_equal(detections.xyxy, expected.xyxy)
+        np.testing.assert_equal(detections.tracker_id, tracker_id)
+        np.testing.assert_array_equal(detections.confidence, [confidence])
         assert detections.data.keys() == {CLASS_NAME_DATA_FIELD}
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
     )
     @pytest.mark.parametrize(
-        "obb",
+        ("obb", "error", "match"),
         [
-            pytest.param([40, 30, 0, 20, 0], id="zero-width"),
+            pytest.param([40, 30, 0, 20, 0], KeyError, r"^'x'$", id="zero-width"),
             pytest.param(
-                [0, 0, 1.7e308, 1.7e308, math.pi / 4], id="extent-beyond-float-range"
+                [1.7e308, 0, 1.7e308, 1, 0],
+                ValueError,
+                "finite",
+                id="corner-beyond-float-range",
             ),
         ],
     )
-    def test_obb_without_finite_box_keeps_ordinary_key_error(
-        self, obb: list[float]
+    def test_obb_without_finite_bounds_raises(
+        self, obb: list[float], error: type[Exception], match: str
     ) -> None:
-        """An invalid row whose ``obb`` gives no finite box gets no ordinary box."""
+        """An invalid row whose ``obb`` gives no finite bounds raises as in 0.33.0."""
         response = _response()
         response["predictions"] = response["predictions"][:1]
         response["predictions"][0].update(obb=obb, tracker_id="7")
 
-        with pytest.raises(KeyError, match=r"^'x'$"):
+        with pytest.raises(error, match=match):
             sv.Detections.from_inference(response)
 
     @pytest.mark.parametrize(

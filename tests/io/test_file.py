@@ -381,10 +381,29 @@ class TestSaveYamlFile:
         np.finfo(np.longdouble).max <= np.finfo(np.float64).max,
         reason="np.longdouble has the float64 range on this platform",
     )
-    def test_keeps_longdouble_beyond_float_range(self, tmp_path: Path) -> None:
-        """A finite long double too large for a float is not written as infinity."""
+    @pytest.mark.parametrize(
+        "make_value",
+        [
+            pytest.param(
+                lambda: np.longdouble(np.finfo(np.float64).max) * 4,
+                id="beyond-float-range",
+            ),
+            pytest.param(
+                lambda: np.longdouble(np.nextafter(0.0, 1.0)) / 4,
+                id="rounds-to-zero",
+            ),
+            pytest.param(
+                lambda: np.array(np.longdouble(np.nextafter(0.0, 1.0)) / 4),
+                id="zero-dimensional-rounds-to-zero",
+            ),
+        ],
+    )
+    def test_keeps_longdouble_outside_float_range(
+        self, tmp_path: Path, make_value: Callable[[], Any]
+    ) -> None:
+        """A finite nonzero long double is written neither as infinity nor as zero."""
         file_path = tmp_path / "data.yaml"
-        value = np.longdouble(np.finfo(np.float64).max) * 4
+        value = make_value()
 
         save_yaml_file({"value": value}, file_path)
 

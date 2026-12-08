@@ -699,9 +699,9 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
         """Draw filled ellipses with native antialiasing, then blend their overlay."""
         overlay = scene.copy()
         coverage = _annotation_coverage_for(scene)
-        # All ellipses share the one blend below, so overlapping ellipses keep their
-        # strongest footprint and the layer is recorded once, after the loop.
-        layer = None if coverage is None else np.zeros_like(coverage)
+        # All ellipses share the one blend below, so their paint fraction collects in
+        # one layer, recorded once at the blend's opacity after the loop.
+        layer = None if coverage is None else np.zeros(coverage.shape)
         for level in self._iter_ellipse_params(key_points):
             for center, axis_lengths, angle, _sigma, color in level:
                 cv2.ellipse(
@@ -716,7 +716,7 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                     lineType=cv2.LINE_AA,
                 )
                 if layer is not None:
-                    footprint = np.zeros_like(layer)
+                    footprint = np.zeros(layer.shape, dtype=np.uint8)
                     cv2.ellipse(
                         footprint,
                         center,
@@ -728,12 +728,18 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                         -1,
                         cv2.LINE_AA,
                     )
-                    np.maximum(
-                        layer, footprint, out=layer, where=scene == color.as_bgr()[0]
+                    # Each antialiased ellipse blends into the overlay drawn so far,
+                    # so its edge covers its share of what earlier ellipses left open;
+                    # a fully covered pixel stays fully covered, counted once.
+                    paint = footprint / 255
+                    np.add(
+                        layer,
+                        paint * (1 - layer),
+                        out=layer,
+                        where=scene == color.as_bgr()[0],
                     )
         if coverage is not None and layer is not None:
-            # Antialiased edge pixels carry only part of the paint.
-            _mark_annotation_coverage(coverage, layer > 0, layer * (self.opacity / 255))
+            _mark_annotation_coverage(coverage, layer > 0, layer * self.opacity)
 
         cv2.addWeighted(overlay, self.opacity, scene, 1 - self.opacity, 0, dst=scene)
 

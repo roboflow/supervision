@@ -15,7 +15,10 @@ from supervision.config import (
     NATIVE_OBB_DATA_FIELD,
     ORIENTED_BOX_COORDINATES,
 )
-from supervision.detection.inference.adapters import _all_present_or_none
+from supervision.detection.inference.adapters import (
+    _PREDICTION_BOUNDS_FIELD,
+    _all_present_or_none,
+)
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
 from supervision.utils.internal import warn_deprecated
 
@@ -30,6 +33,9 @@ _NativeOBBResult = tuple[
 
 #: Centre-box keys the ordinary Inference parser reads from every prediction.
 _ORDINARY_BOX_FIELDS = ("x", "y", "width", "height")
+
+#: Prediction keys with a mask, which the ordinary parser decodes at the `image` size.
+_MASK_FIELDS = ("points", "rle", "rle_mask")
 
 
 def _is_native_obb_result(result: Mapping[str, Any]) -> bool:
@@ -335,27 +341,27 @@ def _parse_native_obb_result(result: dict[str, Any]) -> _NativeOBBResult:
     return bounds, confidence, class_id, tracker_id, data, metadata
 
 
-def _ordinary_box_from_obb(payload: Any) -> dict[str, float] | None:
-    """Return the ordinary centre box enclosing one `obb`, or `None` if unreadable.
+def _obb_bounds(payload: Any) -> npt.NDArray[np.float64] | None:
+    """Return the `[x_min, y_min, x_max, y_max]` bounds of one `obb`, or `None`.
 
     The `obb` is converted as leniently as `0.33.0` did, so numeric strings,
-    `decimal.Decimal`, booleans and a single nested tuple still give a box. A box
-    whose corners or enclosing width or height exceed the `float` range is
-    unreadable too.
+    `decimal.Decimal`, booleans and a single nested tuple still give bounds, and the
+    bounds are the ones `0.33.0` computed. A box whose corners exceed the `float`
+    range gets infinite bounds, which :class:`~supervision.detection.core.Detections`
+    rejects, as it did in `0.33.0`.
 
     Args:
         payload: The `obb` value of one prediction, `[cx, cy, width, height, theta]`.
 
     Returns:
-        The `x`, `y`, `width` and `height` the ordinary parser reads, centred on
-        the `obb` centre, or `None` when the `obb` gives no finite box.
+        The bounds enclosing the corners of the `obb`, or `None` when the `obb` is
+        not five finite numbers with positive sides.
 
     Example:
         ```pycon
-        >>> box = _ordinary_box_from_obb(["40", "30", "12", "20", "0"])
-        >>> box["x"], box["y"], box["width"], box["height"]
-        (40.0, 30.0, 12.0, 20.0)
-        >>> _ordinary_box_from_obb([40, 30, 0, 20, 0]) is None
+        >>> _obb_bounds(["40", "30", "12", "20", "0"]).tolist()
+        [34.0, 20.0, 46.0, 40.0]
+        >>> _obb_bounds([40, 30, 0, 20, 0]) is None
         True
 
         ```
@@ -366,63 +372,86 @@ def _ordinary_box_from_obb(payload: Any) -> dict[str, float] | None:
         return None
     if obb.shape != (1, 5) or not np.isfinite(obb).all() or np.any(obb[:, 2:4] <= 0):
         return None
-    # Huge but finite boxes can overflow their corners or extents. An overflowed
-    # corner makes its extent infinite or NaN, so checking the extents rejects both
-    # and the overflow itself need not be reported.
-    with np.errstate(over="ignore", invalid="ignore"):
+    # Corners of a huge box can overflow to infinity; `Detections` rejects such
+    # bounds, so the overflow itself need not be reported.
+    with np.errstate(over="ignore"):
         corners = _obb_corners(obb)[0]
-        width, height = corners.max(0) - corners.min(0)
-    if not np.isfinite((width, height)).all():
-        return None
-    # The centre comes from `obb` itself: halving the sum of the extrema would
-    # overflow for huge boxes whose extrema are finite.
-    return {
-        "x": float(obb[0, 0]),
-        "y": float(obb[0, 1]),
-        "width": float(width),
-        "height": float(height),
-    }
+    bounds: npt.NDArray[np.float64] = np.concatenate((corners.min(0), corners.max(0)))
+    return bounds
 
 
-def _with_ordinary_box(row: Any) -> Any:
-    """Return a row copy boxed by its `obb` bounds when it lacks an ordinary box.
-
-    Args:
-        row: One prediction of an Inference response.
-
-    Returns:
-        A copy of `row` with the `x`, `y`, `width` and `height` of the box enclosing
-        its `obb`, or `row` itself when it is not a mapping, has no `obb`, already
-        has all four keys, or its `obb` gives no finite box.
+def _has_ordinary_box(row: Mapping[str, Any]) -> bool:
+    """Tell whether the `x`, `y`, `width` and `height` of a row are finite numbers.
 
     Example:
         ```pycon
-        >>> row = {"obb": [40, 30, 12, 20, 0]}
-        >>> boxed = _with_ordinary_box(row)
-        >>> boxed["x"], boxed["y"], boxed["width"], boxed["height"]
-        (40.0, 30.0, 12.0, 20.0)
-        >>> row == {"obb": [40, 30, 12, 20, 0]}
+        >>> _has_ordinary_box({"x": 40, "y": 30, "width": 12, "height": 20.5})
         True
-        >>> _with_ordinary_box(boxed) is boxed
+        >>> _has_ordinary_box({"x": None, "y": 30, "width": 12, "height": 20})
+        False
+        >>> _has_ordinary_box({"x": "40", "y": 30, "width": 12, "height": 20})
+        False
+
+        ```
+    """
+    values = [row.get(field) for field in _ORDINARY_BOX_FIELDS]
+    if not all(_is_real_number(value) for value in values):
+        return False
+    try:
+        return bool(np.isfinite(np.asarray(values, dtype=np.float64)).all())
+    except OverflowError:
+        return False
+
+
+def _ordinary_fallback_row(row: Any, keep_masks: bool) -> Any:
+    """Return a copy of one row that the ordinary parser loads as `0.33.0` did.
+
+    A row without finite `x`, `y`, `width` and `height` takes the exact bounds of a
+    readable `obb`. Without `keep_masks` the copy drops its mask fields, since the
+    ordinary parser needs the response `image` to decode them.
+
+    Args:
+        row: One prediction of an Inference response.
+        keep_masks: Whether the copy keeps `points`, `rle` and `rle_mask`.
+
+    Returns:
+        The adjusted copy, or `row` itself when it is not a mapping.
+
+    Example:
+        ```pycon
+        >>> row = {"obb": [40, 30, 12, 20, 0], "points": []}
+        >>> fallback = _ordinary_fallback_row(row, keep_masks=False)
+        >>> sorted(fallback), fallback[_PREDICTION_BOUNDS_FIELD].tolist()
+        (['_supervision_bounds', 'obb'], [34.0, 20.0, 46.0, 40.0])
+        >>> row == {"obb": [40, 30, 12, 20, 0], "points": []}
         True
 
         ```
     """
-    if (
-        not isinstance(row, Mapping)
-        or "obb" not in row
-        or all(field in row for field in _ORDINARY_BOX_FIELDS)
-    ):
+    if not isinstance(row, Mapping):
         return row
-    box = _ordinary_box_from_obb(row["obb"])
-    return row if box is None else {**row, **box}
+    fallback = {
+        key: value
+        for key, value in row.items()
+        if keep_masks or key not in _MASK_FIELDS
+    }
+    if "obb" in row and not _has_ordinary_box(row):
+        bounds = _obb_bounds(row["obb"])
+        if bounds is not None:
+            # A centre box cannot represent every bound in floating point: the
+            # extent of a huge box can overflow, and the half extent of a small
+            # box far from the origin can round away.
+            fallback[_PREDICTION_BOUNDS_FIELD] = bounds
+    return fallback
 
 
 def _ordinary_fallback_result(result: dict[str, Any]) -> dict[str, Any]:
-    """Return a response copy whose box-less rows carry the box enclosing their `obb`.
+    """Return a response copy that the ordinary parser loads as `0.33.0` did natively.
 
-    Rows that already carry `x`, `y`, `width` and `height` keep them. The caller's
-    response is never modified.
+    Rows without a finite ordinary box take the bounds of their `obb`, and rows of a
+    response without `image` drop their masks; see
+    :func:`~supervision.detection.shapes.native_obb._ordinary_fallback_row`. The
+    caller's response is never modified.
 
     Args:
         result: Inference response that failed native oriented-box validation.
@@ -435,8 +464,8 @@ def _ordinary_fallback_result(result: dict[str, Any]) -> dict[str, Any]:
         ```pycon
         >>> response = {"predictions": [{"obb": [40, 30, 12, 20, 0]}]}
         >>> fallback = _ordinary_fallback_result(response)
-        >>> fallback["predictions"][0]["width"], fallback["predictions"][0]["height"]
-        (12.0, 20.0)
+        >>> fallback["predictions"][0][_PREDICTION_BOUNDS_FIELD].tolist()
+        [34.0, 20.0, 46.0, 40.0]
         >>> response == {"predictions": [{"obb": [40, 30, 12, 20, 0]}]}
         True
 
@@ -445,7 +474,11 @@ def _ordinary_fallback_result(result: dict[str, Any]) -> dict[str, Any]:
     rows = result.get("predictions")
     if not isinstance(rows, (list, tuple)):
         return result
-    return {**result, "predictions": [_with_ordinary_box(row) for row in rows]}
+    keep_masks = "image" in result
+    return {
+        **result,
+        "predictions": [_ordinary_fallback_row(row, keep_masks) for row in rows],
+    }
 
 
 def _try_parse_native_obb_result(
@@ -454,8 +487,9 @@ def _try_parse_native_obb_result(
     """Return native arrays, or `None` with the response for the ordinary parser.
 
     A response that fails native validation warns before the fallback. Its rows
-    without an ordinary box take the box enclosing their `obb`, so payloads that
-    `0.33.0` parsed natively still load.
+    without a finite ordinary box take the bounds of their `obb`, and without `image`
+    its rows load without masks, so payloads that `0.33.0` parsed natively still
+    load.
 
     Example:
         ```pycon

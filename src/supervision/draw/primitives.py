@@ -33,6 +33,7 @@ from supervision.image.conversion import (
     _annotation_coverage_for_copy,
     _draw_into_region,
     _draw_into_scene,
+    _gray_plane,
     _mark_annotation_coverage,
     _needs_contiguous_copy,
     _opencv_can_draw_into,
@@ -472,7 +473,7 @@ def _draw_shapes(
             destination = scene[y_min:y_max, x_min:x_max]
             original = destination.copy()
             patch = original.copy()
-            coverage = _annotation_coverage_for(destination)
+            coverage = _annotation_coverage_for(_gray_plane(destination))
             old_coverage = coverage.copy() if coverage is not None else None
             with _annotation_coverage_for_copy(destination, patch):
                 draw(patch, (x_min, y_min))
@@ -1403,11 +1404,12 @@ def draw_image(
 
     # Perform blending
     scene_roi = scene[rect_y : rect_y + rect_height, rect_x : rect_x + rect_width]
-    coverage = _annotation_coverage_for(scene_roi)
+    roi_plane = _gray_plane(scene_roi)
+    coverage = _annotation_coverage_for(roi_plane)
     if coverage is not None:
-        overlay_gray = _match_overlay_to_scene_channels(image_np[:, :, :3], scene_roi)
+        overlay_gray = _match_overlay_to_scene_channels(image_np[:, :, :3], roi_plane)
         _mark_annotation_coverage(
-            coverage, overlay_gray == scene_roi, alpha_scaled / 255
+            coverage, overlay_gray == roi_plane, alpha_scaled / 255
         )
     blended_roi = _blend_overlay(
         scene_roi, image_np, alpha_scaled, rect_width, rect_height

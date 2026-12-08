@@ -2,7 +2,7 @@ import base64
 import binascii
 import io
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any, Literal, cast, overload
 
 import numpy as np
@@ -25,6 +25,10 @@ from supervision.detection.shapes.converters import (
 from supervision.utils.internal import _to_numpy
 
 logger = logging.getLogger(__name__)
+
+#: Prediction key with exact ``[x_min, y_min, x_max, y_max]`` bounds, read instead of
+#: the centre box. Only the oriented-box fallback sets it, on its own row copies.
+_PREDICTION_BOUNDS_FIELD = "_supervision_bounds"
 
 
 def _full_image_xyxy(
@@ -218,6 +222,33 @@ def _image_height_width(roboflow_result: dict[str, Any]) -> tuple[int, int]:
     """
     image = roboflow_result["image"]
     return int(image["height"]), int(image["width"])
+
+
+def _prediction_xyxy(prediction: Mapping[str, Any]) -> list[Any]:
+    """Return the `[x_min, y_min, x_max, y_max]` box of one prediction.
+
+    The box comes from the prediction's centre `x` and `y` and its `width` and
+    `height`, unless the prediction carries exact bounds, which no centre box can
+    always represent in floating point.
+
+    Example:
+        ```pycon
+        >>> _prediction_xyxy({"x": 40, "y": 30, "width": 12, "height": 20})
+        [34.0, 20.0, 46.0, 40.0]
+        >>> _prediction_xyxy({_PREDICTION_BOUNDS_FIELD: [-1e308, 0.0, 1e308, 1.0]})
+        [-1e+308, 0.0, 1e+308, 1.0]
+
+        ```
+    """
+    if _PREDICTION_BOUNDS_FIELD in prediction:
+        return list(prediction[_PREDICTION_BOUNDS_FIELD])
+    x = prediction["x"]
+    y = prediction["y"]
+    width = prediction["width"]
+    height = prediction["height"]
+    x_min = x - width / 2
+    y_min = y - height / 2
+    return [x_min, y_min, x_min + width, y_min + height]
 
 
 def _all_present_or_none(
@@ -455,14 +486,7 @@ def process_roboflow_result(
     tracker_ids: list[int | None] = []
 
     for prediction in roboflow_result["predictions"]:
-        x = prediction["x"]
-        y = prediction["y"]
-        width = prediction["width"]
-        height = prediction["height"]
-        x_min = x - width / 2
-        y_min = y - height / 2
-        x_max = x_min + width
-        y_max = y_min + height
+        x_min, y_min, x_max, y_max = _prediction_xyxy(prediction)
 
         rle_data = _valid_rle_payload(prediction)
         mask: npt.NDArray[np.bool_] | None = None

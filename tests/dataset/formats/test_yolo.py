@@ -1,12 +1,13 @@
 import os
 import re
 import stat
+import sys
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import numpy as np
 import pytest
@@ -28,7 +29,7 @@ from supervision.dataset.formats.yolo import (
 )
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
-from supervision.io.file import read_yaml_file
+from supervision.io.file import _read_txt_lines, read_yaml_file
 from tests.dataset.formats.helpers import (
     interleaved_paths,
     list_files_in_order,
@@ -1238,6 +1239,14 @@ def test_detections_to_yolo_annotations_raises_for_non_integer_class_id() -> Non
 
 _BOX_LABEL = "0 0.5 0.5 0.4 0.4\n"
 
+#: A second box label, distinct from `_BOX_LABEL`.
+_SECOND_BOX_LABEL = "0 0.2 0.2 0.2 0.2\n"
+
+#: Windows refuses to remove a file that is open, so the race cannot happen there.
+_SKIP_OPEN_FILE_REMOVAL = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows cannot remove a file that is open"
+)
+
 
 def _write_labelled_images(
     root: Path,
@@ -1268,22 +1277,24 @@ def _keep_label_files(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
 def _change_second_label_after_read(
     monkeypatch: pytest.MonkeyPatch, labels: Path, relink_to_first: bool
 ) -> None:
-    """Remove `second.txt`, or relink it to `first.txt`, right after it is read."""
-    parsed_label_count = 0
+    """Give `second.txt` its own box, then remove or relink it right after reading.
 
-    def parse_after_change(**kwargs: Any) -> Detections:
-        """Change `second.txt` before its already-read lines are parsed."""
-        nonlocal parsed_label_count
-        parsed_label_count += 1
-        if parsed_label_count == 2:
+    The change lands between reading the lines and identifying the file, so a loader
+    that identified the label by its path would fail or take it for `first.txt`.
+    """
+    (labels / "second.txt").write_text(_SECOND_BOX_LABEL, encoding="utf-8")
+
+    def read_then_change(file: TextIO, skip_empty: bool = False) -> list[str]:
+        """Read the lines of `file`, then change `second.txt` while it is open."""
+        lines = _read_txt_lines(file, skip_empty=skip_empty)
+        if Path(file.name).name == "second.txt":
             (labels / "second.txt").unlink()
             if relink_to_first:
                 (labels / "second.txt").hardlink_to(labels / "first.txt")
-        return yolo_annotations_to_detections(**kwargs)
+        return lines
 
     monkeypatch.setattr(
-        "supervision.dataset.formats.yolo.yolo_annotations_to_detections",
-        parse_after_change,
+        "supervision.dataset.formats.yolo._read_txt_lines", read_then_change
     )
 
 
@@ -1380,19 +1391,23 @@ class TestSharedYoloLabels:
         ]
 
     @pytest.mark.parametrize(
-        "change_labels",
+        ("change_labels", "second_xyxy"),
         [
-            pytest.param(_keep_label_files, id="unchanged"),
+            pytest.param(_keep_label_files, [[30, 30, 70, 70]], id="unchanged"),
             pytest.param(
                 partial(_change_second_label_after_read, relink_to_first=False),
+                [[10, 10, 30, 30]],
                 id="second-removed-after-read",
+                marks=_SKIP_OPEN_FILE_REMOVAL,
             ),
             pytest.param(
                 partial(_change_second_label_after_read, relink_to_first=True),
+                [[10, 10, 30, 30]],
                 id="second-relinked-to-first-after-read",
+                marks=_SKIP_OPEN_FILE_REMOVAL,
             ),
-            pytest.param(_report_zero_inodes, id="zero-inode"),
-            pytest.param(_fail_fstat, id="status-unavailable"),
+            pytest.param(_report_zero_inodes, [[30, 30, 70, 70]], id="zero-inode"),
+            pytest.param(_fail_fstat, [[30, 30, 70, 70]], id="status-unavailable"),
         ],
     )
     def test_does_not_warn_for_distinct_label_files(
@@ -1401,6 +1416,7 @@ class TestSharedYoloLabels:
         monkeypatch: pytest.MonkeyPatch,
         recwarn: pytest.WarningsRecorder,
         change_labels: Callable[[pytest.MonkeyPatch, Path], None],
+        second_xyxy: list[list[int]],
     ) -> None:
         """Keep matching labels apart, even if changed after read or unidentifiable."""
         _write_labelled_images(
@@ -1412,11 +1428,14 @@ class TestSharedYoloLabels:
 
         dataset = _load_labelled_images(tmp_path)
 
+        images = tmp_path / "images"
         assert not recwarn
-        assert [len(annotation) for annotation in dataset.annotations.values()] == [
-            1,
-            1,
-        ]
+        np.testing.assert_allclose(
+            dataset.annotations[str(images / "first.jpg")].xyxy, [[30, 30, 70, 70]]
+        )
+        np.testing.assert_allclose(
+            dataset.annotations[str(images / "second.png")].xyxy, second_xyxy
+        )
 
     def test_warns_and_keeps_both_annotations(self, tmp_path: Path) -> None:
         """Warn when two images load one label file and keep their annotations."""

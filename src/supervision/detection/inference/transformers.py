@@ -32,9 +32,10 @@ def process_transformers_detection_result(
             'boxes' and 'scores', and optionally 'labels' and 'text_labels'.
         id2label: A dictionary mapping class IDs to labels,
             typically part of the `transformers` model configuration. When provided,
-            detections with numeric class IDs get class names. Zero-shot results take
-            names from `text_labels`, or from phrase `labels` when `text_labels` is
-            absent, and class-agnostic results get none.
+            detections with numeric class IDs get class names. Results with `labels`
+            take names from `text_labels` instead when it is present, or from phrase
+            `labels`. Results without `labels`, such as class-agnostic ones, get no
+            names, even with `text_labels`.
 
     Returns:
         Processed detection result including bounding boxes, confidence scores,
