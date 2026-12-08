@@ -102,8 +102,30 @@ jobs:
           name: codecov-umbrella
           fail_ci_if_error: false
 
+      - name: Minimize uv cache
+        run: uv cache prune --ci
+
+  docs-examples:
+    name: Documentation examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 📥 Checkout the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 🐍 Install uv and Python 3.13
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.13"
+          activate-environment: true
+          enable-cache: true # zizmor: ignore[cache-poisoning] -- Test-only workflow; publishing jobs do not restore this cache.
+
+      - name: 🚀 Install Packages
+        run: uv sync --frozen --group dev --extra metrics --extra coco
+
       - name: 📖 Run documentation examples
-        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13' && matrix.cv2 == 'none'
         # Pages are selected in [tool.phmdoctest] of pyproject.toml.
         run: |
           phmdoctest pyproject.toml
@@ -234,21 +256,21 @@ jobs:
   testing-guardian:
     timeout-minutes: 5
     runs-on: ubuntu-latest
-    needs: [run-tests, minimum-numpy, with-torch, clean-wheel]
+    needs: [run-tests, docs-examples, minimum-numpy, with-torch, clean-wheel]
     if: always()
     steps:
       - name: 📋 Display test result
-        run: echo "tests=${{ needs.run-tests.result }}, minimum-numpy=${{ needs.minimum-numpy.result }}, with-torch=${{ needs.with-torch.result }}, clean-wheel=${{ needs.clean-wheel.result }}"
+        run: echo "tests=${{ needs.run-tests.result }}, docs-examples=${{ needs.docs-examples.result }}, minimum-numpy=${{ needs.minimum-numpy.result }}, with-torch=${{ needs.with-torch.result }}, clean-wheel=${{ needs.clean-wheel.result }}"
       - name: ❌ Fail guardian on test failure
-        if: needs.run-tests.result == 'failure' || needs.minimum-numpy.result == 'failure' || needs.with-torch.result == 'failure' || needs.clean-wheel.result == 'failure'
+        if: needs.run-tests.result == 'failure' || needs.docs-examples.result == 'failure' || needs.minimum-numpy.result == 'failure' || needs.with-torch.result == 'failure' || needs.clean-wheel.result == 'failure'
         run: exit 1
       # Ensure that cancelled or skipped test runs still cause this guardian job to fail,
       # using an explicit exit code instead of relying on timeout behavior.
       - name: ⚠️ cancelled or skipped...
-        if: contains(fromJSON('["cancelled", "skipped"]'), needs.run-tests.result) || contains(fromJSON('["cancelled", "skipped"]'), needs.minimum-numpy.result) || contains(fromJSON('["cancelled", "skipped"]'), needs.with-torch.result) || contains(fromJSON('["cancelled", "skipped"]'), needs.clean-wheel.result)
+        if: contains(fromJSON('["cancelled", "skipped"]'), needs.run-tests.result) || contains(fromJSON('["cancelled", "skipped"]'), needs.docs-examples.result) || contains(fromJSON('["cancelled", "skipped"]'), needs.minimum-numpy.result) || contains(fromJSON('["cancelled", "skipped"]'), needs.with-torch.result) || contains(fromJSON('["cancelled", "skipped"]'), needs.clean-wheel.result)
         run: |
           echo "A required test job was cancelled or skipped; failing explicitly."
           exit 1
       - name: ✅ tests succeeded
-        if: needs.run-tests.result == 'success' && needs.minimum-numpy.result == 'success' && needs.with-torch.result == 'success' && needs.clean-wheel.result == 'success'
+        if: needs.run-tests.result == 'success' && needs.docs-examples.result == 'success' && needs.minimum-numpy.result == 'success' && needs.with-torch.result == 'success' && needs.clean-wheel.result == 'success'
         run: echo "All tests completed successfully."
