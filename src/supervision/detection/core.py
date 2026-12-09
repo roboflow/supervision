@@ -99,6 +99,7 @@ from supervision.detection.shapes.boxes import (
 from supervision.detection.shapes.compact_mask import CompactMask, _compact_mask_union
 from supervision.detection.shapes.converters import (
     MIN_POLYGON_POINT_COUNT,
+    _finite_vertices_to_int32,
     mask_to_xyxy,
     polygon_to_mask,
     rle_to_mask,
@@ -1288,7 +1289,13 @@ class Detections:
 
                 full_mask: npt.NDArray[np.bool_] = np.zeros((height, width), dtype=bool)
                 for poly in pred_masks:
-                    polygon = np.array(poly, dtype=np.int32)
+                    # Clip finite vertices; other input keeps the plain int32 cast.
+                    clipped = _finite_vertices_to_int32(np.asarray(poly))
+                    polygon = (
+                        clipped
+                        if clipped is not None
+                        else np.array(poly, dtype=np.int32)
+                    )
                     if polygon.ndim != 2 or polygon.shape[0] < MIN_POLYGON_POINT_COUNT:
                         if polygon.ndim == 2 and polygon.shape[1] == 2:
                             if polygon.shape[0] == 1:
