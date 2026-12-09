@@ -1,11 +1,21 @@
 ---
 description: Release notes for video, images and utilities in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-06
+date_modified: 2026-12-09
 ---
 
 # Changelog: Video, images and utilities
 
 Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs and examples. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+
+### 0.33.1
+
+- **Changed**: Without OpenCV, a long, thin, filtered, non-interlaced 16-bit RGB or RGBA PNG (one side under 256 pixels, width plus height above 16,385) read with `cv2.IMREAD_UNCHANGED` (`-1`) now decodes at 8 bits instead of 16, so it returns `uint8` rather than `uint16` and transparency keyed to a 16-bit RGB value can be lost; OpenCV keeps 16 bits for the same read. `sv.draw_image` and `sv.IconAnnotator` read image files this way, so their output pixels for such a PNG can differ too. Other non-interlaced 16-bit color PNGs that the built-in PNG reader accepts keep full precision with `cv2.IMREAD_UNCHANGED`. The default color flag returns 8 bits with either backend. Keeping 16 bits for such images could take seconds each. ([#3181](https://github.com/roboflow/supervision/pull/3181))
+- **Changed**: Type checkers now see `sv.load_image_from_url` return `npt.NDArray[Any]` instead of `npt.NDArray[np.uint8]` when `cv_imread_flags` is passed, because a flag such as `cv2.IMREAD_UNCHANGED` can return `uint16`. Calls without the flag keep `npt.NDArray[np.uint8]`. Only the type annotations change here. ([#3185](https://github.com/roboflow/supervision/pull/3185), [#3205](https://github.com/roboflow/supervision/pull/3205))
+- **Changed**: Deprecation warnings for module paths moved in `0.33.0`, such as `supervision.utils.file` or `supervision.detection.vlm`, now name the module to import from. ([#3183](https://github.com/roboflow/supervision/pull/3183))
+- **Fixed**: Image helpers and grayscale Pillow annotators now accept mode `La` (grayscale with premultiplied alpha), including `RichLabelAnnotator`; matching-luminance annotations remain visible, composited at their opacity over the pixel's alpha, while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with `sv.mark_annotation_coverage`, also on an `(H, W, 1)` view of the scene. ([#3122](https://github.com/roboflow/supervision/pull/3122), [#3205](https://github.com/roboflow/supervision/pull/3205))
+- **Fixed**: `sv.VideoSink.write_frame` now raises `ValueError` when a frame's shape does not match the sink's `video_info`, and `sv.process_video` reports it as a `RuntimeError`. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. ([#3161](https://github.com/roboflow/supervision/pull/3161))
+- **Fixed**: `sv.process_video` raises `ValueError` when the input and output paths refer to the same file, preserving the source video. ([#3165](https://github.com/roboflow/supervision/pull/3165))
+- **Fixed**: `sv.JSONSink` keeps every item of `list` and `tuple` subclasses whose slicing differs from iteration when it replaces `NaN` or infinite values with `null`. Items before the first replaced value could be lost. ([#3182](https://github.com/roboflow/supervision/pull/3182), [#3205](https://github.com/roboflow/supervision/pull/3205))
 
 ### 0.33.0
 
