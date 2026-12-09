@@ -1141,6 +1141,26 @@ class TestComparisonAnnotator:
         )
         assert np.array_equal(test_image, result)
 
+    def test_annotate_draws_legend_with_no_detections(self) -> None:
+        """The legend is drawn as usual when neither set has a detection."""
+        scene = np.zeros((200, 400, 3), dtype=np.uint8)
+        annotator = ComparisonAnnotator(label_1="first", label_2="second")
+        corner_detection = _create_detections(xyxy=[[380, 180, 390, 190]])
+        expected = annotator.annotate(
+            scene=scene.copy(),
+            detections_1=corner_detection,
+            detections_2=Detections.empty(),
+        )
+
+        result = annotator.annotate(
+            scene=scene.copy(),
+            detections_1=Detections.empty(),
+            detections_2=Detections.empty(),
+        )
+
+        assert np.any(expected[:150] != 0)
+        assert np.array_equal(result[:150], expected[:150])
+
     def test_annotate_with_single_detection_each(self) -> None:
         """Test that annotate method correctly compares two detections."""
         image = np.ones((100, 100, 3), dtype=np.uint8) * 255

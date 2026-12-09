@@ -4306,6 +4306,9 @@ class ComparisonAnnotator:
         if not isinstance(scene, np.ndarray):
             return scene
         if detections_1.is_empty() and detections_2.is_empty():
+            # Nothing to compare, but the legend stays, so it does not drop out of
+            # video frames where neither set has a detection.
+            self._draw_labels(scene)
             return scene
 
         use_obb = self._use_obb(detections_1, detections_2)
