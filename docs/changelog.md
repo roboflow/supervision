@@ -19,6 +19,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.oriented_box_iou_batch` and `sv.mask_iou_batch`, including with `sv.CompactMask` inputs, now accept `overlap_metric` as a case-insensitive name such as `"ios"`, as `sv.box_iou_batch` and `Detections.with_nms` already do. Before, every string, even `"IOS"`, raised `ValueError: overlap_metric IOS is not supported, only 'IOU' and 'IOS' are supported`. An unknown name now raises the same `ValueError` as in `sv.box_iou_batch`. ([#3192](https://github.com/roboflow/supervision/pull/3192))
 
+- **Detections**: `sv.InferenceSlicer` now filters detections without `class_id`, such as `sv.Detections.from_easyocr` results, class-agnostically with `NON_MAX_SUPPRESSION` or `NON_MAX_MERGE`. For nonempty detections, both filters still require `confidence`, and nonempty slices must consistently provide or omit `class_id`. Detections with `class_id` are still filtered per class. ([#3191](https://github.com/roboflow/supervision/pull/3191))
+
 ## Releases
 
 Each release links to its GitHub release page.
