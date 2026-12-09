@@ -3711,7 +3711,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 <h2 id="unreleased">Unreleased<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Datasets and metrics</strong>: <code>ClassificationDataset.as_folder_structure</code> requires class labels to be single path components, rejecting nested labels even when they remain within the output directory. It also rejects destinations that resolve outside the output directory, including paths redirected by symlinks. (<a href="https://github.com/roboflow/supervision/pull/3202">#3202</a>)</li>
+<li>
+<p><strong>Masks and key points</strong>: <code>sv.Detections.from_semantic_segmentation</code> now converts Pillow's <code>OSError</code> and <code>SyntaxError</code> during PNG pixel decoding to a descriptive <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3211">#3211</a>)</p>
+</li>
+<li>
+<p><strong>Datasets and metrics</strong>: <code>ClassificationDataset.as_folder_structure</code> requires class labels to be single path components, rejecting nested labels even when they remain within the output directory. It also rejects destinations that resolve outside the output directory, including paths redirected by symlinks. (<a href="https://github.com/roboflow/supervision/pull/3202">#3202</a>)</p>
+</li>
 </ul>
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
@@ -3866,7 +3871,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 17:50:09 UTC">December 9, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 18:35:53 UTC">December 9, 2026</span>
   </span>
 
     
@@ -3894,9 +3899,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/nirlep1204" class="md-author" title="@nirlep1204">
+        <a href="https://github.com/LogicShao" class="md-author" title="@LogicShao">
           
-          <img src="https://avatars.githubusercontent.com/u/269190396?v=4&size=72" alt="nirlep1204">
+          <img src="https://avatars.githubusercontent.com/u/87092848?v=4&size=72" alt="LogicShao">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -3904,21 +3909,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/nirlep1204" class="md-author" title="@nirlep1204">
+          
+          <img src="https://avatars.githubusercontent.com/u/269190396?v=4&size=72" alt="nirlep1204">
+        </a>
+      
         <a href="https://github.com/tongwentao" class="md-author" title="@tongwentao">
           
           <img src="https://avatars.githubusercontent.com/u/51501406?v=4&size=72" alt="tongwentao">
-        </a>
-      
-        <a href="https://github.com/prabaljainn" class="md-author" title="@prabaljainn">
-          
-          <img src="https://avatars.githubusercontent.com/u/62801988?v=4&size=72" alt="prabaljainn">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog.md" class="md-author md-author--more">
-            +27
+            +28
           </a>
         
       
