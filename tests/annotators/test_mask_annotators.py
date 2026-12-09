@@ -454,6 +454,25 @@ class TestMaskAnnotator:
         # then
         assert np.array_equal(result, expected)
 
+    def test_bgra_clipped_crop_without_visible_mask_keeps_scene(self) -> None:
+        """A compact crop whose only pixel lies off the scene leaves BGRA unchanged."""
+        dense = np.zeros((1, 10, 10), dtype=bool)
+        dense[0, 9, 9] = True
+        compact = CompactMask.from_dense(
+            dense, np.array([[0.0, 0.0, 9.0, 9.0]]), image_shape=(10, 10)
+        )
+        clipped = CompactMask(
+            compact._rles, compact._crop_shapes, compact._offsets, (5, 5)
+        )
+        detections = Detections(
+            xyxy=np.array([[0.0, 0.0, 9.0, 9.0]]), mask=clipped, class_id=np.array([0])
+        )
+        scene = np.full((5, 5, 4), 100, dtype=np.uint8)
+
+        result = MaskAnnotator().annotate(scene=scene.copy(), detections=detections)
+
+        assert np.array_equal(result, scene)
+
     def test_bgra_composites_covered_pixels_once(self) -> None:
         """Equal-area overlap keeps the first mask once; hidden pixels keep bytes."""
         # given

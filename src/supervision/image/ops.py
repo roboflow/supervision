@@ -232,6 +232,9 @@ def _composite_masked_over_bgra(
         ```
     """
     covered = np.count_nonzero(mask)
+    if covered == 0:
+        # Nothing to composite, and OpenCV 5.0 returns None for empty pixel sets.
+        return
     if (
         covered >= _MASKED_COMPOSITE_COVERAGE * mask.size
         or not _composites_pixel_by_pixel(scene, opacity)
