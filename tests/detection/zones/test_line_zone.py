@@ -1568,6 +1568,16 @@ class TestLineZoneUnconfirmedTracks:
     Regression tests for #2578.
     """
 
+    def test_fractional_ids_do_not_count_a_crossing_in_one_frame(self) -> None:
+        """Two fractional IDs on opposite sides yield no crossings in one frame."""
+        zone = LineZone(start=Point(0, 100), end=Point(200, 100))
+        boxes = np.array([[10, 50, 20, 60], [50, 150, 60, 160]], dtype=float)
+        detections = Detections(xyxy=boxes, tracker_id=np.array([3.2, 3.7]))
+
+        zone.trigger(detections)
+
+        assert (zone.in_count, zone.out_count) == (0, 0)
+
     def test_ignores_unconfirmed_objects_trade_sides(self) -> None:
         """Two -1 objects swapping sides every frame produce no crossings."""
         line_zone = LineZone(start=Point(0, 0), end=Point(10, 0))

@@ -8,7 +8,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
-from supervision.detection.zones._track_ids import _first_confirmed_rows
+from supervision.detection.zones._track_ids import _first_confirmed_rows, _integral_keys
 
 
 class TestFirstConfirmedRows:
@@ -75,20 +75,17 @@ class TestFirstConfirmedRows:
 
     @pytest.mark.parametrize(
         "tracker_id",
-        [
-            pytest.param(
-                np.array([1.0, np.nan, -1.0]), id="contract-pending-nan-unmasked"
-            )
-        ],
+        [pytest.param(np.array([1.0, np.nan, -1.0]), id="nan-excluded")],
     )
-    def test_nan_remains_outside_negative_id_mask(
+    def test_nan_is_excluded_from_validated_rows(
         self, tracker_id: npt.NDArray[np.float64]
     ) -> None:
-        """Pin the current selection of a NaN row by the negative-ID mask."""
-        row_indices = np.array([0, 1], dtype=np.intp)
-        unconfirmed_mask = np.array([False, False, True])
+        """Validated row selection excludes both NaN and negative tracker IDs."""
+        row_indices = np.array([0], dtype=np.intp)
+        unconfirmed_mask = np.array([False, True, True])
+        keys, usable = _integral_keys(tracker_id, len(tracker_id), allow_negative=False)
 
-        rows, unconfirmed = _first_confirmed_rows(tracker_id)
+        rows, unconfirmed = _first_confirmed_rows(keys, unconfirmed=~usable)
 
         np.testing.assert_array_equal(rows, row_indices)
         np.testing.assert_array_equal(unconfirmed, unconfirmed_mask)
