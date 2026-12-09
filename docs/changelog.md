@@ -61,6 +61,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Annotators**: `sv.LabelAnnotator` and `sv.RichLabelAnnotator` with `max_line_length` set now split a label into lines at the same line boundaries as `str.splitlines`, as they already did without it. A label ending in a newline no longer gets an extra blank line in its box, and a carriage return no longer stays inside a line as a raw character. ([#3200](https://github.com/roboflow/supervision/pull/3200))
 
+- **Datasets and metrics**: `sv.metrics.Precision`, `sv.metrics.Recall`, `sv.metrics.F1Score` and `sv.metrics.MeanAverageRecall` now accept an empty prediction without `class_id`, such as `sv.Detections(xyxy=np.empty((0, 4)))` for an image in which the model found nothing, and count that image's nonignored targets as missed, as `sv.metrics.MeanAveragePrecision` already does. Before, when the image had nonignored targets, `compute()` raised a `ValueError` saying that the metric requires `class_id` on both predictions and targets. Nonempty predictions without `class_id` are handled as before. ([#3225](https://github.com/roboflow/supervision/pull/3225))
+
 ## Releases
 
 Each release links to its GitHub release page.
