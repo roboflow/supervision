@@ -1126,7 +1126,7 @@ class ColorAnnotator(BaseAnnotator):
 def _blend_halo_pixels(
     scene: npt.NDArray[Any],
     color: npt.NDArray[np.uint8],
-    alpha: npt.NDArray[np.float64],
+    alpha: "npt.NDArray[np.floating[Any]]",
 ) -> None:
     """Blend a halo into a scene that is not uint8, in its own dtype.
 
