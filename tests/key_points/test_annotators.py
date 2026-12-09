@@ -200,6 +200,13 @@ class TestEdgeAnnotator:
                 [(1, 2), (2, 3)],
                 id="all-non-finite-multi-detection",
             ),
+            pytest.param(
+                _float32_key_points(
+                    [[[10.0 + 4 * i, 10.0 + 4 * i] for i in range(17)]]
+                ),
+                [],
+                id="empty-edges-skip-skeleton-lookup",
+            ),
         ],
     )
     def test_edge_without_drawable_endpoints_leaves_scene_unchanged(
@@ -208,7 +215,7 @@ class TestEdgeAnnotator:
         key_points: sv.KeyPoints,
         edges: list[tuple[int, int]],
     ) -> None:
-        """Edges with hidden or non-finite endpoints are skipped without raising."""
+        """Hidden or non-finite endpoints, or no edges at all, draw nothing."""
         annotator = sv.EdgeAnnotator(edges=edges)
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert np.array_equal(result, scene)

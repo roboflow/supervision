@@ -14,19 +14,24 @@ An image classification model scores a whole image against a set of classes, suc
 
 ## Load a Result
 
-Open the image, then load the model's result.
+Prepare the image, then load the model's result.
+
+<!--phmdoctest-share-names-->
 
 ```python
 import supervision as sv
 from PIL import Image
 
-pil_image = Image.open("<SRC_IMAGE_PATH>").convert("RGB")
+# To use a file instead, open it with Image.open(...).convert("RGB").
+pil_image = Image.new("RGB", (320, 240))
 image = sv.pillow_to_cv2(pil_image)
 ```
 
 ### Ultralytics
 
 Ultralytics classification models return class probabilities and class names respectively in the forms `Results.probs` and and `Results.names`. Use `sv.Classifications.from_ultralytics` to read the probabilities.
+
+<!--phmdoctest-skip-->
 
 ```python
 from ultralytics import YOLO
@@ -41,6 +46,8 @@ class_names = result.names
 ### timm
 
 timm models return raw logits. Use `sv.Classifications.from_timm` to apply softmax to logits so confidence scores sum to 1.
+
+<!--phmdoctest-skip-->
 
 ```python
 import timm
@@ -63,6 +70,8 @@ class_names = model.pretrained_cfg["label_names"]
 
 CLIP scores an image against text prompts, with prompts being class names. Much like `from_timm`, use `sv.Classifications.from_clip` to apply softmax to image logits.
 
+<!--phmdoctest-skip-->
+
 ```python
 import clip
 import torch
@@ -82,6 +91,8 @@ classifications = sv.Classifications.from_clip(logits_per_image)
 
 For a model without a connector, you need to pass one score per class as a NumPy array.
 
+<!--phmdoctest-share-names-->
+
 ```python
 import numpy as np
 
@@ -94,6 +105,8 @@ classifications = sv.Classifications(class_id=np.arange(len(scores)), confidence
 ## Read Top Classes
 
 The get `Classifications.get_top_k` method returns the `k` most confident class ids alongside their corresponding confidence scores, highest first. You may use a for loop to look up each name by its id.
+
+<!--phmdoctest-share-names-->
 
 ```python
 class_ids, confidences = classifications.get_top_k(3)
@@ -122,10 +135,19 @@ annotated_image = sv.draw_text(
 
 `ClassificationDataset` reads a dataset stored as one folder per class. The `from_folder_structure()` function uses folder names as class names in sorted order. It loads images only when they are read.
 
+<!--phmdoctest-share-names-->
+
 ```python
-ds = sv.ClassificationDataset.from_folder_structure(
-    root_directory_path="<DATASET_DIR_PATH>"
-)
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+dataset_directory = TemporaryDirectory()
+root = Path(dataset_directory.name)
+for class_name in ("cat", "dog"):
+    (root / class_name).mkdir()
+    pil_image.save(root / class_name / "example.png")
+
+ds = sv.ClassificationDataset.from_folder_structure(root_directory_path=str(root))
 
 for image_path, image, annotation in ds:
     print(image_path, ds.classes[annotation.class_id[0]])
@@ -140,13 +162,18 @@ The `split()` function divides images at random, so two parts can hold different
 ```python
 ds_train, ds_test = ds.split(split_ratio=0.8, random_state=42)
 
-ds_train.as_folder_structure(root_directory_path="<TRAIN_DIR_PATH>")
-ds_test.as_folder_structure(root_directory_path="<TEST_DIR_PATH>")
+# A temporary directory keeps this example runnable and is deleted on exit;
+# replace it with a real directory such as `"datasets/classification"` to keep the files.
+with TemporaryDirectory() as split_directory:
+    ds_train.as_folder_structure(root_directory_path=f"{split_directory}/train")
+    ds_test.as_folder_structure(root_directory_path=f"{split_directory}/test")
 ```
 
 ## Sort Images by Predicted Class
 
 `as_folder_structure` files an image under its most confident class when the annotation has confidences. Build a dataset from predictions to sort unlabeled images into class folders. A folder is created for every class, including classes to which no image was assigned. This example uses `model` from the **Ultralytics** tab.
+
+<!--phmdoctest-skip-->
 
 ```python
 image_paths = sv.list_files_with_extensions(
