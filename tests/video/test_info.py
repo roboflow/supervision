@@ -112,16 +112,42 @@ class TestVideoInfoFrameRate:
         assert count == 4
         assert count / fps == pytest.approx(1.132, abs=0.01)
 
-    def test_short_variable_rate_keeps_decoded_duration(self, tmp_path: Path) -> None:
-        """Frame count over fps spans the decoded duration, last frame included."""
-        source_path = str(tmp_path / "short-variable.webm")
-        write_browser_recorded_webm(source_path, frame_count=4, gap_after=2)
+    @pytest.mark.parametrize(
+        ("frame_count", "gap_after", "fps"),
+        [
+            pytest.param(4, 2, 3.534, id="four-frames-with-pause"),
+            pytest.param(4, None, 30.30, id="four-frames"),
+            pytest.param(20, None, 29.85, id="twenty-frames"),
+        ],
+    )
+    def test_short_browser_webm_reports_its_frames(
+        self, tmp_path: Path, frame_count: int, gap_after: int | None, fps: float
+    ) -> None:
+        """A short browser WebM reports its real frame count and timestamp rate."""
+        source_path = str(tmp_path / "short.webm")
+        write_browser_recorded_webm(
+            source_path, frame_count=frame_count, gap_after=gap_after
+        )
 
         video_info = VideoInfo.from_video_path(source_path)
 
-        assert video_info.total_frames is not None
-        duration = video_info.total_frames / video_info.fps
-        assert duration == pytest.approx(1.132, abs=0.01)
+        assert video_info.total_frames == frame_count
+        assert video_info.fps == pytest.approx(fps, rel=0.01)
+
+    def test_short_constant_rate_video_keeps_metadata(self, tmp_path: Path) -> None:
+        """A short video whose timestamps agree keeps the metadata values exactly."""
+        video_path = str(tmp_path / "short.mp4")
+        writer = cv2.VideoWriter(
+            video_path, cv2.VideoWriter_fourcc(*"mp4v"), 25, (64, 48)
+        )
+        for _ in range(10):
+            writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
+        writer.release()
+
+        video_info = VideoInfo.from_video_path(video_path)
+
+        assert video_info.fps == 25.0
+        assert video_info.total_frames == 10
 
     def test_longer_audio_does_not_inflate_video_frame_count(
         self, tmp_path: Path

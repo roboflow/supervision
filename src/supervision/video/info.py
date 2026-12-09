@@ -13,13 +13,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from supervision import _cv2 as cv2
-from supervision._cv2._video import _timed_frame_rate
+from supervision._cv2._video import _packet_timing, _timed_frame_rate
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
 
 _MAX_PLAUSIBLE_FPS = 240.0
 _FPS_SAMPLE_INTERVALS = 30
+# FFmpeg estimates the rate of a file without one from its first frames, so a short
+# browser WebM gets a plausible but wrong rate, and Matroska stores no frame count.
+_MAX_SHORT_VIDEO_FRAMES = 2 * (_FPS_SAMPLE_INTERVALS + 2)
 
 
 def _measure_fps(video: cv2.VideoCapture) -> float | None:
@@ -159,6 +162,13 @@ class VideoInfo:
                     if total_frames > 0:
                         total_frames = round(total_frames * measured_fps / fps)
                     fps = measured_fps
+        elif 0 < total_frames <= _MAX_SHORT_VIDEO_FRAMES:
+            # Counting the packets of a short video is cheap. A count that differs
+            # from the metadata means its rate was estimated, so use the timestamps;
+            # otherwise the metadata values are kept exactly.
+            timing = _packet_timing(video_path, max_packets=_MAX_SHORT_VIDEO_FRAMES)
+            if timing is not None and timing[1] != total_frames:
+                fps, total_frames = timing
         video.release()
         return VideoInfo(width, height, fps, total_frames)
 
