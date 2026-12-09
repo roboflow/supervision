@@ -1,5 +1,6 @@
 """Tests for mask and polygon annotators, including BGRA/single-channel paths."""
 
+import tracemalloc
 from collections.abc import Callable
 from functools import partial
 from typing import Any, NoReturn
@@ -36,6 +37,7 @@ from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.draw.color import Color
+from supervision.image.ops import _composite_over_bgra, _opacity_alpha
 from tests.helpers import _create_detections, assert_image_mostly_same
 
 
@@ -320,6 +322,100 @@ class TestMaskAnnotator:
             result_roi[roi_mask].astype(np.int16) - ref_blend[roi_mask].astype(np.int16)
         )
         assert np.all(diff <= 1), f"Max pixel diff: {diff.max()}"
+
+    @pytest.mark.parametrize(
+        "side",
+        [
+            pytest.param(5, id="sparse"),
+            pytest.param(31, id="exactly-quarter"),
+            pytest.param(40, id="crowded"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "opacity",
+        [
+            pytest.param(0.5, id="half"),
+            pytest.param(np.float64(0.37), id="numpy-scalar"),
+            pytest.param(1.0, id="opaque"),
+            pytest.param(0.0, id="transparent"),
+            pytest.param(float("nan"), id="nan"),
+        ],
+    )
+    @pytest.mark.parametrize("flip", [False, True], ids=["contiguous", "flipped"])
+    def test_bgra_matches_whole_region_composite(
+        self, side: int, opacity: float, flip: bool
+    ) -> None:
+        """BGRA output equals compositing the whole mask region at any coverage."""
+        # given
+        rng = np.random.default_rng(3)
+        frame = rng.integers(0, 256, (62, 80, 4), dtype=np.uint8)
+        frame[..., 3] = rng.choice([0, 7, 128, 255], (62, 80))
+        scene = frame[:, ::-1] if flip else frame
+        masks = np.zeros((2, 62, 80), dtype=bool)
+        masks[0, :side, :side] = True
+        masks[1, 62 - side :, 80 - side :] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, side - 1, side - 1], [80 - side, 62 - side, 79, 61]]),
+            mask=masks,
+            class_id=np.array([0, 0]),
+        )
+        union = masks[0] | masks[1]
+        alpha = _opacity_alpha(union.shape, opacity, where=union)
+        overlay = np.zeros((62, 80, 3), dtype=np.uint8)
+        annotator = MaskAnnotator(color=Color.RED, opacity=opacity)
+        overlay[union] = Color.RED.as_bgr()
+        expected = _composite_over_bgra(scene.copy(), overlay, alpha)
+
+        # when
+        result = annotator.annotate(scene.copy(), detections)
+
+        # then
+        assert np.array_equal(result, expected)
+
+    def test_bgra_composites_covered_pixel(self) -> None:
+        """A half-opaque red mask over a translucent gray pixel gives known BGRA."""
+        # given
+        scene = np.full((40, 40, 4), 200, dtype=np.uint8)
+        masks = np.zeros((2, 40, 40), dtype=bool)
+        masks[0, 0, 0] = True
+        masks[1, 39, 39] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, 0, 0], [39, 39, 39, 39]], dtype=float),
+            mask=masks,
+            class_id=np.array([0, 0]),
+        )
+
+        # when
+        result = MaskAnnotator(color=Color.RED, opacity=0.5).annotate(scene, detections)
+
+        # then
+        assert result[0, 0].tolist() == [88, 88, 231, 228]
+        assert result[20, 20].tolist() == [200, 200, 200, 200]
+
+    def test_bgra_sparse_masks_stay_within_memory_budget(self) -> None:
+        """Masks spread over a BGRA frame keep float temporaries to their pixels."""
+        # given
+        scene = np.zeros((1080, 1920, 4), dtype=np.uint8)
+        masks = np.zeros((2, 1080, 1920), dtype=bool)
+        masks[0, :60, :90] = True
+        masks[1, -60:, -90:] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, 89, 59], [1830, 1020, 1919, 1079]], dtype=float),
+            mask=masks,
+            class_id=np.array([0, 1]),
+        )
+        annotator = MaskAnnotator()
+
+        # when
+        tracemalloc.start()
+        annotator.annotate(scene, detections)
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+
+        # then
+        # the BGRA copy of the region and its mask union take about 10 MiB; the
+        # float temporaries of compositing the whole region took about 85 MiB more
+        assert peak < 20 * 2**20
 
 
 class TestPolygonAnnotator:

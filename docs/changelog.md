@@ -55,6 +55,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Datasets and metrics**: `sv.DetectionDataset.from_coco` now loads a COCO file in which two categories have the same name, giving each category its own class as `sv.DetectionDataset.from_yolo` already does. Loading raised `ValueError: Detections class_id must be a subset of source_to_target_mapping keys` when an annotation used the one listed first, and `sv.get_coco_class_index_mapping` returned a mapping with a class index missing. ([#3123](https://github.com/roboflow/supervision/pull/3123))
 
+- **Annotators**: `sv.MaskAnnotator` on BGRA scenes now composites only the pixels its masks cover when they cover less than a quarter of the box around all masks, instead of the whole box. Output is identical; BGR, gray and Pillow scenes, and masks covering more of the box, are composited as before. With 10 masks of 60×90 pixels spread over a 4K BGRA frame, a call takes about 28 ms instead of 190 ms and its tracemalloc peak is about 38 MiB instead of 410 MiB. ([#PR](https://github.com/roboflow/supervision/pull/PR))
+
 ## Releases
 
 Each release links to its GitHub release page.

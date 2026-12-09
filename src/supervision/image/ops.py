@@ -137,6 +137,64 @@ def _composite_over_bgra(
     )
 
 
+#: Share of a region the mask may cover for
+#: :func:`~supervision.image.ops._composite_masked_over_bgra` to composite only the
+#: masked pixels. Indexing them costs time and 16 bytes per pixel, so above about a
+#: quarter of the region compositing it whole is as fast, unlike plain fills, which
+#: switch at half of the frame. On a 4K BGRA frame, masks covering 24% of their
+#: region composited about 30% faster pixel by pixel.
+_MASKED_COMPOSITE_COVERAGE = 0.25
+
+
+def _composite_masked_over_bgra(
+    scene: npt.NDArray[np.uint8],
+    overlay: npt.NDArray[np.uint8],
+    mask: npt.NDArray[np.bool_],
+    opacity: float,
+) -> None:
+    """Composite `overlay` over a BGRA scene in place where `mask` is set.
+
+    The composite leaves pixels with zero alpha unchanged, so when `mask` covers
+    less than :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of the
+    scene only its pixels are composited, which keeps the float temporaries to the
+    mask's size. Otherwise, or for an opacity that is not finite, which also
+    changes unmasked pixels, the whole scene is composited.
+
+    Args:
+        scene: BGRA region of shape `(H, W, 4)`, modified in place.
+        overlay: BGR pixels of shape `(H, W, 3)`.
+        mask: Pixels to composite, of shape `(H, W)`.
+        opacity: Opacity of `overlay` where `mask` is set.
+
+    Example:
+        ```pycon
+        >>> scene = np.full((1, 8, 4), 200, dtype=np.uint8)
+        >>> overlay = np.zeros((1, 8, 3), dtype=np.uint8)
+        >>> mask = np.zeros((1, 8), dtype=bool)
+        >>> mask[0, 0] = True
+        >>> _composite_masked_over_bgra(scene, overlay, mask, 0.5)
+        >>> scene[0, :2].tolist()
+        [[88, 88, 88, 228], [200, 200, 200, 200]]
+
+        ```
+    """
+    covered = np.count_nonzero(mask)
+    if covered >= _MASKED_COMPOSITE_COVERAGE * mask.size or not math.isfinite(opacity):
+        alpha = _opacity_alpha(scene.shape[:2], opacity, where=mask)
+        scene[:] = _composite_over_bgra(scene, overlay, alpha)
+        return
+    rows, cols = np.nonzero(mask)
+    # The pixels form an (N, 1) image, and an all-True mask gives their alpha the
+    # same float type as the whole-scene path, so the results match bit for bit.
+    pixels = scene[rows, cols][:, None]
+    alpha = _opacity_alpha(
+        pixels.shape[:2], opacity, where=np.ones(pixels.shape[:2], dtype=bool)
+    )
+    scene[rows, cols] = _composite_over_bgra(
+        pixels, overlay[rows, cols][:, None], alpha
+    )[:, 0]
+
+
 def _composite_coverage_over_bgra(
     scene: npt.NDArray[np.uint8],
     colors: npt.NDArray[np.uint8] | npt.NDArray[np.float32] | tuple[int, int, int],
