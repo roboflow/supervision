@@ -68,7 +68,27 @@ _SelectionValue = TypeVar("_SelectionValue")
 
 
 def _own_selected_array(value: _SelectionValue) -> _SelectionValue:
-    """Copy views and forwarded scalar arrays, retaining fresh array allocations."""
+    """Copy views and forwarded scalar arrays, retaining fresh array allocations.
+
+    Args:
+        value: A selected array, or any other field value, which is returned as is.
+
+    Returns:
+        An array that owns its data, or `value` when it is not an array or already
+        owns its data.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> source = np.arange(4)
+        >>> bool(np.shares_memory(_own_selected_array(source[1:]), source))
+        False
+        >>> fresh = source[[0, 1]]
+        >>> _own_selected_array(fresh) is fresh
+        True
+
+        ```
+    """
     if isinstance(value, np.ndarray) and (value.ndim == 0 or not value.flags.owndata):
         return cast(_SelectionValue, value.copy())
     return value
@@ -1275,7 +1295,8 @@ class KeyPoints:
 
         Supports detection-level (skeleton) filtering, keypoint-level (anchor)
         filtering, and combined tuple indexing. Returned arrays, including
-        array-valued data fields, are independent of the original.
+        array-valued data fields, are copies; objects nested inside them or inside
+        list-valued data fields stay shared with the original.
 
         Args:
             index: Index, indices, slice, or boolean mask selecting key points.
@@ -1436,8 +1457,9 @@ class KeyPoints:
 
         Supports detection-level (skeleton) filtering, keypoint-level (anchor)
         filtering, combined tuple indexing, and data field access by string key.
-        Subsets own their arrays, including array-valued data fields. A string
-        key returns the stored data value directly.
+        Subsets own their arrays, including array-valued data fields, but
+        objects nested inside them or inside list-valued data fields stay shared
+        with the original. A string key returns the stored data value directly.
         For a result from :meth:`~supervision.key_points.core.KeyPoints.empty`,
         anchor selection such as `key_points[:, [0, 1]]` returns an empty result
         when the skeleton selector is valid. Out-of-range skeleton indexes, such

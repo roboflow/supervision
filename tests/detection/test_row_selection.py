@@ -512,3 +512,12 @@ class TestKeyPointsRowSelection:
             result.data[KEYPOINT_VISIBILITY_DATA_FIELD],
             original.data[KEYPOINT_VISIBILITY_DATA_FIELD],
         )
+
+    def test_empty_keypoints_selection_owns_arrays(self) -> None:
+        """Selecting from an empty KeyPoints returns arrays that own their data."""
+        original = KeyPoints.empty()
+
+        result = original[:]
+
+        assert result.xy.flags.owndata
+        assert result.xy is not original.xy
