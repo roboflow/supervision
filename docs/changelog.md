@@ -55,7 +55,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Annotators**: `sv.LabelAnnotator` and `sv.RichLabelAnnotator` with `max_line_length` set now split a label into lines at the same line boundaries as `str.splitlines`, as they already did without it. A label ending in a newline no longer gets an extra blank line in its box, and a carriage return no longer stays inside a line as a raw character. ([#3200](https://github.com/roboflow/supervision/pull/3200))
 
-- **Annotators**: `sv.ComparisonAnnotator` now draws the legend for its non-empty `label_1`, `label_2` and `label_overlap` when both detection sets are empty, as it already did when either set had a detection. Before, it returned the scene unchanged, so in a video the legend disappeared from frames where neither set had a detection.
+- **Annotators**: `sv.ComparisonAnnotator` now draws the legend for its non-empty `label_1`, `label_2` and `label_overlap` when both detection sets are empty, as it already did when either set had a detection. Before, it returned the scene unchanged, so in a video the legend disappeared from frames where neither set had a detection. ([#3230](https://github.com/roboflow/supervision/pull/3230))
 
 ## Releases
 
