@@ -70,6 +70,9 @@ def test_draw_image_valid_image(tmp_path: Path) -> None:
         pytest.param((51400, 12800, 51200, 32768), (100, 25, 100), id="bgra-half"),
         pytest.param((255, 511, 65535, 65280), (0, 1, 255), id="bgra-opaque-start"),
         pytest.param((255, 511, 65535, 65534), (0, 1, 255), id="bgra-opaque-end"),
+        pytest.param(
+            (65535, 65535, 65535, 65279), (254, 254, 254), id="bgra-one-below-opaque"
+        ),
     ],
 )
 def test_draw_image_scales_decoded_16_bit_colors(
