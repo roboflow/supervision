@@ -1356,6 +1356,7 @@ def test_polygon_to_mask_full_canvas() -> None:
     [
         pytest.param(1e10, np.float64, id="huge-float"),
         pytest.param(2**40, np.int64, id="huge-integer"),
+        pytest.param(2**80, object, id="integer-beyond-uint64"),
         pytest.param(2**31, np.float32, id="float32-past-max"),
     ],
 )

@@ -581,7 +581,8 @@ def process_roboflow_result(
                 (polygon >= _INT32_LIMITS.min) & (polygon <= _INT32_LIMITS.max)
             )
             if compact_masks and fits_int32:
-                # Encodes the object's rounded vertex extent, not the frame.
+                # Encodes the object's rounded vertex extent, not the frame. The
+                # dense branch below crops to the rasterized pixels instead.
                 compact_mask = _polygon_to_compact_mask(
                     vertices=vertices, resolution_wh=(image_width, image_height)
                 )

@@ -771,7 +771,7 @@ def test_polygon_prediction_rounds_and_clips_vertices(
             roboflow_result, compact_masks=compact_masks
         )
 
-    assert masks is not None
+    assert isinstance(masks, CompactMask if compact_masks else np.ndarray)
     dense_masks = masks.to_dense() if isinstance(masks, CompactMask) else masks
     np.testing.assert_array_equal(dense_masks, expected_mask)
 
