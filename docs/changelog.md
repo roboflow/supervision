@@ -43,6 +43,14 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.polygon_to_mask`, `sv.Detections.from_inference` and `sv.Detections.from_sam3` now clip polygon coordinates to the signed 32-bit range. Previously a coordinate beyond it could give a wrong mask, or raise `OverflowError` in `from_sam3`. Non-finite vertices in `sv.polygon_to_mask` are deprecated in `0.34.0` and will raise `ValueError` in `0.37.0`. ([#3220](https://github.com/roboflow/supervision/pull/3220))
 
+- **Detections**: `sv.LineZone` now leaves out of its crossing counts and track history detections whose `tracker_id` is not a non-negative whole number that fits `int64`, as `sv.PolygonZone` does for its track state. Previously fractional IDs such as `3.2` and `3.7` shared one track and could count a false crossing, booleans were counted, and `NaN` raised `ValueError`. ([#3219](https://github.com/roboflow/supervision/pull/3219))
+
+- **Detections**: Qwen2.5-VL and Qwen3-VL skip boxes that overflow during coordinate scaling and retain the other detections. ([#3218](https://github.com/roboflow/supervision/pull/3218))
+
+- **Detections**: `sv.denormalize_boxes` now returns `float32` for `float16` input so large image dimensions can be scaled without overflowing `float16`. ([#3217](https://github.com/roboflow/supervision/pull/3217))
+
+- **Detections**: `sv.oriented_box_iou_batch` now computes overlap for large `float16` boxes without overflowing during coordinate subtraction. ([#3216](https://github.com/roboflow/supervision/pull/3216))
+
 - **Annotators**: When the effective color lookup is `sv.ColorLookup.TRACK`, a pending track (`tracker_id == -1`) now turns grey only in its main color. `sv.LabelAnnotator` and `sv.RichLabelAnnotator` draw its label text in `text_color`, and `sv.DotAnnotator` and `sv.TriangleAnnotator` draw its outline in `outline_color`; an empty secondary palette retains the grey fallback. Before, the text and outline turned grey too, so the label text vanished into its grey background and the outline into the grey shape. ([#3214](https://github.com/roboflow/supervision/pull/3214))
 
 - **Detections**: `sv.DetectionsSmoother` now validates `length` at initialization (rejecting booleans, non-integers, and values below `1` with `ValueError`) instead of silently dropping detections when `length=0` or failing lazily on the first update. Integer subclasses use their index value for the history length. `DetectionsSmoother.get_smoothed_detections` now drops `class_id` when any returned track has `class_id=None` (retaining class IDs when all tracks supply them) and keeps only `data` keys shared by all returned tracks so merging cached tracks with mismatched optional fields no longer raises `ValueError`. ([#3210](https://github.com/roboflow/supervision/pull/3210))
