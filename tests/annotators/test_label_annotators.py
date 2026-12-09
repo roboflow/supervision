@@ -346,6 +346,26 @@ class TestRichLabelAnnotator:
         assert result.mode == mode
         assert result.getpixel((21, 39)) == expected
 
+    @pytest.mark.parametrize("mode", ["CMYK", "YCbCr", "LAB", "HSV"])
+    def test_pillow_color_space_scene_draws_label_background_as_rgb_scene(
+        self, mode: str
+    ) -> None:
+        """A non-RGB color space gets the background of an RGB scene, converted."""
+        detections = _create_detections(xyxy=[[20, 40, 90, 90]], class_id=[0])
+        annotator = RichLabelAnnotator(
+            color=Color(r=10, g=20, b=200), text_position=Position.TOP_LEFT
+        )
+        rgb_result = annotator.annotate(
+            scene=Image.new("RGB", (100, 100)), detections=detections, labels=["a"]
+        )
+        expected = rgb_result.convert(mode).getpixel((21, 39))
+        scene = Image.new(mode, (100, 100))
+
+        result = annotator.annotate(scene=scene, detections=detections, labels=["a"])
+
+        assert result.mode == mode
+        assert result.getpixel((21, 39)) == expected
+
     def test_smart_position_spreads_boxes_once(
         self, monkeypatch: pytest.MonkeyPatch, test_image: np.ndarray
     ) -> None:

@@ -622,6 +622,9 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
     labels match what the other annotators draw on the same scene. Integer modes
     deeper than 8 bits scale it by 257, the mapping of 0-255 onto 0-65535 that
     :func:`~supervision.image.conversion.ensure_cv2_image_for_class_method` applies.
+    Pillow reads a fill tuple in the scene's own color space, so CMYK, YCbCr, LAB
+    and HSV scenes get the color converted the way Pillow converts RGB pixels, as
+    the other annotators' RGB drawing is converted back to those modes.
 
     Args:
         color: Color to draw.
@@ -639,6 +642,9 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
         return (color.b, 255)
     if mode == "I" or mode.startswith("I;16"):
         return color.b * 257
+    if mode in ("CMYK", "YCbCr", "LAB", "HSV"):
+        pixel = Image.new("RGB", (1, 1), color.as_rgb()).convert(mode).getpixel((0, 0))
+        return cast(tuple[int, ...], pixel)
     return color.as_rgb()
 
 
