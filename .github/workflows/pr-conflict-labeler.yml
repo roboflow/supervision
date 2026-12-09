@@ -7,6 +7,7 @@ on:
       - main
       - develop
   # So that a fork PR rebased with no later push to the base branch loses the `dirtyLabel`
+  # Runs at minute 17 of every second hour (00:17, 02:17, 04:17, ... UTC)
   schedule:
     - cron: "17 */2 * * *"
   # Manual sweep, e.g. to label the current backlog
