@@ -517,7 +517,7 @@ class TestKeyPointsRowSelection:
         """Selecting from an empty KeyPoints returns arrays that own their data."""
         original = KeyPoints.empty()
 
-        result = original[:]
+        result = original.select(slice(None))
 
         assert result.xy.flags.owndata
         assert result.xy is not original.xy
