@@ -342,6 +342,20 @@ def test_detection_annotator_color_rejects_keypoint_lookup() -> None:
             pytest.raises(ValueError, match="positive integer"),
         ),  # width -1 - invalid
         (None, 10, [""], DoesNotRaise()),  # text None, width set
+        pytest.param(
+            "abc\n", 80, ["abc"], DoesNotRaise(), id="trailing-newline-wrapped"
+        ),
+        pytest.param(
+            "line1\n\nline3\n",
+            80,
+            ["line1", "", "line3"],
+            DoesNotRaise(),
+            id="blank-middle-line-trailing-newline-wrapped",
+        ),
+        pytest.param("\n", 80, [""], DoesNotRaise(), id="single-newline-wrapped"),
+        pytest.param(
+            "a\rb", 80, ["a", "b"], DoesNotRaise(), id="carriage-return-wrapped"
+        ),
     ],
 )
 def test_wrap_text(

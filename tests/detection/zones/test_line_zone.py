@@ -1568,6 +1568,18 @@ class TestLineZoneUnconfirmedTracks:
     Regression tests for #2578.
     """
 
+    def test_fractional_ids_leave_no_crossing_state(self) -> None:
+        """Fractional IDs sharing a truncated key neither start nor count a track."""
+        zone = LineZone(start=Point(0, 100), end=Point(200, 100))
+        above = np.array([[10, 50, 20, 60], [50, 50, 60, 60]], dtype=float)
+        below = above + [0, 100, 0, 100]
+        tracker_id = np.array([3.2, 3.7])
+
+        zone.trigger(Detections(xyxy=above, tracker_id=tracker_id))
+        zone.trigger(Detections(xyxy=below, tracker_id=tracker_id))
+
+        assert (zone.in_count, zone.out_count) == (0, 0)
+
     def test_ignores_unconfirmed_objects_trade_sides(self) -> None:
         """Two -1 objects swapping sides every frame produce no crossings."""
         line_zone = LineZone(start=Point(0, 0), end=Point(10, 0))
