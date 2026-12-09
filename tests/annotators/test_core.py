@@ -530,6 +530,27 @@ class TestHaloAnnotator:
 
         assert np.array_equal(result, scene)
 
+    @pytest.mark.parametrize("dtype", [np.int64, np.uint64, np.uint16])
+    def test_full_weight_halo_reaches_color_at_dtype_max(
+        self, dtype: npt.DTypeLike
+    ) -> None:
+        """At full weight a halo pixel takes the halo color, even from the max."""
+        mask = np.zeros((1, 100, 300), dtype=bool)
+        mask[0, 20:30, 20:30] = True
+        detections = Detections(
+            xyxy=np.array([[20, 20, 30, 30]], dtype=float),
+            mask=mask,
+            class_id=np.array([0]),
+        )
+        annotator = HaloAnnotator(opacity=1.0)
+        reference = annotator.annotate(np.zeros((100, 300, 3), np.uint8), detections)
+        y, x = np.unravel_index(np.argmax(reference.sum(-1)), reference.shape[:2])
+        scene = np.full((100, 300, 3), np.iinfo(dtype).max, dtype=dtype)
+
+        result = annotator.annotate(scene=scene, detections=detections)
+
+        assert result[y, x].tolist() == reference[y, x].tolist()
+
 
 @pytest.mark.parametrize(
     ("annotator_class", "position_argument"),

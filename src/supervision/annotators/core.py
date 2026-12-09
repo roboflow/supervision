@@ -1161,12 +1161,20 @@ def _blend_halo_pixels(
         channels[halo] = np.clip(blended, limits.min, limits.max)
         return
     # 64-bit values above 2**53 do not fit float64, so the change toward the
-    # color is truncated and added to the exact value as Python integers. A faint
-    # halo then keeps the value, and no value moves past the halo color.
-    pixels = channels[halo]
-    delta = weight * (colors[halo] - pixels.astype(np.float64))
-    exact = pixels.astype(object) + np.vectorize(int, otypes=[object])(delta)
-    channels[halo] = np.minimum(np.maximum(exact, int(limits.min)), int(limits.max))
+    # color is computed from each weight's exact ratio as Python integers,
+    # truncated toward zero, and added to the exact value.
+    pixels = channels[halo].astype(object)
+    ratios = [float(w).as_integer_ratio() for w in weight[:, 0]]
+    numerators = np.array([n for n, _ in ratios], dtype=object)[:, np.newaxis]
+    denominators = np.array([d for _, d in ratios], dtype=object)[:, np.newaxis]
+    scaled = (colors[halo].astype(object) - pixels) * numerators
+    truncate = np.vectorize(
+        lambda x, d: x // d if x >= 0 else -(-x // d), otypes=[object]
+    )
+    change = truncate(scaled, denominators)
+    channels[halo] = np.minimum(
+        np.maximum(pixels + change, int(limits.min)), int(limits.max)
+    )
 
 
 class HaloAnnotator(BaseAnnotator):
