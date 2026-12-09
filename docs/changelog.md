@@ -41,6 +41,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.LineZone.in_count_per_class`, `sv.LineZone.out_count_per_class` and `sv.LineZone.class_id_to_name` now use plain `int` keys for class IDs, as documented and as `sv.PolygonZone` already does. The count dictionaries still use `None` for detections without a class ID. Previously, class ID keys were NumPy integers, so `json.dumps` of the counts raised `TypeError: keys must be str, int, float, bool or None, not int64`. ([#3194](https://github.com/roboflow/supervision/pull/3194))
 
+- **Annotators**: `sv.IconAnnotator` and `sv.draw_image` now reduce a 16-bit image to 8 bits by dropping the low byte, as OpenCV does when it reads it at 8 bits. Previously, when the loader returned `uint16` samples, they rounded to the nearest value, so colour and alpha can now be one level lower, and alpha from `65280` to `65534` stays fully opaque. ([#3224](https://github.com/roboflow/supervision/pull/3224))
+
 - **Annotators**: `sv.TraceAnnotator` now ignores every negative tracker ID, as `sv.LineZone` does. Previously only `-1` was ignored, so an ID such as `-2` was stored and traced. ([#3223](https://github.com/roboflow/supervision/pull/3223))
 
 - **Masks and key points**: Selecting rows or key points from `sv.KeyPoints` now returns copies of its arrays. Slices previously returned views, so editing a slice could modify the original key points. ([#3222](https://github.com/roboflow/supervision/pull/3222))
