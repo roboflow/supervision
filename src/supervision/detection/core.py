@@ -107,7 +107,10 @@ from supervision.detection.shapes.converters import (
 from supervision.detection.shapes.masks import (
     calculate_masks_centroids,
 )
-from supervision.detection.shapes.native_obb import _try_parse_native_obb_result
+from supervision.detection.shapes.native_obb import (
+    _parse_ordinary_fallback,
+    _try_parse_native_obb_result,
+)
 from supervision.geometry.core import Position
 from supervision.utils.internal import (
     SupervisionWarnings,
@@ -704,8 +707,10 @@ class Detections:
                 where values represent class IDs.
             id2label: A dictionary mapping class IDs to labels, typically part of
                 the `transformers` model configuration. When provided, detections
-                with numeric class IDs get class names. Zero-shot results take names
-                from `text_labels`, and class-agnostic results get none.
+                with numeric class IDs get class names. Object detection results
+                with `labels` take names from `text_labels` instead when it is
+                present, or from phrase `labels`. Detection results without `labels`,
+                such as class-agnostic ones, get no names, even with `text_labels`.
 
         Returns:
             A new Detections object.
@@ -902,8 +907,11 @@ class Detections:
                 explicit direction capability. An `oriented-object-detection`
                 response without `class_heading` or with a native validation
                 error is parsed as ordinary detections, without ordered corners
-                or headings. Both fallbacks are deprecated in `0.33.0` and will
-                be removed in `0.36.0`.
+                or headings. After a native validation error, predictions without
+                finite numbers in `x`, `y`, `width` and `height` take the bounds of
+                a readable `obb`, and predictions of a response without `image`
+                load without their masks. Both fallbacks are deprecated in `0.33.0`
+                and will be removed in `0.36.0`.
 
         Warns:
             SupervisionWarnings: If an `oriented-object-detection` response lacks
@@ -934,11 +942,10 @@ class Detections:
             roboflow_result = roboflow_result.dict(exclude_none=True, by_alias=True)
         elif hasattr(roboflow_result, "json"):
             roboflow_result = roboflow_result.json()
-        native_obb = (
-            _try_parse_native_obb_result(roboflow_result)
-            if isinstance(roboflow_result, dict)
-            else None
-        )
+        native_obb = None
+        response = roboflow_result
+        if isinstance(roboflow_result, dict):
+            native_obb, roboflow_result = _try_parse_native_obb_result(roboflow_result)
         if native_obb is not None:
             (
                 native_xyxy,
@@ -975,14 +982,18 @@ class Detections:
         # consumer must branch on `isinstance(detections.mask, CompactMask)`. A
         # typed factory / `mask_format=` enum would be cleaner but would require a
         # deprecation cycle if introduced later.
-        if compact_masks:
-            xyxy, confidence, class_id, masks, trackers, data = process_roboflow_result(
-                roboflow_result=roboflow_result, compact_masks=True
+        # Only a response that failed native validation was swapped for a copy.
+        if roboflow_result is response:
+            parsed = process_roboflow_result(
+                roboflow_result=roboflow_result, compact_masks=compact_masks
             )
         else:
-            xyxy, confidence, class_id, masks, trackers, data = process_roboflow_result(
-                roboflow_result=roboflow_result
+            parsed = _parse_ordinary_fallback(
+                response=response,
+                fallback=roboflow_result,
+                compact_masks=compact_masks,
             )
+        xyxy, confidence, class_id, masks, trackers, data = parsed
 
         if np.asarray(xyxy).shape[0] == 0:
             empty_detection = cls.empty()
