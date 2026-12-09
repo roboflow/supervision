@@ -6,16 +6,16 @@ on:
     branches:
       - main
       - develop
-  # So that the `dirtyLabel` is removed if conflicts are resolved
-  # We recommend `pull_request_target` so that github secrets are available.
-  # In `pull_request` we wouldn't be able to change labels of fork PRs
-  pull_request_target: # zizmor: ignore[dangerous-triggers] -- Pinned API-only action; no checkout or PR code execution.
-    types: [synchronize]
+  # So that a fork PR rebased with no later push to the base branch loses the `dirtyLabel`
+  schedule:
+    - cron: "17 */2 * * *"
+  # Manual sweep, e.g. to label the current backlog
+  workflow_dispatch:
 
 permissions: {}
 concurrency:
-  group: pr-conflict-labeler-${{ github.ref }}
-  cancel-in-progress: true
+  group: pr-conflict-labeler
+  cancel-in-progress: false
 
 jobs:
   main:
