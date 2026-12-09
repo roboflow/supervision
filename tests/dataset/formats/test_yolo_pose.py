@@ -1,4 +1,5 @@
 import re
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -390,6 +391,61 @@ class TestLoadYoloPoseAnnotations:
         assert len(image_paths) == 1
         assert kpt_shape == (2, 3)
         assert len(loaded[image_paths[0]]) == 1
+
+    @pytest.mark.parametrize("alias", ["same-stem", "hard-link"])
+    def test_warns_when_images_share_a_pose_label(
+        self, tmp_path: Path, alias: str
+    ) -> None:
+        """Warn about a shared nonempty label and load both images' keypoints."""
+        paths = _write_dataset(
+            root=tmp_path,
+            label_lines={"frame": ["0 0.5 0.5 0.4 0.6 0.25 0.3 2"]},
+            data_yaml="names: ['person']\nkpt_shape: [1, 3]\n",
+        )
+        images, labels = map(Path, paths[:2])
+        other = images / ("frame.jpg" if alias == "same-stem" else "other.png")
+        Image.new("RGB", (400, 200)).save(other)
+        if alias == "hard-link":
+            try:
+                (labels / "other.txt").hardlink_to(labels / "frame.txt")
+            except OSError as error:
+                pytest.skip(f"Hard links are unavailable: {error}")
+
+        with pytest.warns(
+            UserWarning, match="annotation file .* is shared by images"
+        ) as caught:
+            dataset = KeyPointsDataset.from_yolo(*paths)
+
+        assert len(caught) == 1
+        message = str(caught[0].message)
+        assert all(name in message for name in ("frame.txt", "frame.png", other.name))
+        np.testing.assert_allclose(dataset.annotations[str(other)].xy, [[[100, 60]]])
+        np.testing.assert_allclose(
+            dataset.annotations[str(images / "frame.png")].xy, [[[50, 30]]]
+        )
+
+    @pytest.mark.parametrize("shared_empty", [True, False])
+    def test_does_not_warn_for_empty_or_distinct_pose_labels(
+        self, tmp_path: Path, shared_empty: bool
+    ) -> None:
+        """Background images and separate label files do not trigger the warning."""
+        row = "0 0.5 0.5 0.4 0.6 0.25 0.3 2"
+        paths = _write_dataset(
+            root=tmp_path,
+            label_lines={"frame": []} if shared_empty else {"a": [row], "b": [row]},
+            data_yaml="names: ['person']\nkpt_shape: [1, 3]\n",
+        )
+        if shared_empty:
+            Image.new("RGB", (200, 100)).save(Path(paths[0]) / "frame.jpg")
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            dataset = KeyPointsDataset.from_yolo(*paths)
+
+        assert not caught
+        assert sorted(len(pose) for pose in dataset.annotations.values()) == (
+            [0, 0] if shared_empty else [1, 1]
+        )
 
     @mock.patch(
         "supervision.dataset.formats.yolo._load_data_yaml", wraps=_load_data_yaml

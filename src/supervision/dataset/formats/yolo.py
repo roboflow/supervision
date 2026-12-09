@@ -746,6 +746,28 @@ def _is_same_label_file(first_path: str, second_path: str) -> bool:
         return False
 
 
+def _warn_if_shared_label(
+    label_images: dict[tuple[int, int], tuple[str, str]],
+    label_identity: tuple[int, int] | None,
+    image_path: str,
+    annotation_path: str,
+) -> None:
+    """Record the first image for a nonempty label file and warn about aliases."""
+    if label_identity is None:
+        return
+    first_image, first_label = label_images.setdefault(
+        label_identity, (image_path, annotation_path)
+    )
+    if first_image != image_path and _is_same_label_file(first_label, annotation_path):
+        warnings.warn(
+            f"YOLO annotation file {first_label!r} is shared by images "
+            f"{first_image!r} and {image_path!r}. Use unique image filenames "
+            "without their extensions and distinct label files for each image.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
 def load_yolo_annotations(
     images_directory_path: str,
     annotations_directory_path: str,
@@ -880,21 +902,10 @@ def load_yolo_annotations(
             raise ValueError(
                 f"Invalid YOLO annotation file '{annotation_path}': {error}"
             ) from error
-        if len(annotation) and label_identity is not None:
-            # File identity detects aliases without merging distinct files.
-            first_image, first_label = label_images.setdefault(
-                label_identity, (image_path, annotation_path)
+        if len(annotation):
+            _warn_if_shared_label(
+                label_images, label_identity, image_path, annotation_path
             )
-            if first_image != image_path and _is_same_label_file(
-                first_label, annotation_path
-            ):
-                warnings.warn(
-                    f"YOLO annotation file {first_label!r} is shared by images "
-                    f"{first_image!r} and {image_path!r}. Use unique image filenames "
-                    "without their extensions and distinct label files for each image.",
-                    UserWarning,
-                    stacklevel=2,
-                )
         annotations[image_path] = annotation
     return classes, image_paths, annotations
 
