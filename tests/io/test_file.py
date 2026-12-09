@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -346,6 +346,13 @@ class TestSaveJsonFile:
         assert type(result) is type(expected)
 
 
+class _Point(NamedTuple):
+    """Tuple subclass whose instances PyYAML would tag as Python objects."""
+
+    x: int
+    y: int
+
+
 class TestSaveYamlFile:
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -376,6 +383,11 @@ class TestSaveYamlFile:
             pytest.param(
                 np.array(["cat", "dog"]), ["cat", "dog"], id="numpy-string-array"
             ),
+            pytest.param(("cat", "dog"), ["cat", "dog"], id="tuple"),
+            pytest.param((1, (2, (3,))), [1, [2, [3]]], id="nested-tuple"),
+            pytest.param([(1, 2), (3, 4)], [[1, 2], [3, 4]], id="list-of-tuples"),
+            pytest.param((np.int64(1), np.str_("a")), [1, "a"], id="tuple-of-numpy"),
+            pytest.param(_Point(1, 2), [1, 2], id="named-tuple"),
             pytest.param(
                 np.array([np.int64(1), "cat"], dtype=object),
                 [1, "cat"],
@@ -396,10 +408,10 @@ class TestSaveYamlFile:
             ),
         ],
     )
-    def test_saves_supported_numpy_values_as_plain_yaml(
+    def test_saves_values_as_plain_yaml(
         self, tmp_path: Path, value: Any, expected: Any
     ) -> None:
-        """NumPy strings, booleans and real numbers, and arrays of them, load back."""
+        """NumPy values and tuples load back as plain Python values."""
         file_path = tmp_path / "data.yaml"
 
         save_yaml_file({"value": value}, file_path)
@@ -407,6 +419,53 @@ class TestSaveYamlFile:
         result = read_yaml_file(file_path)["value"]
         assert result == expected
         assert type(result) is type(expected)
+
+    def test_saves_shared_tuple_with_alias(self, tmp_path: Path) -> None:
+        """Shared tuple values remain shared after safe loading."""
+        file_path = tmp_path / "data.yaml"
+        shared = (1, 2)
+
+        save_yaml_file({"values": (shared, shared)}, file_path)
+
+        values = read_yaml_file(file_path)["values"]
+        assert values == [[1, 2], [1, 2]]
+        assert values[0] is values[1]
+
+    def test_saves_tuple_cycle_with_alias(self, tmp_path: Path) -> None:
+        """A cycle through a tuple remains a cycle after safe loading."""
+        file_path = tmp_path / "data.yaml"
+        items: list[Any] = []
+        value = (items,)
+        items.append(value)
+
+        save_yaml_file({"value": value}, file_path)
+
+        result = read_yaml_file(file_path)["value"]
+        assert result[0][0] is result
+
+    def test_saves_nested_tuple_key_for_full_loader(self, tmp_path: Path) -> None:
+        """Nested tuple keys remain loadable by PyYAML's full loader."""
+        file_path = tmp_path / "data.yaml"
+        data = {"mapping": {(1, 2): "value"}}
+
+        save_yaml_file(data, file_path)
+
+        assert yaml.full_load(file_path.read_text(encoding="utf-8")) == data
+
+    def test_saves_tuple_shared_with_tagged_numpy_array(self, tmp_path: Path) -> None:
+        """A tagged NumPy array retains a tuple shared with a plain value."""
+        file_path = tmp_path / "data.yaml"
+        shared = (1, 2)
+        values = np.empty(1, dtype=object)
+        values[0] = shared
+        masked = np.ma.array(values, mask=[False])
+
+        save_yaml_file({"plain": shared, "masked": masked}, file_path)
+
+        loaded = yaml.unsafe_load(file_path.read_text(encoding="utf-8"))
+        assert loaded["plain"] == [1, 2]
+        assert loaded["masked"][0] == shared
+        assert isinstance(loaded["masked"][0], tuple)
 
     @pytest.mark.skipif(
         np.finfo(np.longdouble).max <= np.finfo(np.float64).max,
@@ -532,9 +591,9 @@ def test_import_succeeds_when_numpy_raises_on_every_float_error() -> None:
 
 
 def test_numpy_yaml_dumper_writes_values_a_safe_loader_reads() -> None:
-    """NumPy strings and integers dumped with the dumper load with a safe loader."""
-    data = {"names": np.array(["cat", "dog"]), "nc": np.int64(2)}
+    """NumPy strings, integers and tuples dumped with it load with a safe loader."""
+    data = {"names": np.array(["cat", "dog"]), "nc": np.int64(2), "wh": (4, 3)}
 
     text = yaml.dump(data, Dumper=_NumpyYamlDumper)
 
-    assert yaml.safe_load(text) == {"names": ["cat", "dog"], "nc": 2}
+    assert yaml.safe_load(text) == {"names": ["cat", "dog"], "nc": 2, "wh": [4, 3]}
