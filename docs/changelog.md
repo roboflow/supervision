@@ -27,7 +27,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.LineZone.in_count_per_class`, `sv.LineZone.out_count_per_class` and `sv.LineZone.class_id_to_name` now use plain `int` keys for class IDs, as documented and as `sv.PolygonZone` already does. The count dictionaries still use `None` for detections without a class ID. Previously, class ID keys were NumPy integers, so `json.dumps` of the counts raised `TypeError: keys must be str, int, float, bool or None, not int64`. ([#3194](https://github.com/roboflow/supervision/pull/3194))
 
-- **Masks and key points**: `sv.KeyPoints` indexing now returns independent arrays. Slices previously returned views, so editing a slice could modify the original key points.
+- **Masks and key points**: `sv.KeyPoints` indexing now returns independent arrays. Slices previously returned views, so editing a slice could modify the original key points. ([#3222](https://github.com/roboflow/supervision/pull/3222))
 
 ## Releases
 
