@@ -159,8 +159,8 @@ def mark_annotation_coverage(
         >>> import supervision as sv
         >>> # Inside an annotator, `scene` is the array passed by its decorator.
         >>> # A plain array stands in here, so the final call changes nothing.
-        >>> scene = np.zeros((20, 20, 3), dtype=np.uint8)
-        >>> footprint = np.zeros(scene.shape[:2], dtype=np.uint8)
+        >>> scene = np.zeros((20, 20), dtype=np.uint8)
+        >>> footprint = np.zeros(scene.shape, dtype=np.uint8)
         >>> result = cv2.circle(scene, (10, 10), 3, 0, -1)
         >>> result = cv2.circle(footprint, (10, 10), 3, 255, -1)
         >>> sv.mark_annotation_coverage(scene, footprint)

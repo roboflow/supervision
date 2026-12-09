@@ -27,6 +27,9 @@ from supervision.io.file import (
     save_yaml_file,
 )
 
+#: Variable-width string dtype of NumPy 2, absent from older NumPy releases.
+_STRING_DTYPE = getattr(getattr(np, "dtypes", None), "StringDType", None)
+
 
 class TestNormalizeHttpUrl:
     def test_returns_normalized_http_url(self) -> None:
@@ -365,6 +368,19 @@ class TestSaveYamlFile:
             pytest.param(
                 np.array(["cat", "dog"]), ["cat", "dog"], id="numpy-string-array"
             ),
+            pytest.param(
+                np.array([np.int64(1), "cat"], dtype=object),
+                [1, "cat"],
+                id="numpy-object-array",
+            ),
+            pytest.param(
+                None if _STRING_DTYPE is None else np.array(["cat"], _STRING_DTYPE()),
+                ["cat"],
+                marks=pytest.mark.skipif(
+                    _STRING_DTYPE is None, reason="NumPy has no StringDType"
+                ),
+                id="numpy-variable-width-string-array",
+            ),
         ],
     )
     def test_saves_supported_numpy_values_as_plain_yaml(
@@ -411,6 +427,47 @@ class TestSaveYamlFile:
 
         text = file_path.read_text(encoding="utf-8")
         assert yaml.unsafe_load(text)["value"] == value
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(
+                np.array(["2024-01-01T00:00:00.5"], dtype="datetime64[ns]"),
+                id="datetime-array",
+            ),
+            pytest.param(
+                np.array(np.datetime64("2024-01-01", "ns")),
+                id="zero-dimensional-datetime-array",
+            ),
+            pytest.param(
+                np.array([5, -3], dtype="timedelta64[ms]"), id="timedelta-array"
+            ),
+            pytest.param(np.array([1 + 2j, 0.5]), id="complex-array"),
+            pytest.param(np.array([b"cat", b"dog"]), id="bytes-array"),
+            pytest.param(
+                np.array([(1, 0.5)], dtype=[("id", "i4"), ("score", "f8")]),
+                id="structured-array",
+            ),
+        ],
+    )
+    def test_keeps_tagged_array_without_plain_yaml_form(
+        self, tmp_path: Path, value: np.ndarray
+    ) -> None:
+        """An array of another dtype is written as plain PyYAML writes it."""
+        file_path = tmp_path / "data.yaml"
+
+        save_yaml_file({"value": value}, file_path)
+
+        text = file_path.read_text(encoding="utf-8")
+        assert text == yaml.dump(
+            {"value": value},
+            Dumper=yaml.Dumper,
+            sort_keys=False,
+            default_flow_style=None,
+        )
+        loaded = yaml.unsafe_load(text)["value"]
+        assert loaded.dtype == value.dtype
+        np.testing.assert_array_equal(loaded, value)
 
     def test_saves_numpy_integer_keys_as_plain_integers(self, tmp_path: Path) -> None:
         """NumPy integer keys, as in a YOLO `names` mapping, stay integer keys."""

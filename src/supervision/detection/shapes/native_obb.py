@@ -122,9 +122,27 @@ def _is_real_number(value: Any) -> bool:
     )
 
 
-def _integer(value: Any, field: str) -> int:
-    """Return an integral number as `int`, checking it at its original precision."""
-    if _is_real_number(value):
+def _integer(value: Any, field: str, lenient: bool = False) -> int:
+    """Return an integral number as `int`, checking it at its original precision.
+
+    With `lenient`, the value is checked as `0.33.0` checked it: a float through its
+    `float` conversion, and `np.timedelta64` as an integer.
+
+    Example:
+        ```pycon
+        >>> _integer(7.0, "class_id")
+        7
+        >>> _integer(np.timedelta64(7, "ns"), "class_id", lenient=True)
+        7
+
+        ```
+    """
+    if lenient:
+        if isinstance(value, (int, np.integer)) and not isinstance(value, bool):
+            return int(value)
+        if isinstance(value, (float, np.floating)) and float(value).is_integer():
+            return int(value)
+    elif _is_real_number(value):
         if isinstance(value, (int, np.integer)):
             return int(value)
         if np.isfinite(value) and value == np.trunc(value):
@@ -178,9 +196,13 @@ def _native_detection_ids(rows: Sequence[Mapping[str, Any]]) -> npt.NDArray[np.s
 
 
 def _native_corners(
-    rows: Sequence[Mapping[str, Any]],
+    rows: Sequence[Mapping[str, Any]], lenient: bool = False
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-    """Return axis-aligned bounds and ordered float corners of native `obb` rows."""
+    """Return axis-aligned bounds and ordered float corners of native `obb` rows.
+
+    With `lenient`, each `obb` is converted as `0.33.0` converted it: any five values
+    NumPy reads as floats, such as numeric strings, even in a nested list.
+    """
     if not rows:
         return np.empty((0, 4), dtype=np.float64), np.empty((0, 4, 2), dtype=np.float64)
 
@@ -189,7 +211,7 @@ def _native_corners(
         payloads = [row["obb"] for row in rows]
     except KeyError as error:
         raise ValueError(message) from error
-    if any(
+    if not lenient and any(
         not isinstance(payload, (list, tuple, np.ndarray))
         or (isinstance(payload, np.ndarray) and payload.ndim != 1)
         or len(payload) != 5
@@ -198,9 +220,13 @@ def _native_corners(
     ):
         raise ValueError(message)
     try:
-        obb = np.asarray(payloads, dtype=np.float64)
+        obb = np.asarray(payloads, dtype=np.float64).reshape(-1, 5)
     except (TypeError, ValueError, OverflowError) as error:
         raise ValueError(message) from error
+    # Only a lenient conversion can give rows of other sizes, such as two rows of
+    # ten values that reshape into four.
+    if obb.shape != (len(rows), 5):
+        raise ValueError(message)
     if not np.isfinite(obb).all() or np.any(obb[:, 2:4] <= 0):
         raise ValueError(
             "Native OBB 'obb' geometry must be finite with positive ordered sides"
@@ -245,16 +271,22 @@ def _obb_corners(obb: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
 
 
 def _native_confidence(
-    rows: Sequence[Mapping[str, Any]],
+    rows: Sequence[Mapping[str, Any]], lenient: bool = False
 ) -> npt.NDArray[np.float64]:
-    """Return one finite `confidence` in `[0, 1]` per native row."""
+    """Return one finite `confidence` in `[0, 1]` per native row.
+
+    With `lenient`, any value NumPy reads as one float is accepted, as in `0.33.0`.
+    """
     values = _required_values(rows, "confidence")
-    if any(not _is_real_number(value) for value in values):
-        raise ValueError("Native OBB confidence must be a number per row")
+    message = "Native OBB confidence must be a number per row"
+    if not lenient and any(not _is_real_number(value) for value in values):
+        raise ValueError(message)
     try:
         confidence = np.asarray(values, dtype=np.float64)
     except (TypeError, ValueError, OverflowError) as error:
-        raise ValueError("Native OBB confidence must be a number per row") from error
+        raise ValueError(message) from error
+    if confidence.shape != (len(rows),):
+        raise ValueError(message)
     if not np.isfinite(confidence).all() or np.any((confidence < 0) | (confidence > 1)):
         raise ValueError("Native OBB confidence must be finite and in [0,1]")
     return confidence
@@ -263,10 +295,15 @@ def _native_confidence(
 def _native_class_ids(
     rows: Sequence[Mapping[str, Any]],
     names: npt.NDArray[np.str_],
+    lenient: bool = False,
 ) -> npt.NDArray[np.int64]:
-    """Return one integral int64 `class_id` per row, each naming a single class."""
+    """Return one integral int64 `class_id` per row, each naming a single class.
+
+    With `lenient`, each `class_id` is checked as `0.33.0` checked it.
+    """
     class_ids = [
-        _integer(value, "class_id") for value in _required_values(rows, "class_id")
+        _integer(value, "class_id", lenient)
+        for value in _required_values(rows, "class_id")
     ]
     # Headings are already tied to class names through `class_heading`, so one
     # name per class_id also guarantees one heading capability per class_id.
@@ -285,12 +322,26 @@ def _native_class_ids(
 
 
 def _native_tracker_ids(
-    rows: Sequence[Mapping[str, Any]],
+    rows: Sequence[Mapping[str, Any]], lenient: bool = False
 ) -> npt.NDArray[np.int64] | None:
-    """Return integral tracker IDs only when every row has one."""
+    """Return integral tracker IDs only when every row has one.
+
+    With `lenient`, the IDs are converted as `0.33.0` converted them: by NumPy, which
+    reads numeric strings and booleans and truncates fractions.
+    """
     values = [row.get("tracker_id") for row in rows]
     if not values or any(value is None for value in values):
         return _all_present_or_none(values, "tracker_id", dtype=np.int64)
+    if lenient:
+        message = "Native OBB tracker_id must be an integer per row"
+        try:
+            tracker_id = _all_present_or_none(values, "tracker_id", dtype=np.int64)
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError(message) from error
+        # `0.33.0` passed nested IDs on, and `Detections` then rejected them.
+        if tracker_id is None or tracker_id.shape != (len(values),):
+            raise ValueError(message)
+        return tracker_id
     tracker_ids = [_integer(value, "tracker_id") for value in values]
     try:
         return np.asarray(tracker_ids, dtype=np.int64)
@@ -298,14 +349,17 @@ def _native_tracker_ids(
         raise ValueError("Native OBB tracker_id must fit in int64") from error
 
 
-def _native_image_dimensions(image: Any) -> list[int]:
-    """Return native `[height, width]` as positive integers, naming bad fields."""
+def _native_image_dimensions(image: Any, lenient: bool = False) -> list[int]:
+    """Return native `[height, width]` as positive integers, naming bad fields.
+
+    With `lenient`, each size is checked as `0.33.0` checked it.
+    """
     if not isinstance(image, Mapping):
         raise ValueError("Native OBB 'image' must be an object with height and width")
     dimensions: list[int] = []
     for field in ("height", "width"):
         try:
-            value = _integer(image[field], f"image {field}")
+            value = _integer(image[field], f"image {field}", lenient)
         except KeyError as error:
             raise ValueError(f"Native OBB 'image' requires '{field}'") from error
         if value <= 0:
@@ -314,21 +368,33 @@ def _native_image_dimensions(image: Any) -> list[int]:
     return dimensions
 
 
-def _parse_native_obb_result(result: dict[str, Any]) -> _NativeOBBResult:
+def _parse_native_obb_result(
+    result: dict[str, Any], lenient: bool = False
+) -> _NativeOBBResult:
     """Validate frozen semantics and derive float corners from native image tuples.
 
     Every malformed field raises `ValueError` naming that field. Tracker ids are kept
     only when every row carries one, matching the ordinary parser.
+
+    Args:
+        result: Inference response with `class_heading`.
+        lenient: Whether to convert `obb`, `confidence`, `class_id`, `tracker_id`
+            and the `image` size as leniently as `0.33.0` did. Other fields are
+            validated the same either way.
+
+    Returns:
+        Bounds, confidence, class IDs, tracker IDs, data and metadata of the native
+        oriented boxes.
     """
     class_heading = _frozen_class_heading(result)
     rows = _native_rows(result)
     names = _native_names(rows)
     headings = _native_headings(rows, names, class_heading)
     detection_ids = _native_detection_ids(rows)
-    bounds, corners = _native_corners(rows)
-    confidence = _native_confidence(rows)
-    class_id = _native_class_ids(rows, names)
-    tracker_id = _native_tracker_ids(rows)
+    bounds, corners = _native_corners(rows, lenient)
+    confidence = _native_confidence(rows, lenient)
+    class_id = _native_class_ids(rows, names, lenient)
+    tracker_id = _native_tracker_ids(rows, lenient)
     data: _DetectionDataType = {
         CLASS_NAME_DATA_FIELD: names,
         ORIENTED_BOX_COORDINATES: corners,
@@ -342,9 +408,57 @@ def _parse_native_obb_result(result: dict[str, Any]) -> _NativeOBBResult:
     }
     if "image" in result:
         metadata[IMAGE_DIMENSIONS_METADATA_FIELD] = _native_image_dimensions(
-            result["image"]
+            result["image"], lenient
         )
     return bounds, confidence, class_id, tracker_id, data, metadata
+
+
+def _parse_deprecated_native_obb_result(
+    result: dict[str, Any], error: ValueError
+) -> _NativeOBBResult | None:
+    """Parse a response that failed native validation as leniently as `0.33.0` did.
+
+    `0.33.0` converted the numeric fields with NumPy, so it parsed numeric strings,
+    booleans, `decimal.Decimal` values, a nested `obb` and fractional tracker IDs as
+    native oriented boxes. Such a response still parses natively, to the same
+    values, with a deprecation warning that quotes the native validation error.
+
+    Args:
+        result: Inference response that failed native oriented-box validation.
+        error: The native validation error.
+
+    Returns:
+        The native arrays and metadata, or `None` when `0.33.0` could not load the
+        response natively either, including when its bounds are not finite.
+
+    Example:
+        ```pycon
+        >>> response = {"task_type": "oriented-object-detection", "class_heading": []}
+        >>> _parse_deprecated_native_obb_result(response, ValueError("invalid")) is None
+        True
+
+        ```
+    """
+    try:
+        native_obb = _parse_native_obb_result(result, lenient=True)
+    except Exception:
+        # `0.33.0` rejected these values, not always with `ValueError`; they keep
+        # the ordinary fallback.
+        return None
+    if not np.isfinite(native_obb[0]).all():
+        # `0.33.0` passed such bounds on and `Detections` rejected them; the
+        # fallback can still load a finite ordinary box instead.
+        return None
+    warn_deprecated(
+        "The `oriented-object-detection` response holds values that native "
+        "oriented-box validation rejects, such as numeric strings, booleans, "
+        "`decimal.Decimal` values, a nested `obb` or fractional tracker IDs. It is "
+        "parsed natively, as in `0.33.0`, but such values are deprecated in "
+        "`0.33.1` and will raise `ValueError` from `0.36.0`. Send plain numbers, a "
+        "flat `[cx, cy, width, height, theta]` `obb` and integral IDs. Native "
+        f"validation error: {error}"
+    )
+    return native_obb
 
 
 def _obb_bounds(payload: Any) -> npt.NDArray[np.float64] | None:
@@ -441,7 +555,7 @@ def _has_readable_points(points: Any) -> bool:
 
 
 def _ordinary_fallback_row(row: Any, keep_masks: bool) -> Any:
-    """Return a copy of one row that the ordinary parser loads as `0.33.0` did.
+    """Return a copy of one row that the ordinary parser can load from its `obb`.
 
     A row whose `x`, `y`, `width` and `height` give no finite box takes the exact
     bounds of a readable `obb`. The copy drops `points` the ordinary parser cannot
@@ -488,7 +602,7 @@ def _ordinary_fallback_row(row: Any, keep_masks: bool) -> Any:
 def _ordinary_fallback_result(
     result: dict[str, Any], keep_masks: bool = True
 ) -> dict[str, Any]:
-    """Return a response copy that the ordinary parser loads as `0.33.0` did natively.
+    """Return a response copy that the ordinary parser can load from `obb` bounds.
 
     Rows without a finite ordinary box take the bounds of their `obb`, and rows of a
     response without `image` drop their masks; see
@@ -529,9 +643,9 @@ def _parse_ordinary_fallback(
 ) -> tuple[Any, ...]:
     """Parse a fallback copy, giving boxes without masks when its parsing fails.
 
-    `0.33.0` parsed many of these responses natively, which read no mask data, so
-    mask data must not stop the load. NumPy error settings are ignored for this
-    fallback parse only.
+    Native parsing reads no mask data, so mask data must not stop the load of a
+    response that only failed native validation. NumPy error settings are ignored
+    for this fallback parse only.
 
     Args:
         response: Inference response that failed native oriented-box validation.
@@ -573,10 +687,12 @@ def _try_parse_native_obb_result(
 ) -> tuple[_NativeOBBResult | None, dict[str, Any]]:
     """Return native arrays, or `None` with the response for the ordinary parser.
 
-    A response that fails native validation warns before the fallback. Its rows
-    without a finite ordinary box take the bounds of their `obb`, and without `image`
-    its rows load without masks, so payloads that `0.33.0` parsed natively still
-    load.
+    A response that fails native validation still parses natively, with a
+    deprecation warning, when `0.33.0` parsed it natively; see
+    :func:`~supervision.detection.shapes.native_obb._parse_deprecated_native_obb_result`.
+    Any other such response warns before the fallback. Its rows without a finite
+    ordinary box take the bounds of their `obb`, and without `image` its rows load
+    without masks.
 
     Example:
         ```pycon
@@ -593,10 +709,14 @@ def _try_parse_native_obb_result(
     try:
         return _parse_native_obb_result(result), result
     except ValueError as error:
-        warn_deprecated(
-            "The `oriented-object-detection` response failed native oriented-box "
-            "validation and is parsed as ordinary detections without ordered "
-            "corners or headings. This fallback is deprecated in `0.33.0` and "
-            f"will raise `ValueError` from `0.36.0`. Original error: {error}"
-        )
+        native_error = error
+    native_obb = _parse_deprecated_native_obb_result(result, native_error)
+    if native_obb is not None:
+        return native_obb, result
+    warn_deprecated(
+        "The `oriented-object-detection` response failed native oriented-box "
+        "validation and is parsed as ordinary detections without ordered "
+        "corners or headings. This fallback is deprecated in `0.33.0` and "
+        f"will raise `ValueError` from `0.36.0`. Original error: {native_error}"
+    )
     return None, _ordinary_fallback_result(result)

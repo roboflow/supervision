@@ -120,6 +120,12 @@ with np.errstate(under="ignore"):
     # A caller may have set NumPy to raise on underflow before importing.
     _FLOAT_ROUNDS_TO_ZERO = np.longdouble(np.nextafter(0.0, 1.0)) / 2
 
+#: NumPy dtype kinds of arrays written as plain YAML lists: fixed- and variable-width
+#: strings, booleans, signed and unsigned integers, real floats, and objects, whose
+#: items are represented one by one. Other arrays, such as datetimes, complex numbers
+#: or bytes, keep the tag that PyYAML writes for them, which preserves their dtype.
+_PLAIN_YAML_ARRAY_KINDS = "UTbiufO"
+
 
 def _fits_float(value: np.generic) -> bool:
     """Return whether a NumPy float keeps its magnitude as a Python ``float``.
@@ -165,9 +171,10 @@ class _NumpyYamlDumper(yaml.Dumper):
     ``int`` or ``float`` it stands for: it becomes a
     ``!!python/object/apply:numpy...`` tag, which ``yaml.safe_load`` refuses to read.
 
-    Other NumPy values, such as complex numbers, may still be written with
-    Python-specific tags, which safe loaders reject. So is a finite ``np.longdouble``
-    too large for a ``float``, or a nonzero one too small for it, which a plain value
+    Other NumPy values, such as complex numbers, datetimes or bytes, and arrays of
+    them, are written with the Python-specific tags that PyYAML gives them, which keep
+    their dtype but which safe loaders reject. So is a finite ``np.longdouble`` too
+    large for a ``float``, or a nonzero one too small for it, which a plain value
     would turn into infinity or zero.
 
     Example:
@@ -185,7 +192,7 @@ class _NumpyYamlDumper(yaml.Dumper):
 
     def represent_data(self, data: Any) -> yaml.Node:
         """Represent the supported NumPy values as their plain Python equivalents."""
-        if isinstance(data, np.ndarray):
+        if isinstance(data, np.ndarray) and data.dtype.kind in _PLAIN_YAML_ARRAY_KINDS:
             # A zero-dimensional `np.longdouble` array gives back a NumPy scalar, so
             # the scalar conversion below still has to run on the result.
             data = data.tolist()
