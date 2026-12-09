@@ -619,23 +619,34 @@ class TestHaloAnnotator:
         assert len(shapes) == 1 or not whole_frame
 
     @pytest.mark.parametrize(
-        ("second_mask", "kernel_size"),
+        ("second_mask", "kernel_size", "off_frame"),
         [
-            pytest.param(False, 5, id="empty-mask"),
-            pytest.param(True, 0, id="zero-kernel"),
+            pytest.param(False, 5, False, id="empty-mask"),
+            pytest.param(True, 0, False, id="zero-kernel"),
+            pytest.param(True, 5, True, id="compact-crop-off-frame"),
         ],
     )
     def test_invalid_color_raises_first(
-        self, second_mask: bool, kernel_size: int
+        self, second_mask: bool, kernel_size: int, off_frame: bool
     ) -> None:
         """An invalid color raises before anything else, and leaves the scene."""
         # given
         mask = np.zeros((2, 80, 100), dtype=bool)
         mask[0, 10:20, 10:20] = True
         mask[1, 50:60, 50:60] = second_mask
+        masks: npt.NDArray[np.bool_] | CompactMask = mask
+        if off_frame:
+            # Public constructors clip crops to the image, so only the raw
+            # constructor can place the second crop past the frame's edges.
+            compact = CompactMask.from_dense(
+                mask, np.array([[10, 10, 19, 19], [50, 50, 59, 59]]), (80, 100)
+            )
+            offsets = compact.offsets.copy()
+            offsets[1] = (200, 200)
+            masks = CompactMask(compact._rles, compact._crop_shapes, offsets, (80, 100))
         detections = Detections(
             xyxy=np.array([[10, 10, 19, 19], [50, 50, 60, 60]], dtype=float),
-            mask=mask,
+            mask=masks,
             class_id=np.zeros(2, dtype=int),
             tracker_id=np.array([PENDING_TRACK_ID, 5]),
         )

@@ -657,7 +657,7 @@ def _mask_boxes(
     """Return the box of every mask, with exclusive right and bottom edges.
 
     Dense masks get their tight box, or `None` when empty. Compact masks get their
-    stored crop, clipped to the image.
+    stored crop, clipped to the image, or `None` when no part of it is inside.
 
     Example:
         ```pycon
@@ -670,10 +670,13 @@ def _mask_boxes(
     """
     height, width = image_shape
     if isinstance(masks, CompactMask):
-        return [
-            (x1, y1, min(x2 + 1, width), min(y2 + 1, height))
-            for x1, y1, x2, y2 in masks.bbox_xyxy.tolist()
-        ]
+        boxes: list[tuple[int, int, int, int] | None] = []
+        for x1, y1, x2, y2 in masks.bbox_xyxy.tolist():
+            box = (max(x1, 0), max(y1, 0), min(x2 + 1, width), min(y2 + 1, height))
+            # A crop outside the image counts as an empty mask, so its color is
+            # still looked up on the whole-frame path.
+            boxes.append(box if box[0] < box[2] and box[1] < box[3] else None)
+        return boxes
     return [_true_bounds(np.asarray(mask, dtype=bool)) for mask in masks]
 
 
