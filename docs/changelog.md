@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `sv.metrics.Precision`, `sv.metrics.Recall`, `sv.metrics.F1Score` and `sv.metrics.MeanAverageRecall` now accept an empty prediction without `class_id`, such as `sv.Detections(xyxy=np.empty((0, 4)))` for an image in which the model found nothing, and count that image's targets as missed, as `sv.metrics.MeanAveragePrecision` already does. Before, `compute()` raised a `ValueError` saying that the metric requires `class_id` on both predictions and targets. Nonempty predictions without `class_id` still raise.
+
 - **Masks and key points**: `sv.VertexLabelAnnotator` no longer labels key points at `[0, 0]`, the missing key point marker, when `visible` is set, for example with `key_points.visible = key_points.keypoint_confidence > 0.3`. It drew their labels in the top-left corner of the image, while `sv.VertexAnnotator` and `sv.EdgeAnnotator` already skipped these points. ([#3196](https://github.com/roboflow/supervision/pull/3196))
 
 - **Masks and key points**: `sv.EdgeAnnotator(edges=[])` now draws no edges. Only `edges=None` looks up a skeleton by vertex count, as documented, but an empty sequence was treated like `None`, so the annotator drew the full skeleton it found, for example the COCO skeleton for 17 key points. The dictionary form already drew nothing for a class mapped to an empty list. ([#3195](https://github.com/roboflow/supervision/pull/3195))
