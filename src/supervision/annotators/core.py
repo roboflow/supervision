@@ -1123,6 +1123,41 @@ class ColorAnnotator(BaseAnnotator):
         return scene
 
 
+def _blend_halo_pixels(
+    scene: npt.NDArray[Any],
+    color: npt.NDArray[np.uint8],
+    alpha: npt.NDArray[np.floating[Any]],
+) -> None:
+    """Blend a halo into a scene that is not 8-bit, in its own dtype.
+
+    Only pixels with a positive halo weight are written, so the rest of the
+    scene keeps its values. Integer results are clipped to the dtype's range.
+    The alpha channel of a 4-channel scene is left unchanged.
+
+    Example:
+        ```pycon
+        >>> scene = np.array([[1000, 1000]], dtype=np.uint16)
+        >>> color = np.array([[0, 0]], dtype=np.uint8)
+        >>> _blend_halo_pixels(scene, color, np.array([[0.5, 0.0]]))
+        >>> scene.tolist()
+        [[500, 1000]]
+
+        ```
+    """
+    halo = alpha > 0
+    weight = alpha[halo] if scene.ndim == 2 else alpha[halo][:, np.newaxis]
+    pixels = scene[halo] if scene.ndim == 2 else scene[halo][:, :3]
+    colors = color[halo] if scene.ndim == 2 else color[halo][:, :3]
+    blended = pixels * (1 - weight) + colors * weight
+    if np.issubdtype(scene.dtype, np.integer):
+        limits = np.iinfo(scene.dtype)
+        blended = np.clip(blended, limits.min, limits.max)
+    if scene.ndim == 2:
+        scene[halo] = blended
+    else:
+        scene[halo, :3] = blended
+
+
 class HaloAnnotator(BaseAnnotator):
     """A class for drawing Halos on an image using provided detections.
 
@@ -1294,6 +1329,9 @@ class HaloAnnotator(BaseAnnotator):
             alpha_mask = alpha if scene.ndim == 2 else alpha[:, :, np.newaxis]
             scene_strip = scene[start:stop]
             color_strip = colored_mask[start:stop]
+            if scene.dtype != np.uint8:
+                _blend_halo_pixels(scene_strip, color_strip, alpha)
+                continue
             blended_strip = np.clip(
                 scene_strip.astype(np.float32) * (1 - alpha_mask)
                 + color_strip.astype(np.float32) * alpha_mask,

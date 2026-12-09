@@ -463,6 +463,50 @@ class TestHaloAnnotator:
         result = HaloAnnotator().annotate(scene=scene.copy(), detections=detections)
         assert np.array_equal(result, scene)
 
+    @pytest.mark.parametrize(
+        ("dtype", "value", "channels"),
+        [
+            pytest.param(np.uint16, 1000, 3, id="uint16"),
+            pytest.param(np.uint16, 1000, 0, id="uint16-gray"),
+            pytest.param(np.float32, 10.7, 3, id="float32"),
+            pytest.param(np.float64, 10.7, 3, id="float64"),
+        ],
+    )
+    def test_non_uint8_scene_keeps_pixels_outside_halo(
+        self, dtype: type, value: float, channels: int
+    ) -> None:
+        """Pixels the halo does not reach keep their value and dtype."""
+        shape = (100, 300, channels) if channels else (100, 300)
+        scene: np.ndarray = np.full(shape, value, dtype=dtype)
+        mask = np.zeros((100, 300), dtype=bool)
+        mask[20:30, 20:30] = True
+        detections = _create_detections(
+            xyxy=[[20, 20, 30, 30]], mask=[mask], class_id=[0]
+        )
+
+        result = HaloAnnotator().annotate(scene=scene.copy(), detections=detections)
+
+        assert result.dtype == dtype
+        assert np.array_equal(result[:, 100:], scene[:, 100:])
+        assert not np.array_equal(result[:, :100], scene[:, :100])
+
+    def test_uint16_scene_blends_like_uint8(self) -> None:
+        """A uint16 scene with 8-bit values gets the same halo as a uint8 one."""
+        scene = np.full((100, 300, 3), 100, dtype=np.uint8)
+        mask = np.zeros((100, 300), dtype=bool)
+        mask[20:30, 20:30] = True
+        detections = _create_detections(
+            xyxy=[[20, 20, 30, 30]], mask=[mask], class_id=[0]
+        )
+        annotator = HaloAnnotator()
+
+        expected = annotator.annotate(scene=scene.copy(), detections=detections)
+        result = annotator.annotate(
+            scene=scene.astype(np.uint16), detections=detections
+        )
+
+        assert np.array_equal(result, expected.astype(np.uint16))
+
 
 @pytest.mark.parametrize(
     ("annotator_class", "position_argument"),
