@@ -41,6 +41,10 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.LineZone.in_count_per_class`, `sv.LineZone.out_count_per_class` and `sv.LineZone.class_id_to_name` now use plain `int` keys for class IDs, as documented and as `sv.PolygonZone` already does. The count dictionaries still use `None` for detections without a class ID. Previously, class ID keys were NumPy integers, so `json.dumps` of the counts raised `TypeError: keys must be str, int, float, bool or None, not int64`. ([#3194](https://github.com/roboflow/supervision/pull/3194))
 
+- **Detections**: Starting in `0.34.0`, `CompactMask` warns when a boolean row mask of the wrong length still selects rows, and will raise `IndexError` in `0.37.0`. Indexing `Detections` or `CompactMask` with a Python boolean, or `KeyPoints` rows with a boolean scalar or zero-dimensional boolean array, is deprecated in `0.34.0` and will raise `TypeError` in `0.37.0`. Use integer row indices or a one-dimensional mask with one boolean per row. ([#3221](https://github.com/roboflow/supervision/pull/3221))
+
+- **Detections**: `sv.polygon_to_mask`, `sv.Detections.from_inference` and `sv.Detections.from_sam3` now clip polygon coordinates to the signed 32-bit range. Previously a coordinate beyond it could give a wrong mask, or raise `OverflowError` in `from_sam3`. Non-finite vertices in `sv.polygon_to_mask` are deprecated in `0.34.0` and will raise `ValueError` in `0.37.0`. ([#3220](https://github.com/roboflow/supervision/pull/3220))
+
 - **Detections**: `sv.LineZone` now leaves out of its crossing counts and track history detections whose `tracker_id` is not a non-negative whole number that fits `int64`, as `sv.PolygonZone` does for its track state. Previously fractional IDs such as `3.2` and `3.7` shared one track and could count a false crossing, booleans were counted, and `NaN` raised `ValueError`. ([#3219](https://github.com/roboflow/supervision/pull/3219))
 
 - **Detections**: Qwen2.5-VL and Qwen3-VL skip boxes that overflow during coordinate scaling and retain the other detections. ([#3218](https://github.com/roboflow/supervision/pull/3218))

@@ -99,6 +99,7 @@ from supervision.detection.shapes.boxes import (
 from supervision.detection.shapes.compact_mask import CompactMask, _compact_mask_union
 from supervision.detection.shapes.converters import (
     MIN_POLYGON_POINT_COUNT,
+    _finite_vertices_to_int32,
     mask_to_xyxy,
     polygon_to_mask,
     rle_to_mask,
@@ -116,6 +117,7 @@ from supervision.utils.internal import (
     SupervisionWarnings,
     _to_numpy,
     get_instance_variables,
+    warn_deprecated,
 )
 from supervision.validators import (
     _validate_data,
@@ -1288,7 +1290,13 @@ class Detections:
 
                 full_mask: npt.NDArray[np.bool_] = np.zeros((height, width), dtype=bool)
                 for poly in pred_masks:
-                    polygon = np.array(poly, dtype=np.int32)
+                    # Clip finite vertices; other input keeps the plain int32 cast.
+                    clipped = _finite_vertices_to_int32(np.asarray(poly))
+                    polygon = (
+                        clipped
+                        if clipped is not None
+                        else np.array(poly, dtype=np.int32)
+                    )
                     if polygon.ndim != 2 or polygon.shape[0] < MIN_POLYGON_POINT_COUNT:
                         if polygon.ndim == 2 and polygon.shape[1] == 2:
                             if polygon.shape[0] == 1:
@@ -2891,6 +2899,9 @@ class Detections:
             and metadata are never shared with the original,
             even when the selection is empty or the input has zero detections.
 
+        A Python boolean `index` is deprecated in 0.34.0 and will raise
+        `TypeError` in 0.37.0. Use an integer row index instead.
+
         Example:
             ```pycon
             >>> import numpy as np
@@ -2901,6 +2912,21 @@ class Detections:
 
             ```
         """
+        selected = self._select_rows(index)
+        # Warn only after the selection succeeded. `True` on a single row already
+        # raises, so it needs no warning.
+        if isinstance(index, (bool, np.bool_)) and not (index and len(self) == 1):
+            warn_deprecated(
+                "Boolean scalar indexing on Detections is deprecated in 0.34.0 "
+                "and will raise TypeError in 0.37.0. Use an integer row index instead."
+            )
+        return selected
+
+    def _select_rows(
+        self,
+        index: int | np.integer[Any] | slice | list[int] | npt.NDArray[np.generic],
+    ) -> Detections:
+        """Select rows like :meth:`select`, without any deprecation warning."""
         mask: npt.NDArray[np.bool_] | CompactMask | None
         if len(self) == 0:
             if isinstance(self.mask, CompactMask):
@@ -2950,6 +2976,8 @@ class Detections:
             key: _own(value) if isinstance(value, np.ndarray) else list(value)
             for key, value in get_data_item(self.data, array_index).items()
         }
+        # NumPy rejects a bad selector here, before `CompactMask` can warn about it.
+        xyxy = _own(self.xyxy[array_index])
         if isinstance(self.mask, CompactMask):
             mask = self.mask[cast(Any, array_index)]
         elif self.mask is not None:
@@ -2957,7 +2985,7 @@ class Detections:
         else:
             mask = None
         return Detections(
-            xyxy=_own(self.xyxy[array_index]),
+            xyxy=xyxy,
             mask=mask,
             confidence=(
                 _own(self.confidence[array_index])
@@ -2991,6 +3019,9 @@ class Detections:
         method returns a new Detections object that represents a subset of the original
         detections. When provided with a string, it accesses the corresponding item in
         the data dictionary.
+
+        Indexing with a Python boolean scalar is deprecated in 0.34.0 and will
+        raise `TypeError` in 0.37.0. Use an integer row index instead.
 
         Args:
             index: The index, indices, or key to access a subset of the Detections
