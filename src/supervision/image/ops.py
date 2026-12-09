@@ -232,15 +232,17 @@ def _composite_masked_over_bgra(
         ```
     """
     covered = np.count_nonzero(mask)
-    if covered == 0:
-        # Nothing to composite, and OpenCV 5.0 returns None for empty pixel sets.
-        return
+    # A read-only scene keeps raising on the whole-scene write below.
     if (
         covered >= _MASKED_COMPOSITE_COVERAGE * mask.size
         or not _composites_pixel_by_pixel(scene, opacity)
+        or (covered == 0 and not scene.flags.writeable)
     ):
         alpha = _opacity_alpha(scene.shape[:2], opacity, where=mask)
         scene[:] = _composite_over_bgra(scene, overlay, alpha)
+        return
+    if covered == 0:
+        # No pixel would change, and OpenCV 5.0 returns None for an empty pixel set.
         return
     rows, cols = np.nonzero(mask)
     # The pixels form an (N, 1) image, and an all-True mask gives their alpha the

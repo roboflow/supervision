@@ -454,8 +454,25 @@ class TestMaskAnnotator:
         # then
         assert np.array_equal(result, expected)
 
-    def test_bgra_clipped_crop_without_visible_mask_keeps_scene(self) -> None:
-        """A compact crop whose only pixel lies off the scene leaves BGRA unchanged."""
+    @pytest.mark.parametrize(
+        ("opacity", "writable"),
+        [
+            pytest.param(0.5, True, id="writable"),
+            pytest.param(
+                float("nan"),
+                True,
+                id="nan-opacity",
+                marks=pytest.mark.filterwarnings(
+                    "ignore:invalid value encountered in cast:RuntimeWarning"
+                ),
+            ),
+            pytest.param(0.5, False, id="read-only"),
+        ],
+    )
+    def test_bgra_clipped_crop_without_visible_mask_matches_whole_region(
+        self, opacity: float, writable: bool
+    ) -> None:
+        """A crop whose only pixel is off the scene acts like the whole-region path."""
         dense = np.zeros((1, 10, 10), dtype=bool)
         dense[0, 9, 9] = True
         compact = CompactMask.from_dense(
@@ -468,10 +485,19 @@ class TestMaskAnnotator:
             xyxy=np.array([[0.0, 0.0, 9.0, 9.0]]), mask=clipped, class_id=np.array([0])
         )
         scene = np.full((5, 5, 4), 100, dtype=np.uint8)
+        alpha = _opacity_alpha((5, 5), opacity, where=np.zeros((5, 5), dtype=bool))
+        expected = _composite_over_bgra(scene, np.zeros((5, 5, 3), np.uint8), alpha)
+        target = scene.copy()
+        target.flags.writeable = writable
+        annotator = MaskAnnotator(opacity=opacity)
 
-        result = MaskAnnotator().annotate(scene=scene.copy(), detections=detections)
+        if not writable:
+            with pytest.raises(ValueError, match="read-only"):
+                annotator.annotate(scene=target, detections=detections)
+            return
+        result = annotator.annotate(scene=target, detections=detections)
 
-        assert np.array_equal(result, scene)
+        assert np.array_equal(result, expected)
 
     def test_bgra_composites_covered_pixels_once(self) -> None:
         """Equal-area overlap keeps the first mask once; hidden pixels keep bytes."""
