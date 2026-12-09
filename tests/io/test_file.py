@@ -448,12 +448,18 @@ class TestSaveYamlFile:
                 np.array([(1, 0.5)], dtype=[("id", "i4"), ("score", "f8")]),
                 id="structured-array",
             ),
+            pytest.param(
+                np.ma.array([9, 4], mask=[True, False]), id="masked-integer-array"
+            ),
+            pytest.param(
+                np.empty((0, 3), dtype=np.int16), id="empty-two-dimensional-array"
+            ),
         ],
     )
     def test_keeps_tagged_array_without_plain_yaml_form(
         self, tmp_path: Path, value: np.ndarray
     ) -> None:
-        """An array of another dtype is written as plain PyYAML writes it."""
+        """An array a plain YAML list cannot restore is written as PyYAML writes it."""
         file_path = tmp_path / "data.yaml"
 
         save_yaml_file({"value": value}, file_path)
@@ -466,8 +472,13 @@ class TestSaveYamlFile:
             default_flow_style=None,
         )
         loaded = yaml.unsafe_load(text)["value"]
+        assert type(loaded) is type(value)
+        assert loaded.shape == value.shape
         assert loaded.dtype == value.dtype
-        np.testing.assert_array_equal(loaded, value)
+        np.testing.assert_array_equal(np.ma.getdata(loaded), np.ma.getdata(value))
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(loaded), np.ma.getmaskarray(value)
+        )
 
     def test_saves_numpy_integer_keys_as_plain_integers(self, tmp_path: Path) -> None:
         """NumPy integer keys, as in a YOLO `names` mapping, stay integer keys."""

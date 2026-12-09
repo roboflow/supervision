@@ -173,9 +173,10 @@ class _NumpyYamlDumper(yaml.Dumper):
 
     Other NumPy values, such as complex numbers, datetimes or bytes, and arrays of
     them, are written with the Python-specific tags that PyYAML gives them, which keep
-    their dtype but which safe loaders reject. So is a finite ``np.longdouble`` too
-    large for a ``float``, or a nonzero one too small for it, which a plain value
-    would turn into infinity or zero.
+    their dtype but which safe loaders reject. So are masked arrays and empty arrays
+    with more than one dimension, whose mask or shape a plain list cannot hold. So is
+    a finite ``np.longdouble`` too large for a ``float``, or a nonzero one too small
+    for it, which a plain value would turn into infinity or zero.
 
     Example:
         ```pycon
@@ -192,7 +193,14 @@ class _NumpyYamlDumper(yaml.Dumper):
 
     def represent_data(self, data: Any) -> yaml.Node:
         """Represent the supported NumPy values as their plain Python equivalents."""
-        if isinstance(data, np.ndarray) and data.dtype.kind in _PLAIN_YAML_ARRAY_KINDS:
+        # A plain list cannot hold a mask or the shape of an empty array with more
+        # than one dimension, so those arrays keep the tag PyYAML writes for them.
+        if (
+            isinstance(data, np.ndarray)
+            and data.dtype.kind in _PLAIN_YAML_ARRAY_KINDS
+            and not isinstance(data, np.ma.MaskedArray)
+            and not (data.size == 0 and data.ndim > 1)
+        ):
             # A zero-dimensional `np.longdouble` array gives back a NumPy scalar, so
             # the scalar conversion below still has to run on the result.
             data = data.tolist()

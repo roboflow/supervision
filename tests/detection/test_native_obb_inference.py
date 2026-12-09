@@ -746,7 +746,8 @@ class TestNativeOBBInference:
     def test_obb_without_finite_bounds_raises(
         self, obb: list[float], error: type[Exception], match: str
     ) -> None:
-        """An invalid row whose ``obb`` gives no finite bounds raises as in 0.33.0."""
+        """An invalid row whose ``obb`` gives no finite bounds raises instead of
+        loading."""
         response = _response()
         response["predictions"] = response["predictions"][:1]
         response["predictions"][0].update(obb=obb, detection_id="")
