@@ -44,6 +44,7 @@ from supervision.image.ops import (
     _composite_coverage_over_bgra,
     _composite_over_bgra,
     _match_overlay_to_scene_channels,
+    _resize_linear,
     _true_bounds,
     _uint16_to_uint8_high_byte,
 )
@@ -1288,8 +1289,11 @@ def _resize_overlay(
 
         ```
     """
-    # Resize and isolate alpha channel
-    image_np = cast(npt.NDArray[np.uint8], cv2.resize(image, (rect_width, rect_height)))
+    # Weight colors by alpha while resizing, so the color hidden under transparent
+    # pixels does not fringe the visible edge, then isolate the alpha channel.
+    image_np = cast(
+        npt.NDArray[np.uint8], _resize_linear(image, (rect_width, rect_height))
+    )
     alpha_channel = (
         image_np[:, :, 3]
         if _is_bgra(image_np)
