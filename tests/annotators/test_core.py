@@ -850,7 +850,7 @@ class TestTraceAnnotatorEmptyDetections:
 
 
 class TestTraceAnnotatorPendingTracks:
-    """Tests for TraceAnnotator on frames that carry pending (`-1`) tracks."""
+    """Tests for TraceAnnotator on frames with negative tracker IDs."""
 
     def test_rejects_lookup_not_sized_to_original_detections(
         self, test_image: np.ndarray
@@ -876,16 +876,16 @@ class TestTraceAnnotatorPendingTracks:
     def test_custom_color_lookup_stays_aligned_when_track_is_pending(
         self, test_image: np.ndarray
     ) -> None:
-        """Each confirmed track takes its own entry of a per-detection lookup."""
+        """Only confirmed tracks enter history and draw in their assigned colour."""
         palette = ColorPalette.from_hex(["#ff0000", "#00ff00", "#0000ff"])
         annotator = TraceAnnotator(color=palette, thickness=1)
-        custom_color_lookup = np.array([1, 2])
+        custom_color_lookup = np.array([0, 1, 2])
         annotator.annotate(
             scene=test_image.copy(),
             detections=_create_detections(
-                xyxy=[[0, 0, 10, 10], [40, 40, 60, 60]],
-                class_id=[0, 0],
-                tracker_id=[-1, 7],
+                xyxy=[[0, 0, 10, 10], [0, 20, 10, 30], [40, 40, 60, 60]],
+                class_id=[0, 0, 0],
+                tracker_id=[-2, -1, 0],
             ),
             custom_color_lookup=custom_color_lookup,
         )
@@ -893,14 +893,17 @@ class TestTraceAnnotatorPendingTracks:
         scene = annotator.annotate(
             scene=test_image.copy(),
             detections=_create_detections(
-                xyxy=[[0, 0, 10, 10], [60, 40, 80, 60]],
-                class_id=[0, 0],
-                tracker_id=[-1, 7],
+                xyxy=[[20, 0, 30, 10], [20, 20, 30, 30], [60, 40, 80, 60]],
+                class_id=[0, 0, 0],
+                tracker_id=[-2, -1, 0],
             ),
             custom_color_lookup=custom_color_lookup,
         )
 
-        assert tuple(scene[50, 60]) == Color.BLUE.as_bgr()
+        expected = test_image.copy()
+        expected[50, 50:71] = Color.BLUE.as_bgr()
+        np.testing.assert_array_equal(annotator.trace.tracker_id, [0, 0])
+        np.testing.assert_array_equal(scene, expected)
 
 
 class TestAnnotatorRoiAndStripOptimizations:

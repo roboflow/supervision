@@ -27,6 +27,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.LineZone.in_count_per_class`, `sv.LineZone.out_count_per_class` and `sv.LineZone.class_id_to_name` now use plain `int` keys for class IDs, as documented and as `sv.PolygonZone` already does. The count dictionaries still use `None` for detections without a class ID. Previously, class ID keys were NumPy integers, so `json.dumps` of the counts raised `TypeError: keys must be str, int, float, bool or None, not int64`. ([#3194](https://github.com/roboflow/supervision/pull/3194))
 
+- **Annotators**: `sv.TraceAnnotator` now ignores every negative tracker ID, as `sv.LineZone` does. Previously only `-1` was ignored, so an ID such as `-2` was stored and traced.
+
 ## Releases
 
 Each release links to its GitHub release page.

@@ -2800,6 +2800,9 @@ class TraceAnnotator(BaseAnnotator):
     ) -> ImageType:
         """Draws trace paths on the frame based on the detection coordinates provided.
 
+        Detections with negative tracker IDs are unconfirmed: they are neither
+        stored in the trace nor drawn.
+
         Args:
             scene: The image on which the traces will be drawn.
                 `ImageType` is a flexible type, accepting either `numpy.ndarray`
@@ -2900,12 +2903,18 @@ class TraceAnnotator(BaseAnnotator):
                         del existing_cache[stale_id]
             return scene
 
-        if detections.tracker_id is None:
+        tracker_ids = detections.tracker_id
+        if tracker_ids is None:
             raise ValueError(
                 "The `tracker_id` field is missing in the provided detections."
                 " See more: https://supervision.roboflow.com/latest/how_to/track_objects"
             )
-        is_confirmed = detections.tracker_id != PENDING_TRACK_ID
+        if tracker_ids.dtype.kind in "iuf":
+            # Negating `<` keeps NaN on its previous path.
+            is_confirmed = ~(tracker_ids < 0)
+        else:
+            # Object arrays may hold `None`, which cannot be ordered against zero.
+            is_confirmed = tracker_ids != PENDING_TRACK_ID
         # Validate before filtering so an invalid lookup cannot happen to match only
         # the confirmed tracks. The matching lookup then drops pending-track entries.
         if custom_color_lookup is not None:
@@ -2946,7 +2955,7 @@ class TraceAnnotator(BaseAnnotator):
                     if detections.class_id is not None
                     else None
                 ),
-                tracker_id=detections.tracker_id[is_confirmed],
+                tracker_id=tracker_ids[is_confirmed],
                 data=confirmed_data,
             )
 
