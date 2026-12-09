@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from functools import partial
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -436,12 +436,31 @@ class _ColorCalls:
             palette = MagicMock(spec=ColorPalette)
             palette.by_idx.side_effect = lambda index: self._record(index) and Color.RED
             return palette
+        if custom == "indexed-list":
+            indexed = _IndexedColors(Color.RED for _ in range(8))
+            indexed.calls = self
+            return ColorPalette(indexed)
         colors: list[Color] = []
         for index in range(8):
             color = MagicMock(spec=Color)
             color.as_bgr.side_effect = lambda index=index: self._record(index)
             colors.append(color)
         return ColorPalette(colors)
+
+
+class _IndexedColors(list[Color]):
+    """A color list that supports indexing only, recording each index read."""
+
+    calls: _ColorCalls
+
+    def __iter__(self) -> NoReturn:
+        """Refuse iteration, as an indexed-only container would."""
+        raise TypeError("indexed access only")
+
+    def __getitem__(self, index: Any) -> Any:
+        """Record the index and return the stored color."""
+        self.calls._record(index)
+        return super().__getitem__(index)
 
 
 class _RecordedLookup(np.ndarray):
@@ -615,8 +634,36 @@ class TestHaloAnnotator:
 
         # then
         shapes = [call.args[1].shape[:2] for call in blur.call_args_list]
+        assert shapes
         assert ((100, 400) in shapes) == whole_frame
         assert len(shapes) == 1 or not whole_frame
+
+    def test_empty_compact_mask_blurs_whole_frame(self) -> None:
+        """A compact mask with no foreground takes the whole-frame path."""
+        # given
+        mask = np.zeros((2, 100, 400), dtype=bool)
+        mask[1, 60:70, 300:310] = True
+        xyxy = np.array([[10, 10, 19, 19], [300, 60, 309, 69]], dtype=float)
+        detections = Detections(
+            xyxy=xyxy,
+            mask=CompactMask.from_dense(mask, xyxy, (100, 400)),
+            class_id=np.zeros(2, dtype=int),
+        )
+
+        # when
+        with patch.object(
+            HaloAnnotator,
+            "_blur_masks",
+            autospec=True,
+            side_effect=HaloAnnotator._blur_masks,
+        ) as blur:
+            HaloAnnotator(kernel_size=5).annotate(
+                np.zeros((100, 400, 3), dtype=np.uint8), detections
+            )
+
+        # then
+        shapes = [call.args[1].shape[:2] for call in blur.call_args_list]
+        assert shapes == [(100, 400)]
 
     @pytest.mark.parametrize(
         ("second_mask", "kernel_size", "off_frame"),
@@ -664,7 +711,7 @@ class TestHaloAnnotator:
         # then
         assert not scene.any()
 
-    @pytest.mark.parametrize("custom", ["palette", "colors"])
+    @pytest.mark.parametrize("custom", ["palette", "colors", "indexed-list"])
     def test_colors_are_looked_up_in_area_order(self, custom: str) -> None:
         """A custom palette or color is asked once per mask, largest mask first."""
         # given
