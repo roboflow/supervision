@@ -500,19 +500,22 @@ class TestHaloAnnotator:
         assert np.array_equal(result[20:30, 20:30], scene[20:30, 20:30])
 
     @pytest.mark.parametrize(
-        ("dtype", "limit"),
+        ("dtype", "value"),
         [
-            pytest.param(np.int64, "max", id="int64-max"),
-            pytest.param(np.int64, "min", id="int64-min"),
-            pytest.param(np.uint64, "max", id="uint64-max"),
-            pytest.param(np.uint64, "min", id="uint64-min"),
+            pytest.param(np.int64, 2**63 - 1, id="int64-max"),
+            pytest.param(np.int64, 2**63 - 2, id="int64-below-max"),
+            pytest.param(np.int64, 2**53 + 3, id="int64-above-float-precision"),
+            pytest.param(np.int64, -(2**63), id="int64-min"),
+            pytest.param(np.uint64, 2**64 - 1, id="uint64-max"),
+            pytest.param(np.uint64, 2**64 - 2, id="uint64-below-max"),
+            pytest.param(np.uint64, 2**53 + 3, id="uint64-above-float-precision"),
+            pytest.param(np.uint64, 0, id="uint64-min"),
         ],
     )
-    def test_64_bit_scene_at_dtype_limit_keeps_value(
-        self, dtype: npt.DTypeLike, limit: str
+    def test_faint_halo_keeps_64_bit_values(
+        self, dtype: npt.DTypeLike, value: int
     ) -> None:
-        """A faint halo on a 64-bit scene at its dtype limit keeps that value."""
-        value = getattr(np.iinfo(dtype), limit)
+        """A faint halo keeps 64-bit values exactly, including the dtype limits."""
         scene: npt.NDArray[Any] = np.full((100, 300, 3), value, dtype=dtype)
         mask = np.zeros((100, 300), dtype=bool)
         mask[20:30, 20:30] = True

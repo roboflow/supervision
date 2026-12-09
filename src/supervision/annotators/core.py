@@ -1152,18 +1152,21 @@ def _blend_halo_pixels(
     halo = alpha > 0
     weight = alpha[halo][:, np.newaxis]
     blended = channels[halo] * (1 - weight) + colors[halo] * weight
-    if np.issubdtype(scene.dtype, np.integer):
-        # 64-bit limits round to values outside the dtype in float64, so
-        # saturated values are set as integers instead of being cast.
-        limits = np.iinfo(scene.dtype)
-        high = blended >= limits.max
-        low = blended <= limits.min
-        values = np.where(high | low, 0, blended).astype(scene.dtype)
-        values[high] = limits.max
-        values[low] = limits.min
-        channels[halo] = values
-    else:
+    if not np.issubdtype(scene.dtype, np.integer):
         channels[halo] = blended
+        return
+    limits = np.iinfo(scene.dtype)
+    if scene.dtype.itemsize < 8:
+        # float64 holds every value of these dtypes, so clipping is exact.
+        channels[halo] = np.clip(blended, limits.min, limits.max)
+        return
+    # 64-bit values above 2**53 do not fit float64, so the change toward the
+    # color is truncated and added to the exact value as Python integers. A faint
+    # halo then keeps the value, and no value moves past the halo color.
+    pixels = channels[halo]
+    delta = weight * (colors[halo] - pixels.astype(np.float64))
+    exact = pixels.astype(object) + np.vectorize(int, otypes=[object])(delta)
+    channels[halo] = np.minimum(np.maximum(exact, int(limits.min)), int(limits.max))
 
 
 class HaloAnnotator(BaseAnnotator):
