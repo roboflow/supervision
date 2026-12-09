@@ -118,10 +118,22 @@ class DetectionsSmoother:
         Args:
             length: The maximum number of frames to consider for smoothing
                 detections. Each update counts as one frame, including frames
-                without tracker IDs. Defaults to 5.
+                without tracker IDs. Must be an integer at least 1. Defaults to 5.
+
+        Raises:
+            ValueError: If `length` is not an integer at least 1.
         """
+        if (
+            isinstance(length, bool)
+            or not isinstance(length, (int, np.integer))
+            or length < 1
+        ):
+            raise ValueError(
+                f"length must be a positive integer at least 1, got {length!r}."
+            )
+        window_length = int(length)
         self.tracks: defaultdict[int, deque[Detections | None]] = defaultdict(
-            lambda: deque(maxlen=length)
+            lambda: deque(maxlen=window_length)
         )
 
     def reset(self) -> None:
@@ -341,8 +353,9 @@ class DetectionsSmoother:
                 even those absent from the current frame.
 
         Returns:
-            The merged smoothed detections. Masks and oriented-box corners are each
-            included only when every returned track has the corresponding field.
+            The merged smoothed detections. Optional `confidence`, `class_id`,
+            `mask`, and per-detection `data` keys are included only when every
+            returned track has the corresponding field or key.
 
         Raises:
             ValueError: If the most recent detections for the included tracks have
@@ -367,25 +380,29 @@ class DetectionsSmoother:
             if track is not None:
                 tracked_detections.append(track)
 
-        # Detections.merge requires all-or-none for optional fields.
-        # When tracks disagree on confidence presence, drop it from all to
-        # prevent ValueError inside Detections.merge (stack_or_none invariant).
-        if tracked_detections and any(d.confidence is None for d in tracked_detections):
-            for d in tracked_detections:
-                d.confidence = None
+        # Detections.merge requires all-or-none for optional fields and shared data
+        # keys. When tracks disagree on confidence, class_id, mask, or custom data
+        # keys, drop the mismatched fields so merging cached tracks does not fail.
+        if tracked_detections:
+            if any(d.confidence is None for d in tracked_detections):
+                for d in tracked_detections:
+                    d.confidence = None
 
-        if any(d.mask is None for d in tracked_detections):
-            for d in tracked_detections:
-                d.mask = None
+            if any(d.class_id is None for d in tracked_detections):
+                for d in tracked_detections:
+                    d.class_id = None
 
-        oriented_tracks = [
-            track
-            for track in tracked_detections
-            if ORIENTED_BOX_COORDINATES in track.data
-        ]
-        if len(oriented_tracks) != len(tracked_detections):
-            for track in oriented_tracks:
-                del track.data[ORIENTED_BOX_COORDINATES]
+            if any(d.mask is None for d in tracked_detections):
+                for d in tracked_detections:
+                    d.mask = None
+
+            common_data_keys = set.intersection(
+                *(set(track.data) for track in tracked_detections)
+            )
+            for track in tracked_detections:
+                for key in list(track.data):
+                    if key not in common_data_keys:
+                        del track.data[key]
 
         detections = Detections.merge(tracked_detections)
         if len(detections) == 0:

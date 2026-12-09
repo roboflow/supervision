@@ -593,6 +593,81 @@ class TestDetectionsSmoother:
 
         assert_allclose(result.xyxy, [[50, 0, 60, 10]])
 
+    @pytest.mark.parametrize(
+        "invalid_length",
+        [
+            pytest.param(0, id="zero"),
+            pytest.param(-1, id="negative"),
+            pytest.param(True, id="bool"),
+            pytest.param(2.5, id="float"),
+        ],
+    )
+    def test_invalid_length_raises_value_error(self, invalid_length: object) -> None:
+        """Non-integer or sub-1 window lengths are rejected at construction."""
+        with pytest.raises(ValueError, match="length must be a positive integer"):
+            DetectionsSmoother(length=invalid_length)  # type: ignore[arg-type]
+
+    def test_numpy_integer_length_is_accepted(self) -> None:
+        """A positive NumPy integer sets the smoothing window length."""
+        smoother = DetectionsSmoother(length=np.int64(2))
+        smoother.update_with_detections(_track(0, 0.5))
+
+        assert smoother.tracks[7].maxlen == 2
+
+    def test_get_smoothed_detections_drops_class_id_when_tracks_disagree(
+        self,
+    ) -> None:
+        """Drop class_id when cached tracks disagree, keeping get_track intact."""
+        smoother = DetectionsSmoother(length=3)
+        classified = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([2]),
+            tracker_id=np.array([1]),
+        )
+        unclassified = Detections(
+            xyxy=np.array([[20, 0, 30, 10]], dtype=np.float32),
+            tracker_id=np.array([2]),
+        )
+        smoother.update_with_detections(classified)
+        smoother.update_with_detections(unclassified)
+
+        result = smoother.get_smoothed_detections()
+
+        assert result.tracker_id is not None
+        assert np.sort(result.tracker_id).tolist() == [1, 2]
+        assert result.class_id is None
+        first_track = smoother.get_track(1)
+        assert first_track is not None
+        assert first_track.class_id is not None
+        assert first_track.class_id.tolist() == [2]
+
+    def test_get_smoothed_detections_keeps_only_shared_data_keys(self) -> None:
+        """Drop unshared data keys on merge, keeping each track's copy intact."""
+        smoother = DetectionsSmoother(length=3)
+        first = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            tracker_id=np.array([1]),
+            data={"shared": np.array([10]), "extra": np.array(["only-first"])},
+        )
+        second = Detections(
+            xyxy=np.array([[20, 0, 30, 10]], dtype=np.float32),
+            tracker_id=np.array([2]),
+            data={"shared": np.array([20])},
+        )
+        smoother.update_with_detections(first)
+        smoother.update_with_detections(second)
+
+        result = smoother.get_smoothed_detections()
+
+        assert result.tracker_id is not None
+        order = np.argsort(result.tracker_id)
+        assert result.tracker_id[order].tolist() == [1, 2]
+        assert set(result.data) == {"shared"}
+        assert result.data["shared"][order].tolist() == [10, 20]
+        first_track = smoother.get_track(1)
+        assert first_track is not None
+        assert "extra" in first_track.data
+
 
 class TestDetectionsSmootherOrientedBoxes:
     """Oriented corners must be smoothed alongside `xyxy` (issue #2318).
