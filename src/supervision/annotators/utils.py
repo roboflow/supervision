@@ -312,8 +312,8 @@ def _resolve_detection_color(
             ``np.ndarray`` of integer indices.
         grey_pending_track: Draw a pending track (``tracker_id == -1``) in
             ``PENDING_TRACK_COLOR`` under ``ColorLookup.TRACK``. Colors drawn on
-            top of that fill, such as label text and outlines, pass `False` so
-            they stay visible against it.
+            top of that fill, such as label text and outlines, pass `False` to
+            retain their configured colors. Empty palettes still use grey.
 
     Returns:
         The resolved :class:`~supervision.draw.color.Color`.
@@ -324,10 +324,12 @@ def _resolve_detection_color(
         color_lookup=color_lookup,
     )
     if (
-        grey_pending_track
-        and isinstance(color_lookup, ColorLookup)
+        isinstance(color_lookup, ColorLookup)
         and color_lookup == ColorLookup.TRACK
         and idx == PENDING_TRACK_ID
+        and (
+            grey_pending_track or (isinstance(color, ColorPalette) and not color.colors)
+        )
     ):
         return PENDING_TRACK_COLOR
     return _get_color_by_index(color=color, idx=idx)
