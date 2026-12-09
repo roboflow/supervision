@@ -15,6 +15,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
+- **Masks and key points**: `sv.Detections.from_semantic_segmentation` now converts Pillow's `OSError` and `SyntaxError` during PNG pixel decoding to a descriptive `ValueError`. ([#3211](https://github.com/roboflow/supervision/pull/3211))
+
 - **Datasets and metrics**: `ClassificationDataset.as_folder_structure` requires class labels to be single path components, rejecting nested labels even when they remain within the output directory. It also rejects destinations that resolve outside the output directory, including paths redirected by symlinks. ([#3202](https://github.com/roboflow/supervision/pull/3202))
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
