@@ -924,7 +924,7 @@ def test_pending_track_accepts_empty_secondary_palette(
 
 
 class TestTraceAnnotatorPendingTracks:
-    """Tests for TraceAnnotator on frames that carry pending (`-1`) tracks."""
+    """Tests for frames that carry negative tracker IDs."""
 
     def test_rejects_lookup_not_sized_to_original_detections(
         self, test_image: np.ndarray
@@ -950,16 +950,16 @@ class TestTraceAnnotatorPendingTracks:
     def test_custom_color_lookup_stays_aligned_when_track_is_pending(
         self, test_image: np.ndarray
     ) -> None:
-        """Each confirmed track takes its own entry of a per-detection lookup."""
+        """Only confirmed tracks enter history and draw in their assigned colour."""
         palette = ColorPalette.from_hex(["#ff0000", "#00ff00", "#0000ff"])
         annotator = TraceAnnotator(color=palette, thickness=1)
-        custom_color_lookup = np.array([1, 2])
+        custom_color_lookup = np.array([0, 1, 2])
         annotator.annotate(
             scene=test_image.copy(),
             detections=_create_detections(
-                xyxy=[[0, 0, 10, 10], [40, 40, 60, 60]],
-                class_id=[0, 0],
-                tracker_id=[-1, 7],
+                xyxy=[[0, 0, 10, 10], [0, 20, 10, 30], [40, 40, 60, 60]],
+                class_id=[0, 0, 0],
+                tracker_id=[-2, -1, 0],
             ),
             custom_color_lookup=custom_color_lookup,
         )
@@ -967,14 +967,62 @@ class TestTraceAnnotatorPendingTracks:
         scene = annotator.annotate(
             scene=test_image.copy(),
             detections=_create_detections(
-                xyxy=[[0, 0, 10, 10], [60, 40, 80, 60]],
-                class_id=[0, 0],
-                tracker_id=[-1, 7],
+                xyxy=[[20, 0, 30, 10], [20, 20, 30, 30], [60, 40, 80, 60]],
+                class_id=[0, 0, 0],
+                tracker_id=[-2, -1, 0],
             ),
             custom_color_lookup=custom_color_lookup,
         )
 
-        assert tuple(scene[50, 60]) == Color.BLUE.as_bgr()
+        expected = test_image.copy()
+        expected[50, 50:71] = Color.BLUE.as_bgr()
+        np.testing.assert_array_equal(annotator.trace.tracker_id, [0, 0])
+        np.testing.assert_array_equal(scene, expected)
+
+    def test_ignores_negative_ids_held_in_object_arrays(
+        self, test_image: np.ndarray
+    ) -> None:
+        """A negative number in an object array is unconfirmed like any other."""
+        annotator = TraceAnnotator(thickness=1)
+        for xyxy in (
+            [[0, 0, 10, 10], [40, 40, 60, 60]],
+            [[0, 0, 10, 10], [60, 40, 80, 60]],
+        ):
+            detections = _create_detections(
+                xyxy=xyxy, class_id=[0, 0], tracker_id=[-2, 7]
+            )
+            detections.tracker_id = np.array([-2, 7], dtype=object)
+            annotator.annotate(scene=test_image.copy(), detections=detections)
+
+        np.testing.assert_array_equal(annotator.trace.tracker_id, [7, 7])
+
+    def test_index_color_lookup_keeps_input_row_of_confirmed_track(
+        self, test_image: np.ndarray
+    ) -> None:
+        """A confirmed track keeps the palette entry of its row in the input."""
+        palette = ColorPalette.from_hex(["#ff0000", "#00ff00"])
+        annotator = TraceAnnotator(
+            color=palette, color_lookup=ColorLookup.INDEX, thickness=1
+        )
+        annotator.annotate(
+            scene=test_image.copy(),
+            detections=_create_detections(
+                xyxy=[[0, 0, 10, 10], [40, 40, 60, 60]],
+                class_id=[0, 0],
+                tracker_id=[-2, 7],
+            ),
+        )
+
+        scene = annotator.annotate(
+            scene=test_image.copy(),
+            detections=_create_detections(
+                xyxy=[[0, 0, 10, 10], [60, 40, 80, 60]],
+                class_id=[0, 0],
+                tracker_id=[-2, 7],
+            ),
+        )
+
+        assert tuple(scene[50, 60]) == palette.by_idx(1).as_bgr()
 
 
 class TestAnnotatorRoiAndStripOptimizations:

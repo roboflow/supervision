@@ -1572,7 +1572,7 @@ class TestLineZoneUnconfirmedTracks:
         """Fractional IDs sharing a truncated key neither start nor count a track."""
         zone = LineZone(start=Point(0, 100), end=Point(200, 100))
         above = np.array([[10, 50, 20, 60], [50, 50, 60, 60]], dtype=float)
-        below = above + [0, 100, 0, 100]
+        below = above + np.array([0, 100, 0, 100])
         tracker_id = np.array([3.2, 3.7])
 
         zone.trigger(Detections(xyxy=above, tracker_id=tracker_id))
