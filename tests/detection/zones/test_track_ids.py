@@ -146,4 +146,3 @@ class TestIntegralKeys:
             _, usable = _integral_keys(tracker_id, 1, allow_negative=False)
 
         np.testing.assert_array_equal(usable, [False])
-
