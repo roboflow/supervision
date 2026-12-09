@@ -141,8 +141,7 @@ def _composite_over_bgra(
 #: :func:`~supervision.image.ops._composite_masked_over_bgra` to composite only the
 #: masked pixels. Indexing them costs time and 16 bytes per pixel, so above about a
 #: quarter of the region compositing it whole is as fast, unlike plain fills, which
-#: switch at half of the frame. On a 4K BGRA frame, masks covering 24% of their
-#: region composited about 30% faster pixel by pixel.
+#: switch at half of the frame.
 _MASKED_COMPOSITE_COVERAGE = 0.25
 
 
@@ -170,6 +169,9 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
         False
         >>> _composites_pixel_by_pixel(np.broadcast_to(scene[:1], (2, 3, 4)), 0.5)
         False
+        >>> column = np.lib.stride_tricks.as_strided(scene, (3, 1, 4), (2, 0, 1))
+        >>> _composites_pixel_by_pixel(column, 0.5)
+        False
 
         ```
     """
@@ -185,12 +187,14 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
         return False
     rows, cols, channels = (abs(stride) for stride in scene.strides)
     height, width = scene.shape[:2]
+    # A single column's stride is never used, so its row holds just one pixel.
+    row_bytes = cols * width if width > 1 else 4
     # Pixels stay apart when channels are bytes, a pixel fits between columns
     # and a row fits between rows.
     return (
         channels == 1
         and (width == 1 or cols >= 4)
-        and (height == 1 or rows >= cols * width)
+        and (height == 1 or rows >= row_bytes)
     )
 
 

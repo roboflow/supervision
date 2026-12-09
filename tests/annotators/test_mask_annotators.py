@@ -368,7 +368,14 @@ class TestMaskAnnotator:
             pytest.param(np.float64(0.37), id="numpy-scalar"),
             pytest.param(1.0, id="opaque"),
             pytest.param(0.0, id="transparent"),
-            pytest.param(float("nan"), id="nan"),
+            pytest.param(
+                float("nan"),
+                id="nan",
+                # Casting NaN to uint8 warns on the NumPy backend, as on develop.
+                marks=pytest.mark.filterwarnings(
+                    "ignore:invalid value encountered in cast:RuntimeWarning"
+                ),
+            ),
             pytest.param(np.array([0.5]), id="one-element-array"),
             pytest.param(_StrictFloat(0.5), id="float-subclass"),
         ],
