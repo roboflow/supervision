@@ -1,6 +1,6 @@
 ---
 description: Unreleased changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-06
+date_modified: 2026-12-09
 ---
 
 # Changelog
@@ -15,45 +15,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
-- **Masks and key points**: `resize_masks` computes downscaled dimensions with integer arithmetic, so an exactly whole-number size is no longer one pixel short and, when `max_dimension` is positive and the mask is larger than it, the longest axis reaches the limit. Each spatial axis retains at least one pixel. Masks smaller than or equal to the limit are returned unchanged. Masks with a zero-sized spatial axis now raise `ValueError`. ([#3167](https://github.com/roboflow/supervision/pull/3167))
-
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
-
-- **Annotators**: `sv.hex_to_rgba` and hex-string annotator colours now raise `ValueError` for signs, spaces inside the digits or non-ASCII digits like a fullwidth `１`: `"#-10000"` and `"# 1 1 1"` are rejected, as in `sv.Color.from_hex` and `sv.is_valid_hex`. Only ASCII hexadecimal digits are accepted; underscores remain invalid, and whitespace around the whole string is still ignored. Previously signs, internal spaces and non-ASCII digits could be parsed, and a minus sign could give a negative channel. Annotators already rejected a negative red, green or blue channel but ignored a negative alpha, so a colour such as `"#010203-1"` now raises there too. ([#3180](https://github.com/roboflow/supervision/pull/3180))
-
-- **Annotators**: Missing from the `0.33.0` notes: since that release `sv.HeatMapAnnotator.annotate` returns a scene with zero height or width unchanged instead of raising `ValueError`. ([#3148](https://github.com/roboflow/supervision/pull/3148))
-
-- **Annotators**: `sv.IconAnnotator` no longer draws black bars around icons without an alpha channel, such as JPEG or RGB PNG icons, whose aspect ratio differs from `icon_resolution_wh`. The padding added to keep the aspect ratio is now transparent, as it already was for icons with alpha. ([#3168](https://github.com/roboflow/supervision/pull/3168))
-
-- **Masks and key points**: `sv.joint_angles` now measures key points whose `float64` coordinates are finite but so far apart that their difference overflows, instead of returning `NaN` with a `RuntimeWarning`. Coordinates beyond the `float64` range, possible with a wider `np.longdouble` array, are cast to `float64` first and are not covered by this fix. `sv.JointAngleAnnotator` skips a joint whose position is outside the 32-bit pixel range and still draws the others. ([#3181](https://github.com/roboflow/supervision/pull/3181))
-
-- **Masks and key points**: `sv.JointAngleAnnotator` draws the plain number on OpenCV below 5, where the degree sign appeared as `??`. ([#3181](https://github.com/roboflow/supervision/pull/3181))
-
-- **Video and utilities**: Without OpenCV, a long, thin, filtered, non-interlaced 16-bit RGB or RGBA PNG (one side under 256 pixels, width plus height above 16,385) read with `cv2.IMREAD_UNCHANGED` (`-1`) now decodes at 8 bits instead of 16, so it returns `uint8` rather than `uint16` and transparency keyed to a 16-bit RGB value can be lost; OpenCV keeps 16 bits for the same read. Other non-interlaced 16-bit color PNGs that the built-in PNG reader accepts keep full precision with `cv2.IMREAD_UNCHANGED`. The default color flag returns 8 bits with either backend. Keeping 16 bits for such images could take seconds each. ([#3181](https://github.com/roboflow/supervision/pull/3181))
-
-- **Video and utilities**: `sv.process_video` raises `ValueError` when the input and output paths refer to the same file, preserving the source video. ([#3165](https://github.com/roboflow/supervision/pull/3165))
-
-- **Video and utilities**: `sv.JSONSink` keeps every item of `list` and `tuple` subclasses whose slicing differs from iteration when it replaces `NaN` or infinite values with `null`. Items before the first replaced value could be lost. ([#3182](https://github.com/roboflow/supervision/pull/3182))
-
-- **Video and utilities**: Type checkers now see `sv.load_image_from_url` return `npt.NDArray[Any]` instead of `npt.NDArray[np.uint8]` when `cv_imread_flags` is passed, because a flag such as `cv2.IMREAD_UNCHANGED` can return `uint16`. Calls without the flag keep `npt.NDArray[np.uint8]`, and runtime behavior is unchanged. ([#3205](https://github.com/roboflow/supervision/pull/3205))
-
-- **Video and utilities**: `sv.VideoSink.write_frame` now raises `ValueError` when a frame's shape does not match the sink's `video_info`, and `sv.process_video` reports it as a `RuntimeError`. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. ([#3161](https://github.com/roboflow/supervision/pull/3161))
-
-- **Detections**: `sv.Detections.from_inference` is stricter about native oriented-box responses. Numeric strings, booleans and non-NumPy numbers such as `decimal.Decimal` in `obb` or `confidence`, a nested `obb` such as `[[cx, cy, w, h, theta]]`, and fractional, numeric-string, boolean or `decimal.Decimal` `tracker_id` values when every prediction has one now fail native validation. Previously these responses were parsed natively, except that a non-integer string tracker ID such as `"7.0"` already raised. Now they warn and fall back to ordinary parsing, without ordered corners, headings or `detection_id`, and will raise `ValueError` from `0.36.0`. The ordinary parser still converts such values and truncates fractional tracker IDs. In the fallback, predictions whose `x`, `y`, `width` and `height` give no finite box take the bounds of their `obb`, and predictions load without masks when their mask data cannot be read or the response has no `image`, so mask data that raises on decoding does not stop these responses loading. The fallback itself ignores NumPy error settings; native validation still follows them, as in `0.33.0`. A usable `rle` still gives a mask when `points` cannot be read. The ordinary parser now reads `image` only to decode masks, so a response whose predictions carry no mask also loads without `image`. Native oriented-box parsing still validates `image` when it is present, for `metadata["image_dimensions"]`, and falls back to ordinary parsing with the same warning when it is invalid. ([#3178](https://github.com/roboflow/supervision/pull/3178))
-
-- **Datasets and metrics**: `sv.metrics.Precision`, `sv.metrics.Recall` and `sv.metrics.F1Score` now size `float16` and `float32` boxes from an area computed in float64, as `sv.metrics.MeanAveragePrecision` and `sv.metrics.MeanAverageRecall` already do. `supervision.metrics.utils.object_size.get_bbox_size_category` multiplied the width and height of floating-point boxes in their own dtype, so an area just below 32² or 96² could round up onto the threshold and put the box in the larger size bucket, for example a `float16` box of 32.03125 × 31.96875 pixels, and sufficiently large `float16` areas could overflow to infinity. ([#3125](https://github.com/roboflow/supervision/pull/3125))
-
-- **Datasets and metrics**: `sv.DetectionDataset.from_yolo` warns when images such as `frame.jpg` and `frame.png` both load annotations from the same nonempty `frame.txt`. The warning names both images and the shared label file. The labels are still loaded for both images. An empty shared label file does not warn, and neither does a label file whose status cannot be read or whose inode is reported as `0`. ([#3124](https://github.com/roboflow/supervision/pull/3124))
-
-- **Detections**: Box, oriented-box and mask fusion with `sources`, as in `sv.Detections.fuse` or `sv.Detections.with_fusion`, build one source-membership table per class (one for all rows with `class_agnostic=True`). A class in which every row has its own source no longer allocates it, a class with no row that can start a cluster allocates none, and otherwise it is sized as the class's rows that can start a cluster times its distinct sources, instead of all its rows times its distinct sources. For a class with repeated sources, the table-size saving is largest when few of its rows can seed a cluster (`can_seed`) and zero when all can, so a class with many sources and many seedable rows still needs a large table. The seeded-fusion shortcut now counts cached visits against its budget, so it falls back to row-by-row matching sooner, without changing results. ([#3179](https://github.com/roboflow/supervision/pull/3179))
-
-- **Video and utilities**: Image helpers and grayscale Pillow annotators now accept mode `La` (grayscale with premultiplied alpha), including `RichLabelAnnotator`; matching-luminance annotations remain visible, composited at their opacity over the pixel's alpha, while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with `sv.mark_annotation_coverage`, also on an `(H, W, 1)` view of the scene. ([#3122](https://github.com/roboflow/supervision/pull/3122))
-
-- **Video and utilities**: Deprecation warnings for module paths moved in `0.33.0`, such as `supervision.utils.file` or `supervision.detection.vlm`, now name the module to import from. ([#3183](https://github.com/roboflow/supervision/pull/3183))
-
-- **Datasets and metrics**: YOLO dataset exports now write NumPy class names as plain YAML strings that safe loaders can read. The YAML writer also converts supported NumPy scalars and arrays, including zero-dimensional ones, to plain YAML values. A finite `np.longdouble` too large for a `float`, or a nonzero one too small for it, keeps its Python-specific tag rather than being written as infinity or zero. ([#3121](https://github.com/roboflow/supervision/pull/3121))
-
-- **Datasets and metrics**: `sv.DetectionDataset.from_coco` now loads a COCO file in which two categories have the same name, giving each category its own class as `sv.DetectionDataset.from_yolo` already does. Loading raised `ValueError: Detections class_id must be a subset of source_to_target_mapping keys` when an annotation used the one listed first, and `sv.get_coco_class_index_mapping` returned a mapping with a class index missing. ([#3123](https://github.com/roboflow/supervision/pull/3123))
 
 ## Releases
 
@@ -61,6 +23,7 @@ Each release links to its GitHub release page.
 
 - <a id="0330-dec-5-2026"></a>[0.33.0](https://github.com/roboflow/supervision/releases/tag/0.33.0) · *Dec 5, 2026* · **Detection fusion and faster Inference parsing**
     - **Breaking changes, removals and deprecations**: Check native oriented-box payloads, overlap-filter values, removed arguments and deprecated APIs before upgrading.
+    - <a id="0331-dec-9-2026"></a>[0.33.1](https://github.com/roboflow/supervision/releases/tag/0.33.1) · *Dec 9, 2026* · **Oriented boxes, La scenes and safer video writing**
 - <a id="0320-nov-18-2026"></a>[0.32.0](https://github.com/roboflow/supervision/releases/tag/0.32.0) · *Nov 18, 2026* · **Zone counting, dwell time and semantic segmentation**
     - **Removals and deprecations**: APIs deprecated in `0.29.0` are removed, and new deprecations are scheduled for removal in `0.35.0`.
     - <a id="0321-nov-24-2026"></a>[0.32.1](https://github.com/roboflow/supervision/releases/tag/0.32.1) · *Nov 24, 2026* · **BGRA scenes and metric fixes**

@@ -1,11 +1,16 @@
 ---
 description: Release notes for annotators and drawing in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-06
+date_modified: 2026-12-09
 ---
 
 # Changelog: Annotators and drawing
 
 Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+
+### 0.33.1
+
+- **Fixed**: `sv.hex_to_rgba` and hex-string annotator colours now raise `ValueError` for signs, spaces inside the digits or non-ASCII digits like a fullwidth `１`: `"#-10000"` and `"# 1 1 1"` are rejected, as in `sv.Color.from_hex` and `sv.is_valid_hex`. Only ASCII hexadecimal digits are accepted; underscores remain invalid, and whitespace around the whole string is still ignored. Previously signs, internal spaces and non-ASCII digits could be parsed, and a minus sign could give a negative channel. Annotators already rejected a negative red, green or blue channel but ignored a negative alpha, so a colour such as `"#010203-1"` now raises there too. ([#3180](https://github.com/roboflow/supervision/pull/3180))
+- **Fixed**: `sv.IconAnnotator` no longer draws black bars around icons without an alpha channel, such as JPEG or RGB PNG icons, whose aspect ratio differs from `icon_resolution_wh`. The padding added to keep the aspect ratio is now transparent, as it already was for icons with alpha. ([#3168](https://github.com/roboflow/supervision/pull/3168))
 
 ### 0.33.0
 
@@ -19,6 +24,7 @@ Annotators, colors, palettes, drawing helpers and depth rendering. Entries are g
     - `sv.ColorAnnotator` blends within rectangle bounds on non-BGRA scenes. `sv.HeatMapAnnotator` blends active pixels. `sv.HeatMapAnnotator.heat_mask` is updated in place at the same resolution. Copy it to keep a snapshot. `sv.TraceAnnotator` skips unused mask copies and caches smoothed splines. ([#3039](https://github.com/roboflow/supervision/pull/3039))
     - `sv.BoxCornerAnnotator` stops each corner line at the opposite edge when a box is shorter than `corner_length`. The stroke can extend beyond the box. ([#3095](https://github.com/roboflow/supervision/pull/3095))
     - `sv.Color.from_hex` and `sv.ColorPalette.from_hex` raise `ValueError` for multiple leading `#` characters, matching `sv.hex_to_rgba`, `sv.is_valid_hex` and hex-string annotators. A single leading `#` is optional. ([#3108](https://github.com/roboflow/supervision/pull/3108))
+- **Fixed**: `sv.HeatMapAnnotator.annotate` returns a scene with zero height or width unchanged instead of raising `ValueError`. ([#3148](https://github.com/roboflow/supervision/pull/3148))
 
 ### 0.32.3
 
