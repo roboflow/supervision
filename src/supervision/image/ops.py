@@ -149,10 +149,10 @@ _MASKED_COMPOSITE_COVERAGE = 0.25
 def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bool:
     """Tell whether compositing only masked pixels gives the whole-scene result.
 
-    That holds for a plain array whose pixels do not share memory, at a scalar
-    opacity in `[0, 1]`. Zero alpha then leaves unmasked pixels unchanged, while
-    a subclass, an opacity that overflows or is NaN, or pixels written twice
-    through overlapping strides can change them.
+    That holds for a plain array whose pixels do not share memory, at a built-in
+    or NumPy scalar opacity in `[0, 1]`. Zero alpha then leaves unmasked pixels
+    unchanged, while a subclass, an opacity that overflows or is NaN, or pixels
+    written twice through overlapping strides can change them.
 
     Args:
         scene: BGRA scene of shape `(H, W, 4)`.
@@ -175,7 +175,11 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
     """
     if type(scene) is not np.ndarray:
         return False
-    if not isinstance(opacity, (int, float, np.integer, np.floating)):
+    # Exact scalar types only: a subclass may compare or convert differently.
+    if type(opacity) not in (int, float) and not (
+        isinstance(opacity, (np.integer, np.floating))
+        and type(opacity).__module__ == "numpy"
+    ):
         return False
     if not 0 <= opacity <= 1:
         return False

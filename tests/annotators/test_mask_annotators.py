@@ -71,6 +71,18 @@ def test_nothing_to_draw_leaves_scene_unchanged(
     assert np.array_equal(test_image, result)
 
 
+class _StrictFloat(float):
+    """Float that refuses comparisons, as some opacity wrappers do."""
+
+    def __ge__(self, other: object) -> NoReturn:
+        """Refuse comparisons."""
+        raise TypeError("no comparisons")
+
+    def __le__(self, other: object) -> NoReturn:
+        """Refuse comparisons."""
+        raise TypeError("no comparisons")
+
+
 def _bgra_scene(kind: str) -> npt.NDArray[np.uint8]:
     """Return a 62x80 BGRA scene of mixed alpha stored as `kind` describes."""
     rng = np.random.default_rng(3)
@@ -358,6 +370,7 @@ class TestMaskAnnotator:
             pytest.param(0.0, id="transparent"),
             pytest.param(float("nan"), id="nan"),
             pytest.param(np.array([0.5]), id="one-element-array"),
+            pytest.param(_StrictFloat(0.5), id="float-subclass"),
         ],
     )
     @pytest.mark.parametrize(
@@ -516,15 +529,13 @@ class TestMaskAnnotator:
         annotator = MaskAnnotator()
 
         # when
-        tracing = tracemalloc.is_tracing()
-        if not tracing:
-            tracemalloc.start()
+        if tracemalloc.is_tracing():
+            pytest.skip("tracemalloc is already tracing; its peak is the caller's")
+        tracemalloc.start()
         before, _ = tracemalloc.get_traced_memory()
-        tracemalloc.reset_peak()
         annotator.annotate(scene, detections)
         _, peak = tracemalloc.get_traced_memory()
-        if not tracing:
-            tracemalloc.stop()
+        tracemalloc.stop()
 
         # then
         # the BGRA copy of the region and its mask union take about 10 MiB; the
