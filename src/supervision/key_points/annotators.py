@@ -440,7 +440,9 @@ class EdgeAnnotator(BaseKeyPointAnnotator):
                 if class_id not in self.edges:
                     raise ValueError(f"No edges defined for class_id={class_id}.")
                 edges = self.edges[class_id]
-            elif self.edges:
+            elif self.edges is not None:
+                # Only `None` asks for auto-detection; an explicit empty sequence
+                # means "draw no edges", as an empty list in the dict form does.
                 edges = self.edges
             else:
                 _looked_up = SKELETONS_BY_VERTEX_COUNT.get(len(xy))
@@ -1227,8 +1229,9 @@ class VertexLabelAnnotator:
         labels: list[str] | dict[int, list[str]] | None = None,
     ) -> ImageType:
         """Draws labels at skeleton vertex positions on the image. Vertices marked not
-        visible via ``key_points.visible``, and vertices whose coordinates are not
-        finite, are skipped.
+        visible via ``key_points.visible``, vertices at ``[0, 0]``, and vertices whose
+        coordinates are not finite, are skipped. Without a visibility mask, coordinates
+        close to ``[0, 0]`` are also skipped.
 
         Args:
             scene: The image where vertex labels will be drawn. `ImageType` is a
@@ -1358,10 +1361,12 @@ class VertexLabelAnnotator:
             for j in range(points_count):
                 if not _has_finite_coordinates(xy[j]):
                     continue
-                if key_points.visible is not None:
-                    if not key_points.visible[i, j]:
+                # Preserve the existing tolerance without visibility, but do not
+                # discard explicitly visible nonzero coordinates near the origin.
+                if key_points.visible is None:
+                    if np.allclose(xy[j], 0):
                         continue
-                elif np.allclose(xy[j], 0):
+                elif not key_points.visible[i, j] or np.all(xy[j] == 0):
                     continue
 
                 anchor = (int(xy[j][0]), int(xy[j][1]))

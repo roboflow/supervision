@@ -421,6 +421,10 @@ def wrap_text(text: object, max_line_length: int | None = None) -> list[str]:
     Falls back to str() if `text` is not already a string, so falsy values such as `0`
     are kept as text. `None` and empty text give a single empty line.
 
+    The text is split into lines at the same line boundaries as `str.splitlines`,
+    whether or not `max_line_length` is set. A single trailing line break therefore
+    adds no empty line, while empty lines between other lines are kept.
+
     Args:
         text: The text (or object) to wrap.
         max_line_length: Maximum width for each wrapped line.
@@ -443,7 +447,7 @@ def wrap_text(text: object, max_line_length: int | None = None) -> list[str]:
     if max_line_length <= 0:
         raise ValueError("max_line_length must be a positive integer")
 
-    paragraphs = text.split("\n")
+    paragraphs = text.splitlines()
     all_lines: list[str] = []
 
     for paragraph in paragraphs:
