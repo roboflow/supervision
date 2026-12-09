@@ -15,6 +15,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
+- **Datasets and metrics**: `ClassificationDataset.as_folder_structure` requires class labels to be single path components, rejecting nested labels even when they remain within the output directory. It also rejects destinations that resolve outside the output directory, including paths redirected by symlinks. ([#3202](https://github.com/roboflow/supervision/pull/3202))
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 - **Masks and key points**: `sv.VertexLabelAnnotator` draws labels for explicitly visible, nonzero key points near `[0, 0]`; the exact origin remains a missing key point marker. ([#3198](https://github.com/roboflow/supervision/pull/3198))
