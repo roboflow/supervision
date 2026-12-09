@@ -3517,6 +3517,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0330" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4048,6 +4059,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0330" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4494,6 +4516,16 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-video-images-and-utilities">Changelog: Video, images and utilities<a class="headerlink" href="#changelog-video-images-and-utilities" title="Permanent link">&para;</a></h1>
 <p>Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs and examples. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0331">0.33.1<a class="headerlink" href="#0331" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Changed</strong>: Without OpenCV, a long, thin, filtered, non-interlaced 16-bit RGB or RGBA PNG (one side under 256 pixels, width plus height above 16,385) read with <code>cv2.IMREAD_UNCHANGED</code> (<code>-1</code>) now decodes at 8 bits instead of 16, so it returns <code>uint8</code> rather than <code>uint16</code> and transparency keyed to a 16-bit RGB value can be lost; OpenCV keeps 16 bits for the same read. <code>sv.draw_image</code> and <code>sv.IconAnnotator</code> read image files this way, so their output pixels for such a PNG can differ too. Other non-interlaced 16-bit color PNGs that the built-in PNG reader accepts keep full precision with <code>cv2.IMREAD_UNCHANGED</code>. The default color flag returns 8 bits with either backend. Keeping 16 bits for such images could take seconds each. (<a href="https://github.com/roboflow/supervision/pull/3181">#3181</a>)</li>
+<li><strong>Changed</strong>: Type checkers now see <code>sv.load_image_from_url</code> return <code>npt.NDArray[Any]</code> instead of <code>npt.NDArray[np.uint8]</code> when <code>cv_imread_flags</code> is passed, because a flag such as <code>cv2.IMREAD_UNCHANGED</code> can return <code>uint16</code>. Calls without the flag keep <code>npt.NDArray[np.uint8]</code>. Only the type annotations change here. (<a href="https://github.com/roboflow/supervision/pull/3185">#3185</a>, <a href="https://github.com/roboflow/supervision/pull/3205">#3205</a>)</li>
+<li><strong>Changed</strong>: Deprecation warnings for module paths moved in <code>0.33.0</code>, such as <code>supervision.utils.file</code> or <code>supervision.detection.vlm</code>, now name the module to import from. (<a href="https://github.com/roboflow/supervision/pull/3183">#3183</a>)</li>
+<li><strong>Fixed</strong>: Image helpers and grayscale Pillow annotators now accept mode <code>La</code> (grayscale with premultiplied alpha), including <code>RichLabelAnnotator</code>; matching-luminance annotations remain visible, composited at their opacity over the pixel's alpha, while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with <code>sv.mark_annotation_coverage</code>, also on an <code>(H, W, 1)</code> view of the scene. (<a href="https://github.com/roboflow/supervision/pull/3122">#3122</a>, <a href="https://github.com/roboflow/supervision/pull/3205">#3205</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.VideoSink.write_frame</code> now raises <code>ValueError</code> when a frame's shape does not match the sink's <code>video_info</code>, and <code>sv.process_video</code> reports it as a <code>RuntimeError</code>. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. (<a href="https://github.com/roboflow/supervision/pull/3161">#3161</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.process_video</code> raises <code>ValueError</code> when the input and output paths refer to the same file, preserving the source video. (<a href="https://github.com/roboflow/supervision/pull/3165">#3165</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.JSONSink</code> keeps every item of <code>list</code> and <code>tuple</code> subclasses whose slicing differs from iteration when it replaces <code>NaN</code> or infinite values with <code>null</code>. Items before the first replaced value could be lost. (<a href="https://github.com/roboflow/supervision/pull/3182">#3182</a>, <a href="https://github.com/roboflow/supervision/pull/3205">#3205</a>)</li>
+</ul>
 <h3 id="0330">0.33.0<a class="headerlink" href="#0330" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Theme packages</strong>: Imports moved into dedicated packages, and logger configurations need the new names. Old paths re-export the same objects and warn on name access (<code>supervision.detection.utils.iou_and_nms</code> warns on import). They are deprecated in <code>0.33.0</code> and removed in <code>0.36.0</code>. Top-level <code>supervision</code> imports are unchanged. The legacy <code>supervision.detection.line_zone</code> path keeps <code>cross_product</code>, whose new home is <code>supervision.detection.zones.line_zone</code>.<ul>
@@ -4913,7 +4945,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 21:56:30 UTC">December 6, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 11:29:27 UTC">December 9, 2026</span>
   </span>
 
     

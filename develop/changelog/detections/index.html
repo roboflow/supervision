@@ -3433,6 +3433,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0330" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4213,6 +4224,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0330" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4824,6 +4846,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-detections-tracking-and-zones">Changelog: Detections, tracking and zones<a class="headerlink" href="#changelog-detections-tracking-and-zones" title="Permanent link">&para;</a></h1>
 <p><code>Detections</code>, model connectors, overlap and NMS, zones, tracking, slicing and VLM parsing. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0331">0.33.1<a class="headerlink" href="#0331" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Deprecated</strong>: <code>sv.Detections.from_inference</code> deprecates values in native oriented-box responses that native validation rejects but <code>0.33.0</code> converted: numeric strings, booleans and non-NumPy numbers such as <code>decimal.Decimal</code> in <code>obb</code> or <code>confidence</code>, a nested <code>obb</code> such as <code>[[cx, cy, w, h, theta]]</code>, and fractional, integer-string, boolean or <code>decimal.Decimal</code> <code>tracker_id</code> values when every prediction has one. Such responses are still parsed natively, to the same values as in <code>0.33.0</code>, with fractional tracker IDs truncated, but now warn and will raise <code>ValueError</code> from <code>0.36.0</code>. Send plain numbers, a flat <code>obb</code> and integral IDs. (<a href="https://github.com/roboflow/supervision/pull/3178">#3178</a>)</li>
+<li><strong>Changed</strong>: Box, oriented-box and mask fusion with <code>sources</code>, as in <code>sv.Detections.fuse</code> or <code>sv.Detections.with_fusion</code>, build one source-membership table per class (one for all rows with <code>class_agnostic=True</code>); mask fusion with <code>threshold=1.0</code> builds none. A class in which every row has its own source no longer allocates it, a class with no row that can start a cluster allocates none, and otherwise it is sized as the class's rows that can start a cluster times its distinct sources, instead of all its rows times its distinct sources. For a class with repeated sources, the table-size saving is largest when few of its rows can seed a cluster (<code>can_seed</code>) and zero when all can, so a class with many sources and many seedable rows still needs a large table. The seeded-fusion shortcut now counts cached visits against its budget, so it falls back to row-by-row matching sooner, without changing results. (<a href="https://github.com/roboflow/supervision/pull/3179">#3179</a>)</li>
+<li><strong>Fixed</strong>: More <code>oriented-object-detection</code> responses that fail native validation in <code>sv.Detections.from_inference</code>, for example over an empty <code>detection_id</code>, load through the ordinary-parser fallback. Predictions without finite numbers in <code>x</code>, <code>y</code>, <code>width</code> and <code>height</code> take the bounds of their <code>obb</code> when it holds five finite numbers with positive width and height and its corners stay within the float range (otherwise they still fail as before, for example with <code>KeyError: 'x'</code>), and predictions load without masks when their mask data cannot be read or the response has no <code>image</code>, so mask data that raises on decoding does not stop these responses loading. A usable <code>rle</code> still gives a mask when <code>points</code> cannot be read, provided the other predictions give masks too. The fallback ignores NumPy error settings; native parsing still follows them, as in <code>0.33.0</code>. Previously such responses raised, for example <code>KeyError: 'x'</code> for a prediction without an ordinary box. (<a href="https://github.com/roboflow/supervision/pull/3205">#3205</a>, <a href="https://github.com/roboflow/supervision/pull/3208">#3208</a>)</li>
+<li><strong>Fixed</strong>: The ordinary Inference parser of <code>sv.Detections.from_inference</code> now reads <code>image</code> only to decode masks, so a response with predictions that carry no mask loads without <code>image</code> instead of raising <code>KeyError: 'image'</code>. Native oriented-box parsing still validates <code>image</code> when it is present, for <code>metadata["image_dimensions"]</code>, and falls back to ordinary parsing with a warning when it is invalid, such as a string <code>width</code>. (<a href="https://github.com/roboflow/supervision/pull/3205">#3205</a>)</li>
+</ul>
 <h3 id="0330">0.33.0<a class="headerlink" href="#0330" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Deprecated</strong>: In <code>0.33.0</code>, <code>sv.Detections.from_inference</code> warns and parses an <code>oriented-object-detection</code> response carrying <code>class_heading</code> as ordinary detections if it fails native validation. From <code>0.36.0</code>, it will raise <code>ValueError</code>. Supply a string-to-boolean <code>class_heading</code> map and, on every prediction, an <code>obb</code> of <code>[center_x, center_y, width, height, angle]</code> (angle in radians), a boolean <code>heading</code> equal to <code>class_heading[class]</code> and a non-empty string <code>detection_id</code>. For a valid native response, <code>xyxy</code> uses the axis-aligned bounds of <code>obb</code> instead of the response's <code>x</code>, <code>y</code>, <code>width</code> and <code>height</code>, and <code>data</code> gains <code>xyxyxyxy</code>, <code>heading</code>, <code>detection_id</code> and <code>native_obb</code>. (<a href="https://github.com/roboflow/supervision/pull/2835">#2835</a>, <a href="https://github.com/roboflow/supervision/pull/3156">#3156</a>, <a href="https://github.com/roboflow/supervision/pull/3159">#3159</a>)</li>
@@ -5776,7 +5805,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 21:56:30 UTC">December 6, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 11:29:27 UTC">December 9, 2026</span>
   </span>
 
     

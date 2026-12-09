@@ -3489,6 +3489,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0330" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3993,6 +4004,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0330" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4384,6 +4406,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-annotators-and-drawing">Changelog: Annotators and drawing<a class="headerlink" href="#changelog-annotators-and-drawing" title="Permanent link">&para;</a></h1>
 <p>Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0331">0.33.1<a class="headerlink" href="#0331" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <code>sv.hex_to_rgba</code> and hex-string annotator colours now raise <code>ValueError</code> for signs, spaces inside the digits or non-ASCII digits like a fullwidth <code>１</code>: <code>"#-10000"</code> and <code>"# 1 1 1"</code> are rejected, as in <code>sv.Color.from_hex</code> and <code>sv.is_valid_hex</code>. Only ASCII hexadecimal digits are accepted; underscores remain invalid, and whitespace around the whole string is still ignored. Previously signs, internal spaces and non-ASCII digits could be parsed, and a minus sign could give a negative channel. Annotators already rejected a negative red, green or blue channel but ignored a negative alpha, so a colour such as <code>"#010203-1"</code> now raises there too. (<a href="https://github.com/roboflow/supervision/pull/3180">#3180</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.IconAnnotator</code> no longer draws black bars around icons without an alpha channel, such as JPEG or RGB PNG icons, whose aspect ratio differs from <code>icon_resolution_wh</code>. The padding added to keep the aspect ratio is now transparent, as it already was for icons with alpha. (<a href="https://github.com/roboflow/supervision/pull/3168">#3168</a>)</li>
+</ul>
 <h3 id="0330">0.33.0<a class="headerlink" href="#0330" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Drawing and annotators</strong>: Drawing supports more NumPy views, copies smaller regions and handles BGRA edges and text more consistently.<ul>
@@ -4398,6 +4425,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li><code>sv.Color.from_hex</code> and <code>sv.ColorPalette.from_hex</code> raise <code>ValueError</code> for multiple leading <code>#</code> characters, matching <code>sv.hex_to_rgba</code>, <code>sv.is_valid_hex</code> and hex-string annotators. A single leading <code>#</code> is optional. (<a href="https://github.com/roboflow/supervision/pull/3108">#3108</a>)</li>
 </ul>
 </li>
+<li><strong>Fixed</strong>: <code>sv.HeatMapAnnotator.annotate</code> returns a scene with zero height or width unchanged instead of raising <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3148">#3148</a>)</li>
 </ul>
 <h3 id="0323">0.32.3<a class="headerlink" href="#0323" title="Permanent link">&para;</a></h3>
 <ul>
@@ -4817,7 +4845,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 21:56:30 UTC">December 6, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 11:29:27 UTC">December 9, 2026</span>
   </span>
 
     

@@ -3569,6 +3569,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0330" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4094,6 +4105,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0330" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4562,6 +4584,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-datasets-and-metrics">Changelog: Datasets and metrics<a class="headerlink" href="#changelog-datasets-and-metrics" title="Permanent link">&para;</a></h1>
 <p>Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0331">0.33.1<a class="headerlink" href="#0331" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Changed</strong>: <code>sv.DetectionDataset.from_yolo</code> warns when images such as <code>frame.jpg</code> and <code>frame.png</code> both load annotations from the same nonempty <code>frame.txt</code>. The warning names both images and the shared label file. The labels are still loaded for both images. An empty shared label file does not warn, and neither does a label file whose status cannot be read or whose inode is reported as <code>0</code>. (<a href="https://github.com/roboflow/supervision/pull/3124">#3124</a>, <a href="https://github.com/roboflow/supervision/pull/3205">#3205</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.DetectionDataset.from_coco</code> now loads a COCO file in which two categories have the same name, giving each category its own class as <code>sv.DetectionDataset.from_yolo</code> already does. Loading raised <code>ValueError: Detections class_id must be a subset of source_to_target_mapping keys</code> when an annotation used the one listed first, and <code>sv.get_coco_class_index_mapping</code> returned a mapping with a class index missing. (<a href="https://github.com/roboflow/supervision/pull/3123">#3123</a>)</li>
+<li><strong>Fixed</strong>: YOLO dataset exports now write NumPy class names as plain YAML strings that safe loaders can read. The YAML writer also converts supported NumPy scalars and arrays, including zero-dimensional ones, to plain YAML values. A finite <code>np.longdouble</code> too large for a <code>float</code>, or a nonzero one too small for it, keeps its Python-specific tag rather than being written as infinity or zero. (<a href="https://github.com/roboflow/supervision/pull/3121">#3121</a>, <a href="https://github.com/roboflow/supervision/pull/3205">#3205</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.metrics.Precision</code>, <code>sv.metrics.Recall</code> and <code>sv.metrics.F1Score</code> now size <code>float16</code> and <code>float32</code> boxes without <code>area</code> metadata from an area computed in float64, as <code>sv.metrics.MeanAveragePrecision</code> and <code>sv.metrics.MeanAverageRecall</code> already do. <code>supervision.metrics.utils.object_size.get_bbox_size_category</code> multiplied the width and height of floating-point boxes in their own dtype, so an area just below 32² or 96² could round up onto the threshold and put the box in the larger size bucket, for example a <code>float16</code> box of 32.03125 × 31.96875 pixels, and sufficiently large <code>float16</code> areas could overflow to infinity. (<a href="https://github.com/roboflow/supervision/pull/3125">#3125</a>)</li>
+</ul>
 <h3 id="0330">0.33.0<a class="headerlink" href="#0330" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Scheduled removals</strong>: In <code>0.33.0</code>, <code>sv.DetectionDataset</code> raises <code>TypeError</code> for <code>images</code> supplied as a <code>Dict[str, np.ndarray]</code>. Save the images and pass a list of paths. <code>sv.ClassificationDataset</code> still accepts the dict form in <code>0.33.0</code>. (<a href="https://github.com/roboflow/supervision/pull/3154">#3154</a>)</li>
@@ -5039,7 +5068,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 21:56:30 UTC">December 6, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 11:29:27 UTC">December 9, 2026</span>
   </span>
 
     

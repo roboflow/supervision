@@ -4587,8 +4587,8 @@ pixels identify the painted footprint.</p>
   <pre class="pycon"><code>&gt;&gt;&gt; import supervision as sv
 &gt;&gt;&gt; # Inside an annotator, `scene` is the array passed by its decorator.
 &gt;&gt;&gt; # A plain array stands in here, so the final call changes nothing.
-&gt;&gt;&gt; scene = np.zeros((20, 20, 3), dtype=np.uint8)
-&gt;&gt;&gt; footprint = np.zeros(scene.shape[:2], dtype=np.uint8)
+&gt;&gt;&gt; scene = np.zeros((20, 20), dtype=np.uint8)
+&gt;&gt;&gt; footprint = np.zeros(scene.shape, dtype=np.uint8)
 &gt;&gt;&gt; result = cv2.circle(scene, (10, 10), 3, 0, -1)
 &gt;&gt;&gt; result = cv2.circle(footprint, (10, 10), 3, 255, -1)
 &gt;&gt;&gt; sv.mark_annotation_coverage(scene, footprint)
@@ -4663,8 +4663,8 @@ pixels identify the painted footprint.</p>
 </span><span id="__span-0-159"><a id="__codelineno-0-159" name="__codelineno-0-159"></a><span class="sd">        &gt;&gt;&gt; import supervision as sv</span>
 </span><span id="__span-0-160"><a id="__codelineno-0-160" name="__codelineno-0-160"></a><span class="sd">        &gt;&gt;&gt; # Inside an annotator, `scene` is the array passed by its decorator.</span>
 </span><span id="__span-0-161"><a id="__codelineno-0-161" name="__codelineno-0-161"></a><span class="sd">        &gt;&gt;&gt; # A plain array stands in here, so the final call changes nothing.</span>
-</span><span id="__span-0-162"><a id="__codelineno-0-162" name="__codelineno-0-162"></a><span class="sd">        &gt;&gt;&gt; scene = np.zeros((20, 20, 3), dtype=np.uint8)</span>
-</span><span id="__span-0-163"><a id="__codelineno-0-163" name="__codelineno-0-163"></a><span class="sd">        &gt;&gt;&gt; footprint = np.zeros(scene.shape[:2], dtype=np.uint8)</span>
+</span><span id="__span-0-162"><a id="__codelineno-0-162" name="__codelineno-0-162"></a><span class="sd">        &gt;&gt;&gt; scene = np.zeros((20, 20), dtype=np.uint8)</span>
+</span><span id="__span-0-163"><a id="__codelineno-0-163" name="__codelineno-0-163"></a><span class="sd">        &gt;&gt;&gt; footprint = np.zeros(scene.shape, dtype=np.uint8)</span>
 </span><span id="__span-0-164"><a id="__codelineno-0-164" name="__codelineno-0-164"></a><span class="sd">        &gt;&gt;&gt; result = cv2.circle(scene, (10, 10), 3, 0, -1)</span>
 </span><span id="__span-0-165"><a id="__codelineno-0-165" name="__codelineno-0-165"></a><span class="sd">        &gt;&gt;&gt; result = cv2.circle(footprint, (10, 10), 3, 255, -1)</span>
 </span><span id="__span-0-166"><a id="__codelineno-0-166" name="__codelineno-0-166"></a><span class="sd">        &gt;&gt;&gt; sv.mark_annotation_coverage(scene, footprint)</span>
