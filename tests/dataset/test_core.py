@@ -1057,10 +1057,17 @@ class TestDetectionDatasetExportCollisions:
         with pytest.raises(ValueError, match=match):
             getattr(dataset, export_method)(**export_arguments)
 
-    def test_as_pascal_voc_rejects_annotation_collisions_before_writing(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("export_method", "match"),
+        [
+            ("as_pascal_voc", "both map to Pascal VOC annotation file"),
+            ("as_labelme", "both map to LabelMe annotation file"),
+        ],
+    )
+    def test_rejects_annotation_collisions_before_writing(
+        self, tmp_path: Path, export_method: str, match: str
     ) -> None:
-        """Pascal VOC export preflights annotation collisions before copying images."""
+        """Annotation name collisions raise before any image is copied."""
         source_root = tmp_path / "source"
         source_a = source_root / "dir_a"
         source_b = source_root / "dir_b"
@@ -1087,8 +1094,8 @@ class TestDetectionDatasetExportCollisions:
         images_directory = tmp_path / "images"
         annotations_directory = tmp_path / "annotations"
 
-        with pytest.raises(ValueError, match="both map to Pascal VOC annotation file"):
-            dataset.as_pascal_voc(
+        with pytest.raises(ValueError, match=match):
+            getattr(dataset, export_method)(
                 images_directory_path=str(images_directory),
                 annotations_directory_path=str(annotations_directory),
             )
