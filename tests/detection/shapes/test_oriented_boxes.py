@@ -483,12 +483,16 @@ class TestOrientedBoxIouBatch:
 
         assert iou[0, 0] == pytest.approx(1.0, abs=1e-3)
 
+    @pytest.mark.parametrize("byte_order", ["=", "S"])
     @pytest.mark.parametrize("copy_detection", [False, True])
-    def test_wide_float16_identical_boxes_score_one(self, copy_detection: bool) -> None:
+    def test_wide_float16_identical_boxes_score_one(
+        self, copy_detection: bool, byte_order: str
+    ) -> None:
         """Identical float16 boxes fully overlap even if their span exceeds 65504."""
+        dtype = np.dtype(np.float16).newbyteorder(byte_order)
         boxes = np.array(
             [[[-60000, -60000], [60000, -60000], [60000, 60000], [-60000, 60000]]],
-            dtype=np.float16,
+            dtype=dtype,
         )
         detection = boxes.copy() if copy_detection else boxes
 

@@ -756,9 +756,10 @@ def _oriented_box_pair_intersections(
         and the intersection area of each such pair.
     """
     # Widen float16 corners before local subtraction can overflow their span.
-    if boxes_true.dtype == np.float16:
+    # `issubdtype` also matches float16 stored in non-native byte order.
+    if np.issubdtype(boxes_true.dtype, np.float16):
         boxes_true = boxes_true.astype(np.float32)
-    if boxes_detection.dtype == np.float16:
+    if np.issubdtype(boxes_detection.dtype, np.float16):
         boxes_detection = boxes_detection.astype(np.float32)
 
     envelopes_true = _aabb_envelopes(boxes_true)
