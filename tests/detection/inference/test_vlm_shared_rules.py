@@ -131,22 +131,75 @@ class TestVlmFiniteBoxes:
         np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
     @pytest.mark.parametrize(
-        "vlm", [pytest.param(vlm, id=vlm.value) for vlm in _GEMINI_MODELS]
+        ("vlm", "resolution_wh", "kwargs", "expected"),
+        [
+            pytest.param(
+                VLM.QWEN_2_5_VL,
+                (1000, 1000),
+                {"input_wh": (10, 10)},
+                [[0, 0, 500, 1000]],
+                id="qwen-2-5-vl",
+            ),
+            pytest.param(
+                VLM.QWEN_3_VL, (10000, 10000), {}, [[0, 0, 50, 100]], id="qwen-3-vl"
+            ),
+            *(
+                pytest.param(vlm, (2000, 2000), {}, [[0, 0, 20, 10]], id=vlm.value)
+                for vlm in _GEMINI_MODELS
+            ),
+        ],
     )
-    def test_keeps_only_box_stays_finite_after_scaling(self, vlm: VLM) -> None:
+    def test_keeps_only_box_stays_finite_after_scaling(
+        self,
+        vlm: VLM,
+        resolution_wh: tuple[int, int],
+        kwargs: dict[str, tuple[int, int]],
+        expected: list[list[int]],
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
         """Finite input can overflow during rescaling and only that box is dropped."""
         result = _box_response(
             vlm,
             [
                 {"box_2d": [0, 0, 1e308, 1e308], "label": "dog"},
                 {"box_2d": [0, 0, 5, 10], "label": "cat"},
+                {"box_2d": [1, 1, 2, 2], "label": "bird"},
             ],
         )
 
-        detections = Detections.from_vlm(vlm, result, resolution_wh=(2000, 2000))
+        detections = Detections.from_vlm(
+            vlm, result, resolution_wh=resolution_wh, classes=["dog", "cat"], **kwargs
+        )
 
-        np.testing.assert_allclose(detections.xyxy, [[0, 0, 20, 10]])
+        np.testing.assert_allclose(detections.xyxy, expected)
+        np.testing.assert_array_equal(detections.class_id, [1])
         np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    @pytest.mark.parametrize(
+        "vlm", [pytest.param(vlm, id=vlm.value) for vlm in _QWEN_MODELS]
+    )
+    def test_returns_empty_arrays_when_all_boxes_overflow(self, vlm: VLM) -> None:
+        """An entirely overflowing Qwen response has the usual empty field types."""
+        result = _box_response(vlm, [{"box_2d": [0, 0, 1e308, 10], "label": "dog"}])
+        kwargs = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
+
+        detections = Detections.from_vlm(
+            vlm, result, resolution_wh=(10000, 10000), **kwargs
+        )
+
+        labels = detections.data[CLASS_NAME_DATA_FIELD]
+        assert detections.xyxy.shape == (0, 4)
+        assert detections.xyxy.dtype == np.dtype(float)
+        assert detections.class_id is not None
+        assert detections.class_id.shape == (0,)
+        assert detections.class_id.dtype == np.dtype(int)
+        assert detections.confidence is not None
+        assert detections.confidence.shape == (0,)
+        assert detections.confidence.dtype == np.dtype(float)
+        assert isinstance(labels, np.ndarray)
+        assert labels.shape == (0,)
+        assert labels.dtype == np.empty(0, dtype=str).dtype
 
 
 @pytest.mark.parametrize(

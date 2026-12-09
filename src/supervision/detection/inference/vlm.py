@@ -464,7 +464,8 @@ def from_qwen_2_5_vl(
       ```
 
     A truncated response yields every complete detection before the cut. Items
-    without a finite, four-coordinate box are skipped without losing valid siblings.
+    are skipped if they lack a four-coordinate box or any coordinate is non-finite
+    before or after scaling.
 
     Args:
         result: String containing Qwen-2.5-VL JSON bounding box and label data.
@@ -536,8 +537,17 @@ def from_qwen_2_5_vl(
     xyxy = np.array(boxes_list, dtype=float)
     class_name = np.array(labels_list, dtype=str)
 
-    xyxy = xyxy / [in_w, in_h, in_w, in_h]
-    xyxy = xyxy * [out_w, out_h, out_w, out_h]
+    with np.errstate(over="ignore", invalid="ignore"):
+        xyxy = xyxy / [in_w, in_h, in_w, in_h]
+        xyxy = xyxy * [out_w, out_h, out_w, out_h]
+
+    # Scaling can overflow finite coordinates. Keep the same rows in both arrays.
+    finite = np.isfinite(np.asarray(xyxy, dtype=float)).all(axis=1)
+    if not finite.all():
+        if not finite.any():
+            return (np.empty((0, 4)), np.empty(0, dtype=int), np.empty(0, dtype=str))
+        xyxy = xyxy[finite]
+        class_name = class_name[finite]
 
     class_id = None
 
