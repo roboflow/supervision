@@ -1165,9 +1165,10 @@ def _blend_halo_pixels(
     # smaller integer dtypes; elsewhere the change toward the color is computed
     # exactly from each weight's integer ratio and truncated toward zero.
     pixels = channels[halo]
-    float_exact = (np.abs(pixels.astype(np.float64)) <= 2**53) & (
-        np.abs(blended) <= 2**53
-    )
+    # Compare in the integer dtype: casting first would round 2**53 + 1 into range.
+    low = np.asarray(-(2**53) if pixels.dtype.kind == "i" else 0, dtype=pixels.dtype)
+    high = np.asarray(2**53, dtype=pixels.dtype)
+    float_exact = (pixels >= low) & (pixels <= high) & (np.abs(blended) <= 2**53)
     values = np.clip(
         blended, limits.min, limits.max, where=float_exact, out=np.zeros_like(blended)
     ).astype(scene.dtype)
