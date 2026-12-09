@@ -27,7 +27,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.LineZone.in_count_per_class`, `sv.LineZone.out_count_per_class` and `sv.LineZone.class_id_to_name` now use plain `int` keys for class IDs, as documented and as `sv.PolygonZone` already does. The count dictionaries still use `None` for detections without a class ID. Previously, class ID keys were NumPy integers, so `json.dumps` of the counts raised `TypeError: keys must be str, int, float, bool or None, not int64`. ([#3194](https://github.com/roboflow/supervision/pull/3194))
 
-- **Annotators**: `sv.IconAnnotator` and `sv.draw_image` now reduce 16-bit images to 8 bits by dropping the low byte, as OpenCV does when it reads them at 8 bits. Previously they rounded to the nearest value, so colour and alpha can now be one level lower, and alpha from `65280` to `65534` stays fully opaque.
+- **Annotators**: `sv.IconAnnotator` and `sv.draw_image` now reduce 16-bit images to 8 bits by dropping the low byte, as OpenCV does when it reads them at 8 bits. Previously they rounded to the nearest value, so colour and alpha can now be one level lower, and alpha from `65280` to `65534` stays fully opaque. ([#3224](https://github.com/roboflow/supervision/pull/3224))
 
 ## Releases
 
