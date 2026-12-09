@@ -533,6 +533,7 @@ class TestHaloAnnotator:
                 [(10, 10, 30, 30), (36, 10, 56, 30), (62, 10, 82, 30)], id="chain"
             ),
             pytest.param([(0, 0, 12, 9), (188, 91, 200, 100)], id="frame-corners"),
+            pytest.param([(10, 10, 40, 40), (25, 25, 60, 60)], id="overlapping"),
             pytest.param([(10, 10, 60, 60), (20, 20, 30, 30)], id="nested"),
             pytest.param([(20, 20, 30, 30), (10, 10, 60, 60)], id="nested-small-first"),
         ],
