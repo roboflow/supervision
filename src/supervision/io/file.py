@@ -207,13 +207,19 @@ def _holds_itself(array: np.ndarray) -> bool:
 
 
 class _NumpyYamlDumper(yaml.Dumper):
-    """YAML dumper that writes common NumPy values as plain YAML values.
+    """YAML dumper that writes common NumPy values and tuples as plain YAML values.
 
     NumPy strings, booleans, integers and real floating-point numbers, and arrays of
     them, are written as plain YAML values. PyYAML picks a representer by exact type,
     so without this dumper such a scalar is not written as the ``str``, ``bool``,
     ``int`` or ``float`` it stands for: it becomes a
     ``!!python/object/apply:numpy...`` tag, which ``yaml.safe_load`` refuses to read.
+
+    A ``tuple`` value, including an instance of a ``tuple`` subclass such as a
+    ``NamedTuple``, is written as a plain YAML sequence instead of a
+    ``!!python/tuple`` tag, which ``yaml.safe_load`` also refuses to read. A safe
+    loader reads it back as a ``list``. Tuple mapping keys retain PyYAML's
+    Python-specific representation and may require a full or unsafe loader.
 
     Other NumPy values, such as complex numbers, datetimes or bytes, and arrays of
     them, are written with the Python-specific tags that PyYAML gives them, which keep
@@ -237,7 +243,18 @@ class _NumpyYamlDumper(yaml.Dumper):
     """
 
     def represent_data(self, data: Any) -> yaml.Node:
-        """Represent the supported NumPy values as their plain Python equivalents."""
+        """Represent tuples and supported NumPy values as plain Python values."""
+        if getattr(self, "_representing_numpy", False):
+            return super().represent_data(data)
+        if isinstance(data, tuple):
+            # Register the original tuple before visiting its contents so aliases
+            # and cycles refer to the same sequence node.
+            self.alias_key = None if self.ignore_aliases(data) else id(data)
+            if self.alias_key is not None:
+                if self.alias_key in self.represented_objects:
+                    return self.represented_objects[self.alias_key]
+                self.object_keeper.append(data)
+            return self.represent_sequence("tag:yaml.org,2002:seq", data)
         # A plain list cannot hold a mask, the shape of an empty array with more
         # than one dimension or a cycle of object arrays, so those arrays keep the
         # tag PyYAML writes for them.
@@ -263,7 +280,84 @@ class _NumpyYamlDumper(yaml.Dumper):
                 data = int(data)
             elif kind == "f" and _fits_float(data):
                 data = float(data)
+        if isinstance(data, (np.ndarray, np.generic)):
+            # Reconstruction tuples need their own nodes even when a tuple was
+            # already represented as a plain value elsewhere in the document.
+            represented_objects = self.represented_objects
+            tuple_ids = {
+                id(value) for value in self.object_keeper if isinstance(value, tuple)
+            }
+            self.represented_objects = {
+                key: node
+                for key, node in represented_objects.items()
+                if key not in tuple_ids
+            }
+            self._representing_numpy = True
+            try:
+                return super().represent_data(data)
+            finally:
+                self._representing_numpy = False
+                tuple_ids = {
+                    id(value)
+                    for value in self.object_keeper
+                    if isinstance(value, tuple)
+                }
+                represented_objects.update(
+                    (key, node)
+                    for key, node in self.represented_objects.items()
+                    if key not in tuple_ids
+                )
+                self.represented_objects = represented_objects
         return super().represent_data(data)
+
+    def represent_mapping(
+        self, tag: str, mapping: Any, flow_style: bool | None = None
+    ) -> yaml.MappingNode:
+        """Keep tuple keys hashable for PyYAML's full loader."""
+        if (
+            getattr(self, "_representing_numpy", False)
+            or not hasattr(mapping, "items")
+            or not any(isinstance(key, tuple) for key in mapping)
+        ):
+            return super().represent_mapping(tag, mapping, flow_style)
+
+        # A tuple key needs a Python tag even when the same object is also a
+        # sequence value; represent keys independently to avoid incompatible aliases.
+        node = yaml.MappingNode(tag, [], flow_style=flow_style)
+        if self.alias_key is not None:
+            self.represented_objects[self.alias_key] = node
+        pairs = list(mapping.items()) if hasattr(mapping, "items") else list(mapping)
+        if self.sort_keys:
+            try:
+                pairs.sort()
+            except TypeError:
+                pass
+        best_style = True
+        for key, value in pairs:
+            if isinstance(key, tuple):
+                represented_objects = self.represented_objects
+                self.represented_objects = {}
+                self._representing_numpy = True
+                try:
+                    node_key = super().represent_data(key)
+                finally:
+                    self._representing_numpy = False
+                    self.represented_objects = represented_objects
+            else:
+                node_key = self.represent_data(key)
+            node_value = self.represent_data(value)
+            if not (isinstance(node_key, yaml.ScalarNode) and not node_key.style):
+                best_style = False
+            if not (isinstance(node_value, yaml.ScalarNode) and not node_value.style):
+                best_style = False
+            node.value.append((node_key, node_value))
+        if flow_style is None:
+            node.flow_style = (
+                self.default_flow_style
+                if self.default_flow_style is not None
+                else best_style
+            )
+        return node
 
 
 def list_files_with_extensions(
@@ -505,7 +599,11 @@ def save_yaml_file(data: dict[str, Any], file_path: str | Path) -> None:
     NumPy strings, booleans, integers and real floating-point numbers, and arrays of
     them, are written as plain YAML values that
     :func:`~supervision.io.file.read_yaml_file` and other safe YAML loaders can
-    read. Other NumPy values, such as complex numbers, may still be written with
+    read. A ``tuple`` value, including an instance of a ``tuple`` subclass such as a
+    ``NamedTuple``, is written as a plain YAML sequence and loads back as a ``list``.
+    Tuple mapping keys retain Python-specific tags and may require a full or unsafe
+    YAML loader, depending on their contents.
+    Other NumPy values, such as complex numbers, may still be written with
     Python-specific tags, which safe loaders reject. So are masked arrays, empty
     arrays with more than one dimension and object arrays that hold themselves,
     directly or through other object arrays. So is a finite ``np.longdouble`` too
