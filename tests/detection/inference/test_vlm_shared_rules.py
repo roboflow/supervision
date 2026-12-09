@@ -137,19 +137,29 @@ class TestVlmFiniteBoxes:
                 VLM.QWEN_2_5_VL,
                 (1000, 1000),
                 {"input_wh": (10, 10)},
-                [[0, 0, 500, 1000]],
+                [[0, 0, 500, 1000], [100, 100, 200, 200]],
                 id="qwen-2-5-vl",
             ),
             pytest.param(
-                VLM.QWEN_3_VL, (10000, 10000), {}, [[0, 0, 50, 100]], id="qwen-3-vl"
+                VLM.QWEN_3_VL,
+                (10000, 10000),
+                {},
+                [[0, 0, 50, 100], [10, 10, 20, 20]],
+                id="qwen-3-vl",
             ),
             *(
-                pytest.param(vlm, (2000, 2000), {}, [[0, 0, 20, 10]], id=vlm.value)
+                pytest.param(
+                    vlm,
+                    (2000, 2000),
+                    {},
+                    [[0, 0, 20, 10], [2, 2, 4, 4]],
+                    id=vlm.value,
+                )
                 for vlm in _GEMINI_MODELS
             ),
         ],
     )
-    def test_keeps_only_box_stays_finite_after_scaling(
+    def test_keeps_boxes_stay_finite_after_scaling(
         self,
         vlm: VLM,
         resolution_wh: tuple[int, int],
@@ -161,20 +171,43 @@ class TestVlmFiniteBoxes:
         result = _box_response(
             vlm,
             [
-                {"box_2d": [0, 0, 1e308, 1e308], "label": "dog"},
                 {"box_2d": [0, 0, 5, 10], "label": "cat"},
+                {"box_2d": [0, 0, 1e308, 1e308], "label": "dog"},
                 {"box_2d": [1, 1, 2, 2], "label": "bird"},
             ],
         )
 
         detections = Detections.from_vlm(
-            vlm, result, resolution_wh=resolution_wh, classes=["dog", "cat"], **kwargs
+            vlm,
+            result,
+            resolution_wh=resolution_wh,
+            classes=["cat", "bird", "dog"],
+            **kwargs,
         )
 
         np.testing.assert_allclose(detections.xyxy, expected)
-        np.testing.assert_array_equal(detections.class_id, [1])
-        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+        np.testing.assert_array_equal(detections.class_id, [0, 1])
+        np.testing.assert_array_equal(
+            detections.data[CLASS_NAME_DATA_FIELD], ["cat", "bird"]
+        )
         assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    def test_keeps_numeric_boxes_when_resolution_exceeds_int64(self) -> None:
+        """A very large resolution does not leave an object array behind."""
+        result = _box_response(
+            VLM.QWEN_3_VL,
+            [
+                {"box_2d": [0, 0, 1e308, 10], "label": "dog"},
+                {"box_2d": [0, 0, 5, 10], "label": "cat"},
+            ],
+        )
+
+        detections = Detections.from_vlm(
+            VLM.QWEN_3_VL, result, resolution_wh=(10**20, 1000)
+        )
+
+        assert detections.xyxy.dtype == np.dtype(float)
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
     @pytest.mark.parametrize(
         "vlm", [pytest.param(vlm, id=vlm.value) for vlm in _QWEN_MODELS]

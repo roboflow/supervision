@@ -541,8 +541,10 @@ def from_qwen_2_5_vl(
         xyxy = xyxy / [in_w, in_h, in_w, in_h]
         xyxy = xyxy * [out_w, out_h, out_w, out_h]
 
+    # An oversized resolution can leave an object array; keep the result numeric.
+    xyxy = np.asarray(xyxy, dtype=float)
     # Scaling can overflow finite coordinates. Keep the same rows in both arrays.
-    finite = np.isfinite(np.asarray(xyxy, dtype=float)).all(axis=1)
+    finite = np.isfinite(xyxy).all(axis=1)
     if not finite.all():
         if not finite.any():
             return (np.empty((0, 4)), np.empty(0, dtype=int), np.empty(0, dtype=str))
