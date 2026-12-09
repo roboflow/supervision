@@ -272,7 +272,9 @@ class JSONSink:
     ) -> list[Any] | tuple[Any, ...]:
         """Return ``value``, or a list copy when an item had to be replaced."""
         # A subclass can alter slicing or share one iterator, so walk it only once.
-        items = value if type(value) in (list, tuple) else list(value)
+        # A comprehension, unlike `list(value)`, never asks the subclass for its
+        # `__len__`, which may raise or advance that iterator.
+        items = value if type(value) in (list, tuple) else [item for item in value]
         replaced: list[Any] | None = None
         for index, item in enumerate(items):
             new_item = JSONSink._replace_non_finite(item)

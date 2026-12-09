@@ -13,7 +13,7 @@ import tempfile
 import urllib.parse
 from hashlib import md5
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -55,6 +55,28 @@ def _decode_image_from_bytes(
         raise ValueError("Data pointed by URL could not be decoded into image.")
 
     return cast(npt.NDArray[Any], image)
+
+
+@overload
+def load_image_from_url(
+    value: str,
+    *,
+    timeout: float = ...,
+    use_cache: bool = ...,
+    cache_dir: str | Path | None = ...,
+    force_reload: bool = ...,
+) -> npt.NDArray[np.uint8]: ...
+
+
+@overload
+def load_image_from_url(
+    value: str,
+    cv_imread_flags: int,
+    timeout: float = ...,
+    use_cache: bool = ...,
+    cache_dir: str | Path | None = ...,
+    force_reload: bool = ...,
+) -> npt.NDArray[Any]: ...
 
 
 def load_image_from_url(

@@ -33,6 +33,8 @@ from supervision.image.conversion import (
     _annotation_coverage_for_copy,
     _draw_into_region,
     _draw_into_scene,
+    _gray_plane,
+    _mark_annotation_coverage,
     _needs_contiguous_copy,
     _opencv_can_draw_into,
     _reject_overlapping_pixels,
@@ -471,7 +473,7 @@ def _draw_shapes(
             destination = scene[y_min:y_max, x_min:x_max]
             original = destination.copy()
             patch = original.copy()
-            coverage = _annotation_coverage_for(destination)
+            coverage = _annotation_coverage_for(_gray_plane(destination))
             old_coverage = coverage.copy() if coverage is not None else None
             with _annotation_coverage_for_copy(destination, patch):
                 draw(patch, (x_min, y_min))
@@ -689,10 +691,12 @@ def draw_filled_rectangle(
 
         region = _touched_region((x_min, x_max), (y_min, y_max), 2)
         paint_coverage = _annotation_coverage_for(scene)
-        if paint_coverage is not None and opacity > 0:
+        if paint_coverage is not None:
             footprint = np.zeros_like(paint_coverage)
             cv2.rectangle(footprint, (x_min, y_min), (x_max, y_max), 255, -1)
-            paint_coverage[(footprint > 0) & (scene == color.as_bgr()[0])] = 255
+            _mark_annotation_coverage(
+                paint_coverage, (footprint > 0) & (scene == color.as_bgr()[0]), opacity
+            )
         _blend_filled_region(scene, region, fill, opacity)
 
     return scene
@@ -902,10 +906,12 @@ def draw_filled_polygon(
         _fill_over_bgra(scene, coverage, color, opacity)
     else:
         paint_coverage = _annotation_coverage_for(scene)
-        if paint_coverage is not None and opacity > 0:
+        if paint_coverage is not None:
             footprint = np.zeros_like(paint_coverage)
             cv2.fillPoly(footprint, [polygon], color=(255,))
-            paint_coverage[(footprint > 0) & (scene == color.as_bgr()[0])] = 255
+            _mark_annotation_coverage(
+                paint_coverage, (footprint > 0) & (scene == color.as_bgr()[0]), opacity
+            )
         _blend_filled_region(scene, _polygon_region(polygon, 2), fill, opacity)
 
     return scene
@@ -1398,10 +1404,13 @@ def draw_image(
 
     # Perform blending
     scene_roi = scene[rect_y : rect_y + rect_height, rect_x : rect_x + rect_width]
-    coverage = _annotation_coverage_for(scene_roi)
+    roi_plane = _gray_plane(scene_roi)
+    coverage = _annotation_coverage_for(roi_plane)
     if coverage is not None:
-        overlay_gray = _match_overlay_to_scene_channels(image_np[:, :, :3], scene_roi)
-        coverage[(alpha_scaled > 0) & (overlay_gray == scene_roi)] = 255
+        overlay_gray = _match_overlay_to_scene_channels(image_np[:, :, :3], roi_plane)
+        _mark_annotation_coverage(
+            coverage, overlay_gray == roi_plane, alpha_scaled / 255
+        )
     blended_roi = _blend_overlay(
         scene_roi, image_np, alpha_scaled, rect_width, rect_height
     )
