@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -64,6 +64,14 @@ Index1D = (
 Index2D = tuple[Index1D, Index1D]
 _RowIndexInput = int | _AnyInteger | npt.NDArray[np.generic] | list[Any] | slice
 _NormalizedRowIndex = npt.NDArray[np.generic] | list[Any] | slice
+_SelectionValue = TypeVar("_SelectionValue")
+
+
+def _own_selected_array(value: _SelectionValue) -> _SelectionValue:
+    """Copy views and forwarded scalar arrays, retaining fresh array allocations."""
+    if isinstance(value, np.ndarray) and (value.ndim == 0 or not value.flags.owndata):
+        return cast(_SelectionValue, value.copy())
+    return value
 
 
 def _optional_array_equal(
@@ -1230,7 +1238,9 @@ class KeyPoints:
             detection_confidence=detection_confidence_selected,
             visible=visible_selected,
             class_id=class_id_selected,
-            data=data_selected,
+            data={
+                key: _own_selected_array(value) for key, value in data_selected.items()
+            },
         )
 
     def get_data(self, key: str) -> _DetectionDataValueType | None:
@@ -1264,7 +1274,8 @@ class KeyPoints:
         """Get a subset of the KeyPoints object.
 
         Supports detection-level (skeleton) filtering, keypoint-level (anchor)
-        filtering, and combined tuple indexing.
+        filtering, and combined tuple indexing. Returned arrays, including
+        array-valued data fields, are independent of the original.
 
         Args:
             index: Index, indices, slice, or boolean mask selecting key points.
@@ -1407,12 +1418,14 @@ class KeyPoints:
             )
 
         return KeyPoints(
-            xy=xy_selected,
-            keypoint_confidence=keypoint_confidence_selected,
-            detection_confidence=detection_confidence_selected,
-            visible=visible_selected,
-            class_id=class_id_selected,
-            data=data_selected,
+            xy=_own_selected_array(xy_selected),
+            keypoint_confidence=_own_selected_array(keypoint_confidence_selected),
+            detection_confidence=_own_selected_array(detection_confidence_selected),
+            visible=_own_selected_array(visible_selected),
+            class_id=_own_selected_array(class_id_selected),
+            data={
+                key: _own_selected_array(value) for key, value in data_selected.items()
+            },
         )
 
     def __getitem__(
@@ -1423,6 +1436,8 @@ class KeyPoints:
 
         Supports detection-level (skeleton) filtering, keypoint-level (anchor)
         filtering, combined tuple indexing, and data field access by string key.
+        Subsets own their arrays, including array-valued data fields. A string
+        key returns the stored data value directly.
         For a result from :meth:`~supervision.key_points.core.KeyPoints.empty`,
         anchor selection such as `key_points[:, [0, 1]]` returns an empty result
         when the skeleton selector is valid. Out-of-range skeleton indexes, such
