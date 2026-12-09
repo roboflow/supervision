@@ -25,6 +25,7 @@ from supervision import _cv2 as cv2
 from supervision.draw.color import Color, unify_to_bgr
 from supervision.image.conversion import (
     _annotation_coverage_for,
+    _mark_annotation_coverage,
     ensure_cv2_image_for_standalone_function,
 )
 from supervision.image.types import ImageType, _is_bgra
@@ -727,10 +728,8 @@ def _overlay_image(
 
     coverage = _annotation_coverage_for(roi)
     if coverage is not None:
-        painted = overlay_crop == roi
-        if alpha is not None:
-            painted &= alpha > 0
-        coverage[painted] = 255
+        opacity = 1.0 if alpha is None else alpha / 255
+        _mark_annotation_coverage(coverage, overlay_crop == roi, opacity)
 
     if alpha is not None:
         alpha_f32 = alpha.astype(np.float32) / 255.0

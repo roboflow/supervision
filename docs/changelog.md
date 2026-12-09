@@ -1,6 +1,6 @@
 ---
 description: Unreleased changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-06
+date_modified: 2026-12-09
 ---
 
 # Changelog
@@ -15,45 +15,11 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
-- **Masks and key points**: `resize_masks` preserves exact whole-number resized dimensions using integer arithmetic, so the longest axis reaches the requested limit. Masks with a zero-sized spatial axis now raise `ValueError`. ([#3167](https://github.com/roboflow/supervision/pull/3167))
-
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 - **Datasets and metrics**: `supervision.io.file.save_yaml_file` writes `tuple` values, including instances of `tuple` subclasses such as a `NamedTuple`, as plain YAML lists instead of `!!python/tuple` tags that `supervision.io.file.read_yaml_file` could not load. ([#3199](https://github.com/roboflow/supervision/pull/3199))
 
-- **Annotators**: `sv.hex_to_rgba` and hex-string annotator colours now raise `ValueError` for signs, spaces or non-ASCII digits, such as `"#-10000"` or `"# 1 1 1"`, matching `sv.Color.from_hex` and `sv.is_valid_hex`. Previously they were parsed, and a minus sign could give a negative channel. ([#3180](https://github.com/roboflow/supervision/pull/3180))
-
-- **Annotators**: Missing from the `0.33.0` notes: since that release `sv.HeatMapAnnotator.annotate` returns a scene with zero height or width unchanged instead of raising `ValueError`. ([#3148](https://github.com/roboflow/supervision/pull/3148))
-
-- **Annotators**: `sv.IconAnnotator` no longer draws black bars around icons without an alpha channel, such as JPEG or RGB PNG icons, whose aspect ratio differs from `icon_resolution_wh`. The padding added to keep the aspect ratio is now transparent, as it already was for icons with alpha. ([#3168](https://github.com/roboflow/supervision/pull/3168))
-
-- **Masks and key points**: `sv.joint_angles` now measures finite key points so far apart that their difference overflows `float64`, instead of returning `NaN` with a `RuntimeWarning`. `sv.JointAngleAnnotator` skips a joint whose position is outside the 32-bit pixel range and still draws the others. ([#3181](https://github.com/roboflow/supervision/pull/3181))
-
-- **Masks and key points**: `sv.JointAngleAnnotator` draws the plain number on OpenCV below 5, where the degree sign appeared as `??`. ([#3181](https://github.com/roboflow/supervision/pull/3181))
-
-- **Video and utilities**: Without OpenCV, a long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels, width plus height above 16,385) now decodes at 8 bits, and transparency keyed to a 16-bit RGB value can be lost. Keeping 16 bits for such images could take seconds each. ([#3181](https://github.com/roboflow/supervision/pull/3181))
-
-- **Video and utilities**: `sv.process_video` raises `ValueError` when the input and output paths refer to the same file, preserving the source video. ([#3165](https://github.com/roboflow/supervision/pull/3165))
-
-- **Video and utilities**: `sv.JSONSink` keeps every item of `list` and `tuple` subclasses whose slicing differs from iteration when it replaces `NaN` or infinite values with `null`. Items before the first replaced value could be lost. ([#3182](https://github.com/roboflow/supervision/pull/3182))
-
-- **Video and utilities**: `sv.VideoSink.write_frame` now raises `ValueError` when a frame's shape does not match the sink's `video_info`, and `sv.process_video` reports it as a `RuntimeError`. With OpenCV installed such frames were dropped with only an OpenCV log warning, so a callback that cropped or resized frames produced an empty, unreadable video. The PyAV fallback already raised the same error. ([#3161](https://github.com/roboflow/supervision/pull/3161))
-
-- **Detections**: `sv.Detections.from_inference` is stricter about native oriented-box responses. Numeric strings or nested values in `obb`, strings or booleans in `confidence`, and fractional, string or boolean `tracker_id` values now fail native validation, so the response warns and falls back to ordinary parsing; it will raise `ValueError` from `0.36.0`. Previously such values were converted, and fractional tracker IDs were truncated. ([#3178](https://github.com/roboflow/supervision/pull/3178))
-
-- **Datasets and metrics**: `sv.metrics.Precision`, `sv.metrics.Recall` and `sv.metrics.F1Score` now size `float16` and `float32` boxes from an area computed in float64, as `sv.metrics.MeanAveragePrecision` and `sv.metrics.MeanAverageRecall` already do. `supervision.metrics.utils.object_size.get_bbox_size_category` multiplied the width and height of floating-point boxes in their own dtype, so an area just below 32² or 96² could round up onto the threshold and put the box in the larger size bucket, for example a `float16` box of 32.03125 × 31.96875 pixels, and sufficiently large `float16` areas could overflow to infinity. ([#3125](https://github.com/roboflow/supervision/pull/3125))
-
-- **Datasets and metrics**: `sv.DetectionDataset.from_yolo` warns when images such as `frame.jpg` and `frame.png` both load annotations from `frame.txt`. The warning names both images and the shared label file. The labels are still loaded for both images. ([#3124](https://github.com/roboflow/supervision/pull/3124))
-
-- **Detections**: Box, oriented-box and mask fusion with `sources`, as in `sv.Detections.fuse` or `sv.Detections.with_fusion`, use much less memory when there are many sources. No source-membership table is allocated when every row has its own source, and otherwise it is sized by the rows that can start a cluster. ([#3179](https://github.com/roboflow/supervision/pull/3179))
-
-- **Video and utilities**: Image helpers and grayscale Pillow annotators now accept mode `La` (grayscale with premultiplied alpha), including `RichLabelAnnotator`; matching-luminance annotations remain visible while untouched pixels retain their alpha. Custom annotators that draw directly can report their painted pixels with `mark_annotation_coverage`. ([#3122](https://github.com/roboflow/supervision/pull/3122))
-
-- **Video and utilities**: Deprecation warnings for module paths moved in `0.33.0`, such as `supervision.utils.file` or `supervision.detection.vlm`, now name the module to import from. ([#3183](https://github.com/roboflow/supervision/pull/3183))
-
-- **Datasets and metrics**: YOLO dataset exports now write NumPy class names as plain YAML strings that safe loaders can read. The YAML writer also converts supported NumPy scalars and arrays to plain YAML values. ([#3121](https://github.com/roboflow/supervision/pull/3121))
-
-- `sv.DetectionDataset.from_coco` now loads a COCO file in which two categories have the same name, giving each category its own class as `sv.DetectionDataset.from_yolo` already does. Loading raised `ValueError: Detections class_id must be a subset of source_to_target_mapping keys` when an annotation used the one listed first, and `sv.get_coco_class_index_mapping` returned a mapping with a class index missing. ([#3123](https://github.com/roboflow/supervision/pull/3123))
+- **Detections**: `sv.InferenceSlicer` now filters detections without `class_id`, such as `sv.Detections.from_easyocr` results, class-agnostically with `NON_MAX_SUPPRESSION` or `NON_MAX_MERGE`. For nonempty detections, both filters still require `confidence`, and nonempty slices must consistently provide or omit `class_id`. Detections with `class_id` are still filtered per class. ([#3191](https://github.com/roboflow/supervision/pull/3191))
 
 ## Releases
 
@@ -61,6 +27,7 @@ Each release links to its GitHub release page.
 
 - <a id="0330-dec-5-2026"></a>[0.33.0](https://github.com/roboflow/supervision/releases/tag/0.33.0) · *Dec 5, 2026* · **Detection fusion and faster Inference parsing**
     - **Breaking changes, removals and deprecations**: Check native oriented-box payloads, overlap-filter values, removed arguments and deprecated APIs before upgrading.
+    - <a id="0331-dec-9-2026"></a>[0.33.1](https://github.com/roboflow/supervision/releases/tag/0.33.1) · *Dec 9, 2026* · **Oriented boxes, La scenes and safer video writing**
 - <a id="0320-nov-18-2026"></a>[0.32.0](https://github.com/roboflow/supervision/releases/tag/0.32.0) · *Nov 18, 2026* · **Zone counting, dwell time and semantic segmentation**
     - **Removals and deprecations**: APIs deprecated in `0.29.0` are removed, and new deprecations are scheduled for removal in `0.35.0`.
     - <a id="0321-nov-24-2026"></a>[0.32.1](https://github.com/roboflow/supervision/releases/tag/0.32.1) · *Nov 24, 2026* · **BGRA scenes and metric fixes**

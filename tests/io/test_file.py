@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -24,6 +26,17 @@ from supervision.io.file import (
     save_text_file,
     save_yaml_file,
 )
+
+#: Variable-width string dtype of NumPy 2, absent from older NumPy releases.
+_STRING_DTYPE = getattr(getattr(np, "dtypes", None), "StringDType", None)
+
+
+def _object_array_cycle(length: int) -> np.ndarray:
+    """Build one-item object arrays that each hold the next, the last the first."""
+    arrays = [np.empty(1, dtype=object) for _ in range(length)]
+    for array, following in zip(arrays, arrays[1:] + arrays[:1]):
+        array[0] = following
+    return arrays[0]
 
 
 class TestNormalizeHttpUrl:
@@ -350,7 +363,15 @@ class TestSaveYamlFile:
             pytest.param(np.uint8(255), 255, id="numpy-unsigned-integer"),
             pytest.param(np.float32(0.5), 0.5, id="numpy-float"),
             pytest.param(np.longdouble(1.5), 1.5, id="numpy-longdouble"),
+            pytest.param(
+                np.longdouble(np.inf), float("inf"), id="numpy-longdouble-infinity"
+            ),
             pytest.param(np.array([1, 2]), [1, 2], id="numpy-array"),
+            pytest.param(
+                np.array(np.longdouble(1.5)),
+                1.5,
+                id="numpy-zero-dimensional-longdouble-array",
+            ),
             pytest.param(
                 np.array([[0.5, 1.5]], dtype=np.float32),
                 [[0.5, 1.5]],
@@ -367,6 +388,24 @@ class TestSaveYamlFile:
             pytest.param([(1, 2), (3, 4)], [[1, 2], [3, 4]], id="list-of-tuples"),
             pytest.param((np.int64(1), np.str_("a")), [1, "a"], id="tuple-of-numpy"),
             pytest.param(_Point(1, 2), [1, 2], id="named-tuple"),
+            pytest.param(
+                np.array([np.int64(1), "cat"], dtype=object),
+                [1, "cat"],
+                id="numpy-object-array",
+            ),
+            pytest.param(
+                np.array([np.array([1, 2]), "cat"], dtype=object),
+                [[1, 2], "cat"],
+                id="numpy-object-array-holding-array",
+            ),
+            pytest.param(
+                None if _STRING_DTYPE is None else np.array(["cat"], _STRING_DTYPE()),
+                ["cat"],
+                marks=pytest.mark.skipif(
+                    _STRING_DTYPE is None, reason="NumPy has no StringDType"
+                ),
+                id="numpy-variable-width-string-array",
+            ),
         ],
     )
     def test_saves_values_as_plain_yaml(
@@ -381,6 +420,108 @@ class TestSaveYamlFile:
         assert result == expected
         assert type(result) is type(expected)
 
+    @pytest.mark.skipif(
+        np.finfo(np.longdouble).max <= np.finfo(np.float64).max,
+        reason="np.longdouble has the float64 range on this platform",
+    )
+    @pytest.mark.parametrize(
+        "make_value",
+        [
+            pytest.param(
+                lambda: np.longdouble(np.finfo(np.float64).max) * 4,
+                id="beyond-float-range",
+            ),
+            pytest.param(
+                lambda: np.longdouble(np.nextafter(0.0, 1.0)) / 4,
+                id="rounds-to-zero",
+            ),
+            pytest.param(
+                lambda: np.array(np.longdouble(np.nextafter(0.0, 1.0)) / 4),
+                id="zero-dimensional-rounds-to-zero",
+            ),
+        ],
+    )
+    def test_keeps_longdouble_outside_float_range(
+        self, tmp_path: Path, make_value: Callable[[], Any]
+    ) -> None:
+        """A finite nonzero long double is written neither as infinity nor as zero."""
+        file_path = tmp_path / "data.yaml"
+        value = make_value()
+
+        save_yaml_file({"value": value}, file_path)
+
+        text = file_path.read_text(encoding="utf-8")
+        assert yaml.unsafe_load(text)["value"] == value
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(
+                np.array(["2024-01-01T00:00:00.5"], dtype="datetime64[ns]"),
+                id="datetime-array",
+            ),
+            pytest.param(
+                np.array(np.datetime64("2024-01-01", "ns")),
+                id="zero-dimensional-datetime-array",
+            ),
+            pytest.param(
+                np.array([5, -3], dtype="timedelta64[ms]"), id="timedelta-array"
+            ),
+            pytest.param(np.array([1 + 2j, 0.5]), id="complex-array"),
+            pytest.param(np.array([b"cat", b"dog"]), id="bytes-array"),
+            pytest.param(
+                np.array([(1, 0.5)], dtype=[("id", "i4"), ("score", "f8")]),
+                id="structured-array",
+            ),
+            pytest.param(
+                np.ma.array([9, 4], mask=[True, False]), id="masked-integer-array"
+            ),
+            pytest.param(
+                np.empty((0, 3), dtype=np.int16), id="empty-two-dimensional-array"
+            ),
+        ],
+    )
+    def test_keeps_tagged_array_without_plain_yaml_form(
+        self, tmp_path: Path, value: np.ndarray
+    ) -> None:
+        """An array a plain YAML list cannot restore is written as PyYAML writes it."""
+        file_path = tmp_path / "data.yaml"
+
+        save_yaml_file({"value": value}, file_path)
+
+        text = file_path.read_text(encoding="utf-8")
+        assert text == yaml.dump(
+            {"value": value},
+            Dumper=yaml.Dumper,
+            sort_keys=False,
+            default_flow_style=None,
+        )
+        loaded = yaml.unsafe_load(text)["value"]
+        assert type(loaded) is type(value)
+        assert loaded.shape == value.shape
+        assert loaded.dtype == value.dtype
+        np.testing.assert_array_equal(np.ma.getdata(loaded), np.ma.getdata(value))
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(loaded), np.ma.getmaskarray(value)
+        )
+
+    @pytest.mark.parametrize(
+        "length", [pytest.param(1, id="self-referencing"), pytest.param(2, id="pair")]
+    )
+    def test_keeps_tagged_object_array_cycle(self, tmp_path: Path, length: int) -> None:
+        """A cycle of object arrays is written as PyYAML writes it, with an alias."""
+        file_path = tmp_path / "data.yaml"
+        value = _object_array_cycle(length)
+
+        save_yaml_file({"value": value}, file_path)
+
+        assert file_path.read_text(encoding="utf-8") == yaml.dump(
+            {"value": value},
+            Dumper=yaml.Dumper,
+            sort_keys=False,
+            default_flow_style=None,
+        )
+
     def test_saves_numpy_integer_keys_as_plain_integers(self, tmp_path: Path) -> None:
         """NumPy integer keys, as in a YOLO `names` mapping, stay integer keys."""
         file_path = tmp_path / "data.yaml"
@@ -389,6 +530,17 @@ class TestSaveYamlFile:
         save_yaml_file(data, file_path)
 
         assert read_yaml_file(file_path) == {"names": {0: "cat", 1: "dog"}}
+
+
+def test_import_succeeds_when_numpy_raises_on_every_float_error() -> None:
+    """Importing the package keeps working under a strict caller error policy."""
+    code = "import numpy as np; np.seterr(all='raise'); import supervision"
+
+    completed = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+    )
+
+    assert completed.returncode == 0, completed.stderr
 
 
 def test_numpy_yaml_dumper_writes_values_a_safe_loader_reads() -> None:

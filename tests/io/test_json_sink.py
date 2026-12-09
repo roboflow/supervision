@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import tracemalloc
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -714,6 +715,34 @@ class _SharedCursorList(list[Any]):
         return _SharedCursorList(list.__getitem__(self, slice(None)))
 
 
+class _OverflowingLengthList(list[Any]):
+    """A list whose reported length does not fit an index-sized integer."""
+
+    def __len__(self) -> int:
+        """Return a length that `len()` and length hints reject with OverflowError."""
+        return sys.maxsize + 1
+
+
+class _LengthCursorList(list[Any]):
+    """A list whose length and iteration share one cursor that never restarts."""
+
+    _cursor: Iterator[Any] | None = None
+
+    def __iter__(self) -> Iterator[Any]:
+        """Return the one cursor, creating it on first use."""
+        if self._cursor is None:
+            self._cursor = list.__iter__(self)
+        return self._cursor
+
+    def __len__(self) -> int:
+        """Count the items by advancing the shared cursor."""
+        return sum(1 for _ in self)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "_LengthCursorList":
+        """Copy into an instance with an unused cursor."""
+        return _LengthCursorList(list.__getitem__(self, slice(None)))
+
+
 class TestJSONSinkNonFiniteValues:
     """Non-finite floats are written as null so the file stays valid JSON."""
 
@@ -779,11 +808,19 @@ class TestJSONSinkNonFiniteValues:
 
         assert _load_strict(file_name)[0]["x_max"] is None
 
-    @pytest.mark.parametrize("list_type", [_EmptySliceList, _SharedCursorList])
+    @pytest.mark.parametrize(
+        "list_type",
+        [
+            pytest.param(_EmptySliceList, id="slicing-differs-from-iteration"),
+            pytest.param(_SharedCursorList, id="shared-cursor"),
+            pytest.param(_OverflowingLengthList, id="length-overflows"),
+            pytest.param(_LengthCursorList, id="length-advances-cursor"),
+        ],
+    )
     def test_write_and_close_keeps_items_before_first_replacement_in_list_subclass(
         self, tmp_path: Path, list_type: type[list[float]]
     ) -> None:
-        """Replacing NaN in a list subclass preserves its preceding items."""
+        """Replacing NaN in a list subclass keeps all of its other items."""
         file_name = str(tmp_path / "output.json")
         detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
         custom_data = {"v": [[list_type([1, float("nan"), 2])]]}
