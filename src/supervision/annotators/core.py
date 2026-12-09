@@ -1123,6 +1123,52 @@ class ColorAnnotator(BaseAnnotator):
         return scene
 
 
+def _blend_halo_pixels(
+    scene: npt.NDArray[Any],
+    color: npt.NDArray[np.uint8],
+    alpha: "npt.NDArray[np.floating[Any]]",
+) -> None:
+    """Blend a halo into a scene that is not uint8, in its own dtype.
+
+    Only pixels with a positive halo weight are written, so the rest of the
+    scene keeps its values. Colors are blended as 0-255 values, as on 8-bit
+    scenes, and integer results are clipped to the dtype's range. The alpha
+    channel of a 4-channel scene is left unchanged.
+
+    Example:
+        ```pycon
+        >>> scene = np.array([[1000, 1000]], dtype=np.uint16)
+        >>> color = np.array([[0, 0]], dtype=np.uint8)
+        >>> _blend_halo_pixels(scene, color, np.array([[0.5, 0.0]]))
+        >>> scene.tolist()
+        [[500, 1000]]
+
+        ```
+    """
+    # Views with a channel axis, so gray and color scenes share one code path;
+    # writing through them updates the scene in place.
+    channels = scene[..., np.newaxis] if scene.ndim == 2 else scene[..., :3]
+    colors = color[..., np.newaxis] if color.ndim == 2 else color[..., :3]
+    halo = alpha > 0
+    weight = alpha[halo][:, np.newaxis]
+    blended = channels[halo] * (1 - weight) + colors[halo] * weight
+    if not np.issubdtype(scene.dtype, np.integer):
+        channels[halo] = blended
+        return
+    limits = np.iinfo(scene.dtype)
+    if scene.dtype.itemsize < 8:
+        # float64 holds every value of these dtypes, so clipping is exact.
+        channels[halo] = np.clip(blended, limits.min, limits.max)
+        return
+    # 64-bit values above 2**53 do not fit float64, so the change toward the
+    # color is truncated and added to the exact value as Python integers. A faint
+    # halo then keeps the value, and no value moves past the halo color.
+    pixels = channels[halo]
+    delta = weight * (colors[halo] - pixels.astype(np.float64))
+    exact = pixels.astype(object) + np.vectorize(int, otypes=[object])(delta)
+    channels[halo] = np.minimum(np.maximum(exact, int(limits.min)), int(limits.max))
+
+
 class HaloAnnotator(BaseAnnotator):
     """A class for drawing Halos on an image using provided detections.
 
@@ -1257,7 +1303,7 @@ class HaloAnnotator(BaseAnnotator):
 
     def _blend_strips(
         self,
-        scene: npt.NDArray[np.uint8],
+        scene: npt.NDArray[Any],
         colored_mask: npt.NDArray[np.uint8],
         gray: npt.NDArray[np.uint8],
     ) -> None:
@@ -1294,6 +1340,9 @@ class HaloAnnotator(BaseAnnotator):
             alpha_mask = alpha if scene.ndim == 2 else alpha[:, :, np.newaxis]
             scene_strip = scene[start:stop]
             color_strip = colored_mask[start:stop]
+            if scene.dtype != np.uint8:
+                _blend_halo_pixels(scene_strip, color_strip, alpha)
+                continue
             blended_strip = np.clip(
                 scene_strip.astype(np.float32) * (1 - alpha_mask)
                 + color_strip.astype(np.float32) * alpha_mask,

@@ -6,6 +6,7 @@ from typing import Any, cast
 from unittest.mock import patch
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 from supervision import _cv2 as cv2
@@ -461,6 +462,72 @@ class TestHaloAnnotator:
             xyxy=[[10, 10, 90, 90]], mask=masks, class_id=[0]
         )
         result = HaloAnnotator().annotate(scene=scene.copy(), detections=detections)
+        assert np.array_equal(result, scene)
+
+    @pytest.mark.parametrize(
+        ("dtype", "channels", "value", "halo_pixel"),
+        [
+            pytest.param(np.uint16, 3, 1000, [212, 203, 207], id="uint16"),
+            pytest.param(np.uint16, 0, 1000, 212, id="uint16-gray"),
+            pytest.param(np.uint16, 4, 1000, [212, 203, 207, 500], id="uint16-bgra"),
+            pytest.param(np.int16, 3, -5, [11, 3, 7], id="int16-negative"),
+            pytest.param(np.float32, 3, 10.7, [14.94, 6.14, 10.14], id="float32"),
+        ],
+    )
+    def test_non_uint8_scene_blends_only_halo_pixels(
+        self,
+        dtype: npt.DTypeLike,
+        channels: int,
+        value: float,
+        halo_pixel: float | list[float],
+    ) -> None:
+        """Non-uint8 scenes keep their dtype and every pixel outside the halo."""
+        shape = (100, 300, channels) if channels else (100, 300)
+        scene: npt.NDArray[Any] = np.full(shape, value, dtype=dtype)
+        if channels == 4:
+            scene[..., 3] = 500
+        mask = np.zeros((100, 300), dtype=bool)
+        mask[20:30, 20:30] = True
+        detections = _create_detections(
+            xyxy=[[20, 20, 30, 30]], mask=[mask], class_id=[0]
+        )
+
+        result = HaloAnnotator().annotate(scene=scene.copy(), detections=detections)
+
+        assert result.dtype == dtype
+        assert np.allclose(result[25, 15], halo_pixel, atol=1e-5)
+        assert np.array_equal(result[:, 100:], scene[:, 100:])
+        assert np.array_equal(result[20:30, 20:30], scene[20:30, 20:30])
+
+    @pytest.mark.parametrize(
+        ("dtype", "value"),
+        [
+            pytest.param(np.int64, 2**63 - 1, id="int64-max"),
+            pytest.param(np.int64, 2**63 - 2, id="int64-below-max"),
+            pytest.param(np.int64, 2**53 + 3, id="int64-above-float-precision"),
+            pytest.param(np.int64, -(2**63), id="int64-min"),
+            pytest.param(np.uint64, 2**64 - 1, id="uint64-max"),
+            pytest.param(np.uint64, 2**64 - 2, id="uint64-below-max"),
+            pytest.param(np.uint64, 2**53 + 3, id="uint64-above-float-precision"),
+            pytest.param(np.uint64, 0, id="uint64-min"),
+        ],
+    )
+    def test_faint_halo_keeps_64_bit_values(
+        self, dtype: npt.DTypeLike, value: int
+    ) -> None:
+        """A faint halo keeps 64-bit values exactly, including the dtype limits."""
+        scene: npt.NDArray[Any] = np.full((100, 300, 3), value, dtype=dtype)
+        mask = np.zeros((100, 300), dtype=bool)
+        mask[20:30, 20:30] = True
+        detections = _create_detections(
+            xyxy=[[20, 20, 30, 30]], mask=[mask], class_id=[0]
+        )
+
+        with np.errstate(invalid="raise"):
+            result = HaloAnnotator(opacity=1e-20).annotate(
+                scene=scene.copy(), detections=detections
+            )
+
         assert np.array_equal(result, scene)
 
 
