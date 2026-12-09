@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.RichLabelAnnotator` now draws the colors it was given on Pillow images in the `CMYK`, `YCbCr`, `LAB` and `HSV` modes, such as a CMYK JPEG opened with `Image.open`, as `sv.LabelAnnotator` already does. Before, Pillow read each RGB color as values of the scene's own color space, so on a CMYK image a red label with white text came out solid black, and on the other modes the labels took unrelated colors.
+- **Annotators**: `sv.RichLabelAnnotator` now draws the colors it was given on Pillow images in the `CMYK`, `YCbCr`, `LAB` and `HSV` modes, such as a CMYK JPEG opened with `Image.open`, as `sv.LabelAnnotator` already does. Before, Pillow read each RGB color as values of the scene's own color space, so on a CMYK image a red label with white text came out solid black, and on the other modes the labels took unrelated colors. ([#3215](https://github.com/roboflow/supervision/pull/3215))
 
 - **Detections**: `sv.oriented_box_iou_batch` and `sv.mask_iou_batch`, including with `sv.CompactMask` inputs, now accept `overlap_metric` as a case-insensitive name such as `"ios"`, as `sv.box_iou_batch` and `Detections.with_nms` already do. Before, every string, even `"IOS"`, raised `ValueError: overlap_metric IOS is not supported, only 'IOU' and 'IOS' are supported`. An unknown name now raises the same `ValueError` as in `sv.box_iou_batch`. ([#3192](https://github.com/roboflow/supervision/pull/3192))
 
