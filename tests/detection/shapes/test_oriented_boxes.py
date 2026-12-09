@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from typing import Literal
 
 import numpy as np
 import pytest
@@ -486,7 +487,7 @@ class TestOrientedBoxIouBatch:
     @pytest.mark.parametrize("byte_order", ["=", "S"])
     @pytest.mark.parametrize("copy_detection", [False, True])
     def test_wide_float16_identical_boxes_score_one(
-        self, copy_detection: bool, byte_order: str
+        self, copy_detection: bool, byte_order: Literal["=", "S"]
     ) -> None:
         """Identical float16 boxes fully overlap even if their span exceeds 65504."""
         dtype = np.dtype(np.float16).newbyteorder(byte_order)
