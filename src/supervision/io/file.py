@@ -5,7 +5,7 @@ import urllib.parse
 from collections.abc import Sequence
 from pathlib import Path
 from shutil import copyfileobj
-from typing import Any
+from typing import Any, TextIO
 
 import numpy as np
 import requests
@@ -114,6 +114,98 @@ class NumpyJsonEncoder(json.JSONEncoder):
         return super().default(obj)
 
 
+#: Largest magnitude that ``float()`` rounds to zero: half the smallest subnormal
+#: ``float``. It is itself zero unless ``np.longdouble`` is wider than ``float``.
+with np.errstate(under="ignore"):
+    # A caller may have set NumPy to raise on underflow before importing.
+    _FLOAT_ROUNDS_TO_ZERO = np.longdouble(np.nextafter(0.0, 1.0)) / 2
+
+#: NumPy dtype kinds of arrays written as plain YAML lists: fixed- and variable-width
+#: strings, booleans, signed and unsigned integers, real floats, and objects, whose
+#: items are represented one by one. Other arrays, such as datetimes, complex numbers
+#: or bytes, keep the tag that PyYAML writes for them, which preserves their dtype.
+_PLAIN_YAML_ARRAY_KINDS = "UTbiufO"
+
+
+def _fits_float(value: np.generic) -> bool:
+    """Return whether a NumPy float keeps its magnitude as a Python ``float``.
+
+    A wider ``np.longdouble`` can hold finite values beyond the ``float`` range,
+    which ``float()`` would turn into infinity, and nonzero values so small that
+    ``float()`` would turn them into zero. The range is checked before any
+    conversion, so the result does not depend on how NumPy reports the overflow.
+
+    Args:
+        value: NumPy floating-point scalar.
+
+    Returns:
+        ``True`` for zero, ``NaN``, infinities and values that convert to a nonzero
+        finite ``float``, ``False`` for finite values beyond the ``float`` range
+        and nonzero values that round to zero.
+
+    Example:
+        ```pycon
+        >>> _fits_float(np.float32(0.5))
+        True
+        >>> _fits_float(np.longdouble("inf"))
+        True
+        >>> _fits_float(np.float64(5e-324))
+        True
+
+        ```
+    """
+    if not np.isfinite(value) or value == 0:
+        return True
+    magnitude = np.abs(value)
+    return bool(
+        _FLOAT_ROUNDS_TO_ZERO < magnitude and magnitude <= np.finfo(np.float64).max
+    )
+
+
+def _holds_itself(array: np.ndarray) -> bool:
+    """Return whether an object array holds itself, directly or through object arrays.
+
+    PyYAML recognises an object it has already written by its identity and writes an
+    alias to it. Each array written as a plain list becomes a new list, so a cycle of
+    object arrays written as lists would never end; such an array keeps its tag,
+    which PyYAML can alias.
+
+    Args:
+        array: NumPy array to inspect.
+
+    Returns:
+        ``True`` when the object-array items of ``array``, followed through nested
+        object arrays, lead back to ``array`` itself.
+
+    Example:
+        ```pycon
+        >>> array = np.empty(1, dtype=object)
+        >>> array[0] = array
+        >>> _holds_itself(array)
+        True
+        >>> _holds_itself(np.array([np.array([1, 2]), "cat"], dtype=object))
+        False
+
+        ```
+    """
+    if array.dtype.kind != "O":
+        return False
+    pending = [array]
+    visited = {id(array)}
+    while pending:
+        # `flat` yields the items themselves; iterating a multi-dimensional array
+        # would yield its rows, which are object arrays too.
+        for item in pending.pop().flat:
+            if not isinstance(item, np.ndarray) or item.dtype.kind != "O":
+                continue
+            if item is array:
+                return True
+            if id(item) not in visited:
+                visited.add(id(item))
+                pending.append(item)
+    return False
+
+
 class _NumpyYamlDumper(yaml.Dumper):
     """YAML dumper that writes common NumPy values as plain YAML values.
 
@@ -123,8 +215,13 @@ class _NumpyYamlDumper(yaml.Dumper):
     ``int`` or ``float`` it stands for: it becomes a
     ``!!python/object/apply:numpy...`` tag, which ``yaml.safe_load`` refuses to read.
 
-    Other NumPy values, such as complex numbers, may still be written with
-    Python-specific tags, which safe loaders reject.
+    Other NumPy values, such as complex numbers, datetimes or bytes, and arrays of
+    them, are written with the Python-specific tags that PyYAML gives them, which keep
+    their dtype but which safe loaders reject. So are masked arrays and empty arrays
+    with more than one dimension, whose mask or shape a plain list cannot hold, and
+    object arrays that hold themselves, directly or through other object arrays. So
+    is a finite ``np.longdouble`` too large for a ``float``, or a nonzero one too
+    small for it, which a plain value would turn into infinity or zero.
 
     Example:
         ```pycon
@@ -141,9 +238,20 @@ class _NumpyYamlDumper(yaml.Dumper):
 
     def represent_data(self, data: Any) -> yaml.Node:
         """Represent the supported NumPy values as their plain Python equivalents."""
-        if isinstance(data, np.ndarray):
+        # A plain list cannot hold a mask, the shape of an empty array with more
+        # than one dimension or a cycle of object arrays, so those arrays keep the
+        # tag PyYAML writes for them.
+        if (
+            isinstance(data, np.ndarray)
+            and data.dtype.kind in _PLAIN_YAML_ARRAY_KINDS
+            and not isinstance(data, np.ma.MaskedArray)
+            and not (data.size == 0 and data.ndim > 1)
+            and not _holds_itself(data)
+        ):
+            # A zero-dimensional `np.longdouble` array gives back a NumPy scalar, so
+            # the scalar conversion below still has to run on the result.
             data = data.tolist()
-        elif isinstance(data, np.generic):
+        if isinstance(data, np.generic):
             # The dtype kind, not the class, decides: `np.timedelta64` subclasses
             # `np.signedinteger`, and `tolist()` hands `np.longdouble` back unchanged.
             kind = data.dtype.kind
@@ -153,7 +261,7 @@ class _NumpyYamlDumper(yaml.Dumper):
                 data = bool(data)
             elif kind in "iu":
                 data = int(data)
-            elif kind == "f":
+            elif kind == "f" and _fits_float(data):
                 data = float(data)
         return super().represent_data(data)
 
@@ -257,13 +365,62 @@ def read_txt_file(file_path: str | Path, skip_empty: bool = False) -> list[str]:
 
         ```
     """
-    with open(str(file_path), encoding="utf-8-sig") as file:
-        if skip_empty:
-            lines = [line.rstrip("\n") for line in file if line.strip()]
-        else:
-            lines = [line.rstrip("\n") for line in file]
+    with _open_txt_file(file_path) as file:
+        return _read_txt_lines(file, skip_empty=skip_empty)
 
-    return lines
+
+def _open_txt_file(file_path: str | Path) -> TextIO:
+    """Open a text file for reading as UTF-8, ignoring a leading byte order mark.
+
+    The decoding matches :func:`~supervision.io.file.read_txt_file`. Callers that also
+    need the open handle, for example to identify the file they read with
+    :func:`os.fstat`, pair it with :func:`~supervision.io.file._read_txt_lines`.
+
+    Args:
+        file_path: Path to the text file.
+
+    Returns:
+        The open text handle, which the caller owns and must close, for example by
+        using it in a ``with`` statement.
+
+    Example:
+        ```pycon
+        >>> with tempfile.TemporaryDirectory() as directory:
+        ...     path = Path(directory) / "labels.txt"
+        ...     _ = path.write_text("0 0.5 0.5", encoding="utf-8-sig")
+        ...     with _open_txt_file(path) as file:
+        ...         text = file.read()
+        >>> text
+        '0 0.5 0.5'
+
+        ```
+    """
+    return open(str(file_path), encoding="utf-8-sig")
+
+
+def _read_txt_lines(file: TextIO, skip_empty: bool = False) -> list[str]:
+    r"""Read the lines of an open text file without their newline characters.
+
+    Args:
+        file: Text file opened with :func:`~supervision.io.file._open_txt_file`.
+        skip_empty: If True, skip lines that are empty or contain only whitespace.
+
+    Returns:
+        The remaining lines of `file`.
+
+    Example:
+        ```pycon
+        >>> import io
+        >>> _read_txt_lines(io.StringIO("a\n\n  \n b\n"), skip_empty=True)
+        ['a', ' b']
+        >>> _read_txt_lines(io.StringIO("a\n\n b"))
+        ['a', '', ' b']
+
+        ```
+    """
+    if skip_empty:
+        return [line.rstrip("\n") for line in file if line.strip()]
+    return [line.rstrip("\n") for line in file]
 
 
 def save_text_file(lines: list[str], file_path: str | Path) -> None:
@@ -349,7 +506,11 @@ def save_yaml_file(data: dict[str, Any], file_path: str | Path) -> None:
     them, are written as plain YAML values that
     :func:`~supervision.io.file.read_yaml_file` and other safe YAML loaders can
     read. Other NumPy values, such as complex numbers, may still be written with
-    Python-specific tags, which safe loaders reject.
+    Python-specific tags, which safe loaders reject. So are masked arrays, empty
+    arrays with more than one dimension and object arrays that hold themselves,
+    directly or through other object arrays. So is a finite ``np.longdouble`` too
+    large for a ``float``, or a nonzero one too small for it, which a plain value
+    would turn into infinity or zero.
 
     Args:
         data: dict with unique keys and value as pair.

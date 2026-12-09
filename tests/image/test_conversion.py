@@ -91,7 +91,7 @@ def _make_one_pixel_icon() -> npt.NDArray[np.uint8]:
 
 
 def _annotate_custom(
-    scene: Image.Image,
+    scene: Image.Image | npt.NDArray[np.uint8],
     draw: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]],
 ) -> None:
     """Run `draw` on `scene` the way a user-defined annotator would."""
@@ -106,19 +106,108 @@ def _annotate_custom(
 
 
 def _draw_covariance(
-    scene: Image.Image,
+    scene: npt.NDArray[np.uint8] | Image.Image,
     annotator_type: type[VertexEllipseAreaAnnotator | VertexEllipseHaloAnnotator],
+    count: int = 1,
+    center: tuple[int, int] = (8, 8),
 ) -> None:
-    """Draw one round covariance ellipse at (8, 8)."""
-    key_points = KeyPoints(
-        xy=np.array([[[8, 8]]], dtype=np.float32),
+    """Draw `count` round covariance ellipses at `center` in one annotation call."""
+    annotator_type(sigma=1.0, color=Color.BLACK).annotate(
+        scene, _covariance_key_points(count, center)
+    )
+
+
+def _covariance_key_points(count: int, center: tuple[int, int]) -> KeyPoints:
+    """Build `count` key points at `center`, each with a round 3-pixel covariance."""
+    return KeyPoints(
+        xy=np.tile(np.array(center, dtype=np.float32), (1, count, 1)),
         data={
-            KEYPOINT_COVARIANCE_DATA_FIELD: np.array(
-                [[[[9, 0], [0, 9]]]], dtype=np.float32
+            KEYPOINT_COVARIANCE_DATA_FIELD: np.tile(
+                np.array([[9, 0], [0, 9]], dtype=np.float32), (1, count, 1, 1)
             )
         },
     )
-    annotator_type(sigma=1.0, color=Color.BLACK).annotate(scene, key_points)
+
+
+def _draw_translucent_layers(scene: Image.Image) -> None:
+    """Draw a 0.6-opacity band, then a 0.4-opacity ellipse on a transposed view.
+
+    OpenCV draws the ellipse through a copy; the NumPy backend draws into the view.
+
+    The ellipse is drawn at `(4, 14)` of the transposed scene, so it lands at `(14, 4)`
+    inside the band, while its mirror image `(4, 14)` stays unpainted.
+    """
+
+    def draw(array: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Paint the band directly and the ellipse on the transposed view."""
+        ColorAnnotator(color=Color.BLACK, opacity=0.6).annotate(
+            array, _make_detections((0, 0, 20, 7))
+        )
+        _draw_covariance(array.T, VertexEllipseAreaAnnotator, center=(4, 14))
+        return array
+
+    _annotate_custom(scene, draw)
+
+
+def _fill_faint_layers(scene: Image.Image, copy_last_two: bool) -> None:
+    """Fill black at opacities 1/255, 1/255 and 128/255, maybe the last two on a copy.
+
+    With `copy_last_two`, a custom annotator nested on a flipped view fills the last two
+    layers, which OpenCV draws on one copy written back afterwards.
+    """
+
+    def fill(array: npt.NDArray[np.uint8], opacities: tuple[float, ...]) -> None:
+        """Fill the whole `array` black once per opacity."""
+        for opacity in opacities:
+            draw_filled_rectangle(array, Rect(0, 0, 19, 19), Color.BLACK, opacity)
+
+    def fill_later(array: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Fill the last two layers."""
+        fill(array, (1 / 255, 128 / 255))
+        return array
+
+    def draw(array: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Fill the first layer, then the last two directly or on a flipped view."""
+        fill(array, (1 / 255,))
+        if copy_last_two:
+            _annotate_custom(array[:, ::-1], fill_later)
+        else:
+            fill_later(array)
+        return array
+
+    _annotate_custom(scene, draw)
+
+
+def _mark_from_nested_channel_view(scene: Image.Image) -> None:
+    """Mark paint from a custom annotator nested on a strided `(H, W, 1)` view."""
+
+    def mark(view: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Paint view pixel `(3, 3)` black and report it."""
+        footprint = np.zeros(view.shape[:2], dtype=np.uint8)
+        footprint[3, 3] = 255
+        view[3, 3] = 0
+        mark_annotation_coverage(view, footprint)
+        return view
+
+    def draw(array: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Run `mark` in a nested annotation on every second column of `array`."""
+        _annotate_custom(array[:, ::2, np.newaxis], mark)
+        return array
+
+    _annotate_custom(scene, draw)
+
+
+def _draw_black_image_on_channel_view(
+    array: npt.NDArray[np.uint8],
+) -> npt.NDArray[np.uint8]:
+    """Overlay an opaque black image through an `(H, W, 1)` view of `array`."""
+    draw_image(
+        array[..., np.newaxis],
+        np.zeros((4, 4, 3), dtype=np.uint8),
+        1.0,
+        Rect(2, 2, 4, 4),
+    )
+    return array
 
 
 def _draw_two_frame_trace(scene: Image.Image) -> None:
@@ -537,15 +626,25 @@ class TestAnnotatePillowScene:
         assert [scene.getpixel(pixel) for pixel in pixels] == [(0, 128)] * len(pixels)
 
     @pytest.mark.parametrize(
-        ("opacity", "expected"),
+        ("background", "opacity", "expected"),
         [
-            pytest.param(0.5, (50, 255), id="half-opacity-keeps-blending-result"),
-            pytest.param(0.0001, (50, 128), id="rounded-noop-keeps-alpha"),
+            pytest.param(
+                (50, 128), 0.5, (50, 255), id="half-opacity-changed-turns-opaque"
+            ),
+            pytest.param((50, 128), 0.0001, (50, 128), id="rounded-noop-keeps-alpha"),
+            pytest.param(
+                (0, 128), 0.5, (0, 192), id="half-opacity-same-luminance-composites"
+            ),
+            pytest.param(
+                (0, 128), 0.0001, (0, 128), id="rounded-same-luminance-keeps-alpha"
+            ),
         ],
     )
-    def test_blends_mask_on_la(self, opacity: float, expected: tuple[int, int]) -> None:
-        """Alpha changes only when blending changes the rounded luminance."""
-        scene = Image.new("La", (20, 20), color=(50, 128))
+    def test_blends_mask_on_la(
+        self, background: tuple[int, int], opacity: float, expected: tuple[int, int]
+    ) -> None:
+        """A changed pixel turns opaque; a same-luminance one composites the opacity."""
+        scene = Image.new("La", (20, 20), color=background)
         detections = _make_detections((0, 0, 20, 20), mask=_make_mask(np.s_[:, :]))
 
         MaskAnnotator(color=Color.BLACK, opacity=opacity).annotate(scene, detections)
@@ -553,12 +652,13 @@ class TestAnnotatePillowScene:
         assert scene.getpixel((7, 7)) == expected
 
     @pytest.mark.parametrize(
-        ("size", "draw", "painted", "untouched"),
+        ("size", "draw", "painted", "alpha", "untouched"),
         [
             pytest.param(
                 20,
                 lambda scene: _draw_covariance(scene, VertexEllipseAreaAnnotator),
                 [(8, 8)],
+                102,
                 [(18, 18)],
                 id="covariance-area",
             ),
@@ -566,8 +666,57 @@ class TestAnnotatePillowScene:
                 20,
                 lambda scene: _draw_covariance(scene, VertexEllipseHaloAnnotator),
                 [(8, 8)],
+                153,
                 [(18, 18)],
                 id="covariance-halo",
+            ),
+            pytest.param(
+                20,
+                lambda scene: _draw_covariance(scene, VertexEllipseAreaAnnotator, 2),
+                [(8, 8)],
+                102,
+                [(18, 18)],
+                id="stacked-areas-share-one-blend",
+            ),
+            pytest.param(
+                20,
+                lambda scene: _draw_covariance(scene, VertexEllipseHaloAnnotator, 2),
+                [(8, 8)],
+                214,
+                [(18, 18)],
+                id="stacked-halos-composite",
+            ),
+            pytest.param(
+                20,
+                _draw_translucent_layers,
+                [(14, 4)],
+                194,
+                [(4, 14), (18, 18)],
+                id="copied-paint-composites-over-earlier-paint",
+            ),
+            pytest.param(
+                20,
+                lambda scene: _fill_faint_layers(scene, copy_last_two=False),
+                [(4, 4)],
+                129,
+                [],
+                id="faint-layers-composite-directly",
+            ),
+            pytest.param(
+                20,
+                lambda scene: _fill_faint_layers(scene, copy_last_two=True),
+                [(4, 4)],
+                129,
+                [],
+                id="faint-layers-composite-alike-through-copy",
+            ),
+            pytest.param(
+                20,
+                _mark_from_nested_channel_view,
+                [(6, 3)],
+                255,
+                [(18, 18)],
+                id="nested-mark-on-strided-channel-view",
             ),
             pytest.param(
                 20,
@@ -575,6 +724,7 @@ class TestAnnotatePillowScene:
                     scene, _make_key_points()
                 ),
                 [(5, 5)],
+                255,
                 [(18, 18)],
                 id="vertex",
             ),
@@ -584,6 +734,7 @@ class TestAnnotatePillowScene:
                     color=Color.BLACK, edges=[(1, 2)], thickness=1
                 ).annotate(scene, _make_key_points()),
                 [(5, 5)],
+                255,
                 [(18, 18)],
                 id="edge",
             ),
@@ -594,6 +745,7 @@ class TestAnnotatePillowScene:
                     lambda array: draw_rectangle(array, Rect(2, 2, 4, 4), Color.BLACK),
                 ),
                 [(4, 2)],
+                255,
                 [(8, 8)],
                 id="rectangle-primitive",
             ),
@@ -606,6 +758,7 @@ class TestAnnotatePillowScene:
                     ),
                 ),
                 [(4, 2)],
+                255,
                 [(8, 8)],
                 id="filled-rectangle-primitive",
             ),
@@ -618,6 +771,7 @@ class TestAnnotatePillowScene:
                     ),
                 ),
                 [(4, 2)],
+                255,
                 [(8, 8)],
                 id="rounded-rectangle-primitive",
             ),
@@ -632,6 +786,7 @@ class TestAnnotatePillowScene:
                     ),
                 ),
                 [(4, 2)],
+                255,
                 [(8, 8)],
                 id="polygon-primitive",
             ),
@@ -644,6 +799,7 @@ class TestAnnotatePillowScene:
                     ),
                 ),
                 [(4, 2)],
+                255,
                 [(8, 8)],
                 id="line-primitive",
             ),
@@ -659,8 +815,19 @@ class TestAnnotatePillowScene:
                     ),
                 ),
                 [(3, 3)],
+                255,
                 [(8, 8)],
                 id="opaque-image-overlay",
+            ),
+            pytest.param(
+                10,
+                lambda scene: _annotate_custom(
+                    scene, _draw_black_image_on_channel_view
+                ),
+                [(3, 3)],
+                255,
+                [(8, 8)],
+                id="opaque-image-overlay-on-channel-view",
             ),
             pytest.param(
                 10,
@@ -670,6 +837,7 @@ class TestAnnotatePillowScene:
                     lambda array: _overlay_image(array, _make_one_pixel_icon(), (2, 2)),
                 ),
                 [(2, 2)],
+                255,
                 [(3, 3)],
                 id="icon-overlay-respects-alpha",
             ),
@@ -680,6 +848,7 @@ class TestAnnotatePillowScene:
                     scale_factor=1, border_color=Color.BLACK
                 ).annotate(scene, _make_detections((10, 10, 14, 14))),
                 [(9, 8)],
+                255,
                 [(20, 20)],
                 id="crop-border",
             ),
@@ -689,6 +858,7 @@ class TestAnnotatePillowScene:
                     scene, _make_detections(class_id=None), Detections.empty()
                 ),
                 [(7, 7)],
+                191,
                 [(18, 18)],
                 id="comparison",
             ),
@@ -701,6 +871,7 @@ class TestAnnotatePillowScene:
                     _make_detections((10, 10, 20, 20), confidence=np.array([1.0])),
                 ),
                 [(5, 8)],
+                255,
                 [(25, 25)],
                 id="percentage-bar",
             ),
@@ -710,6 +881,7 @@ class TestAnnotatePillowScene:
                     scene, _make_detections(mask=_make_mask(np.s_[2:12, 2:12]))
                 ),
                 [(7, 7)],
+                128,
                 [(18, 18)],
                 id="mask",
             ),
@@ -720,6 +892,7 @@ class TestAnnotatePillowScene:
                     scene, _make_detections((1, 1, 4, 4), (12, 12, 15, 15))
                 ),
                 [(2, 2), (13, 13)],
+                128,
                 [(8, 8)],
                 id="color-boxes-preserve-gap",
             ),
@@ -729,6 +902,7 @@ class TestAnnotatePillowScene:
                     scene, _make_detections()
                 ),
                 [(7, 7)],
+                255,
                 [(18, 18)],
                 id="dot",
             ),
@@ -738,6 +912,7 @@ class TestAnnotatePillowScene:
                     scene, _make_detections()
                 ),
                 [(14, 7)],
+                255,
                 [(18, 18)],
                 id="circle",
             ),
@@ -747,6 +922,7 @@ class TestAnnotatePillowScene:
                     color=Color.BLACK, thickness=1
                 ).annotate(scene, _make_detections()),
                 [(2, 2)],
+                255,
                 [(18, 18)],
                 id="box-corners",
             ),
@@ -765,6 +941,7 @@ class TestAnnotatePillowScene:
                     ),
                 ),
                 [(2, 7)],
+                255,
                 [(7, 7)],
                 id="oriented-box",
             ),
@@ -774,6 +951,7 @@ class TestAnnotatePillowScene:
                     color=Color.BLACK, base=6, height=6
                 ).annotate(scene, _make_detections((5, 10, 15, 15))),
                 [(10, 7)],
+                255,
                 [(18, 18)],
                 id="triangle",
             ),
@@ -783,6 +961,7 @@ class TestAnnotatePillowScene:
                     color=Color.BLACK, thickness=1, start_angle=0, end_angle=360
                 ).annotate(scene, _make_detections((4, 4, 14, 14))),
                 [(19, 14)],
+                255,
                 [(22, 22)],
                 id="ellipse",
             ),
@@ -795,6 +974,7 @@ class TestAnnotatePillowScene:
                     ),
                 ),
                 [(2, 7)],
+                255,
                 [(7, 7)],
                 id="mask-polygon",
             ),
@@ -804,6 +984,7 @@ class TestAnnotatePillowScene:
                     color=Color.BLACK, thickness=1
                 ).annotate(scene, _make_detections()),
                 [(7, 2)],
+                255,
                 [(7, 7)],
                 id="round-box",
             ),
@@ -811,6 +992,7 @@ class TestAnnotatePillowScene:
                 20,
                 _draw_two_frame_trace,
                 [(5, 2)],
+                255,
                 [(18, 18)],
                 id="two-frame-trace",
             ),
@@ -821,6 +1003,7 @@ class TestAnnotatePillowScene:
                     color=Color.BLACK, opacity=0.5
                 ).annotate(scene, _make_detections((4, 4, 12, 12))),
                 [(2, 2)],
+                128,
                 [(7, 7)],
                 id="background-overlay",
             ),
@@ -836,6 +1019,7 @@ class TestAnnotatePillowScene:
                     ),
                 ),
                 [(5, 7)],
+                128,
                 [(7, 7), (18, 18)],
                 id="halo",
             ),
@@ -843,6 +1027,7 @@ class TestAnnotatePillowScene:
                 20,
                 lambda scene: _draw_nested_box(scene, lambda array: array[5:, 5:], 10),
                 [(7, 10)],
+                255,
                 [(2, 5)],
                 id="nested-offset-view",
             ),
@@ -850,6 +1035,7 @@ class TestAnnotatePillowScene:
                 20,
                 lambda scene: _draw_nested_box(scene, lambda array: array[::2, ::2], 7),
                 [(4, 8)],
+                255,
                 [(5, 8)],
                 id="nested-strided-view",
             ),
@@ -859,6 +1045,7 @@ class TestAnnotatePillowScene:
                     scene, lambda array: np.zeros((20, 20), dtype=np.uint8), 12
                 ),
                 [],
+                255,
                 [(2, 7)],
                 id="nested-unrelated-scratch",
             ),
@@ -869,25 +1056,27 @@ class TestAnnotatePillowScene:
         size: int,
         draw: Callable[[Image.Image], object],
         painted: list[tuple[int, int]],
+        alpha: int,
         untouched: list[tuple[int, int]],
     ) -> None:
-        """Black paint on a black scene makes only the covered pixels opaque."""
+        """Black paint on a black scene gives only covered pixels the paint's alpha."""
         scene = Image.new("La", (size, size), color=(0, 0))
 
         draw(scene)
 
         pixels = [scene.getpixel(pixel) for pixel in [*painted, *untouched]]
-        assert pixels == [(0, 255)] * len(painted) + [(0, 0)] * len(untouched)
+        assert pixels == [(0, alpha)] * len(painted) + [(0, 0)] * len(untouched)
 
     @pytest.mark.parametrize(
         ("region", "expected"),
         [
             pytest.param(np.s_[:, :], (3, 3), id="full-scene"),
             pytest.param(np.s_[2:18:2, 2:18:2], (8, 8), id="strided-view"),
+            pytest.param(np.s_[:, :, np.newaxis], (3, 3), id="singleton-channel-view"),
         ],
     )
     def test_custom_opencv_coverage_is_visible_on_la(
-        self, region: tuple[slice, slice], expected: tuple[int, int]
+        self, region: tuple[slice | None, ...], expected: tuple[int, int]
     ) -> None:
         """Explicit coverage exposes same-luminance OpenCV paint on scene views."""
 
@@ -895,7 +1084,7 @@ class TestAnnotatePillowScene:
             """Draw on a copied view and report the exact footprint."""
             view = scene[region]
             drawable = view.copy()
-            footprint = np.zeros(view.shape, dtype=np.uint8)
+            footprint = np.zeros(view.shape[:2], dtype=np.uint8)
             cv2.circle(drawable, (3, 3), 1, (0,), -1)
             cv2.circle(footprint, (3, 3), 1, (255,), -1)
             view[:] = drawable
@@ -908,6 +1097,21 @@ class TestAnnotatePillowScene:
 
         assert scene.getpixel(expected) == (0, 255)
         assert scene.getpixel((19, 19)) == (0, 0)
+
+    def test_stacked_area_edges_composite_on_la(self) -> None:
+        """Antialiased edges of stacked areas in one overlay composite like paint."""
+        annotator = VertexEllipseAreaAnnotator(
+            sigma=1.0, color=Color.BLACK, opacity=1.0
+        )
+        single = Image.new("La", (20, 20), color=(0, 0))
+        annotator.annotate(single, _covariance_key_points(1, (8, 8)))
+        one = np.asarray(single.getchannel("a"), dtype=np.float64)
+        stacked = Image.new("La", (20, 20), color=(0, 0))
+
+        annotator.annotate(stacked, _covariance_key_points(2, (8, 8)))
+
+        expected = np.rint(255 - (255 - one) ** 2 / 255)
+        np.testing.assert_array_equal(np.asarray(stacked.getchannel("a")), expected)
 
     def test_custom_coverage_ignores_unrelated_scratch(self) -> None:
         """A scratch array cannot mark pixels in the active Pillow scene."""
@@ -999,7 +1203,7 @@ class TestAnnotatePillowScene:
 
         annotator.annotate(scene, detections)
 
-        assert scene.getpixel((8, 10)) == (76, 255)
+        assert scene.getpixel((8, 10)) == (63, 213)
         assert scene.getpixel((18, 18)) == (51, 170)
         assert annotator.heat_mask is not None
         assert annotator.heat_mask[10, 8] == 1
