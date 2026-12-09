@@ -244,17 +244,19 @@ def detections_to_createml_annotations(
     height, which is the CreateML object-detection convention.
 
     Args:
-        detections: The detections to convert. ``class_id`` must not be ``None``.
+        detections: The detections to convert. ``class_id`` must not be ``None``
+            unless ``detections`` is empty.
         classes: Ordered list of class names; ``detections.class_id`` values are
             used as indices into this list.
 
     Returns:
         A list of dicts, each with a ``"label"`` key (class name) and a
         ``"coordinates"`` dict containing ``"x"``, ``"y"``, ``"width"``, and
-        ``"height"`` in pixel space.
+        ``"height"`` in pixel space. Empty detections give an empty list.
 
     Raises:
-        ValueError: If ``detections.class_id`` is ``None``.
+        ValueError: If ``detections`` is non-empty and ``detections.class_id`` is
+            ``None``.
         ValueError: If any ``class_id`` value is out of range for ``classes``.
 
     Example:
@@ -274,6 +276,8 @@ def detections_to_createml_annotations(
 
         ```
     """
+    if len(detections) == 0:
+        return []
     class_ids = detections.class_id
     if class_ids is None:
         raise ValueError(
@@ -327,12 +331,17 @@ def save_createml_annotations(
             the same CreateML ``image`` entry.
 
     Example:
-        ```python
-        import supervision as sv
-        from supervision.dataset.formats.createml import save_createml_annotations
+        ```pycon
+        >>> import json
+        >>> import tempfile
+        >>> import supervision as sv
+        >>> from supervision.dataset.formats.createml import save_createml_annotations
+        >>> dataset = sv.DetectionDataset(classes=["dog"], images=[], annotations={})
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     save_createml_annotations(dataset, f"{tmp}/annotations.json")
+        ...     print(json.loads(Path(tmp, "annotations.json").read_text()))
+        []
 
-        dataset = sv.DetectionDataset(classes=["dog"], images=[], annotations={})
-        save_createml_annotations(dataset, "/tmp/annotations.json")
         ```
     """
     check_no_basename_collisions(

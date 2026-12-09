@@ -78,6 +78,8 @@ Keep dense masks for very small images where masks fill most of the frame, such 
 
 You do not need a new API to start. Convert existing dense detections, or ask the parser for compact masks from the start:
 
+<!--phmdoctest-skip-->
+
 ```python
 import supervision as sv
 
@@ -112,11 +114,11 @@ import supervision as sv
 from supervision.detection.shapes.compact_mask import CompactMask
 
 # Example: two COCO RLE masks for a 720×1280 frame.
-# Replace the counts strings with actual compressed RLE payloads from your
+# Replace the run lengths with actual compressed RLE strings from your
 # model or API — e.g., from pycocotools mask.encode() or an Inference response.
 rles = [
-    {"size": [720, 1280], "counts": "YOUR_RLE_COUNTS_STRING_HERE"},
-    {"size": [720, 1280], "counts": "YOUR_RLE_COUNTS_STRING_HERE"},
+    {"size": [720, 1280], "counts": [72050, 250, 849300]},
+    {"size": [720, 1280], "counts": [360200, 400, 561000]},
 ]
 xyxy = np.array(
     [
@@ -141,6 +143,8 @@ On images of more than 16,384 pixels (the area of 128×128), `from_coco_rle` wit
 ## Parse Inference Results
 
 `Detections.from_inference` accepts a `compact_masks=True` flag. Image-sized RLE uses `CompactMask.from_coco_rle` with the detector boxes; RLE on a different grid uses the same method with `resize=True` and no boxes, which resizes the runs directly without decoding a dense image. When any side of the RLE grid or of the image is above 32768 pixels, whether or not the sizes match, the parser instead decodes a dense mask (resizing it if the grid differs), then compacts it full-frame:
+
+<!--phmdoctest-skip-->
 
 ```python
 import supervision as sv
@@ -202,6 +206,8 @@ For parsed results, call `detections.mask.to_coco_rle()` after checking that `de
 
 To convert an existing dense-mask `Detections` to compact at any point:
 
+<!--phmdoctest-skip-->
+
 ```python
 detections_compact = detections.to_compact_masks()
 ```
@@ -211,6 +217,8 @@ detections_compact = detections.to_compact_masks()
 ## Skip Unnecessary Materialisation
 
 Annotators expose `requires_mask`, set to `True` for those that need `Detections.mask`. An integration can read it to decide whether to ask a model or decoder for masks at all. Once `Detections` holds compact masks, pass it to every annotator unchanged. A copy built from a few fields loses `tracker_id` and `data` such as class names, and some annotators with `requires_mask = False` still use the mask when present, such as `sv.LabelAnnotator(text_position=sv.Position.CENTER_OF_MASS)`.
+
+<!--phmdoctest-skip-->
 
 ```python
 import supervision as sv
@@ -244,8 +252,8 @@ from supervision.detection.shapes.compact_mask import CompactMask
 H, W = 720, 1280
 
 # Compact detections from an RLE-based source.
-# Replace the counts string with a real compressed RLE payload from your model or API.
-rles = [{"size": [H, W], "counts": "YOUR_RLE_COUNTS_STRING_HERE"}]
+# Replace the run lengths with a real compressed RLE string from your model or API.
+rles = [{"size": [H, W], "counts": [H * 100 + 50, 250, H * (W - 100) - 300]}]
 xyxy_a = np.array([[100.0, 50.0, 400.0, 300.0]])
 cm = CompactMask.from_coco_rle(rles, xyxy_a, image_shape=(H, W))
 det_a = sv.Detections(xyxy=xyxy_a, mask=cm, class_id=np.array([0]))
@@ -316,6 +324,8 @@ A reproducible benchmark varying canvas size and mask fragmentation is included 
 ## Load YOLO Datasets
 
 `DetectionDataset.from_yolo` accepts `compact_masks=True` to keep each polygon mask as a `CompactMask` instead of a dense `(N, H, W)` array, so a loaded segmentation dataset does not retain a full-frame boolean array per image:
+
+<!--phmdoctest-skip-->
 
 ```python
 import supervision as sv

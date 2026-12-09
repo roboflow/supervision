@@ -974,6 +974,29 @@ def _with_seg_mask(annotation: dict[str, Any]) -> bool:
     return bool(annotation.get("segmentation"))
 
 
+def _validate_coco_starting_ids(
+    starting_image_id: int, starting_annotation_id: int
+) -> None:
+    """Reject COCO starting ids below 1, before an export writes any file.
+
+    Raises:
+        ValueError: If either starting id is below 1.
+
+    Example:
+        ```pycon
+        >>> from supervision.dataset.formats.coco import _validate_coco_starting_ids
+        >>> _validate_coco_starting_ids(1, 1)
+
+        ```
+    """
+    if starting_image_id < 1 or starting_annotation_id < 1:
+        raise ValueError(
+            "starting_image_id and starting_annotation_id must be >= 1 "
+            "(COCO spec requires 1-indexed ids); "
+            f"got {starting_image_id=}, {starting_annotation_id=}"
+        )
+
+
 def save_coco_annotations(
     dataset: DetectionDataset,
     annotation_path: str,
@@ -1039,12 +1062,10 @@ def save_coco_annotations(
         # to the next split to keep ids globally unique across files.
         ```
     """
-    if starting_image_id < 1 or starting_annotation_id < 1:
-        raise ValueError(
-            "starting_image_id and starting_annotation_id must be >= 1 "
-            "(COCO spec requires 1-indexed ids); "
-            f"got {starting_image_id=}, {starting_annotation_id=}"
-        )
+    _validate_coco_starting_ids(
+        starting_image_id=starting_image_id,
+        starting_annotation_id=starting_annotation_id,
+    )
     check_no_basename_collisions(
         image_paths=dataset.image_paths,
         key=lambda image_path: Path(image_path).name,

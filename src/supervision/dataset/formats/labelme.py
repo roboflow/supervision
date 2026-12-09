@@ -343,11 +343,15 @@ def detections_to_labelme_shapes(
 
     Returns:
         A list of LabelMe shape dicts ready to embed in a ``.json`` annotation.
+        Empty detections give an empty list.
 
     Raises:
-        ValueError: If ``detections.class_id`` is ``None``.
+        ValueError: If ``detections`` is non-empty and ``detections.class_id`` is
+            ``None``.
         ValueError: If any ``class_id`` value is out of range for ``classes``.
     """
+    if len(detections) == 0:
+        return []
     class_ids = detections.class_id
     if class_ids is None:
         raise ValueError(
@@ -398,15 +402,29 @@ def save_labelme_annotations(
             which would cause one annotation file to overwrite another.
 
     Examples:
-        ```python
-        import supervision as sv
-        from supervision.dataset.formats.labelme import save_labelme_annotations
+        ```pycon
+        >>> import tempfile
+        >>> import supervision as sv
+        >>> from PIL import Image
+        >>> from supervision.dataset.formats.labelme import save_labelme_annotations
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     image_path = str(Path(tmp) / "dog.jpg")
+        ...     Image.new("RGB", (20, 10)).save(image_path)
+        ...     detections = sv.Detections(
+        ...         xyxy=np.array([[1, 1, 5, 5]]), class_id=np.array([0])
+        ...     )
+        ...     dataset = sv.DetectionDataset(
+        ...         classes=["dog"],
+        ...         images=[image_path],
+        ...         annotations={image_path: detections},
+        ...     )
+        ...     save_labelme_annotations(
+        ...         dataset=dataset,
+        ...         annotations_directory_path=f"{tmp}/annotations",
+        ...     )
+        ...     print(sorted(path.name for path in Path(tmp, "annotations").iterdir()))
+        ['dog.json']
 
-        dataset = sv.DetectionDataset(classes=["dog"], images=[], annotations={})
-        save_labelme_annotations(
-            dataset=dataset,
-            annotations_directory_path="<ANNOTATIONS_DIRECTORY_PATH>",
-        )
         ```
     """
     check_no_basename_collisions(

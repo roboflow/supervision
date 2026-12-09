@@ -879,6 +879,21 @@ class TestDepthClipRange:
                 (2.0, 8.0),
                 id="map-without-depth-last",
             ),
+            # Ranks round(0.1 * 10) = 1 and round(0.9 * 10) = 9 of the sorted values
+            # 1 to 11 are interior, so neither end is a minimum or maximum.
+            pytest.param(
+                [
+                    sv.DepthMap(
+                        np.array([[11, 9, 7, 5, 3, 1]], np.float32), kind="depth_m"
+                    ),
+                    sv.DepthMap(
+                        np.array([[2, 4, 6, 8, 10]], np.float32), kind="depth_m"
+                    ),
+                ],
+                {"low_percentile": 10, "high_percentile": 90},
+                (2.0, 10.0),
+                id="interior-percentile-ranks",
+            ),
         ],
     )
     def test_range_matches_clip_percentiles(
@@ -890,7 +905,7 @@ class TestDepthClipRange:
         """The clip range matches the selected percentiles of valid depths."""
         clip_range = sv.DepthClipRange.from_depth_maps(frames, **percentiles)
 
-        assert clip_range.display_range == expected_ends
+        assert clip_range == sv.DepthClipRange(display_range=expected_ends)
 
     def test_many_one_pixel_frames_keep_every_value(self) -> None:
         """Merging the per-frame samples of a long, sparse clip loses no value.

@@ -21,6 +21,7 @@ from supervision.classification.core import Classifications
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.dataset.formats.coco import (
     _load_coco_annotations,
+    _validate_coco_starting_ids,
     save_coco_annotations,
 )
 from supervision.dataset.formats.coco import (
@@ -700,8 +701,10 @@ class DetectionDataset(BaseDataset):
             image_path: Path of the image file. It must not already be in the dataset.
             annotation: Detections for the image. Its `class_id` values index
                 :attr:`~supervision.dataset.core.DetectionDataset.classes`. They are
-                optional here, but YOLO, COCO and Pascal VOC export require them
-                for non-empty annotations.
+                optional here, but COCO and Pascal VOC export require them for
+                non-empty annotations. YOLO export requires them for every
+                detection left after its default crowd filter, including ones its
+                polygon area filter then drops.
 
         Raises:
             ValueError: If `image_path` is already in the dataset, or if
@@ -936,7 +939,9 @@ class DetectionDataset(BaseDataset):
 
         Label files are matched by image filename without the extension. When
         images such as `frame.jpg` and `frame.png` share a nonempty label file,
-        loading warns and still applies the labels to both images.
+        loading warns and still applies the labels to both images. The warning needs
+        the device and inode number of the label file, so it is skipped where the
+        filesystem reports inode `0` or cannot read the file status.
 
         Args:
             images_directory_path: The path to the
@@ -1239,18 +1244,47 @@ class DetectionDataset(BaseDataset):
                 LabelMe ``.json`` files should be saved.
                 If not provided, annotations will not be saved.
 
+        Raises:
+            ValueError: If two image paths share the same basename (when
+                images_directory_path is set) or the same stem (when
+                annotations_directory_path is set), which would cause one
+                output file to overwrite another. Nothing is written in that
+                case.
+
         Examples:
-            ```python
-            import supervision as sv
+            ```pycon
+            >>> import tempfile
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     image_path = str(Path(tmp) / "dog.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     detections = sv.Detections(
+            ...         xyxy=np.array([[1, 1, 5, 5]]), class_id=np.array([0])
+            ...     )
+            ...     ds = sv.DetectionDataset(
+            ...         classes=["dog"],
+            ...         images=[image_path],
+            ...         annotations={image_path: detections},
+            ...     )
+            ...     ds.as_labelme(
+            ...         images_directory_path=f"{tmp}/images",
+            ...         annotations_directory_path=f"{tmp}/annotations",
+            ...     )
+            ...     names = [path.name for path in Path(tmp, "annotations").iterdir()]
+            ...     print(sorted(names))
+            ['dog.json']
 
-            ds = sv.DetectionDataset(...)
-
-            ds.as_labelme(
-                images_directory_path="<IMAGES_DIRECTORY_PATH>",
-                annotations_directory_path="<ANNOTATIONS_DIRECTORY_PATH>",
-            )
             ```
         """
+        # Check the annotation names before copying any image, as as_yolo and
+        # as_pascal_voc do, so a collision does not leave a partial export behind.
+        if annotations_directory_path is not None:
+            check_no_basename_collisions(
+                image_paths=self.image_paths,
+                key=lambda image_path: f"{Path(image_path).stem}.json",
+                output_kind="LabelMe annotation",
+            )
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self, images_directory_path=images_directory_path
@@ -1335,14 +1369,28 @@ class DetectionDataset(BaseDataset):
             None. Side-effects only: writes images and/or annotation file.
 
         Examples:
-            ```python
-            import supervision as sv
+            ```pycon
+            >>> import tempfile
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     image_path = str(Path(tmp) / "dog.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     detections = sv.Detections(
+            ...         xyxy=np.array([[1, 1, 5, 5]]), class_id=np.array([0])
+            ...     )
+            ...     ds = sv.DetectionDataset(
+            ...         classes=["dog"],
+            ...         images=[image_path],
+            ...         annotations={image_path: detections},
+            ...     )
+            ...     ds.as_createml(
+            ...         images_directory_path=f"{tmp}/images",
+            ...         annotations_path=f"{tmp}/annotations.json",
+            ...     )
+            ...     print(Path(tmp, "annotations.json").is_file())
+            True
 
-            ds = sv.DetectionDataset(classes=["dog"], images=[], annotations={})
-            ds.as_createml(
-                images_directory_path="/tmp/images",
-                annotations_path="/tmp/annotations.json",
-            )
             ```
         """
         if images_directory_path is not None:
@@ -1524,28 +1572,59 @@ class DetectionDataset(BaseDataset):
             ``None`` (images-only export) the starting ids are returned
             unchanged so chaining still composes.
 
+        Raises:
+            ValueError: If two image paths have basenames that match
+                case-insensitively and an output path is set, or if
+                ``annotations_path`` is set and
+                ``starting_image_id`` or ``starting_annotation_id`` is below
+                ``1``. Nothing is written in that case.
+
         Example:
-            ```python
-            # Exporting train, valid, and test splits with non-colliding ids
-            # so the three annotation files can later be merged into one COCO.
-            next_image_id, next_annotation_id = train_ds.as_coco(
-                images_directory_path="out/train/images",
-                annotations_path="out/train/annotations.json",
-            )
-            next_image_id, next_annotation_id = valid_ds.as_coco(
-                images_directory_path="out/valid/images",
-                annotations_path="out/valid/annotations.json",
-                starting_image_id=next_image_id,
-                starting_annotation_id=next_annotation_id,
-            )
-            _, _ = test_ds.as_coco(
-                images_directory_path="out/test/images",
-                annotations_path="out/test/annotations.json",
-                starting_image_id=next_image_id,
-                starting_annotation_id=next_annotation_id,
-            )  # return value not needed — no further split
+            ```pycon
+            >>> import tempfile
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> def make_split(root: str, name: str) -> sv.DetectionDataset:
+            ...     image_path = str(Path(root) / f"{name}.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     detections = sv.Detections(
+            ...         xyxy=np.array([[1, 1, 5, 5]]), class_id=np.array([0])
+            ...     )
+            ...     annotations = {image_path: detections}
+            ...     return sv.DetectionDataset(["dog"], [image_path], annotations)
+            >>> # Exporting train, valid, and test splits with non-colliding ids
+            >>> # so the three annotation files can later be merged into one COCO.
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     train_ds = make_split(tmp, "train")
+            ...     next_image_id, next_annotation_id = train_ds.as_coco(
+            ...         images_directory_path=f"{tmp}/out/train/images",
+            ...         annotations_path=f"{tmp}/out/train/annotations.json",
+            ...     )
+            ...     valid_ds = make_split(tmp, "valid")
+            ...     next_image_id, next_annotation_id = valid_ds.as_coco(
+            ...         images_directory_path=f"{tmp}/out/valid/images",
+            ...         annotations_path=f"{tmp}/out/valid/annotations.json",
+            ...         starting_image_id=next_image_id,
+            ...         starting_annotation_id=next_annotation_id,
+            ...     )
+            ...     last_ids = make_split(tmp, "test").as_coco(
+            ...         images_directory_path=f"{tmp}/out/test/images",
+            ...         annotations_path=f"{tmp}/out/test/annotations.json",
+            ...         starting_image_id=next_image_id,
+            ...         starting_annotation_id=next_annotation_id,
+            ...     )
+            >>> last_ids
+            (4, 4)
+
             ```
         """
+        # Reject invalid ids before copying any image, so the error does not
+        # leave a partial export behind.
+        if annotations_path is not None:
+            _validate_coco_starting_ids(
+                starting_image_id=starting_image_id,
+                starting_annotation_id=starting_annotation_id,
+            )
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self,
@@ -2052,14 +2131,30 @@ class KeyPointsDataset(BaseDataset):
                 non-empty annotation carries a negative visibility value.
 
         Examples:
-            ```python
-            import supervision as sv
+            ```pycon
+            >>> import tempfile
+            >>> import supervision as sv
+            >>> from PIL import Image
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     image_path = str(Path(tmp) / "person.jpg")
+            ...     Image.new("RGB", (20, 10)).save(image_path)
+            ...     key_points = sv.KeyPoints(
+            ...         xy=np.array([[[2.0, 2.0], [8.0, 8.0]]]), class_id=np.array([0])
+            ...     )
+            ...     ds = sv.KeyPointsDataset(
+            ...         classes=["person"],
+            ...         images=[image_path],
+            ...         annotations={image_path: key_points},
+            ...         keypoint_count=2,
+            ...     )
+            ...     ds.as_yolo(
+            ...         images_directory_path=f"{tmp}/images",
+            ...         annotations_directory_path=f"{tmp}/labels",
+            ...         data_yaml_path=f"{tmp}/data.yaml",
+            ...     )
+            ...     print(sorted(path.name for path in Path(tmp, "labels").iterdir()))
+            ['person.txt']
 
-            ds.as_yolo(
-                images_directory_path="<IMAGES_DIRECTORY_PATH>",
-                annotations_directory_path="<ANNOTATIONS_DIRECTORY_PATH>",
-                data_yaml_path="<DATA_YAML_PATH>",
-            )
             ```
         """
         export_dataset = self
