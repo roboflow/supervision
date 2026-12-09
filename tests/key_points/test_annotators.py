@@ -748,6 +748,25 @@ class TestVertexLabelAnnotator:
         assert result[40:60, 40:60].any()
 
     @pytest.mark.parametrize(
+        ("visible", "drawn"),
+        [
+            pytest.param([[True]], True, id="visible"),
+            pytest.param([[False]], False, id="hidden"),
+            pytest.param(None, False, id="no-visibility"),
+        ],
+    )
+    def test_near_origin_label_follows_visibility(
+        self, scene: np.ndarray, visible: list[list[bool]] | None, drawn: bool
+    ) -> None:
+        """Visibility controls near-origin labels while preserving the default."""
+        key_points = _float32_key_points([[[1e-9, 0.0]]], visible=visible)
+        annotator = sv.VertexLabelAnnotator()
+
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        assert bool(result[:20, :20].any()) is drawn
+
+    @pytest.mark.parametrize(
         ("labels", "points_count", "class_id", "expected"),
         [
             pytest.param(
