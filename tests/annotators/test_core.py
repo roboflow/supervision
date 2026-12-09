@@ -6,6 +6,7 @@ from typing import Any, cast
 from unittest.mock import patch
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 from supervision import _cv2 as cv2
@@ -464,20 +465,27 @@ class TestHaloAnnotator:
         assert np.array_equal(result, scene)
 
     @pytest.mark.parametrize(
-        ("dtype", "value", "channels"),
+        ("dtype", "channels", "value", "halo_pixel"),
         [
-            pytest.param(np.uint16, 1000, 3, id="uint16"),
-            pytest.param(np.uint16, 1000, 0, id="uint16-gray"),
-            pytest.param(np.float32, 10.7, 3, id="float32"),
-            pytest.param(np.float64, 10.7, 3, id="float64"),
+            pytest.param(np.uint16, 3, 1000, [212, 203, 207], id="uint16"),
+            pytest.param(np.uint16, 0, 1000, 212, id="uint16-gray"),
+            pytest.param(np.uint16, 4, 1000, [212, 203, 207, 500], id="uint16-bgra"),
+            pytest.param(np.int16, 3, -5, [11, 3, 7], id="int16-negative"),
+            pytest.param(np.float32, 3, 10.7, [14.94, 6.14, 10.14], id="float32"),
         ],
     )
-    def test_non_uint8_scene_keeps_pixels_outside_halo(
-        self, dtype: type, value: float, channels: int
+    def test_non_uint8_scene_blends_only_halo_pixels(
+        self,
+        dtype: npt.DTypeLike,
+        channels: int,
+        value: float,
+        halo_pixel: float | list[float],
     ) -> None:
-        """Pixels the halo does not reach keep their value and dtype."""
+        """Non-uint8 scenes keep their dtype and every pixel outside the halo."""
         shape = (100, 300, channels) if channels else (100, 300)
-        scene: np.ndarray = np.full(shape, value, dtype=dtype)
+        scene: npt.NDArray[Any] = np.full(shape, value, dtype=dtype)
+        if channels == 4:
+            scene[..., 3] = 500
         mask = np.zeros((100, 300), dtype=bool)
         mask[20:30, 20:30] = True
         detections = _create_detections(
@@ -487,25 +495,9 @@ class TestHaloAnnotator:
         result = HaloAnnotator().annotate(scene=scene.copy(), detections=detections)
 
         assert result.dtype == dtype
+        assert np.allclose(result[25, 15], halo_pixel, atol=1e-5)
         assert np.array_equal(result[:, 100:], scene[:, 100:])
-        assert not np.array_equal(result[:, :100], scene[:, :100])
-
-    def test_uint16_scene_blends_like_uint8(self) -> None:
-        """A uint16 scene with 8-bit values gets the same halo as a uint8 one."""
-        scene = np.full((100, 300, 3), 100, dtype=np.uint8)
-        mask = np.zeros((100, 300), dtype=bool)
-        mask[20:30, 20:30] = True
-        detections = _create_detections(
-            xyxy=[[20, 20, 30, 30]], mask=[mask], class_id=[0]
-        )
-        annotator = HaloAnnotator()
-
-        expected = annotator.annotate(scene=scene.copy(), detections=detections)
-        result = annotator.annotate(
-            scene=scene.astype(np.uint16), detections=detections
-        )
-
-        assert np.array_equal(result, expected.astype(np.uint16))
+        assert np.array_equal(result[20:30, 20:30], scene[20:30, 20:30])
 
 
 @pytest.mark.parametrize(

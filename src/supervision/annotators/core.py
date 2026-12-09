@@ -1131,8 +1131,9 @@ def _blend_halo_pixels(
     """Blend a halo into a scene that is not 8-bit, in its own dtype.
 
     Only pixels with a positive halo weight are written, so the rest of the
-    scene keeps its values. Integer results are clipped to the dtype's range.
-    The alpha channel of a 4-channel scene is left unchanged.
+    scene keeps its values. Colors are blended as 0-255 values, as on 8-bit
+    scenes, and integer results are clipped to the dtype's range. The alpha
+    channel of a 4-channel scene is left unchanged.
 
     Example:
         ```pycon
@@ -1144,18 +1145,17 @@ def _blend_halo_pixels(
 
         ```
     """
+    # Views with a channel axis, so gray and color scenes share one code path;
+    # writing through them updates the scene in place.
+    channels = scene[..., np.newaxis] if scene.ndim == 2 else scene[..., :3]
+    colors = color[..., np.newaxis] if color.ndim == 2 else color[..., :3]
     halo = alpha > 0
-    weight = alpha[halo] if scene.ndim == 2 else alpha[halo][:, np.newaxis]
-    pixels = scene[halo] if scene.ndim == 2 else scene[halo][:, :3]
-    colors = color[halo] if scene.ndim == 2 else color[halo][:, :3]
-    blended = pixels * (1 - weight) + colors * weight
+    weight = alpha[halo][:, np.newaxis]
+    blended = channels[halo] * (1 - weight) + colors[halo] * weight
     if np.issubdtype(scene.dtype, np.integer):
         limits = np.iinfo(scene.dtype)
         blended = np.clip(blended, limits.min, limits.max)
-    if scene.ndim == 2:
-        scene[halo] = blended
-    else:
-        scene[halo, :3] = blended
+    channels[halo] = blended
 
 
 class HaloAnnotator(BaseAnnotator):
@@ -1292,7 +1292,7 @@ class HaloAnnotator(BaseAnnotator):
 
     def _blend_strips(
         self,
-        scene: npt.NDArray[np.uint8],
+        scene: npt.NDArray[Any],
         colored_mask: npt.NDArray[np.uint8],
         gray: npt.NDArray[np.uint8],
     ) -> None:
