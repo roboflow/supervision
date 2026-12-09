@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Masks and key points**: `sv.VertexLabelAnnotator` draws labels for explicitly visible, nonzero key points near `[0, 0]`; the exact origin remains a missing key point marker. ([#3198](https://github.com/roboflow/supervision/pull/3198))
+
 - **Datasets and metrics**: `supervision.io.file.save_yaml_file` writes `tuple` values, including instances of `tuple` subclasses such as a `NamedTuple`, as plain YAML lists instead of `!!python/tuple` tags that `supervision.io.file.read_yaml_file` could not load. Shared references and cycles are preserved, while tuple mapping keys retain their Python-specific tags. ([#3199](https://github.com/roboflow/supervision/pull/3199))
 
 - **Masks and key points**: `sv.VertexLabelAnnotator` no longer labels key points at `[0, 0]`, the missing key point marker, when `visible` is set, for example with `key_points.visible = key_points.keypoint_confidence > 0.3`. It drew their labels in the top-left corner of the image, while `sv.VertexAnnotator` and `sv.EdgeAnnotator` already skipped these points. ([#3196](https://github.com/roboflow/supervision/pull/3196))
