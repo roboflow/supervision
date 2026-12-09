@@ -850,7 +850,7 @@ class TestTraceAnnotatorEmptyDetections:
 
 
 class TestTraceAnnotatorPendingTracks:
-    """Tests for TraceAnnotator on frames with negative tracker IDs."""
+    """Tests for frames that carry negative tracker IDs."""
 
     def test_rejects_lookup_not_sized_to_original_detections(
         self, test_image: np.ndarray
@@ -904,6 +904,51 @@ class TestTraceAnnotatorPendingTracks:
         expected[50, 50:71] = Color.BLUE.as_bgr()
         np.testing.assert_array_equal(annotator.trace.tracker_id, [0, 0])
         np.testing.assert_array_equal(scene, expected)
+
+    def test_ignores_negative_ids_held_in_object_arrays(
+        self, test_image: np.ndarray
+    ) -> None:
+        """A negative number in an object array is unconfirmed like any other."""
+        annotator = TraceAnnotator(thickness=1)
+        for xyxy in (
+            [[0, 0, 10, 10], [40, 40, 60, 60]],
+            [[0, 0, 10, 10], [60, 40, 80, 60]],
+        ):
+            detections = _create_detections(
+                xyxy=xyxy, class_id=[0, 0], tracker_id=[-2, 7]
+            )
+            detections.tracker_id = np.array([-2, 7], dtype=object)
+            annotator.annotate(scene=test_image.copy(), detections=detections)
+
+        np.testing.assert_array_equal(annotator.trace.tracker_id, [7, 7])
+
+    def test_index_color_lookup_keeps_input_row_of_confirmed_track(
+        self, test_image: np.ndarray
+    ) -> None:
+        """A confirmed track keeps the palette entry of its row in the input."""
+        palette = ColorPalette.from_hex(["#ff0000", "#00ff00"])
+        annotator = TraceAnnotator(
+            color=palette, color_lookup=ColorLookup.INDEX, thickness=1
+        )
+        annotator.annotate(
+            scene=test_image.copy(),
+            detections=_create_detections(
+                xyxy=[[0, 0, 10, 10], [40, 40, 60, 60]],
+                class_id=[0, 0],
+                tracker_id=[-2, 7],
+            ),
+        )
+
+        scene = annotator.annotate(
+            scene=test_image.copy(),
+            detections=_create_detections(
+                xyxy=[[0, 0, 10, 10], [60, 40, 80, 60]],
+                class_id=[0, 0],
+                tracker_id=[-2, 7],
+            ),
+        )
+
+        assert tuple(scene[50, 60]) == palette.by_idx(1).as_bgr()
 
 
 class TestAnnotatorRoiAndStripOptimizations:

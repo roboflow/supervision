@@ -1,4 +1,5 @@
 import importlib
+import numbers
 import re
 from collections.abc import Iterator
 from functools import lru_cache, partial
@@ -16,7 +17,6 @@ from supervision import _cv2 as cv2
 from supervision.annotators.base import BaseAnnotator
 from supervision.annotators.utils import (
     _DETECTION_COLOR_HELPER_DEPRECATION,
-    PENDING_TRACK_ID,
     ColorLookup,
     Trace,
     _iter_resolved_colors,
@@ -2717,6 +2717,21 @@ class BlurAnnotator(BaseAnnotator):
         return scene
 
 
+def _is_negative_id(value: object) -> bool:
+    """Return whether a tracker ID marks an unconfirmed track.
+
+    Args:
+        value: One element of a tracker ID array, possibly `None` or a string.
+
+    Returns:
+        `True` for a real number below zero; booleans, `NaN` and non-numbers are
+        never negative.
+    """
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Real):
+        return False
+    return bool(value < 0)
+
+
 class TraceAnnotator(BaseAnnotator):
     """A class for drawing trace paths on an image based on detection coordinates.
 
@@ -2913,8 +2928,12 @@ class TraceAnnotator(BaseAnnotator):
             # Negating `<` keeps NaN on its previous path.
             is_confirmed = ~(tracker_ids < 0)
         else:
-            # Object arrays may hold `None`, which cannot be ordered against zero.
-            is_confirmed = tracker_ids != PENDING_TRACK_ID
+            # Object arrays may hold `None` or booleans, which are never negative
+            # IDs; only real numbers below zero are unconfirmed.
+            is_confirmed = np.array(
+                [not _is_negative_id(value) for value in tracker_ids.tolist()],
+                dtype=bool,
+            )
         # Validate before filtering so an invalid lookup cannot happen to match only
         # the confirmed tracks. The matching lookup then drops pending-track entries.
         if custom_color_lookup is not None:
@@ -2924,6 +2943,17 @@ class TraceAnnotator(BaseAnnotator):
                     f"does not match length of detections {len(detections)}"
                 )
             custom_color_lookup = custom_color_lookup[is_confirmed]
+        # Filtering compacts the rows, so an index lookup must keep each surviving
+        # track's row in the input, or its color would shift when a pending track
+        # sits before it.
+        active_lookup = (
+            self.color_lookup if custom_color_lookup is None else custom_color_lookup
+        )
+        if (
+            isinstance(active_lookup, ColorLookup)
+            and active_lookup == ColorLookup.INDEX
+        ):
+            custom_color_lookup = np.flatnonzero(is_confirmed)
 
         # Avoid slicing/copying dense masks that TraceAnnotator does not read
         # (only CENTER_OF_MASS anchors inspect `detections.mask`), while preserving
