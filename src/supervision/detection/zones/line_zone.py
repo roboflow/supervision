@@ -316,8 +316,11 @@ class LineZone:
             )
             return crossed_in, crossed_out
 
+        # `tolist()` yields plain `int` keys for the per-class counters, as in
+        # PolygonZone; NumPy scalars would leak into the public dicts and break
+        # `json.dumps`.
         class_ids: list[int | None] = (
-            list(detections.class_id)
+            detections.class_id.tolist()
             if detections.class_id is not None
             else [None] * len(detections)
         )
@@ -527,19 +530,20 @@ class LineZone:
 
         Detections without `class_id`, such as VLM results parsed without `classes`, are
         counted under `None` and leave the mapping unchanged, even when they carry class
-        names.
+        names. Class IDs are stored as plain `int` keys, matching the per-class counts.
         """
         class_names = detections.data.get(CLASS_NAME_DATA_FIELD)
 
         if detections.class_id is None:
             return
 
+        class_ids = detections.class_id.tolist()
         if class_names is None:
-            new_names = {class_id: str(class_id) for class_id in detections.class_id}
+            new_names = {class_id: str(class_id) for class_id in class_ids}
         else:
             new_names = {
                 class_id: class_name
-                for class_id, class_name in zip(detections.class_id, class_names)
+                for class_id, class_name in zip(class_ids, class_names)
             }
         self.class_id_to_name.update(new_names)
 
