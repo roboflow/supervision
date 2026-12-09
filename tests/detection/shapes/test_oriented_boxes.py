@@ -346,8 +346,8 @@ class TestOrientedBoxIouBatch:
         """An overlap metric other than IOU or IOS raises ValueError."""
         boxes = _rotated_rect(50, 50, 20, 20, 0)[None]
 
-        with pytest.raises(ValueError, match="is not supported"):
-            oriented_box_iou_batch(boxes, boxes, "invalid")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="Invalid value"):
+            oriented_box_iou_batch(boxes, boxes, "invalid")
 
     @pytest.mark.parametrize(
         ("boxes_a", "boxes_b"),
