@@ -420,6 +420,53 @@ class TestSaveYamlFile:
         assert result == expected
         assert type(result) is type(expected)
 
+    def test_saves_shared_tuple_with_alias(self, tmp_path: Path) -> None:
+        """Shared tuple values remain shared after safe loading."""
+        file_path = tmp_path / "data.yaml"
+        shared = (1, 2)
+
+        save_yaml_file({"values": (shared, shared)}, file_path)
+
+        values = read_yaml_file(file_path)["values"]
+        assert values == [[1, 2], [1, 2]]
+        assert values[0] is values[1]
+
+    def test_saves_tuple_cycle_with_alias(self, tmp_path: Path) -> None:
+        """A cycle through a tuple remains a cycle after safe loading."""
+        file_path = tmp_path / "data.yaml"
+        items: list[Any] = []
+        value = (items,)
+        items.append(value)
+
+        save_yaml_file({"value": value}, file_path)
+
+        result = read_yaml_file(file_path)["value"]
+        assert result[0][0] is result
+
+    def test_saves_nested_tuple_key_for_full_loader(self, tmp_path: Path) -> None:
+        """Nested tuple keys remain loadable by PyYAML's full loader."""
+        file_path = tmp_path / "data.yaml"
+        data = {"mapping": {(1, 2): "value"}}
+
+        save_yaml_file(data, file_path)
+
+        assert yaml.full_load(file_path.read_text(encoding="utf-8")) == data
+
+    def test_saves_tuple_shared_with_tagged_numpy_array(self, tmp_path: Path) -> None:
+        """A tagged NumPy array retains a tuple shared with a plain value."""
+        file_path = tmp_path / "data.yaml"
+        shared = (1, 2)
+        values = np.empty(1, dtype=object)
+        values[0] = shared
+        masked = np.ma.array(values, mask=[False])
+
+        save_yaml_file({"plain": shared, "masked": masked}, file_path)
+
+        loaded = yaml.unsafe_load(file_path.read_text(encoding="utf-8"))
+        assert loaded["plain"] == [1, 2]
+        assert loaded["masked"][0] == shared
+        assert isinstance(loaded["masked"][0], tuple)
+
     @pytest.mark.skipif(
         np.finfo(np.longdouble).max <= np.finfo(np.float64).max,
         reason="np.longdouble has the float64 range on this platform",
