@@ -41,6 +41,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.LineZone.in_count_per_class`, `sv.LineZone.out_count_per_class` and `sv.LineZone.class_id_to_name` now use plain `int` keys for class IDs, as documented and as `sv.PolygonZone` already does. The count dictionaries still use `None` for detections without a class ID. Previously, class ID keys were NumPy integers, so `json.dumps` of the counts raised `TypeError: keys must be str, int, float, bool or None, not int64`. ([#3194](https://github.com/roboflow/supervision/pull/3194))
 
+- **Detections**: `sv.LineZone` now leaves out of its crossing counts and track history detections whose `tracker_id` is not a non-negative whole number that fits `int64`, as `sv.PolygonZone` does for its track state. Previously fractional IDs such as `3.2` and `3.7` shared one track and could count a false crossing, booleans were counted, and `NaN` raised `ValueError`. ([#3219](https://github.com/roboflow/supervision/pull/3219))
+
 - **Detections**: Qwen2.5-VL and Qwen3-VL skip boxes that overflow during coordinate scaling and retain the other detections. ([#3218](https://github.com/roboflow/supervision/pull/3218))
 
 - **Detections**: `sv.denormalize_boxes` now returns `float32` for `float16` input so large image dimensions can be scaled without overflowing `float16`. ([#3217](https://github.com/roboflow/supervision/pull/3217))
