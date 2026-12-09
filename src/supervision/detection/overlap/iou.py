@@ -879,9 +879,9 @@ def oriented_box_iou_batch(
         ValueError: If ``boxes_true`` or ``boxes_detection`` is 2-D with a
             column count other than 8.
         ValueError: If ``boxes_true`` or ``boxes_detection`` is not 2-D or 3-D.
-        ValueError: If ``overlap_metric`` is not
-            :attr:`~supervision.detection.overlap.iou.OverlapMetric.IOU` or
-            :attr:`~supervision.detection.overlap.iou.OverlapMetric.IOS`.
+        ValueError: If ``overlap_metric`` is not an
+            :class:`~supervision.detection.overlap.iou.OverlapMetric` or the
+            case-insensitive name of one.
 
     Examples:
         ```pycon

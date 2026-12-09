@@ -21,6 +21,7 @@ from supervision.detection.overlap.iou import (
     box_iou,
     box_iou_batch,
     box_iou_batch_with_jaccard,
+    compact_mask_iou_batch,
     mask_iou_batch,
     oriented_box_iou_batch,
 )
@@ -1241,7 +1242,7 @@ def _square_and_left_half_masks() -> tuple[np.ndarray, np.ndarray]:
         ),
         pytest.param(mask_iou_batch, *_square_and_left_half_masks(), id="dense-mask"),
         pytest.param(
-            mask_iou_batch,
+            compact_mask_iou_batch,
             *(
                 CompactMask.from_dense(
                     mask, np.array([[0, 0, 3, 3]]), image_shape=(4, 4)
@@ -1259,7 +1260,7 @@ def test_overlap_batch_accepts_metric_name(
     overlap_metric: str,
     expected: float,
 ) -> None:
-    """Oriented box and mask overlap take metric names, like `box_iou_batch`."""
+    """Oriented box and mask overlap functions take metric names."""
     result = overlap_batch(first, second, overlap_metric=overlap_metric)
 
     assert np.allclose(result, [[expected]])
