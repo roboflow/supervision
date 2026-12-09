@@ -7,6 +7,7 @@ import numpy.typing as npt
 import pytest
 
 import supervision as sv
+from supervision import _cv2 as cv2
 from supervision.detection.shapes.converters import (
     _base48_decode,
     _base48_encode,
@@ -28,6 +29,7 @@ from supervision.detection.shapes.converters import (
     xyxy_to_xcycarh,
     xyxy_to_xywh,
 )
+from supervision.utils.internal import SupervisionWarnings
 
 
 @pytest.mark.parametrize(
@@ -1320,16 +1322,25 @@ def test_xyxy_to_polygons_corners() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_polygon_to_mask_fills_interior() -> None:
-    """A square polygon fills the interior pixels with 1s."""
-    polygon = np.array([[1, 1], [5, 1], [5, 5], [1, 5]], dtype=np.int32)
-    mask = polygon_to_mask(polygon, resolution_wh=(8, 8))
+@pytest.mark.parametrize(
+    ("offset", "dtype"),
+    [
+        pytest.param(0, np.int32, id="integer"),
+        pytest.param(0.75, np.float16, id="half-precision-fractions"),
+    ],
+)
+def test_polygon_to_mask_fills_interior(offset: float, dtype: npt.DTypeLike) -> None:
+    """A square polygon fills the pixels inside its truncated coordinates."""
+    polygon = np.array([[1, 1], [5, 1], [5, 5], [1, 5]], dtype=dtype) + offset
+    expected = np.zeros((8, 8), dtype=np.uint8)
+    expected[1:6, 1:6] = 1
+
+    with np.errstate(over="raise"):
+        mask = polygon_to_mask(polygon, resolution_wh=(8, 8))
+
     assert mask.shape == (8, 8)
     assert mask.dtype == np.uint8
-    # interior pixel should be 1
-    assert mask[3, 3] == 1
-    # corner outside polygon should be 0
-    assert mask[0, 0] == 0
+    np.testing.assert_array_equal(mask, expected)
 
 
 def test_polygon_to_mask_full_canvas() -> None:
@@ -1338,6 +1349,46 @@ def test_polygon_to_mask_full_canvas() -> None:
     polygon = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], dtype=np.int32)
     mask = polygon_to_mask(polygon, resolution_wh=(w, h))
     assert mask.sum() == w * h
+
+
+@pytest.mark.parametrize(
+    ("right", "dtype"),
+    [
+        pytest.param(1e10, np.float64, id="huge-float"),
+        pytest.param(2**40, np.int64, id="huge-integer"),
+        pytest.param(2**31, np.float32, id="float32-past-max"),
+    ],
+)
+def test_polygon_to_mask_clips_large_vertices(
+    right: float, dtype: npt.DTypeLike
+) -> None:
+    """A sloped edge from a distant vertex reaches the frame at its true angle."""
+    polygon = np.array([[1, 1], [right, 1], [5, 5], [1, 5]], dtype=dtype)
+    expected = np.zeros((10, 10), dtype=np.uint8)
+    expected[1:5, 1:] = 1
+    expected[5, 1:8] = 1
+
+    with np.errstate(invalid="raise"):
+        mask = polygon_to_mask(polygon, resolution_wh=(10, 10))
+
+    np.testing.assert_array_equal(mask, expected)
+
+
+@pytest.mark.parametrize("vertex", [np.nan, np.inf, -np.inf])
+def test_polygon_to_mask_retains_nonfinite_vertex_raster(vertex: float) -> None:
+    """Warn while retaining the legacy raster for a non-finite vertex."""
+    polygon = np.array([[1, 1], [5, 1], [5, 5], [vertex, 5]])
+    expected = np.zeros((10, 10), dtype=np.uint8)
+    with np.errstate(invalid="ignore"):
+        cv2.fillPoly(expected, [polygon.astype(np.int32)], color=(1,))
+
+    with (
+        np.errstate(invalid="ignore"),
+        pytest.warns(SupervisionWarnings, match=r"0\.34\.0.*ValueError.*0\.37\.0"),
+    ):
+        mask = polygon_to_mask(polygon, resolution_wh=(10, 10))
+
+    np.testing.assert_array_equal(mask, expected)
 
 
 def test_polygon_to_mask_accepts_list_of_vertices() -> None:

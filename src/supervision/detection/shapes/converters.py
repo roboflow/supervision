@@ -7,10 +7,23 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
+from supervision.utils.internal import warn_deprecated
 
 MIN_POLYGON_POINT_COUNT = 3
 CoordinateConvention = Literal["inclusive", "exclusive"]
 _NUMERIC_DTYPE_KINDS = "iuf"
+_INT32_LIMITS = np.iinfo(np.int32)
+
+
+def _polygon_vertices_to_int32(
+    vertices: npt.NDArray[np.number],
+) -> npt.NDArray[np.int32]:
+    """Clip and truncate finite vertices to signed 32-bit coordinates."""
+    # Float32 cannot represent the upper bound. Widen it without narrowing
+    # extended-precision floats or changing any integer within int32 range.
+    working = vertices.astype(np.result_type(vertices.dtype, np.int32), copy=False)
+    clipped = working.clip(_INT32_LIMITS.min, _INT32_LIMITS.max)
+    return clipped.astype(np.int32, copy=False)
 
 
 def xyxy_to_polygons(box: npt.NDArray[np.number]) -> npt.NDArray[np.number]:
@@ -48,6 +61,11 @@ def polygon_to_mask(
     resolution_wh: tuple[int, int],
 ) -> npt.NDArray[np.uint8]:
     """Generate a mask from a polygon.
+
+    Finite polygons have their coordinates clipped to the signed 32-bit integer
+    range and truncated toward zero. Non-finite vertices retain their legacy
+    rasterization and emit a deprecation warning as of `0.34.0`. They will
+    raise `ValueError` in `0.37.0`.
 
     Args:
         polygon: The polygon for which the mask should be generated, given as
@@ -96,9 +114,21 @@ def polygon_to_mask(
             "Polygon must have shape (N, 2) with numeric coordinates; got "
             f"shape {polygon_arr.shape} and dtype {polygon_arr.dtype}."
         )
+    finite = np.isfinite(polygon_arr).all()
+    if not finite:
+        warn_deprecated(
+            "Non-finite vertices in polygon_to_mask are deprecated in `0.34.0` "
+            "and will raise ValueError in `0.37.0`."
+        )
     if len(polygon_arr) < MIN_POLYGON_POINT_COUNT:
         return mask
-    cv2.fillPoly(mask, [polygon_arr.astype(np.int32)], color=(1,))
+    # Non-finite vertices keep the unclipped cast until they raise in 0.37.0.
+    vertices = (
+        _polygon_vertices_to_int32(polygon_arr)
+        if finite
+        else polygon_arr.astype(np.int32)
+    )
+    cv2.fillPoly(mask, [vertices], color=(1,))
     return mask
 
 

@@ -737,16 +737,26 @@ def test_polygon_prediction_compact_masks_match_dense_masks() -> None:
 
 
 @pytest.mark.parametrize("compact_masks", [False, True])
-def test_polygon_prediction_rounds_decimal_vertices(compact_masks: bool) -> None:
-    """Sub-pixel polygon vertices are rounded to the nearest pixel, not truncated."""
+@pytest.mark.parametrize(
+    ("right", "stop"),
+    [
+        pytest.param(7.6, 9, id="ordinary"),
+        pytest.param(1e10, 12, id="huge-float"),
+        pytest.param(2**40, 12, id="huge-integer"),
+    ],
+)
+def test_polygon_prediction_rounds_and_clips_vertices(
+    compact_masks: bool, right: float, stop: int
+) -> None:
+    """Round sub-pixel vertices and rasterize oversized coordinates through the edge."""
     roboflow_result = _result(
         _pred(
             yx=(5.1, 5.1),
             size=(5.0, 5.0),
             points=[
                 {"x": 2.6, "y": 2.6},
-                {"x": 7.6, "y": 2.6},
-                {"x": 7.6, "y": 7.6},
+                {"x": right, "y": 2.6},
+                {"x": right, "y": 7.6},
                 {"x": 2.6, "y": 7.6},
             ],
         ),
@@ -754,11 +764,12 @@ def test_polygon_prediction_rounds_decimal_vertices(compact_masks: bool) -> None
         img_h=12,
     )
     expected_mask = np.zeros((1, 12, 12), dtype=bool)
-    expected_mask[0, 3:9, 3:9] = True
+    expected_mask[0, 3:9, 3:stop] = True
 
-    _, _, _, masks, _, _ = process_roboflow_result(
-        roboflow_result, compact_masks=compact_masks
-    )
+    with np.errstate(invalid="raise"):
+        _, _, _, masks, _, _ = process_roboflow_result(
+            roboflow_result, compact_masks=compact_masks
+        )
 
     assert masks is not None
     dense_masks = masks.to_dense() if isinstance(masks, CompactMask) else masks
