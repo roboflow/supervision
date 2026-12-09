@@ -343,7 +343,9 @@ class TestMaskAnnotator:
         ("height", "width"),
         [
             pytest.param(5, 5, id="sparse"),
+            pytest.param(31, 19, id="just-under-quarter"),
             pytest.param(31, 20, id="exactly-quarter"),
+            pytest.param(31, 21, id="just-over-quarter"),
             pytest.param(40, 40, id="crowded"),
         ],
     )
@@ -432,10 +434,35 @@ class TestMaskAnnotator:
         # then
         assert np.array_equal(result, expected)
 
-    def test_bgra_composites_covered_pixel(self) -> None:
-        """A half-opaque red mask over a translucent gray pixel gives known BGRA."""
+    def test_bgra_composites_covered_pixels_once(self) -> None:
+        """Equal-area overlap keeps the first mask once; hidden pixels keep their bytes."""
         # given
         scene = np.full((40, 40, 4), 200, dtype=np.uint8)
+        scene[20, 20] = (9, 8, 7, 0)
+        masks = np.zeros((3, 40, 40), dtype=bool)
+        masks[0, 0:4, 0:4] = True
+        masks[1, 2:6, 2:6] = True
+        masks[2, 39, 39] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, 3, 3], [2, 2, 5, 5], [39, 39, 39, 39]], dtype=float),
+            mask=masks,
+            class_id=np.array([0, 1, 0]),
+        )
+        palette = ColorPalette([Color.RED, Color.BLUE])
+
+        # when
+        result = MaskAnnotator(color=palette, opacity=0.5).annotate(scene, detections)
+
+        # then
+        assert result[3, 3].tolist() == [88, 88, 231, 228]
+        assert result[5, 5].tolist() == [231, 88, 88, 228]
+        assert result[20, 20].tolist() == [9, 8, 7, 0]
+        assert result[30, 30].tolist() == [200, 200, 200, 200]
+
+    def test_bgra_annotates_caller_view_in_place(self) -> None:
+        """A flipped view of the caller's frame is returned and written through."""
+        # given
+        frame = np.full((40, 40, 4), 200, dtype=np.uint8)
         masks = np.zeros((2, 40, 40), dtype=bool)
         masks[0, 0, 0] = True
         masks[1, 39, 39] = True
@@ -444,13 +471,35 @@ class TestMaskAnnotator:
             mask=masks,
             class_id=np.array([0, 0]),
         )
+        view = frame[:, ::-1]
 
         # when
-        result = MaskAnnotator(color=Color.RED, opacity=0.5).annotate(scene, detections)
+        result = MaskAnnotator(color=Color.RED, opacity=0.5).annotate(view, detections)
 
         # then
-        assert result[0, 0].tolist() == [88, 88, 231, 228]
-        assert result[20, 20].tolist() == [200, 200, 200, 200]
+        assert result is view
+        assert frame[0, 39].tolist() == [88, 88, 231, 228]
+        assert frame[0, 0].tolist() == [200, 200, 200, 200]
+
+    def test_bgra_read_only_view_raises_unchanged(self) -> None:
+        """A read-only BGRA view raises and keeps its bytes."""
+        # given
+        frame = np.full((40, 40, 4), 200, dtype=np.uint8)
+        masks = np.zeros((2, 40, 40), dtype=bool)
+        masks[0, 0, 0] = True
+        masks[1, 39, 39] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, 0, 0], [39, 39, 39, 39]], dtype=float),
+            mask=masks,
+            class_id=np.array([0, 0]),
+        )
+        view = frame[:, ::-1]
+        view.flags.writeable = False
+
+        # when / then
+        with pytest.raises(ValueError, match="read-only"):
+            MaskAnnotator().annotate(view, detections)
+        assert np.all(frame == 200)
 
     def test_bgra_sparse_masks_stay_within_memory_budget(self) -> None:
         """Masks spread over a BGRA frame keep float temporaries to their pixels."""
