@@ -1274,6 +1274,42 @@ class TestCalculateMasksCentroidsCompact:
         result = calculate_masks_centroids(empty_cm)
         assert result.shape == (0, 2)
 
+    @pytest.mark.parametrize(
+        ("crop_shape", "offset", "expected"),
+        [
+            pytest.param(
+                (5_000_001, 2),
+                (2_000_000_000, 0),
+                (2_000_000_001, 2_500_000),
+                id="large-x-offset-preserves-pixel",
+            ),
+            pytest.param(
+                (2_000_000_000, 1),
+                (0, 2_000_000_000),
+                (0, 3_000_000_000),
+                id="large-y-moment-avoids-integer-overflow",
+            ),
+        ],
+    )
+    def test_centroids_large_solid_crops(
+        self,
+        crop_shape: tuple[int, int],
+        offset: tuple[int, int],
+        expected: tuple[int, int],
+    ) -> None:
+        """Compute huge solid-crop centers without dense allocation or offset loss."""
+        height, width = crop_shape
+        cm = CompactMask(
+            [np.array([0, height * width], dtype=np.int32)],
+            np.array([crop_shape], dtype=np.int32),
+            np.array([offset], dtype=np.int32),
+            (offset[1] + height, offset[0] + width),
+        )
+
+        result = calculate_masks_centroids(cm)
+
+        np.testing.assert_array_equal(result, [expected])
+
 
 @pytest.mark.parametrize(
     ("mask_2d", "expected"),

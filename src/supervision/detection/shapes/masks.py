@@ -166,15 +166,16 @@ def calculate_masks_centroids(
             intervals = _rle_to_column_intervals(
                 masks._rles[i],
                 int(masks._crop_shapes[i, 0]),
-                masks.offsets[i],
+                np.zeros(2, dtype=np.int32),
             )
-            x, y_start, y_stop = intervals.T
+            x, y_start, y_stop = intervals.astype(np.float64).T
             lengths = y_stop - y_start
             # Each interval covers full pixels: x centers are x + 0.5 and the mean
             # y center is the midpoint of the inclusive-start/exclusive-stop span.
+            # Local floating-point moments avoid offset rounding and int64 overflow.
             cx = np.sum((x + 0.5) * lengths, dtype=np.float64) / total
             cy = np.sum((y_start + y_stop) * lengths / 2, dtype=np.float64) / total
-            centroids[i] = [cx, cy]
+            centroids[i] = np.array([cx, cy]) + masks.offsets[i]
 
         return cast(npt.NDArray[np.int_], centroids.astype(int))
 
