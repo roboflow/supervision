@@ -58,8 +58,9 @@ def _integral_keys(
 
     Integer ids are used as they are and integral floats such as `3.0` become
     `3`. Ids that cannot name one object reliably are marked unusable instead:
-    non-numeric or boolean arrays, non-finite or fractional floats, values that
-    do not fit `int64`, and negative values unless `allow_negative` is set.
+    non-numeric or boolean arrays, masked, non-finite or fractional values,
+    values that do not fit `int64`, and negative values unless `allow_negative`
+    is set.
     Object arrays are judged value by value, so a placeholder such as `None`
     marks only its own detection unusable.
 
@@ -74,6 +75,8 @@ def _integral_keys(
     """
     if values is None:
         return np.zeros(count, dtype=np.int64), np.zeros(count, dtype=bool)
+    # `asarray` drops a masked array's mask, so read it first: masked ids are unusable.
+    masked = np.ma.getmaskarray(values) if np.ma.isMaskedArray(values) else None
     ids = np.asarray(values)
     kind = ids.dtype.kind
     if kind == "O":
@@ -92,10 +95,20 @@ def _integral_keys(
         usable = ids <= np.iinfo(np.int64).max
     else:
         # Fractional ids would collapse onto one key when truncated, and values
-        # beyond 2**63 cannot be cast to int64, so both are unusable.
-        usable = np.isfinite(ids) & (ids == np.trunc(ids)) & (np.abs(ids) < 2.0**63)
+        # outside int64 cannot be cast to it, so both are unusable. Compare in
+        # float64 so the bounds never narrow to a small float type, and touch only
+        # finite values so a NaN payload cannot trip floating-point error modes.
+        wide = ids.astype(np.float64)
+        usable = np.isfinite(wide)
+        finite = np.where(usable, wide, 0.0)
+        usable &= (
+            (finite == np.trunc(finite)) & (finite >= -(2.0**63)) & (finite < 2.0**63)
+        )
+        ids = np.where(usable, finite, 0.0)
     if not allow_negative:
         usable &= ids >= 0
+    if masked is not None:
+        usable &= ~masked
     keys = np.where(usable, ids, 0).astype(np.int64)
     return keys, usable
 
