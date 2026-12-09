@@ -17,11 +17,17 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: With `color_lookup=sv.ColorLookup.TRACK`, a pending track (`tracker_id == -1`) now turns grey only in its main color. `sv.LabelAnnotator` and `sv.RichLabelAnnotator` draw its label text in `text_color`, and `sv.DotAnnotator` and `sv.TriangleAnnotator` draw its outline in `outline_color`. Before, the text and outline turned grey too, so the label text vanished into its grey background and the outline into the grey shape. ([#3214](https://github.com/roboflow/supervision/pull/3214))
+- **Masks and key points**: `sv.EdgeAnnotator(edges=[])` now draws no edges. Only `edges=None` looks up a skeleton by vertex count, as documented, but an empty sequence was treated like `None`, so the annotator drew the full skeleton it found, for example the COCO skeleton for 17 key points. The dictionary form already drew nothing for a class mapped to an empty list. ([#3195](https://github.com/roboflow/supervision/pull/3195))
 
 - **Detections**: `sv.oriented_box_iou_batch` and `sv.mask_iou_batch`, including with `sv.CompactMask` inputs, now accept `overlap_metric` as a case-insensitive name such as `"ios"`, as `sv.box_iou_batch` and `Detections.with_nms` already do. Before, every string, even `"IOS"`, raised `ValueError: overlap_metric IOS is not supported, only 'IOU' and 'IOS' are supported`. An unknown name now raises the same `ValueError` as in `sv.box_iou_batch`. ([#3192](https://github.com/roboflow/supervision/pull/3192))
 
 - **Detections**: `sv.InferenceSlicer` now filters detections without `class_id`, such as `sv.Detections.from_easyocr` results, class-agnostically with `NON_MAX_SUPPRESSION` or `NON_MAX_MERGE`. For nonempty detections, both filters still require `confidence`, and nonempty slices must consistently provide or omit `class_id`. Detections with `class_id` are still filtered per class. ([#3191](https://github.com/roboflow/supervision/pull/3191))
+
+- **Datasets and metrics**: `DetectionDataset.as_createml` and `DetectionDataset.as_labelme` no longer raise `ValueError` for an image without objects whose annotation has no `class_id`, such as `sv.Detections(xyxy=np.empty((0, 4)))`. The image is exported with no annotations, as `as_yolo`, `as_coco` and `as_pascal_voc` already do. Non-empty detections without `class_id` still raise. ([#3193](https://github.com/roboflow/supervision/pull/3193))
+
+- **Detections**: `sv.LineZone.in_count_per_class`, `sv.LineZone.out_count_per_class` and `sv.LineZone.class_id_to_name` now use plain `int` keys for class IDs, as documented and as `sv.PolygonZone` already does. The count dictionaries still use `None` for detections without a class ID. Previously, class ID keys were NumPy integers, so `json.dumps` of the counts raised `TypeError: keys must be str, int, float, bool or None, not int64`. ([#3194](https://github.com/roboflow/supervision/pull/3194))
+
+- **Annotators**: With `color_lookup=sv.ColorLookup.TRACK`, a pending track (`tracker_id == -1`) now turns grey only in its main color. `sv.LabelAnnotator` and `sv.RichLabelAnnotator` draw its label text in `text_color`, and `sv.DotAnnotator` and `sv.TriangleAnnotator` draw its outline in `outline_color`. Before, the text and outline turned grey too, so the label text vanished into its grey background and the outline into the grey shape. ([#3214](https://github.com/roboflow/supervision/pull/3214))
 
 ## Releases
 
