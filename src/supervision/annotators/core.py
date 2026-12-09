@@ -2287,7 +2287,7 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
                 or `PIL.Image.Image`. Grayscale scenes, shaped `(H, W)` or
                 `(H, W, 1)` or given as a Pillow grayscale image (`1`, `L`, `LA`,
                 `La`, `I`, `F` or `I;16`), are supported. Palette images (`P`,
-                `PA`) are drawn on an RGB copy whose changed pixels are written
+                `PA`) are drawn on a color copy whose painted pixels are written
                 back as palette indices.
             detections: Object detections to annotate.
             labels: Custom labels for each detection.

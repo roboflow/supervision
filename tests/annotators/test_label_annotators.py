@@ -21,6 +21,16 @@ from supervision.geometry.core import Position
 from tests.helpers import _create_detections, assert_image_mostly_same
 
 
+def _transparent_palette_scene(mode: str) -> Image.Image:
+    """Create a transparent black palette scene in the requested mode."""
+    scene = Image.new("P", (100, 100), 0)
+    scene.putpalette([0, 0, 0, 255, 255, 255])
+    if mode == "P":
+        scene.info["transparency"] = 0
+        return scene
+    return Image.merge("PA", (scene, Image.new("L", scene.size, 0)))
+
+
 class TestLabelAnnotator:
     """Tests for LabelAnnotator class."""
 
@@ -365,6 +375,20 @@ class TestRichLabelAnnotator:
 
         assert result.mode == mode
         assert result.getpixel((21, 39)) == expected
+
+    @pytest.mark.parametrize("mode", ["P", "PA"])
+    def test_palette_label_makes_same_color_background_opaque(self, mode: str) -> None:
+        """Paint matching a transparent palette pixel still makes it opaque."""
+        scene = _transparent_palette_scene(mode)
+        detections = _create_detections(xyxy=[[20, 40, 90, 90]], class_id=[0])
+
+        result = RichLabelAnnotator(
+            color=Color.BLACK, text_position=Position.TOP_LEFT
+        ).annotate(scene=scene, detections=detections, labels=["a"])
+
+        assert result is scene
+        assert result.convert("RGBA").getpixel((21, 39)) == (0, 0, 0, 255)
+        assert result.convert("RGBA").getpixel((0, 0)) == (0, 0, 0, 0)
 
     @pytest.mark.parametrize("mode", ["P", "PA"])
     def test_full_palette_scene_draws_label_background_in_nearest_entry(
