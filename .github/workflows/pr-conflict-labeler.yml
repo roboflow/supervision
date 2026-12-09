@@ -7,9 +7,9 @@ on:
       - main
       - develop
   # So that a fork PR rebased with no later push to the base branch loses the `dirtyLabel`
-  # Runs every 5 minutes, at minutes 2, 7, 12, ... 57 of each hour (UTC); offset to skip the busy :00 mark
+  # Runs every 5 minutes, at minutes 0, 5, 10, ... 55 of each hour (UTC)
   schedule:
-    - cron: "2-57/5 * * * *"
+    - cron: "*/5 * * * *"
   # Manual sweep, e.g. to label the current backlog
   workflow_dispatch:
 
