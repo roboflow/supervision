@@ -755,6 +755,13 @@ def _oriented_box_pair_intersections(
         Row indices into `boxes_true`, column indices into `boxes_detection`,
         and the intersection area of each such pair.
     """
+    # Widen float16 corners before local subtraction can overflow their span.
+    # `issubdtype` also matches float16 stored in non-native byte order.
+    if np.issubdtype(boxes_true.dtype, np.float16):
+        boxes_true = boxes_true.astype(np.float32)
+    if np.issubdtype(boxes_detection.dtype, np.float16):
+        boxes_detection = boxes_detection.astype(np.float32)
+
     envelopes_true = _aabb_envelopes(boxes_true)
     envelopes_detection = (
         envelopes_true if is_self_comparison else _aabb_envelopes(boxes_detection)
@@ -841,6 +848,7 @@ def oriented_box_iou_batch(
 
     `boxes_true` and `boxes_detection` are expected to be in
     `((x1, y1), (x2, y2), (x3, y3), (x4, y4))` format.
+    Float16 coordinates are widened to float32 before computing overlaps.
 
     Note:
         Inputs must be **convex** quads with finite coordinates. Self-intersecting

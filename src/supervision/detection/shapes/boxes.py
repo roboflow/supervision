@@ -202,7 +202,10 @@ def denormalize_boxes(
 
     Returns:
         Array of shape `(N, 4)` with absolute coordinates in
-            `(x_min, y_min, x_max, y_max)` format.
+            `(x_min, y_min, x_max, y_max)` format. `float16` inputs return
+            `float32`, other floating-point and complex inputs keep their
+            precision and return native byte order, and integer inputs return
+            `float64`.
 
     Examples:
         ```pycon
@@ -231,15 +234,23 @@ def denormalize_boxes(
     """
     width, height = resolution_wh
 
-    # Preserve floating caller dtypes; integer inputs need float64 to retain
-    # fractional pixel coordinates rather than silently truncating them.
-    scale_dtype = (
-        xyxy.dtype if np.issubdtype(xyxy.dtype, np.inexact) else np.dtype(np.float64)
-    )
+    # float16 cannot hold large dimensions, and scaling in float32 can move an exact
+    # pixel by an ulp; scale in float64 and store the result as float32.
+    is_float16 = np.issubdtype(xyxy.dtype, np.float16)
+    scale_dtype: np.dtype[Any]
+    if is_float16:
+        scale_dtype = np.dtype(np.float64)
+    elif np.issubdtype(xyxy.dtype, np.inexact):
+        scale_dtype = xyxy.dtype
+    else:
+        scale_dtype = np.dtype(np.float64)
     scale = np.array([width, height, width, height], dtype=scale_dtype)
     scale /= normalization_factor
 
-    return xyxy * scale
+    result: npt.NDArray[np.number] = xyxy * scale
+    if is_float16:
+        result = result.astype(np.float32)
+    return result
 
 
 def _sort_box_corners(
