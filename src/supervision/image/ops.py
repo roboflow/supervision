@@ -146,6 +146,50 @@ def _composite_over_bgra(
 _MASKED_COMPOSITE_COVERAGE = 0.25
 
 
+def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bool:
+    """Tell whether compositing only masked pixels gives the whole-scene result.
+
+    That holds for a plain array whose pixels do not share memory, at a scalar
+    opacity in `[0, 1]`. Zero alpha then leaves unmasked pixels unchanged, while
+    a subclass, an opacity that overflows or is NaN, or pixels written twice
+    through overlapping strides can change them.
+
+    Args:
+        scene: BGRA scene of shape `(H, W, 4)`.
+        opacity: Opacity to composite at.
+
+    Returns:
+        `True` when only the masked pixels need compositing.
+
+    Example:
+        ```pycon
+        >>> scene = np.zeros((2, 3, 4), dtype=np.uint8)
+        >>> _composites_pixel_by_pixel(scene, 0.5)
+        True
+        >>> _composites_pixel_by_pixel(scene, float("nan"))
+        False
+        >>> _composites_pixel_by_pixel(np.broadcast_to(scene[:1], (2, 3, 4)), 0.5)
+        False
+
+        ```
+    """
+    if type(scene) is not np.ndarray:
+        return False
+    if not isinstance(opacity, (int, float, np.integer, np.floating)):
+        return False
+    if not 0 <= opacity <= 1:
+        return False
+    rows, cols, channels = (abs(stride) for stride in scene.strides)
+    height, width = scene.shape[:2]
+    # Pixels stay apart when channels are bytes, a pixel fits between columns
+    # and a row fits between rows.
+    return (
+        channels == 1
+        and (width == 1 or cols >= 4)
+        and (height == 1 or rows >= cols * width)
+    )
+
+
 def _composite_masked_over_bgra(
     scene: npt.NDArray[np.uint8],
     overlay: npt.NDArray[np.uint8],
@@ -157,8 +201,9 @@ def _composite_masked_over_bgra(
     The composite leaves pixels with zero alpha unchanged, so when `mask` covers
     less than :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of the
     scene only its pixels are composited, which keeps the float temporaries to the
-    mask's size. Otherwise, or for an opacity that is not finite, which also
-    changes unmasked pixels, the whole scene is composited.
+    mask's size. Otherwise, or when
+    :func:`~supervision.image.ops._composites_pixel_by_pixel` rejects the scene or
+    opacity, the whole scene is composited.
 
     Args:
         scene: BGRA region of shape `(H, W, 4)`, modified in place.
@@ -179,7 +224,10 @@ def _composite_masked_over_bgra(
         ```
     """
     covered = np.count_nonzero(mask)
-    if covered >= _MASKED_COMPOSITE_COVERAGE * mask.size or not math.isfinite(opacity):
+    if (
+        covered >= _MASKED_COMPOSITE_COVERAGE * mask.size
+        or not _composites_pixel_by_pixel(scene, opacity)
+    ):
         alpha = _opacity_alpha(scene.shape[:2], opacity, where=mask)
         scene[:] = _composite_over_bgra(scene, overlay, alpha)
         return
