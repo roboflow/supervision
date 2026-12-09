@@ -644,8 +644,8 @@ def ensure_pil_image_for_class_method(
 
     Raises:
         TypeError: If `scene` is not a `numpy.ndarray` or `PIL.Image.Image`.
-        ValueError: If `scene` is a palette image whose palette is full and has no
-            opaque entry to draw with.
+        ValueError: If `scene` is a palette image and a drawn color can neither be
+            added to its palette nor mapped to an opaque palette entry.
     """
 
     @functools.wraps(annotate_func)
