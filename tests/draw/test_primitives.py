@@ -189,6 +189,19 @@ def test_draw_image_grayscale_array_raises_value_error() -> None:
         )
 
 
+def test_draw_image_resized_overlay_hides_color_of_transparent_pixels() -> None:
+    """Resizing an overlay does not bleed the color hidden under its transparency."""
+    image = np.zeros((8, 8, 4), dtype=np.uint8)
+    image[..., 2] = 255
+    image[:, 4:] = (0, 255, 0, 255)
+    scene = np.zeros((16, 16, 3), dtype=np.uint8)
+
+    result = draw_image(scene, image, opacity=1.0, rect=Rect(0, 0, 16, 16))
+
+    assert np.any((result[..., 1] > 0) & (result[..., 1] < 255))
+    assert np.all(result[..., 2] == 0)
+
+
 @pytest.mark.parametrize(
     "border_radius",
     [
