@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `sv.KeyPointsDataset.from_yolo` warns when different images load keypoints from the same nonempty label file. Both images and their keypoints are still loaded.
+- **Datasets and metrics**: `sv.KeyPointsDataset.from_yolo` warns when different images load keypoints from the same nonempty label file. Both images and their keypoints are still loaded. ([#3213](https://github.com/roboflow/supervision/pull/3213))
 
 - **Masks and key points**: `sv.EdgeAnnotator(edges=[])` now draws no edges. Only `edges=None` looks up a skeleton by vertex count, as documented, but an empty sequence was treated like `None`, so the annotator drew the full skeleton it found, for example the COCO skeleton for 17 key points. The dictionary form already drew nothing for a class mapped to an empty list. ([#3195](https://github.com/roboflow/supervision/pull/3195))
 
