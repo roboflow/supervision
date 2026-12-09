@@ -211,13 +211,19 @@ def _native_corners(
         payloads = [row["obb"] for row in rows]
     except KeyError as error:
         raise ValueError(message) from error
-    if not lenient and any(
-        not isinstance(payload, (list, tuple, np.ndarray))
-        or (isinstance(payload, np.ndarray) and payload.ndim != 1)
-        or len(payload) != 5
-        or any(not _is_real_number(value) for value in payload)
-        for payload in payloads
-    ):
+    try:
+        malformed = not lenient and any(
+            not isinstance(payload, (list, tuple, np.ndarray))
+            or (isinstance(payload, np.ndarray) and payload.ndim != 1)
+            or len(payload) != 5
+            or any(not _is_real_number(value) for value in payload)
+            for payload in payloads
+        )
+    except TypeError as error:
+        # `0.33.0` converted each `obb` with NumPy, which never iterates an array
+        # in Python, so an array that refuses iteration gets the lenient conversion.
+        raise ValueError(message) from error
+    if malformed:
         raise ValueError(message)
     try:
         obb = np.asarray(payloads, dtype=np.float64).reshape(-1, 5)
@@ -431,6 +437,10 @@ def _parse_deprecated_native_obb_result(
         The native arrays and metadata, or `None` when `0.33.0` could not load the
         response natively either, including when its bounds are not finite.
 
+    Raises:
+        FloatingPointError: When the caller's NumPy error settings raise on the
+            conversion, as they did in `0.33.0`.
+
     Example:
         ```pycon
         >>> response = {"task_type": "oriented-object-detection", "class_heading": []}
@@ -441,9 +451,10 @@ def _parse_deprecated_native_obb_result(
     """
     try:
         native_obb = _parse_native_obb_result(result, lenient=True)
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         # `0.33.0` rejected these values, not always with `ValueError`; they keep
-        # the ordinary fallback.
+        # the ordinary fallback. A `FloatingPointError` from the caller's NumPy
+        # error settings propagates, as it did in `0.33.0`.
         return None
     if not np.isfinite(native_obb[0]).all():
         # `0.33.0` passed such bounds on and `Detections` rejected them; the

@@ -31,6 +31,14 @@ from supervision.io.file import (
 _STRING_DTYPE = getattr(getattr(np, "dtypes", None), "StringDType", None)
 
 
+def _object_array_cycle(length: int) -> np.ndarray:
+    """Build one-item object arrays that each hold the next, the last the first."""
+    arrays = [np.empty(1, dtype=object) for _ in range(length)]
+    for array, following in zip(arrays, arrays[1:] + arrays[:1]):
+        array[0] = following
+    return arrays[0]
+
+
 class TestNormalizeHttpUrl:
     def test_returns_normalized_http_url(self) -> None:
         """Valid HTTPS URL is returned normalized."""
@@ -374,6 +382,11 @@ class TestSaveYamlFile:
                 id="numpy-object-array",
             ),
             pytest.param(
+                np.array([np.array([1, 2]), "cat"], dtype=object),
+                [[1, 2], "cat"],
+                id="numpy-object-array-holding-array",
+            ),
+            pytest.param(
                 None if _STRING_DTYPE is None else np.array(["cat"], _STRING_DTYPE()),
                 ["cat"],
                 marks=pytest.mark.skipif(
@@ -478,6 +491,23 @@ class TestSaveYamlFile:
         np.testing.assert_array_equal(np.ma.getdata(loaded), np.ma.getdata(value))
         np.testing.assert_array_equal(
             np.ma.getmaskarray(loaded), np.ma.getmaskarray(value)
+        )
+
+    @pytest.mark.parametrize(
+        "length", [pytest.param(1, id="self-referencing"), pytest.param(2, id="pair")]
+    )
+    def test_keeps_tagged_object_array_cycle(self, tmp_path: Path, length: int) -> None:
+        """A cycle of object arrays is written as PyYAML writes it, with an alias."""
+        file_path = tmp_path / "data.yaml"
+        value = _object_array_cycle(length)
+
+        save_yaml_file({"value": value}, file_path)
+
+        assert file_path.read_text(encoding="utf-8") == yaml.dump(
+            {"value": value},
+            Dumper=yaml.Dumper,
+            sort_keys=False,
+            default_flow_style=None,
         )
 
     def test_saves_numpy_integer_keys_as_plain_integers(self, tmp_path: Path) -> None:

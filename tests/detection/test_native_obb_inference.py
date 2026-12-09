@@ -2,7 +2,7 @@
 
 import math
 from decimal import Decimal
-from typing import Any
+from typing import Any, NoReturn
 
 import numpy as np
 import pytest
@@ -78,6 +78,14 @@ _ORDINARY_BOX = {"x": 40, "y": 30, "width": 12, "height": 20}
 
 #: Polygon points of a mask that only a response ``image`` can decode.
 _TRIANGLE = [{"x": 35, "y": 25}, {"x": 45, "y": 25}, {"x": 40, "y": 35}]
+
+
+class _NoIterArray(np.ndarray):
+    """Represent an array subclass that NumPy converts but Python cannot iterate."""
+
+    def __iter__(self) -> NoReturn:
+        """Refuse Python iteration, which NumPy conversion does not use."""
+        raise TypeError("no iteration")
 
 
 def _tile_callback(tile_responses: list[dict[str, Any]]) -> Any:
@@ -567,6 +575,11 @@ class TestNativeOBBInference:
             ),
             pytest.param(
                 {"obb": range(40, 45)}, {"obb": [40, 41, 42, 43, 44]}, id="range-obb"
+            ),
+            pytest.param(
+                {"obb": np.array(_FIRST_OBB).view(_NoIterArray)},
+                {},
+                id="obb-array-without-iteration",
             ),
             pytest.param(
                 {"class_id": np.timedelta64(7, "ns")}, {}, id="timedelta-class-id"
@@ -1072,6 +1085,34 @@ class TestNativeOBBInference:
             detections = sv.Detections.from_inference(response)
 
         assert len(detections) == len(response["predictions"])
+
+    @pytest.mark.parametrize(
+        ("obb", "box"),
+        [
+            pytest.param([1.7e308, 0, 1.7e308, 1, 0], _ORDINARY_BOX, id="number-obb"),
+            pytest.param(
+                ["1.7e308", "0", "1.7e308", "1", "0"], _ORDINARY_BOX, id="string-obb"
+            ),
+            pytest.param(
+                ["1.7e308", "0", "1.7e308", "1", "0"],
+                {},
+                id="string-obb-without-ordinary-box",
+            ),
+        ],
+    )
+    def test_native_parse_follows_numpy_error_settings(
+        self, obb: list[Any], box: dict[str, int]
+    ) -> None:
+        """Strict NumPy error settings raise on a corner overflow, as in 0.33.0."""
+        response = _response()
+        response["predictions"] = response["predictions"][:1]
+        response["predictions"][0].update(box, obb=obb)
+
+        with (
+            np.errstate(all="raise"),
+            pytest.raises(FloatingPointError, match="overflow"),
+        ):
+            sv.Detections.from_inference(response)
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
