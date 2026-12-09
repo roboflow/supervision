@@ -435,7 +435,7 @@ class TestMaskAnnotator:
         assert np.array_equal(result, expected)
 
     def test_bgra_composites_covered_pixels_once(self) -> None:
-        """Equal-area overlap keeps the first mask once; hidden pixels keep their bytes."""
+        """Equal-area overlap keeps the first mask once; hidden pixels keep bytes."""
         # given
         scene = np.full((40, 40, 4), 200, dtype=np.uint8)
         scene[20, 20] = (9, 8, 7, 0)
