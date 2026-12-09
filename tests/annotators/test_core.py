@@ -499,6 +499,34 @@ class TestHaloAnnotator:
         assert np.array_equal(result[:, 100:], scene[:, 100:])
         assert np.array_equal(result[20:30, 20:30], scene[20:30, 20:30])
 
+    @pytest.mark.parametrize(
+        ("dtype", "limit"),
+        [
+            pytest.param(np.int64, "max", id="int64-max"),
+            pytest.param(np.int64, "min", id="int64-min"),
+            pytest.param(np.uint64, "max", id="uint64-max"),
+            pytest.param(np.uint64, "min", id="uint64-min"),
+        ],
+    )
+    def test_64_bit_scene_at_dtype_limit_keeps_value(
+        self, dtype: npt.DTypeLike, limit: str
+    ) -> None:
+        """A faint halo on a 64-bit scene at its dtype limit keeps that value."""
+        value = getattr(np.iinfo(dtype), limit)
+        scene: npt.NDArray[Any] = np.full((100, 300, 3), value, dtype=dtype)
+        mask = np.zeros((100, 300), dtype=bool)
+        mask[20:30, 20:30] = True
+        detections = _create_detections(
+            xyxy=[[20, 20, 30, 30]], mask=[mask], class_id=[0]
+        )
+
+        with np.errstate(invalid="raise"):
+            result = HaloAnnotator(opacity=1e-20).annotate(
+                scene=scene.copy(), detections=detections
+            )
+
+        assert np.array_equal(result, scene)
+
 
 @pytest.mark.parametrize(
     ("annotator_class", "position_argument"),

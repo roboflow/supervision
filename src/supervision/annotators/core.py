@@ -1126,9 +1126,9 @@ class ColorAnnotator(BaseAnnotator):
 def _blend_halo_pixels(
     scene: npt.NDArray[Any],
     color: npt.NDArray[np.uint8],
-    alpha: npt.NDArray[np.floating[Any]],
+    alpha: npt.NDArray[np.float64],
 ) -> None:
-    """Blend a halo into a scene that is not 8-bit, in its own dtype.
+    """Blend a halo into a scene that is not uint8, in its own dtype.
 
     Only pixels with a positive halo weight are written, so the rest of the
     scene keeps its values. Colors are blended as 0-255 values, as on 8-bit
@@ -1153,9 +1153,17 @@ def _blend_halo_pixels(
     weight = alpha[halo][:, np.newaxis]
     blended = channels[halo] * (1 - weight) + colors[halo] * weight
     if np.issubdtype(scene.dtype, np.integer):
+        # 64-bit limits round to values outside the dtype in float64, so
+        # saturated values are set as integers instead of being cast.
         limits = np.iinfo(scene.dtype)
-        blended = np.clip(blended, limits.min, limits.max)
-    channels[halo] = blended
+        high = blended >= limits.max
+        low = blended <= limits.min
+        values = np.where(high | low, 0, blended).astype(scene.dtype)
+        values[high] = limits.max
+        values[low] = limits.min
+        channels[halo] = values
+    else:
+        channels[halo] = blended
 
 
 class HaloAnnotator(BaseAnnotator):
