@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: `sv.InferenceSlicer` no longer raises `ValueError` with its default `NON_MAX_SUPPRESSION` or `NON_MAX_MERGE` overlap filter when the callback returns detections without `class_id`, such as `sv.Detections.from_easyocr` results. These detections are now filtered class-agnostically; detections with `class_id` are still filtered per class. ([#3191](https://github.com/roboflow/supervision/pull/3191))
+- **Detections**: `sv.InferenceSlicer` now filters detections without `class_id`, such as `sv.Detections.from_easyocr` results, class-agnostically with `NON_MAX_SUPPRESSION` or `NON_MAX_MERGE`. For nonempty detections, both filters still require `confidence`, and nonempty slices must consistently provide or omit `class_id`. Detections with `class_id` are still filtered per class. ([#3191](https://github.com/roboflow/supervision/pull/3191))
 
 ## Releases
 
