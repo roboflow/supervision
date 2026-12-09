@@ -525,6 +525,20 @@ def test_denormalize_boxes(
             id="promotes-float16-for-wide-image",
         ),
         pytest.param(
+            np.array([[0, 0, 500, 500]], dtype=np.float16),
+            (1004, 480),
+            1000.0,
+            np.array([[0.0, 0.0, 502.0, 240.0]], dtype=np.float32),
+            id="float16-keeps-exact-pixel-with-normalization-factor",
+        ),
+        pytest.param(
+            np.array([[0.0, 0.0, 1.0, 1.0]], dtype=np.float16),
+            (640, 480),
+            1.0,
+            np.array([[0.0, 0.0, 640.0, 480.0]], dtype=np.float32),
+            id="float16-returns-float32-for-ordinary-image",
+        ),
+        pytest.param(
             np.array([[0.1, 0.2, 0.5, 0.6]], dtype=np.float32),
             (1280, 720),
             1.0,
