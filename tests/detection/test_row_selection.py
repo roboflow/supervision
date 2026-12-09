@@ -9,7 +9,7 @@ import pytest
 from supervision import Detections, KeyPoints
 from supervision.config import KEYPOINT_VISIBILITY_DATA_FIELD
 from supervision.detection.shapes.compact_mask import CompactMask
-from supervision.key_points.core import Index1D
+from supervision.key_points.core import Index1D, Index2D
 from supervision.utils.internal import SupervisionWarnings
 
 #: Scalar selectors retain the row axis except when decoding a single compact mask.
@@ -205,6 +205,16 @@ def _assert_keypoint_rows(
     )
 
 
+@pytest.mark.filterwarnings("error::supervision.utils.internal.SupervisionWarnings")
+def test_detections_select_rejects_invalid_result_before_boolean_warning() -> None:
+    """A selection whose result fails validation raises without a warning."""
+    xyxy = np.ma.array(np.zeros((2, 4)), mask=[[False] * 4, [True] * 4])
+    original = Detections(xyxy=xyxy)
+
+    with pytest.raises(ValueError, match="finite numeric"):
+        original.select(True)
+
+
 @pytest.mark.parametrize("mask_kind", ["dense", "compact"])
 class TestDetectionsRowSelection:
     """Characterize selection with both mask representations."""
@@ -328,9 +338,6 @@ class TestCompactMaskRowSelection:
             pytest.param(
                 [True, False, False, False], [0], "Boolean mask length", id="long-list"
             ),
-            pytest.param(
-                np.array([], dtype=bool), [], "Boolean mask length", id="empty-mask"
-            ),
         ],
     )
     def test_retains_current_rows(
@@ -346,6 +353,7 @@ class TestCompactMaskRowSelection:
 
         _assert_mask_selection(result, original, np.array(rows, dtype=int))
 
+    @pytest.mark.filterwarnings("error::supervision.utils.internal.SupervisionWarnings")
     @pytest.mark.parametrize(
         ("index", "error", "match"),
         [
@@ -392,6 +400,32 @@ class TestCompactMaskRowSelection:
 
         with pytest.raises(error, match=match):
             original[cast(Index1D, index)]
+
+    @pytest.mark.filterwarnings("error::supervision.utils.internal.SupervisionWarnings")
+    def test_selects_no_rows_for_empty_bool_mask(self) -> None:
+        """An empty boolean mask selects nothing, as it does for dense masks."""
+        original = _compact_masks()
+
+        result = original[np.array([], dtype=bool)]
+
+        _assert_mask_selection(result, original, np.array([], dtype=int))
+
+    def test_mask_length_comes_from_array_shape(self) -> None:
+        """The selector length is its first axis, not what `__len__` reports."""
+
+        class _ReportsThreeRows(np.ndarray):
+            """Boolean array whose `__len__` disagrees with its shape."""
+
+            def __len__(self) -> int:
+                return 3
+
+        original = _compact_masks()
+        index = np.array([True, False]).view(_ReportsThreeRows)
+
+        with pytest.warns(SupervisionWarnings, match="Boolean mask length 2"):
+            result = original[index]
+
+        _assert_mask_selection(result, original, np.array([0], dtype=int))
 
     @pytest.mark.parametrize(
         "index",
@@ -487,6 +521,23 @@ class TestKeyPointsRowSelection:
 
         with pytest.raises(error, match=match):
             original[cast(Index1D, index)]
+
+    def test_numpy_bool_row_with_anchor_selects_first_object(self) -> None:
+        """A NumPy boolean scalar row selects the first object like a Python one."""
+        original = KeyPoints(xy=np.zeros((2, 3, 2)))
+
+        with pytest.warns(SupervisionWarnings, match="Boolean scalar row indexing"):
+            result = original.select(cast(Index2D, (np.True_, 0)))
+
+        assert result.xy.shape == (1, 3, 2)
+
+    @pytest.mark.filterwarnings("error::supervision.utils.internal.SupervisionWarnings")
+    def test_rejects_invalid_result_before_boolean_warning(self) -> None:
+        """A selection that cannot build a valid result raises without a warning."""
+        original = KeyPoints(xy=np.zeros((1, 1, 2)), class_id=np.array([0]))
+
+        with pytest.raises(ValueError, match="class_id"):
+            original[False, 0]
 
     @pytest.mark.parametrize("row", _SCALAR_INDICES)
     @pytest.mark.parametrize(

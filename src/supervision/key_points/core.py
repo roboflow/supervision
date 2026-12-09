@@ -1303,7 +1303,7 @@ class KeyPoints:
 
         i, j = index
         # Recorded before `i` is normalized into an integer array below.
-        is_bool_scalar_row = isinstance(i, bool) or (
+        is_bool_scalar_row = isinstance(i, (bool, np.bool_)) or (
             isinstance(i, np.ndarray) and i.ndim == 0 and i.dtype == bool
         )
 
@@ -1414,15 +1414,7 @@ class KeyPoints:
                 xy_selected.shape[:2] + value.shape[2:]
             )
 
-        # Warn only after the selection succeeded; other shapes already raise.
-        if is_bool_scalar_row:
-            warn_deprecated(
-                "Boolean scalar row indexing on KeyPoints is deprecated in 0.34.0 "
-                "and will raise TypeError in 0.37.0. Use integer row indices or a "
-                "one-dimensional boolean mask instead."
-            )
-
-        return KeyPoints(
+        selected = KeyPoints(
             xy=xy_selected,
             keypoint_confidence=keypoint_confidence_selected,
             detection_confidence=detection_confidence_selected,
@@ -1430,6 +1422,14 @@ class KeyPoints:
             class_id=class_id_selected,
             data=data_selected,
         )
+        # Warn only after the result validated; other shapes already raise.
+        if is_bool_scalar_row:
+            warn_deprecated(
+                "Boolean scalar row indexing on KeyPoints is deprecated in 0.34.0 "
+                "and will raise TypeError in 0.37.0. Use integer row indices or a "
+                "one-dimensional boolean mask instead."
+            )
+        return selected
 
     def __getitem__(
         self,

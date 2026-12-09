@@ -2905,12 +2905,21 @@ class Detections:
 
             ```
         """
-        # `True` on a single row already raises, so it needs no warning.
-        if isinstance(index, bool) and not (index and len(self) == 1):
+        selected = self._select_rows(index)
+        # Warn only after the selection succeeded. `True` on a single row already
+        # raises, so it needs no warning.
+        if isinstance(index, (bool, np.bool_)) and not (index and len(self) == 1):
             warn_deprecated(
                 "Boolean scalar indexing on Detections is deprecated in 0.34.0 "
                 "and will raise TypeError in 0.37.0. Use an integer row index instead."
             )
+        return selected
+
+    def _select_rows(
+        self,
+        index: int | np.integer[Any] | slice | list[int] | npt.NDArray[np.generic],
+    ) -> Detections:
+        """Select rows like :meth:`select`, without any deprecation warning."""
         mask: npt.NDArray[np.bool_] | CompactMask | None
         if len(self) == 0:
             if isinstance(self.mask, CompactMask):

@@ -2122,7 +2122,7 @@ class CompactMask:
         if isinstance(index, np.ndarray) and index.dtype == bool:
             idx_arr = np.where(index)[0]
             if index.ndim == 1:
-                bool_length = len(index)
+                bool_length = index.shape[0]
         elif _is_bool_list(index):
             idx_arr = np.flatnonzero(np.asarray(index, dtype=bool))
             bool_length = len(index)
@@ -2135,7 +2135,8 @@ class CompactMask:
         result_mask = CompactMask(
             new_rles, new_crop_shapes, new_offsets, self._image_shape
         )
-        if bool_length is not None and bool_length != len(self):
+        # NumPy accepts an empty boolean selector on any length, as dense masks do.
+        if bool_length and bool_length != len(self):
             warn_deprecated(
                 f"Boolean mask length {bool_length} differs from the CompactMask row "
                 f"count {len(self)}. This is deprecated in 0.34.0 and will raise "
