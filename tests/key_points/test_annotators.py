@@ -690,12 +690,16 @@ class TestVertexLabelAnnotator:
                 _float32_key_points(np.full((2, 3, 2), np.nan)),
                 id="all-non-finite-multi-detection",
             ),
+            pytest.param(
+                _float32_key_points([[[0.0, 0.0]]], visible=[[True]]),
+                id="zero-coordinate-sentinel-with-visible-set",
+            ),
         ],
     )
-    def test_non_finite_vertex_is_skipped(
+    def test_vertex_without_drawable_point_is_skipped(
         self, scene: np.ndarray, key_points: sv.KeyPoints
     ) -> None:
-        """Labels anchored to non-finite keypoints are skipped without raising."""
+        """Labels anchored to non-finite or `[0, 0]` keypoints are not drawn."""
         annotator = sv.VertexLabelAnnotator()
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert np.array_equal(result, scene)
@@ -707,7 +711,8 @@ class TestVertexLabelAnnotator:
                 _float32_key_points([[[np.nan, np.nan], [50.0, 50.0]]]),
                 id="finite-neighbour-of-non-finite",
             ),
-            # Pins that the finiteness check still applies when `visible` is set.
+            # Pins that the finiteness and `visible` checks apply together: a
+            # visible finite neighbour of a non-finite point is still labelled.
             pytest.param(
                 _float32_key_points(
                     [[[np.nan, np.nan], [50.0, 50.0]]], visible=[[True, True]]
