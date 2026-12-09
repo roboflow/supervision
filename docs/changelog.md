@@ -21,6 +21,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.InferenceSlicer` now filters detections without `class_id`, such as `sv.Detections.from_easyocr` results, class-agnostically with `NON_MAX_SUPPRESSION` or `NON_MAX_MERGE`. For nonempty detections, both filters still require `confidence`, and nonempty slices must consistently provide or omit `class_id`. Detections with `class_id` are still filtered per class. ([#3191](https://github.com/roboflow/supervision/pull/3191))
 
+- **Datasets and metrics**: `DetectionDataset.as_createml` and `DetectionDataset.as_labelme` no longer raise `ValueError` for an image without objects whose annotation has no `class_id`, such as `sv.Detections(xyxy=np.empty((0, 4)))`. The image is exported with no annotations, as `as_yolo`, `as_coco` and `as_pascal_voc` already do. Non-empty detections without `class_id` still raise. ([#3193](https://github.com/roboflow/supervision/pull/3193))
+
 ## Releases
 
 Each release links to its GitHub release page.
