@@ -10,6 +10,7 @@ from supervision import Detections, KeyPoints
 from supervision.config import KEYPOINT_VISIBILITY_DATA_FIELD
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.key_points.core import Index1D
+from supervision.utils.internal import SupervisionWarnings
 
 #: Scalar selectors retain the row axis except when decoding a single compact mask.
 _SCALAR_INDICES = [
@@ -218,15 +219,18 @@ class TestDetectionsRowSelection:
 
         _assert_detection_rows(result, original, rows)
 
-    @pytest.mark.parametrize("index", [pytest.param(True, id="python-bool-row-one")])
-    def test_selects_second_row_for_python_true(
+    @pytest.mark.parametrize("index", [False, True])
+    def test_selects_integer_row_for_python_bool(
         self, mask_kind: _MaskKind, index: bool
     ) -> None:
         """A Python boolean currently selects its integer row."""
         original = _detections(mask_kind)
-        rows = np.array([1])
+        rows = np.array([int(index)])
 
-        result = original.select(index)
+        with pytest.warns(
+            SupervisionWarnings, match=r"deprecated in 0\.34\.0.*TypeError.*0\.37\.0"
+        ):
+            result = original.select(index)
 
         _assert_detection_rows(result, original, rows)
 
@@ -300,21 +304,47 @@ class TestCompactMaskRowSelection:
         _assert_mask_selection(result, original, rows)
 
     @pytest.mark.parametrize(
-        ("index", "rows"),
+        ("index", "rows", "message"),
         [
-            pytest.param(True, 1, id="python-bool-selects-dense-row-one"),
             pytest.param(
-                np.array([False, True]), [1], id="short-mask-silently-selects-row-one"
+                False, 0, "Boolean scalar", id="python-bool-selects-dense-row-zero"
+            ),
+            pytest.param(
+                True, 1, "Boolean scalar", id="python-bool-selects-dense-row-one"
+            ),
+            pytest.param(
+                np.array([False, True]),
+                [1],
+                "Boolean mask length",
+                id="short-mask-silently-selects-row-one",
+            ),
+            pytest.param([True, False], [0], "Boolean mask length", id="short-list"),
+            pytest.param(
+                np.array([False, True, True, False]),
+                [1, 2],
+                "Boolean mask length",
+                id="long-mask",
+            ),
+            pytest.param(
+                [True, False, False, False], [0], "Boolean mask length", id="long-list"
+            ),
+            pytest.param(
+                np.array([], dtype=bool), [], "Boolean mask length", id="empty-mask"
             ),
         ],
     )
-    def test_retains_current_rows(self, index: Index1D, rows: int | list[int]) -> None:
-        """Python booleans and short masks currently select the recorded rows."""
+    def test_retains_current_rows(
+        self, index: Index1D, rows: int | list[int], message: str
+    ) -> None:
+        """Python booleans and mismatched masks currently select the recorded rows."""
         original = _compact_masks()
 
-        result = original[index]
+        with pytest.warns(
+            SupervisionWarnings, match=rf"{message}.*deprecated in 0\.34\.0.*0\.37\.0"
+        ):
+            result = original[index]
 
-        _assert_mask_selection(result, original, np.array(rows))
+        _assert_mask_selection(result, original, np.array(rows, dtype=int))
 
     @pytest.mark.parametrize(
         ("index", "error", "match"),
@@ -342,6 +372,12 @@ class TestCompactMaskRowSelection:
                 marks=pytest.mark.skipif(
                     _NUMPY_VERSION < "2.1.0", reason="NumPy emits a deprecation warning"
                 ),
+            ),
+            pytest.param(
+                np.array([False, False, False, True]),
+                IndexError,
+                "list index out of range",
+                id="long-mask-selects-out-of-bounds-row",
             ),
             pytest.param(
                 5, IndexError, "index 5 is out of bounds", id="row-out-of-range"
@@ -392,16 +428,24 @@ class TestKeyPointsRowSelection:
         _assert_keypoint_rows(result, original, rows)
 
     @pytest.mark.parametrize(
-        "index", [pytest.param(np.array(True), id="0d-bool-selects-row-zero")]
+        ("index", "rows"),
+        [
+            pytest.param(np.array(True), [0], id="0d-true-selects-row-zero"),
+            pytest.param(np.array(False), [], id="0d-false-selects-no-rows"),
+        ],
     )
-    def test_selects_first_row_for_zero_dimensional_true(self, index: Index1D) -> None:
-        """A zero-dimensional true array currently selects the first object."""
+    def test_retains_rows_for_zero_dimensional_bool(
+        self, index: Index1D, rows: list[int]
+    ) -> None:
+        """A zero-dimensional boolean array selects the first object or none."""
         original = _keypoints()
-        rows = np.array([0])
 
-        result = original.select(index)
+        with pytest.warns(
+            SupervisionWarnings, match=r"deprecated in 0\.34\.0.*TypeError.*0\.37\.0"
+        ):
+            result = original.select(index)
 
-        _assert_keypoint_rows(result, original, rows)
+        _assert_keypoint_rows(result, original, np.array(rows, dtype=int))
 
     @pytest.mark.parametrize(
         ("index", "error", "match"),
