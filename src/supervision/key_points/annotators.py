@@ -1228,8 +1228,9 @@ class VertexLabelAnnotator:
     ) -> ImageType:
         """Draws labels at skeleton vertex positions on the image. Vertices marked not
         visible via ``key_points.visible``, vertices whose coordinates are not
-        finite, and vertices at ``[0, 0]`` (the missing key point marker) are
-        skipped, as in :class:`~supervision.key_points.annotators.VertexAnnotator`.
+        finite, and vertices whose coordinates are both within ``1e-8`` of zero
+        are skipped, as in :class:`~supervision.key_points.annotators.VertexAnnotator`.
+        This includes ``[0, 0]``, the missing key point marker.
 
         Args:
             scene: The image where vertex labels will be drawn. `ImageType` is a
