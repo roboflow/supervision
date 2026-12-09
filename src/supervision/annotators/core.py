@@ -1161,20 +1161,78 @@ def _blend_halo_pixels(
         channels[halo] = np.clip(blended, limits.min, limits.max)
         return
     # 64-bit values above 2**53 do not fit float64, so the change toward the
-    # color is computed from each weight's exact ratio as Python integers,
-    # truncated toward zero, and added to the exact value.
-    pixels = channels[halo].astype(object)
+    # color is computed exactly from each weight's integer ratio and truncated
+    # toward zero.
+    pixels = channels[halo]
+    if np.all(weight <= 1):
+        channels[halo] = _shift_64_bit_toward(pixels, colors[halo], weight)
+        return
+    # A weight above 1 can move past the color and out of range, which the
+    # integer path below clips; it is rare, so it stays on Python integers.
+    exact = pixels.astype(object)
     ratios = [float(w).as_integer_ratio() for w in weight[:, 0]]
     numerators = np.array([n for n, _ in ratios], dtype=object)[:, np.newaxis]
     denominators = np.array([d for _, d in ratios], dtype=object)[:, np.newaxis]
-    scaled = (colors[halo].astype(object) - pixels) * numerators
+    scaled = (colors[halo].astype(object) - exact) * numerators
     truncate = np.vectorize(
         lambda x, d: x // d if x >= 0 else -(-x // d), otypes=[object]
     )
     change = truncate(scaled, denominators)
     channels[halo] = np.minimum(
-        np.maximum(pixels + change, int(limits.min)), int(limits.max)
+        np.maximum(exact + change, int(limits.min)), int(limits.max)
     )
+
+
+def _shift_64_bit_toward(
+    pixels: npt.NDArray[Any],
+    colors: npt.NDArray[Any],
+    weight: "npt.NDArray[np.floating[Any]]",
+) -> npt.NDArray[Any]:
+    """Move 64-bit integer pixels toward colors by `weight`, exactly, in NumPy.
+
+    Each weight in `[0, 1]` is a 53-bit integer numerator over a power of two, so
+    `floor(distance * weight)` is a 117-bit product shifted right. The product is
+    built from 32-bit halves in `uint64`, so no Python integer is created per pixel.
+
+    Example:
+        ```pycon
+        >>> pixels = np.array([[2**63 - 1], [2**53 + 3]], dtype=np.int64)
+        >>> colors = np.array([[16], [0]], dtype=np.uint8)
+        >>> _shift_64_bit_toward(pixels, colors, np.array([[1.0], [1e-20]])).tolist()
+        [[16], [9007199254740995]]
+
+        ```
+    """
+    signed = pixels.dtype.kind == "i"
+    # Flipping the sign bit maps signed values onto uint64 in the same order.
+    sign_bit = np.uint64(1 << 63) if signed else np.uint64(0)
+    source = pixels.astype(np.uint64) ^ sign_bit
+    target = colors.astype(np.int64).astype(np.uint64) ^ sign_bit
+    up = target >= source
+    distance = np.where(up, target - source, source - target)
+    mantissa, exponent = np.frexp(np.asarray(weight, dtype=np.float64))
+    numerator = np.ldexp(mantissa, 53).astype(np.uint64)
+    # The product is below 2**117, so any shift of 117 or more gives 0. Clipping
+    # at 127 keeps every shift count below 64: NumPy shifts by 64 or more differ
+    # between platforms.
+    shift = np.clip(53 - exponent, 0, 127).astype(np.uint64)
+    low_half = np.uint64(0xFFFFFFFF)
+    a0, a1 = distance & low_half, distance >> np.uint64(32)
+    b0, b1 = numerator & low_half, numerator >> np.uint64(32)
+    product0 = a0 * b0
+    carry = a1 * b0 + (product0 >> np.uint64(32))
+    middle = a0 * b1 + (carry & low_half)
+    high = a1 * b1 + (carry >> np.uint64(32)) + (middle >> np.uint64(32))
+    low = (middle << np.uint64(32)) + (product0 & low_half)
+    below_64 = shift < 64
+    low_shift = np.where(below_64, shift, np.uint64(0))
+    high_shift = np.where(below_64, np.uint64(0), shift - np.uint64(64))
+    # A weight of at most 1 has an exponent of at most 1, so a shift below 64 is
+    # at least 52 and the left shift stays between 1 and 12.
+    left = np.where(below_64, np.uint64(64) - low_shift, np.uint64(1))
+    delta = np.where(below_64, (high << left) | (low >> low_shift), high >> high_shift)
+    moved = np.where(up, source + delta, source - delta) ^ sign_bit
+    return moved.view(np.int64) if signed else moved
 
 
 class HaloAnnotator(BaseAnnotator):
