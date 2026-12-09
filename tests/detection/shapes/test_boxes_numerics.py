@@ -208,6 +208,18 @@ class TestPadBoxes:
         with pytest.raises(OverflowError):
             pad_boxes(boxes, 10**400)
 
+    def test_cuts_off_halfway_above_largest_float64(self) -> None:
+        """The last integer that rounds to a finite float64 pads; the next raises."""
+        boxes = np.array([[0, 0, 0, 0]])
+        cutoff = 2**1024 - 2**970
+        largest = np.finfo(np.float64).max
+
+        result = pad_boxes(boxes, cutoff - 1)
+
+        np.testing.assert_array_equal(result, [[-largest, -largest, largest, largest]])
+        with pytest.raises(OverflowError):
+            pad_boxes(boxes, cutoff)
+
 
 def _move_offset(dtype: str, label: str) -> npt.NDArray[np.integer]:
     """Choose asymmetric offsets, reaching a compatible integer limit for maxima."""

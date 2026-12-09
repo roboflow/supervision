@@ -233,6 +233,8 @@ COCO polygon vertices are points on a continuous boundary. A square from `(1.65,
 
 Pass `mask_rasterizer="pycocotools"` to load polygons the way COCO does. This mode needs the optional extra: `pip install "supervision[coco]"`.
 
+<!--phmdoctest-skip-->
+
 ```python
 import supervision as sv
 
@@ -253,10 +255,23 @@ RLE masks decode identically in both modes, and `as_coco` export is unchanged. U
 
 If your dataset is not already split into train, test, and valid subsets, you can easily do so using the [`sv.DetectionDataset.split`](https://supervision.roboflow.com/latest/datasets/core/#supervision.dataset.core.DetectionDataset.split) method. We can split it as follows, ensuring a random shuffle of the data.
 
-```python
-import supervision as sv
+<!--phmdoctest-share-names-->
 
-ds = sv.DetectionDataset(...)
+```python
+from tempfile import TemporaryDirectory
+
+import supervision as sv
+from PIL import Image
+
+image_directory = TemporaryDirectory()
+image_paths = [f"{image_directory.name}/image_{i}.png" for i in range(1000)]
+for image_path in image_paths:
+    Image.new("RGB", (8, 8)).save(image_path)
+
+annotations = {path: sv.Detections.empty() for path in image_paths}
+ds = sv.DetectionDataset(
+    classes=["person"], images=image_paths, annotations=annotations
+)
 
 len(ds)
 # 1000
@@ -447,8 +462,6 @@ There are two ways to loop over a `sv.DetectionDataset`: using a direct [for loo
 ```python
 import supervision as sv
 
-ds = sv.DetectionDataset(...)
-
 # Option 1
 for image_path, image, annotations in ds:
     ...  # Process each image and its annotations
@@ -462,6 +475,8 @@ for idx in range(len(ds)):
 ## Visualize Dataset
 
 The Supervision library provides tools for easily visualizing your detection dataset. You can create a grid of annotated images to quickly inspect your data and labels. First, initialize the [`sv.BoxAnnotator`](https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.BoxAnnotator) and [`sv.LabelAnnotator`](https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.LabelAnnotator). Then, iterate through a subset of the dataset (e.g., the first 25 images), drawing bounding boxes and class labels on each image. Finally, combine the annotated images into a grid for display.
+
+<!--phmdoctest-skip-->
 
 ```python
 import supervision as sv
@@ -578,6 +593,8 @@ pip install albumentations
 
 Albumentations provides a flexible and powerful API for image augmentation. The core of the library is the [`Compose`](https://albumentations.ai/docs/api-reference/albumentations/core/composition/#Compose) class, which allows you to chain multiple image transformations together. Each transformation is defined using a dedicated class, such as [`HorizontalFlip`](https://albumentations.ai/docs/api-reference/albumentations/augmentations/geometric/flip/#HorizontalFlip), [`RandomBrightnessContrast`](https://albumentations.ai/docs/api-reference/albumentations/augmentations/pixel/transforms/#RandomBrightnessContrast), or [`Perspective`](https://albumentations.ai/docs/api-reference/albumentations/augmentations/geometric/transforms/#Perspective).
 
+<!--phmdoctest-skip-->
+
 ```python
 import albumentations as A
 
@@ -595,6 +612,8 @@ augmentation = A.Compose(
 ```
 
 The key is to set `format='pascal_voc'`, which corresponds to the `[x_min, y_min, x_max, y_max]` bounding box format used in Supervision.
+
+<!--phmdoctest-skip-->
 
 ```python
 import numpy as np

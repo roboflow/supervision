@@ -11,6 +11,7 @@ ______________________________________________________________________
 - Check whether the feature already exists under a different name.
 - Confirm alignment with `src/supervision/` architecture.
 - For pull request reviews, follow [.github/skills/code-review/SKILL.md](.github/skills/code-review/SKILL.md), whose rules decide what is reported and the outcome.
+- A review covers every change in the pull request: the whole diff from the merge base to the head, never only the latest commits. A review that ran on an earlier head no longer covers the pull request once later commits change code, tests, docs, or the changelog, including commits that answer review findings and merges that edit `docs/changelog.md`; before merging, review the whole diff again at the final head. Do not merge on a **Review incomplete** outcome, or while a **Must fix** or an unconfirmed finding from any reviewer, local or on GitHub, has neither a fix nor a reply. When an AI agent wrote the change, a different agent reviews it, for example Codex reviewing a change Claude implemented; the agent that wrote the code does not review it, and that includes a fix a reviewing agent writes for its own finding.
 
 ______________________________________________________________________
 
@@ -65,6 +66,8 @@ These supplement [CONTRIBUTING.md](.github/CONTRIBUTING.md) — covering gaps or
 
 **Readable argument lists**: do not put multi-branch conditional expressions inside function or constructor arguments. If an argument needs more than a simple `a if condition else b`, assign it to a named local variable before the call.
 
+**Keyword arguments in wrapped calls**: when formatting already spreads a call over several lines, prefer passing its arguments by keyword where the signature allows it, as long as that adds no lines.
+
 **Inline comments**: write code so the intent is clear from names, small helpers, and straightforward control flow. For non-trivial logic inside a function that still needs context, add concise inline comments explaining why the code exists, what invariant it protects, and how the tricky part works. Do not put comments before functions; use the function docstring instead. Do not comment obvious assignments, mechanical plumbing, lint-only changes, typing-only changes, or pure docs edits.
 
 **Naming**: follow [CONTRIBUTING.md §Naming](.github/CONTRIBUTING.md#naming). Drop only general-purpose words the module path already states; keep domain words and any name imported by another module explicit; never alias a module function inside a class; merge duplicate helpers.
@@ -74,7 +77,8 @@ These supplement [CONTRIBUTING.md](.github/CONTRIBUTING.md) — covering gaps or
 - Use `# doctest: +ELLIPSIS` for floats that vary by platform.
 - Seed any RNG before calling it.
 - Never assert `dict` or `set` iteration order.
-- No network or filesystem access outside `supervision/assets/`.
+- No network access. Read and write files only inside a `tempfile` directory or file, or `supervision/assets/`.
+- An example that needs no optional extra, external data, network or device must be a `pycon` doctest, not a `python` block ([CONTRIBUTING.md §Doctests](.github/CONTRIBUTING.md#doctests)).
 
 **⚠ Test structure** — agents frequently fail here; read [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#tests) carefully: AAA structure, class grouping (a class needs two or more tests; a lone test is a plain function), extend or parametrize an existing test before writing a new one, module-level imports unless the test depends on a local one, repeated case-building in a private helper or fixture, bare simple parametrized values, `pytest.param(..., id="semantic-slug")` for compound or unclear cases (never parallel `ids`), one-line docstring per test.
 
@@ -129,7 +133,7 @@ ______________________________________________________________________
 - Minimal implementation; type hints and Google docstrings with usage examples.
 - Tests covering new functionality and edge cases (see [CONTRIBUTING.md §Tests](.github/CONTRIBUTING.md#tests)).
 - Update docstrings and mkdocs entries as needed.
-- Add an entry under `## Unreleased` in [docs/changelog.md](docs/changelog.md) for every functional change or bug fix, including user-visible behavior changes. Skip changelog entries for lint-only, type-only, formatting-only, and pure documentation-only changes. Never write to the topic pages under `docs/changelog/`; only the release step does.
+- Add an entry under `## Unreleased` in [docs/changelog.md](docs/changelog.md) for every functional change or bug fix, including user-visible behavior changes. Skip changelog entries for lint-only, type-only, formatting-only, and pure documentation-only changes. A changed public parameter or return annotation, such as a return type widened to `Any`, is user-visible and needs an entry. Never write to the topic pages under `docs/changelog/`; only the release step does.
 - Start each entry with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**` or `**Datasets and metrics**`. The label decides which topic page the entry moves to at release.
 - If work has open PR, changelog entry must link that PR (`[#N](https://github.com/roboflow/supervision/pull/N)`), not source issue. PR link only, even if issue exists.
 
