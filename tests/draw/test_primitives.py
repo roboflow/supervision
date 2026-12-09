@@ -517,26 +517,25 @@ _POLYGON = np.array([[5, 5], [40, 8], [35, 40], [8, 30]])
 _RECT = Rect(x=10, y=10, width=20, height=20)
 
 
-def _renders_mirrored_text_reliably() -> bool:
+def _renders_negative_scale_text_reliably() -> bool:
     """Check, without drawing, whether negative-scale text renders deterministically.
 
     OpenCV 5.0's ``putText`` with a negative scale is not deterministic and can crash,
-    so it is never called to find out; OpenCV 5.1 and the NumPy backend are reliable.
+    so it is never called to find out; other OpenCV versions and the NumPy backend are
+    reliable.
     """
     if not cv2._IS_CV2_AVAILABLE:
         return True
     major, minor = (int(part) for part in sys.modules["cv2"].__version__.split(".")[:2])
-    return (major, minor) >= (5, 1)
+    return (major, minor) != (5, 0)
 
 
-def _opencv_mirrors_text_reliably() -> bool:
-    """Check whether OpenCV can render mirrored, negatively scaled text.
+def _opencv_mirrors_text() -> bool:
+    """Check whether OpenCV draws negatively scaled text mirrored; 5.0 is excluded.
 
-    OpenCV 5.0 can crash on negative scales. The NumPy backend draws unmirrored
-    text with its smallest font at negative scales. Mirroring requires OpenCV
-    5.1 or later.
+    The NumPy backend draws such text unmirrored with its smallest font instead.
     """
-    return cv2._IS_CV2_AVAILABLE and _renders_mirrored_text_reliably()
+    return cv2._IS_CV2_AVAILABLE and _renders_negative_scale_text_reliably()
 
 
 class TestDrawOnBgraScene:
@@ -785,23 +784,14 @@ class TestDrawOnBgraScene:
         np.testing.assert_array_equal(result, before)
 
     @pytest.mark.skipif(
-        not _opencv_mirrors_text_reliably(),
-        reason="Needs OpenCV 5.1 or later, which mirrors negatively scaled text.",
+        not _opencv_mirrors_text(),
+        reason="Needs OpenCV, other than 5.0, to mirror negatively scaled text.",
     )
     @pytest.mark.parametrize(
         ("text", "anchor", "text_scale"),
         [
             pytest.param("gjpqy", (80, 60), -0.5, id="descenders"),
-            pytest.param(
-                "Wg\nj",
-                (80, 60),
-                -1.0,
-                id="multiline",
-                marks=pytest.mark.skipif(
-                    not cv2._IS_CV2_AVAILABLE,
-                    reason="The NumPy text fallback's raqm layout rejects newlines.",
-                ),
-            ),
+            pytest.param("Wg\nj", (80, 60), -1.0, id="multiline"),
             pytest.param("gjpqy", (30, 30), -0.5, id="clipped-top-left"),
             pytest.param("gjpqy", (40, 8), -0.5, id="clipped-top"),
             pytest.param("gjpqy", (150, 110), -0.5, id="clipped-bottom-right"),
@@ -830,7 +820,7 @@ class TestDrawOnBgraScene:
         np.testing.assert_array_equal(result[..., :3], expected)
 
     @pytest.mark.skipif(
-        not _renders_mirrored_text_reliably(),
+        not _renders_negative_scale_text_reliably(),
         reason="OpenCV 5.0 renders negatively scaled text nondeterministically.",
     )
     def test_negative_scale_text_matches_bgr_on_opaque_scene(self) -> None:

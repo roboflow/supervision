@@ -339,26 +339,23 @@ class InferenceSlicer:
         Batch inference — pass multiple slices per callback call for GPU models
         that benefit from batched forward passes:
 
-        ```python
-        from supervision import _cv2 as cv2
-        import numpy as np
-        import supervision as sv
+        ```pycon
+        >>> import supervision as sv
+        >>> # Batch callback: receives list[np.ndarray], returns list[Detections]
+        >>> def batch_callback(tiles: list[np.ndarray]) -> list[sv.Detections]:
+        ...     # Run your model on the batch; return one Detections per tile.
+        ...     return [sv.Detections.empty() for _ in tiles]
+        >>> slicer = sv.InferenceSlicer(
+        ...     callback=batch_callback,
+        ...     slice_wh=640,
+        ...     overlap_wh=100,
+        ...     batch_size=8,
+        ...     thread_workers=1,  # recommended for GPU: batch not threads
+        ... )
+        >>> image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        >>> len(slicer(image))
+        0
 
-        # Batch callback: receives list[np.ndarray], returns list[Detections]
-        def batch_callback(tiles: list[np.ndarray]) -> list[sv.Detections]:
-            # Run your model on the batch; return one Detections per tile.
-            return [sv.Detections.empty() for _ in tiles]
-
-        slicer = sv.InferenceSlicer(
-            callback=batch_callback,
-            slice_wh=640,
-            overlap_wh=100,
-            batch_size=8,
-            thread_workers=1,  # recommended for GPU: batch not threads
-        )
-
-        image = cv2.imread("example.png")
-        detections = slicer(image)
         ```
     """
 
