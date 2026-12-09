@@ -1,11 +1,18 @@
 ---
 description: Release notes for datasets and metrics in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-06
+date_modified: 2026-12-09
 ---
 
 # Changelog: Datasets and metrics
 
 Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+
+### 0.33.1
+
+- **Changed**: `sv.DetectionDataset.from_yolo` warns when images such as `frame.jpg` and `frame.png` both load annotations from the same nonempty `frame.txt`. The warning names both images and the shared label file. The labels are still loaded for both images. An empty shared label file does not warn, and neither does a label file whose status cannot be read or whose inode is reported as `0`. ([#3124](https://github.com/roboflow/supervision/pull/3124), [#3205](https://github.com/roboflow/supervision/pull/3205))
+- **Fixed**: `sv.DetectionDataset.from_coco` now loads a COCO file in which two categories have the same name, giving each category its own class as `sv.DetectionDataset.from_yolo` already does. Loading raised `ValueError: Detections class_id must be a subset of source_to_target_mapping keys` when an annotation used the one listed first, and `sv.get_coco_class_index_mapping` returned a mapping with a class index missing. ([#3123](https://github.com/roboflow/supervision/pull/3123))
+- **Fixed**: YOLO dataset exports now write NumPy class names as plain YAML strings that safe loaders can read. The YAML writer also converts supported NumPy scalars and arrays, including zero-dimensional ones, to plain YAML values. A finite `np.longdouble` too large for a `float`, or a nonzero one too small for it, keeps its Python-specific tag rather than being written as infinity or zero. ([#3121](https://github.com/roboflow/supervision/pull/3121), [#3205](https://github.com/roboflow/supervision/pull/3205))
+- **Fixed**: `sv.metrics.Precision`, `sv.metrics.Recall` and `sv.metrics.F1Score` now size `float16` and `float32` boxes without `area` metadata from an area computed in float64, as `sv.metrics.MeanAveragePrecision` and `sv.metrics.MeanAverageRecall` already do. `supervision.metrics.utils.object_size.get_bbox_size_category` multiplied the width and height of floating-point boxes in their own dtype, so an area just below 32² or 96² could round up onto the threshold and put the box in the larger size bucket, for example a `float16` box of 32.03125 × 31.96875 pixels, and sufficiently large `float16` areas could overflow to infinity. ([#3125](https://github.com/roboflow/supervision/pull/3125))
 
 ### 0.33.0
 
