@@ -1,6 +1,7 @@
 import warnings
 from collections import defaultdict, deque
 from copy import deepcopy
+from operator import index
 from typing import Any
 
 import numpy as np
@@ -123,15 +124,15 @@ class DetectionsSmoother:
         Raises:
             ValueError: If `length` is not an integer at least 1.
         """
-        if (
-            isinstance(length, bool)
-            or not isinstance(length, (int, np.integer))
-            or length < 1
-        ):
+        if isinstance(length, bool) or not isinstance(length, (int, np.integer)):
             raise ValueError(
                 f"length must be a positive integer at least 1, got {length!r}."
             )
-        window_length = int(length)
+        window_length = index(length)
+        if window_length < 1:
+            raise ValueError(
+                f"length must be a positive integer at least 1, got {length!r}."
+            )
         self.tracks: defaultdict[int, deque[Detections | None]] = defaultdict(
             lambda: deque(maxlen=window_length)
         )

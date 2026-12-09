@@ -14,6 +14,14 @@ from supervision.detection.smoother import DetectionsSmoother
 from supervision.utils.internal import SupervisionWarnings
 
 
+class _IntegerWithDifferentConversion(int):
+    """Represent an integer whose int conversion differs from its index value."""
+
+    def __int__(self) -> int:
+        """Return a value different from the integer's underlying index."""
+        return 0
+
+
 def _track(x: float, confidence: float, tracker_id: int = 7) -> Detections:
     """Build one 10x10 tracked box whose left edge sits at `x`."""
     return Detections(
@@ -607,11 +615,20 @@ class TestDetectionsSmoother:
         with pytest.raises(ValueError, match="length must be a positive integer"):
             DetectionsSmoother(length=invalid_length)  # type: ignore[arg-type]
 
-    def test_numpy_integer_length_is_accepted(self) -> None:
-        """A positive NumPy integer sets the smoothing window length."""
-        smoother = DetectionsSmoother(length=np.int64(2))
-        smoother.update_with_detections(_track(0, 0.5))
+    @pytest.mark.parametrize(
+        "length",
+        [
+            pytest.param(np.int64(2), id="numpy-integer"),
+            pytest.param(_IntegerWithDifferentConversion(2), id="int-subclass"),
+        ],
+    )
+    def test_integer_length_is_accepted(self, length: int) -> None:
+        """A positive integer retains its index value as the history length."""
+        smoother = DetectionsSmoother(length=length)
 
+        result = smoother.update_with_detections(_track(0, 0.5))
+
+        assert len(result) == 1
         assert smoother.tracks[7].maxlen == 2
 
     def test_get_smoothed_detections_drops_class_id_when_tracks_disagree(
