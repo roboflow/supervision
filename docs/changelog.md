@@ -15,19 +15,49 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
+- **Masks and key points**: `sv.Detections.from_semantic_segmentation` now converts Pillow's `OSError` and `SyntaxError` during PNG pixel decoding to a descriptive `ValueError`. ([#3211](https://github.com/roboflow/supervision/pull/3211))
+
+- **Datasets and metrics**: `ClassificationDataset.as_folder_structure` requires class labels to be single path components, rejecting nested labels even when they remain within the output directory. It also rejects destinations that resolve outside the output directory, including paths redirected by symlinks. ([#3202](https://github.com/roboflow/supervision/pull/3202))
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
+
+- **Masks and key points**: `sv.VertexLabelAnnotator` draws labels for explicitly visible, nonzero key points near `[0, 0]`; the exact origin remains a missing key point marker. ([#3198](https://github.com/roboflow/supervision/pull/3198))
+
+- **Datasets and metrics**: `supervision.io.file.save_yaml_file` writes `tuple` values, including instances of `tuple` subclasses such as a `NamedTuple`, as plain YAML lists instead of `!!python/tuple` tags that `supervision.io.file.read_yaml_file` could not load. Shared references and cycles are preserved, while tuple mapping keys retain their Python-specific tags. ([#3199](https://github.com/roboflow/supervision/pull/3199))
+
+- **Masks and key points**: `sv.VertexLabelAnnotator` no longer labels key points at `[0, 0]`, the missing key point marker, when `visible` is set, for example with `key_points.visible = key_points.keypoint_confidence > 0.3`. It drew their labels in the top-left corner of the image, while `sv.VertexAnnotator` and `sv.EdgeAnnotator` already skipped these points. ([#3196](https://github.com/roboflow/supervision/pull/3196))
 
 - **Masks and key points**: `sv.EdgeAnnotator(edges=[])` now draws no edges. Only `edges=None` looks up a skeleton by vertex count, as documented, but an empty sequence was treated like `None`, so the annotator drew the full skeleton it found, for example the COCO skeleton for 17 key points. The dictionary form already drew nothing for a class mapped to an empty list. ([#3195](https://github.com/roboflow/supervision/pull/3195))
 
 - **Detections**: `sv.oriented_box_iou_batch` and `sv.mask_iou_batch`, including with `sv.CompactMask` inputs, now accept `overlap_metric` as a case-insensitive name such as `"ios"`, as `sv.box_iou_batch` and `Detections.with_nms` already do. Before, every string, even `"IOS"`, raised `ValueError: overlap_metric IOS is not supported, only 'IOU' and 'IOS' are supported`. An unknown name now raises the same `ValueError` as in `sv.box_iou_batch`. ([#3192](https://github.com/roboflow/supervision/pull/3192))
 
+- **Annotators**: `sv.RichLabelAnnotator` now draws the colors it was given on Pillow images in the `CMYK`, `YCbCr`, `LAB` and `HSV` modes, such as a CMYK JPEG opened with `Image.open`, as `sv.LabelAnnotator` already does. Before, Pillow read each RGB color as values of the scene's own color space, so on a CMYK image a red label with white text came out solid black, and on the other modes the labels took unrelated colors. ([#3215](https://github.com/roboflow/supervision/pull/3215))
+
 - **Detections**: `sv.InferenceSlicer` now filters detections without `class_id`, such as `sv.Detections.from_easyocr` results, class-agnostically with `NON_MAX_SUPPRESSION` or `NON_MAX_MERGE`. For nonempty detections, both filters still require `confidence`, and nonempty slices must consistently provide or omit `class_id`. Detections with `class_id` are still filtered per class. ([#3191](https://github.com/roboflow/supervision/pull/3191))
+
+- **Datasets and metrics**: `sv.DetectionDataset.as_labelme` and `sv.DetectionDataset.as_coco` now raise before writing any file, as `as_yolo` and `as_pascal_voc` already do. `as_labelme` copied every image before rejecting images that share a stem, such as `frame.jpg` and `frame.png`, which would write the same `.json` file, and `as_coco` copied every image before rejecting a `starting_image_id` or `starting_annotation_id` below 1, leaving a partial export behind. ([#3197](https://github.com/roboflow/supervision/pull/3197))
 
 - **Datasets and metrics**: `DetectionDataset.as_createml` and `DetectionDataset.as_labelme` no longer raise `ValueError` for an image without objects whose annotation has no `class_id`, such as `sv.Detections(xyxy=np.empty((0, 4)))`. The image is exported with no annotations, as `as_yolo`, `as_coco` and `as_pascal_voc` already do. Non-empty detections without `class_id` still raise. ([#3193](https://github.com/roboflow/supervision/pull/3193))
 
 - **Detections**: `sv.LineZone.in_count_per_class`, `sv.LineZone.out_count_per_class` and `sv.LineZone.class_id_to_name` now use plain `int` keys for class IDs, as documented and as `sv.PolygonZone` already does. The count dictionaries still use `None` for detections without a class ID. Previously, class ID keys were NumPy integers, so `json.dumps` of the counts raised `TypeError: keys must be str, int, float, bool or None, not int64`. ([#3194](https://github.com/roboflow/supervision/pull/3194))
 
 - **Detections**: Starting in `0.34.0`, `CompactMask` warns when a boolean row mask of the wrong length still selects rows, and will raise `IndexError` in `0.37.0`. Indexing `Detections` or `CompactMask` with a Python boolean, or `KeyPoints` rows with a boolean scalar or zero-dimensional boolean array, is deprecated in `0.34.0` and will raise `TypeError` in `0.37.0`. Use integer row indices or a one-dimensional mask with one boolean per row. ([#3221](https://github.com/roboflow/supervision/pull/3221))
+
+- **Detections**: `sv.polygon_to_mask`, `sv.Detections.from_inference` and `sv.Detections.from_sam3` now clip polygon coordinates to the signed 32-bit range. Previously a coordinate beyond it could give a wrong mask, or raise `OverflowError` in `from_sam3`. Non-finite vertices in `sv.polygon_to_mask` are deprecated in `0.34.0` and will raise `ValueError` in `0.37.0`. ([#3220](https://github.com/roboflow/supervision/pull/3220))
+
+- **Detections**: `sv.LineZone` now leaves out of its crossing counts and track history detections whose `tracker_id` is not a non-negative whole number that fits `int64`, as `sv.PolygonZone` does for its track state. Previously fractional IDs such as `3.2` and `3.7` shared one track and could count a false crossing, booleans were counted, and `NaN` raised `ValueError`. ([#3219](https://github.com/roboflow/supervision/pull/3219))
+
+- **Detections**: Qwen2.5-VL and Qwen3-VL skip boxes that overflow during coordinate scaling and retain the other detections. ([#3218](https://github.com/roboflow/supervision/pull/3218))
+
+- **Detections**: `sv.denormalize_boxes` now returns `float32` for `float16` input so large image dimensions can be scaled without overflowing `float16`. ([#3217](https://github.com/roboflow/supervision/pull/3217))
+
+- **Detections**: `sv.oriented_box_iou_batch` now computes overlap for large `float16` boxes without overflowing during coordinate subtraction. ([#3216](https://github.com/roboflow/supervision/pull/3216))
+
+- **Annotators**: When the effective color lookup is `sv.ColorLookup.TRACK`, a pending track (`tracker_id == -1`) now turns grey only in its main color. `sv.LabelAnnotator` and `sv.RichLabelAnnotator` draw its label text in `text_color`, and `sv.DotAnnotator` and `sv.TriangleAnnotator` draw its outline in `outline_color`; an empty secondary palette retains the grey fallback. Before, the text and outline turned grey too, so the label text vanished into its grey background and the outline into the grey shape. ([#3214](https://github.com/roboflow/supervision/pull/3214))
+
+- **Detections**: `sv.DetectionsSmoother` now validates `length` at initialization (rejecting booleans, non-integers, and values below `1` with `ValueError`) instead of silently dropping detections when `length=0` or failing lazily on the first update. Integer subclasses use their index value for the history length. `DetectionsSmoother.get_smoothed_detections` now drops `class_id` when any returned track has `class_id=None` (retaining class IDs when all tracks supply them) and keeps only `data` keys shared by all returned tracks so merging cached tracks with mismatched optional fields no longer raises `ValueError`. ([#3210](https://github.com/roboflow/supervision/pull/3210))
+
+- **Annotators**: `sv.LabelAnnotator` and `sv.RichLabelAnnotator` with `max_line_length` set now split a label into lines at the same line boundaries as `str.splitlines`, as they already did without it. A label ending in a newline no longer gets an extra blank line in its box, and a carriage return no longer stays inside a line as a raw character. ([#3200](https://github.com/roboflow/supervision/pull/3200))
 
 ## Releases
 

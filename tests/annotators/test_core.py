@@ -34,7 +34,11 @@ from supervision.annotators.core import (
     TriangleAnnotator,
     _heatmap_hsv_to_bgr_luts,
 )
-from supervision.annotators.utils import PENDING_TRACK_ID, ColorLookup
+from supervision.annotators.utils import (
+    PENDING_TRACK_COLOR,
+    PENDING_TRACK_ID,
+    ColorLookup,
+)
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.draw.color import Color, ColorPalette
@@ -847,6 +851,76 @@ class TestTraceAnnotatorEmptyDetections:
         assert np.array_equal(
             annotator.trace.get(tracker_id=1), np.array([[92.5, 2.5]])
         )
+
+
+@pytest.mark.parametrize(
+    "annotator_factory",
+    [
+        pytest.param(LabelAnnotator, id="label-text"),
+        pytest.param(RichLabelAnnotator, id="rich-label-text"),
+        pytest.param(partial(DotAnnotator, outline_thickness=2), id="dot-outline"),
+        pytest.param(
+            partial(TriangleAnnotator, outline_thickness=2), id="triangle-outline"
+        ),
+    ],
+)
+def test_pending_track_greys_only_the_main_color(
+    annotator_factory: Callable[..., Any], test_image: np.ndarray
+) -> None:
+    """A pending track keeps its label text and outline colors on the grey fill."""
+    detections = _create_detections(
+        xyxy=[[20, 40, 80, 90]], class_id=[0], tracker_id=[PENDING_TRACK_ID]
+    )
+    grey_annotator = annotator_factory(
+        color=PENDING_TRACK_COLOR, color_lookup=ColorLookup.INDEX
+    )
+    expected = grey_annotator.annotate(scene=test_image.copy(), detections=detections)
+    annotator = annotator_factory(color_lookup=ColorLookup.TRACK)
+
+    result = annotator.annotate(scene=test_image.copy(), detections=detections)
+
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize(
+    ("annotator_factory", "color_argument"),
+    [
+        pytest.param(LabelAnnotator, "text_color", id="label-text"),
+        pytest.param(RichLabelAnnotator, "text_color", id="rich-label-text"),
+        pytest.param(
+            partial(DotAnnotator, outline_thickness=2),
+            "outline_color",
+            id="dot-outline",
+        ),
+        pytest.param(
+            partial(TriangleAnnotator, outline_thickness=2),
+            "outline_color",
+            id="triangle-outline",
+        ),
+    ],
+)
+def test_pending_track_accepts_empty_secondary_palette(
+    annotator_factory: Callable[..., Any], color_argument: str, test_image: np.ndarray
+) -> None:
+    """An empty secondary palette retains the pending-track grey fallback."""
+    detections = _create_detections(
+        xyxy=[[20, 40, 80, 90]], class_id=[0], tracker_id=[PENDING_TRACK_ID]
+    )
+    expected_annotator = annotator_factory(
+        color=PENDING_TRACK_COLOR,
+        color_lookup=ColorLookup.INDEX,
+        **{color_argument: PENDING_TRACK_COLOR},
+    )
+    expected = expected_annotator.annotate(
+        scene=test_image.copy(), detections=detections
+    )
+    annotator = annotator_factory(
+        color_lookup=ColorLookup.TRACK, **{color_argument: ColorPalette(colors=[])}
+    )
+
+    result = annotator.annotate(scene=test_image.copy(), detections=detections)
+
+    np.testing.assert_array_equal(result, expected)
 
 
 class TestTraceAnnotatorPendingTracks:

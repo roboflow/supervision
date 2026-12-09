@@ -18,6 +18,7 @@ from supervision.detection.shapes.compact_mask import (
     _polygon_to_compact_mask,
 )
 from supervision.detection.shapes.converters import (
+    _INT32_LIMITS,
     _mask_to_rle_counts,
     polygon_to_mask,
     rle_to_mask,
@@ -570,19 +571,30 @@ def process_roboflow_result(
                     f"Polygon prediction of class {prediction['class']!r} has a "
                     "vertex that is not a finite number."
                 )
-            if compact_masks:
-                # Encodes the object's rounded vertex extent, not the frame.
+            # Vertices are sub-pixel floats; round them like the dataset loaders
+            # do, since truncating shifts the mask up and to the left by up to a
+            # pixel.
+            polygon = np.round(vertices)
+            # The compact encoder offsets vertices in int32, so oversized ones
+            # take the dense path, which clips them.
+            fits_int32 = np.all(
+                (polygon >= _INT32_LIMITS.min) & (polygon <= _INT32_LIMITS.max)
+            )
+            if compact_masks and fits_int32:
+                # Encodes the object's rounded vertex extent, not the frame. The
+                # dense branch below crops to the rasterized pixels instead.
                 compact_mask = _polygon_to_compact_mask(
                     vertices=vertices, resolution_wh=(image_width, image_height)
                 )
             else:
-                # Vertices are sub-pixel floats; round them like the dataset loaders
-                # do, since truncating shifts the mask up and to the left by up to a
-                # pixel.
-                polygon = np.round(vertices).astype(np.int32)
                 mask = polygon_to_mask(
                     polygon, resolution_wh=(image_width, image_height)
                 ).astype(bool)
+                if compact_masks:
+                    # Derive the crop from the rasterized pixels.
+                    compact_mask = CompactMask._from_dense_tight(
+                        mask[np.newaxis, ...], image_shape=(image_height, image_width)
+                    )
             xyxy_idx = len(xyxy)
             xyxy.append([x_min, y_min, x_max, y_max])
             class_id.append(prediction["class_id"])
@@ -759,6 +771,7 @@ def decode_semantic_label_map(
             with Image.open(io.BytesIO(png_bytes)) as image:
                 if image.format != "PNG":
                     raise ValueError(f"{field} must be a PNG image.")
+                image.load()
                 array = np.asarray(image)
                 if accept_one_bit:
                     # The PNG header (IHDR) stores bit depth and color type here.
@@ -772,7 +785,7 @@ def decode_semantic_label_map(
                             array = array.astype(np.uint8)
                         elif bit_depth in (2, 4):
                             array = array >> (8 - bit_depth)
-        except OSError as error:
+        except (OSError, SyntaxError) as error:
             raise ValueError(f"{field} is not a decodable PNG.") from error
     else:
         array = _to_numpy(payload)
