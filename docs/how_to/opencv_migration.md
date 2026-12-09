@@ -18,7 +18,7 @@ pip install supervision
 
 Import Matplotlib before the first text draw if its font configuration must apply.
 
-The fallback keeps Supervision's documented APIs operational. Some text and anti-aliased drawing pixels can differ from OpenCV, so use the same backend while validating image-level baselines. JPEG and WebP files written by either backend now use the same default quality settings (JPEG quality 95, lossless WebP); PNG and TIFF stay lossless in both backends, but their encoded bytes are not guaranteed to be identical between backends. Videos written with `sv.VideoSink` use OpenCV's encoder rate control in both backends, so `mp4v` and `MJPG` videos come out at about the same bit rate and quality, though their bytes differ. That also means larger files than the fallback wrote before, and `vp09` encodes several times slower; pass `codec="avc1"` to `sv.VideoSink` for smaller files. With a Pillow build that uses Raqm layout, the fallback raises `RuntimeError` for `sv.draw_text` text containing a newline.
+The fallback keeps Supervision's documented APIs operational. Some text and anti-aliased drawing pixels can differ from OpenCV, so use the same backend while validating image-level baselines. JPEG and WebP files written by either backend now use the same default quality settings (JPEG quality 95, lossless WebP); PNG and TIFF stay lossless in both backends, but their encoded bytes are not guaranteed to be identical between backends. Videos written with `sv.VideoSink` use OpenCV's encoder rate control in both backends, so `mp4v` and `MJPG` videos come out at about the same bit rate and quality, though their bytes differ. That also means larger files than the fallback wrote before, and `vp09` encodes several times slower; pass `codec="avc1"` to `sv.VideoSink` for smaller files. Without OpenCV, non-interlaced 16-bit color PNGs read with `cv2.IMREAD_UNCHANGED` (`-1`) keep full precision, with one exception: a long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels and width plus height above 16,385) decodes at 8 bits, because keeping 16 bits could take seconds per image, and transparency keyed to a 16-bit RGB value can be lost. OpenCV keeps 16 bits for such images with the same flag. The default color flag returns 8 bits with either backend. With a Pillow build that uses Raqm layout, the fallback raises `RuntimeError` for `sv.draw_text` text containing a newline.
 
 ## Prefer OpenCV behavior
 
@@ -49,6 +49,8 @@ It prints `fallback` without OpenCV and the OpenCV backend name when `cv2` is av
 ## Capture webcams yourself
 
 Supervision's video helpers support file paths through either backend. Live camera capture remains application-owned, so install your chosen OpenCV wheel if you use `cv2.VideoCapture(0)`:
+
+<!--phmdoctest-skip-->
 
 ```python
 import cv2

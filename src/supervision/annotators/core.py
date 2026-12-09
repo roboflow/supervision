@@ -54,6 +54,7 @@ from supervision.geometry.core import Point, Position, Rect
 from supervision.image.conversion import (
     _annotation_coverage_for,
     _ensure_cv2_image_for_numpy_writes,
+    _mark_annotation_coverage,
     ensure_cv2_image_for_class_method,
     ensure_pil_image_for_class_method,
 )
@@ -854,10 +855,12 @@ class MaskAnnotator(BaseAnnotator):
                 colored_mask, self.opacity, scene_roi, 1 - self.opacity, 0
             )
         scene_roi[:] = _keep_single_channel_axis(tmp, scene_roi)
-        if coverage is not None and self.opacity > 0:
+        if coverage is not None:
             assert mask_union is not None
             unchanged_color = colored_mask == scene_roi
-            coverage[y1:y2, x1:x2][mask_union & unchanged_color] = 255
+            _mark_annotation_coverage(
+                coverage[y1:y2, x1:x2], mask_union & unchanged_color, self.opacity
+            )
         return scene
 
 
@@ -1099,10 +1102,12 @@ class ColorAnnotator(BaseAnnotator):
             )
             if painted is not None:
                 painted[by1 - ry1 : by2 - ry1 + 1, bx1 - rx1 : bx2 - rx1 + 1] = True
-        if paint_coverage is not None and painted is not None and self.opacity > 0:
+        if paint_coverage is not None and painted is not None:
             unchanged_color = roi_with_boxes == scene_roi
-            paint_coverage[ry1 : ry2 + 1, rx1 : rx2 + 1][painted & unchanged_color] = (
-                255
+            _mark_annotation_coverage(
+                paint_coverage[ry1 : ry2 + 1, rx1 : rx2 + 1],
+                painted & unchanged_color,
+                self.opacity,
             )
 
         blended_roi = cv2.addWeighted(
@@ -1300,7 +1305,7 @@ class HaloAnnotator(BaseAnnotator):
             coverage = _annotation_coverage_for(scene)
             if coverage is not None:
                 same_color = color_strip == scene_strip
-                coverage[start:stop][(alpha > 0) & same_color] = 255
+                _mark_annotation_coverage(coverage[start:stop], same_color, alpha)
             scene[start:stop] = blended_strip
 
 
@@ -3278,9 +3283,11 @@ class HeatMapAnnotator(BaseAnnotator):
             overlay=heat_bgr_roi, roi=scene_roi
         )
         coverage = _annotation_coverage_for(scene)
-        if coverage is not None and self.opacity > 0:
+        if coverage is not None:
             same_color = heat_overlay_roi == scene_roi
-            coverage[hy1:hy2, hx1:hx2][mask2d_roi & same_color] = 255
+            _mark_annotation_coverage(
+                coverage[hy1:hy2, hx1:hx2], mask2d_roi & same_color, self.opacity
+            )
         # Blend only the active pixels in `mask2d_roi` (exact 1D addWeighted),
         # avoiding full-frame temporary allocations on both OpenCV and fallback.
         blended_pixels = cv2.addWeighted(
@@ -4150,9 +4157,7 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
         if not isinstance(scene, np.ndarray):
             return scene
         coverage = _annotation_coverage_for(scene)
-        painted = (
-            scene == self.color.b if coverage is not None and self.opacity > 0 else None
-        )
+        painted = scene == self.color.b if coverage is not None else None
         # OpenCV's `addWeighted` can only write into a C-ordered overlay, so use C
         # order with OpenCV even for a transposed or Fortran-ordered scene. The NumPy
         # backend blends faster when the overlay keeps the scene's own layout.
@@ -4191,7 +4196,7 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
 
         np.copyto(scene, colored_mask)
         if coverage is not None and painted is not None:
-            coverage[painted] = 255
+            _mark_annotation_coverage(coverage, painted, self.opacity)
         return scene
 
 
@@ -4320,9 +4325,11 @@ class ComparisonAnnotator:
         color_layer[mask_2] = _color_for_canvas(self.color_2.as_bgr(), scene)
 
         coverage = _annotation_coverage_for(scene)
-        if coverage is not None and self.opacity > 0:
+        if coverage is not None:
             union = mask_overlap | mask_1 | mask_2
-            coverage[union & (color_layer == scene)] = 255
+            _mark_annotation_coverage(
+                coverage, union & (color_layer == scene), self.opacity
+            )
 
         if _is_bgra(scene):
             union = mask_overlap | mask_1 | mask_2
