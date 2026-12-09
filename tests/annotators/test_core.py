@@ -530,6 +530,24 @@ class TestHaloAnnotator:
 
         assert np.array_equal(result, scene)
 
+    @pytest.mark.parametrize("opacity", [0.8, 1.5])
+    def test_64_bit_scene_matches_32_bit_for_small_values(self, opacity: float) -> None:
+        """Small int64 values blend exactly as int32, with opacity up to and above 1."""
+        mask = np.zeros((1, 100, 300), dtype=bool)
+        mask[0, 20:30, 20:30] = True
+        detections = Detections(
+            xyxy=np.array([[20, 20, 30, 30]], dtype=float),
+            mask=mask,
+            class_id=np.array([0]),
+        )
+        values = np.random.default_rng(0).integers(-1000, 1000, (100, 300, 3))
+        annotator = HaloAnnotator(opacity=opacity)
+
+        wide = annotator.annotate(values.astype(np.int64), detections)
+        narrow = annotator.annotate(values.astype(np.int32), detections)
+
+        assert np.array_equal(wide, narrow)
+
     @pytest.mark.parametrize("dtype", [np.int64, np.uint64, np.uint16])
     def test_full_weight_halo_reaches_color_at_dtype_max(
         self, dtype: npt.DTypeLike

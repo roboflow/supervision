@@ -1160,27 +1160,33 @@ def _blend_halo_pixels(
         # float64 holds every value of these dtypes, so clipping is exact.
         channels[halo] = np.clip(blended, limits.min, limits.max)
         return
-    # 64-bit values above 2**53 do not fit float64, so the change toward the
-    # color is computed exactly from each weight's integer ratio and truncated
-    # toward zero.
+    # 64-bit values above 2**53 do not fit float64, so for those the change toward
+    # the color is computed exactly from each weight's integer ratio and truncated
+    # toward zero. Values float64 holds exactly keep the float result, so they
+    # blend exactly as in the smaller integer dtypes.
     pixels = channels[halo]
     if np.all(weight <= 1):
-        channels[halo] = _shift_64_bit_toward(pixels, colors[halo], weight)
-        return
-    # A weight above 1 can move past the color and out of range, which the
-    # integer path below clips; it is rare, so it stays on Python integers.
-    exact = pixels.astype(object)
-    ratios = [float(w).as_integer_ratio() for w in weight[:, 0]]
-    numerators = np.array([n for n, _ in ratios], dtype=object)[:, np.newaxis]
-    denominators = np.array([d for _, d in ratios], dtype=object)[:, np.newaxis]
-    scaled = (colors[halo].astype(object) - exact) * numerators
-    truncate = np.vectorize(
-        lambda x, d: x // d if x >= 0 else -(-x // d), otypes=[object]
-    )
-    change = truncate(scaled, denominators)
-    channels[halo] = np.minimum(
-        np.maximum(exact + change, int(limits.min)), int(limits.max)
-    )
+        values = _shift_64_bit_toward(pixels, colors[halo], weight)
+    else:
+        # A weight above 1 can move past the color and out of range, which this
+        # path clips; it is rare, so it stays on Python integers.
+        exact = pixels.astype(object)
+        ratios = [float(w).as_integer_ratio() for w in weight[:, 0]]
+        numerators = np.array([n for n, _ in ratios], dtype=object)[:, np.newaxis]
+        denominators = np.array([d for _, d in ratios], dtype=object)[:, np.newaxis]
+        scaled = (colors[halo].astype(object) - exact) * numerators
+        truncate = np.vectorize(
+            lambda x, d: x // d if x >= 0 else -(-x // d), otypes=[object]
+        )
+        change = truncate(scaled, denominators)
+        values = np.minimum(
+            np.maximum(exact + change, int(limits.min)), int(limits.max)
+        ).astype(scene.dtype)
+    representable = (pixels >= -(2**53)) & (pixels <= 2**53)
+    values[representable] = np.clip(
+        blended[representable], limits.min, limits.max
+    ).astype(scene.dtype)
+    channels[halo] = values
 
 
 def _shift_64_bit_toward(
@@ -1231,7 +1237,8 @@ def _shift_64_bit_toward(
     # at least 52 and the left shift stays between 1 and 12.
     left = np.where(below_64, np.uint64(64) - low_shift, np.uint64(1))
     delta = np.where(below_64, (high << left) | (low >> low_shift), high >> high_shift)
-    moved = np.where(up, source + delta, source - delta) ^ sign_bit
+    moved: npt.NDArray[np.uint64] = np.where(up, source + delta, source - delta)
+    moved ^= sign_bit
     return moved.view(np.int64) if signed else moved
 
 
