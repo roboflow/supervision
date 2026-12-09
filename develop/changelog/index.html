@@ -3726,6 +3726,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Detections</strong>: <code>sv.InferenceSlicer</code> now filters detections without <code>class_id</code>, such as <code>sv.Detections.from_easyocr</code> results, class-agnostically with <code>NON_MAX_SUPPRESSION</code> or <code>NON_MAX_MERGE</code>. For nonempty detections, both filters still require <code>confidence</code>, and nonempty slices must consistently provide or omit <code>class_id</code>. Detections with <code>class_id</code> are still filtered per class. (<a href="https://github.com/roboflow/supervision/pull/3191">#3191</a>)</p>
 </li>
 <li>
+<p><strong>Datasets and metrics</strong>: <code>sv.DetectionDataset.as_labelme</code> and <code>sv.DetectionDataset.as_coco</code> now raise before writing any file, as <code>as_yolo</code> and <code>as_pascal_voc</code> already do. <code>as_labelme</code> copied every image before rejecting images that share a stem, such as <code>frame.jpg</code> and <code>frame.png</code>, which would write the same <code>.json</code> file, and <code>as_coco</code> copied every image before rejecting a <code>starting_image_id</code> or <code>starting_annotation_id</code> below 1, leaving a partial export behind. (<a href="https://github.com/roboflow/supervision/pull/3197">#3197</a>)</p>
+</li>
+<li>
 <p><strong>Datasets and metrics</strong>: <code>DetectionDataset.as_createml</code> and <code>DetectionDataset.as_labelme</code> no longer raise <code>ValueError</code> for an image without objects whose annotation has no <code>class_id</code>, such as <code>sv.Detections(xyxy=np.empty((0, 4)))</code>. The image is exported with no annotations, as <code>as_yolo</code>, <code>as_coco</code> and <code>as_pascal_voc</code> already do. Non-empty detections without <code>class_id</code> still raise. (<a href="https://github.com/roboflow/supervision/pull/3193">#3193</a>)</p>
 </li>
 <li>
@@ -3848,7 +3851,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 15:47:51 UTC">December 9, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 15:55:53 UTC">December 9, 2026</span>
   </span>
 
     
