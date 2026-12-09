@@ -1,11 +1,16 @@
 ---
 description: Release notes for masks and key points in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-06
+date_modified: 2026-12-09
 ---
 
 # Changelog: Masks and key points
 
 Masks, `CompactMask`, polygons, semantic segmentation and `KeyPoints`. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+
+### 0.33.1
+
+- **Fixed**: `resize_masks` computes downscaled dimensions with integer arithmetic, so an exactly whole-number size is no longer one pixel short and, when `max_dimension` is positive and the mask is larger than it, the longest axis reaches the limit. Each spatial axis retains at least one pixel. Masks smaller than or equal to the limit are returned unchanged. Masks with a zero-sized spatial axis now raise `ValueError`. ([#3167](https://github.com/roboflow/supervision/pull/3167))
+- **Fixed**: `sv.joint_angles` now measures key points whose `float64` coordinates are finite but so far apart that their difference overflows, instead of returning `NaN` with a `RuntimeWarning`. Coordinates beyond the `float64` range, possible with a wider `np.longdouble` array, are cast to `float64` first and are not covered by this fix. `sv.JointAngleAnnotator` skips a joint whose position is outside the 32-bit pixel range and still draws the others. `sv.JointAngleAnnotator` draws the plain number on OpenCV below 5, where the degree sign appeared as `??`. ([#3181](https://github.com/roboflow/supervision/pull/3181))
 
 ### 0.33.0
 

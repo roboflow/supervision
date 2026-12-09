@@ -904,23 +904,31 @@ class Detections:
                 direction is the native front axis; ordered width and height are
                 never canonicalized. Frozen capabilities are retained in
                 `metadata["class_heading"]`. Native validation requires an
-                explicit direction capability. An `oriented-object-detection`
-                response without `class_heading` or with a native validation
-                error is parsed as ordinary detections, without ordered corners
-                or headings. After a native validation error, predictions without
-                finite numbers in `x`, `y`, `width` and `height` take the bounds of
-                a readable `obb`, and predictions of a response without `image`
-                load without their masks. Both fallbacks are deprecated in `0.33.0`
-                and will be removed in `0.36.0`.
+                explicit direction capability. Values that native validation
+                rejects but `0.33.0` converted, such as numeric strings, booleans,
+                `decimal.Decimal` values, a nested `obb` or fractional tracker IDs,
+                are still parsed natively to the values `0.33.0` gave; they are
+                deprecated in `0.33.1` and will raise `ValueError` from `0.36.0`.
+                An `oriented-object-detection` response without `class_heading`,
+                or with any other native validation error, is parsed as ordinary
+                detections, without ordered corners or headings. After a native
+                validation error, predictions without finite numbers in `x`, `y`,
+                `width` and `height` take the bounds of a readable `obb`, and
+                predictions of a response without `image` load without their
+                masks. Both fallbacks are deprecated in `0.33.0` and will be
+                removed in `0.36.0`.
 
         Warns:
             SupervisionWarnings: If an `oriented-object-detection` response lacks
                 `class_heading` or fails native oriented-box validation. For a
                 validation failure, the warning includes the original error and
-                the response will raise `ValueError` from `0.36.0`.
-                When every native prediction carries `tracker_id`, the values must
-                be integral numbers within the int64 range. Native validation
-                rejects booleans, fractions and strings as tracker IDs.
+                the response will raise `ValueError` from `0.36.0`, also when its
+                deprecated values are still parsed natively.
+                When every native prediction carries `tracker_id`, native
+                validation requires integral numbers within the int64 range.
+                Integer strings, booleans and fractions as tracker IDs still parse
+                natively with that warning, fractions truncated toward zero as in
+                `0.33.0`.
 
         Example:
             ```python

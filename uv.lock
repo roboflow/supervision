@@ -4682,7 +4682,7 @@ wheels = [
 
 [[package]]
 name = "supervision"
-version = "0.33.0"
+version = "0.33.1"
 source = { editable = "." }
 dependencies = [
     { name = "av", version = "17.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -4803,7 +4803,7 @@ dev = [
     { name = "nbconvert", specifier = ">=7.14.2" },
     { name = "notebook", specifier = ">=6.5.3,<8" },
     { name = "packaging" },
-    { name = "phmdoctest", specifier = ">=1.4.0" },
+    { name = "phmdoctest", specifier = ">=1.4" },
     { name = "pre-commit", specifier = ">=3.8" },
     { name = "pycocotools", specifier = ">=2.0.11" },
     { name = "pytest", specifier = ">=7.2.2,<10" },
