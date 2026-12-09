@@ -1335,6 +1335,20 @@ class TestMeanAveragePrecisionOrientedBoxesCrowdBranch:
         # Assert
         np.testing.assert_allclose(iou, [[0.5, 1 / 3]])
 
+    def test_wide_float16_crowd_box_overlaps_identical_detection(self) -> None:
+        """A float16 crowd box wider than 65504 fully contains its own copy."""
+        # Arrange
+        corners = [[-60000, -60000], [60000, -60000], [60000, 60000], [-60000, 60000]]
+        boxes_true = np.array([corners], dtype=np.float16)
+
+        # Act
+        iou = mean_average_precision._oriented_box_iou_with_jaccard(
+            boxes_true, boxes_true.copy(), is_crowd=[True]
+        )
+
+        # Assert
+        np.testing.assert_array_equal(iou, [[1.0]])
+
     def test_axis_aligned_crowd_scores_match_pycocotools_boxes(self) -> None:
         """Axis-aligned oriented boxes with a crowd target score like COCO boxes."""
         # Arrange

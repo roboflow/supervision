@@ -483,6 +483,19 @@ class TestOrientedBoxIouBatch:
 
         assert iou[0, 0] == pytest.approx(1.0, abs=1e-3)
 
+    @pytest.mark.parametrize("copy_detection", [False, True])
+    def test_wide_float16_identical_boxes_score_one(self, copy_detection: bool) -> None:
+        """Identical float16 boxes fully overlap even if their span exceeds 65504."""
+        boxes = np.array(
+            [[[-60000, -60000], [60000, -60000], [60000, 60000], [-60000, 60000]]],
+            dtype=np.float16,
+        )
+        detection = boxes.copy() if copy_detection else boxes
+
+        iou = oriented_box_iou_batch(boxes, detection)
+
+        np.testing.assert_array_equal(iou, [[1.0]])
+
 
 class TestOrientedBoxNonMaxSuppression:
     """Tests for `_oriented_box_non_max_suppression`."""
