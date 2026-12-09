@@ -130,7 +130,8 @@ def _packet_timing(
     missing container duration does not change the result and the cost does not grow
     with resolution. The rate runs to the end of the last frame (see
     :func:`~supervision._cv2._video._timed_frame_rate`). Returns `None` when fewer than
-    two timed packets are found, or when the stream holds more than `max_packets`.
+    two timed packets are found, or when the stream holds more than `max_packets`
+    packets, timed or not.
     """
     import av
 
@@ -139,12 +140,14 @@ def _packet_timing(
         stream = container.streams.video[0]
         time_base = stream.time_base
         packets: list[tuple[int, int]] = []
-        for packet in container.demux(stream):
+        for seen, packet in enumerate(container.demux(stream), start=1):
+            # Skipped packets count toward the bound too, so a stream of untimed or
+            # empty packets cannot make a capped call read the whole file.
+            if max_packets is not None and seen > max_packets:
+                return None
             if packet.pts is None or packet.size <= 0:
                 continue
             packets.append((packet.pts, packet.duration or 0))
-            if max_packets is not None and len(packets) > max_packets:
-                return None
     finally:
         container.close()
     if len(packets) < 2 or time_base is None:

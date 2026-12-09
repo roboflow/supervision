@@ -163,10 +163,19 @@ class VideoInfo:
                         total_frames = round(total_frames * measured_fps / fps)
                     fps = measured_fps
         elif 0 < total_frames <= _MAX_SHORT_VIDEO_FRAMES:
-            # Counting the packets of a short video is cheap. A count that differs
-            # from the metadata means its rate was estimated, so use the timestamps;
-            # otherwise the metadata values are kept exactly.
-            timing = _packet_timing(video_path, max_packets=_MAX_SHORT_VIDEO_FRAMES)
+            # Counting a short video's packets is bounded by max_packets. A count
+            # that differs from the metadata means its rate was estimated, so use
+            # the timestamps; otherwise the metadata values are kept exactly.
+            import av
+
+            try:
+                timing = _packet_timing(video_path, max_packets=_MAX_SHORT_VIDEO_FRAMES)
+            except (av.FFmpegError, OSError, IndexError) as exc:
+                # PyAV may fail on a file OpenCV opened; keep the metadata then.
+                logger.warning(
+                    "Could not count video packets for %s: %s", video_path, exc
+                )
+                timing = None
             if timing is not None and timing[1] != total_frames:
                 fps, total_frames = timing
         video.release()

@@ -149,6 +149,27 @@ class TestVideoInfoFrameRate:
         assert video_info.fps == 25.0
         assert video_info.total_frames == 10
 
+    @pytest.mark.parametrize(
+        "error",
+        [av.FFmpegError(0, "demux failed"), OSError("gone"), IndexError("no stream")],
+    )
+    def test_short_video_keeps_metadata_when_packets_cannot_be_read(
+        self, tmp_path: Path, error: Exception
+    ) -> None:
+        """A packet-count failure on a short video keeps the metadata values."""
+        video_path = str(tmp_path / "short.mp4")
+        writer = cv2.VideoWriter(
+            video_path, cv2.VideoWriter_fourcc(*"mp4v"), 25, (64, 48)
+        )
+        for _ in range(10):
+            writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
+        writer.release()
+
+        with patch("supervision.video.info._packet_timing", side_effect=error):
+            video_info = VideoInfo.from_video_path(video_path)
+
+        assert (video_info.fps, video_info.total_frames) == (25.0, 10)
+
     def test_longer_audio_does_not_inflate_video_frame_count(
         self, tmp_path: Path
     ) -> None:

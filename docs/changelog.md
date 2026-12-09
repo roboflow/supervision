@@ -15,7 +15,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
-- **Video and utilities**: `sv.VideoInfo.from_video_path` now reports the real frame count and rate of short browser-recorded WebM files. With fewer than about 30 frames, FFmpeg guesses a plausible rate instead of exposing the 1 kHz timebase, so the existing check for rates above 240 fps never ran and the frame count was an estimate: a 4-frame recording with a pause reported 32 or 33 frames at 29.17 fps. For videos of up to 64 frames the video packets are now counted, without decoding, and when the count differs from the metadata both values come from the packet timestamps. Other files keep their metadata values. ([#PR](https://github.com/roboflow/supervision/pull/PR))
+- **Video and utilities**: `sv.VideoInfo.from_video_path` now reports the real frame count and rate of short browser-recorded WebM files. With fewer than about 30 frames, FFmpeg guesses a plausible rate instead of exposing the 1 kHz timebase, so the existing check for rates above 240 fps never ran and the frame count was an estimate: a 4-frame recording with a pause reported 32 or 33 frames at 29.17 fps. For videos reporting up to 64 frames, a margin over that estimate, the video packets are now counted, without decoding, and when the count differs from the metadata both values come from the packet timestamps. Other files keep their metadata values. ([#PR](https://github.com/roboflow/supervision/pull/PR))
 
 - **Masks and key points**: `sv.Detections.from_semantic_segmentation` now converts Pillow's `OSError` and `SyntaxError` during PNG pixel decoding to a descriptive `ValueError`. ([#3211](https://github.com/roboflow/supervision/pull/3211))
 
