@@ -1717,6 +1717,7 @@ class DotAnnotator(BaseAnnotator):
                     detection_idx=detection_idx,
                     color_lookup=self.color_lookup,
                     custom_color_lookup=custom_color_lookup,
+                    grey_pending_track=False,
                 )
                 yield (
                     region,
@@ -1993,6 +1994,7 @@ class LabelAnnotator(_BaseLabelAnnotator):
                 detections=detections,
                 detection_idx=idx,
                 color_lookup=color_lookup,
+                grey_pending_track=False,
             )
 
             box_xyxy = label_property[:4].astype(int)
@@ -2467,6 +2469,7 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
                 detections=detections,
                 detection_idx=idx,
                 color_lookup=color_lookup,
+                grey_pending_track=False,
             )
 
             box_xyxy = label_property[:4].astype(int)
@@ -3525,6 +3528,7 @@ class TriangleAnnotator(BaseAnnotator):
                     detection_idx=detection_idx,
                     color_lookup=self.color_lookup,
                     custom_color_lookup=custom_color_lookup,
+                    grey_pending_track=False,
                 )
                 yield (
                     region,

@@ -298,6 +298,8 @@ def _resolve_detection_color(
     detections: Detections,
     detection_idx: int,
     color_lookup: ColorLookup | npt.NDArray[np.int_] = ColorLookup.CLASS,
+    *,
+    grey_pending_track: bool = True,
 ) -> Color:
     """Resolve the color for a single detection.
 
@@ -308,6 +310,10 @@ def _resolve_detection_color(
         detection_idx: Index of the current detection.
         color_lookup: Strategy for mapping colors. Also accepts a custom
             ``np.ndarray`` of integer indices.
+        grey_pending_track: Draw a pending track (``tracker_id == -1``) in
+            ``PENDING_TRACK_COLOR`` under ``ColorLookup.TRACK``. Colors drawn on
+            top of that fill, such as label text and outlines, pass `False` to
+            retain their configured colors. Empty palettes still use grey.
 
     Returns:
         The resolved :class:`~supervision.draw.color.Color`.
@@ -321,6 +327,9 @@ def _resolve_detection_color(
         isinstance(color_lookup, ColorLookup)
         and color_lookup == ColorLookup.TRACK
         and idx == PENDING_TRACK_ID
+        and (
+            grey_pending_track or (isinstance(color, ColorPalette) and not color.colors)
+        )
     ):
         return PENDING_TRACK_COLOR
     return _get_color_by_index(color=color, idx=idx)
@@ -349,6 +358,8 @@ def _resolve_annotator_color(
     detection_idx: int,
     color_lookup: ColorLookup | npt.NDArray[np.int_],
     custom_color_lookup: ColorLookup | npt.NDArray[np.int_] | None,
+    *,
+    grey_pending_track: bool = True,
 ) -> Color:
     """Resolve a detection's color, letting a per-call lookup override the default.
 
@@ -365,6 +376,8 @@ def _resolve_annotator_color(
             `custom_color_lookup` is `None`.
         custom_color_lookup: Per-call lookup override, or `None` to keep
             `color_lookup`.
+        grey_pending_track: Draw a pending track in ``PENDING_TRACK_COLOR``, as
+            :func:`~supervision.annotators.utils._resolve_detection_color` does.
 
     Returns:
         The resolved color for `detection_idx`.
@@ -376,6 +389,7 @@ def _resolve_annotator_color(
         color_lookup=color_lookup
         if custom_color_lookup is None
         else custom_color_lookup,
+        grey_pending_track=grey_pending_track,
     )
 
 
