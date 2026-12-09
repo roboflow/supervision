@@ -636,14 +636,28 @@ def ensure_pil_image_for_class_method(
     """Decorates image processing functions that accept np.ndarray, converting `image`
     to PIL image, converts back when processing is complete.
 
-    Assumes the annotators modify the scene in-place.
+    Assumes the annotators modify the scene in-place. A palette scene (modes `P` and
+    `PA`) is annotated on an RGB copy, and the pixels that change are written back as
+    :func:`~supervision.image.conversion.ensure_cv2_image_for_class_method` writes
+    them: RGB palettes add drawn colors in opaque slots unused by untouched pixels;
+    RGBA palettes and colors without a free slot use the nearest opaque entry.
 
     Raises:
         TypeError: If `scene` is not a `numpy.ndarray` or `PIL.Image.Image`.
+        ValueError: If `scene` is a palette image whose palette is full and has no
+            opaque entry to draw with.
     """
 
     @functools.wraps(annotate_func)
     def wrapper(self: Any, scene: ImageType, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(scene, Image.Image) and scene.mode in ("P", "PA"):
+            # `ImageDraw` adds an RGB fill to a `P` palette, which fails once all
+            # 256 entries are in use, and rejects it on `PA` scenes.
+            original = pillow_to_cv2(scene)
+            canvas = annotate_func(self, cv2_to_pillow(original), *args, **kwargs)
+            _paste_annotated_pixels(scene, original, pillow_to_cv2(canvas))
+            return scene
+
         if isinstance(scene, np.ndarray):
             # A view without the singleton axis, so (H, W, 1) grayscale converts
             # like (H, W) and the result is still written into `scene`.

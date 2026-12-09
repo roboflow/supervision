@@ -2231,8 +2231,9 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
             text_color: The color to use for the text.
             font_path: Path to the font file (e.g., ".ttf" or ".otf")
                 to use for rendering text. If `None`, the default PIL font will be used.
-                With the `rtl` extra installed, Arabic and Hebrew lines in RGB or
-                RGBA images are drawn with `khatt`, using this font when supplied.
+                With the `rtl` extra installed, Arabic and Hebrew lines in RGB,
+                RGBA or palette (`P`, `PA`) images are drawn with `khatt`, using
+                this font when supplied.
                 Missing glyphs use Noto Naskh Arabic or Rubik (Hebrew). Other image
                 modes fall back to Pillow, which requires Raqm for shaping and may
                 not support every image mode.
@@ -2285,7 +2286,9 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
                 `ImageType` is a flexible type, accepting either `numpy.ndarray`
                 or `PIL.Image.Image`. Grayscale scenes, shaped `(H, W)` or
                 `(H, W, 1)` or given as a Pillow grayscale image (`1`, `L`, `LA`,
-                `La`, `I`, `F` or `I;16`), are supported.
+                `La`, `I`, `F` or `I;16`), are supported. Palette images (`P`,
+                `PA`) are drawn on an RGB copy whose changed pixels are written
+                back as palette indices.
             detections: Object detections to annotate.
             labels: Custom labels for each detection.
             custom_color_lookup: Custom color lookup array.

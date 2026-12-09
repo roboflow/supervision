@@ -2,7 +2,7 @@
 
 import importlib
 import sys
-from typing import Any, NoReturn, cast
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -366,6 +366,24 @@ class TestRichLabelAnnotator:
         assert result.mode == mode
         assert result.getpixel((21, 39)) == expected
 
+    @pytest.mark.parametrize("mode", ["P", "PA"])
+    def test_full_palette_scene_draws_label_background_in_nearest_entry(
+        self, mode: str
+    ) -> None:
+        """A palette whose every entry is in use draws the nearest opaque entry."""
+        detections = _create_detections(xyxy=[[20, 40, 90, 90]], class_id=[0])
+        annotator = RichLabelAnnotator(
+            color=Color.BLUE, text_position=Position.TOP_LEFT
+        )
+        gray_indices = np.resize(np.arange(256, dtype=np.uint8), (100, 100))
+        scene = Image.fromarray(gray_indices).convert(mode)
+
+        result = annotator.annotate(scene=scene, detections=detections, labels=["a"])
+
+        assert result is scene
+        assert result.mode == mode
+        assert result.convert("RGBA").getpixel((21, 39)) == (85, 85, 85, 255)
+
     def test_smart_position_spreads_boxes_once(
         self, monkeypatch: pytest.MonkeyPatch, test_image: np.ndarray
     ) -> None:
@@ -400,6 +418,7 @@ class TestRichLabelAnnotator:
 
         assert calls == 1
 
+    @pytest.mark.parametrize("mode", ["RGB", "P", "PA"])
     @pytest.mark.parametrize(
         ("label", "expected_khatt_calls"),
         [
@@ -414,6 +433,7 @@ class TestRichLabelAnnotator:
         test_image: np.ndarray,
         label: str,
         expected_khatt_calls: int,
+        mode: str,
     ) -> None:
         """Arabic and Hebrew lines are shaped by khatt; other lines stay with Pillow."""
         khatt = pytest.importorskip("khatt")
@@ -429,9 +449,10 @@ class TestRichLabelAnnotator:
 
         monkeypatch.setattr(khatt, "draw_text", recording_draw_text)
         detections = _create_detections(xyxy=[[10, 40, 90, 90]], class_id=[0])
+        scene = Image.fromarray(test_image).convert(mode)
 
         RichLabelAnnotator(font_size=16).annotate(
-            scene=test_image.copy(), detections=detections, labels=[label]
+            scene=scene, detections=detections, labels=[label]
         )
 
         assert drawn == [label] * expected_khatt_calls
@@ -467,28 +488,6 @@ class TestRichLabelAnnotator:
         ).annotate(scene=test_image.copy(), detections=detections, labels=["سيارة"])
 
         assert fonts == [resolved]
-
-    def test_right_to_left_labels_on_palette_images_stay_with_pillow(
-        self, monkeypatch: pytest.MonkeyPatch, test_image: np.ndarray
-    ) -> None:
-        """Palette scenes are measured and drawn by Pillow alone, so the two agree."""
-        khatt = pytest.importorskip("khatt")
-
-        def fail(*args: Any, **kwargs: Any) -> NoReturn:
-            """Fail when khatt is used."""
-            pytest.fail("khatt used on a palette image")
-
-        monkeypatch.setattr(khatt, "draw_text", fail)
-        monkeypatch.setattr(khatt, "text_bbox", fail)
-        detections = _create_detections(xyxy=[[10, 40, 90, 90]], class_id=[0])
-        scene = Image.fromarray(test_image).convert("P")
-
-        result = RichLabelAnnotator(font_size=16).annotate(
-            scene=scene, detections=detections, labels=["سيارة 0.92"]
-        )
-
-        assert isinstance(result, Image.Image)
-        assert result.mode == "P"
 
     @pytest.mark.parametrize(
         ("label", "max_line_length"),
@@ -536,15 +535,15 @@ class TestRichLabelAnnotator:
 
         assert not np.array_equal(test_image, result)
 
-    def test_palette_rtl_warns_when_raqm_is_unavailable(
+    def test_grayscale_rtl_warns_when_raqm_is_unavailable(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Warn when a palette image cannot use khatt or Pillow shaping."""
+        """Warn when a grayscale image cannot use khatt or Pillow shaping."""
         warnings_seen: list[str] = []
         monkeypatch.setattr(features, "check", lambda _: False)
         monkeypatch.setattr(annotators_core.logger, "warning", warnings_seen.append)
         annotators_core._warn_unshaped_rtl_text.cache_clear()
-        draw = ImageDraw.Draw(Image.new("P", (20, 20)))
+        draw = ImageDraw.Draw(Image.new("L", (20, 20)))
 
         RichLabelAnnotator()._rtl_engine(draw, "سيارة")
 
