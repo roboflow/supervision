@@ -14,6 +14,8 @@ With supervision, you can count the number of objects in a zone in an image or v
 
 To make it easier for you to follow our tutorial download the video we will use as an example. You can do this using the `supervision.assets` module:
 
+<!--phmdoctest-skip-->
+
 ```python
 from supervision.assets import download_assets, VideoAssets
 
@@ -26,6 +28,8 @@ First, we need to initialize a model. Let's use [RF-DETR](https://github.com/rob
 
 Create an RF-DETR model instance and download the source video. The model will process each frame during inference. A shared color palette ensures consistent zone coloring throughout the output video.
 
+<!--phmdoctest-skip-->
+
 ```python
 import numpy as np
 import supervision as sv
@@ -36,6 +40,14 @@ from supervision.assets import VideoAssets, download_assets
 model = RFDETRMedium()
 
 VIDEO = download_assets(VideoAssets.VEHICLES_2)
+```
+
+Pick the palette that colors each zone and its boxes:
+
+<!--phmdoctest-share-names-->
+
+```python
+import supervision as sv
 
 colors = sv.ColorPalette.DEFAULT
 ```
@@ -47,6 +59,8 @@ To count objects in a zone, you need to know the coordinates where you want to d
 You can calculate coordinates using the [PolygonZone web utility](https://roboflow.github.io/polygonzone/).
 
 To use the PolygonZone website, you will need to upload an image or frame from a video. You can retrieve a frame using this code:
+
+<!--phmdoctest-skip-->
 
 ```python
 generator = sv.get_video_frames_generator(VIDEO)
@@ -65,7 +79,11 @@ PolygonZone will give you NumPy arrays that you can use with supervision to coun
 
 Save the coordinates in an array:
 
+<!--phmdoctest-share-names-->
+
 ```python
+import numpy as np
+
 polygons = [
     np.array([[718, 595], [927, 592], [851, 1062], [42, 1059]]),
     np.array([[987, 595], [1199, 595], [1893, 1056], [1015, 1062]]),
@@ -79,6 +97,8 @@ With the coordinates of the zones to draw ready, we can set up our zones:
 Instantiate a `PolygonZone` for each polygon array, pairing it with a `PolygonZoneAnnotator` for visual overlay and a `BoxAnnotator` for drawing detection boxes. Each zone will later trigger on incoming detections to determine which objects fall inside its boundaries, enabling per-zone counting in the inference callback.
 
 ```python
+import supervision as sv
+
 zones = [sv.PolygonZone(polygon=polygon) for polygon in polygons]
 zone_annotators = [
     sv.PolygonZoneAnnotator(
@@ -104,6 +124,8 @@ box_annotators = [
 We can run inference on a video using the [sv.process_video](../utils/video.md#supervision.video.process.process_video) function. This function accepts a callback that runs inference on each frame and compiles the results into a video.
 
 Below, we can call our RF-DETR model, annotate predictions and zones, then save the results to a file called `result.mp4`.
+
+<!--phmdoctest-skip-->
 
 ```python
 def process_frame(frame: np.ndarray, i) -> np.ndarray:
@@ -132,6 +154,8 @@ Here is an example of inference run on the video:
 ## Follow a Moving Camera
 
 `PolygonZone` and `LineZone` assume a static camera: a zone drawn on one frame slides off its target when the camera pans or tilts. Pass a per-frame `coord_transform` to `trigger` to test detections in the coordinates of the frame the zone was drawn on. It can be any object with `abs_to_rel` and `rel_to_abs` (see [`sv.CoordinatesTransformation`](../utils/geometry.md#supervision.geometry.core.CoordinatesTransformation)), such as the transformations returned by the [`trackers`](https://trackers.roboflow.com/latest/) motion estimator, which are relative to the first frame it sees:
+
+<!--phmdoctest-skip-->
 
 ```python
 from trackers import MotionEstimator
