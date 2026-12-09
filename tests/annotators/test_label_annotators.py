@@ -125,6 +125,27 @@ class TestLabelAnnotator:
         assert np.max(text_rows) < np.max(background_rows)
 
     @pytest.mark.parametrize("annotator_class", [LabelAnnotator, RichLabelAnnotator])
+    @pytest.mark.parametrize("max_line_length", [None, 80])
+    def test_trailing_newline_adds_no_blank_line_to_background(
+        self,
+        annotator_class: type[LabelAnnotator | RichLabelAnnotator],
+        max_line_length: int | None,
+    ) -> None:
+        """A label ending in a newline is drawn like the same label without it."""
+        scene = np.zeros((200, 200, 3), dtype=np.uint8)
+        detections = _create_detections(xyxy=[[20, 100, 120, 140]], class_id=[0])
+        annotator = annotator_class(max_line_length=max_line_length)
+
+        expected = annotator.annotate(
+            scene=scene.copy(), detections=detections, labels=["car"]
+        )
+        result = annotator.annotate(
+            scene=scene.copy(), detections=detections, labels=["car\n"]
+        )
+
+        assert np.array_equal(result, expected)
+
+    @pytest.mark.parametrize("annotator_class", [LabelAnnotator, RichLabelAnnotator])
     def test_integer_zero_label_is_drawn_like_its_text(
         self, annotator_class: type[LabelAnnotator | RichLabelAnnotator]
     ) -> None:
