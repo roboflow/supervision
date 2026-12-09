@@ -37,6 +37,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.LineZone.in_count_per_class`, `sv.LineZone.out_count_per_class` and `sv.LineZone.class_id_to_name` now use plain `int` keys for class IDs, as documented and as `sv.PolygonZone` already does. The count dictionaries still use `None` for detections without a class ID. Previously, class ID keys were NumPy integers, so `json.dumps` of the counts raised `TypeError: keys must be str, int, float, bool or None, not int64`. ([#3194](https://github.com/roboflow/supervision/pull/3194))
 
+- **Detections**: `sv.DetectionsSmoother` now validates `length` at initialization (rejecting booleans, non-integers, and values below `1` with `ValueError`) instead of silently dropping detections when `length=0` or failing lazily on the first update. Integer subclasses use their index value for the history length. `DetectionsSmoother.get_smoothed_detections` now drops `class_id` when any returned track has `class_id=None` (retaining class IDs when all tracks supply them) and keeps only `data` keys shared by all returned tracks so merging cached tracks with mismatched optional fields no longer raises `ValueError`. ([#3210](https://github.com/roboflow/supervision/pull/3210))
+
 - **Annotators**: `sv.LabelAnnotator` and `sv.RichLabelAnnotator` with `max_line_length` set now split a label into lines at the same line boundaries as `str.splitlines`, as they already did without it. A label ending in a newline no longer gets an extra blank line in its box, and a carriage return no longer stays inside a line as a raw character. ([#3200](https://github.com/roboflow/supervision/pull/3200))
 
 ## Releases
