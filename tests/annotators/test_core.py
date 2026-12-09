@@ -548,6 +548,24 @@ class TestHaloAnnotator:
 
         assert np.array_equal(wide, narrow)
 
+    @pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+    def test_huge_opacity_saturates_64_bit_scene(self, dtype: npt.DTypeLike) -> None:
+        """An opacity far above 1 saturates 64-bit pixels without an invalid cast."""
+        mask = np.zeros((1, 100, 300), dtype=bool)
+        mask[0, 20:30, 20:30] = True
+        detections = Detections(
+            xyxy=np.array([[20, 20, 30, 30]], dtype=float),
+            mask=mask,
+            class_id=np.array([0]),
+        )
+
+        with np.errstate(invalid="raise"):
+            result = HaloAnnotator(opacity=1e20).annotate(
+                scene=np.zeros((100, 300, 3), dtype=dtype), detections=detections
+            )
+
+        assert result.max() == np.iinfo(dtype).max
+
     @pytest.mark.parametrize("dtype", [np.int64, np.uint64, np.uint16])
     def test_full_weight_halo_reaches_color_at_dtype_max(
         self, dtype: npt.DTypeLike

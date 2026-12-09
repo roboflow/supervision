@@ -1160,33 +1160,55 @@ def _blend_halo_pixels(
         # float64 holds every value of these dtypes, so clipping is exact.
         channels[halo] = np.clip(blended, limits.min, limits.max)
         return
-    # 64-bit values above 2**53 do not fit float64, so for those the change toward
-    # the color is computed exactly from each weight's integer ratio and truncated
-    # toward zero. Values float64 holds exactly keep the float result, so they
-    # blend exactly as in the smaller integer dtypes.
+    # float64 holds 64-bit integers only up to 2**53. Where both the pixel and
+    # its blend are within that, the float result is exact and matches the
+    # smaller integer dtypes; elsewhere the change toward the color is computed
+    # exactly from each weight's integer ratio and truncated toward zero.
     pixels = channels[halo]
-    if np.all(weight <= 1):
-        values = _shift_64_bit_toward(pixels, colors[halo], weight)
-    else:
-        # A weight above 1 can move past the color and out of range, which this
-        # path clips; it is rare, so it stays on Python integers.
-        exact = pixels.astype(object)
-        ratios = [float(w).as_integer_ratio() for w in weight[:, 0]]
-        numerators = np.array([n for n, _ in ratios], dtype=object)[:, np.newaxis]
-        denominators = np.array([d for _, d in ratios], dtype=object)[:, np.newaxis]
-        scaled = (colors[halo].astype(object) - exact) * numerators
-        truncate = np.vectorize(
-            lambda x, d: x // d if x >= 0 else -(-x // d), otypes=[object]
-        )
-        change = truncate(scaled, denominators)
-        values = np.minimum(
-            np.maximum(exact + change, int(limits.min)), int(limits.max)
-        ).astype(scene.dtype)
-    representable = (pixels >= -(2**53)) & (pixels <= 2**53)
-    values[representable] = np.clip(
-        blended[representable], limits.min, limits.max
+    float_exact = (np.abs(pixels.astype(np.float64)) <= 2**53) & (
+        np.abs(blended) <= 2**53
+    )
+    values = np.clip(
+        blended, limits.min, limits.max, where=float_exact, out=np.zeros_like(blended)
     ).astype(scene.dtype)
+    rows = ~float_exact.all(axis=1)
+    if rows.any():
+        values[rows] = np.where(
+            float_exact[rows],
+            values[rows],
+            _blend_64_bit_exactly(
+                pixels[rows], colors[halo][rows], weight[rows], limits
+            ),
+        )
     channels[halo] = values
+
+
+def _blend_64_bit_exactly(
+    pixels: npt.NDArray[Any],
+    colors: npt.NDArray[Any],
+    weight: "npt.NDArray[np.floating[Any]]",
+    limits: np.iinfo,
+) -> npt.NDArray[Any]:
+    """Blend 64-bit integer pixels toward colors exactly, truncating the change.
+
+    Weights up to 1 use :func:`~supervision.annotators.core._shift_64_bit_toward`.
+    A weight above 1 can move past the color and out of range, so that rare case
+    uses Python integers and clips to the dtype limits.
+    """
+    if np.all(weight <= 1):
+        return _shift_64_bit_toward(pixels, colors, weight)
+    exact = pixels.astype(object)
+    ratios = [float(w).as_integer_ratio() for w in weight[:, 0]]
+    numerators = np.array([n for n, _ in ratios], dtype=object)[:, np.newaxis]
+    denominators = np.array([d for _, d in ratios], dtype=object)[:, np.newaxis]
+    scaled = (colors.astype(object) - exact) * numerators
+    truncate = np.vectorize(
+        lambda x, d: x // d if x >= 0 else -(-x // d), otypes=[object]
+    )
+    change = truncate(scaled, denominators)
+    clipped = np.minimum(np.maximum(exact + change, int(limits.min)), int(limits.max))
+    result: npt.NDArray[Any] = np.asarray(clipped).astype(pixels.dtype)
+    return result
 
 
 def _shift_64_bit_toward(
