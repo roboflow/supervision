@@ -68,7 +68,7 @@ from supervision.image.ops import (
     _opacity_alpha,
     _overlay_image,
     _true_bounds,
-    _uint16_to_uint8_rounded,
+    _uint16_to_uint8_high_byte,
     crop_image,
     letterbox_image,
     scale_image,
@@ -148,7 +148,7 @@ def _load_icon_from_path(
     elif icon.dtype == np.uint16:
         # The overlay writes the icon into an 8-bit scene, where a 16-bit value wraps
         # modulo 256 and redraws a bright icon as a dark one; keep the high byte.
-        icon_array = _uint16_to_uint8_rounded(icon)
+        icon_array = _uint16_to_uint8_high_byte(icon)
     else:
         raise ValueError(
             f"Icon image ('{icon_path}') has an unsupported pixel type "

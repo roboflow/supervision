@@ -45,7 +45,7 @@ from supervision.image.ops import (
     _composite_over_bgra,
     _match_overlay_to_scene_channels,
     _true_bounds,
-    _uint16_to_uint8_rounded,
+    _uint16_to_uint8_high_byte,
 )
 from supervision.image.types import _is_bgra
 
@@ -1264,7 +1264,7 @@ def _load_overlay(image: str | _UInt8Image) -> _UInt8Image:
         if loaded_image.dtype == np.uint16:
             # IMREAD_UNCHANGED keeps a 16-bit PNG at 16 bits, which the blend into
             # the 8-bit scene saturates to 255; keep the high byte instead.
-            loaded_image = _uint16_to_uint8_rounded(loaded_image)
+            loaded_image = _uint16_to_uint8_high_byte(loaded_image)
         image_np = cast(npt.NDArray[np.uint8], loaded_image)
     else:
         image_np = image
