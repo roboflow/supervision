@@ -759,6 +759,7 @@ def decode_semantic_label_map(
             with Image.open(io.BytesIO(png_bytes)) as image:
                 if image.format != "PNG":
                     raise ValueError(f"{field} must be a PNG image.")
+                image.load()
                 array = np.asarray(image)
                 if accept_one_bit:
                     # The PNG header (IHDR) stores bit depth and color type here.
@@ -772,7 +773,7 @@ def decode_semantic_label_map(
                             array = array.astype(np.uint8)
                         elif bit_depth in (2, 4):
                             array = array >> (8 - bit_depth)
-        except OSError as error:
+        except (OSError, SyntaxError) as error:
             raise ValueError(f"{field} is not a decodable PNG.") from error
     else:
         array = _to_numpy(payload)
