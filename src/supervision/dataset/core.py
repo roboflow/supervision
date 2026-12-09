@@ -1573,10 +1573,11 @@ class DetectionDataset(BaseDataset):
             unchanged so chaining still composes.
 
         Raises:
-            ValueError: If two image paths share the same basename, or if
-                ``annotations_path`` is set and ``starting_image_id`` or
-                ``starting_annotation_id`` is below ``1``. Nothing is written
-                in that case.
+            ValueError: If two image paths have basenames that match
+                case-insensitively and an output path is set, or if
+                ``annotations_path`` is set and
+                ``starting_image_id`` or ``starting_annotation_id`` is below
+                ``1``. Nothing is written in that case.
 
         Example:
             ```pycon

@@ -981,6 +981,13 @@ def _validate_coco_starting_ids(
 
     Raises:
         ValueError: If either starting id is below 1.
+
+    Example:
+        ```pycon
+        >>> from supervision.dataset.formats.coco import _validate_coco_starting_ids
+        >>> _validate_coco_starting_ids(1, 1)
+
+        ```
     """
     if starting_image_id < 1 or starting_annotation_id < 1:
         raise ValueError(
