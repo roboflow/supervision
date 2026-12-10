@@ -130,7 +130,10 @@ def _packet_timing(
 
     Only the video stream is demuxed, without decoding, so a longer audio track or a
     missing container duration does not change the result and the cost does not grow
-    with resolution. The rate runs to the end of the last frame (see
+    with resolution. A VP8 packet whose frame header clears the show-frame bit
+    (RFC 6386, section 9.1) is decoded but never displayed, so it is not counted;
+    other codecs in these containers store one displayed frame per packet. The rate
+    runs to the end of the last frame (see
     :func:`~supervision._cv2._video._timed_frame_rate`). Returns `None` when fewer than
     two timed packets are found, when the stream holds more than `max_packets`
     packets with data, timed or not, or when `container_formats` is given and the
@@ -167,6 +170,7 @@ def _packet_timing(
             return None
         stream = container.streams.video[0]
         time_base = stream.time_base
+        is_vp8 = stream.codec_context.name == "vp8"
         packets: list[tuple[int, int]] = []
         with_data = 0
         for packet in container.demux(stream):
@@ -178,6 +182,10 @@ def _packet_timing(
             with_data += 1
             if max_packets is not None and with_data > max_packets:
                 return None
+            # Bit 4 of a VP8 frame tag is show_frame; a hidden frame such as an
+            # alternate reference only updates the decoder and is never displayed.
+            if is_vp8 and not memoryview(packet)[0] & 0x10:
+                continue
             if packet.pts is not None:
                 packets.append((packet.pts, packet.duration or 0))
     finally:
