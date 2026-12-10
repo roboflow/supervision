@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import logging
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
@@ -16,6 +15,7 @@ from supervision.config import (
     KEYPOINT_COVARIANCE_DATA_FIELD,
 )
 from supervision.detection._data import (
+    as_array_unless_ragged,
     get_data_item,
     is_data_equal,
     merge_data,
@@ -1591,10 +1591,8 @@ class KeyPoints:
             raise TypeError("Value must be a np.ndarray or a list")
 
         if isinstance(value, list):
-            # NumPy 1.24+ raises for entries of different shapes; keep that list,
-            # as the constructor does.
-            with contextlib.suppress(ValueError):
-                value = np.array(value)
+            # Keep a list of entries with different shapes, as the constructor does.
+            value = as_array_unless_ragged(value)
 
         _validate_data({key: value}, len(self))
         self.data[key] = value

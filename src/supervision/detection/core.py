@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -18,6 +17,7 @@ from supervision.config import (
     ORIENTED_BOX_COORDINATES,
 )
 from supervision.detection._data import (
+    as_array_unless_ragged,
     get_data_item,
     is_data_equal,
     is_metadata_equal,
@@ -2691,8 +2691,7 @@ class Detections:
                     continue
                 if key in array_keys:
                     # Ragged lists must reach merge_data without forced conversion.
-                    with contextlib.suppress(ValueError):
-                        value = np.asarray(value)
+                    value = as_array_unless_ragged(value)
                 aligned_detections.data[key] = value
             if oriented_shape is not None:
                 corners = np.asarray(item.data[ORIENTED_BOX_COORDINATES])
@@ -3097,10 +3096,9 @@ class Detections:
             raise TypeError("Value must be a np.ndarray or a list")
 
         if isinstance(value, list):
-            # NumPy 1.24+ raises for items of different shapes, such as polygons
-            # with different vertex counts; keep that list, as the constructor does.
-            with contextlib.suppress(ValueError):
-                value = np.array(value)
+            # Keep a list of items with different shapes, such as polygons with
+            # different vertex counts, as the constructor does.
+            value = as_array_unless_ragged(value)
 
         _validate_data({key: value}, len(self))
         self.data[key] = value

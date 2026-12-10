@@ -1,4 +1,5 @@
 import logging
+import warnings
 from itertools import chain
 from typing import Any, cast
 
@@ -8,6 +9,28 @@ import numpy.typing as npt
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
 
 logger = logging.getLogger(__name__)
+
+# NumPy before 1.24 builds an object array from items of different shapes and
+# only warns, while later versions raise ValueError. np.exceptions is 1.25+.
+_RaggedArrayWarning = getattr(np, "exceptions", np).VisibleDeprecationWarning
+
+
+def as_array_unless_ragged(value: Any) -> Any:
+    """Converts a value to an array unless NumPy cannot stack its items.
+
+    Args:
+        value: A list or an array.
+
+    Returns:
+        The value as an array, or the value unchanged when its items have
+            different shapes, such as polygons with different vertex counts.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", _RaggedArrayWarning)
+        try:
+            return np.asarray(value)
+        except (ValueError, _RaggedArrayWarning):
+            return value
 
 
 def is_data_equal(
