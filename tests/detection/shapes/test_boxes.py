@@ -1012,6 +1012,14 @@ class TestSpreadOutBoxes:
         assert result[1, 0] > xyxy[0, 2]
         assert result[1, 2] <= 640
 
+    def test_float16_boxes_remain_inside_frame(self) -> None:
+        """Float16 padding does not move frame-edge boxes outside the frame."""
+        xyxy = np.array([[2000, 10, 2050, 30]] * 2, dtype=np.float16)
+
+        result = spread_out_boxes(xyxy, max_iterations=1, resolution_wh=(2050, 480))
+
+        assert np.all(result[:, 2] <= 2050)
+
 
 class TestScaleBoxesWideFloatingSpans:
     """Scaling finite corners must not overflow an intermediate box width."""

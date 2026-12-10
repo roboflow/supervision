@@ -785,10 +785,11 @@ def spread_out_boxes(
         xyxy: Numpy array of shape (N, 4) where N is the number of boxes.
         max_iterations: Maximum number of iterations to run the algorithm for.
         resolution_wh: Optional `(width, height)` of the frame. When given, each
-            push is limited so that a box inside the frame stays inside it: a box
-            against an edge stays there while the boxes overlapping it move away.
-            A box larger than the frame is held at the left or top edge instead,
-            as in :func:`~supervision.annotators.utils.snap_boxes`.
+            push is limited by the frame, subject to coordinate precision. Boxes can
+            remain overlapping when their calculated pushes are blocked by frame edges.
+            During a push, an oversized box is aligned to the left or top edge.
+            Non-empty floating-point inputs narrower than float64 are promoted to
+            float64.
 
     Example:
         ```pycon
@@ -809,6 +810,10 @@ def spread_out_boxes(
     """
     if len(xyxy) == 0:
         return xyxy
+
+    if resolution_wh is not None and np.issubdtype(xyxy.dtype, np.floating):
+        # Keep padding and movement precise enough for ordinary frame coordinates.
+        xyxy = xyxy.astype(np.result_type(xyxy.dtype, np.float64), copy=False)
 
     xyxy_padded = cast(npt.NDArray[Any], pad_boxes(xyxy, px=1))
     for _ in range(max_iterations):
