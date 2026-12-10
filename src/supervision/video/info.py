@@ -14,7 +14,7 @@ import os
 from dataclasses import dataclass
 
 from supervision import _cv2 as cv2
-from supervision._cv2._video import _packet_timing, _timed_frame_rate
+from supervision._cv2._video import _timed_frame_rate
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
@@ -53,28 +53,43 @@ def _measure_fps(video: cv2.VideoCapture) -> float | None:
     return (len(timestamps_ms) - 1) * 1000.0 / span_ms
 
 
-def _video_timing(video_path: str) -> tuple[float, int] | None:
-    """Measure average video frame rate and count from decoded frame timestamps."""
+def _video_timing(
+    video_path: str,
+    max_packets: int | None = None,
+    container_formats: frozenset[str] | None = None,
+) -> tuple[float, int] | None:
+    """Measure decoded frame timing with optional packet and container limits."""
     import av
 
     try:
         with av.open(video_path) as container:
+            if container_formats is not None and not (
+                set(container.format.name.split(",")) & container_formats
+            ):
+                return None
             count = 0
             timestamp_count = 0
             first_time = None
             last_time = None
             last_duration = 0.0
             last_interval = 0.0
-            for frame in container.decode(video=0):
-                count += 1
-                if frame.time is not None:
-                    timestamp_count += 1
-                    if first_time is None:
-                        first_time = frame.time
-                    if last_time is not None:
-                        last_interval = frame.time - last_time
-                    last_time = frame.time
-                    last_duration = float(frame.duration * frame.time_base)
+            packet_count = 0
+            for packet in container.demux(video=0):
+                # Decode the flush packet too, so delayed frames are included.
+                if packet.size:
+                    packet_count += 1
+                    if max_packets is not None and packet_count > max_packets:
+                        return None
+                for frame in packet.decode():
+                    count += 1
+                    if frame.time is not None:
+                        timestamp_count += 1
+                        if first_time is None:
+                            first_time = frame.time
+                        if last_time is not None:
+                            last_interval = frame.time - last_time
+                        last_time = frame.time
+                        last_duration = float(frame.duration * frame.time_base)
     except (av.FFmpegError, OSError) as exc:
         logger.warning("Could not measure video timing for %s: %s", video_path, exc)
         return None
@@ -168,12 +183,12 @@ class VideoInfo:
                     fps = measured_fps
         elif 0 < total_frames <= _MAX_SHORT_VIDEO_FRAMES and os.path.isfile(video_path):
             # Only local files are reopened, so a stream or URL is not fetched twice.
-            # A packet count that differs from the metadata means its rate was
-            # estimated, so use the timestamps; otherwise keep the metadata exactly.
+            # Compare displayed frames with the estimate: encoded packets may be
+            # invisible or contain multiple frames, so packet counts are not enough.
             import av
 
             try:
-                timing = _packet_timing(
+                timing = _video_timing(
                     video_path,
                     max_packets=_MAX_SHORT_VIDEO_FRAMES,
                     container_formats=_UNCOUNTED_CONTAINER_FORMATS,
@@ -181,7 +196,7 @@ class VideoInfo:
             except (av.FFmpegError, OSError, IndexError) as exc:
                 # PyAV may fail on a file OpenCV opened; keep the metadata then.
                 logger.warning(
-                    "Could not count video packets for %s: %s", video_path, exc
+                    "Could not measure video timing for %s: %s", video_path, exc
                 )
                 timing = None
             # A crafted file can space its packets 1 ms apart; such a rate is no
