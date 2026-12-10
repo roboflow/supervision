@@ -7,6 +7,7 @@ from unittest import mock
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from supervision import (
     CompactMask,
@@ -1365,6 +1366,22 @@ def test_line_zone_class_flicker_keeps_crossing_counts_continuous() -> None:
     assert set(line_zone.crossing_state_history) == {0}
 
 
+def test_line_zone_per_class_keys_are_plain_ints() -> None:
+    """Per-class counts and class names are keyed by `int`, not NumPy scalars."""
+    line_zone = LineZone(start=Point(0, 0), end=Point(10, 0))
+    for xyxy in [[4, 4, 6, 6], [4, -6, 6, -4], [4, 4, 6, 6]]:
+        detections = _create_detections(xyxy=[xyxy], tracker_id=[0], class_id=[3])
+        line_zone.trigger(detections)
+
+    keys = [
+        *line_zone.in_count_per_class,
+        *line_zone.out_count_per_class,
+        *line_zone.class_id_to_name,
+    ]
+
+    assert [type(key) for key in keys] == [int, int, int]
+
+
 def test_line_zone_counts_class_names_without_class_id() -> None:
     """Detections with class names but no class ids are counted under `None`."""
     line_zone = LineZone(start=Point(0, 0), end=Point(0, 10))
@@ -1375,6 +1392,25 @@ def test_line_zone_counts_class_names_without_class_id() -> None:
         line_zone.trigger(detections)
 
     assert line_zone.out_count_per_class == {None: 1}
+
+
+def test_line_zone_annotator_draws_in_text_with_line_break() -> None:
+    """A newline in custom_in_text is drawn without raising."""
+    line_zone = LineZone(start=Point(10, 100), end=Point(190, 100))
+    frame = np.zeros((200, 200, 3), dtype=np.uint8)
+    annotator = LineZoneAnnotator(
+        custom_in_text="in\nx",
+        display_out_count=False,
+        display_text_box=False,
+        color=Color.BLACK,
+        text_color=Color.WHITE,
+    )
+
+    result = annotator.annotate(frame=frame.copy(), line_counter=line_zone)
+
+    assert result.shape == frame.shape
+    rows = np.flatnonzero(np.any(result[:, 40:160], axis=(1, 2)))
+    assert np.count_nonzero(np.diff(rows) > 1) == 1
 
 
 def test_line_zone_annotator_multiclass_supports_none_class_id() -> None:
@@ -1479,6 +1515,79 @@ class TestLineZoneAnnotatorOrientedLabel:
             line_angle_degrees=line_angle_degrees,
         )
 
+    @pytest.mark.parametrize("line_count", [2, 8])
+    def test_multiline_label_keeps_each_line(self, line_count: int) -> None:
+        """Keep every text line inside the oriented label canvas."""
+        text = "\n".join(["X"] * line_count)
+
+        label = LineZoneAnnotator._make_label_image(
+            text,
+            text_scale=1.0,
+            text_thickness=1,
+            text_padding=0,
+            text_color=Color.WHITE,
+            text_box_show=False,
+            text_box_color=Color.BLACK,
+            line_angle_degrees=0,
+        )
+
+        rows = np.flatnonzero(np.any(label[..., 3], axis=1))
+        assert np.count_nonzero(np.diff(rows) > 1) + 1 == line_count
+
+    def test_rotated_multiline_label_keeps_glyph_pixels(self) -> None:
+        """Keep the rotated glyph coverage inside the oriented canvas."""
+        text = "\n".join(["XXXXXXXX"] * 4)
+        options = dict(
+            text_scale=1.0,
+            text_thickness=1,
+            text_padding=0,
+            text_color=Color.WHITE,
+            text_box_show=False,
+            text_box_color=Color.BLACK,
+        )
+        upright = LineZoneAnnotator._make_label_image(
+            text, line_angle_degrees=0, **options
+        )
+        expected = np.asarray(
+            Image.fromarray(upright).rotate(
+                -45, resample=Image.Resampling.BILINEAR, expand=True
+            )
+        )
+
+        rotated = LineZoneAnnotator._make_label_image(
+            text, line_angle_degrees=45, **options
+        )
+
+        assert rotated[..., 3].sum() >= 0.99 * expected[..., 3].sum()
+
+    @pytest.mark.parametrize("is_mapped", [False, True])
+    def test_multiline_label_stays_near_line_at_frame_edge(
+        self, is_mapped: bool
+    ) -> None:
+        """Keep the first line near its anchor when the canvas exceeds the frame."""
+        annotator = LineZoneAnnotator(
+            text_scale=1.0,
+            text_padding=0,
+            text_offset=0,
+            display_text_box=False,
+            text_color=Color.WHITE,
+        )
+        frame = np.zeros((500, 500, 3), dtype=np.uint8)
+        vector = Vector(start=Point(10, 40), end=Point(90, 40))
+
+        result = annotator._draw_oriented_label(
+            frame,
+            vector,
+            0,
+            "\n".join(["X"] * 8),
+            is_in_count=True,
+            is_mapped=is_mapped,
+        )
+
+        rows, columns = np.nonzero(np.any(result, axis=2))
+        assert rows.min() < 40
+        assert columns.min() < 50
+
     def test_annotate_draws_labels_for_right_to_left_line(self) -> None:
         """Draw both counts on a line drawn right to left without raising."""
         line_zone = LineZone(start=Point(170, 100), end=Point(30, 100))
@@ -1551,6 +1660,18 @@ class TestLineZoneUnconfirmedTracks:
     so several distinct objects can share that placeholder id in the same frame.
     Regression tests for #2578.
     """
+
+    def test_fractional_ids_leave_no_crossing_state(self) -> None:
+        """Fractional IDs sharing a truncated key neither start nor count a track."""
+        zone = LineZone(start=Point(0, 100), end=Point(200, 100))
+        above = np.array([[10, 50, 20, 60], [50, 50, 60, 60]], dtype=float)
+        below = above + np.array([0, 100, 0, 100])
+        tracker_id = np.array([3.2, 3.7])
+
+        zone.trigger(Detections(xyxy=above, tracker_id=tracker_id))
+        zone.trigger(Detections(xyxy=below, tracker_id=tracker_id))
+
+        assert (zone.in_count, zone.out_count) == (0, 0)
 
     def test_ignores_unconfirmed_objects_trade_sides(self) -> None:
         """Two -1 objects swapping sides every frame produce no crossings."""

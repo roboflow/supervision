@@ -1,6 +1,6 @@
 ---
 description: Unreleased changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-09
+date_modified: 2026-12-10
 ---
 
 # Changelog
@@ -19,6 +19,18 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.Detections.from_vlm` with `sv.VLM.FLORENCE_2` now rounds polygon vertices to the nearest pixel for `<REFERRING_EXPRESSION_SEGMENTATION>` and `<REGION_TO_SEGMENTATION>`, as `sv.Detections.from_inference` already does. The post-processing of the `microsoft/Florence-2-*` checkpoints, loaded with `trust_remote_code=True`, returns polygon vertices as floats, usually between whole pixels, and casting them to `int` truncated them instead, which moved every vertex that rounds up one pixel up or to the left, in both the mask and the box: a square with corners at 2.6 and 7.6 now fills rows and columns 3-8 instead of 2-7, and its box is `[3, 3, 8, 8]` instead of `[2, 2, 7, 7]`. Integer vertices, such as those from the Florence-2 processor built into `transformers`, are unchanged. ([#3238](https://github.com/roboflow/supervision/pull/3238))
+
+- **Annotators**: `sv.LabelAnnotator` and `sv.RichLabelAnnotator` with `smart_position=True` now spread labels within the frame. Before, the labels were spread apart without regard to the frame and then shifted back into it, so a label pushed past a frame edge could land on top of its neighbor again: for detections `[5, 10, 105, 200]` and `[30, 15, 130, 210]` near the top-left corner of a 640x480 frame, labelled `person 0.91` and `person 0.88`, the second label hid the end of the first. Now pushes are limited by the frame, although labels can remain overlapping when their calculated pushes are blocked by frame edges. Labels that spreading never pushes past a frame edge are placed as before. `supervision.detection.shapes.boxes.spread_out_boxes` takes a new optional `resolution_wh` argument for this and promotes low-precision floating coordinates during bounded spreading. ([#3237](https://github.com/roboflow/supervision/pull/3237))
+
+- **Video and utilities**: `sv.VideoInfo.from_video_path` now reports the real frame count and rate of short Matroska and WebM files, such as browser recordings. These containers store no frame count, so for a short file FFmpeg guessed the rate and derived the count from it: a 4-frame recording reported 3 frames at 33 fps. For local Matroska and WebM files reporting up to 64 frames, the video packets are now counted without decoding, skipping VP8 frames marked as not shown, and when the count differs from the metadata both values come from the packet timestamps. Other files, longer ones, and short ones whose count matches keep their metadata values; a short recording with a much longer audio track still reports a count derived from its duration. ([#3235](https://github.com/roboflow/supervision/pull/3235))
+
+- **Annotators**: `sv.LineZoneAnnotator` keeps all lines of multiline count labels visible when orienting text to the line. ([#3236](https://github.com/roboflow/supervision/pull/3236))
+
+- **Video and utilities**: Without OpenCV, `sv.draw_text`, `sv.VertexLabelAnnotator` and `sv.LineZoneAnnotator` now draw text that contains `\n` on several lines, as OpenCV 5.0 does, instead of raising `RuntimeError` on Pillow builds with raqm. Leading line breaks and one trailing `\n` add no line, and the other characters `str.splitlines` treats as line breaks are drawn as `?`. ([#3236](https://github.com/roboflow/supervision/pull/3236))
+
+- **Annotators**: `sv.HaloAnnotator` uses vectorized exact arithmetic for large `int64` and `uint64` halo pixels when all weights in a blend batch are at most 1 and have at most `float64` precision. This avoids per-channel Python arithmetic while preserving exact movement toward the halo color. ([#3234](https://github.com/roboflow/supervision/pull/3234))
+
 ## Releases
 
 Each release links to its GitHub release page.
@@ -26,6 +38,7 @@ Each release links to its GitHub release page.
 - <a id="0330-dec-5-2026"></a>[0.33.0](https://github.com/roboflow/supervision/releases/tag/0.33.0) · *Dec 5, 2026* · **Detection fusion and faster Inference parsing**
     - **Breaking changes, removals and deprecations**: Check native oriented-box payloads, overlap-filter values, removed arguments and deprecated APIs before upgrading.
     - <a id="0331-dec-9-2026"></a>[0.33.1](https://github.com/roboflow/supervision/releases/tag/0.33.1) · *Dec 9, 2026* · **Oriented boxes, La scenes and safer video writing**
+    - <a id="0332-dec-10-2026"></a>[0.33.2](https://github.com/roboflow/supervision/releases/tag/0.33.2) · *Dec 10, 2026* · **Safer classification export, JSON-ready line counts and annotator fixes**
 - <a id="0320-nov-18-2026"></a>[0.32.0](https://github.com/roboflow/supervision/releases/tag/0.32.0) · *Nov 18, 2026* · **Zone counting, dwell time and semantic segmentation**
     - **Removals and deprecations**: APIs deprecated in `0.29.0` are removed, and new deprecations are scheduled for removal in `0.35.0`.
     - <a id="0321-nov-24-2026"></a>[0.32.1](https://github.com/roboflow/supervision/releases/tag/0.32.1) · *Nov 24, 2026* · **BGRA scenes and metric fixes**
