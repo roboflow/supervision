@@ -1614,20 +1614,35 @@ def test_mask_to_polygons_matches_full_frame_contours(
             (40, 50),
             id="small-frame",
         ),
+        pytest.param(
+            _region_mask((256, 256), [(slice(1, 127), slice(None))]),
+            None,
+            (128, 256),
+            id="real-cutoff-exactly-half-frame",
+        ),
+        pytest.param(
+            _region_mask((256, 256), [(slice(1, 128), slice(None))]),
+            None,
+            (256, 256),
+            id="real-cutoff-one-row-over-half",
+        ),
     ],
 )
 def test_mask_to_polygons_searches_padded_box(
     monkeypatch: pytest.MonkeyPatch,
     mask: npt.NDArray[np.bool_],
-    min_pixels: int,
+    min_pixels: int | None,
     searched_shape: tuple[int, int],
 ) -> None:
     """The contour search sees the padded box, or the whole frame when it can't pay."""
     find_contours = Mock(wraps=cv2.find_contours)
     monkeypatch.setattr(cv2, "find_contours", find_contours)
-    monkeypatch.setattr(
-        "supervision.detection.shapes.converters._CONTOUR_CROP_MIN_PIXELS", min_pixels
-    )
+    # None keeps the real thresholds: a 256x256 frame is exactly the minimum size.
+    if min_pixels is not None:
+        monkeypatch.setattr(
+            "supervision.detection.shapes.converters._CONTOUR_CROP_MIN_PIXELS",
+            min_pixels,
+        )
 
     mask_to_polygons(mask)
 
