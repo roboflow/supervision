@@ -1,6 +1,7 @@
 """Tests for video metadata and frame-rate estimation."""
 
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import av
@@ -145,14 +146,14 @@ class TestVideoInfoFrameRate:
         assert video_info.fps == pytest.approx(fps, rel=0.01)
 
     @pytest.mark.parametrize(
-        ("frame_count", "counted"),
+        ("frame_count", "expected"),
         [
-            pytest.param(64, True, id="cap-counts-only-packets-with-data"),
-            pytest.param(65, False, id="over-the-cap"),
+            pytest.param(64, 64, id="at-the-cap-flush-packet-not-counted"),
+            pytest.param(65, None, id="over-the-cap"),
         ],
     )
-    def test_packet_cap_ignores_the_flush_packet(
-        self, tmp_path: Path, frame_count: int, counted: bool
+    def test_packet_cap_counts_packets_with_data(
+        self, tmp_path: Path, frame_count: int, expected: int | None
     ) -> None:
         """The packet cap counts real packets only, not PyAV's empty flush packet."""
         source_path = str(tmp_path / "capped.webm")
@@ -160,57 +161,61 @@ class TestVideoInfoFrameRate:
 
         timing = _packet_timing(source_path, max_packets=64)
 
-        assert (timing is not None and timing[1] == frame_count) == counted
+        assert (None if timing is None else timing[1]) == expected
 
     def test_packet_timing_skips_other_containers(self, tmp_path: Path) -> None:
         """Containers other than the requested formats are not demuxed."""
-        video_path = str(tmp_path / "short.mp4")
-        writer = cv2.VideoWriter(
-            video_path, cv2.VideoWriter_fourcc(*"mp4v"), 25, (64, 48)
-        )
-        for _ in range(10):
-            writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
-        writer.release()
+        video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
 
         timing = _packet_timing(video_path, container_formats=frozenset({"webm"}))
 
         assert timing is None
 
-    def test_short_constant_rate_video_keeps_metadata(self, tmp_path: Path) -> None:
-        """A short video whose timestamps agree keeps the metadata values exactly."""
-        video_path = str(tmp_path / "short.mp4")
-        writer = cv2.VideoWriter(
-            video_path, cv2.VideoWriter_fourcc(*"mp4v"), 25, (64, 48)
-        )
-        for _ in range(10):
-            writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
-        writer.release()
-
-        video_info = VideoInfo.from_video_path(video_path)
-
-        assert video_info.fps == 25.0
-        assert video_info.total_frames == 10
-
     @pytest.mark.parametrize(
-        "error",
-        [av.FFmpegError(0, "demux failed"), OSError("gone"), IndexError("no stream")],
+        ("file_name", "packet_timing"),
+        [
+            pytest.param("short.mp4", {}, id="mp4-not-scanned"),
+            pytest.param("short.mkv", {}, id="matroska-count-matches"),
+            pytest.param(
+                "short.mkv",
+                {"side_effect": av.FFmpegError(0, "demux failed")},
+                id="ffmpeg-error",
+            ),
+            pytest.param("short.mkv", {"side_effect": OSError("gone")}, id="os-error"),
+            pytest.param(
+                "short.mkv", {"side_effect": IndexError("no stream")}, id="no-stream"
+            ),
+            pytest.param(
+                "short.mkv", {"return_value": (1000.0, 7)}, id="implausible-rate"
+            ),
+        ],
     )
-    def test_short_video_keeps_metadata_when_packets_cannot_be_read(
-        self, tmp_path: Path, error: Exception
+    def test_short_video_keeps_metadata(
+        self, tmp_path: Path, file_name: str, packet_timing: dict[str, Any]
     ) -> None:
-        """A packet-count failure on a short video keeps the metadata values."""
-        video_path = str(tmp_path / "short.mp4")
-        writer = cv2.VideoWriter(
-            video_path, cv2.VideoWriter_fourcc(*"mp4v"), 25, (64, 48)
-        )
-        for _ in range(10):
-            writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
-        writer.release()
+        """A short video keeps its metadata unless packets give a new, plausible one."""
+        video_path = _write_constant_rate_video(tmp_path / file_name, frames=10)
 
-        with patch("supervision.video.info._packet_timing", side_effect=error):
+        with patch(
+            "supervision.video.info._packet_timing",
+            wraps=None if packet_timing else _packet_timing,
+            **packet_timing,
+        ):
             video_info = VideoInfo.from_video_path(video_path)
 
         assert (video_info.fps, video_info.total_frames) == (25.0, 10)
+
+    def test_video_over_the_short_threshold_is_not_scanned(
+        self, tmp_path: Path
+    ) -> None:
+        """Metadata above the short-video threshold is used without a packet scan."""
+        video_path = _write_constant_rate_video(tmp_path / "long.mkv", frames=65)
+
+        with patch("supervision.video.info._packet_timing") as packet_timing:
+            video_info = VideoInfo.from_video_path(video_path)
+
+        packet_timing.assert_not_called()
+        assert video_info.total_frames == 65
 
     def test_longer_audio_does_not_inflate_video_frame_count(
         self, tmp_path: Path
@@ -248,3 +253,21 @@ class TestVideoInfoFrameRate:
         VideoInfo.from_video_path(dummy_video_path)
 
         measure_fps.assert_not_called()
+
+
+def _write_constant_rate_video(path: Path, frames: int) -> str:
+    """Write a 25 fps MPEG-4 video of black frames in the container its suffix names."""
+    with av.open(str(path), mode="w") as container:
+        stream = container.add_stream("mpeg4", rate=25)
+        stream.width = 64
+        stream.height = 48
+        stream.pix_fmt = "yuv420p"
+        for _ in range(frames):
+            frame = av.VideoFrame.from_ndarray(
+                np.zeros((48, 64, 3), dtype=np.uint8), format="bgr24"
+            )
+            for packet in stream.encode(frame):
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+    return str(path)

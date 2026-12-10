@@ -136,6 +136,27 @@ def _packet_timing(
     packets with data, timed or not, or when `container_formats` is given and the
     file's container is not one of them. The cap bounds the video packets read, not
     the file: packets of other streams before the end are still read and skipped.
+
+    Args:
+        path: Path of the video file.
+        max_packets: Most video packets with data to read, or `None` for no cap.
+        container_formats: FFmpeg demuxer names to scan, or `None` for any.
+
+    Returns:
+        The frame rate and the number of timed video packets, or `None`.
+
+    Example:
+        ```python
+        from supervision._cv2._video import _packet_timing
+
+        timing = _packet_timing(
+            "recording.webm",
+            max_packets=64,
+            container_formats=frozenset({"matroska", "webm"}),
+        )
+        if timing is not None:
+            fps, frame_count = timing
+        ```
     """
     import av
 
