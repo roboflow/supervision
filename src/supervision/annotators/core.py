@@ -3534,6 +3534,7 @@ class PixelateAnnotator(BaseAnnotator):
                 computed as one-half of the shorter bounding-box dimension. When set
                 and the shorter box side is smaller than `pixel_size`, the region is
                 filled with its average colour instead to avoid an OpenCV crash.
+                Box sides are measured after clipping the box to the image.
                 Must be >= 1 when provided.
         """
         if pixel_size is not None and pixel_size < 1:
