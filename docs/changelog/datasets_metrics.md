@@ -1,11 +1,19 @@
 ---
 description: Release notes for datasets and metrics in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-09
+date_modified: 2026-12-10
 ---
 
 # Changelog: Datasets and metrics
 
 Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+
+### 0.33.2
+
+- **Changed**: `sv.ClassificationDataset.as_folder_structure` now raises `ValueError` for a class label that is not a single path component, such as `../escaped`, `animals/cat` or, on every platform, `a\b` or `C:cat`. It also rejects destinations that resolve outside the output directory, including paths redirected by symlinks. Previously a label such as `../escaped` wrote images outside the export directory, and a nested label created nested folders. ([#3202](https://github.com/roboflow/supervision/pull/3202))
+- **Fixed**: `DetectionDataset.as_createml` and `DetectionDataset.as_labelme` no longer raise `ValueError` for an image without objects whose annotation has no `class_id`, such as `sv.Detections(xyxy=np.empty((0, 4)))`. The image is exported with no annotations, as `as_yolo`, `as_coco` and `as_pascal_voc` already do. Non-empty detections without `class_id` still raise. ([#3193](https://github.com/roboflow/supervision/pull/3193))
+- **Fixed**: `sv.DetectionDataset.as_labelme` now rejects images that share a stem, such as `frame.jpg` and `frame.png`, which would write the same `.json` file, before copying any image, and `sv.DetectionDataset.as_coco` does the same for a `starting_image_id` or `starting_annotation_id` below 1. Previously both copied every image first, leaving a partial export behind. Other export errors, such as detections without `class_id`, can still be raised after images are copied. ([#3197](https://github.com/roboflow/supervision/pull/3197))
+- **Fixed**: `supervision.io.file.save_yaml_file` writes `tuple` values, including instances of `tuple` subclasses such as a `NamedTuple`, as plain YAML lists instead of `!!python/tuple` tags that `supervision.io.file.read_yaml_file` could not load. Shared references and cycles are preserved, while tuple mapping keys retain their Python-specific tags. ([#3199](https://github.com/roboflow/supervision/pull/3199), [#3241](https://github.com/roboflow/supervision/pull/3241))
+- **Fixed**: `sv.metrics.Precision`, `sv.metrics.Recall`, `sv.metrics.F1Score` and `sv.metrics.MeanAverageRecall` now accept an empty prediction without `class_id`, such as `sv.Detections(xyxy=np.empty((0, 4)))` for an image in which the model found nothing, and count that image's nonignored targets as missed, as `sv.metrics.MeanAveragePrecision` already does. Before, when the image had nonignored targets, `compute()` raised a `ValueError` saying that the metric requires `class_id` on both predictions and targets. Nonempty predictions without `class_id` are handled as before. ([#3225](https://github.com/roboflow/supervision/pull/3225))
 
 ### 0.33.1
 
