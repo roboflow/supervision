@@ -393,10 +393,10 @@ class TestLoadYoloPoseAnnotations:
         assert len(loaded[image_paths[0]]) == 1
 
     @pytest.mark.parametrize("alias", ["same-stem", "hard-link"])
-    def test_warns_when_images_share_a_pose_label(
+    def test_warns_when_images_share_an_identifiable_pose_label(
         self, tmp_path: Path, alias: str
     ) -> None:
-        """Warn about a shared nonempty label and load both images' keypoints."""
+        """Warn for an identifiable shared label and load both images' keypoints."""
         paths = _write_dataset(
             root=tmp_path,
             label_lines={"frame": ["0 0.5 0.5 0.4 0.6 0.25 0.3 2"]},
