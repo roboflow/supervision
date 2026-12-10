@@ -502,7 +502,7 @@ def mask_to_polygons(mask: npt.NDArray[np.bool_]) -> list[npt.NDArray[np.int32]]
 def _contour_search_box(
     mask: npt.NDArray[Any],
 ) -> tuple[int, int, int, int] | None:
-    """Return the `(x0, y0, x1, y1)` box to search for contours, or `None` if empty.
+    """Return the contour search box, or `None` for a large mask without foreground.
 
     The tight box around the set pixels, grown by a 1 px empty border, has the same
     contours as the whole frame; a box at a frame edge keeps that edge. The whole
@@ -514,7 +514,9 @@ def _contour_search_box(
         mask: A 2-D array; non-zero pixels are foreground.
 
     Returns:
-        The box with exclusive right and bottom edges, or `None` when no pixel is set.
+        The `(x0, y0, x1, y1)` box with exclusive right and bottom edges. Masks
+        smaller than `_CONTOUR_CROP_MIN_PIXELS` pixels always get the whole frame.
+        At or above that size, return `None` when no pixel is set.
 
     Examples:
         ```pycon
