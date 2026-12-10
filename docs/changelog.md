@@ -21,7 +21,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: Without OpenCV, `sv.draw_text`, `sv.VertexLabelAnnotator` and `sv.LineZoneAnnotator` now draw text that contains `\n` on several lines, as OpenCV 5.0 does, instead of raising `RuntimeError` on Pillow builds with raqm. Leading line breaks and one trailing `\n` add no line, and the other characters `str.splitlines` treats as line breaks are drawn as `?`. ([#XXXX](https://github.com/roboflow/supervision/pull/XXXX))
+- **Video and utilities**: Without OpenCV, `sv.draw_text`, `sv.VertexLabelAnnotator` and `sv.LineZoneAnnotator` now draw text that contains `\n` on several lines, as OpenCV 5.0 does, instead of raising `RuntimeError` on Pillow builds with raqm. Leading line breaks and one trailing `\n` add no line, and the other characters `str.splitlines` treats as line breaks are drawn as `?`. ([#3236](https://github.com/roboflow/supervision/pull/3236))
 
 - **Masks and key points**: `sv.VertexLabelAnnotator` draws labels for explicitly visible, nonzero key points near `[0, 0]`; the exact origin remains a missing key point marker. ([#3198](https://github.com/roboflow/supervision/pull/3198))
 
