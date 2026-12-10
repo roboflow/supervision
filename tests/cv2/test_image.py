@@ -663,11 +663,7 @@ def test_fallback_linear_resize_stays_close_to_native_opencv(
     fx: float,
     fy: float,
 ) -> None:
-    """Stay within two levels of the `cv2.resize` call users make, arm64 included.
-
-    The bound is what these fixed inputs measure on arm64 with OpenCV 5.1, not a limit
-    for every size.
-    """
+    """Stay within two levels of `cv2.resize` on these fixed inputs, arm64 included."""
     rng = np.random.default_rng(20261027)
     source = rng.integers(0, 256, source_shape, dtype=np.uint8)
 

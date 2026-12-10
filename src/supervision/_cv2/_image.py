@@ -486,7 +486,8 @@ def _resize_linear_uint8(
     """Resize uint8 images like OpenCV's generic fixed-point `INTER_LINEAR` kernel.
 
     `cv2.resize` does not always match this kernel: on macOS arm64 with OpenCV 5.1,
-    images of one to four channels differed by up to four levels in measurements.
+    images of one to four channels differed by a few levels in measurements, and
+    some exact halvings by much more.
 
     Each row is first interpolated horizontally into `int32` sums scaled by
     `2**11`. The vertical pass then mirrors OpenCV's SIMD `VResizeLinearVec_32s8u`:
@@ -569,9 +570,9 @@ def _resize_half_uint8(
     by an odd last row or column averages its in-bounds pixels with `cvRound`.
 
     On macOS arm64 with OpenCV 5.1, `cv2.resize` differs widely from this function
-    for some images with an odd width or height (up to 178 levels measured on random
+    for some images with an odd width or height (by more than 100 levels on random
     noise). Even sizes match for one, three and four channels; two-channel images
-    differ by at most one level.
+    can differ by one level.
 
     Odd edges average only their available pixels, rounding half to even:
 
