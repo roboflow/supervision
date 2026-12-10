@@ -1200,6 +1200,17 @@ def _blend_64_bit_exactly(
     Float64-precision weights up to 1 use
     :func:`~supervision.annotators.core._shift_64_bit_toward`. Wider weights
     and weights above 1 use exact scalar ratios and clip to the dtype limits.
+
+    Example:
+        ```pycon
+        >>> pixels = np.array([[2**64 - 1]], dtype=np.uint64)
+        >>> colors = np.array([[16]], dtype=np.uint8)
+        >>> weights = np.array([[2.0]])
+        >>> limits = np.iinfo(pixels.dtype)
+        >>> _blend_64_bit_exactly(pixels, colors, weights, limits).tolist()
+        [[0]]
+
+        ```
     """
     fits_float64 = np.finfo(weight.dtype).nmant <= np.finfo(np.float64).nmant
     if fits_float64 and np.all(weight <= 1):

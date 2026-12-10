@@ -1,6 +1,7 @@
 """Tests for supervision/annotators/core.py."""
 
 from collections.abc import Callable, Iterator
+from fractions import Fraction
 from functools import partial
 from typing import Any, cast
 from unittest.mock import patch
@@ -33,6 +34,7 @@ from supervision.annotators.core import (
     RoundBoxAnnotator,
     TraceAnnotator,
     TriangleAnnotator,
+    _blend_64_bit_exactly,
     _heatmap_hsv_to_bgr_luts,
 )
 from supervision.annotators.utils import (
@@ -586,6 +588,41 @@ class TestHaloAnnotator:
             )
 
         assert result.max() == np.iinfo(dtype).max
+
+    @pytest.mark.parametrize(
+        ("dtype", "value"),
+        [
+            pytest.param(np.int64, -(2**63), id="signed-min"),
+            pytest.param(np.uint64, 2**64 - 1, id="unsigned-max"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "weight",
+        [
+            0.75,
+            0.8,
+            pytest.param(2.0**-11, id="shift-63"),
+            pytest.param(2.0**-12, id="shift-64"),
+            pytest.param(2.0**-13, id="shift-65"),
+            pytest.param(float.fromhex("0x0.0000000000001p-1022"), id="subnormal"),
+            pytest.param(1.5, id="overshoot"),
+        ],
+    )
+    def test_exact_64_bit_blend_matches_fraction(
+        self, dtype: npt.DTypeLike, value: int, weight: float
+    ) -> None:
+        """Large integer pixels move by the exact truncated fractional change."""
+        halo_color = 16
+        pixels = np.array([[value]], dtype=dtype)
+        colors = np.array([[halo_color]], dtype=np.uint8)
+        weights = np.array([[weight]])
+        limits = np.iinfo(dtype)
+        blended = value + int(Fraction(weight) * (halo_color - value))
+        expected = min(max(blended, limits.min), limits.max)
+
+        result = _blend_64_bit_exactly(pixels, colors, weights, limits)
+
+        assert result.tolist() == [[expected]]
 
 
 @pytest.mark.parametrize(
