@@ -408,6 +408,56 @@ class TestRichLabelAnnotator:
         assert result.mode == mode
         assert result.convert("RGBA").getpixel((21, 39)) == (85, 85, 85, 255)
 
+    @pytest.mark.parametrize("mode", ["P", "PA"])
+    @pytest.mark.parametrize(
+        ("palette_mode", "palette", "used_entries"),
+        [
+            pytest.param(
+                "RGBA", [0, 0, 0, 255, 255, 255, 255, 128], 3, id="grow-rgba-palette"
+            ),
+            pytest.param("RGB", None, 1, id="reuse-unused-full-palette"),
+            pytest.param(
+                "RGB", None, 253, id="prioritize-background-with-one-free-slot"
+            ),
+        ],
+    )
+    def test_palette_label_allocates_exact_background_color(
+        self, mode: str, palette_mode: str, palette: list[int] | None, used_entries: int
+    ) -> None:
+        """The dominant label color gets an opaque slot without recoloring the scene."""
+        color = Color(200, 30, 60)
+        detections = _create_detections(xyxy=[[20, 40, 90, 75]], class_id=[0])
+        annotator = RichLabelAnnotator(
+            color=color,
+            text_color=Color.BLACK,
+            font_size=14,
+            text_position=Position.TOP_LEFT,
+        )
+        indices = np.resize(np.arange(used_entries, dtype=np.uint8), (80, 120))
+        scene = Image.fromarray(indices).convert(mode)
+        palette = palette or scene.getpalette(palette_mode)
+        assert palette is not None
+        scene.putpalette(palette, rawmode=palette_mode)
+        scene.info.update(background=254, transparency=253)
+        reference = annotator.annotate(
+            scene=Image.new("RGBA", scene.size), detections=detections, labels=["abc"]
+        )
+        untouched = np.asarray(reference.getchannel("A")) == 0
+        before = np.asarray(scene.convert("RGBA"))
+        reserved = scene.getpalette("RGBA")[253 * 4 : 255 * 4]
+
+        result = annotator.annotate(scene=scene, detections=detections, labels=["abc"])
+
+        assert result is scene
+        assert result.mode == mode
+        assert result.palette.mode == palette_mode
+        displayed = result.convert("RGBA")
+        assert displayed.getpixel((21, 39)) == (*color.as_rgb(), 255)
+        assert result.getpalette("RGBA")[253 * 4 : 255 * 4] == reserved
+        np.testing.assert_array_equal(
+            np.asarray(displayed)[untouched], before[untouched]
+        )
+
     def test_smart_position_spreads_boxes_once(
         self, monkeypatch: pytest.MonkeyPatch, test_image: np.ndarray
     ) -> None:

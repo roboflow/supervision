@@ -10,6 +10,11 @@ import pytest
 
 from supervision.detection.zones._track_ids import _first_confirmed_rows, _integral_keys
 
+_REQUIRES_WIDE_LONGDOUBLE = pytest.mark.skipif(
+    np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+    reason="longdouble needs more precision than float64",
+)
+
 
 class TestFirstConfirmedRows:
     """Check selection in frame order across numeric tracker ID arrays."""
@@ -120,6 +125,20 @@ class TestIntegralKeys:
                 [0, 0, 4],
                 [False, False, True],
                 id="fractional-and-infinite",
+            ),
+            pytest.param(
+                np.longdouble(2**53) + np.array([0, 1], dtype=np.longdouble),
+                [2**53, 2**53 + 1],
+                [True, True],
+                marks=_REQUIRES_WIDE_LONGDOUBLE,
+                id="adjacent-longdouble-integers-above-float64-precision",
+            ),
+            pytest.param(
+                np.array([np.nextafter(np.longdouble(1), np.longdouble(2))]),
+                [0],
+                [False],
+                marks=_REQUIRES_WIDE_LONGDOUBLE,
+                id="longdouble-fraction-rounding-to-integer-in-float64",
             ),
         ],
     )

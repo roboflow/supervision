@@ -452,6 +452,17 @@ class TestSaveYamlFile:
 
         assert yaml.full_load(file_path.read_text(encoding="utf-8")) == data
 
+    def test_saves_shared_tuple_keys_with_alias(self, tmp_path: Path) -> None:
+        """A shared tuple key keeps its identity alongside a plain tuple value."""
+        file_path = tmp_path / "data.yaml"
+        shared = (1, 2)
+
+        save_yaml_file({"plain": shared, "a": {shared: 1}, "b": {shared: 2}}, file_path)
+
+        loaded = yaml.unsafe_load(file_path.read_text(encoding="utf-8"))
+        assert loaded == {"plain": [1, 2], "a": {shared: 1}, "b": {shared: 2}}
+        assert next(iter(loaded["a"])) is next(iter(loaded["b"]))
+
     def test_saves_tuple_shared_with_tagged_numpy_array(self, tmp_path: Path) -> None:
         """A tagged NumPy array retains a tuple shared with a plain value."""
         file_path = tmp_path / "data.yaml"
