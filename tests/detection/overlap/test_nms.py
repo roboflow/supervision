@@ -268,6 +268,17 @@ def test_box_non_max_suppression(
         assert np.array_equal(result, expected_result)
 
 
+def _boxes_with_masked_first_block(count: int, dtype: type) -> np.ma.MaskedArray:
+    """Build disjoint 64-bit integer boxes whose first 64 rows are fully masked."""
+    starts = np.arange(count) * 20
+    boxes: npt.NDArray[np.integer] = np.column_stack(
+        (starts, np.zeros(count), starts + 10, np.full(count, 10))
+    ).astype(dtype)
+    mask = np.zeros((count, 4), dtype=bool)
+    mask[:64] = True
+    return np.ma.array(boxes, mask=mask)
+
+
 class TestBoxNonMaxSuppressionBlocks:
     @pytest.mark.parametrize("count", [0, 1, 63, 64, 65, 129])
     @pytest.mark.parametrize("overlap_metric", [OverlapMetric.IOU, OverlapMetric.IOS])
@@ -387,6 +398,47 @@ class TestBoxNonMaxSuppressionBlocks:
         np.testing.assert_array_equal(
             np.ma.getmaskarray(result), np.ma.getmaskarray(expected)
         )
+
+    @pytest.mark.parametrize("count", [65, 129])
+    @pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+    def test_matches_dense_when_first_block_fully_masked(
+        self, count: int, dtype: type
+    ) -> None:
+        """Match dense suppression when every 64-bit box in the top block is masked."""
+        boxes = _boxes_with_masked_first_block(count, dtype)
+        scores = np.linspace(1.0, 0.0, count)
+        categories = np.zeros(count, dtype=int)
+        expected = _nms_loop_from_iou_matrix(
+            box_iou_batch(boxes, boxes), categories, 0.5
+        )
+
+        result = _box_non_max_suppression_from_arrays(boxes, scores, categories)
+
+        # Plain array equality skips masked entries, so compare both parts.
+        np.testing.assert_array_equal(np.ma.getdata(result), np.ma.getdata(expected))
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(result), np.ma.getmaskarray(expected)
+        )
+
+    @pytest.mark.parametrize("count", [65, 129])
+    @pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+    def test_with_nms_keeps_dense_rows_when_first_block_fully_masked(
+        self, count: int, dtype: type
+    ) -> None:
+        """Keep the dense selection through `with_nms` on a fully masked top block."""
+        boxes = _boxes_with_masked_first_block(count, dtype)
+        class_id = np.zeros(count, dtype=int)
+        detections = Detections(
+            xyxy=boxes,
+            confidence=np.linspace(1.0, 0.0, count),
+            class_id=class_id,
+            data={"index": np.arange(count)},
+        )
+        expected = _nms_loop_from_iou_matrix(box_iou_batch(boxes, boxes), class_id, 0.5)
+
+        result = detections.with_nms(threshold=0.5)
+
+        np.testing.assert_array_equal(result.data["index"], np.flatnonzero(expected))
 
 
 def test_box_soft_non_max_suppression_preserves_agnostic_score_precision() -> None:
