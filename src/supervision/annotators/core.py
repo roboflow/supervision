@@ -317,8 +317,9 @@ class _BaseLabelAnnotator(BaseAnnotator):
         if len(labels) > 1:
             # Extract the box coordinates
             boxes = adjusted_properties[:, :4]
-            # Use the spread_out_boxes function to adjust overlapping boxes
-            spread_boxes = spread_out_boxes(boxes)
+            # Spread the labels within the frame: snapping a label that was pushed
+            # off-frame back afterwards would put it on top of its neighbor again.
+            spread_boxes = spread_out_boxes(boxes, resolution_wh=resolution_wh)
             # Update the properties with the spread out boxes
             adjusted_properties[:, :4] = spread_boxes
 

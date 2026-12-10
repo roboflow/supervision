@@ -774,6 +774,7 @@ def scale_boxes(
 def spread_out_boxes(
     xyxy: npt.NDArray[np.number],
     max_iterations: int = 100,
+    resolution_wh: tuple[int, int] | None = None,
 ) -> npt.NDArray[np.number]:
     """Spread out boxes that overlap with each other.
 
@@ -783,6 +784,12 @@ def spread_out_boxes(
     Args:
         xyxy: Numpy array of shape (N, 4) where N is the number of boxes.
         max_iterations: Maximum number of iterations to run the algorithm for.
+        resolution_wh: Optional `(width, height)` of the frame. When given, each
+            push is limited by the frame, subject to coordinate precision. Boxes can
+            remain overlapping when their calculated pushes are blocked by frame edges.
+            During a push, an oversized box is aligned to the left or top edge.
+            Non-empty floating-point inputs narrower than float64 are promoted to
+            float64.
 
     Example:
         ```pycon
@@ -803,6 +810,10 @@ def spread_out_boxes(
     """
     if len(xyxy) == 0:
         return xyxy
+
+    if resolution_wh is not None and np.issubdtype(xyxy.dtype, np.floating):
+        # Keep padding and movement precise enough for ordinary frame coordinates.
+        xyxy = xyxy.astype(np.result_type(xyxy.dtype, np.float64), copy=False)
 
     xyxy_padded = cast(npt.NDArray[Any], pad_boxes(xyxy, px=1))
     for _ in range(max_iterations):
@@ -847,6 +858,17 @@ def spread_out_boxes(
         force_vectors[(force_vectors < 0) & (force_vectors > -2)] = -2
 
         force_vectors = force_vectors.astype(int)
+
+        if resolution_wh is not None:
+            # Clamp each push to the frame, widened by the 1 px padding. The lower
+            # bound wins, so a box larger than the frame is held at its left or top
+            # edge.
+            force_vectors = np.maximum(
+                np.minimum(
+                    force_vectors, np.add(resolution_wh, 1) - xyxy_padded[:, 2:]
+                ),
+                -1 - xyxy_padded[:, :2],
+            )
 
         xyxy_padded[:, [0, 1]] += force_vectors
         xyxy_padded[:, [2, 3]] += force_vectors
