@@ -15,9 +15,9 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
-- **Detections**: Axis-aligned box NMS computes pairwise overlaps in blocks, reducing temporary memory from quadratic to linear in the number of detections while preserving suppression results. ([#3203](https://github.com/roboflow/supervision/pull/3203))
-
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
+
+- **Detections**: Axis-aligned box NMS computes pairwise overlaps in blocks, reducing temporary memory from quadratic to linear in the number of detections while preserving suppression results. ([#3203](https://github.com/roboflow/supervision/pull/3203))
 
 - **Datasets and metrics**: `sv.DetectionDataset.as_coco` now saves a mask that is a single horizontal or vertical run of pixels, such as a line one pixel thick or a single pixel, as RLE with `iscrowd=1` when `iscrowd` is not in `detections.data`, as it already does for masks with holes or several disconnected parts. Such a mask traces no polygon, so it was written as `"segmentation": []` with a `UserWarning`; `pycocotools` raised `IndexError` on that annotation, for example in `COCO.annToMask` and in `COCOeval` with `iouType="segm"`, and `sv.DetectionDataset.from_coco` did not restore its pixels. When `detections.data` holds `iscrowd=0`, such a mask is still written as `"segmentation": []`. ([#3240](https://github.com/roboflow/supervision/pull/3240))
 

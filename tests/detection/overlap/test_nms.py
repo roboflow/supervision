@@ -370,6 +370,24 @@ class TestBoxNonMaxSuppressionBlocks:
             assert len(call.args[0]) <= 64
             assert len(call.args[1]) == count
 
+    @pytest.mark.parametrize("count", [64, 65, 129])
+    def test_keeps_numpy_mask_from_masked_category(self, count: int) -> None:
+        """Match dense suppression when the top-scoring box has a masked category."""
+        boxes = np.tile([0.0, 0.0, 10.0, 10.0], (count, 1))
+        scores = np.linspace(1.0, 0.0, count)
+        categories = np.ma.array(np.zeros(count, dtype=int), mask=np.arange(count) == 0)
+        expected = _nms_loop_from_iou_matrix(
+            box_iou_batch(boxes, boxes), categories, 0.5
+        )
+
+        result = _box_non_max_suppression_from_arrays(boxes, scores, categories)
+
+        # Plain array equality skips masked entries, so compare both parts.
+        np.testing.assert_array_equal(np.ma.getdata(result), np.ma.getdata(expected))
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(result), np.ma.getmaskarray(expected)
+        )
+
 
 def test_box_soft_non_max_suppression_preserves_agnostic_score_precision() -> None:
     """Keep a positive decayed score for five-column float32 predictions."""
