@@ -15,6 +15,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
+- **Masks and key points**: `sv.mask_to_polygons` searches for contours only inside the box around a 2-D mask's pixels when that box is at most half the frame, instead of the whole frame. For an object mask at 1080p or 4K this is 2.5 to 7 times faster with OpenCV and avoids a full-frame copy; a mask whose box covers more of the frame pays one extra scan (under 0.5 ms at 4K). The polygons are unchanged. ([#PR](https://github.com/roboflow/supervision/pull/PR))
+
 - **Masks and key points**: `sv.Detections.from_semantic_segmentation` now converts Pillow's `OSError` and `SyntaxError` during PNG pixel decoding to a descriptive `ValueError`. ([#3211](https://github.com/roboflow/supervision/pull/3211))
 
 - **Datasets and metrics**: `ClassificationDataset.as_folder_structure` requires class labels to be single path components, rejecting nested labels even when they remain within the output directory. It also rejects destinations that resolve outside the output directory, including paths redirected by symlinks. ([#3202](https://github.com/roboflow/supervision/pull/3202))

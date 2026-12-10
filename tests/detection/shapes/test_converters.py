@@ -7,7 +7,9 @@ import numpy.typing as npt
 import pytest
 
 import supervision as sv
+from supervision import _cv2 as cv2
 from supervision.detection.shapes.converters import (
+    MIN_POLYGON_POINT_COUNT,
     _base48_decode,
     _base48_encode,
     _delta_decode,
@@ -1487,6 +1489,85 @@ def test_mask_to_polygons_returns_one_polygon_per_contour_of_three_points(
     assert isinstance(result, list)
     assert len(result) == expected_count
     assert all(polygon.shape[1] == 2 for polygon in result)
+
+
+@pytest.mark.parametrize(
+    "mask",
+    [
+        pytest.param(
+            _region_mask((40, 50), [(slice(8, 20), slice(12, 30))]), id="interior"
+        ),
+        pytest.param(
+            _region_mask((40, 50), [(slice(0, 6), slice(0, 9))]), id="top-left-corner"
+        ),
+        pytest.param(
+            _region_mask((40, 50), [(slice(10, 20), slice(44, 50))]), id="right-edge"
+        ),
+        pytest.param(
+            _region_mask((40, 50), [(slice(34, 40), slice(10, 20))]), id="bottom-edge"
+        ),
+        pytest.param(
+            _region_mask((40, 50), [(slice(5, 6), slice(7, 8))]), id="one-pixel"
+        ),
+        pytest.param(
+            _region_mask(
+                (40, 50),
+                [(slice(10, 30), slice(10, 30))],
+                cleared=((slice(15, 25), slice(15, 25)),),
+            ),
+            id="hole",
+        ),
+        pytest.param(
+            _region_mask(
+                (40, 50), [(slice(1, 5), slice(2, 6)), (slice(33, 38), slice(40, 47))]
+            ),
+            id="two-far-apart",
+        ),
+        pytest.param(
+            _region_mask((40, 50), [(slice(0, 40), slice(0, 50))]), id="whole-frame"
+        ),
+        pytest.param(
+            _region_mask((40, 50), [(slice(8, 20), slice(12, 30))]).astype(np.uint8)
+            * 255,
+            id="uint8",
+        ),
+        pytest.param(
+            _region_mask((40, 50), [(slice(8, 20), slice(12, 30))])[..., np.newaxis],
+            id="single-channel-3d",
+            # The NumPy fallback rejects 3-D masks, as it did before the crop.
+            marks=pytest.mark.skipif(
+                not cv2._IS_CV2_AVAILABLE, reason="3-D masks need OpenCV"
+            ),
+        ),
+    ],
+)
+def test_mask_to_polygons_matches_full_frame_contours(
+    mask: npt.NDArray[np.bool_],
+) -> None:
+    """Polygons equal a contour search over the whole frame, in frame coordinates."""
+    expected = [
+        np.squeeze(contour, axis=1)
+        for contour in cv2.find_contours(mask.astype(np.uint8))
+        if contour.shape[0] >= MIN_POLYGON_POINT_COUNT
+    ]
+
+    result = mask_to_polygons(mask)
+
+    assert [polygon.tolist() for polygon in result] == [
+        polygon.tolist() for polygon in expected
+    ]
+    assert all(polygon.dtype == np.int32 for polygon in result)
+
+
+def test_mask_to_polygons_offsets_cropped_contour_to_frame() -> None:
+    """A rectangle away from the origin keeps its frame coordinates."""
+    mask = _region_mask((40, 50), [(slice(8, 12), slice(20, 25))])
+
+    result = mask_to_polygons(mask)
+
+    assert [polygon.tolist() for polygon in result] == [
+        [[20, 8], [20, 11], [24, 11], [24, 8]]
+    ]
 
 
 def test_mask_to_polygons_polygon_to_mask_round_trip() -> None:

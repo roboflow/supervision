@@ -7,6 +7,7 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
+from supervision.image.ops import _true_bounds
 
 MIN_POLYGON_POINT_COUNT = 3
 CoordinateConvention = Literal["inclusive", "exclusive"]
@@ -471,12 +472,44 @@ def mask_to_polygons(mask: npt.NDArray[np.bool_]) -> list[npt.NDArray[np.int32]]
         ```
     """
 
-    contours = cv2.find_contours(mask.astype(np.uint8))
-    return [
+    window = _contour_search_window(mask)
+    if window is None:
+        return []
+    rows, columns = window
+    contours = cv2.find_contours(mask[rows, columns].astype(np.uint8))
+    polygons = [
         np.squeeze(contour, axis=1)
         for contour in contours
         if contour.shape[0] >= MIN_POLYGON_POINT_COUNT
     ]
+    if rows.start or columns.start:
+        offset = np.array([columns.start, rows.start], dtype=np.int32)
+        polygons = [polygon + offset for polygon in polygons]
+    return polygons
+
+
+def _contour_search_window(
+    mask: npt.NDArray[Any],
+) -> tuple[slice, slice] | None:
+    """Return the region of `mask` to search for contours, or `None` if empty.
+
+    A tight box around the set pixels, grown by a 1 px empty border, has the same
+    contours as the whole frame; a box at a frame edge keeps that edge. The crop is used
+    only when it is at most half the frame, since locating it costs a scan that a large
+    crop would not repay. Masks that are not 2-D are searched whole.
+    """
+    whole = (slice(0, None), slice(0, None))
+    if mask.ndim != 2:
+        return whole
+    bounds = _true_bounds(mask)
+    if bounds is None:
+        return None
+    height, width = mask.shape
+    x0, y0 = max(0, bounds[0] - 1), max(0, bounds[1] - 1)
+    x1, y1 = min(width, bounds[2] + 1), min(height, bounds[3] + 1)
+    if 2 * (x1 - x0) * (y1 - y0) > mask.size:
+        return whole
+    return slice(y0, y1), slice(x0, x1)
 
 
 def _base48_decode(s: str) -> list[int]:
