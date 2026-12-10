@@ -402,19 +402,19 @@ def test_json_sink(
 
 
 @pytest.mark.parametrize(
-    ("scalar", "expected"),
+    ("scalar", "expected", "expected_key"),
     [
-        pytest.param(np.int64(7), 7, id="np_int64"),
-        pytest.param(np.float32(0.5), pytest.approx(0.5), id="np_float32"),
-        pytest.param(np.float64(1.5), pytest.approx(1.5), id="np_float64"),
-        pytest.param(np.int32(3), 3, id="np_int32"),
-        pytest.param(np.bool_(True), True, id="np_bool"),
+        pytest.param(np.int64(7), 7, "7", id="np_int64"),
+        pytest.param(np.float32(0.5), pytest.approx(0.5), "0.5", id="np_float32"),
+        pytest.param(np.float64(1.5), pytest.approx(1.5), "1.5", id="np_float64"),
+        pytest.param(np.int32(3), 3, "3", id="np_int32"),
+        pytest.param(np.bool_(True), True, "true", id="np_bool"),
     ],
 )
 def test_json_sink_serializes_numpy_scalar_custom_data(
-    tmp_path: Any, scalar: Any, expected: Any
+    tmp_path: Any, scalar: Any, expected: Any, expected_key: str
 ) -> None:
-    """NumPy scalar in custom_data serializes as a JSON number or boolean."""
+    """NumPy scalar in custom_data serializes as a JSON value and as a dict key."""
     file_name = str(tmp_path / "test_numpy_scalar.json")
     detections = sv.Detections(
         xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
@@ -422,10 +422,11 @@ def test_json_sink_serializes_numpy_scalar_custom_data(
         confidence=np.array([0.9]),
     )
     with sv.JSONSink(file_name) as sink:
-        sink.append(detections, custom_data={"value": scalar})
+        sink.append(detections, custom_data={"value": scalar, "counts": {scalar: 2}})
     with open(file_name) as f:
         data = json.load(f)
     assert data[0]["value"] == expected
+    assert data[0]["counts"] == {expected_key: 2}
 
 
 def test_json_sink_serializes_nested_numpy_array_custom_data(tmp_path: Any) -> None:

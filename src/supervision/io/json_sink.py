@@ -115,10 +115,12 @@ class JSONSink:
         element is written to the corresponding detection row; any other value
         is broadcast to all rows.
         NumPy scalars such as ``np.int64`` and ``np.float32`` are serialized as
-        JSON numbers. Scalars with no Python equivalent, such as ``np.longdouble``,
-        raise ``TypeError``. NumPy arrays are serialized as JSON arrays. A
-        zero-dimensional array such as ``np.array(7)`` has no length, so it is
-        broadcast to every row and written as its single value.
+        JSON numbers, and as their Python values when used as dictionary keys,
+        so ``{np.int64(2): 5}`` is written as ``{"2": 5}``. Scalars with no Python
+        equivalent, such as ``np.longdouble``, raise ``TypeError``. NumPy arrays
+        are serialized as JSON arrays. A zero-dimensional array such as
+        ``np.array(7)`` has no length, so it is broadcast to every row and written
+        as its single value.
         Non-finite floats (``NaN``, ``inf``, ``-inf``) are written as ``null``,
         so the file stays valid JSON for strict parsers.
 
@@ -286,19 +288,30 @@ class JSONSink:
 
     @staticmethod
     def _json_key(key: Any) -> Any:
-        """Return a non-finite float key as the string :func:`json.dump` wrote for it.
+        """Return a dictionary key in a form :func:`json.dump` writes as a string.
 
-        JSON object keys are strings, so a ``NaN`` key was always written as the valid
-        key ``"NaN"``; ``allow_nan=False`` would now reject it, so it is converted
-        here to keep that output.
+        :func:`json.dump` never passes keys to its ``default`` hook and raises on a
+        NumPy scalar key, such as the ``np.int64`` class IDs from ``np.unique``, so
+        such a key is converted to its Python value here, as
+        :meth:`_json_default` converts NumPy values. JSON object keys are strings,
+        so a ``NaN`` key was always written as the valid key ``"NaN"``;
+        ``allow_nan=False`` would now reject it, so it is converted here to keep
+        that output.
 
         Args:
             key: Dictionary key from row data.
 
         Returns:
             ``"NaN"``, ``"Infinity"`` or ``"-Infinity"`` for a non-finite float key,
-            otherwise ``key`` unchanged.
+            the Python value of any other NumPy scalar key that has one, otherwise
+            ``key`` unchanged.
         """
+        # `.item()` returns the NumPy scalar itself for types with no Python
+        # equivalent, such as `np.longdouble`, which `json.dump` still rejects.
+        if isinstance(key, np.generic) and not isinstance(
+            item := key.item(), np.generic
+        ):
+            key = item
         if isinstance(key, float) and not math.isfinite(key):
             if math.isnan(key):
                 return "NaN"
