@@ -106,48 +106,41 @@ class TestLineZoneTrackerIds:
 
     @pytest.mark.parametrize(
         "tracker_ids",
-        [
-            pytest.param(
-                np.array([3.2, 3.7]), id="contract-pending-fractions-cross-as-one-track"
-            )
-        ],
+        [pytest.param(np.array([3.2, 3.7]), id="fractions-no-state")],
     )
-    def test_fractional_ids_can_count_crossing_within_one_frame(
+    def test_fractional_ids_leave_no_crossing_state(
         self, tracker_ids: npt.NDArray[np.float64]
     ) -> None:
-        """Pin the current false crossing from two fractional IDs sharing one key."""
+        """Fractional IDs on opposite sides leave no crossing history or counts."""
         zone = LineZone(start=Point(0, 30), end=Point(100, 30))
         detections = _frame(tracker_ids, above_line=(1,))
 
         crossed_in, crossed_out = zone.trigger(detections)
 
-        assert {
-            key: list(history) for key, history in zone.crossing_state_history.items()
-        } == {3: [False, True]}
-        assert (zone.in_count, zone.out_count) == (1, 0)
-        np.testing.assert_array_equal(crossed_in, [False, True])
+        assert zone.crossing_state_history == {}
+        assert (zone.in_count, zone.out_count) == (0, 0)
+        np.testing.assert_array_equal(crossed_in, [False, False])
         np.testing.assert_array_equal(crossed_out, [False, False])
 
     @pytest.mark.parametrize(
         "tracker_ids",
-        [
-            pytest.param(
-                np.array([1.0, np.nan]), id="contract-pending-nan-raises-before-history"
-            )
-        ],
+        [pytest.param(np.array([1.0, np.nan]), id="nan-keeps-valid-history")],
     )
-    def test_nan_raises_before_recording_any_observation(
+    def test_nan_leaves_only_valid_track_history(
         self, tracker_ids: npt.NDArray[np.float64]
     ) -> None:
-        """Pin the current NaN error and the absence of partial line history."""
+        """A NaN ID is skipped while the valid ID records its first side."""
         zone = LineZone(start=Point(0, 30), end=Point(100, 30))
         detections = _frame(tracker_ids)
 
-        with pytest.raises(ValueError, match=r"^cannot convert float NaN to integer$"):
-            zone.trigger(detections)
+        crossed_in, crossed_out = zone.trigger(detections)
 
-        assert zone.crossing_state_history == {}
+        assert {
+            key: list(history) for key, history in zone.crossing_state_history.items()
+        } == {1: [False]}
         assert (zone.in_count, zone.out_count) == (0, 0)
+        np.testing.assert_array_equal(crossed_in, [False, False])
+        np.testing.assert_array_equal(crossed_out, [False, False])
 
 
 class TestSmootherTrackerIds:

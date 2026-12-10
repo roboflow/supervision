@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from typing import Literal
 
 import numpy as np
 import pytest
@@ -346,8 +347,8 @@ class TestOrientedBoxIouBatch:
         """An overlap metric other than IOU or IOS raises ValueError."""
         boxes = _rotated_rect(50, 50, 20, 20, 0)[None]
 
-        with pytest.raises(ValueError, match="is not supported"):
-            oriented_box_iou_batch(boxes, boxes, "invalid")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="Invalid value"):
+            oriented_box_iou_batch(boxes, boxes, "invalid")
 
     @pytest.mark.parametrize(
         ("boxes_a", "boxes_b"),
@@ -482,6 +483,23 @@ class TestOrientedBoxIouBatch:
         iou = oriented_box_iou_batch(boxes_true, boxes_true.copy())
 
         assert iou[0, 0] == pytest.approx(1.0, abs=1e-3)
+
+    @pytest.mark.parametrize("byte_order", ["=", "S"])
+    @pytest.mark.parametrize("copy_detection", [False, True])
+    def test_wide_float16_identical_boxes_score_one(
+        self, copy_detection: bool, byte_order: Literal["=", "S"]
+    ) -> None:
+        """Identical float16 boxes fully overlap even if their span exceeds 65504."""
+        dtype = np.dtype(np.float16).newbyteorder(byte_order)
+        boxes = np.array(
+            [[[-60000, -60000], [60000, -60000], [60000, 60000], [-60000, 60000]]],
+            dtype=dtype,
+        )
+        detection = boxes.copy() if copy_detection else boxes
+
+        iou = oriented_box_iou_batch(boxes, detection)
+
+        np.testing.assert_array_equal(iou, [[1.0]])
 
 
 class TestOrientedBoxNonMaxSuppression:

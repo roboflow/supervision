@@ -12,7 +12,7 @@ import numpy.typing as npt
 from supervision import _cv2 as cv2
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
-from supervision.detection.zones._track_ids import _first_confirmed_rows
+from supervision.detection.zones._track_ids import _first_confirmed_rows, _integral_keys
 from supervision.draw.color import Color
 from supervision.draw.primitives import (
     _draw_antialiased,
@@ -250,13 +250,14 @@ class LineZone:
         """Update the `in_count` and `out_count` based on the objects that cross the
         line.
 
-        Detections whose `tracker_id` is negative are treated as unconfirmed
-        tracks and ignored: they are never counted, leave no crossing state
-        behind, and their entries in both returned arrays are always `False`.
+        Tracker IDs must be non-negative integers or integral floats that fit
+        in `int64`. Detections with unusable IDs, including fractional,
+        non-finite, non-numeric, and boolean IDs, leave no crossing state and
+        have `False` entries in both returned arrays.
         Frames without tracker IDs are skipped for counting but age existing
         crossing history like empty frames.
 
-        When a confirmed `tracker_id` appears more than once in a frame, only
+        When a usable tracker ID appears more than once in a frame, only
         its first detection is considered. Later copies have `False` entries in
         both returned arrays, even if the first detection is outside the line
         limits, straddles the line, or has a non-finite mapped anchor.
@@ -316,19 +317,18 @@ class LineZone:
             )
             return crossed_in, crossed_out
 
+        # `tolist()` yields plain `int` keys for the per-class counters, as in
+        # PolygonZone; NumPy scalars would leak into the public dicts and break
+        # `json.dumps`.
         class_ids: list[int | None] = (
-            list(detections.class_id)
+            detections.class_id.tolist()
             if detections.class_id is not None
             else [None] * len(detections)
         )
-        # Trackers report a negative id for tracks they have not confirmed yet, so
-        # several distinct objects can share it. Such detections get no crossing
-        # state at all: they are left out of the eviction keys here and skipped in
-        # the loop below, otherwise they would collapse into one phantom track.
-        unconfirmed = detections.tracker_id < 0
-        current_keys = {
-            int(tracker_id) for tracker_id in detections.tracker_id[~unconfirmed]
-        }
+        tracker_keys, usable = _integral_keys(
+            detections.tracker_id, len(detections), allow_negative=False
+        )
+        current_keys = set(tracker_keys[usable].tolist())
         self._evict_stale_crossing_history(current_keys)
         self._update_class_id_to_name(detections)
 
@@ -336,9 +336,7 @@ class LineZone:
         # sources, is one observation, as in PolygonZone; counting each copy would
         # let a single frame satisfy minimum_crossing_threshold. The first copy is
         # kept.
-        first_rows, _ = _first_confirmed_rows(
-            detections.tracker_id, unconfirmed=unconfirmed
-        )
+        first_rows, _ = _first_confirmed_rows(tracker_keys, unconfirmed=~usable)
         is_first_copy = np.zeros(len(detections), dtype=bool)
         is_first_copy[first_rows] = True
 
@@ -346,10 +344,8 @@ class LineZone:
             self._compute_anchor_sides(detections, coord_transform)
         )
 
-        for i, (class_id, tracker_id) in enumerate(
-            zip(class_ids, detections.tracker_id)
-        ):
-            if unconfirmed[i] or not is_first_copy[i]:
+        for i, (class_id, tracker_key) in enumerate(zip(class_ids, tracker_keys)):
+            if not is_first_copy[i]:
                 continue
 
             if not in_limits[i]:
@@ -359,7 +355,7 @@ class LineZone:
                 continue
 
             tracker_state = bool(has_any_left_trigger[i])
-            key = int(tracker_id)
+            key = int(tracker_key)
             crossing_history = self.crossing_state_history[key]
             crossing_history.append(tracker_state)
             # The first observed side seeds the reference; there is nothing to have
@@ -527,19 +523,20 @@ class LineZone:
 
         Detections without `class_id`, such as VLM results parsed without `classes`, are
         counted under `None` and leave the mapping unchanged, even when they carry class
-        names.
+        names. Class IDs are stored as plain `int` keys, matching the per-class counts.
         """
         class_names = detections.data.get(CLASS_NAME_DATA_FIELD)
 
         if detections.class_id is None:
             return
 
+        class_ids = detections.class_id.tolist()
         if class_names is None:
-            new_names = {class_id: str(class_id) for class_id in detections.class_id}
+            new_names = {class_id: str(class_id) for class_id in class_ids}
         else:
             new_names = {
                 class_id: class_name
-                for class_id, class_name in zip(detections.class_id, class_names)
+                for class_id, class_name in zip(class_ids, class_names)
             }
         self.class_id_to_name.update(new_names)
 
@@ -928,15 +925,26 @@ class LineZoneAnnotator:
             text, cv2.FONT_HERSHEY_SIMPLEX, self.text_scale, self.text_thickness
         )[0]
 
+        multiline = "\n" in text
+        label_dimension = 0 if multiline else label_image.shape[0]
         label_anchor = self._calculate_anchor_in_frame(
             vector=vector,
             line_angle_degrees=line_angle_degrees,
             text_width=text_width,
             text_height=text_height,
             is_in_count=is_in_count,
-            label_dimension=label_image.shape[0],
+            label_dimension=label_dimension,
             is_mapped=is_mapped,
         )
+
+        if multiline:
+            # Clamp visible pixels, not the larger transparent rotation canvas.
+            rows, columns = np.nonzero(label_image[..., 3])
+            half = label_image.shape[0] // 2
+            x, y = label_anchor[0] - half, label_anchor[1] - half
+            if rows.size and not is_mapped:
+                x, y = max(x, -int(columns.min())), max(y, -int(rows.min()))
+            label_anchor = (x, y)
 
         frame = _overlay_image(frame, label_image, label_anchor)
 
@@ -971,11 +979,18 @@ class LineZoneAnnotator:
                 Returns:
                     The label of shape (H, W, 4), in BGRA format.
         """
-        text_width, text_height = cv2.getTextSize(
+        (text_width, text_height), text_baseline = cv2.getTextSize(
             text, cv2.FONT_HERSHEY_SIMPLEX, text_scale, text_thickness
-        )[0]
+        )
 
         annotation_dim = int((max(text_width, text_height) + text_padding * 2) * 1.5)
+        if "\n" in text:
+            # The first line is centered; the last baseline can reach a rotated corner.
+            half_width = text_width / 2 + text_padding
+            half_height = text_height / 2 + text_baseline + text_padding
+            annotation_dim = max(
+                annotation_dim, 2 * math.ceil(math.hypot(half_width, half_height)) + 4
+            )
         annotation_shape = (annotation_dim, annotation_dim)
         annotation_center = Point(annotation_dim // 2, annotation_dim // 2)
 

@@ -512,41 +512,70 @@ def test_denormalize_boxes(
 @pytest.mark.parametrize(
     (
         "xyxy",
+        "resolution_wh",
         "normalization_factor",
         "expected_result",
     ),
     [
         pytest.param(
+            np.array([[0.1, 0.1, 0.5, 0.5]], dtype=np.float16),
+            (70000, 480),
+            1.0,
+            np.array([[6998.291015625, 47.98828125, 35000.0, 240.0]], dtype=np.float32),
+            id="promotes-float16-for-wide-image",
+        ),
+        pytest.param(
+            np.array([[0, 0, 500, 500]], dtype=np.float16),
+            (1004, 480),
+            1000.0,
+            np.array([[0.0, 0.0, 502.0, 240.0]], dtype=np.float32),
+            id="float16-keeps-exact-pixel-with-normalization-factor",
+        ),
+        pytest.param(
+            np.array([[0.0, 0.0, 1.0, 1.0]], dtype=np.float16),
+            (640, 480),
+            1.0,
+            np.array([[0.0, 0.0, 640.0, 480.0]], dtype=np.float32),
+            id="float16-returns-float32-for-ordinary-image",
+        ),
+        pytest.param(
             np.array([[0.1, 0.2, 0.5, 0.6]], dtype=np.float32),
+            (1280, 720),
             1.0,
             np.array([[128.0, 144.0, 640.0, 432.0]], dtype=np.float32),
             id="preserves-float32",
         ),
         pytest.param(
+            np.array([[0.1, 0.2, 0.5, 0.6]], dtype=np.float64),
+            (1280, 720),
+            1.0,
+            np.array([[128.0, 144.0, 640.0, 432.0]], dtype=np.float64),
+            id="preserves-float64",
+        ),
+        pytest.param(
             np.array([[101, 201, 301, 401]]),
+            (1280, 720),
             1000.0,
-            np.array([[129.28, 144.72, 385.28, 288.72]]),
+            np.array([[129.28, 144.72, 385.28, 288.72]], dtype=np.float64),
             id="promotes-integer-to-float64",
         ),
     ],
 )
 def test_denormalize_boxes_returns_expected_dtype(
-    xyxy: np.ndarray,
+    xyxy: npt.NDArray[np.number],
+    resolution_wh: tuple[int, int],
     normalization_factor: float,
-    expected_result: np.ndarray,
+    expected_result: npt.NDArray[np.floating],
 ) -> None:
-    """Returns the specified coordinates and dtype for each input contract."""
-    resolution_wh = (1280, 720)
-    expected_dtype = xyxy.dtype if np.issubdtype(xyxy.dtype, np.inexact) else np.float64
-
+    """Return scaled coordinates in the required dtype for each input type."""
     result = denormalize_boxes(
         xyxy=xyxy,
         resolution_wh=resolution_wh,
         normalization_factor=normalization_factor,
     )
 
-    assert result.dtype == expected_dtype
-    assert np.allclose(result, expected_result)
+    assert result.dtype == expected_result.dtype
+    np.testing.assert_allclose(result, expected_result, rtol=1e-6)
 
 
 @pytest.mark.parametrize(
@@ -972,6 +1001,24 @@ class TestSpreadOutBoxes:
 
         np.testing.assert_array_equal(result[:, [0, 2]], xyxy[:, [0, 2]])
         assert result[0, 1] < xyxy[0, 1] < result[1, 1]
+
+    def test_box_against_frame_edge_stays_while_neighbor_moves(self) -> None:
+        """With `resolution_wh`, a box at the left edge holds and its neighbor moves."""
+        xyxy = np.array([[0, 0, 100, 34], [25, 0, 125, 34]], dtype=np.float64)
+
+        result = spread_out_boxes(xyxy, resolution_wh=(640, 480))
+
+        np.testing.assert_array_equal(result[0], xyxy[0])
+        assert result[1, 0] > xyxy[0, 2]
+        assert result[1, 2] <= 640
+
+    def test_float16_boxes_remain_inside_frame(self) -> None:
+        """Float16 padding does not move frame-edge boxes outside the frame."""
+        xyxy = np.array([[2000, 10, 2050, 30]] * 2, dtype=np.float16)
+
+        result = spread_out_boxes(xyxy, max_iterations=1, resolution_wh=(2050, 480))
+
+        assert np.all(result[:, 2] <= 2050)
 
 
 class TestScaleBoxesWideFloatingSpans:
