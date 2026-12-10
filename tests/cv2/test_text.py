@@ -29,6 +29,7 @@ FONT_FACES = [
     pytest.param(_FONT_HERSHEY_SCRIPT_SIMPLEX, id="script-simplex"),
     pytest.param(_FONT_HERSHEY_SCRIPT_COMPLEX, id="script-complex"),
 ]
+PARAGRAPH_BREAKS = ["\n", "\r", "\x1c", "\x1d", "\x1e", "\x85", "\u2029"]
 
 
 class TestGetTextSize:
@@ -76,6 +77,16 @@ class TestGetTextSize:
         assert large_width > small_width
         assert large_height > small_height
 
+    @pytest.mark.parametrize("separator", PARAGRAPH_BREAKS)
+    def test_measures_paragraph_break_as_question_mark(self, separator: str) -> None:
+        """Measure a paragraph break as a visible glyph on the same line."""
+        text = f"a{separator}b"
+        expected = _get_text_size("a?b", _FONT_HERSHEY_SIMPLEX, 1.0, 1)
+
+        size = _get_text_size(text, _FONT_HERSHEY_SIMPLEX, 1.0, 1)
+
+        assert size == expected
+
 
 class TestPutText:
     """Rendering behavior of the Pillow fallback putText."""
@@ -104,6 +115,21 @@ class TestPutText:
 
         assert result is image
         assert not np.any(image)
+
+    @pytest.mark.parametrize("separator", PARAGRAPH_BREAKS)
+    def test_draws_paragraph_break_as_question_mark(self, separator: str) -> None:
+        """Draw a question mark in place of a paragraph break on the same line."""
+        image = np.zeros((64, 128, 3), dtype=np.uint8)
+        expected = _put_text(
+            image.copy(), "a?b", (4, 40), _FONT_HERSHEY_SIMPLEX, 1.0, (255, 0, 0)
+        )
+
+        result = _put_text(
+            image, f"a{separator}b", (4, 40), _FONT_HERSHEY_SIMPLEX, 1.0, (255, 0, 0)
+        )
+
+        assert np.any(expected)
+        np.testing.assert_array_equal(result, expected)
 
     def test_rendered_text_stays_within_reported_box(self) -> None:
         """Keep drawn pixels within the getTextSize rectangle above the baseline."""

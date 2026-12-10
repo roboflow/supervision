@@ -2,6 +2,7 @@ import importlib
 import numbers
 import re
 from collections.abc import Iterator
+from fractions import Fraction
 from functools import lru_cache, partial
 from math import sqrt
 from types import ModuleType
@@ -1132,8 +1133,12 @@ def _blend_halo_pixels(
 
     Only pixels with a positive halo weight are written, so the rest of the
     scene keeps its values. Colors are blended as 0-255 values, as on 8-bit
-    scenes, and integer results are clipped to the dtype's range. The alpha
-    channel of a 4-channel scene is left unchanged.
+    scenes. Integer results are clipped to the dtype's range and truncated
+    toward zero. For 64-bit integers, if either the original or blended value
+    has magnitude above 2**53, truncate the exact change toward zero, add it
+    to the original, and clip the sum. An infinite weight saturates channels
+    whose value differs from the halo color. The alpha channel of a 4-channel
+    scene is left unchanged.
 
     Example:
         ```pycon
@@ -1192,35 +1197,42 @@ def _blend_64_bit_exactly(
 ) -> npt.NDArray[Any]:
     """Blend 64-bit integer pixels toward colors exactly, truncating the change.
 
-    Weights up to 1 use :func:`~supervision.annotators.core._shift_64_bit_toward`.
-    A weight above 1 can move past the color and out of range, so that rare case
-    uses Python integers and clips to the dtype limits.
+    Float64-precision weights up to 1 use
+    :func:`~supervision.annotators.core._shift_64_bit_toward`. Wider weights
+    and weights above 1 use exact scalar ratios and clip to the dtype limits.
     """
-    if np.all(weight <= 1):
-        return _shift_64_bit_toward(pixels, colors, weight)
-    exact = pixels.astype(object)
-    ratios = [float(w).as_integer_ratio() for w in weight[:, 0]]
-    numerators = np.array([n for n, _ in ratios], dtype=object)[:, np.newaxis]
-    denominators = np.array([d for _, d in ratios], dtype=object)[:, np.newaxis]
-    scaled = (colors.astype(object) - exact) * numerators
-    truncate = np.vectorize(
-        lambda x, d: x // d if x >= 0 else -(-x // d), otypes=[object]
-    )
-    change = truncate(scaled, denominators)
-    clipped = np.minimum(np.maximum(exact + change, int(limits.min)), int(limits.max))
-    result: npt.NDArray[Any] = np.asarray(clipped).astype(pixels.dtype)
+    fits_float64 = np.finfo(weight.dtype).nmant <= np.finfo(np.float64).nmant
+    if fits_float64 and np.all(weight <= 1):
+        weight_64 = weight.astype(np.float64, copy=False)
+        return _shift_64_bit_toward(pixels, colors, weight_64)
+
+    # Wider weights and overshoot need the exact scalar ratio. Infinity
+    # saturates only if the channel can move toward its halo color.
+    result: npt.NDArray[Any] = pixels.copy()
+    for row, channel in np.ndindex(pixels.shape):
+        pixel = int(pixels[row, channel])
+        target = int(colors[row, channel])
+        halo_weight = weight[row, 0]
+        if halo_weight == np.inf:
+            if target != pixel:
+                result[row, channel] = limits.max if target > pixel else limits.min
+            continue
+        exact_weight = Fraction(*halo_weight.as_integer_ratio())
+        blended = pixel + int(exact_weight * (target - pixel))
+        result[row, channel] = min(max(blended, limits.min), limits.max)
     return result
 
 
 def _shift_64_bit_toward(
     pixels: npt.NDArray[Any],
     colors: npt.NDArray[Any],
-    weight: "npt.NDArray[np.floating[Any]]",
+    weight: npt.NDArray[np.float64],
 ) -> npt.NDArray[Any]:
     """Move 64-bit integer pixels toward colors by `weight`, exactly, in NumPy.
 
-    Each weight in `[0, 1]` is a 53-bit integer numerator over a power of two, so
-    `floor(distance * weight)` is a 117-bit product shifted right. The product is
+    Each float64 weight in `[0, 1]` has a 53-bit numerator and a power-of-two
+    denominator. To get `floor(distance * weight)`, shift the 117-bit product
+    right by the denominator's exponent. The product is
     built from 32-bit halves in `uint64`, so no Python integer is created per pixel.
 
     Example:
@@ -1239,7 +1251,7 @@ def _shift_64_bit_toward(
     target = colors.astype(np.int64).astype(np.uint64) ^ sign_bit
     up = target >= source
     distance = np.where(up, target - source, source - target)
-    mantissa, exponent = np.frexp(np.asarray(weight, dtype=np.float64))
+    mantissa, exponent = np.frexp(weight)
     numerator = np.ldexp(mantissa, 53).astype(np.uint64)
     # The product is below 2**117, so any shift of 117 or more gives 0. Clipping
     # at 127 keeps every shift count below 64: NumPy shifts by 64 or more differ
@@ -2433,7 +2445,11 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
                 `(H, W, 1)` or given as a Pillow grayscale image (`1`, `L`, `LA`,
                 `La`, `I`, `F` or `I;16`), are supported. Palette images (`P`,
                 `PA`) are drawn on a color copy whose painted pixels are written
-                back as palette indices.
+                back as palette indices. RGB and RGBA palettes can add opaque
+                entries in undefined slots or reuse entries unused by untouched
+                pixels, excluding the background and transparency indices. The
+                most frequent drawn colors get the available slots, and other
+                colors use the nearest opaque entry.
             detections: Object detections to annotate.
             labels: Custom labels for each detection.
             custom_color_lookup: Custom color lookup array.

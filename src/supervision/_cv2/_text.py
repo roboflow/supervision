@@ -30,6 +30,11 @@ _ImageArray = npt.NDArray[Any]
 # match (which no proportional TrueType face can provide).
 _PIXELS_PER_SCALE = 32
 
+# Raqm rejects Unicode bidi paragraph separators in a single layout run.
+_PARAGRAPH_BREAK_TRANSLATION = str.maketrans(
+    dict.fromkeys("\n\r\x1c\x1d\x1e\x85\u2029", "?")
+)
+
 
 @cache
 def _font_path(italic: bool) -> str:
@@ -74,8 +79,9 @@ def _get_text_size(
     the same stroke_width _put_text renders with: Pillow's stroke dilates the
     glyph outline by stroke_width pixels on every side, so width grows by
     twice that (left and right) while height and baseline each grow by one
-    stroke_width (top and bottom).
+    stroke_width (top and bottom). Paragraph breaks measure as question marks.
     """
+    text = text.translate(_PARAGRAPH_BREAK_TRANSLATION)
     font = _load_font(fontFace, fontScale)
     ascent, descent = font.getmetrics()
     stroke_width = _stroke_width(thickness)
@@ -99,8 +105,9 @@ def _put_text(
     """Render text with a Pillow face, anchored at OpenCV's baseline origin.
 
     Thickness maps to a Pillow stroke width to emulate OpenCV's bolder strokes.
-    ``bottomLeftOrigin`` (an inverted-axis mode no Supervision caller uses) is rejected
-    rather than silently ignored.
+    Paragraph breaks draw as question marks on the same line. ``bottomLeftOrigin`` (an
+    inverted-axis mode no Supervision caller uses) is rejected rather than silently
+    ignored.
     """
     del lineType
     if bottomLeftOrigin:
@@ -108,6 +115,7 @@ def _put_text(
     if not text:
         return img
 
+    text = text.translate(_PARAGRAPH_BREAK_TRANSLATION)
     font = _load_font(fontFace, fontScale)
     stroke_width = _stroke_width(thickness)
     x, y = round(org[0]), round(org[1])
