@@ -605,15 +605,21 @@ def _generic_linear_resize(
     return wide[..., 0] if source.ndim == 2 else wide[..., : source.shape[2]]
 
 
+_NON_HALVING_RESIZE_CASES = [
+    pytest.param((9, 9), (13, 15), 0, 0, id="gray-upscale"),
+    pytest.param((17, 23, 3), (31, 29), 0, 0, id="bgr-upscale"),
+    pytest.param((40, 37, 3), (11, 26), 0, 0, id="bgr-mixed"),
+    pytest.param((9, 7, 4), (13, 4), 0, 0, id="rgba"),
+    pytest.param((13, 10, 3), None, 0.6, 0.6, id="factor-downscale"),
+    pytest.param((13, 10, 3), None, 0.3, 3.7, id="factor-mixed"),
+    pytest.param((8, 6, 3), (6, 8), 0, 0, id="same-size"),
+]
+
+
 @pytest.mark.parametrize(
     ("source_shape", "dsize", "fx", "fy"),
     [
-        pytest.param((9, 9), (13, 15), 0, 0, id="gray-upscale"),
-        pytest.param((17, 23, 3), (31, 29), 0, 0, id="bgr-upscale"),
-        pytest.param((40, 37, 3), (11, 26), 0, 0, id="bgr-mixed"),
-        pytest.param((9, 7, 4), (13, 4), 0, 0, id="rgba"),
-        pytest.param((13, 10, 3), None, 0.6, 0.6, id="factor-downscale"),
-        pytest.param((13, 10, 3), None, 0.3, 3.7, id="factor-mixed"),
+        *_NON_HALVING_RESIZE_CASES,
         pytest.param((3, 3), None, 0.5, 0.5, id="half-gray-odd"),
         pytest.param(
             (23, 27, 3), None, 0.5, 0.5, id="half-bgr-odd", marks=_SKIP_ARM_ODD_HALF
@@ -628,7 +634,6 @@ def _generic_linear_resize(
         ),
         pytest.param((6, 5, 2), None, 0.5, 0.5, id="half-two-channel"),
         pytest.param((5, 7, 3), None, 0.5, 0.5, id="half-drops-last-pixel"),
-        pytest.param((8, 6, 3), (6, 8), 0, 0, id="same-size"),
     ],
 )
 def test_fallback_linear_resize_is_bit_exact_for_uint8(
@@ -647,6 +652,29 @@ def test_fallback_linear_resize_is_bit_exact_for_uint8(
     assert actual.dtype == expected.dtype
     assert actual.flags.c_contiguous
     np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize(
+    ("source_shape", "dsize", "fx", "fy"), _NON_HALVING_RESIZE_CASES
+)
+def test_fallback_linear_resize_stays_close_to_native_opencv(
+    source_shape: tuple[int, ...],
+    dsize: tuple[int, int] | None,
+    fx: float,
+    fy: float,
+) -> None:
+    """Stay within two levels of the `cv2.resize` call users make, arm64 included.
+
+    The bound is what these fixed inputs measure on arm64 with OpenCV 5.1, not a limit
+    for every size.
+    """
+    rng = np.random.default_rng(20261027)
+    source = rng.integers(0, 256, source_shape, dtype=np.uint8)
+
+    actual = _resize(source, dsize, fx=fx, fy=fy, interpolation=cv2.INTER_LINEAR)
+    expected = cv2.resize(source, dsize, fx=fx, fy=fy, interpolation=cv2.INTER_LINEAR)
+
+    np.testing.assert_allclose(actual, expected, atol=2, rtol=0)
 
 
 def test_fallback_linear_resize_copies_uint8_image_of_unchanged_size() -> None:
