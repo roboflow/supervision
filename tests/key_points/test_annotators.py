@@ -200,6 +200,13 @@ class TestEdgeAnnotator:
                 [(1, 2), (2, 3)],
                 id="all-non-finite-multi-detection",
             ),
+            pytest.param(
+                _float32_key_points(
+                    [[[10.0 + 4 * i, 10.0 + 4 * i] for i in range(17)]]
+                ),
+                [],
+                id="empty-edges-skip-skeleton-lookup",
+            ),
         ],
     )
     def test_edge_without_drawable_endpoints_leaves_scene_unchanged(
@@ -208,7 +215,7 @@ class TestEdgeAnnotator:
         key_points: sv.KeyPoints,
         edges: list[tuple[int, int]],
     ) -> None:
-        """Edges with hidden or non-finite endpoints are skipped without raising."""
+        """Hidden or non-finite endpoints, or no edges at all, draw nothing."""
         annotator = sv.EdgeAnnotator(edges=edges)
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert np.array_equal(result, scene)
@@ -663,6 +670,21 @@ class TestVertexEllipseHaloAnnotator:
 
 
 class TestVertexLabelAnnotator:
+    def test_label_with_line_break_draws_two_lines(self) -> None:
+        """A label with a newline draws its second line below the first."""
+        scene = np.zeros((140, 120, 3), dtype=np.uint8)
+        key_points = sv.KeyPoints(xy=np.array([[[60.0, 40.0]]], dtype=np.float32))
+        annotator = sv.VertexLabelAnnotator(
+            color=sv.Color.RED, text_color=sv.Color.WHITE, text_scale=1.0
+        )
+
+        result = annotator.annotate(
+            scene=scene.copy(), key_points=key_points, labels=["a\nb"]
+        )
+
+        ink_rows = np.flatnonzero(np.all(result == 255, axis=2).any(axis=1))
+        assert np.count_nonzero(np.diff(ink_rows) > 1) == 1
+
     def test_smart_position_draws_overlapping_labels(self) -> None:
         """Label padding preserves integer coordinates accepted by the renderer."""
         scene = np.zeros((120, 120, 3), dtype=np.uint8)
@@ -683,12 +705,16 @@ class TestVertexLabelAnnotator:
                 _float32_key_points(np.full((2, 3, 2), np.nan)),
                 id="all-non-finite-multi-detection",
             ),
+            pytest.param(
+                _float32_key_points([[[0.0, 0.0]]], visible=[[True]]),
+                id="zero-coordinate-sentinel-with-visible-set",
+            ),
         ],
     )
-    def test_non_finite_vertex_is_skipped(
+    def test_vertex_without_drawable_point_is_skipped(
         self, scene: np.ndarray, key_points: sv.KeyPoints
     ) -> None:
-        """Labels anchored to non-finite keypoints are skipped without raising."""
+        """Labels anchored to non-finite or `[0, 0]` keypoints are not drawn."""
         annotator = sv.VertexLabelAnnotator()
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert np.array_equal(result, scene)
@@ -700,9 +726,8 @@ class TestVertexLabelAnnotator:
                 _float32_key_points([[[np.nan, np.nan], [50.0, 50.0]]]),
                 id="finite-neighbour-of-non-finite",
             ),
-            # With `visible` set, the zero-coordinate sentinel branch never runs (it
-            # is an `elif` on `visible is None`), so this pins that the finiteness
-            # check still applies on its own and is not bypassed alongside it.
+            # Pins that the finiteness and `visible` checks apply together: a
+            # visible finite neighbour of a non-finite point is still labelled.
             pytest.param(
                 _float32_key_points(
                     [[[np.nan, np.nan], [50.0, 50.0]]], visible=[[True, True]]
@@ -722,6 +747,44 @@ class TestVertexLabelAnnotator:
         annotator = sv.VertexLabelAnnotator()
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert not np.array_equal(result, scene)
+
+    @pytest.mark.parametrize(
+        "visible",
+        [
+            pytest.param([[True, True]], id="visible-true"),
+            pytest.param(None, id="visible-none"),
+        ],
+    )
+    def test_origin_vertex_label_skipped(
+        self, scene: np.ndarray, visible: list[list[bool]] | None
+    ) -> None:
+        """A label is drawn for the point at (50, 50) but not for the one at [0, 0]."""
+        key_points = _float32_key_points([[[0.0, 0.0], [50.0, 50.0]]], visible=visible)
+        annotator = sv.VertexLabelAnnotator()
+
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        assert not result[:20, :20].any()
+        assert result[40:60, 40:60].any()
+
+    @pytest.mark.parametrize(
+        ("visible", "drawn"),
+        [
+            pytest.param([[True]], True, id="visible"),
+            pytest.param([[False]], False, id="hidden"),
+            pytest.param(None, False, id="no-visibility"),
+        ],
+    )
+    def test_near_origin_label_follows_visibility(
+        self, scene: np.ndarray, visible: list[list[bool]] | None, drawn: bool
+    ) -> None:
+        """Visibility controls near-origin labels while preserving the default."""
+        key_points = _float32_key_points([[[1e-9, 0.0]]], visible=visible)
+        annotator = sv.VertexLabelAnnotator()
+
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        assert bool(result[:20, :20].any()) is drawn
 
     @pytest.mark.parametrize(
         ("labels", "points_count", "class_id", "expected"),

@@ -22,6 +22,7 @@ from supervision.draw.primitives import (
 from supervision.geometry.core import Point, Rect
 from supervision.image.conversion import (
     _annotation_coverage_for,
+    _mark_annotation_coverage,
     ensure_cv2_image_for_class_method,
 )
 from supervision.image.ops import (
@@ -439,7 +440,9 @@ class EdgeAnnotator(BaseKeyPointAnnotator):
                 if class_id not in self.edges:
                     raise ValueError(f"No edges defined for class_id={class_id}.")
                 edges = self.edges[class_id]
-            elif self.edges:
+            elif self.edges is not None:
+                # Only `None` asks for auto-detection; an explicit empty sequence
+                # means "draw no edges", as an empty list in the dict form does.
                 edges = self.edges
             else:
                 _looked_up = SKELETONS_BY_VERTEX_COUNT.get(len(xy))
@@ -698,6 +701,9 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
         """Draw filled ellipses with native antialiasing, then blend their overlay."""
         overlay = scene.copy()
         coverage = _annotation_coverage_for(scene)
+        # All ellipses share the one blend below, so their paint fraction collects in
+        # one layer, recorded once at the blend's opacity after the loop.
+        layer = None if coverage is None else np.zeros(coverage.shape)
         for level in self._iter_ellipse_params(key_points):
             for center, axis_lengths, angle, _sigma, color in level:
                 cv2.ellipse(
@@ -711,8 +717,8 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                     thickness=-1,
                     lineType=cv2.LINE_AA,
                 )
-                if coverage is not None and self.opacity > 0:
-                    footprint = np.zeros_like(coverage)
+                if layer is not None:
+                    footprint = np.zeros(layer.shape, dtype=np.uint8)
                     cv2.ellipse(
                         footprint,
                         center,
@@ -724,7 +730,18 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                         -1,
                         cv2.LINE_AA,
                     )
-                    coverage[(footprint > 0) & (scene == color.as_bgr()[0])] = 255
+                    # Each antialiased ellipse blends into the overlay drawn so far,
+                    # so its edge covers its share of what earlier ellipses left open;
+                    # a fully covered pixel stays fully covered, counted once.
+                    paint = footprint / 255
+                    np.add(
+                        layer,
+                        paint * (1 - layer),
+                        out=layer,
+                        where=scene == color.as_bgr()[0],
+                    )
+        if coverage is not None and layer is not None:
+            _mark_annotation_coverage(coverage, layer > 0, layer * self.opacity)
 
         cv2.addWeighted(overlay, self.opacity, scene, 1 - self.opacity, 0, dst=scene)
 
@@ -1061,7 +1078,7 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
                     if coverage is not None:
                         region, alpha = region_alpha
                         same_color = scene[region] == color.as_bgr()[0]
-                        coverage[region][(alpha > 0) & same_color] = 255
+                        _mark_annotation_coverage(coverage[region], same_color, alpha)
                     _blend_ellipse_halo(
                         color_canvas, composite, bgra, region_alpha, color
                     )
@@ -1212,8 +1229,9 @@ class VertexLabelAnnotator:
         labels: list[str] | dict[int, list[str]] | None = None,
     ) -> ImageType:
         """Draws labels at skeleton vertex positions on the image. Vertices marked not
-        visible via ``key_points.visible``, and vertices whose coordinates are not
-        finite, are skipped.
+        visible via ``key_points.visible``, vertices at ``[0, 0]``, and vertices whose
+        coordinates are not finite, are skipped. Without a visibility mask, coordinates
+        close to ``[0, 0]`` are also skipped.
 
         Args:
             scene: The image where vertex labels will be drawn. `ImageType` is a
@@ -1343,10 +1361,12 @@ class VertexLabelAnnotator:
             for j in range(points_count):
                 if not _has_finite_coordinates(xy[j]):
                     continue
-                if key_points.visible is not None:
-                    if not key_points.visible[i, j]:
+                # Preserve the existing tolerance without visibility, but do not
+                # discard explicitly visible nonzero coordinates near the origin.
+                if key_points.visible is None:
+                    if np.allclose(xy[j], 0):
                         continue
-                elif np.allclose(xy[j], 0):
+                elif not key_points.visible[i, j] or np.all(xy[j] == 0):
                     continue
 
                 anchor = (int(xy[j][0]), int(xy[j][1]))

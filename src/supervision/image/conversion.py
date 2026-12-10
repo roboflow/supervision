@@ -45,22 +45,92 @@ def _annotation_coverage_for(
     )
 
 
+def _gray_plane(image: npt.NDArray[Any]) -> npt.NDArray[Any]:
+    """Return the `(H, W)` plane of an `(H, W, 1)` image, or the image itself.
+
+    A singleton channel axis adds no pixels, so the plane shares the image's memory
+    and maps onto a coverage map like a grayscale scene does.
+
+    Example:
+        ```pycon
+        >>> image = np.zeros((2, 3, 1), dtype=np.uint8)
+        >>> _gray_plane(image).shape, np.shares_memory(_gray_plane(image), image)
+        ((2, 3), True)
+        >>> _gray_plane(np.zeros((2, 3, 3), dtype=np.uint8)).shape
+        (2, 3, 3)
+
+        ```
+    """
+    if image.ndim == 3 and image.shape[2] == 1:
+        return image[:, :, 0]
+    return image
+
+
 @contextmanager
 def _annotation_coverage_for_copy(
     original: npt.NDArray[Any], copied: npt.NDArray[Any]
 ) -> Iterator[None]:
     """Transfer recorded paint coverage from a temporary copy to its scene view."""
-    coverage = _annotation_coverage_for(original)
+    coverage = _annotation_coverage_for(_gray_plane(original))
     if coverage is None:
         yield
         return
-    copied_coverage = np.zeros(copied.shape, dtype=np.uint8)
-    token = _ANNOTATION_COVERAGE.set((copied, copied_coverage))
+    copied_plane = _gray_plane(copied)
+    # The copy's coverage starts from the coverage already recorded, so paint on the
+    # copy composites over it in the same order, with the same rounding, as paint
+    # drawn on the scene itself. It has the copy's own layout, which the coverage
+    # lookup requires.
+    copied_coverage = np.empty_like(copied_plane, dtype=np.uint8)
+    copied_coverage[...] = coverage
+    token = _ANNOTATION_COVERAGE.set((copied_plane, copied_coverage))
     try:
         yield
-        coverage |= copied_coverage
+        coverage[...] = copied_coverage
     finally:
         _ANNOTATION_COVERAGE.reset(token)
+
+
+def _mark_annotation_coverage(
+    coverage: npt.NDArray[np.uint8],
+    painted: npt.NDArray[np.bool_],
+    opacity: npt.ArrayLike = 1.0,
+) -> None:
+    """Record one blended layer of paint at `painted` pixels of a coverage map.
+
+    Each call stands for one blend, so its 8-bit opacity composites over the coverage
+    already recorded, like source-over alpha: two separate blends at `0.6` record
+    `214`, as two layers of paint on a pixel would, and coverage never drops. Shapes
+    painted into one overlay and blended once belong in one call, with their overlap
+    counted once. Paint whose opacity rounds to `0` in 8 bits records nothing, like
+    a blend too faint to change an 8-bit pixel.
+
+    Args:
+        coverage: Coverage map, or a view of it, updated in place.
+        painted: Boolean mask of the pixels the paint covers, shaped like `coverage`.
+        opacity: Paint opacity from `0` to `1`, a scalar or an array broadcastable
+            to `painted`.
+
+    Example:
+        ```pycon
+        >>> coverage = np.zeros((1, 2), dtype=np.uint8)
+        >>> painted = np.array([[True, False]])
+        >>> _mark_annotation_coverage(coverage, painted, 0.6)
+        >>> coverage.tolist()
+        [[153, 0]]
+        >>> _mark_annotation_coverage(coverage, painted, 0.6)
+        >>> coverage.tolist()
+        [[214, 0]]
+        >>> _mark_annotation_coverage(coverage, painted, 0.001)
+        >>> coverage.tolist()
+        [[214, 0]]
+
+        ```
+    """
+    weight = np.clip(np.rint(np.multiply(opacity, 255.0)), 0, 255)
+    paint = np.broadcast_to(weight, painted.shape)[painted].astype(np.float32) / 255
+    under = coverage[painted].astype(np.float32)
+    # Source-over: new paint covers its share of what earlier paint left open.
+    coverage[painted] = np.rint(under + paint * (255 - under)).astype(np.uint8)
 
 
 def mark_annotation_coverage(
@@ -71,11 +141,13 @@ def mark_annotation_coverage(
 
     Custom annotators that draw directly with OpenCV can call this after drawing
     to make matching-luminance pixels visible. Pass the original scene array or
-    a view of it, and mark only pixels actually painted. Outside an active
-    ``La`` annotation this function leaves the scene unchanged.
+    a view of it, and mark only pixels actually painted. Marked pixels count as
+    opaque paint and are written back opaque. Outside an active ``La`` annotation
+    this function leaves the scene unchanged.
 
     Args:
-        scene: Scene array, or a view of the array passed to the annotator.
+        scene: Scene array, or a view of the array passed to the annotator, shaped
+            `(H, W)` or `(H, W, 1)`.
         mask: Boolean or uint8 mask with the scene's height and width. Nonzero
             pixels identify the painted footprint.
 
@@ -87,8 +159,8 @@ def mark_annotation_coverage(
         >>> import supervision as sv
         >>> # Inside an annotator, `scene` is the array passed by its decorator.
         >>> # A plain array stands in here, so the final call changes nothing.
-        >>> scene = np.zeros((20, 20, 3), dtype=np.uint8)
-        >>> footprint = np.zeros(scene.shape[:2], dtype=np.uint8)
+        >>> scene = np.zeros((20, 20), dtype=np.uint8)
+        >>> footprint = np.zeros(scene.shape, dtype=np.uint8)
         >>> result = cv2.circle(scene, (10, 10), 3, 0, -1)
         >>> result = cv2.circle(footprint, (10, 10), 3, 255, -1)
         >>> sv.mark_annotation_coverage(scene, footprint)
@@ -99,9 +171,9 @@ def mark_annotation_coverage(
         raise ValueError(
             "Coverage mask must match the scene size and be bool or uint8."
         )
-    coverage = _annotation_coverage_for(scene)
+    coverage = _annotation_coverage_for(_gray_plane(scene))
     if coverage is not None:
-        coverage[mask != 0] = 255
+        _mark_annotation_coverage(coverage, mask != 0)
 
 
 def ensure_cv2_image_for_class_method(
@@ -115,14 +187,17 @@ def ensure_cv2_image_for_class_method(
     place and only the pixels the annotator drew change. In `RGBA` and `LA` scenes,
     only pixels whose colour changes are written back and made opaque. A transparent
     pixel stays transparent if its hidden colour matches the drawn colour.
-    On a palette scene (modes `P` and `PA`), RGB palettes add drawn colors in opaque
-    slots unused by untouched pixels; RGBA palettes and colors without a free slot
-    use the nearest opaque entry.
+    A premultiplied `La` scene hides no colour under transparent pixels, so its
+    pixels painted with their own luminance also count: they keep that luminance
+    and composite the paint's opacity over their alpha.
+    On a palette scene (modes `P` and `PA`), RGB palettes add drawn colors in
+    undefined opaque slots unused by untouched pixels; RGBA palettes and colors
+    without a free slot use the nearest opaque entry.
 
     Raises:
         TypeError: If `scene` is not a `numpy.ndarray` or `PIL.Image.Image`.
-        ValueError: If `scene` is a palette image whose palette is full and has no
-            opaque entry to draw with.
+        ValueError: If `scene` is a palette image with no usable opaque entry to
+            draw with.
     """
     return _annotate_on_cv2_image(annotate_func, copy_views=True)
 
@@ -341,6 +416,8 @@ def _paste_annotated_pixels(
     original: npt.NDArray[np.uint8],
     annotated: npt.NDArray[np.uint8],
     coverage: npt.NDArray[np.uint8] | None = None,
+    *,
+    reuse_palette_entries: bool = False,
 ) -> None:
     """Write the pixels an annotator changed back into the Pillow scene in place.
 
@@ -354,7 +431,10 @@ def _paste_annotated_pixels(
         scene: Pillow image the annotator was called with, updated in place.
         original: 8-bit copy of `scene` taken before annotation.
         annotated: The same copy after annotation.
-        coverage: Optional pixels known to have been painted even if unchanged.
+        coverage: Optional 8-bit paint opacity per pixel, recorded even where the
+            paint left the pixel value unchanged.
+        reuse_palette_entries: Allow Pillow annotators to expand RGBA palettes and
+            reclaim entries unused outside the drawing.
     """
     if annotated.shape != original.shape:
         scene.paste(cv2_to_pillow(annotated))
@@ -363,9 +443,8 @@ def _paste_annotated_pixels(
     changed = annotated != original
     if changed.ndim == 3:
         changed = changed.any(axis=2)
-    if coverage is not None:
-        changed |= coverage.astype(bool)
-    if not changed.any():
+    painted = changed if coverage is None else changed | (coverage > 0)
+    if not painted.any():
         return
 
     if scene.mode == "I" or scene.mode.startswith("I;16"):
@@ -373,14 +452,60 @@ def _paste_annotated_pixels(
         # 257 maps 0-255 back onto 0-65535 so drawn pixels keep their brightness.
         patch = Image.fromarray(annotated.astype(np.int32) * 257)
     elif scene.mode in ("P", "PA"):
-        patch = _palette_index_patch(scene, annotated, changed)
+        patch = _palette_index_patch(
+            scene, annotated, painted, reuse_entries=reuse_palette_entries
+        )
     elif scene.mode == "La":
-        # Pillow cannot convert the grayscale patch to premultiplied `La` directly,
-        # so `paste` would raise; `LA` is a mode it can take the rest of the way.
-        patch = cv2_to_pillow(annotated).convert("LA")
+        patch = _premultiplied_gray_patch(scene, annotated, changed, coverage)
     else:
         patch = cv2_to_pillow(annotated)
-    scene.paste(patch, mask=Image.fromarray(changed))
+    scene.paste(patch, mask=Image.fromarray(painted))
+
+
+def _premultiplied_gray_patch(
+    scene: Image.Image,
+    annotated: npt.NDArray[np.uint8],
+    changed: npt.NDArray[np.bool_],
+    coverage: npt.NDArray[np.uint8] | None,
+) -> Image.Image:
+    """Return the annotated pixels of a premultiplied `La` scene as an `LA` patch.
+
+    Changed pixels turn opaque, as they do in an `LA` scene. Pixels painted with
+    their own luminance keep it, and the paint's opacity from `coverage` is
+    composited over their alpha, so translucent paint makes them opaque only when
+    that alpha rounds to 255.
+
+    Args:
+        scene: Pillow image in mode `La`.
+        annotated: Annotated `(H, W)` grayscale copy of `scene`.
+        changed: Boolean `(H, W)` array of the pixels whose luminance changed.
+        coverage: Optional `(H, W)` 8-bit paint opacity per pixel.
+
+    Returns:
+        `LA` image with straight luminance, which `paste` premultiplies; Pillow
+        cannot convert grayscale to `La` directly.
+
+    Example:
+        ```pycon
+        >>> scene = Image.new("La", (1, 1), color=(0, 128))
+        >>> annotated = np.zeros((1, 1), dtype=np.uint8)
+        >>> unchanged = np.zeros((1, 1), dtype=bool)
+        >>> coverage = np.full((1, 1), 128, dtype=np.uint8)
+        >>> patch = _premultiplied_gray_patch(scene, annotated, unchanged, coverage)
+        >>> patch.mode, patch.getpixel((0, 0))
+        ('LA', (0, 192))
+
+        ```
+    """
+    alpha = np.array(scene.getchannel("a"), dtype=np.uint8)
+    if coverage is not None:
+        covered = ~changed & (coverage > 0)
+        paint = coverage[covered].astype(np.float32) / 255
+        under = alpha[covered].astype(np.float32)
+        # Source-over alpha: the paint covers `paint` of what the pixel left open.
+        alpha[covered] = np.rint(under + paint * (255 - under)).astype(np.uint8)
+    alpha[changed] = 255
+    return Image.merge("LA", (cv2_to_pillow(annotated), Image.fromarray(alpha)))
 
 
 def _opaque_palette_entries(scene: Image.Image) -> npt.NDArray[np.bool_]:
@@ -404,23 +529,126 @@ def _opaque_palette_entries(scene: Image.Image) -> npt.NDArray[np.bool_]:
     return opaque
 
 
+def _allocate_pillow_palette_colors(
+    scene: Image.Image,
+    entries: npt.NDArray[np.int32],
+    opaque: npt.NDArray[np.bool_],
+    colors: npt.NDArray[np.int32],
+    counts: npt.NDArray[np.intp],
+    painted: npt.NDArray[np.bool_],
+) -> npt.NDArray[np.int32]:
+    """Assign opaque palette entries to the most frequent colors in a Pillow drawing.
+
+    Update the palette of `scene` and the `opaque` array in place when adding
+    colors. Leave the palette entries used by untouched pixels intact.
+
+    Args:
+        scene: Pillow image in mode `P` or `PA` with an RGB or RGBA palette.
+        entries: Current palette entries as an `(N, 4)` RGBA array.
+        opaque: Boolean mask of 256 palette indices, initialized with
+            :func:`~supervision.image.conversion._opaque_palette_entries` and
+            filtered by the alpha of existing palette entries.
+        colors: Unique drawn colors as an `(M, 3)` RGB array.
+        counts: Number of painted pixels for each color in `colors`.
+        painted: Boolean `(H, W)` mask of the pixels drawn by the annotator.
+
+    Returns:
+        The resulting RGBA palette entries, expanded if new indices were added.
+
+    Example:
+        ```pycon
+        >>> scene = Image.new("P", (2, 1))
+        >>> scene.putpalette([255, 0, 0])
+        >>> entries = np.array([[255, 0, 0, 255]], dtype=np.int32)
+        >>> opaque = _opaque_palette_entries(scene)
+        >>> entries = _allocate_pillow_palette_colors(
+        ...     scene, entries, opaque, np.array([[0, 0, 255]], dtype=np.int32),
+        ...     np.array([1], dtype=np.intp), np.array([[True, False]]),
+        ... )
+        >>> scene.putpixel((0, 0), 1)
+        >>> rgb = scene.convert("RGB")
+        >>> rgb.getpixel((0, 0)), rgb.getpixel((1, 0))
+        ((0, 0, 255), (255, 0, 0))
+
+        ```
+    """
+    indices = np.asarray(scene)
+    if scene.mode == "PA":
+        indices = indices[:, :, 0]
+    available = _opaque_palette_entries(scene)
+    available[indices[~painted]] = False
+    background = scene.info.get("background")
+    if isinstance(background, int) and 0 <= background < 256:
+        available[background] = False
+    if not available.any():
+        return entries
+
+    # Exact colors at fixed indices already have a slot. Reserve existing matches
+    # for the most frequent remaining colors before assigning the other slots.
+    fixed_colors: set[tuple[int, ...]] = set()
+    reusable_colors: dict[tuple[int, ...], np.intp] = {}
+    for index in np.flatnonzero(opaque[: len(entries)]):
+        color = tuple(entries[index, :3].tolist())
+        if available[index]:
+            reusable_colors.setdefault(color, index)
+        else:
+            fixed_colors.add(color)
+    needed = [
+        index
+        for index in np.argsort(-counts, kind="stable")
+        if tuple(colors[index].tolist()) not in fixed_colors
+    ]
+    additions = []
+    for color in colors[needed[: int(available.sum())]].tolist():
+        existing = reusable_colors.get(tuple(color))
+        if existing is None:
+            additions.append(color)
+        else:
+            available[existing] = False
+    if not additions:
+        return entries
+
+    # Prefer undefined slots. A gap before a new RGBA entry gets opaque black,
+    # Pillow's default for an undefined index, so untouched pixels stay the same.
+    slots = np.flatnonzero(available)
+    first_undefined = np.searchsorted(slots, len(entries))
+    slots = np.concatenate((slots[first_undefined:], slots[:first_undefined]))
+    slots = slots[: len(additions)]
+    growth = int(slots.max()) + 1 - len(entries)
+    if growth > 0:
+        new_entries = np.zeros((growth, 4), dtype=np.int32)
+        new_entries[:, 3] = 255
+        entries = np.concatenate((entries, new_entries))
+    entries[slots, :3] = additions
+    entries[slots, 3] = 255
+    opaque[slots] = True
+
+    mode = scene.palette.mode
+    scene.putpalette(entries[:, : len(mode)].astype(np.uint8).tobytes(), rawmode=mode)
+    return entries
+
+
 def _palette_index_patch(
     scene: Image.Image,
     annotated: npt.NDArray[np.uint8],
     changed: npt.NDArray[np.bool_],
+    *,
+    reuse_entries: bool = False,
 ) -> Image.Image:
     """Return the annotated pixels as indices into the palette of a `P` or `PA` scene.
 
     Pasting RGB pixels would index them with Pillow's web palette, and the scene's
     own palette then shows those indices as other colors or black. RGB palettes can
-    grow into opaque slots unused by untouched pixels. RGBA palettes and colors
-    without an available slot use the nearest opaque entry. A palette without any
-    usable opaque entry cannot show a drawing, so it is an error.
+    grow into undefined opaque slots unused by untouched pixels. With reuse enabled,
+    RGBA palettes can also grow, and both can reuse entries that no untouched pixel
+    uses, prioritizing the most frequent drawn colors. Colors without a slot use the
+    nearest opaque entry. A palette without a usable opaque entry raises `ValueError`.
 
     Args:
         scene: Pillow image in mode `P` or `PA`, whose palette may grow.
         annotated: Annotated `(H, W, 3)` BGR copy of `scene`.
         changed: Boolean `(H, W)` array of the pixels the annotator drew.
+        reuse_entries: Whether to reclaim unused entries for Pillow annotations.
 
     Returns:
         Image of the scene's mode whose changed pixels hold palette indices.
@@ -434,12 +662,22 @@ def _palette_index_patch(
     entries = np.array(scene.getpalette("RGBA"), dtype=np.int32).reshape(-1, 4)
     palette = entries[:, :3]
     opaque = _opaque_palette_entries(scene)
-    # A palette that holds alpha per entry cannot take RGB additions below.
     opaque[: len(entries)] &= entries[:, 3] == 255
 
     known_colors = {tuple(color) for color in palette[opaque[: len(palette)]].tolist()}
     missing = [color for color in colors.tolist() if tuple(color) not in known_colors]
-    if missing and scene.palette.mode == "RGB":
+    if missing and reuse_entries and scene.palette.mode in ("RGB", "RGBA"):
+        counts = np.bincount(inverse.reshape(-1), minlength=len(colors))
+        entries = _allocate_pillow_palette_colors(
+            scene=scene,
+            entries=entries,
+            opaque=opaque,
+            colors=colors,
+            counts=counts,
+            painted=changed,
+        )
+        palette = entries[:, :3]
+    elif missing and scene.palette.mode == "RGB":
         indices = np.asarray(scene)
         if scene.mode == "PA":
             indices = indices[:, :, 0]
@@ -457,8 +695,8 @@ def _palette_index_patch(
     candidates = np.flatnonzero(opaque[: len(palette)])
     if candidates.size == 0:
         raise ValueError(
-            "Cannot draw on this palette image: its palette is full and has no "
-            "opaque entry to draw with."
+            "Cannot draw on this palette image: it has no opaque entry available "
+            "to draw with."
         )
     nearest = np.empty(len(colors), dtype=np.intp)
     candidate_colors = palette[candidates]
@@ -517,14 +755,40 @@ def ensure_pil_image_for_class_method(
     """Decorates image processing functions that accept np.ndarray, converting `image`
     to PIL image, converts back when processing is complete.
 
-    Assumes the annotators modify the scene in-place.
+    Assumes the annotators modify the scene in-place. A palette scene (modes `P` and
+    `PA`) is annotated on a color copy, and painted pixels are written back as palette
+    indices. RGB and RGBA palettes add opaque colors in undefined slots first, then
+    reuse entries that no untouched pixel uses, excluding the background and
+    transparency indices. The most frequent drawn colors get the available slots.
+    Other colors use the nearest opaque entry.
 
     Raises:
         TypeError: If `scene` is not a `numpy.ndarray` or `PIL.Image.Image`.
+        ValueError: If `scene` is a palette image and a drawn color can neither be
+            added to its palette nor mapped to an opaque palette entry.
     """
 
     @functools.wraps(annotate_func)
     def wrapper(self: Any, scene: ImageType, *args: Any, **kwargs: Any) -> Any:
+        """Convert the scene for Pillow drawing and write the result back in place."""
+        if isinstance(scene, Image.Image) and scene.mode in ("P", "PA"):
+            # `ImageDraw` adds an RGB fill to a `P` palette, which fails once all
+            # 256 entries are in use, and rejects it on `PA` scenes.
+            original = pillow_to_cv2(scene)
+            canvas = cv2_to_pillow(original).convert("RGBA")
+            # Alpha records paint even when its RGB equals the transparent pixel.
+            canvas.putalpha(0)
+            canvas = annotate_func(self, canvas, *args, **kwargs)
+            coverage = np.asarray(canvas.getchannel("A"), dtype=np.uint8)
+            _paste_annotated_pixels(
+                scene=scene,
+                original=original,
+                annotated=pillow_to_cv2(canvas),
+                coverage=coverage,
+                reuse_palette_entries=True,
+            )
+            return scene
+
         if isinstance(scene, np.ndarray):
             # A view without the singleton axis, so (H, W, 1) grayscale converts
             # like (H, W) and the result is still written into `scene`.

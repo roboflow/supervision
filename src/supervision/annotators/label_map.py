@@ -37,10 +37,13 @@ class LabelMapAnnotator:
         >>> image = Image.new("RGB", (4, 4))
         >>> # (H, W) integer class ids, as a semantic segmentation model returns them
         >>> label_map = np.zeros((4, 4), dtype=np.int64)
+        >>> label_map[1:3, 1:3] = 1
         >>> label_map_annotator = sv.LabelMapAnnotator(opacity=0.6)
         >>> annotated_image = label_map_annotator.annotate(image.copy(), label_map)
-        >>> annotated_image.size
-        (4, 4)
+        >>> annotated_image.getpixel((0, 0))  # class 0, the background, stays unpainted
+        (0, 0, 0)
+        >>> annotated_image.getpixel((1, 1))  # class 1 blends in palette colour 1
+        (153, 38, 38)
 
         ```
     """

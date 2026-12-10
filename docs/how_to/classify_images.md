@@ -162,15 +162,16 @@ The `split()` function divides images at random, so two parts can hold different
 ```python
 ds_train, ds_test = ds.split(split_ratio=0.8, random_state=42)
 
-with TemporaryDirectory() as output_directory:
-    output = Path(output_directory)
-    ds_train.as_folder_structure(root_directory_path=str(output / "train"))
-    ds_test.as_folder_structure(root_directory_path=str(output / "test"))
+# A temporary directory keeps this example runnable and is deleted on exit;
+# replace it with a real directory such as `"datasets/classification"` to keep the files.
+with TemporaryDirectory() as split_directory:
+    ds_train.as_folder_structure(root_directory_path=f"{split_directory}/train")
+    ds_test.as_folder_structure(root_directory_path=f"{split_directory}/test")
 ```
 
 ## Sort Images by Predicted Class
 
-`as_folder_structure` files an image under its most confident class when the annotation has confidences. Build a dataset from predictions to sort unlabeled images into class folders. A folder is created for every class, including classes to which no image was assigned. This example uses `model` from the **Ultralytics** tab.
+`as_folder_structure` files an image under its most confident class when the annotation has confidences. Build a dataset from predictions to sort unlabeled images into class folders. A folder is created for every class, including classes to which no image was assigned. The function raises `ValueError` unless every class name is a single nonempty path component on both POSIX and Windows other than `.` or `..`. This example uses `model` from the **Ultralytics** tab.
 
 <!--phmdoctest-skip-->
 

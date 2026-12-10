@@ -211,9 +211,11 @@ class TestDrawNonContiguousScene:
         parent = np.zeros(128, dtype=np.uint8)
         view = np.lib.stride_tricks.as_strided(parent, shape=(15, 15), strides=(4, 1))
 
-        draw_line(view, Point(0, 0), Point(14, 14), sv.Color.WHITE)
+        draw_line(view, Point(0, 2), Point(14, 2), sv.Color.WHITE, thickness=1)
 
-        assert parent.any()
+        expected = np.zeros_like(parent)
+        expected[4 * 2 + np.arange(15)] = 255  # Pixel (x, y) is byte 4 * y + x.
+        np.testing.assert_array_equal(parent, expected)
 
     @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="OpenCV addWeighted only")
     @pytest.mark.parametrize("draw", HALF_OPACITY_FILLS)

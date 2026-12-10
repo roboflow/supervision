@@ -187,6 +187,37 @@ def test_detections_to_coco_annotations_handles_empty_approximated_polygons() ->
     assert annotations[0]["iscrowd"] == 0
 
 
+@pytest.mark.filterwarnings("error:Skipping COCO polygon segmentation:UserWarning")
+@pytest.mark.parametrize(
+    ("pixels", "expected_counts"),
+    [
+        pytest.param((2, slice(1, 4)), [7, 1, 4, 1, 4, 1, 7], id="horizontal-line"),
+        pytest.param((slice(1, 4), 2), [11, 3, 11], id="vertical-line"),
+        pytest.param((2, 2), [12, 1, 12], id="single-pixel"),
+    ],
+)
+def test_detections_to_coco_annotations_encodes_mask_without_outline_as_rle(
+    pixels: tuple[int | slice, int | slice], expected_counts: list[int]
+) -> None:
+    """A mask in one pixel row or column traces no polygon, so it is saved as RLE."""
+    mask = np.zeros((5, 5), dtype=bool)
+    mask[pixels] = True
+    detections = Detections(
+        xyxy=np.array([[1, 1, 3, 3]], dtype=np.float32),
+        class_id=np.array([0], dtype=int),
+        mask=mask[np.newaxis],
+    )
+
+    annotations, _ = detections_to_coco_annotations(
+        detections=detections, image_id=0, annotation_id=0
+    )
+
+    (annotation,) = annotations
+    assert annotation["segmentation"] == {"counts": expected_counts, "size": [5, 5]}
+    assert annotation["iscrowd"] == 1
+    assert annotation["area"] == mask.sum()
+
+
 _DISJOINT_2X2_MASK = np.array(
     [
         [
@@ -896,6 +927,23 @@ def test_save_coco_annotations_rejects_zero_starting_ids(
             starting_image_id=starting_image_id,
             starting_annotation_id=starting_annotation_id,
         )
+
+
+def test_as_coco_rejects_zero_starting_ids_before_copying_images(
+    tmp_path: Path,
+) -> None:
+    """Invalid starting ids raise before any image is copied to the export."""
+    dataset = _tiny_detection_dataset(tmp_path, "src", num_images=1, dets_per_image=1)
+    images_directory = tmp_path / "export" / "images"
+
+    with pytest.raises(ValueError, match="must be >= 1"):
+        dataset.as_coco(
+            images_directory_path=str(images_directory),
+            annotations_path=str(tmp_path / "export" / "annotations.json"),
+            starting_image_id=0,
+        )
+
+    assert not images_directory.exists()
 
 
 # --- detections_to_coco_annotations: class_id=None guard ---

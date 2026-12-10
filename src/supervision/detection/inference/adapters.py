@@ -2,7 +2,7 @@ import base64
 import binascii
 import io
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Literal, cast, overload
 
 import numpy as np
@@ -25,6 +25,28 @@ from supervision.detection.shapes.converters import (
 from supervision.utils.internal import _to_numpy
 
 logger = logging.getLogger(__name__)
+
+
+class _BoundedPrediction(dict):  # type: ignore[type-arg]
+    """Prediction that carries exact `[x_min, y_min, x_max, y_max]` bounds.
+
+    Only the library builds it, so no key of a caller's prediction can set a box.
+
+    Example:
+        ```pycon
+        >>> row = _BoundedPrediction({"class": "a"}, [1.0, 2.0, 3.0, 4.0])
+        >>> row["class"], row.bounds
+        ('a', [1.0, 2.0, 3.0, 4.0])
+
+        ```
+    """
+
+    def __init__(
+        self, prediction: Mapping[str, Any], bounds: npt.NDArray[Any] | Sequence[float]
+    ) -> None:
+        """Copy `prediction` and remember its bounds."""
+        super().__init__(prediction)
+        self.bounds = bounds
 
 
 def _full_image_xyxy(
@@ -204,6 +226,47 @@ def _resolve_rle_mask(
             exc,
         )
         return None, None
+
+
+def _image_height_width(roboflow_result: dict[str, Any]) -> tuple[int, int]:
+    """Return the response image `(height, width)`; only mask decoding needs it.
+
+    Example:
+        ```pycon
+        >>> _image_height_width({"image": {"width": 640, "height": 480}})
+        (480, 640)
+
+        ```
+    """
+    image = roboflow_result["image"]
+    return int(image["height"]), int(image["width"])
+
+
+def _prediction_xyxy(prediction: Mapping[str, Any]) -> list[Any]:
+    """Return the `[x_min, y_min, x_max, y_max]` box of one prediction.
+
+    The box comes from the prediction's centre `x` and `y` and its `width` and
+    `height`, unless the library attached exact bounds, which no centre box can
+    always represent in floating point.
+
+    Example:
+        ```pycon
+        >>> _prediction_xyxy({"x": 40, "y": 30, "width": 12, "height": 20})
+        [34.0, 20.0, 46.0, 40.0]
+        >>> _prediction_xyxy(_BoundedPrediction({}, [-1e308, 0.0, 1e308, 1.0]))
+        [-1e+308, 0.0, 1e+308, 1.0]
+
+        ```
+    """
+    if isinstance(prediction, _BoundedPrediction):
+        return list(prediction.bounds)
+    x = prediction["x"]
+    y = prediction["y"]
+    width = prediction["width"]
+    height = prediction["height"]
+    x_min = x - width / 2
+    y_min = y - height / 2
+    return [x_min, y_min, x_min + width, y_min + height]
 
 
 def _all_present_or_none(
@@ -440,23 +503,14 @@ def process_roboflow_result(
     _polygon_compact_map: dict[int, CompactMask] = {}  # xyxy_idx → CompactMask
     tracker_ids: list[int | None] = []
 
-    image_width = int(roboflow_result["image"]["width"])
-    image_height = int(roboflow_result["image"]["height"])
-
     for prediction in roboflow_result["predictions"]:
-        x = prediction["x"]
-        y = prediction["y"]
-        width = prediction["width"]
-        height = prediction["height"]
-        x_min = x - width / 2
-        y_min = y - height / 2
-        x_max = x_min + width
-        y_max = y_min + height
+        x_min, y_min, x_max, y_max = _prediction_xyxy(prediction)
 
         rle_data = _valid_rle_payload(prediction)
         mask: npt.NDArray[np.bool_] | None = None
         compact_mask: CompactMask | None = None
         if rle_data is not None:
+            image_height, image_width = _image_height_width(roboflow_result)
             _resolved_mask, _pending = _resolve_rle_mask(
                 rle_data, image_height, image_width, compact_masks
             )
@@ -506,6 +560,7 @@ def process_roboflow_result(
             masks.append(None)
             tracker_ids.append(prediction.get("tracker_id"))
         elif len(prediction["points"]) >= 3:
+            image_height, image_width = _image_height_width(roboflow_result)
             vertices = np.array(
                 [[point["x"], point["y"]] for point in prediction["points"]],
                 dtype=np.float64,
@@ -565,16 +620,17 @@ def process_roboflow_result(
         np.array(class_name) if len(class_name) > 0 else np.empty(0, dtype=str)
     )
     masks_arr: npt.NDArray[np.bool_] | CompactMask | None
-    if compact_masks:
+    if not compact_masks:
+        masks_arr = _all_present_or_none(masks, "mask", dtype=bool)
+    elif _coco_rle_pending or _polygon_compact_map:
         masks_arr = _decode_compact_masks(
             _coco_rle_pending,
             _polygon_compact_map,
-            image_height,
-            image_width,
+            *_image_height_width(roboflow_result),
             len(xyxy),
         )
     else:
-        masks_arr = _all_present_or_none(masks, "mask", dtype=bool)
+        masks_arr = None
     tracker_id_arr: npt.NDArray[np.integer] | None = _all_present_or_none(
         tracker_ids, "tracker_id", dtype=np.int64
     )
@@ -703,6 +759,7 @@ def decode_semantic_label_map(
             with Image.open(io.BytesIO(png_bytes)) as image:
                 if image.format != "PNG":
                     raise ValueError(f"{field} must be a PNG image.")
+                image.load()
                 array = np.asarray(image)
                 if accept_one_bit:
                     # The PNG header (IHDR) stores bit depth and color type here.
@@ -716,7 +773,7 @@ def decode_semantic_label_map(
                             array = array.astype(np.uint8)
                         elif bit_depth in (2, 4):
                             array = array >> (8 - bit_depth)
-        except OSError as error:
+        except (OSError, SyntaxError) as error:
             raise ValueError(f"{field} is not a decodable PNG.") from error
     else:
         array = _to_numpy(payload)

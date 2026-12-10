@@ -57,7 +57,8 @@ def _exact_integers_to_array(
         An int64 array when every value fits, otherwise a float64 array that may round.
 
     Raises:
-        OverflowError: If a value exceeds the float64 range.
+        OverflowError: If the magnitude of a value is at least `2**1024 - 2**970`,
+            which rounds to infinity in float64.
 
     Example:
         ```pycon
@@ -139,8 +140,10 @@ def pad_boxes(
             their dtype.
 
     Raises:
-        OverflowError: If `xyxy` has an integer dtype and a padded coordinate
-            exceeds the float64 range.
+        OverflowError: If `xyxy` has an integer dtype and the magnitude of a
+            padded coordinate is at least `2**1024 - 2**970`, halfway between the
+            largest finite float64 and `2**1024`. Any smaller magnitude rounds to a
+            finite float64.
         TypeError: If `xyxy` has a floating dtype and `px` or `py` is an integer
             outside `[-2**63, 2**64)`.
 
@@ -199,7 +202,10 @@ def denormalize_boxes(
 
     Returns:
         Array of shape `(N, 4)` with absolute coordinates in
-            `(x_min, y_min, x_max, y_max)` format.
+            `(x_min, y_min, x_max, y_max)` format. `float16` inputs return
+            `float32`, other floating-point and complex inputs keep their
+            precision and return native byte order, and integer inputs return
+            `float64`.
 
     Examples:
         ```pycon
@@ -228,15 +234,23 @@ def denormalize_boxes(
     """
     width, height = resolution_wh
 
-    # Preserve floating caller dtypes; integer inputs need float64 to retain
-    # fractional pixel coordinates rather than silently truncating them.
-    scale_dtype = (
-        xyxy.dtype if np.issubdtype(xyxy.dtype, np.inexact) else np.dtype(np.float64)
-    )
+    # float16 cannot hold large dimensions, and scaling in float32 can move an exact
+    # pixel by an ulp; scale in float64 and store the result as float32.
+    is_float16 = np.issubdtype(xyxy.dtype, np.float16)
+    scale_dtype: np.dtype[Any]
+    if is_float16:
+        scale_dtype = np.dtype(np.float64)
+    elif np.issubdtype(xyxy.dtype, np.inexact):
+        scale_dtype = xyxy.dtype
+    else:
+        scale_dtype = np.dtype(np.float64)
     scale = np.array([width, height, width, height], dtype=scale_dtype)
     scale /= normalization_factor
 
-    return xyxy * scale
+    result: npt.NDArray[np.number] = xyxy * scale
+    if is_float16:
+        result = result.astype(np.float32)
+    return result
 
 
 def _sort_box_corners(
@@ -760,6 +774,7 @@ def scale_boxes(
 def spread_out_boxes(
     xyxy: npt.NDArray[np.number],
     max_iterations: int = 100,
+    resolution_wh: tuple[int, int] | None = None,
 ) -> npt.NDArray[np.number]:
     """Spread out boxes that overlap with each other.
 
@@ -769,6 +784,12 @@ def spread_out_boxes(
     Args:
         xyxy: Numpy array of shape (N, 4) where N is the number of boxes.
         max_iterations: Maximum number of iterations to run the algorithm for.
+        resolution_wh: Optional `(width, height)` of the frame. When given, each
+            push is limited by the frame, subject to coordinate precision. Boxes can
+            remain overlapping when their calculated pushes are blocked by frame edges.
+            During a push, an oversized box is aligned to the left or top edge.
+            Non-empty floating-point inputs narrower than float64 are promoted to
+            float64.
 
     Example:
         ```pycon
@@ -789,6 +810,10 @@ def spread_out_boxes(
     """
     if len(xyxy) == 0:
         return xyxy
+
+    if resolution_wh is not None and np.issubdtype(xyxy.dtype, np.floating):
+        # Keep padding and movement precise enough for ordinary frame coordinates.
+        xyxy = xyxy.astype(np.result_type(xyxy.dtype, np.float64), copy=False)
 
     xyxy_padded = cast(npt.NDArray[Any], pad_boxes(xyxy, px=1))
     for _ in range(max_iterations):
@@ -833,6 +858,17 @@ def spread_out_boxes(
         force_vectors[(force_vectors < 0) & (force_vectors > -2)] = -2
 
         force_vectors = force_vectors.astype(int)
+
+        if resolution_wh is not None:
+            # Clamp each push to the frame, widened by the 1 px padding. The lower
+            # bound wins, so a box larger than the frame is held at its left or top
+            # edge.
+            force_vectors = np.maximum(
+                np.minimum(
+                    force_vectors, np.add(resolution_wh, 1) - xyxy_padded[:, 2:]
+                ),
+                -1 - xyxy_padded[:, :2],
+            )
 
         xyxy_padded[:, [0, 1]] += force_vectors
         xyxy_padded[:, [2, 3]] += force_vectors
