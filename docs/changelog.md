@@ -15,7 +15,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
-- **Annotators**: `sv.HeatMapAnnotator` gathers the scene's heat pixels once instead of twice when blending scenes without an alpha channel. With OpenCV, `annotate` is about 1.2 to 1.5 times faster at 1080p and with many detections at 4K; other cases are unchanged. Output, memory use and BGRA scenes are unchanged. ([#PR](https://github.com/roboflow/supervision/pull/PR))
+- **Annotators**: `sv.HeatMapAnnotator` is faster on scenes without an alpha channel: it gathers the heat pixels from the scene once instead of twice, so the saving grows with the heat area. With OpenCV, BGR scenes are about 1.1 to 1.5 times faster and grayscale up to 1.2 times. Output, memory use and BGRA scenes are unchanged. ([#PR](https://github.com/roboflow/supervision/pull/PR))
 
 - **Masks and key points**: `sv.Detections.from_semantic_segmentation` now converts Pillow's `OSError` and `SyntaxError` during PNG pixel decoding to a descriptive `ValueError`. ([#3211](https://github.com/roboflow/supervision/pull/3211))
 

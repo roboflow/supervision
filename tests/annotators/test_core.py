@@ -1130,9 +1130,10 @@ class TestAnnotatorRoiAndStripOptimizations:
         ],
     )
     def test_heatmap_blends_only_heat_pixels(
-        self, shape: tuple[int, ...], center: Any, edge: Any
+        self, shape: tuple[int, ...], center: int | list[int], edge: int | list[int]
     ) -> None:
         """Heat pixels blend at the given opacity; the rest of the scene is kept."""
+        # Expected values come from develop at d4fd7d1; a radius-2 disc is 13 pixels.
         scene = (np.arange(np.prod(shape)) % 251).astype(np.uint8).reshape(shape)
         detections = _create_detections(xyxy=[[3, 3, 7, 7]])
 
@@ -1140,9 +1141,7 @@ class TestAnnotatorRoiAndStripOptimizations:
             scene.copy(), detections
         )
 
-        changed = result != scene
-        if changed.ndim == 3:
-            changed = changed.any(axis=-1)
+        changed = np.atleast_3d(result != scene).any(axis=-1)
         assert result[7, 5].tolist() == center
         assert result[6, 4].tolist() == edge
         assert np.count_nonzero(changed) == 13
