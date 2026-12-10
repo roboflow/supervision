@@ -3388,16 +3388,19 @@ class HeatMapAnnotator(BaseAnnotator):
             _mark_annotation_coverage(
                 coverage[hy1:hy2, hx1:hx2], mask2d_roi & same_color, self.opacity
             )
-        # Blend only the active pixels in `mask2d_roi` (exact 1D addWeighted),
-        # avoiding full-frame temporary allocations on both OpenCV and fallback.
+        # Blend only the active pixels, avoiding full-frame temporaries. Their
+        # indices are found once; repeating the boolean mask rescans the region
+        # for each of the gather, gather and scatter.
+        active = np.nonzero(mask2d_roi)
+        scene_pixels = scene_roi[active]
         blended_pixels = cv2.addWeighted(
-            heat_overlay_roi[mask2d_roi],
+            heat_overlay_roi[active],
             self.opacity,
-            scene_roi[mask2d_roi],
+            scene_pixels,
             1 - self.opacity,
             0,
         )
-        scene_roi[mask2d_roi] = blended_pixels.reshape(scene_roi[mask2d_roi].shape)
+        scene_roi[active] = blended_pixels.reshape(scene_pixels.shape)
 
 
 class PixelateAnnotator(BaseAnnotator):
