@@ -1,6 +1,7 @@
 """Tests for supervision/annotators/core.py."""
 
 from collections.abc import Callable, Iterator
+from fractions import Fraction
 from functools import partial
 from typing import Any, cast
 from unittest.mock import patch
@@ -33,6 +34,7 @@ from supervision.annotators.core import (
     RoundBoxAnnotator,
     TraceAnnotator,
     TriangleAnnotator,
+    _blend_64_bit_exactly,
     _heatmap_hsv_to_bgr_luts,
 )
 from supervision.annotators.utils import (
@@ -464,35 +466,49 @@ class TestHaloAnnotator:
         result = HaloAnnotator().annotate(scene=scene.copy(), detections=detections)
         assert np.array_equal(result, scene)
 
+    @pytest.fixture
+    def halo_detections(self) -> Detections:
+        """Create a single square mask for a 100-by-300 scene."""
+        mask = np.zeros((100, 300), dtype=bool)
+        mask[20:30, 20:30] = True
+        return _create_detections(xyxy=[[20, 20, 30, 30]], mask=[mask], class_id=[0])
+
     @pytest.mark.parametrize(
-        ("dtype", "channels", "value", "halo_pixel"),
+        ("dtype", "channels", "value", "opacity", "halo_pixel"),
         [
-            pytest.param(np.uint16, 3, 1000, [212, 203, 207], id="uint16"),
-            pytest.param(np.uint16, 0, 1000, 212, id="uint16-gray"),
-            pytest.param(np.uint16, 4, 1000, [212, 203, 207, 500], id="uint16-bgra"),
-            pytest.param(np.int16, 3, -5, [11, 3, 7], id="int16-negative"),
-            pytest.param(np.float32, 3, 10.7, [14.94, 6.14, 10.14], id="float32"),
+            pytest.param(np.uint16, 3, 1000, 0.8, [212, 203, 207], id="uint16"),
+            pytest.param(np.uint16, 0, 1000, 0.8, 212, id="uint16-gray"),
+            pytest.param(
+                np.uint16,
+                4,
+                [1000, 1000, 1000, 500],
+                0.8,
+                [212, 203, 207, 500],
+                id="uint16-bgra",
+            ),
+            pytest.param(np.int16, 3, -5, 0.8, [11, 3, 7], id="int16-negative"),
+            pytest.param(np.float32, 3, 10.7, 0.8, [14.94, 6.14, 10.14], id="float32"),
+            pytest.param(np.int64, 3, 2**63 - 1, 1.0, [16, 5, 10], id="int64-full"),
+            pytest.param(np.uint64, 3, 2**64 - 1, 1.0, [16, 5, 10], id="uint64-full"),
+            pytest.param(np.uint16, 3, 2**16 - 1, 1.0, [16, 5, 10], id="uint16-full"),
         ],
     )
     def test_non_uint8_scene_blends_only_halo_pixels(
         self,
         dtype: npt.DTypeLike,
         channels: int,
-        value: float,
+        value: float | list[int],
+        opacity: float,
         halo_pixel: float | list[float],
+        halo_detections: Detections,
     ) -> None:
         """Non-uint8 scenes keep their dtype and every pixel outside the halo."""
         shape = (100, 300, channels) if channels else (100, 300)
         scene: npt.NDArray[Any] = np.full(shape, value, dtype=dtype)
-        if channels == 4:
-            scene[..., 3] = 500
-        mask = np.zeros((100, 300), dtype=bool)
-        mask[20:30, 20:30] = True
-        detections = _create_detections(
-            xyxy=[[20, 20, 30, 30]], mask=[mask], class_id=[0]
-        )
 
-        result = HaloAnnotator().annotate(scene=scene.copy(), detections=detections)
+        result = HaloAnnotator(opacity=opacity).annotate(
+            scene=scene.copy(), detections=halo_detections
+        )
 
         assert result.dtype == dtype
         assert np.allclose(result[25, 15], halo_pixel, atol=1e-5)
@@ -505,30 +521,108 @@ class TestHaloAnnotator:
             pytest.param(np.int64, 2**63 - 1, id="int64-max"),
             pytest.param(np.int64, 2**63 - 2, id="int64-below-max"),
             pytest.param(np.int64, 2**53 + 3, id="int64-above-float-precision"),
+            pytest.param(np.int64, 2**53 + 1, id="int64-rounds-into-float-range"),
+            pytest.param(np.int64, 2**53 - 1, id="int64-just-below-float-exact"),
+            pytest.param(np.int64, -(2**53 + 1), id="int64-below-float-precision"),
+            pytest.param(np.int64, -(2**53) + 1, id="int64-just-inside-negative-exact"),
             pytest.param(np.int64, -(2**63), id="int64-min"),
             pytest.param(np.uint64, 2**64 - 1, id="uint64-max"),
             pytest.param(np.uint64, 2**64 - 2, id="uint64-below-max"),
             pytest.param(np.uint64, 2**53 + 3, id="uint64-above-float-precision"),
+            pytest.param(np.uint64, 2**53 + 1, id="uint64-rounds-into-float-range"),
+            pytest.param(np.uint64, 2**53 - 1, id="uint64-just-below-float-exact"),
             pytest.param(np.uint64, 0, id="uint64-min"),
         ],
     )
     def test_faint_halo_keeps_64_bit_values(
-        self, dtype: npt.DTypeLike, value: int
+        self, dtype: npt.DTypeLike, value: int, halo_detections: Detections
     ) -> None:
         """A faint halo keeps 64-bit values exactly, including the dtype limits."""
         scene: npt.NDArray[Any] = np.full((100, 300, 3), value, dtype=dtype)
-        mask = np.zeros((100, 300), dtype=bool)
-        mask[20:30, 20:30] = True
-        detections = _create_detections(
-            xyxy=[[20, 20, 30, 30]], mask=[mask], class_id=[0]
-        )
 
         with np.errstate(invalid="raise"):
             result = HaloAnnotator(opacity=1e-20).annotate(
-                scene=scene.copy(), detections=detections
+                scene=scene.copy(), detections=halo_detections
             )
 
         assert np.array_equal(result, scene)
+
+    @pytest.mark.parametrize("opacity", [0.8, 1.0, 1.5])
+    @pytest.mark.parametrize(
+        ("dtype", "reference_dtype", "low", "high"),
+        [
+            pytest.param(np.int64, np.int32, -1000, 1000, id="signed"),
+            pytest.param(np.uint64, np.uint16, 0, 256, id="unsigned"),
+        ],
+    )
+    def test_small_64_bit_values_match_narrower_integer_blend(
+        self,
+        dtype: npt.DTypeLike,
+        reference_dtype: npt.DTypeLike,
+        low: int,
+        high: int,
+        opacity: float,
+        halo_detections: Detections,
+    ) -> None:
+        """Small 64-bit pixel values blend the same way as narrower integers."""
+        scene = np.random.default_rng(0).integers(low, high, (100, 300, 3))
+        annotator = HaloAnnotator(opacity=opacity)
+
+        result = annotator.annotate(
+            scene=scene.astype(dtype), detections=halo_detections
+        )
+        reference = annotator.annotate(
+            scene=scene.astype(reference_dtype), detections=halo_detections
+        )
+
+        assert np.array_equal(result, reference)
+
+    @pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+    def test_huge_opacity_saturates_64_bit_scene(
+        self, dtype: npt.DTypeLike, halo_detections: Detections
+    ) -> None:
+        """An opacity far above 1 saturates 64-bit pixels without an invalid cast."""
+        with np.errstate(invalid="raise"):
+            result = HaloAnnotator(opacity=1e20).annotate(
+                scene=np.zeros((100, 300, 3), dtype=dtype), detections=halo_detections
+            )
+
+        assert result.max() == np.iinfo(dtype).max
+
+    @pytest.mark.parametrize(
+        ("dtype", "value"),
+        [
+            pytest.param(np.int64, -(2**63), id="signed-min"),
+            pytest.param(np.uint64, 2**64 - 1, id="unsigned-max"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "weight",
+        [
+            0.75,
+            0.8,
+            pytest.param(2.0**-11, id="shift-63"),
+            pytest.param(2.0**-12, id="shift-64"),
+            pytest.param(2.0**-13, id="shift-65"),
+            pytest.param(float.fromhex("0x0.0000000000001p-1022"), id="subnormal"),
+            pytest.param(1.5, id="overshoot"),
+        ],
+    )
+    def test_exact_64_bit_blend_matches_fraction(
+        self, dtype: npt.DTypeLike, value: int, weight: float
+    ) -> None:
+        """Large integer pixels move by the exact truncated fractional change."""
+        halo_color = 16
+        pixels = np.array([[value]], dtype=dtype)
+        colors = np.array([[halo_color]], dtype=np.uint8)
+        weights = np.array([[weight]])
+        limits = np.iinfo(dtype)
+        blended = value + int(Fraction(weight) * (halo_color - value))
+        expected = min(max(blended, limits.min), limits.max)
+
+        result = _blend_64_bit_exactly(pixels, colors, weights, limits)
+
+        assert result.tolist() == [[expected]]
 
 
 @pytest.mark.parametrize(
