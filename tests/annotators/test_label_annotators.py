@@ -2,7 +2,7 @@
 
 import importlib
 import sys
-from typing import Any, NoReturn, cast
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -19,6 +19,16 @@ from supervision.detection.shapes.boxes import spread_out_boxes
 from supervision.draw.color import Color
 from supervision.geometry.core import Position
 from tests.helpers import _create_detections, assert_image_mostly_same
+
+
+def _transparent_palette_scene(mode: str) -> Image.Image:
+    """Create a transparent black palette scene in the requested mode."""
+    scene = Image.new("P", (100, 100), 0)
+    scene.putpalette([0, 0, 0, 255, 255, 255])
+    if mode == "P":
+        scene.info["transparency"] = 0
+        return scene
+    return Image.merge("PA", (scene, Image.new("L", scene.size, 0)))
 
 
 class TestLabelAnnotator:
@@ -123,6 +133,27 @@ class TestLabelAnnotator:
         text_rows = np.where((result[..., 2] > 128).any(axis=1))[0]
         assert np.min(background_rows) < np.min(text_rows)
         assert np.max(text_rows) < np.max(background_rows)
+
+    @pytest.mark.parametrize("annotator_class", [LabelAnnotator, RichLabelAnnotator])
+    @pytest.mark.parametrize("max_line_length", [None, 80])
+    def test_trailing_newline_adds_no_blank_line_to_background(
+        self,
+        annotator_class: type[LabelAnnotator | RichLabelAnnotator],
+        max_line_length: int | None,
+    ) -> None:
+        """A label ending in a newline is drawn like the same label without it."""
+        scene = np.zeros((200, 200, 3), dtype=np.uint8)
+        detections = _create_detections(xyxy=[[20, 100, 120, 140]], class_id=[0])
+        annotator = annotator_class(max_line_length=max_line_length)
+
+        expected = annotator.annotate(
+            scene=scene.copy(), detections=detections, labels=["car"]
+        )
+        result = annotator.annotate(
+            scene=scene.copy(), detections=detections, labels=["car\n"]
+        )
+
+        assert np.array_equal(result, expected)
 
     @pytest.mark.parametrize("annotator_class", [LabelAnnotator, RichLabelAnnotator])
     def test_integer_zero_label_is_drawn_like_its_text(
@@ -325,6 +356,58 @@ class TestRichLabelAnnotator:
         assert result.mode == mode
         assert result.getpixel((21, 39)) == expected
 
+    @pytest.mark.parametrize("mode", ["CMYK", "YCbCr", "LAB", "HSV"])
+    def test_pillow_color_space_scene_draws_label_background_as_rgb_scene(
+        self, mode: str
+    ) -> None:
+        """A non-RGB color space gets the background of an RGB scene, converted."""
+        detections = _create_detections(xyxy=[[20, 40, 90, 90]], class_id=[0])
+        annotator = RichLabelAnnotator(
+            color=Color(r=10, g=20, b=200), text_position=Position.TOP_LEFT
+        )
+        rgb_result = annotator.annotate(
+            scene=Image.new("RGB", (100, 100)), detections=detections, labels=["a"]
+        )
+        expected = rgb_result.convert(mode).getpixel((21, 39))
+        scene = Image.new(mode, (100, 100))
+
+        result = annotator.annotate(scene=scene, detections=detections, labels=["a"])
+
+        assert result.mode == mode
+        assert result.getpixel((21, 39)) == expected
+
+    @pytest.mark.parametrize("mode", ["P", "PA"])
+    def test_palette_label_makes_same_color_background_opaque(self, mode: str) -> None:
+        """Paint matching a transparent palette pixel still makes it opaque."""
+        scene = _transparent_palette_scene(mode)
+        detections = _create_detections(xyxy=[[20, 40, 90, 90]], class_id=[0])
+
+        result = RichLabelAnnotator(
+            color=Color.BLACK, text_position=Position.TOP_LEFT
+        ).annotate(scene=scene, detections=detections, labels=["a"])
+
+        assert result is scene
+        assert result.convert("RGBA").getpixel((21, 39)) == (0, 0, 0, 255)
+        assert result.convert("RGBA").getpixel((0, 0)) == (0, 0, 0, 0)
+
+    @pytest.mark.parametrize("mode", ["P", "PA"])
+    def test_full_palette_scene_draws_label_background_in_nearest_entry(
+        self, mode: str
+    ) -> None:
+        """A palette whose every entry is in use draws the nearest opaque entry."""
+        detections = _create_detections(xyxy=[[20, 40, 90, 90]], class_id=[0])
+        annotator = RichLabelAnnotator(
+            color=Color.BLUE, text_position=Position.TOP_LEFT
+        )
+        gray_indices = np.resize(np.arange(256, dtype=np.uint8), (100, 100))
+        scene = Image.fromarray(gray_indices).convert(mode)
+
+        result = annotator.annotate(scene=scene, detections=detections, labels=["a"])
+
+        assert result is scene
+        assert result.mode == mode
+        assert result.convert("RGBA").getpixel((21, 39)) == (85, 85, 85, 255)
+
     def test_smart_position_spreads_boxes_once(
         self, monkeypatch: pytest.MonkeyPatch, test_image: np.ndarray
     ) -> None:
@@ -359,6 +442,7 @@ class TestRichLabelAnnotator:
 
         assert calls == 1
 
+    @pytest.mark.parametrize("mode", ["RGB", "P", "PA"])
     @pytest.mark.parametrize(
         ("label", "expected_khatt_calls"),
         [
@@ -373,6 +457,7 @@ class TestRichLabelAnnotator:
         test_image: np.ndarray,
         label: str,
         expected_khatt_calls: int,
+        mode: str,
     ) -> None:
         """Arabic and Hebrew lines are shaped by khatt; other lines stay with Pillow."""
         khatt = pytest.importorskip("khatt")
@@ -388,9 +473,10 @@ class TestRichLabelAnnotator:
 
         monkeypatch.setattr(khatt, "draw_text", recording_draw_text)
         detections = _create_detections(xyxy=[[10, 40, 90, 90]], class_id=[0])
+        scene = Image.fromarray(test_image).convert(mode)
 
         RichLabelAnnotator(font_size=16).annotate(
-            scene=test_image.copy(), detections=detections, labels=[label]
+            scene=scene, detections=detections, labels=[label]
         )
 
         assert drawn == [label] * expected_khatt_calls
@@ -426,28 +512,6 @@ class TestRichLabelAnnotator:
         ).annotate(scene=test_image.copy(), detections=detections, labels=["سيارة"])
 
         assert fonts == [resolved]
-
-    def test_right_to_left_labels_on_palette_images_stay_with_pillow(
-        self, monkeypatch: pytest.MonkeyPatch, test_image: np.ndarray
-    ) -> None:
-        """Palette scenes are measured and drawn by Pillow alone, so the two agree."""
-        khatt = pytest.importorskip("khatt")
-
-        def fail(*args: Any, **kwargs: Any) -> NoReturn:
-            """Fail when khatt is used."""
-            pytest.fail("khatt used on a palette image")
-
-        monkeypatch.setattr(khatt, "draw_text", fail)
-        monkeypatch.setattr(khatt, "text_bbox", fail)
-        detections = _create_detections(xyxy=[[10, 40, 90, 90]], class_id=[0])
-        scene = Image.fromarray(test_image).convert("P")
-
-        result = RichLabelAnnotator(font_size=16).annotate(
-            scene=scene, detections=detections, labels=["سيارة 0.92"]
-        )
-
-        assert isinstance(result, Image.Image)
-        assert result.mode == "P"
 
     @pytest.mark.parametrize(
         ("label", "max_line_length"),
@@ -495,15 +559,15 @@ class TestRichLabelAnnotator:
 
         assert not np.array_equal(test_image, result)
 
-    def test_palette_rtl_warns_when_raqm_is_unavailable(
+    def test_grayscale_rtl_warns_when_raqm_is_unavailable(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Warn when a palette image cannot use khatt or Pillow shaping."""
+        """Warn when a grayscale image cannot use khatt or Pillow shaping."""
         warnings_seen: list[str] = []
         monkeypatch.setattr(features, "check", lambda _: False)
         monkeypatch.setattr(annotators_core.logger, "warning", warnings_seen.append)
         annotators_core._warn_unshaped_rtl_text.cache_clear()
-        draw = ImageDraw.Draw(Image.new("P", (20, 20)))
+        draw = ImageDraw.Draw(Image.new("L", (20, 20)))
 
         RichLabelAnnotator()._rtl_engine(draw, "سيارة")
 

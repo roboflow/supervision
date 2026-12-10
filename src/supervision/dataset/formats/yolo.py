@@ -752,7 +752,24 @@ def _warn_if_shared_label(
     image_path: str,
     annotation_path: str,
 ) -> None:
-    """Record the first image for a nonempty label file and warn about aliases."""
+    """Record the first image for a nonempty label file and warn about aliases.
+
+    Args:
+        label_images: Maps each file identity to the first image and label paths.
+        label_identity: Device and inode of the label file. If ``None``, do not
+            record the image or warn.
+        image_path: Path to the image loading the label.
+        annotation_path: Path used to read the label file.
+
+    Example:
+        ```pycon
+        >>> first_images = {}
+        >>> _warn_if_shared_label(first_images, (1, 2), "frame.jpg", "frame.txt")
+        >>> first_images[(1, 2)]
+        ('frame.jpg', 'frame.txt')
+
+        ```
+    """
     if label_identity is None:
         return
     first_image, first_label = label_images.setdefault(

@@ -190,14 +190,14 @@ def ensure_cv2_image_for_class_method(
     A premultiplied `La` scene hides no colour under transparent pixels, so its
     pixels painted with their own luminance also count: they keep that luminance
     and composite the paint's opacity over their alpha.
-    On a palette scene (modes `P` and `PA`), RGB palettes add drawn colors in opaque
-    slots unused by untouched pixels; RGBA palettes and colors without a free slot
-    use the nearest opaque entry.
+    On a palette scene (modes `P` and `PA`), RGB palettes add drawn colors in
+    undefined opaque slots unused by untouched pixels; RGBA palettes and colors
+    without a free slot use the nearest opaque entry.
 
     Raises:
         TypeError: If `scene` is not a `numpy.ndarray` or `PIL.Image.Image`.
-        ValueError: If `scene` is a palette image whose palette is full and has no
-            opaque entry to draw with.
+        ValueError: If `scene` is a palette image with no usable opaque entry to
+            draw with.
     """
     return _annotate_on_cv2_image(annotate_func, copy_views=True)
 
@@ -532,9 +532,9 @@ def _palette_index_patch(
 
     Pasting RGB pixels would index them with Pillow's web palette, and the scene's
     own palette then shows those indices as other colors or black. RGB palettes can
-    grow into opaque slots unused by untouched pixels. RGBA palettes and colors
-    without an available slot use the nearest opaque entry. A palette without any
-    usable opaque entry cannot show a drawing, so it is an error.
+    grow into undefined opaque slots unused by untouched pixels. RGBA palettes and
+    colors without an available slot use the nearest opaque entry. A palette without
+    any usable opaque entry cannot show a drawing, so it is an error.
 
     Args:
         scene: Pillow image in mode `P` or `PA`, whose palette may grow.
@@ -576,8 +576,8 @@ def _palette_index_patch(
     candidates = np.flatnonzero(opaque[: len(palette)])
     if candidates.size == 0:
         raise ValueError(
-            "Cannot draw on this palette image: its palette is full and has no "
-            "opaque entry to draw with."
+            "Cannot draw on this palette image: it has no opaque entry available "
+            "to draw with."
         )
     nearest = np.empty(len(colors), dtype=np.intp)
     candidate_colors = palette[candidates]
@@ -636,14 +636,33 @@ def ensure_pil_image_for_class_method(
     """Decorates image processing functions that accept np.ndarray, converting `image`
     to PIL image, converts back when processing is complete.
 
-    Assumes the annotators modify the scene in-place.
+    Assumes the annotators modify the scene in-place. A palette scene (modes `P` and
+    `PA`) is annotated on a color copy, and painted pixels are written back as palette
+    indices. Like
+    :func:`~supervision.image.conversion.ensure_cv2_image_for_class_method`, RGB
+    palettes add drawn colors in undefined opaque slots unused by untouched pixels;
+    RGBA palettes and colors without a free slot use the nearest opaque entry.
 
     Raises:
         TypeError: If `scene` is not a `numpy.ndarray` or `PIL.Image.Image`.
+        ValueError: If `scene` is a palette image and a drawn color can neither be
+            added to its palette nor mapped to an opaque palette entry.
     """
 
     @functools.wraps(annotate_func)
     def wrapper(self: Any, scene: ImageType, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(scene, Image.Image) and scene.mode in ("P", "PA"):
+            # `ImageDraw` adds an RGB fill to a `P` palette, which fails once all
+            # 256 entries are in use, and rejects it on `PA` scenes.
+            original = pillow_to_cv2(scene)
+            canvas = cv2_to_pillow(original).convert("RGBA")
+            # Alpha records paint even when its RGB equals the transparent pixel.
+            canvas.putalpha(0)
+            canvas = annotate_func(self, canvas, *args, **kwargs)
+            coverage = np.asarray(canvas.getchannel("A"), dtype=np.uint8)
+            _paste_annotated_pixels(scene, original, pillow_to_cv2(canvas), coverage)
+            return scene
+
         if isinstance(scene, np.ndarray):
             # A view without the singleton axis, so (H, W, 1) grayscale converts
             # like (H, W) and the result is still written into `scene`.
