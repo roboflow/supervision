@@ -57,7 +57,8 @@ def _integral_keys(
     """Convert per-detection ids into integer dictionary keys without ever raising.
 
     Integer ids are used as they are and integral floats such as `3.0` become
-    `3`. Ids that cannot name one object reliably are marked unusable instead:
+    `3`. Float validation retains the input precision. Ids that cannot name one
+    object reliably are marked unusable instead:
     non-numeric or boolean arrays, masked, non-finite or fractional values,
     values that do not fit `int64`, and negative values unless `allow_negative`
     is set.
@@ -96,10 +97,10 @@ def _integral_keys(
     else:
         # Fractional ids would collapse onto one key when truncated, and values
         # outside int64 cannot be cast to it, so both are unusable. Compare in
-        # float64 so the bounds never narrow to a small float type, and touch only
-        # finite values so a NaN payload cannot trip floating-point error modes.
-        wide = ids.astype(np.float64)
+        # at least float64 so the bounds never narrow to a small float type.
+        wide = ids.astype(np.result_type(ids.dtype, np.float64), copy=False)
         usable = np.isfinite(wide)
+        # Use finite operands so truncation and comparisons avoid NaN payloads.
         finite = np.where(usable, wide, 0.0)
         usable &= (
             (finite == np.trunc(finite)) & (finite >= -(2.0**63)) & (finite < 2.0**63)

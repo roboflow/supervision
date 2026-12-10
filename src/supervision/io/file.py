@@ -2,10 +2,10 @@ import json
 import os
 import tempfile
 import urllib.parse
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from shutil import copyfileobj
-from typing import Any, TextIO
+from typing import Any, TextIO, cast
 
 import numpy as np
 import requests
@@ -242,17 +242,21 @@ class _NumpyYamlDumper(yaml.Dumper):
         ```
     """
 
+    _representing_tagged = False
+
     def represent_data(self, data: Any) -> yaml.Node:
         """Represent tuples and supported NumPy values as plain Python values."""
-        if getattr(self, "_representing_numpy", False):
+        if self._representing_tagged:
             return super().represent_data(data)
         if isinstance(data, tuple):
-            # Register the original tuple before visiting its contents so aliases
-            # and cycles refer to the same sequence node.
-            self.alias_key = None if self.ignore_aliases(data) else id(data)
-            if self.alias_key is not None:
-                if self.alias_key in self.represented_objects:
-                    return self.represented_objects[self.alias_key]
+            # Keep the plain sequence node separate from PyYAML's native ID for
+            # a tagged tuple key or NumPy reconstruction tuple.
+            alias_key = None if self.ignore_aliases(data) else ("plain", id(data))
+            self.alias_key = alias_key
+            if alias_key is not None:
+                aliases = cast(Mapping[object, yaml.Node], self.represented_objects)
+                if alias_key in aliases:
+                    return aliases[alias_key]
                 self.object_keeper.append(data)
             return self.represent_sequence("tag:yaml.org,2002:seq", data)
         # A plain list cannot hold a mask, the shape of an empty array with more
@@ -281,52 +285,32 @@ class _NumpyYamlDumper(yaml.Dumper):
             elif kind == "f" and _fits_float(data):
                 data = float(data)
         if isinstance(data, (np.ndarray, np.generic)):
-            # Reconstruction tuples need their own nodes even when a tuple was
-            # already represented as a plain value elsewhere in the document.
-            represented_objects = self.represented_objects
-            tuple_ids = {
-                id(value) for value in self.object_keeper if isinstance(value, tuple)
-            }
-            self.represented_objects = {
-                key: node
-                for key, node in represented_objects.items()
-                if key not in tuple_ids
-            }
-            self._representing_numpy = True
-            try:
-                return super().represent_data(data)
-            finally:
-                self._representing_numpy = False
-                tuple_ids = {
-                    id(value)
-                    for value in self.object_keeper
-                    if isinstance(value, tuple)
-                }
-                represented_objects.update(
-                    (key, node)
-                    for key, node in self.represented_objects.items()
-                    if key not in tuple_ids
-                )
-                self.represented_objects = represented_objects
+            return self._represent_tagged_data(data)
         return super().represent_data(data)
+
+    def _represent_tagged_data(self, data: Any) -> yaml.Node:
+        """Preserve PyYAML's native tags and aliases throughout reconstruction."""
+        self._representing_tagged = True
+        try:
+            return super().represent_data(data)
+        finally:
+            self._representing_tagged = False
 
     def represent_mapping(
         self, tag: str, mapping: Any, flow_style: bool | None = None
     ) -> yaml.MappingNode:
-        """Keep tuple keys hashable for PyYAML's full loader."""
+        """Keep tuple keys hashable and preserve aliases across mappings."""
         if (
-            getattr(self, "_representing_numpy", False)
+            self._representing_tagged
             or not hasattr(mapping, "items")
             or not any(isinstance(key, tuple) for key in mapping)
         ):
             return super().represent_mapping(tag, mapping, flow_style)
 
-        # A tuple key needs a Python tag even when the same object is also a
-        # sequence value; represent keys independently to avoid incompatible aliases.
         node = yaml.MappingNode(tag, [], flow_style=flow_style)
         if self.alias_key is not None:
             self.represented_objects[self.alias_key] = node
-        pairs = list(mapping.items()) if hasattr(mapping, "items") else list(mapping)
+        pairs = list(mapping.items())
         if self.sort_keys:
             try:
                 pairs.sort()
@@ -335,14 +319,7 @@ class _NumpyYamlDumper(yaml.Dumper):
         best_style = True
         for key, value in pairs:
             if isinstance(key, tuple):
-                represented_objects = self.represented_objects
-                self.represented_objects = {}
-                self._representing_numpy = True
-                try:
-                    node_key = super().represent_data(key)
-                finally:
-                    self._representing_numpy = False
-                    self.represented_objects = represented_objects
+                node_key = self._represent_tagged_data(key)
             else:
                 node_key = self.represent_data(key)
             node_value = self.represent_data(value)
