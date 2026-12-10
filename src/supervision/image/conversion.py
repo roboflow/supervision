@@ -537,7 +537,41 @@ def _allocate_pillow_palette_colors(
     counts: npt.NDArray[np.intp],
     painted: npt.NDArray[np.bool_],
 ) -> npt.NDArray[np.int32]:
-    """Assign opaque palette entries to the most frequent colors in a Pillow drawing."""
+    """Assign opaque palette entries to the most frequent colors in a Pillow drawing.
+
+    Update the palette of `scene` and the `opaque` array in place when adding
+    colors. Leave the palette entries used by untouched pixels intact.
+
+    Args:
+        scene: Pillow image in mode `P` or `PA` with an RGB or RGBA palette.
+        entries: Current palette entries as an `(N, 4)` RGBA array.
+        opaque: Boolean mask of 256 palette indices, initialized with
+            :func:`~supervision.image.conversion._opaque_palette_entries` and
+            filtered by the alpha of existing palette entries.
+        colors: Unique drawn colors as an `(M, 3)` RGB array.
+        counts: Number of painted pixels for each color in `colors`.
+        painted: Boolean `(H, W)` mask of the pixels drawn by the annotator.
+
+    Returns:
+        The resulting RGBA palette entries, expanded if new indices were added.
+
+    Example:
+        ```pycon
+        >>> scene = Image.new("P", (2, 1))
+        >>> scene.putpalette([255, 0, 0])
+        >>> entries = np.array([[255, 0, 0, 255]], dtype=np.int32)
+        >>> opaque = _opaque_palette_entries(scene)
+        >>> entries = _allocate_pillow_palette_colors(
+        ...     scene, entries, opaque, np.array([[0, 0, 255]], dtype=np.int32),
+        ...     np.array([1], dtype=np.intp), np.array([[True, False]]),
+        ... )
+        >>> scene.putpixel((0, 0), 1)
+        >>> rgb = scene.convert("RGB")
+        >>> rgb.getpixel((0, 0)), rgb.getpixel((1, 0))
+        ((0, 0, 255), (255, 0, 0))
+
+        ```
+    """
     indices = np.asarray(scene)
     if scene.mode == "PA":
         indices = indices[:, :, 0]
