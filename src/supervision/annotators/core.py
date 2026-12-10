@@ -944,9 +944,10 @@ class PolygonAnnotator(BaseAnnotator):
             When `detections.mask` is a
             :class:`~supervision.detection.shapes.compact_mask.CompactMask`, the
             annotator decodes only the stored mask crop (O(crop_area)), avoiding
-            a full-frame ``(H, W)`` allocation. It uses the entire crop to find
-            polygons and shifts their coordinates into image space using the
-            stored ``(x1, y1)`` offset. The crop can extend beyond the detection's
+            a full-frame ``(H, W)`` allocation. It finds polygons in that crop
+            with :func:`~supervision.detection.shapes.converters.mask_to_polygons`
+            and shifts their coordinates into image space using the stored
+            ``(x1, y1)`` offset. The crop can extend beyond the detection's
             ``xyxy`` box.
 
         ![polygon-annotator-example](https://media.roboflow.com/

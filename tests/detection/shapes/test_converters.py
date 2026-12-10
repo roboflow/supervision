@@ -1,6 +1,7 @@
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any, Literal
+from unittest.mock import patch
 
 import numpy as np
 import numpy.typing as npt
@@ -1527,6 +1528,21 @@ def test_mask_to_polygons_returns_one_polygon_per_contour_of_three_points(
             _region_mask((40, 50), [(slice(0, 40), slice(0, 50))]), id="whole-frame"
         ),
         pytest.param(
+            _region_mask(
+                (40, 50), [(slice(8, 12), slice(10, 14)), (slice(8, 12), slice(20, 24))]
+            ),
+            id="two-nearby",
+        ),
+        pytest.param(
+            np.ma.array(
+                _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
+                mask=_region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
+            ),
+            id="masked-array",
+        ),
+        pytest.param(np.zeros((0, 5), dtype=bool), id="zero-height"),
+        pytest.param(np.zeros((5, 0), dtype=bool), id="zero-width"),
+        pytest.param(
             _region_mask((40, 50), [(slice(8, 20), slice(12, 30))]).astype(np.uint8)
             * 255,
             id="uint8",
@@ -1557,6 +1573,37 @@ def test_mask_to_polygons_matches_full_frame_contours(
         polygon.tolist() for polygon in expected
     ]
     assert all(polygon.dtype == np.int32 for polygon in result)
+
+
+@pytest.mark.parametrize(
+    ("mask", "searched_shape"),
+    [
+        pytest.param(
+            _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]), (6, 7), id="crop"
+        ),
+        pytest.param(
+            _region_mask((40, 50), [(slice(0, 30), slice(0, 40))]),
+            (40, 50),
+            id="over-half-frame",
+        ),
+    ],
+)
+def test_mask_to_polygons_searches_padded_box(
+    mask: npt.NDArray[np.bool_], searched_shape: tuple[int, int]
+) -> None:
+    """The contour search sees the padded box, or the whole frame for large boxes."""
+    searched = []
+    find_contours = cv2.find_contours
+
+    def record(image: npt.NDArray[np.uint8]) -> Any:
+        """Record the searched image shape and run the real search."""
+        searched.append(image.shape)
+        return find_contours(image)
+
+    with patch("supervision.detection.shapes.converters.cv2.find_contours", record):
+        mask_to_polygons(mask)
+
+    assert searched == [searched_shape]
 
 
 def test_mask_to_polygons_offsets_cropped_contour_to_frame() -> None:

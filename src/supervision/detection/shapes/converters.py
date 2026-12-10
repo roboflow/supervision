@@ -472,35 +472,60 @@ def mask_to_polygons(mask: npt.NDArray[np.bool_]) -> list[npt.NDArray[np.int32]]
         ```
     """
 
-    window = _contour_search_window(mask)
-    if window is None:
-        return []
-    rows, columns = window
-    contours = cv2.find_contours(mask[rows, columns].astype(np.uint8))
+    region, offset = mask, None
+    # Only plain 2-D arrays are cropped: subclasses such as masked arrays and
+    # other shapes keep the whole-frame search and its existing behavior.
+    if type(mask) is np.ndarray and mask.ndim == 2:
+        box = _contour_search_box(mask)
+        if box is None:
+            return []
+        x0, y0, x1, y1 = box
+        region = mask[y0:y1, x0:x1]
+        if x0 or y0:
+            offset = np.array([x0, y0], dtype=np.int32)
+    contours = cv2.find_contours(region.astype(np.uint8))
     polygons = [
         np.squeeze(contour, axis=1)
         for contour in contours
         if contour.shape[0] >= MIN_POLYGON_POINT_COUNT
     ]
-    if rows.start or columns.start:
-        offset = np.array([columns.start, rows.start], dtype=np.int32)
+    if offset is not None:
         polygons = [polygon + offset for polygon in polygons]
     return polygons
 
 
-def _contour_search_window(
+def _contour_search_box(
     mask: npt.NDArray[Any],
-) -> tuple[slice, slice] | None:
-    """Return the region of `mask` to search for contours, or `None` if empty.
+) -> tuple[int, int, int, int] | None:
+    """Return the `(x0, y0, x1, y1)` box to search for contours, or `None` if empty.
 
-    A tight box around the set pixels, grown by a 1 px empty border, has the same
-    contours as the whole frame; a box at a frame edge keeps that edge. The crop is used
-    only when it is at most half the frame, since locating it costs a scan that a large
-    crop would not repay. Masks that are not 2-D are searched whole.
+    The tight box around the set pixels, grown by a 1 px empty border, has the same
+    contours as the whole frame; a box at a frame edge keeps that edge. When that box
+    covers more than half the frame, the whole frame is returned, since the crop
+    would not repay finding it.
+
+    Args:
+        mask: A 2-D array; non-zero pixels are foreground.
+
+    Returns:
+        The box with exclusive right and bottom edges, or `None` when no pixel is set.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.converters import _contour_search_box
+        >>> mask = np.zeros((40, 50), dtype=bool)
+        >>> mask[8:12, 20:25] = True
+        >>> _contour_search_box(mask)
+        (19, 7, 26, 13)
+        >>> mask[0:30, 0:40] = True
+        >>> _contour_search_box(mask)
+        (0, 0, 50, 40)
+        >>> _contour_search_box(np.zeros((40, 50), dtype=bool)) is None
+        True
+
+        ```
     """
-    whole = (slice(0, None), slice(0, None))
-    if mask.ndim != 2:
-        return whole
     bounds = _true_bounds(mask)
     if bounds is None:
         return None
@@ -508,8 +533,8 @@ def _contour_search_window(
     x0, y0 = max(0, bounds[0] - 1), max(0, bounds[1] - 1)
     x1, y1 = min(width, bounds[2] + 1), min(height, bounds[3] + 1)
     if 2 * (x1 - x0) * (y1 - y0) > mask.size:
-        return whole
-    return slice(y0, y1), slice(x0, x1)
+        return 0, 0, width, height
+    return x0, y0, x1, y1
 
 
 def _base48_decode(s: str) -> list[int]:
