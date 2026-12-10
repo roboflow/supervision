@@ -483,7 +483,10 @@ def _resize_linear_uint8(
     scale_x: float,
     scale_y: float,
 ) -> npt.NDArray[np.uint8]:
-    """Resize uint8 images bit-exactly like OpenCV's fixed-point `INTER_LINEAR`.
+    """Resize uint8 images like OpenCV's generic fixed-point `INTER_LINEAR` kernel.
+
+    `cv2.resize` does not always match this kernel: on macOS arm64 with OpenCV 5.1,
+    images of one to four channels differed by up to four levels in measurements.
 
     Each row is first interpolated horizontally into `int32` sums scaled by
     `2**11`. The vertical pass then mirrors OpenCV's SIMD `VResizeLinearVec_32s8u`:
@@ -564,6 +567,11 @@ def _resize_half_uint8(
     A full 2x2 block is rounded with `(sum + 2) >> 2` when the image has 1, 3 or 4
     channels and with `cvRound(sum * 0.25f)` (half to even) otherwise. A block cut
     by an odd last row or column averages its in-bounds pixels with `cvRound`.
+
+    On macOS arm64 with OpenCV 5.1, `cv2.resize` differs widely from this function
+    for some images with an odd width or height (up to 178 levels measured on random
+    noise). Even sizes match for one, three and four channels; two-channel images
+    differ by at most one level.
 
     Odd edges average only their available pixels, rounding half to even:
 
