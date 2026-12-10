@@ -1288,6 +1288,10 @@ class TestCalculateMasksCentroidsCompact:
                 (0, 2_000_000_000),
                 (0, 3_000_000_000),
                 id="large-y-moment-avoids-integer-overflow",
+                marks=pytest.mark.skipif(
+                    np.dtype(int).itemsize < 8,
+                    reason="expected centroid exceeds 32-bit integer range",
+                ),
             ),
         ],
     )
