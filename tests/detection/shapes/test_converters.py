@@ -1,7 +1,7 @@
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any, Literal
-from unittest.mock import patch
+from unittest.mock import Mock
 
 import numpy as np
 import numpy.typing as npt
@@ -1492,6 +1492,15 @@ def test_mask_to_polygons_returns_one_polygon_per_contour_of_three_points(
     assert all(polygon.shape[1] == 2 for polygon in result)
 
 
+@pytest.fixture
+def crop_small_masks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the small test masks use the contour-search crop."""
+    monkeypatch.setattr(
+        "supervision.detection.shapes.converters._CONTOUR_CROP_MIN_PIXELS", 0
+    )
+
+
+@pytest.mark.usefixtures("crop_small_masks")
 @pytest.mark.parametrize(
     "mask",
     [
@@ -1532,6 +1541,14 @@ def test_mask_to_polygons_returns_one_polygon_per_contour_of_three_points(
                 (40, 50), [(slice(8, 12), slice(10, 14)), (slice(8, 12), slice(20, 24))]
             ),
             id="two-nearby",
+        ),
+        pytest.param(
+            _region_mask((40, 50), [(slice(8, 20), slice(12, 30))])[::-1, ::-1],
+            id="flipped-view",
+        ),
+        pytest.param(
+            _region_mask((40, 100), [(slice(8, 20), slice(24, 60))])[:, ::2],
+            id="strided-view",
         ),
         pytest.param(
             np.ma.array(
@@ -1576,36 +1593,53 @@ def test_mask_to_polygons_matches_full_frame_contours(
 
 
 @pytest.mark.parametrize(
-    ("mask", "searched_shape"),
+    ("mask", "min_pixels", "searched_shape"),
     [
         pytest.param(
-            _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]), (6, 7), id="crop"
+            _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
+            0,
+            (6, 7),
+            id="crop",
         ),
         pytest.param(
             _region_mask((40, 50), [(slice(0, 30), slice(0, 40))]),
+            0,
             (40, 50),
             id="over-half-frame",
+        ),
+        pytest.param(
+            _region_mask((40, 50), [(slice(0, 40), slice(10, 50))]),
+            0,
+            (40, 50),
+            id="touches-all-edges",
+        ),
+        pytest.param(
+            _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
+            2001,
+            (40, 50),
+            id="small-frame",
         ),
     ],
 )
 def test_mask_to_polygons_searches_padded_box(
-    mask: npt.NDArray[np.bool_], searched_shape: tuple[int, int]
+    monkeypatch: pytest.MonkeyPatch,
+    mask: npt.NDArray[np.bool_],
+    min_pixels: int,
+    searched_shape: tuple[int, int],
 ) -> None:
-    """The contour search sees the padded box, or the whole frame for large boxes."""
-    searched = []
-    find_contours = cv2.find_contours
+    """The contour search sees the padded box, or the whole frame when it can't pay."""
+    find_contours = Mock(wraps=cv2.find_contours)
+    monkeypatch.setattr(cv2, "find_contours", find_contours)
+    monkeypatch.setattr(
+        "supervision.detection.shapes.converters._CONTOUR_CROP_MIN_PIXELS", min_pixels
+    )
 
-    def record(image: npt.NDArray[np.uint8]) -> Any:
-        """Record the searched image shape and run the real search."""
-        searched.append(image.shape)
-        return find_contours(image)
+    mask_to_polygons(mask)
 
-    with patch("supervision.detection.shapes.converters.cv2.find_contours", record):
-        mask_to_polygons(mask)
-
-    assert searched == [searched_shape]
+    assert find_contours.call_args.args[0].shape == searched_shape
 
 
+@pytest.mark.usefixtures("crop_small_masks")
 def test_mask_to_polygons_offsets_cropped_contour_to_frame() -> None:
     """A rectangle away from the origin keeps its frame coordinates."""
     mask = _region_mask((40, 50), [(slice(8, 12), slice(20, 25))])

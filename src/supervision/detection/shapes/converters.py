@@ -10,6 +10,11 @@ from supervision import _cv2 as cv2
 from supervision.image.ops import _true_bounds
 
 MIN_POLYGON_POINT_COUNT = 3
+#: Masks smaller than this many pixels are searched whole: cropping them saves
+#: less than finding the crop costs.
+_CONTOUR_CROP_MIN_PIXELS = 1 << 16
+#: The crop is used only when its box covers at most this fraction of the mask.
+_CONTOUR_CROP_MAX_FRACTION = 0.5
 CoordinateConvention = Literal["inclusive", "exclusive"]
 _NUMERIC_DTYPE_KINDS = "iuf"
 
@@ -500,9 +505,10 @@ def _contour_search_box(
     """Return the `(x0, y0, x1, y1)` box to search for contours, or `None` if empty.
 
     The tight box around the set pixels, grown by a 1 px empty border, has the same
-    contours as the whole frame; a box at a frame edge keeps that edge. When that box
-    covers more than half the frame, the whole frame is returned, since the crop
-    would not repay finding it.
+    contours as the whole frame; a box at a frame edge keeps that edge. The whole
+    frame is returned for masks under `_CONTOUR_CROP_MIN_PIXELS`, when set pixels touch
+    all four edges, or when the box covers more than `_CONTOUR_CROP_MAX_FRACTION` of
+    the frame, since the crop would not repay finding it.
 
     Args:
         mask: A 2-D array; non-zero pixels are foreground.
@@ -514,25 +520,38 @@ def _contour_search_box(
         ```pycon
         >>> import numpy as np
         >>> from supervision.detection.shapes.converters import _contour_search_box
-        >>> mask = np.zeros((40, 50), dtype=bool)
-        >>> mask[8:12, 20:25] = True
+        >>> mask = np.zeros((300, 400), dtype=bool)
+        >>> mask[80:120, 200:250] = True
         >>> _contour_search_box(mask)
-        (19, 7, 26, 13)
-        >>> mask[0:30, 0:40] = True
+        (199, 79, 251, 121)
+        >>> mask[0:250, 0:300] = True
         >>> _contour_search_box(mask)
-        (0, 0, 50, 40)
-        >>> _contour_search_box(np.zeros((40, 50), dtype=bool)) is None
+        (0, 0, 400, 300)
+        >>> _contour_search_box(np.zeros((300, 400), dtype=bool)) is None
         True
 
         ```
     """
+    height, width = mask.shape
+    if mask.size < _CONTOUR_CROP_MIN_PIXELS:
+        return 0, 0, width, height
+    # Set pixels on all four edges make the box the whole frame; checking the
+    # edges is far cheaper than the full bounds scan.
+    if (
+        height
+        and width
+        and mask[0].any()
+        and mask[-1].any()
+        and mask[:, 0].any()
+        and mask[:, -1].any()
+    ):
+        return 0, 0, width, height
     bounds = _true_bounds(mask)
     if bounds is None:
         return None
-    height, width = mask.shape
     x0, y0 = max(0, bounds[0] - 1), max(0, bounds[1] - 1)
     x1, y1 = min(width, bounds[2] + 1), min(height, bounds[3] + 1)
-    if 2 * (x1 - x0) * (y1 - y0) > mask.size:
+    if (x1 - x0) * (y1 - y0) > _CONTOUR_CROP_MAX_FRACTION * mask.size:
         return 0, 0, width, height
     return x0, y0, x1, y1
 

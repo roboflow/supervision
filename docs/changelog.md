@@ -15,7 +15,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
-- **Masks and key points**: `sv.mask_to_polygons` searches for contours only inside the box around a 2-D mask's pixels, grown by one empty pixel, when that box is at most half the frame. For an object mask at 1080p or 4K this is 2.5 to 7 times faster with OpenCV and avoids a full-frame copy; an empty mask returns `[]` without a search. Larger boxes, masks that are not 2-D and array subclasses such as masked arrays keep the whole-frame search; a large box costs one extra bounds pass (about 0.5 ms at 4K in our measurements). The polygons are unchanged. ([#PR](https://github.com/roboflow/supervision/pull/PR))
+- **Masks and key points**: `sv.mask_to_polygons` searches for contours only in a padded box around a large mask's pixels when that box covers at most half the frame, so `sv.PolygonAnnotator` and dataset exports are faster on object masks: 2 to 5 times with OpenCV, with no full-frame copy. Small masks, masks touching every edge, larger boxes, masks that are not 2-D and array subclasses keep the whole-frame search; a box over half the frame that does not reach the edges costs one extra bounds pass. The polygons are unchanged. ([#PR](https://github.com/roboflow/supervision/pull/PR))
 
 - **Masks and key points**: `sv.Detections.from_semantic_segmentation` now converts Pillow's `OSError` and `SyntaxError` during PNG pixel decoding to a descriptive `ValueError`. ([#3211](https://github.com/roboflow/supervision/pull/3211))
 
