@@ -1363,6 +1363,26 @@ def test_key_points_merge(
         assert result == expected_result, f"Expected: {expected_result}, Got: {result}"
 
 
+@pytest.mark.skipif(
+    np.lib.NumpyVersion(np.__version__) < "1.24.0",
+    reason="NumPy < 1.24 converts ragged lists to object arrays",
+)
+def test_key_points_merge_mixed_assigned_data() -> None:
+    """Merge ragged and uniform assigned metadata without losing entries."""
+    ragged = KeyPoints(xy=np.zeros((2, 1, 2)))
+    uniform = KeyPoints(xy=np.zeros((2, 1, 2)))
+    ragged["tags"] = [[1], [2, 3]]
+    uniform["tags"] = [[4], [5]]
+
+    merged = KeyPoints.merge([ragged, uniform])
+
+    assert isinstance(merged.data["tags"], list)
+    np.testing.assert_array_equal(merged.data["tags"][0], [1])
+    np.testing.assert_array_equal(merged.data["tags"][1], [2, 3])
+    np.testing.assert_array_equal(merged.data["tags"][2], [4])
+    np.testing.assert_array_equal(merged.data["tags"][3], [5])
+
+
 def test_key_points_iteration() -> None:
     """Test the iteration over KeyPoints objects."""
     key_points = _create_key_points(

@@ -448,7 +448,8 @@ def test_select_compact_mask_slice_returns_fresh_arrays() -> None:
 
 
 class TestDetectionsSetItem:
-    """Tests for assigning `data` values through `Detections.__setitem__`."""
+    """Test assigning data through
+    :meth:`~supervision.detection.core.Detections.__setitem__`."""
 
     @staticmethod
     def _two_detections() -> Detections:
@@ -485,6 +486,26 @@ class TestDetectionsSetItem:
         assert isinstance(stored, list)
         for stored_item, item in zip(stored, value, strict=True):
             np.testing.assert_array_equal(stored_item, item)
+
+
+@pytest.mark.skipif(
+    np.lib.NumpyVersion(np.__version__) < "1.24.0",
+    reason="NumPy < 1.24 converts ragged lists to object arrays",
+)
+def test_detections_merge_mixed_assigned_data() -> None:
+    """Merge ragged and uniform assigned metadata without losing entries."""
+    ragged = Detections(xyxy=np.zeros((2, 4)))
+    uniform = Detections(xyxy=np.zeros((2, 4)))
+    ragged["tags"] = [[1], [2, 3]]
+    uniform["tags"] = [[4], [5]]
+
+    merged = Detections.merge([ragged, uniform])
+
+    assert isinstance(merged.data["tags"], list)
+    np.testing.assert_array_equal(merged.data["tags"][0], [1])
+    np.testing.assert_array_equal(merged.data["tags"][1], [2, 3])
+    np.testing.assert_array_equal(merged.data["tags"][2], [4])
+    np.testing.assert_array_equal(merged.data["tags"][3], [5])
 
 
 def test_get_data_returns_detection_data_value() -> None:

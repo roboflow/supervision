@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: With NumPy 1.24 or later, assigning a list to `data` through `sv.Detections.__setitem__` or `sv.KeyPoints.__setitem__`, as in `detections["polygons"] = polygons`, now stores a list that NumPy cannot build one array from, such as polygons with different vertex counts, as given, as the `sv.Detections` and `sv.KeyPoints` constructors already do. Before, the assignment raised `ValueError: setting an array element with a sequence. The requested array has an inhomogeneous shape ...`. Lists that NumPy can build one array from are still stored as arrays. ([#3239](https://github.com/roboflow/supervision/pull/3239))
+- **Detections**: With NumPy 1.24 or later, assigning a list to `data` through `sv.Detections.__setitem__` or `sv.KeyPoints.__setitem__`, as in `detections["polygons"] = polygons`, now stores a list that NumPy cannot build one array from, such as polygons with different vertex counts, as given, as the `sv.Detections` and `sv.KeyPoints` constructors already do. Before, the assignment raised `ValueError: setting an array element with a sequence. The requested array has an inhomogeneous shape ...`. Lists that NumPy can build one array from are still stored as arrays. Merging mixed list and array data for the same key preserves their rows in a list. ([#3239](https://github.com/roboflow/supervision/pull/3239))
 
 ## Releases
 
