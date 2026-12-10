@@ -86,6 +86,20 @@ def _split_lines(text: str) -> list[str]:
     become ``"?"``. Leading line breaks and one trailing ``"\\n"`` add no line, so
     ``"\\na"`` and ``"a\\n"`` both equal ``"a"``, while a blank line between two lines
     counts as a line.
+
+    Args:
+        text: Text containing newline and other line-break characters.
+
+    Returns:
+        Lines with non-newline break characters replaced by question marks.
+
+    Examples:
+        ```pycon
+        >>> from supervision._cv2._text import _split_lines
+        >>> _split_lines("\\na\\rb\\nc\\n")
+        ['a?b', 'c']
+
+        ```
     """
     lines = text.translate(_BREAKS_AS_QUESTION_MARK).split("\n")
     if len(lines) > 1 and not lines[-1]:
@@ -100,6 +114,21 @@ def _line_advance(font: Any) -> int:
 
     It is ``_LINE_ADVANCE_RATIO`` times the font ascent, and does not depend on the
     stroke thickness, as in OpenCV 5.0.
+
+    Args:
+        font: Pillow font providing ascent and descent metrics.
+
+    Returns:
+        Distance between consecutive baselines in pixels.
+
+    Examples:
+        ```pycon
+        >>> from supervision._cv2._text import _line_advance, _load_font
+        >>> font = _load_font(0, 1.0)
+        >>> _line_advance(font) == round(1.27 * font.getmetrics()[0])
+        True
+
+        ```
     """
     ascent: int = font.getmetrics()[0]
     return round(_LINE_ADVANCE_RATIO * ascent)
@@ -110,17 +139,18 @@ def _get_text_size(
 ) -> tuple[tuple[int, int], int]:
     """Return an OpenCV-shaped ``((width, height), baseline)`` for the face.
 
-    Height is the font ascent and baseline the descent, both string-independent
-    like OpenCV's contract, so consumers get stable row heights. Padding uses
-    the same stroke_width _put_text renders with: Pillow's stroke dilates the
-    glyph outline by stroke_width pixels on every side, so width grows by
-    twice that (left and right) while height and baseline each grow by one
-    stroke_width (top and bottom).
+    Height is the string-independent font ascent; the single-line baseline is the
+    descent. Padding uses the same stroke_width
+    :func:`~supervision._cv2._text._put_text` renders with: Pillow's stroke dilates the
+    glyph outline by stroke_width pixels on every side, so width grows by twice that
+    (left and right) while height and baseline each grow by one stroke_width (top and
+    bottom).
 
-    Text with line breaks is measured as OpenCV 5.0 does (see ``_split_lines``).
-    The width is that of the widest line and the height is one line's. The
-    baseline grows by one line advance (about 1.27 times the font ascent) for
-    each line after the first, so ``baseline`` reaches below the last line.
+    Text with line breaks is measured as OpenCV 5.0 does (see
+    :func:`~supervision._cv2._text._split_lines`). The width is that of the widest line
+    and the height is one line's. The baseline grows by one line advance (about 1.27
+    times the font ascent) for each line after the first, so ``baseline`` reaches below
+    the last line.
     """
     font = _load_font(fontFace, fontScale)
     ascent, descent = font.getmetrics()
@@ -148,7 +178,7 @@ def _put_text(
     Thickness maps to a Pillow stroke width to emulate OpenCV's bolder strokes.
     ``bottomLeftOrigin`` (an inverted-axis mode no Supervision caller uses) is rejected
     rather than silently ignored. Each ``"\\n"`` starts a new line one line advance
-    below the previous one, as in ``_get_text_size``.
+    below the previous one, as in :func:`~supervision._cv2._text._get_text_size`.
     """
     del lineType
     if bottomLeftOrigin:
@@ -175,7 +205,28 @@ def _put_line(
     stroke_width: int,
     color: Any,
 ) -> None:
-    """Paint one line without line breaks with its baseline origin at ``(x, y)``."""
+    """Paint one line in place with its baseline origin at ``(x, y)``.
+
+    Args:
+        img: Image modified in place.
+        line: Text without line breaks.
+        x: Horizontal baseline origin in pixels.
+        y: Vertical baseline origin in pixels.
+        font: Pillow font used to draw the line.
+        stroke_width: Width of the Pillow glyph stroke in pixels.
+        color: Color passed to the image painter.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision._cv2._text import _load_font, _put_line
+        >>> image = np.zeros((50, 50, 3), dtype=np.uint8)
+        >>> _put_line(image, "A", 5, 35, _load_font(0, 1.0), 0, (255, 255, 255))
+        >>> bool(image.any())
+        True
+
+        ```
+    """
     left, top, right, bottom = font.getbbox(
         line, anchor="ls", stroke_width=stroke_width
     )
