@@ -570,9 +570,9 @@ def _resize_half_uint8(
     by an odd last row or column averages its in-bounds pixels with `cvRound`.
 
     On macOS arm64 with OpenCV 5.1, `cv2.resize` differs widely from this function
-    for some images with an odd width or height (by more than 100 levels on random
-    noise). Even sizes match for one, three and four channels; two-channel images
-    can differ by one level.
+    for some images with an odd width or height (by more than 100 levels on some
+    random-noise images). Even sizes match for one, three and four channels;
+    two-channel images can differ by one level.
 
     Odd edges average only their available pixels, rounding half to even:
 
