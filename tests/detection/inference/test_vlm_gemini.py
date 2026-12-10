@@ -556,6 +556,13 @@ class TestGeminiMasksForBoxesOutsideImage:
                 (500, 1000),
                 id="overshoot-left-keeps-right-columns",
             ),
+            pytest.param(
+                [0, 500, 1000, 1500],
+                np.array([[255, 0, 0, 0]], dtype=np.uint8),
+                (500, 740),
+                (760, 1000),
+                id="overshoot-right-keeps-transition-in-visible-part",
+            ),
         ],
     )
     def test_cropped_mask_stays_aligned_with_full_box(

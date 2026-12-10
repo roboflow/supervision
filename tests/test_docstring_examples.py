@@ -185,6 +185,27 @@ def test_docstring_python_example_parses(example: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("markdown", "expected"),
+    [
+        pytest.param("```python\nx = 1\n```\n", "x = 1\n", id="plain"),
+        pytest.param(
+            '=== "Tab"\n\n    ```python\n    x = 1\n    ```\n',
+            "    x = 1\n",
+            id="indented",
+        ),
+        pytest.param(
+            '```{ .py hl_lines="1" }\nx = 1\n```\n', "x = 1\n", id="attribute-list"
+        ),
+    ],
+)
+def test_markdown_fence_captures_example_body(markdown: str, expected: str) -> None:
+    """Each fence style of the docs is matched, so its code does not go unchecked."""
+    bodies = [match["body"] for match in MARKDOWN_FENCE.finditer(markdown)]
+
+    assert bodies == [expected]
+
+
+@pytest.mark.parametrize(
     ("example", "expected"),
     [
         pytest.param("sv.Color.BLACK.as_bgr", True, id="constant-method"),

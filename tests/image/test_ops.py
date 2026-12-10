@@ -213,6 +213,7 @@ def test_match_overlay_to_scene_channels_with_draw_image_layouts(
 
 
 def test_resize_image_for_opencv_image() -> None:
+    """Resizing a NumPy image with kept aspect ratio fits it within the target."""
     # given
     image = np.zeros((480, 640, 3), dtype=np.uint8)
     expected_result = np.zeros((768, 1024, 3), dtype=np.uint8)

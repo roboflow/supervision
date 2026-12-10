@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
@@ -544,18 +544,29 @@ class TestDetectionMetrics:
                 np.array([[0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 0, 1], [2, 3, 0, 0]]),
                 DoesNotRaise(),
             ),
+            pytest.param(
+                (DETECTION_TENSORS[0].astype(np.float64),),
+                (TARGET_TENSORS[0].astype(np.float64),),
+                CLASSES,
+                0.2,
+                0.5,
+                IDEAL_CONF_MATRIX,
+                DoesNotRaise(),
+                id="tuple-inputs",
+            ),
         ],
     )
     def test_from_tensors(
         self,
-        predictions: list[np.ndarray],
-        targets: list[np.ndarray],
+        predictions: Sequence[np.ndarray],
+        targets: Sequence[np.ndarray],
         classes: list[str],
         conf_threshold: float,
         iou_threshold: float,
         expected_result: np.ndarray | None,
         exception: AbstractContextManager[object],
     ) -> None:
+        """The confusion matrix matches the expected counts for any input sequence."""
         with exception:
             result = ConfusionMatrix.from_tensors(
                 predictions=predictions,
