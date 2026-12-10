@@ -918,6 +918,10 @@ class Detections:
                 masks. Both fallbacks are deprecated in `0.33.0` and will be
                 removed in `0.36.0`.
 
+        Raises:
+            ValueError: If PNG pixel data in a semantic result's segmentation or
+                confidence map cannot be decoded.
+
         Warns:
             SupervisionWarnings: If an `oriented-object-detection` response lacks
                 `class_heading` or fails native oriented-box validation. For a
@@ -1091,6 +1095,7 @@ class Detections:
             ValueError: If the input is a list or holds no map.
             ValueError: If a string map is not valid base64.
             ValueError: If a decoded string map is not a PNG.
+            ValueError: If PNG pixel data cannot be decoded.
             ValueError: If a map is not a single-channel integer `(H, W)` map.
             ValueError: If the two maps differ in shape.
             ValueError: If a class ID exceeds the `int64` range.
