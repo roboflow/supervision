@@ -1670,6 +1670,7 @@ class TestMaskToPolygonsContourCrop:
 
         mask_to_polygons(mask)
 
+        find_contours.assert_called_once()
         assert find_contours.call_args.args[0].shape == searched_shape
 
     @pytest.mark.usefixtures("crop_small_masks")
