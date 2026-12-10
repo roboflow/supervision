@@ -1,5 +1,3 @@
-import subprocess
-import sys
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 
@@ -8,6 +6,7 @@ from matplotlib import colormaps
 from matplotlib.colors import to_hex
 
 from supervision.draw.color import Color, ColorPalette, unify_to_bgr
+from tests.helpers import run_python_source
 
 
 @pytest.mark.parametrize(
@@ -412,6 +411,6 @@ def test_draw_color_import_does_not_import_matplotlib_pyplot() -> None:
         "sys.exit('matplotlib.pyplot' in sys.modules)"
     )
 
-    result = subprocess.run([sys.executable, "-c", code], check=False)
+    result = run_python_source(code)
 
-    assert result.returncode == 0
+    assert result.returncode == 0, result.stderr
