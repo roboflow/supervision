@@ -15,9 +15,13 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
+<!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
+
 - **Video and utilities**: `sv.VideoInfo.from_video_path` now reports the real frame count and rate of short Matroska and WebM files, such as browser recordings. These containers store no frame count, so for a short file FFmpeg guessed the rate and derived the count from it: a 4-frame recording reported 3 frames at 33 fps. For local Matroska and WebM files reporting up to 64 frames, the video packets are now counted without decoding, skipping VP8 frames marked as not shown, and when the count differs from the metadata both values come from the packet timestamps. Other files, longer ones, and short ones whose count matches keep their metadata values; a short recording with a much longer audio track still reports a count derived from its duration. ([#3235](https://github.com/roboflow/supervision/pull/3235))
 
-<!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
+- **Annotators**: `sv.LineZoneAnnotator` keeps all lines of multiline count labels visible when orienting text to the line. ([#3236](https://github.com/roboflow/supervision/pull/3236))
+
+- **Video and utilities**: Without OpenCV, `sv.draw_text`, `sv.VertexLabelAnnotator` and `sv.LineZoneAnnotator` now draw text that contains `\n` on several lines, as OpenCV 5.0 does, instead of raising `RuntimeError` on Pillow builds with raqm. Leading line breaks and one trailing `\n` add no line, and the other characters `str.splitlines` treats as line breaks are drawn as `?`. ([#3236](https://github.com/roboflow/supervision/pull/3236))
 
 - **Annotators**: `sv.HaloAnnotator` uses vectorized exact arithmetic for large `int64` and `uint64` halo pixels when all weights in a blend batch are at most 1 and have at most `float64` precision. This avoids per-channel Python arithmetic while preserving exact movement toward the halo color. ([#3234](https://github.com/roboflow/supervision/pull/3234))
 
