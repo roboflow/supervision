@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `sv.HaloAnnotator` uses vectorized exact arithmetic for large `int64` and `uint64` halo pixels when all weights in a blend batch are at most 1 and have at most `float64` precision. This avoids per-channel Python arithmetic while preserving exact movement toward the halo color. ([#3234](https://github.com/roboflow/supervision/pull/3234))
+
 ## Releases
 
 Each release links to its GitHub release page.
