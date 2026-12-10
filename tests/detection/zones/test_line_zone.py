@@ -1393,6 +1393,18 @@ def test_line_zone_counts_class_names_without_class_id() -> None:
     assert line_zone.out_count_per_class == {None: 1}
 
 
+def test_line_zone_annotator_draws_in_text_with_line_break() -> None:
+    """A newline in custom_in_text is drawn without raising."""
+    line_zone = LineZone(start=Point(10, 100), end=Point(190, 100))
+    frame = np.zeros((200, 200, 3), dtype=np.uint8)
+    annotator = LineZoneAnnotator(custom_in_text="in\nx", display_out_count=False)
+
+    result = annotator.annotate(frame=frame.copy(), line_counter=line_zone)
+
+    assert result.shape == frame.shape
+    assert np.any(result)
+
+
 def test_line_zone_annotator_multiclass_supports_none_class_id() -> None:
     line_zone = LineZone(start=Point(0, 0), end=Point(0, 10))
     for xyxy in [[4, 4, 6, 6], [-6, 4, -4, 6]]:

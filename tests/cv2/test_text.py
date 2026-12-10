@@ -31,6 +31,26 @@ FONT_FACES = [
 ]
 
 
+LINE_BREAKS = [
+    pytest.param("\r", id="carriage-return"),
+    pytest.param("\x0b", id="vertical-tab"),
+    pytest.param("\x0c", id="form-feed"),
+    pytest.param("\x1c", id="file-separator"),
+    pytest.param("\x1d", id="group-separator"),
+    pytest.param("\x1e", id="record-separator"),
+    pytest.param("\x85", id="next-line"),
+    pytest.param("\u2028", id="line-separator"),
+    pytest.param("\u2029", id="paragraph-separator"),
+]
+
+
+def _draw(text: str, org: tuple[int, int] = (10, 40)) -> np.ndarray:
+    """Draw text in white on a black scene with the fallback and return the scene."""
+    image = np.zeros((140, 120, 3), dtype=np.uint8)
+    _put_text(image, text, org, _FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 1)
+    return image
+
+
 class TestGetTextSize:
     """Text-metric contract of the Pillow fallback getTextSize."""
 
@@ -75,6 +95,71 @@ class TestGetTextSize:
 
         assert large_width > small_width
         assert large_height > small_height
+
+    def test_two_lines_report_widest_width_and_one_line_height(self) -> None:
+        """Report the widest line's width and one line's height for two lines."""
+        (wide_width, wide_height), _ = _get_text_size(
+            "abc", _FONT_HERSHEY_SIMPLEX, 1.0, 2
+        )
+
+        (width, height), _ = _get_text_size("a\nabc", _FONT_HERSHEY_SIMPLEX, 1.0, 2)
+
+        assert width == wide_width
+        assert height == wide_height
+
+    def test_each_extra_line_grows_baseline_by_one_advance(self) -> None:
+        """Grow the baseline by one equal step per extra line, more than a line high."""
+        (_, height), one_line = _get_text_size("a", _FONT_HERSHEY_SIMPLEX, 1.0, 2)
+        _, two_lines = _get_text_size("a\nb", _FONT_HERSHEY_SIMPLEX, 1.0, 2)
+        _, three_lines = _get_text_size("a\nb\nc", _FONT_HERSHEY_SIMPLEX, 1.0, 2)
+
+        assert two_lines - one_line > height
+        assert three_lines - one_line == 2 * (two_lines - one_line)
+
+    def test_line_advance_is_independent_of_thickness(self) -> None:
+        """Keep the extra baseline per line the same for thin and thick strokes."""
+        _, thin_one = _get_text_size("a", _FONT_HERSHEY_SIMPLEX, 1.0, 1)
+        _, thin_two = _get_text_size("a\nb", _FONT_HERSHEY_SIMPLEX, 1.0, 1)
+        _, thick_one = _get_text_size("a", _FONT_HERSHEY_SIMPLEX, 1.0, 5)
+        _, thick_two = _get_text_size("a\nb", _FONT_HERSHEY_SIMPLEX, 1.0, 5)
+
+        assert thin_two - thin_one == thick_two - thick_one
+
+    @pytest.mark.parametrize(
+        ("with_newline", "without_newline"),
+        [
+            pytest.param("a\n", "a", id="trailing-one-line"),
+            pytest.param("a\nb\n", "a\nb", id="trailing-two-lines"),
+            pytest.param("\na", "a", id="leading-newline"),
+            pytest.param("\n\na\nb", "a\nb", id="leading-newlines"),
+        ],
+    )
+    def test_leading_and_trailing_newlines_add_nothing(
+        self, with_newline: str, without_newline: str
+    ) -> None:
+        """Measure text without its leading newlines or one trailing newline."""
+        expected = _get_text_size(without_newline, _FONT_HERSHEY_SIMPLEX, 1.0, 2)
+
+        actual = _get_text_size(with_newline, _FONT_HERSHEY_SIMPLEX, 1.0, 2)
+
+        assert actual == expected
+
+    def test_blank_line_between_lines_counts_as_line(self) -> None:
+        """Add one more line advance for each blank line between two lines."""
+        _, two_lines = _get_text_size("a\nb", _FONT_HERSHEY_SIMPLEX, 1.0, 2)
+        _, three_lines = _get_text_size("a\n\nb", _FONT_HERSHEY_SIMPLEX, 1.0, 2)
+        _, one_line = _get_text_size("a", _FONT_HERSHEY_SIMPLEX, 1.0, 2)
+
+        assert three_lines - one_line == 2 * (two_lines - one_line)
+
+    @pytest.mark.parametrize("line_break", LINE_BREAKS)
+    def test_other_breaks_measure_like_question_mark(self, line_break: str) -> None:
+        """Measure every other splitlines break character like a question mark."""
+        expected = _get_text_size("a?b", _FONT_HERSHEY_SIMPLEX, 1.0, 2)
+
+        actual = _get_text_size(f"a{line_break}b", _FONT_HERSHEY_SIMPLEX, 1.0, 2)
+
+        assert actual == expected
 
 
 class TestPutText:
@@ -170,6 +255,59 @@ class TestPutText:
 
         assert result is image
         assert np.any(image)
+
+    def test_newline_draws_ink_on_two_separate_row_bands(self) -> None:
+        """Draw the second line below the first, with blank rows between them."""
+        image = np.zeros((140, 120, 3), dtype=np.uint8)
+
+        _put_text(image, "a\nb", (10, 40), _FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255))
+
+        rows = np.flatnonzero(np.any(image, axis=(1, 2)))
+        assert np.count_nonzero(np.diff(rows) > 1) == 1
+        assert rows.max() > 40
+
+    def test_lines_stay_within_reported_baseline(self) -> None:
+        """Keep every line above the baseline getTextSize reports for the text."""
+        org = (10, 40)
+        (width, height), baseline = _get_text_size(
+            "ab\ncd\nef", _FONT_HERSHEY_SIMPLEX, 1.0, 1
+        )
+
+        image = _draw("ab\ncd\nef", org)
+
+        rows, columns = np.nonzero(np.any(image, axis=2))
+        assert columns.max() <= org[0] + width
+        assert rows.min() >= org[1] - height
+        assert rows.max() <= org[1] + baseline
+
+    @pytest.mark.parametrize(
+        ("with_newline", "without_newline"),
+        [
+            pytest.param("a\n", "a", id="trailing-one-line"),
+            pytest.param("a\nb\n", "a\nb", id="trailing-two-lines"),
+            pytest.param("\na", "a", id="leading-newline"),
+            pytest.param("\n\na\nb", "a\nb", id="leading-newlines"),
+        ],
+    )
+    def test_leading_and_trailing_newlines_draw_same_pixels(
+        self, with_newline: str, without_newline: str
+    ) -> None:
+        """Draw text as if its leading newlines and one trailing newline were absent."""
+        expected = _draw(without_newline)
+
+        actual = _draw(with_newline)
+
+        assert np.array_equal(actual, expected)
+
+    @pytest.mark.parametrize("line_break", LINE_BREAKS)
+    def test_other_line_breaks_draw_like_question_mark(self, line_break: str) -> None:
+        """Draw every other splitlines break character as a question mark."""
+        expected = _draw("a?b")
+
+        actual = _draw(f"a{line_break}b")
+
+        assert np.array_equal(actual, expected)
+        assert np.any(actual)
 
 
 class TestFallbackWithoutOpenCV:

@@ -5,6 +5,10 @@ proportional TrueType face (DejaVu Sans, shipped with Matplotlib, an existing re
 dependency), so glyph shapes and text metrics differ from OpenCV within the documented
 visual-divergence tier. ``getTextSize`` derives its box from the same font ``putText``
 renders with, so the reported rectangle always encloses the drawn text.
+
+Line breaks follow OpenCV 5.0: ``"\\n"`` starts a new line and every other character
+that :meth:`str.splitlines` treats as a line break is drawn as ``"?"``. Pillow cannot
+lay out multi-line text at a baseline anchor, so each line is drawn on its own.
 """
 
 from __future__ import annotations
@@ -29,6 +33,17 @@ _ImageArray = npt.NDArray[Any]
 # Simplex at the same scale; it is a readability choice, not an exact metric
 # match (which no proportional TrueType face can provide).
 _PIXELS_PER_SCALE = 32
+
+# OpenCV 5.0 moves each extra line down by about 1.27 times the one-line text height
+# (measured 1.25 to 1.29 for scales 0.5 to 3 with FONT_HERSHEY_SIMPLEX, independent of
+# thickness). The fallback applies the same ratio to its own font ascent.
+_LINE_ADVANCE_RATIO = 1.27
+
+# Characters other than "\n" that str.splitlines treats as line breaks. Pillow treats
+# them as line breaks too, and OpenCV 5.0 draws them as "?".
+_BREAKS_AS_QUESTION_MARK = str.maketrans(
+    dict.fromkeys("\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029", "?")
+)
 
 
 @cache
@@ -64,6 +79,32 @@ def _stroke_width(thickness: int) -> int:
     return max(0, thickness - 1)
 
 
+def _split_lines(text: str) -> list[str]:
+    """Split text into the lines OpenCV 5.0 draws.
+
+    Only ``"\\n"`` separates lines; the other :meth:`str.splitlines` break characters
+    become ``"?"``. Leading line breaks and one trailing ``"\\n"`` add no line, so
+    ``"\\na"`` and ``"a\\n"`` both equal ``"a"``, while a blank line between two lines
+    counts as a line.
+    """
+    lines = text.translate(_BREAKS_AS_QUESTION_MARK).split("\n")
+    if len(lines) > 1 and not lines[-1]:
+        lines.pop()
+    while len(lines) > 1 and not lines[0]:
+        lines.pop(0)
+    return lines
+
+
+def _line_advance(font: Any) -> int:
+    """Return how far each extra line sits below the previous one, in pixels.
+
+    It is ``_LINE_ADVANCE_RATIO`` times the font ascent, and does not depend on the
+    stroke thickness, as in OpenCV 5.0.
+    """
+    ascent: int = font.getmetrics()[0]
+    return round(_LINE_ADVANCE_RATIO * ascent)
+
+
 def _get_text_size(
     text: str, fontFace: int, fontScale: float, thickness: int
 ) -> tuple[tuple[int, int], int]:
@@ -75,13 +116,19 @@ def _get_text_size(
     glyph outline by stroke_width pixels on every side, so width grows by
     twice that (left and right) while height and baseline each grow by one
     stroke_width (top and bottom).
+
+    Text with line breaks is measured as OpenCV 5.0 does (see ``_split_lines``).
+    The width is that of the widest line and the height is one line's. The
+    baseline grows by one line advance (about 1.27 times the font ascent) for
+    each line after the first, so ``baseline`` reaches below the last line.
     """
     font = _load_font(fontFace, fontScale)
     ascent, descent = font.getmetrics()
     stroke_width = _stroke_width(thickness)
-    width = round(font.getlength(text)) + 2 * stroke_width
+    lines = _split_lines(text)
+    width = round(max(font.getlength(line) for line in lines)) + 2 * stroke_width
     height = ascent + stroke_width
-    baseline = descent + stroke_width
+    baseline = descent + stroke_width + (len(lines) - 1) * _line_advance(font)
     return (width, height), baseline
 
 
@@ -100,7 +147,8 @@ def _put_text(
 
     Thickness maps to a Pillow stroke width to emulate OpenCV's bolder strokes.
     ``bottomLeftOrigin`` (an inverted-axis mode no Supervision caller uses) is rejected
-    rather than silently ignored.
+    rather than silently ignored. Each ``"\\n"`` starts a new line one line advance
+    below the previous one, as in ``_get_text_size``.
     """
     del lineType
     if bottomLeftOrigin:
@@ -111,17 +159,34 @@ def _put_text(
     font = _load_font(fontFace, fontScale)
     stroke_width = _stroke_width(thickness)
     x, y = round(org[0]), round(org[1])
+    advance = _line_advance(font)
+    for index, line in enumerate(_split_lines(text)):
+        if line:
+            _put_line(img, line, x, y + index * advance, font, stroke_width, color)
+    return img
+
+
+def _put_line(
+    img: _ImageArray,
+    line: str,
+    x: int,
+    y: int,
+    font: Any,
+    stroke_width: int,
+    color: Any,
+) -> None:
+    """Paint one line without line breaks with its baseline origin at ``(x, y)``."""
     left, top, right, bottom = font.getbbox(
-        text, anchor="ls", stroke_width=stroke_width
+        line, anchor="ls", stroke_width=stroke_width
     )
     width, height = right - left, bottom - top
     if width <= 0 or height <= 0:
-        return img
+        return
 
     mask_image = Image.new("1", (width, height))
     ImageDraw.Draw(mask_image).text(
         (-left, -top),
-        text,
+        line,
         fill=1,
         font=font,
         anchor="ls",
@@ -133,7 +198,7 @@ def _put_text(
     x_start, y_start = max(0, x + left), max(0, y + top)
     x_stop, y_stop = min(image_width, x + right), min(image_height, y + bottom)
     if x_start >= x_stop or y_start >= y_stop:
-        return img
+        return
     mask_x = x_start - (x + left)
     mask_y = y_start - (y + top)
     clipped_mask = mask[
@@ -141,4 +206,3 @@ def _put_text(
         mask_x : mask_x + (x_stop - x_start),
     ]
     _paint(img[y_start:y_stop, x_start:x_stop], clipped_mask, color)
-    return img
