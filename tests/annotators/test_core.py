@@ -1175,8 +1175,7 @@ class TestAnnotatorRoiAndStripOptimizations:
         self, shape: tuple[int, ...], center: int | list[int], edge: int | list[int]
     ) -> None:
         """Heat pixels blend at the given opacity; the rest of the scene is kept."""
-        # Expected values come from develop at d4fd7d1; heat is a radius-2 disc
-        # centred on the box's bottom-center anchor (x=5, y=7).
+        # Heat is a radius-2 disc centred on the box's bottom-center anchor (x=5, y=7).
         scene = (np.arange(np.prod(shape)) % 251).astype(np.uint8).reshape(shape)
         detections = _create_detections(xyxy=[[3, 3, 7, 7]])
 

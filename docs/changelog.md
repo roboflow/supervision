@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.HeatMapAnnotator` is faster on its non-BGRA blend path (BGR and grayscale scenes, including Pillow images, which are converted to BGR or grayscale first): it gathers the heat pixels from the scene once instead of twice, so the saving grows with the heat area. With OpenCV, a 1080p BGR video stream with 15 moving detections is about 1.2 to 1.3 times faster, and single BGR frames 1.1 to 1.5 times, more when heat covers more of the frame. Output, memory use and BGRA scenes are unchanged. ([#PR](https://github.com/roboflow/supervision/pull/PR))
+- **Annotators**: `sv.HeatMapAnnotator` is faster on BGR and grayscale scenes, including Pillow images, which are converted to BGR or grayscale first: it gathers the heat pixels once instead of twice, so the saving grows with the heat area. Output, memory use and BGRA scenes are unchanged. ([#PR](https://github.com/roboflow/supervision/pull/PR))
 
 ## Releases
 
