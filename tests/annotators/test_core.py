@@ -3,8 +3,8 @@
 from collections.abc import Callable, Iterator
 from fractions import Fraction
 from functools import partial
-from typing import Any, cast
-from unittest.mock import patch
+from typing import Any, NoReturn, cast
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import numpy.typing as npt
@@ -44,6 +44,7 @@ from supervision.annotators.utils import (
 )
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.draw.color import Color, ColorPalette
 from supervision.geometry.core import Position
 from tests.helpers import _create_detections, assert_image_mostly_same
@@ -410,6 +411,88 @@ def test_drawn_detections_keep_scene_mostly_similar(
     )
 
 
+def _spread_boxes(count: int) -> list[tuple[int, int, int, int]]:
+    """Return `count` one-pixel boxes spread along a 400-pixel-wide row."""
+    return [(x, 5, x + 1, 6) for x in np.linspace(0, 399, count).astype(int).tolist()]
+
+
+def _scene_view(scene: npt.NDArray[np.uint8], flipped: bool) -> npt.NDArray[np.uint8]:
+    """Return a fresh copy of `scene`, as a left-right flipped view if `flipped`."""
+    view: npt.NDArray[np.uint8] = (
+        scene[:, ::-1].copy()[:, ::-1] if flipped else scene.copy()
+    )
+    return view
+
+
+class _ColorCalls:
+    """Record which class indices a custom palette or its colors are asked for."""
+
+    def __init__(self) -> None:
+        """Start with no recorded calls."""
+        self.indices: list[int] = []
+
+    def _record(self, index: int) -> tuple[int, int, int]:
+        """Record one lookup and return a color for it."""
+        self.indices.append(index)
+        return (0, 0, 255)
+
+    def color(self, custom: str) -> ColorPalette:
+        """Return a palette subclass, or a palette of color subclasses."""
+        if custom == "palette":
+            palette = MagicMock(spec=ColorPalette)
+            palette.by_idx.side_effect = lambda index: self._record(index) and Color.RED
+            return palette
+        if custom == "indexed-list":
+            indexed = _IndexedColors(Color.RED for _ in range(8))
+            indexed.calls = self
+            return ColorPalette(indexed)
+        colors: list[Color] = []
+        for index in range(8):
+            color = MagicMock(spec=Color)
+            color.as_bgr.side_effect = lambda index=index: self._record(index)
+            colors.append(color)
+        return ColorPalette(colors)
+
+
+class _IndexedColors(list[Color]):
+    """A color list that supports indexing only, recording each index read."""
+
+    calls: _ColorCalls
+
+    def __iter__(self) -> NoReturn:
+        """Refuse iteration, as an indexed-only container would."""
+        raise TypeError("indexed access only")
+
+    def __getitem__(self, index: Any) -> Any:
+        """Record the index and return the stored color."""
+        self.calls._record(index)
+        return super().__getitem__(index)
+
+
+class _RecordedLookup(np.ndarray):
+    """An integer array that records which positions are read one at a time."""
+
+    reads: list[int]
+
+    def __new__(
+        cls, values: npt.NDArray[np.int_], reads: list[int]
+    ) -> "_RecordedLookup":
+        """Wrap `values` and record scalar reads into `reads`."""
+        array = np.asarray(values).view(cls)
+        array.reads = reads
+        return array
+
+    def __array_finalize__(self, obj: object) -> None:
+        """Share the record with views of the array."""
+        self.reads = getattr(obj, "reads", [])
+
+    def __getitem__(self, key: Any) -> Any:
+        """Record integer reads, then read as a plain array."""
+        if isinstance(key, (int, np.integer)):
+            self.reads.append(int(key))
+        return super().__getitem__(key)
+
+
 class TestHaloAnnotator:
     """Tests for HaloAnnotator class."""
 
@@ -465,6 +548,247 @@ class TestHaloAnnotator:
         )
         result = HaloAnnotator().annotate(scene=scene.copy(), detections=detections)
         assert np.array_equal(result, scene)
+
+    @pytest.mark.parametrize(
+        "boxes",
+        [
+            pytest.param([(10, 10, 30, 40), (120, 70, 150, 90)], id="apart"),
+            pytest.param([(10, 10, 30, 40), (34, 12, 50, 30)], id="halos-meet"),
+            pytest.param(
+                [(10, 10, 30, 30), (36, 10, 56, 30), (62, 10, 82, 30)], id="chain"
+            ),
+            pytest.param([(0, 0, 12, 9), (188, 91, 200, 100)], id="frame-corners"),
+            pytest.param([(10, 10, 40, 40), (25, 25, 60, 60)], id="overlapping"),
+            pytest.param([(10, 10, 60, 60), (20, 20, 30, 30)], id="nested"),
+            pytest.param([(20, 20, 30, 30), (10, 10, 60, 60)], id="nested-small-first"),
+        ],
+    )
+    @pytest.mark.parametrize("kernel_size", [1, 6, 9, 31])
+    @pytest.mark.parametrize("channels", [None, 1, 3, 4])
+    @pytest.mark.parametrize("compact", [False, True])
+    @pytest.mark.parametrize("flipped", [False, True])
+    def test_regions_match_whole_frame(
+        self,
+        boxes: list[tuple[int, int, int, int]],
+        kernel_size: int,
+        channels: int | None,
+        compact: bool,
+        flipped: bool,
+    ) -> None:
+        """Halos drawn region by region match halos drawn on the whole frame."""
+        # given
+        rng = np.random.default_rng(0)
+        shape = (100, 200) if channels is None else (100, 200, channels)
+        scene = rng.integers(0, 256, shape, dtype=np.uint8)
+        if channels == 4:
+            scene[..., 3] = np.where(rng.random((100, 200)) < 0.5, 255, 90)
+        mask = np.zeros((len(boxes), 100, 200), dtype=bool)
+        for index, (x1, y1, x2, y2) in enumerate(boxes):
+            mask[index, y1:y2, x1:x2] = rng.random((y2 - y1, x2 - x1)) < 0.8
+        xyxy = np.array(boxes, dtype=float)
+        masks: npt.NDArray[np.bool_] | CompactMask = mask
+        if compact:
+            masks = CompactMask.from_dense(mask, xyxy - [0, 0, 1, 1], (100, 200))
+        detections = Detections(xyxy=xyxy, mask=masks, class_id=np.arange(len(boxes)))
+        annotator = HaloAnnotator(kernel_size=kernel_size, opacity=0.9)
+        # The whole frame with no stored mask boxes is drawn exactly as before.
+        whole_frame = ([((0, 0, 200, 100), None)], None)
+        with patch(
+            "supervision.annotators.core._plan_halo_regions", return_value=whole_frame
+        ):
+            expected = annotator.annotate(_scene_view(scene, flipped), detections)
+
+        # when
+        result = annotator.annotate(_scene_view(scene, flipped), detections)
+
+        # then
+        assert np.array_equal(result, expected)
+
+    @pytest.mark.parametrize(
+        ("boxes", "whole_frame"),
+        [
+            pytest.param([(10, 5, 20, 15), (300, 5, 310, 15)], False, id="apart"),
+            pytest.param([(20, 7, 205, 93)], False, id="just-under-half"),
+            pytest.param([(20, 7, 206, 93)], True, id="exactly-half"),
+            pytest.param(_spread_boxes(64), False, id="most-masks"),
+            pytest.param(_spread_boxes(65), True, id="too-many-masks"),
+        ],
+    )
+    def test_blurs_regions_unless_crowded(
+        self, boxes: list[tuple[int, int, int, int]], whole_frame: bool
+    ) -> None:
+        """Masks are blurred in regions under half the frame and the mask cap."""
+        # given
+        mask = np.zeros((len(boxes), 100, 400), dtype=bool)
+        for index, (x1, y1, x2, y2) in enumerate(boxes):
+            mask[index, y1:y2, x1:x2] = True
+        detections = Detections(
+            xyxy=np.array(boxes, dtype=float) - [0, 0, 1, 1],
+            mask=mask,
+            class_id=np.zeros(len(boxes), dtype=int),
+        )
+        annotator = HaloAnnotator(kernel_size=5)
+
+        # when
+        with patch.object(
+            HaloAnnotator,
+            "_blur_masks",
+            autospec=True,
+            side_effect=HaloAnnotator._blur_masks,
+        ) as blur:
+            annotator.annotate(np.zeros((100, 400, 3), dtype=np.uint8), detections)
+
+        # then
+        shapes = [call.args[1].shape[:2] for call in blur.call_args_list]
+        assert shapes
+        assert ((100, 400) in shapes) == whole_frame
+        assert len(shapes) == 1 or not whole_frame
+
+    def test_empty_compact_mask_blurs_whole_frame(self) -> None:
+        """A compact mask with no foreground takes the whole-frame path."""
+        # given
+        mask = np.zeros((2, 100, 400), dtype=bool)
+        mask[1, 60:70, 300:310] = True
+        xyxy = np.array([[10, 10, 19, 19], [300, 60, 309, 69]], dtype=float)
+        detections = Detections(
+            xyxy=xyxy,
+            mask=CompactMask.from_dense(mask, xyxy, (100, 400)),
+            class_id=np.zeros(2, dtype=int),
+        )
+
+        # when
+        with patch.object(
+            HaloAnnotator,
+            "_blur_masks",
+            autospec=True,
+            side_effect=HaloAnnotator._blur_masks,
+        ) as blur:
+            HaloAnnotator(kernel_size=5).annotate(
+                np.zeros((100, 400, 3), dtype=np.uint8), detections
+            )
+
+        # then
+        shapes = [call.args[1].shape[:2] for call in blur.call_args_list]
+        assert shapes == [(100, 400)]
+
+    @pytest.mark.parametrize(
+        ("second_mask", "kernel_size", "off_frame"),
+        [
+            pytest.param(False, 5, False, id="empty-mask"),
+            pytest.param(True, 0, False, id="zero-kernel"),
+            pytest.param(True, 5, True, id="compact-crop-off-frame"),
+        ],
+    )
+    def test_invalid_color_raises_first(
+        self, second_mask: bool, kernel_size: int, off_frame: bool
+    ) -> None:
+        """An invalid color raises before anything else, and leaves the scene."""
+        # given
+        mask = np.zeros((2, 80, 100), dtype=bool)
+        mask[0, 10:20, 10:20] = True
+        mask[1, 50:60, 50:60] = second_mask
+        masks: npt.NDArray[np.bool_] | CompactMask = mask
+        if off_frame:
+            # Public constructors clip crops to the image, so only the raw
+            # constructor can place the second crop past the frame's edges.
+            compact = CompactMask.from_dense(
+                mask, np.array([[10, 10, 19, 19], [50, 50, 59, 59]]), (80, 100)
+            )
+            offsets = compact.offsets.copy()
+            offsets[1] = (200, 200)
+            masks = CompactMask(compact._rles, compact._crop_shapes, offsets, (80, 100))
+        detections = Detections(
+            xyxy=np.array([[10, 10, 19, 19], [50, 50, 60, 60]], dtype=float),
+            mask=masks,
+            class_id=np.zeros(2, dtype=int),
+            tracker_id=np.array([PENDING_TRACK_ID, 5]),
+        )
+        annotator = HaloAnnotator(
+            color=ColorPalette([]),
+            color_lookup=ColorLookup.TRACK,
+            kernel_size=kernel_size,
+        )
+        scene = np.zeros((80, 100, 3), dtype=np.uint8)
+
+        # when
+        with pytest.raises(ValueError, match="must contain at least one color"):
+            annotator.annotate(scene, detections)
+
+        # then
+        assert not scene.any()
+
+    @pytest.mark.parametrize("custom", ["palette", "colors", "indexed-list"])
+    def test_colors_are_looked_up_in_area_order(self, custom: str) -> None:
+        """A custom palette or color is asked once per mask, largest mask first."""
+        # given
+        mask = np.zeros((2, 60, 200), dtype=bool)
+        mask[0, 5:10, 5:10] = True
+        mask[1, 5:15, 150:160] = True
+        detections = Detections(
+            xyxy=np.array([[5, 5, 9, 9], [150, 5, 159, 14]], dtype=float),
+            mask=mask,
+            class_id=np.array([3, 7]),
+        )
+        calls = _ColorCalls()
+        annotator = HaloAnnotator(color=calls.color(custom), kernel_size=5)
+
+        # when
+        annotator.annotate(np.zeros((60, 200, 3), dtype=np.uint8), detections)
+
+        # then
+        assert calls.indices == [7, 3]
+
+    @pytest.mark.parametrize("source", ["custom_color_lookup", "class_id"])
+    def test_lookup_array_subclass_is_read_in_area_order(self, source: str) -> None:
+        """A lookup array subclass is read from the largest mask down."""
+        # given
+        reads: list[int] = []
+        lookup = _RecordedLookup(np.array([3, 7]), reads)
+        mask = np.zeros((2, 60, 200), dtype=bool)
+        mask[0, 5:10, 5:10] = True
+        mask[1, 5:15, 150:160] = True
+        detections = Detections(
+            xyxy=np.array([[5, 5, 9, 9], [150, 5, 159, 14]], dtype=float),
+            mask=mask,
+            class_id=lookup if source == "class_id" else np.array([3, 7]),
+        )
+        custom_lookup = lookup if source == "custom_color_lookup" else None
+        annotator = HaloAnnotator(kernel_size=5)
+
+        # when
+        annotator.annotate(
+            np.zeros((60, 200, 3), dtype=np.uint8),
+            detections,
+            custom_color_lookup=custom_lookup,
+        )
+
+        # then
+        assert reads[-2:] == [1, 0]
+
+    def test_regions_share_the_brightest_halo(self) -> None:
+        """A dim halo far from a bright one is scaled by the bright one, as before."""
+        # given
+        scene = np.zeros((60, 200, 3), dtype=np.uint8)
+        mask = np.zeros((2, 60, 200), dtype=bool)
+        mask[0, 20:40, 10:30] = True
+        mask[1, 20:40, 170:190] = True
+        detections = Detections(
+            xyxy=np.array([[10, 20, 29, 39], [170, 20, 189, 39]], dtype=float),
+            mask=mask,
+            class_id=np.array([0, 1]),
+        )
+        palette = ColorPalette([Color(255, 255, 255), Color(40, 40, 40)])
+        annotator = HaloAnnotator(color=palette, kernel_size=5, opacity=1.0)
+
+        # when
+        result = annotator.annotate(scene, detections)
+
+        # then
+        # Next to each mask the blur window holds 2 of 5 mask columns: 102 for white
+        # and 16 for the dim color. White is the brightest halo, so it is drawn fully
+        # and the dim one at 16 / 102 opacity: 16 * 16 / 102 = 2.5. Alone it is 16.
+        assert result[30, 30].tolist() == [102, 102, 102]
+        assert result[30, 190].tolist() == [2, 2, 2]
 
     @pytest.fixture
     def halo_detections(self) -> Detections:
