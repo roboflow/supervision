@@ -1501,196 +1501,205 @@ def crop_small_masks(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.mark.usefixtures("crop_small_masks")
-@pytest.mark.parametrize(
-    "mask",
-    [
-        pytest.param(
-            _region_mask((40, 50), [(slice(8, 20), slice(12, 30))]), id="interior"
-        ),
-        pytest.param(
-            _region_mask((40, 50), [(slice(0, 6), slice(0, 9))]), id="top-left-corner"
-        ),
-        pytest.param(
-            _region_mask((40, 50), [(slice(10, 20), slice(44, 50))]), id="right-edge"
-        ),
-        pytest.param(
-            _region_mask((40, 50), [(slice(34, 40), slice(10, 20))]), id="bottom-edge"
-        ),
-        pytest.param(
-            _region_mask((40, 50), [(slice(5, 6), slice(7, 8))]), id="one-pixel"
-        ),
-        pytest.param(
-            _region_mask(
-                (40, 50),
-                [(slice(10, 30), slice(10, 30))],
-                cleared=((slice(15, 25), slice(15, 25)),),
-            ),
-            id="hole",
-        ),
-        pytest.param(
-            _region_mask(
-                (40, 50), [(slice(1, 5), slice(2, 6)), (slice(33, 38), slice(40, 47))]
-            ),
-            id="two-far-apart",
-        ),
-        pytest.param(
-            _region_mask((40, 50), [(slice(0, 40), slice(0, 50))]), id="whole-frame"
-        ),
-        pytest.param(
-            _region_mask(
-                (40, 50), [(slice(8, 12), slice(10, 14)), (slice(8, 12), slice(20, 24))]
-            ),
-            id="two-nearby",
-        ),
-        pytest.param(
-            _region_mask((40, 50), [(slice(8, 20), slice(12, 30))])[::-1, ::-1],
-            id="flipped-view",
-        ),
-        pytest.param(
-            _region_mask((40, 100), [(slice(8, 20), slice(24, 60))])[:, ::2],
-            id="strided-view",
-        ),
-        pytest.param(
-            np.ma.array(
-                _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
-                mask=_region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
-            ),
-            id="masked-array",
-        ),
-        pytest.param(np.zeros((0, 5), dtype=bool), id="zero-height"),
-        pytest.param(np.zeros((5, 0), dtype=bool), id="zero-width"),
-        pytest.param(
-            _region_mask((40, 50), [(slice(8, 20), slice(12, 30))]).astype(np.uint8)
-            * 255,
-            id="uint8",
-        ),
-        pytest.param(
-            _region_mask((40, 50), [(slice(8, 20), slice(12, 30))])[..., np.newaxis],
-            id="single-channel-3d",
-            # The NumPy fallback rejects 3-D masks, as it did before the crop.
-            marks=pytest.mark.skipif(
-                not cv2._IS_CV2_AVAILABLE, reason="3-D masks need OpenCV"
-            ),
-        ),
-    ],
-)
-def test_mask_to_polygons_matches_full_frame_contours(
-    mask: npt.NDArray[np.bool_],
-) -> None:
-    """Polygons equal a contour search over the whole frame, in frame coordinates."""
-    expected = [
-        np.squeeze(contour, axis=1)
+def _whole_frame_polygons(mask: npt.NDArray[Any]) -> list[list[list[int]]]:
+    """Return the polygons of a contour search over the whole frame, as lists."""
+    return [
+        np.squeeze(contour, axis=1).tolist()
         for contour in cv2.find_contours(mask.astype(np.uint8))
         if contour.shape[0] >= MIN_POLYGON_POINT_COUNT
     ]
 
-    result = mask_to_polygons(mask)
 
-    assert [polygon.tolist() for polygon in result] == [
-        polygon.tolist() for polygon in expected
-    ]
-    assert all(polygon.dtype == np.int32 for polygon in result)
+class TestMaskToPolygonsContourCrop:
+    """Contour search limited to a padded box around large masks."""
 
-
-@pytest.mark.parametrize(
-    ("mask", "min_pixels", "searched_shape"),
-    [
-        pytest.param(
-            _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
-            0,
-            (6, 7),
-            id="crop",
-        ),
-        pytest.param(
-            _region_mask((40, 50), [(slice(0, 30), slice(0, 40))]),
-            0,
-            (40, 50),
-            id="over-half-frame",
-        ),
-        pytest.param(
-            _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
-            2001,
-            (40, 50),
-            id="small-frame",
-        ),
-        pytest.param(
-            _region_mask((256, 256), [(slice(1, 127), slice(None))]),
-            None,
-            (128, 256),
-            id="real-cutoff-exactly-half-frame",
-        ),
-        pytest.param(
-            _region_mask((256, 256), [(slice(1, 128), slice(None))]),
-            None,
-            (256, 256),
-            id="real-cutoff-one-row-over-half",
-        ),
-    ],
-)
-def test_mask_to_polygons_searches_padded_box(
-    monkeypatch: pytest.MonkeyPatch,
-    mask: npt.NDArray[np.bool_],
-    min_pixels: int | None,
-    searched_shape: tuple[int, int],
-) -> None:
-    """The contour search sees the padded box, or the whole frame when it can't pay."""
-    find_contours = Mock(wraps=cv2.find_contours)
-    monkeypatch.setattr(cv2, "find_contours", find_contours)
-    # None keeps the real thresholds: a 256x256 frame is exactly the minimum size.
-    if min_pixels is not None:
-        monkeypatch.setattr(
-            "supervision.detection.shapes.converters._CONTOUR_CROP_MIN_PIXELS",
-            min_pixels,
-        )
-
-    mask_to_polygons(mask)
-
-    assert find_contours.call_args.args[0].shape == searched_shape
-
-
-@pytest.mark.usefixtures("crop_small_masks")
-def test_mask_to_polygons_skips_bounds_scan_for_mask_on_every_edge(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A mask touching all four edges is searched whole without the bounds scan."""
-    mask = _region_mask(
-        (40, 50),
+    @pytest.mark.usefixtures("crop_small_masks")
+    @pytest.mark.parametrize(
+        "mask",
         [
-            (slice(0, 1), slice(0, 50)),
-            (slice(39, 40), slice(0, 50)),
-            (slice(0, 40), slice(0, 1)),
-            (slice(0, 40), slice(49, 50)),
+            pytest.param(
+                _region_mask((40, 50), [(slice(8, 20), slice(12, 30))]), id="interior"
+            ),
+            pytest.param(
+                _region_mask((40, 50), [(slice(0, 6), slice(0, 9))]),
+                id="top-left-corner",
+            ),
+            pytest.param(
+                _region_mask((40, 50), [(slice(10, 20), slice(44, 50))]),
+                id="right-edge",
+            ),
+            pytest.param(
+                _region_mask((40, 50), [(slice(34, 40), slice(10, 20))]),
+                id="bottom-edge",
+            ),
+            pytest.param(
+                _region_mask((40, 50), [(slice(5, 6), slice(7, 8))]), id="one-pixel"
+            ),
+            pytest.param(
+                _region_mask(
+                    (40, 50),
+                    [(slice(10, 30), slice(10, 30))],
+                    cleared=((slice(15, 25), slice(15, 25)),),
+                ),
+                id="hole",
+            ),
+            pytest.param(
+                _region_mask(
+                    (40, 50),
+                    [(slice(1, 5), slice(2, 6)), (slice(33, 38), slice(40, 47))],
+                ),
+                id="two-far-apart",
+            ),
+            pytest.param(
+                _region_mask((40, 50), [(slice(0, 40), slice(0, 50))]), id="whole-frame"
+            ),
+            pytest.param(
+                _region_mask(
+                    (40, 50),
+                    [(slice(8, 12), slice(10, 14)), (slice(8, 12), slice(20, 24))],
+                ),
+                id="two-nearby",
+            ),
+            pytest.param(
+                _region_mask((40, 50), [(slice(8, 20), slice(12, 30))])[::-1, ::-1],
+                id="flipped-view",
+            ),
+            pytest.param(
+                _region_mask((40, 100), [(slice(8, 20), slice(24, 60))])[:, ::2],
+                id="strided-view",
+            ),
+            pytest.param(
+                np.ma.array(
+                    _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
+                    mask=_region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
+                ),
+                id="masked-array",
+            ),
+            pytest.param(np.zeros((0, 5), dtype=bool), id="zero-height"),
+            pytest.param(np.zeros((5, 0), dtype=bool), id="zero-width"),
+            pytest.param(
+                _region_mask((40, 50), [(slice(8, 20), slice(12, 30))]).astype(np.uint8)
+                * 255,
+                id="uint8",
+            ),
+            pytest.param(
+                _region_mask((40, 50), [(slice(8, 20), slice(12, 30))])[
+                    ..., np.newaxis
+                ],
+                id="single-channel-3d",
+                # The NumPy fallback rejects 3-D masks, as it did before the crop.
+                marks=pytest.mark.skipif(
+                    not cv2._IS_CV2_AVAILABLE, reason="3-D masks need OpenCV"
+                ),
+            ),
         ],
     )
-    true_bounds = Mock(wraps=_true_bounds)
-    monkeypatch.setattr(
-        "supervision.detection.shapes.converters._true_bounds", true_bounds
+    def test_matches_whole_frame_search(
+        self,
+        mask: npt.NDArray[np.bool_],
+    ) -> None:
+        """Polygons equal a whole-frame contour search, in frame coordinates."""
+        expected = _whole_frame_polygons(mask)
+
+        result = mask_to_polygons(mask)
+
+        assert [polygon.tolist() for polygon in result] == expected
+        assert all(polygon.dtype == np.int32 for polygon in result)
+
+    @pytest.mark.parametrize(
+        ("mask", "min_pixels", "searched_shape"),
+        [
+            pytest.param(
+                _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
+                0,
+                (6, 7),
+                id="crop",
+            ),
+            pytest.param(
+                _region_mask((40, 50), [(slice(0, 30), slice(0, 40))]),
+                0,
+                (40, 50),
+                id="over-half-frame",
+            ),
+            pytest.param(
+                _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
+                2001,
+                (40, 50),
+                id="small-frame",
+            ),
+            pytest.param(
+                _region_mask((256, 256), [(slice(1, 127), slice(None))]),
+                None,
+                (128, 256),
+                id="real-cutoff-exactly-half-frame",
+            ),
+            pytest.param(
+                _region_mask((256, 256), [(slice(1, 128), slice(None))]),
+                None,
+                (256, 256),
+                id="real-cutoff-one-row-over-half",
+            ),
+        ],
     )
-    expected = [
-        np.squeeze(contour, axis=1)
-        for contour in cv2.find_contours(mask.astype(np.uint8))
-        if contour.shape[0] >= MIN_POLYGON_POINT_COUNT
-    ]
+    def test_searches_only_padded_box_when_it_pays(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        mask: npt.NDArray[np.bool_],
+        min_pixels: int | None,
+        searched_shape: tuple[int, int],
+    ) -> None:
+        """The search sees the padded box, or the whole frame when a crop can't pay."""
+        find_contours = Mock(wraps=cv2.find_contours)
+        monkeypatch.setattr(cv2, "find_contours", find_contours)
+        # None keeps the real thresholds: a 256x256 frame is exactly the minimum size.
+        if min_pixels is not None:
+            monkeypatch.setattr(
+                "supervision.detection.shapes.converters._CONTOUR_CROP_MIN_PIXELS",
+                min_pixels,
+            )
 
-    result = mask_to_polygons(mask)
+        mask_to_polygons(mask)
 
-    true_bounds.assert_not_called()
-    assert [polygon.tolist() for polygon in result] == [
-        polygon.tolist() for polygon in expected
-    ]
+        assert find_contours.call_args.args[0].shape == searched_shape
 
+    @pytest.mark.usefixtures("crop_small_masks")
+    def test_mask_on_every_edge_is_searched_whole(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A mask touching all four edges is searched whole without the bounds scan."""
+        mask = _region_mask(
+            (40, 50),
+            [
+                (slice(0, 1), slice(0, 50)),
+                (slice(39, 40), slice(0, 50)),
+                (slice(0, 40), slice(0, 1)),
+                (slice(0, 40), slice(49, 50)),
+            ],
+        )
+        true_bounds = Mock(wraps=_true_bounds)
+        monkeypatch.setattr(
+            "supervision.detection.shapes.converters._true_bounds", true_bounds
+        )
+        expected = _whole_frame_polygons(mask)
 
-@pytest.mark.usefixtures("crop_small_masks")
-def test_mask_to_polygons_offsets_cropped_contour_to_frame() -> None:
-    """A rectangle away from the origin keeps its frame coordinates."""
-    mask = _region_mask((40, 50), [(slice(8, 12), slice(20, 25))])
+        result = mask_to_polygons(mask)
 
-    result = mask_to_polygons(mask)
+        true_bounds.assert_not_called()
+        assert [polygon.tolist() for polygon in result] == expected
 
-    assert [polygon.tolist() for polygon in result] == [
-        [[20, 8], [20, 11], [24, 11], [24, 8]]
-    ]
+    @pytest.mark.usefixtures("crop_small_masks")
+    def test_cropped_polygon_keeps_frame_coordinates(
+        self,
+    ) -> None:
+        """A rectangle away from the origin keeps its frame coordinates."""
+        mask = _region_mask((40, 50), [(slice(8, 12), slice(20, 25))])
+
+        result = mask_to_polygons(mask)
+
+        assert [polygon.tolist() for polygon in result] == [
+            [[20, 8], [20, 11], [24, 11], [24, 8]]
+        ]
 
 
 def test_mask_to_polygons_polygon_to_mask_round_trip() -> None:
