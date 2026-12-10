@@ -322,7 +322,7 @@ class TestBoxNonMaxSuppressionBlocks:
         ("threshold", "keep_second"),
         [
             pytest.param(0.0, False, id="positive-overlap"),
-            pytest.param(np.nextafter(0.5, 0.0), False, id="just-below-half"),
+            pytest.param(float(np.nextafter(0.5, 0.0)), False, id="just-below-half"),
             pytest.param(0.5, True, id="exactly-half"),
             pytest.param(1.0, True, id="unit-threshold"),
         ],
@@ -367,7 +367,7 @@ class TestBoxNonMaxSuppressionBlocks:
         assert result.all()
         assert overlap.call_count > 1
         for call in overlap.call_args_list:
-            assert len(call.args[0]) <= count // 2
+            assert len(call.args[0]) <= 64
             assert len(call.args[1]) == count
 
 
