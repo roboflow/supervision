@@ -62,6 +62,7 @@ from supervision.image.conversion import (
 from supervision.image.ops import (
     _color_for_canvas,
     _composite_coverage_over_bgra,
+    _composite_masked_over_bgra,
     _composite_over_bgra,
     _is_single_channel,
     _keep_single_channel_axis,
@@ -856,13 +857,14 @@ class MaskAnnotator(BaseAnnotator):
         )
         if is_bgra:
             assert mask_union is not None
-            alpha = _opacity_alpha(scene_roi.shape[:2], self.opacity, where=mask_union)
-            tmp = _composite_over_bgra(scene_roi, colored_mask[..., :3], alpha)
+            _composite_masked_over_bgra(
+                scene_roi, colored_mask[..., :3], mask_union, self.opacity
+            )
         else:
             tmp = cv2.addWeighted(
                 colored_mask, self.opacity, scene_roi, 1 - self.opacity, 0
             )
-        scene_roi[:] = _keep_single_channel_axis(tmp, scene_roi)
+            scene_roi[:] = _keep_single_channel_axis(tmp, scene_roi)
         if coverage is not None:
             assert mask_union is not None
             unchanged_color = colored_mask == scene_roi
