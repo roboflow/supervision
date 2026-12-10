@@ -2,6 +2,7 @@ import importlib
 import numbers
 import re
 from collections.abc import Iterator
+from fractions import Fraction
 from functools import lru_cache, partial
 from math import sqrt
 from types import ModuleType
@@ -1132,8 +1133,12 @@ def _blend_halo_pixels(
 
     Only pixels with a positive halo weight are written, so the rest of the
     scene keeps its values. Colors are blended as 0-255 values, as on 8-bit
-    scenes, and integer results are clipped to the dtype's range. The alpha
-    channel of a 4-channel scene is left unchanged.
+    scenes. Integer results are clipped to the dtype's range and truncated
+    toward zero. For 64-bit integers, if either the original or blended value
+    has magnitude above 2**53, truncate the exact change toward zero, add it
+    to the original, and clip the sum. An infinite weight saturates channels
+    whose value differs from the halo color. The alpha channel of a 4-channel
+    scene is left unchanged.
 
     Example:
         ```pycon
@@ -1160,13 +1165,30 @@ def _blend_halo_pixels(
         # float64 holds every value of these dtypes, so clipping is exact.
         channels[halo] = np.clip(blended, limits.min, limits.max)
         return
-    # 64-bit values above 2**53 do not fit float64, so the change toward the
-    # color is truncated and added to the exact value as Python integers. A faint
-    # halo then keeps the value, and no value moves past the halo color.
     pixels = channels[halo]
-    delta = weight * (colors[halo] - pixels.astype(np.float64))
-    exact = pixels.astype(object) + np.vectorize(int, otypes=[object])(delta)
-    channels[halo] = np.minimum(np.maximum(exact, int(limits.min)), int(limits.max))
+    # Check the original in its integer dtype: casting 2**53 + 1 to float64
+    # would round it down into the range where every integer is representable.
+    float_exact_limit = 2**53
+    in_range = (pixels <= float_exact_limit) & (np.abs(blended) <= float_exact_limit)
+    if limits.min < 0:
+        in_range &= pixels >= -float_exact_limit
+    pixels[in_range] = np.clip(blended[in_range], limits.min, limits.max)
+
+    # Use exact arithmetic only where the float blend can lose integer precision.
+    halo_colors = colors[halo]
+    for row, channel in zip(*np.nonzero(~in_range), strict=True):
+        pixel = int(pixels[row, channel])
+        target = int(halo_colors[row, channel])
+        halo_weight = weight[row, 0]
+        # A finite opacity can overflow while computing the halo weight.
+        if halo_weight == np.inf:
+            if target != pixel:
+                pixels[row, channel] = limits.max if target > pixel else limits.min
+            continue
+        exact_weight = Fraction(*halo_weight.as_integer_ratio())
+        result = pixel + int(exact_weight * (target - pixel))
+        pixels[row, channel] = min(max(result, limits.min), limits.max)
+    channels[halo] = pixels
 
 
 class HaloAnnotator(BaseAnnotator):
@@ -2337,7 +2359,11 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
                 `(H, W, 1)` or given as a Pillow grayscale image (`1`, `L`, `LA`,
                 `La`, `I`, `F` or `I;16`), are supported. Palette images (`P`,
                 `PA`) are drawn on a color copy whose painted pixels are written
-                back as palette indices.
+                back as palette indices. RGB and RGBA palettes can add opaque
+                entries in undefined slots or reuse entries unused by untouched
+                pixels, excluding the background and transparency indices. The
+                most frequent drawn colors get the available slots, and other
+                colors use the nearest opaque entry.
             detections: Object detections to annotate.
             labels: Custom labels for each detection.
             custom_color_lookup: Custom color lookup array.
