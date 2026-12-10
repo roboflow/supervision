@@ -9,7 +9,9 @@ Annotators accept detections and apply box or mask visualizations to the detecti
 
 !!! note "Pillow scenes"
 
-    Annotators also accept a `PIL.Image.Image` as `scene`. They update it in place and change only the pixels they draw, so transparency and 16-bit depth of untouched pixels stay intact. For annotators that draw through NumPy, palette images (modes `P` and `PA`) use opaque slots unused by untouched pixels to add drawn colors to RGB palettes; RGBA palettes and colors without a free slot use the nearest opaque entry. A palette that is full and has no opaque entry raises `ValueError` on this drawing path. `RichLabelAnnotator` draws directly through Pillow and uses Pillow's native palette handling instead.
+    Annotators also accept a `PIL.Image.Image` as `scene`. They update it in place and change only the pixels they draw, so transparency and 16-bit depth of untouched pixels stay intact. For annotators that draw through NumPy, palette images (modes `P` and `PA`) use opaque slots unused by untouched pixels to add drawn colors to RGB palettes; RGBA palettes and colors without a free slot use the nearest opaque entry. A palette that is full and has no opaque entry raises `ValueError` on this drawing path.
+
+    `RichLabelAnnotator` draws on a color copy of a palette image and writes back only the painted pixels as palette indices. RGB and RGBA palettes can add opaque colors in undefined slots, then reuse entries that no untouched pixel uses. The background and transparency indices are reserved. The most frequent drawn colors get the available slots, and other colors use the nearest opaque entry.
 
 === "Outlines"
 

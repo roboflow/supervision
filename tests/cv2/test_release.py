@@ -90,7 +90,9 @@ def test_release_docs_explain_opencv_migration() -> None:
     assert _normalize_whitespace("does not install OpenCV") in _normalize_whitespace(
         faq
     )
-    assert f"]({migration_page})" in faq
+    visible_faq = re.sub(r"<!--.*?-->", "", faq, flags=re.DOTALL)
+    assert f"]({migration_page})" in visible_faq
+    assert migration_page not in (config.get("exclude_docs") or "")
     assert _normalize_whitespace("no longer installs an OpenCV distribution") in (
         _normalize_whitespace(changelog)
     )

@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -26,6 +26,17 @@ from supervision.io.file import (
     save_text_file,
     save_yaml_file,
 )
+
+#: Variable-width string dtype of NumPy 2, absent from older NumPy releases.
+_STRING_DTYPE = getattr(getattr(np, "dtypes", None), "StringDType", None)
+
+
+def _object_array_cycle(length: int) -> np.ndarray:
+    """Build one-item object arrays that each hold the next, the last the first."""
+    arrays = [np.empty(1, dtype=object) for _ in range(length)]
+    for array, following in zip(arrays, arrays[1:] + arrays[:1]):
+        array[0] = following
+    return arrays[0]
 
 
 class TestNormalizeHttpUrl:
@@ -335,6 +346,13 @@ class TestSaveJsonFile:
         assert type(result) is type(expected)
 
 
+class _Point(NamedTuple):
+    """Tuple subclass whose instances PyYAML would tag as Python objects."""
+
+    x: int
+    y: int
+
+
 class TestSaveYamlFile:
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -365,12 +383,35 @@ class TestSaveYamlFile:
             pytest.param(
                 np.array(["cat", "dog"]), ["cat", "dog"], id="numpy-string-array"
             ),
+            pytest.param(("cat", "dog"), ["cat", "dog"], id="tuple"),
+            pytest.param((1, (2, (3,))), [1, [2, [3]]], id="nested-tuple"),
+            pytest.param([(1, 2), (3, 4)], [[1, 2], [3, 4]], id="list-of-tuples"),
+            pytest.param((np.int64(1), np.str_("a")), [1, "a"], id="tuple-of-numpy"),
+            pytest.param(_Point(1, 2), [1, 2], id="named-tuple"),
+            pytest.param(
+                np.array([np.int64(1), "cat"], dtype=object),
+                [1, "cat"],
+                id="numpy-object-array",
+            ),
+            pytest.param(
+                np.array([np.array([1, 2]), "cat"], dtype=object),
+                [[1, 2], "cat"],
+                id="numpy-object-array-holding-array",
+            ),
+            pytest.param(
+                None if _STRING_DTYPE is None else np.array(["cat"], _STRING_DTYPE()),
+                ["cat"],
+                marks=pytest.mark.skipif(
+                    _STRING_DTYPE is None, reason="NumPy has no StringDType"
+                ),
+                id="numpy-variable-width-string-array",
+            ),
         ],
     )
-    def test_saves_supported_numpy_values_as_plain_yaml(
+    def test_saves_values_as_plain_yaml(
         self, tmp_path: Path, value: Any, expected: Any
     ) -> None:
-        """NumPy strings, booleans and real numbers, and arrays of them, load back."""
+        """NumPy values and tuples load back as plain Python values."""
         file_path = tmp_path / "data.yaml"
 
         save_yaml_file({"value": value}, file_path)
@@ -378,6 +419,64 @@ class TestSaveYamlFile:
         result = read_yaml_file(file_path)["value"]
         assert result == expected
         assert type(result) is type(expected)
+
+    def test_saves_shared_tuple_with_alias(self, tmp_path: Path) -> None:
+        """Shared tuple values remain shared after safe loading."""
+        file_path = tmp_path / "data.yaml"
+        shared = (1, 2)
+
+        save_yaml_file({"values": (shared, shared)}, file_path)
+
+        values = read_yaml_file(file_path)["values"]
+        assert values == [[1, 2], [1, 2]]
+        assert values[0] is values[1]
+
+    def test_saves_tuple_cycle_with_alias(self, tmp_path: Path) -> None:
+        """A cycle through a tuple remains a cycle after safe loading."""
+        file_path = tmp_path / "data.yaml"
+        items: list[Any] = []
+        value = (items,)
+        items.append(value)
+
+        save_yaml_file({"value": value}, file_path)
+
+        result = read_yaml_file(file_path)["value"]
+        assert result[0][0] is result
+
+    def test_saves_nested_tuple_key_for_full_loader(self, tmp_path: Path) -> None:
+        """Nested tuple keys remain loadable by PyYAML's full loader."""
+        file_path = tmp_path / "data.yaml"
+        data = {"mapping": {(1, 2): "value"}}
+
+        save_yaml_file(data, file_path)
+
+        assert yaml.full_load(file_path.read_text(encoding="utf-8")) == data
+
+    def test_saves_shared_tuple_keys_with_alias(self, tmp_path: Path) -> None:
+        """A shared tuple key keeps its identity alongside a plain tuple value."""
+        file_path = tmp_path / "data.yaml"
+        shared = (1, 2)
+
+        save_yaml_file({"plain": shared, "a": {shared: 1}, "b": {shared: 2}}, file_path)
+
+        loaded = yaml.unsafe_load(file_path.read_text(encoding="utf-8"))
+        assert loaded == {"plain": [1, 2], "a": {shared: 1}, "b": {shared: 2}}
+        assert next(iter(loaded["a"])) is next(iter(loaded["b"]))
+
+    def test_saves_tuple_shared_with_tagged_numpy_array(self, tmp_path: Path) -> None:
+        """A tagged NumPy array retains a tuple shared with a plain value."""
+        file_path = tmp_path / "data.yaml"
+        shared = (1, 2)
+        values = np.empty(1, dtype=object)
+        values[0] = shared
+        masked = np.ma.array(values, mask=[False])
+
+        save_yaml_file({"plain": shared, "masked": masked}, file_path)
+
+        loaded = yaml.unsafe_load(file_path.read_text(encoding="utf-8"))
+        assert loaded["plain"] == [1, 2]
+        assert loaded["masked"][0] == shared
+        assert isinstance(loaded["masked"][0], tuple)
 
     @pytest.mark.skipif(
         np.finfo(np.longdouble).max <= np.finfo(np.float64).max,
@@ -412,6 +511,75 @@ class TestSaveYamlFile:
         text = file_path.read_text(encoding="utf-8")
         assert yaml.unsafe_load(text)["value"] == value
 
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(
+                np.array(["2024-01-01T00:00:00.5"], dtype="datetime64[ns]"),
+                id="datetime-array",
+            ),
+            pytest.param(
+                np.array(np.datetime64("2024-01-01", "ns")),
+                id="zero-dimensional-datetime-array",
+            ),
+            pytest.param(
+                np.array([5, -3], dtype="timedelta64[ms]"), id="timedelta-array"
+            ),
+            pytest.param(np.array([1 + 2j, 0.5]), id="complex-array"),
+            pytest.param(np.array([b"cat", b"dog"]), id="bytes-array"),
+            pytest.param(
+                np.array([(1, 0.5)], dtype=[("id", "i4"), ("score", "f8")]),
+                id="structured-array",
+            ),
+            pytest.param(
+                np.ma.array([9, 4], mask=[True, False]), id="masked-integer-array"
+            ),
+            pytest.param(
+                np.empty((0, 3), dtype=np.int16), id="empty-two-dimensional-array"
+            ),
+        ],
+    )
+    def test_keeps_tagged_array_without_plain_yaml_form(
+        self, tmp_path: Path, value: np.ndarray
+    ) -> None:
+        """An array a plain YAML list cannot restore is written as PyYAML writes it."""
+        file_path = tmp_path / "data.yaml"
+
+        save_yaml_file({"value": value}, file_path)
+
+        text = file_path.read_text(encoding="utf-8")
+        assert text == yaml.dump(
+            {"value": value},
+            Dumper=yaml.Dumper,
+            sort_keys=False,
+            default_flow_style=None,
+        )
+        loaded = yaml.unsafe_load(text)["value"]
+        assert type(loaded) is type(value)
+        assert loaded.shape == value.shape
+        assert loaded.dtype == value.dtype
+        np.testing.assert_array_equal(np.ma.getdata(loaded), np.ma.getdata(value))
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(loaded), np.ma.getmaskarray(value)
+        )
+
+    @pytest.mark.parametrize(
+        "length", [pytest.param(1, id="self-referencing"), pytest.param(2, id="pair")]
+    )
+    def test_keeps_tagged_object_array_cycle(self, tmp_path: Path, length: int) -> None:
+        """A cycle of object arrays is written as PyYAML writes it, with an alias."""
+        file_path = tmp_path / "data.yaml"
+        value = _object_array_cycle(length)
+
+        save_yaml_file({"value": value}, file_path)
+
+        assert file_path.read_text(encoding="utf-8") == yaml.dump(
+            {"value": value},
+            Dumper=yaml.Dumper,
+            sort_keys=False,
+            default_flow_style=None,
+        )
+
     def test_saves_numpy_integer_keys_as_plain_integers(self, tmp_path: Path) -> None:
         """NumPy integer keys, as in a YOLO `names` mapping, stay integer keys."""
         file_path = tmp_path / "data.yaml"
@@ -434,9 +602,9 @@ def test_import_succeeds_when_numpy_raises_on_every_float_error() -> None:
 
 
 def test_numpy_yaml_dumper_writes_values_a_safe_loader_reads() -> None:
-    """NumPy strings and integers dumped with the dumper load with a safe loader."""
-    data = {"names": np.array(["cat", "dog"]), "nc": np.int64(2)}
+    """NumPy strings, integers and tuples dumped with it load with a safe loader."""
+    data = {"names": np.array(["cat", "dog"]), "nc": np.int64(2), "wh": (4, 3)}
 
     text = yaml.dump(data, Dumper=_NumpyYamlDumper)
 
-    assert yaml.safe_load(text) == {"names": ["cat", "dog"], "nc": 2}
+    assert yaml.safe_load(text) == {"names": ["cat", "dog"], "nc": 2, "wh": [4, 3]}

@@ -8,7 +8,7 @@ from collections.abc import Iterator, Sequence
 from copy import copy, deepcopy
 from dataclasses import dataclass
 from itertools import chain
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Literal, cast
 
 import numpy as np
@@ -21,6 +21,7 @@ from supervision.classification.core import Classifications
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.dataset.formats.coco import (
     _load_coco_annotations,
+    _validate_coco_starting_ids,
     save_coco_annotations,
 )
 from supervision.dataset.formats.coco import (
@@ -701,8 +702,9 @@ class DetectionDataset(BaseDataset):
             annotation: Detections for the image. Its `class_id` values index
                 :attr:`~supervision.dataset.core.DetectionDataset.classes`. They are
                 optional here, but COCO and Pascal VOC export require them for
-                non-empty annotations, and YOLO export for every detection it
-                writes; by default it skips crowd detections before checking.
+                non-empty annotations. YOLO export requires them for every
+                detection left after its default crowd filter, including ones its
+                polygon area filter then drops.
 
         Raises:
             ValueError: If `image_path` is already in the dataset, or if
@@ -1242,6 +1244,13 @@ class DetectionDataset(BaseDataset):
                 LabelMe ``.json`` files should be saved.
                 If not provided, annotations will not be saved.
 
+        Raises:
+            ValueError: If two image paths share the same basename (when
+                images_directory_path is set) or the same stem (when
+                annotations_directory_path is set), which would cause one
+                output file to overwrite another. Nothing is written in that
+                case.
+
         Examples:
             ```pycon
             >>> import tempfile
@@ -1268,6 +1277,14 @@ class DetectionDataset(BaseDataset):
 
             ```
         """
+        # Check the annotation names before copying any image, as as_yolo and
+        # as_pascal_voc do, so a collision does not leave a partial export behind.
+        if annotations_directory_path is not None:
+            check_no_basename_collisions(
+                image_paths=self.image_paths,
+                key=lambda image_path: f"{Path(image_path).stem}.json",
+                output_kind="LabelMe annotation",
+            )
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self, images_directory_path=images_directory_path
@@ -1555,6 +1572,13 @@ class DetectionDataset(BaseDataset):
             ``None`` (images-only export) the starting ids are returned
             unchanged so chaining still composes.
 
+        Raises:
+            ValueError: If two image paths have basenames that match
+                case-insensitively and an output path is set, or if
+                ``annotations_path`` is set and
+                ``starting_image_id`` or ``starting_annotation_id`` is below
+                ``1``. Nothing is written in that case.
+
         Example:
             ```pycon
             >>> import tempfile
@@ -1594,6 +1618,13 @@ class DetectionDataset(BaseDataset):
 
             ```
         """
+        # Reject invalid ids before copying any image, so the error does not
+        # leave a partial export behind.
+        if annotations_path is not None:
+            _validate_coco_starting_ids(
+                starting_image_id=starting_image_id,
+                starting_annotation_id=starting_annotation_id,
+            )
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self,
@@ -2365,8 +2396,29 @@ class ClassificationDataset(BaseDataset):
 
         Raises:
             ValueError: If two images would be saved to the same output path.
+            ValueError: If a class name is not a single path component or an output
+                path resolves outside `root_directory_path`.
             OSError: If an in-memory image cannot be written to its destination.
         """
+        root_directory = Path(root_directory_path)
+        resolved_root = root_directory.resolve()
+        for class_name in self.classes:
+            if (
+                not class_name
+                or class_name in {".", ".."}
+                or Path(class_name).name != class_name
+                or PureWindowsPath(class_name).name != class_name
+            ):
+                raise ValueError(
+                    f"Class names must be single path components, got {class_name!r}."
+                )
+            resolved_class_directory = (root_directory / class_name).resolve()
+            if not resolved_class_directory.is_relative_to(resolved_root):
+                raise ValueError(
+                    "Classification output path resolves outside the requested "
+                    f"root directory: {root_directory_path!r} / {class_name!r}."
+                )
+
         output_paths = {}
         for image_path in self.image_paths:
             annotation = self.annotations[image_path]
@@ -2378,6 +2430,14 @@ class ClassificationDataset(BaseDataset):
             output_paths[image_path] = os.path.join(
                 self.classes[class_id], Path(image_path).name
             )
+
+        for relative_path in output_paths.values():
+            resolved_output_path = (root_directory / relative_path).resolve()
+            if not resolved_output_path.is_relative_to(resolved_root):
+                raise ValueError(
+                    "Classification output path resolves outside the requested "
+                    f"root directory: {relative_path!r}."
+                )
 
         check_no_basename_collisions(
             image_paths=self.image_paths,

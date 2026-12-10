@@ -63,19 +63,32 @@ def test_draw_image_valid_image(tmp_path: Path) -> None:
     assert isinstance(result, np.ndarray)
 
 
-@pytest.mark.parametrize("channels", [3, 4])
+@pytest.mark.parametrize(
+    ("samples", "expected_color"),
+    [
+        pytest.param((51400, 12800, 51200), (200, 50, 200), id="bgr"),
+        pytest.param((51400, 12800, 51200, 32768), (100, 25, 100), id="bgra-half"),
+        pytest.param((255, 511, 65535, 65280), (0, 1, 255), id="bgra-opaque-start"),
+        pytest.param((255, 511, 65535, 65534), (0, 1, 255), id="bgra-opaque-end"),
+        pytest.param(
+            (65535, 65535, 65535, 65279), (254, 254, 254), id="bgra-one-below-opaque"
+        ),
+    ],
+)
 def test_draw_image_scales_decoded_16_bit_colors(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, channels: int
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    samples: tuple[int, ...],
+    expected_color: tuple[int, int, int],
 ) -> None:
-    """Scale decoded uint16 BGR and BGRA values before drawing."""
+    """Draw decoded 16-bit colors with the opacity of their alpha high byte."""
     image_path = tmp_path / "image16.png"
     image_path.touch()
-    image = np.zeros((10, 10, channels), dtype=np.uint16)
-    image[...] = (51400, 50 * 256, 200 * 256, 128 * 256)[:channels]
+    image = np.full((10, 10, len(samples)), samples, dtype=np.uint16)
     monkeypatch.setattr(cv2, "imread", lambda path, flags: image)
     scene = np.zeros((20, 20, 3), dtype=np.uint8)
     expected = scene.copy()
-    expected[5:15, 5:15] = (101, 25, 100) if channels == 4 else (201, 50, 200)
+    expected[5:15, 5:15] = expected_color
 
     result = draw_image(
         scene=scene,
@@ -89,21 +102,21 @@ def test_draw_image_scales_decoded_16_bit_colors(
 
 @pytest.fixture
 def bgr16_samples() -> tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]]:
-    """Provide distinct BGR samples at rounding ties and saturation boundaries."""
+    """Provide distinct BGR samples around byte boundaries."""
     image = np.array(
-        [[[0, 127, 128], [129, 255, 256], [383, 384, 65535]]], dtype=np.uint16
+        [[[0, 127, 128], [129, 255, 256], [383, 511, 65535]]], dtype=np.uint16
     )
-    expected = np.array([[[0, 0, 0], [1, 1, 1], [1, 2, 255]]], dtype=np.uint8)
+    expected = np.array([[[0, 0, 0], [0, 0, 1], [1, 1, 255]]], dtype=np.uint8)
     return image, expected
 
 
-def test_draw_image_rounds_16_bit_color_png(
+def test_draw_image_keeps_high_bytes_from_16_bit_color_png(
     tmp_path: Path,
     bgr16_samples: tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]],
 ) -> None:
-    """Round the full samples of a 16-bit color PNG before drawing."""
+    """Draw a 16-bit color PNG using the high byte of each sample."""
     image, expected = bgr16_samples
-    image_path = tmp_path / "rounding.png"
+    image_path = tmp_path / "color16.png"
     assert cv2.imwrite(str(image_path), image)
     height, width = image.shape[:2]
     scene = np.full(expected.shape, 73, dtype=np.uint8)
@@ -119,12 +132,12 @@ def test_draw_image_rounds_16_bit_color_png(
     np.testing.assert_array_equal(result, expected)
 
 
-def test_draw_image_rounds_and_clips_decoded_uint16_bgr(
+def test_draw_image_keeps_high_bytes_from_decoded_uint16_bgr(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     bgr16_samples: tuple[npt.NDArray[np.uint16], npt.NDArray[np.uint8]],
 ) -> None:
-    """Round and saturate the uint16 BGR array supplied at the decoder boundary."""
+    """Use only the high byte of each decoded 16-bit BGR sample."""
     image, expected = bgr16_samples
     image_path = tmp_path / "decoded-samples"
     image_path.touch()
@@ -174,6 +187,19 @@ def test_draw_image_grayscale_array_raises_value_error() -> None:
             opacity=1.0,
             rect=rect,
         )
+
+
+def test_draw_image_resized_overlay_hides_color_of_transparent_pixels() -> None:
+    """Resizing an overlay does not bleed the color hidden under its transparency."""
+    image = np.zeros((8, 8, 4), dtype=np.uint8)
+    image[..., 2] = 255
+    image[:, 4:] = (0, 255, 0, 255)
+    scene = np.zeros((16, 16, 3), dtype=np.uint8)
+
+    result = draw_image(scene, image, opacity=1.0, rect=Rect(0, 0, 16, 16))
+
+    assert np.any((result[..., 1] > 0) & (result[..., 1] < 255))
+    assert np.all(result[..., 2] == 0)
 
 
 @pytest.mark.parametrize(
@@ -521,16 +547,17 @@ def _renders_negative_scale_text_reliably() -> bool:
     """Check, without drawing, whether negative-scale text renders deterministically.
 
     OpenCV 5.0's ``putText`` with a negative scale is not deterministic and can crash,
-    so it is never called to find out; OpenCV 5.1 and the NumPy backend are reliable.
+    so it is never called to find out; other OpenCV versions and the NumPy backend are
+    reliable.
     """
     if not cv2._IS_CV2_AVAILABLE:
         return True
     major, minor = (int(part) for part in sys.modules["cv2"].__version__.split(".")[:2])
-    return (major, minor) >= (5, 1)
+    return (major, minor) != (5, 0)
 
 
 def _opencv_mirrors_text() -> bool:
-    """Check whether OpenCV draws negatively scaled text mirrored, which needs 5.1+.
+    """Check whether OpenCV draws negatively scaled text mirrored; 5.0 is excluded.
 
     The NumPy backend draws such text unmirrored with its smallest font instead.
     """
@@ -784,7 +811,7 @@ class TestDrawOnBgraScene:
 
     @pytest.mark.skipif(
         not _opencv_mirrors_text(),
-        reason="Needs OpenCV 5.1 or later, which mirrors negatively scaled text.",
+        reason="Needs OpenCV, other than 5.0, to mirror negatively scaled text.",
     )
     @pytest.mark.parametrize(
         ("text", "anchor", "text_scale"),
