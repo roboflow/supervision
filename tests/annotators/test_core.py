@@ -1175,7 +1175,8 @@ class TestAnnotatorRoiAndStripOptimizations:
         self, shape: tuple[int, ...], center: int | list[int], edge: int | list[int]
     ) -> None:
         """Heat pixels blend at the given opacity; the rest of the scene is kept."""
-        # Expected values come from develop at d4fd7d1; a radius-2 disc is 13 pixels.
+        # Expected values come from develop at d4fd7d1; heat is a radius-2 disc
+        # centred on the box's bottom-center anchor (x=5, y=7).
         scene = (np.arange(np.prod(shape)) % 251).astype(np.uint8).reshape(shape)
         detections = _create_detections(xyxy=[[3, 3, 7, 7]])
 
@@ -1184,9 +1185,11 @@ class TestAnnotatorRoiAndStripOptimizations:
         )
 
         changed = np.atleast_3d(result != scene).any(axis=-1)
+        rows, columns = np.ogrid[:12, :12]
+        disc = (rows - 7) ** 2 + (columns - 5) ** 2 <= 2**2
+        np.testing.assert_array_equal(changed, disc)
         assert result[7, 5].tolist() == center
         assert result[6, 4].tolist() == edge
-        assert np.count_nonzero(changed) == 13
 
     def test_heatmap_resets_on_resolution_change(self) -> None:
         """A new frame size starts a fresh heat mask."""
