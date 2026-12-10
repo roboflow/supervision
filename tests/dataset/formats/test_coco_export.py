@@ -898,6 +898,23 @@ def test_save_coco_annotations_rejects_zero_starting_ids(
         )
 
 
+def test_as_coco_rejects_zero_starting_ids_before_copying_images(
+    tmp_path: Path,
+) -> None:
+    """Invalid starting ids raise before any image is copied to the export."""
+    dataset = _tiny_detection_dataset(tmp_path, "src", num_images=1, dets_per_image=1)
+    images_directory = tmp_path / "export" / "images"
+
+    with pytest.raises(ValueError, match="must be >= 1"):
+        dataset.as_coco(
+            images_directory_path=str(images_directory),
+            annotations_path=str(tmp_path / "export" / "annotations.json"),
+            starting_image_id=0,
+        )
+
+    assert not images_directory.exists()
+
+
 # --- detections_to_coco_annotations: class_id=None guard ---
 
 

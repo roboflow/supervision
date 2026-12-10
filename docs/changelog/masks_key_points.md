@@ -1,11 +1,18 @@
 ---
 description: Release notes for masks and key points in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-09
+date_modified: 2026-12-10
 ---
 
 # Changelog: Masks and key points
 
 Masks, `CompactMask`, polygons, semantic segmentation and `KeyPoints`. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+
+### 0.33.2
+
+- **Changed**: Selecting rows or key points from `sv.KeyPoints` now returns copies of its arrays. Slices previously returned views, so editing a slice could modify the original key points. Objects nested inside those arrays, or inside list-valued `data` fields, are still shared. ([#3222](https://github.com/roboflow/supervision/pull/3222))
+- **Fixed**: `sv.EdgeAnnotator(edges=[])` now draws no edges. Only `edges=None` looks up a skeleton by vertex count, as documented, but an empty sequence was treated like `None`, so the annotator drew the full skeleton it found, for example the COCO skeleton for 17 key points. The dictionary form already drew nothing for a class mapped to an empty list. ([#3195](https://github.com/roboflow/supervision/pull/3195))
+- **Fixed**: `sv.VertexLabelAnnotator` no longer labels key points at exactly `[0, 0]`, the missing key point marker, when `visible` is set, for example with `key_points.visible = key_points.keypoint_confidence > 0.3`. It drew their labels in the top-left corner of the image, while `sv.VertexAnnotator` and `sv.EdgeAnnotator` already skipped these points. Visible key points near but not at `[0, 0]` are still labelled. ([#3196](https://github.com/roboflow/supervision/pull/3196), [#3198](https://github.com/roboflow/supervision/pull/3198))
+- **Fixed**: `sv.Detections.from_semantic_segmentation` now raises a descriptive `ValueError` for truncated or invalid PNG pixel data, including cases where Pillow raised `SyntaxError`. ([#3211](https://github.com/roboflow/supervision/pull/3211))
 
 ### 0.33.1
 
