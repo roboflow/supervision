@@ -450,7 +450,8 @@ def _box_non_max_suppression_from_arrays(
                 condition = _is_suppressing_overlap(iou, iou_threshold) & (
                     sorted_categories == sorted_categories[index]
                 )
-                keep &= ~condition
+                # Match the dense loop: in-place updates discard NumPy masks.
+                keep = keep & ~condition
     result: npt.NDArray[np.bool_] = keep[sort_index.argsort()]
     return result
 
