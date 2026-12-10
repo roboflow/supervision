@@ -423,6 +423,9 @@ def _has_coordinates_beyond_float64_exact_int(boxes: npt.NDArray[np.number]) -> 
     """Return True if a 64-bit integer array exceeds float64's exact integer range."""
     if not np.issubdtype(boxes.dtype, np.integer) or boxes.dtype.itemsize < 8:
         return False
+    # A fully masked array, such as one NMS block, has no min or max to convert.
+    if np.ma.count(boxes) == 0:
+        return False
     if np.issubdtype(boxes.dtype, np.unsignedinteger):
         return int(boxes.max()) > _FLOAT64_EXACT_INT_LIMIT
     return (
