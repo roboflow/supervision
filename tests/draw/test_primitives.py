@@ -398,6 +398,27 @@ def test_draw_text_preserves_shape() -> None:
     assert result.shape == (100, 200, 3)
 
 
+def test_draw_text_background_encloses_every_line() -> None:
+    """The background box reaches below the last line of multi-line text."""
+    scene = np.zeros((140, 120, 3), dtype=np.uint8)
+
+    result = draw_text(
+        scene=scene,
+        text="a\nb",
+        text_anchor=Point(x=60, y=70),
+        text_color=Color.WHITE,
+        text_scale=1.0,
+        text_padding=3,
+        background_color=Color.RED,
+    )
+
+    ink_rows = np.flatnonzero(np.all(result == 255, axis=2).any(axis=1))
+    background_rows = np.flatnonzero(np.all(result == (0, 0, 255), axis=2).any(axis=1))
+    assert np.count_nonzero(np.diff(ink_rows) > 1) == 1
+    assert background_rows.min() < ink_rows.min()
+    assert background_rows.max() > ink_rows.max()
+
+
 class TestMapToDrawingCoordinates:
     """`_map_to_drawing_coordinates` maps points or rejects undrawable ones."""
 

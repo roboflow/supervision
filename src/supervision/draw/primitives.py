@@ -943,6 +943,40 @@ def _text_placement(
     return text_rect, text_origin
 
 
+def _extra_lines_height(
+    text: str, text_font: int, text_scale: float, text_thickness: int
+) -> int:
+    """Return how far the last line's baseline sits below the first line's.
+
+    `cv2.getTextSize` reports one line's height for text with line breaks and adds
+    the extra lines to the baseline, so this is the baseline minus a one-line text's
+    baseline. It is `0` for text without a second line.
+
+    Args:
+        text: Text to measure; each `"\\n"` starts a new line.
+        text_font: OpenCV font face.
+        text_scale: Font scale.
+        text_thickness: Stroke thickness.
+
+    Returns:
+        Distance in pixels from the first line's baseline to the last line's.
+
+    Example:
+        ```pycon
+        >>> _extra_lines_height("A", cv2.FONT_HERSHEY_SIMPLEX, 1.0, 1)
+        0
+        >>> _extra_lines_height("A\\nB", cv2.FONT_HERSHEY_SIMPLEX, 1.0, 1) > 0
+        True
+
+        ```
+    """
+    if "\n" not in text:
+        return 0
+    baseline = cv2.getTextSize(text, text_font, text_scale, text_thickness)[1]
+    one_line_baseline = cv2.getTextSize("A", text_font, text_scale, text_thickness)[1]
+    return int(max(0, baseline - one_line_baseline))
+
+
 def _mirrored_text_bounds(
     text: str,
     text_origin: tuple[int, int],
@@ -1096,7 +1130,8 @@ def draw_text(
         scene: A numpy ndarray representing the image, typically of shape
             (H, W, 3) for a color BGR image or (H, W) for grayscale,
             with dtype uint8.
-        text: The text to be drawn.
+        text: The text to be drawn. Each `"\\n"` starts a new line below the
+            previous one, and the background reaches the last line's baseline.
         text_anchor: The anchor point for the text, represented as a
             Point object with x and y attributes.
         text_color: The color of the text. Defaults to black.
@@ -1142,7 +1177,12 @@ def draw_text(
         thickness=text_thickness,
     )
 
-    text_rect, text_origin = _text_placement(text_anchor, text_size, text_padding)
+    # The size covers one line; the box also has to reach the last line's baseline.
+    extra_height = _extra_lines_height(text, text_font, text_scale, text_thickness)
+    text_rect, text_origin = _text_placement(
+        text_anchor, (text_size[0], text_size[1] + extra_height), text_padding
+    )
+    text_origin = (text_origin[0], text_origin[1] - extra_height)
 
     def put_glyphs(
         destination: _UInt8Image, origin: tuple[int, int], color: tuple[int, ...]
