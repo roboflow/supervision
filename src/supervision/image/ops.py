@@ -81,25 +81,24 @@ def _opacity_alpha(
     return where[..., None].astype(np.float32) * opacity
 
 
-def _uint16_to_uint8_rounded(values: npt.NDArray[np.uint16]) -> npt.NDArray[np.uint8]:
-    """Scale 16-bit pixel samples to 8 bits with rounding and saturation.
+def _uint16_to_uint8_high_byte(values: npt.NDArray[np.uint16]) -> npt.NDArray[np.uint8]:
+    """Reduce 16-bit pixel samples to 8 bits by dropping the low byte.
 
     Args:
         values: Unsigned 16-bit samples in any shape.
 
     Returns:
-        Samples divided by 256, rounded to the nearest even integer at ties,
-        and clipped to the uint8 range. The input shape is preserved.
+        High bytes of the samples, with the input shape preserved.
 
     Example:
         ```pycon
-        >>> samples = np.array([128, 384, 65535], dtype=np.uint16)
-        >>> _uint16_to_uint8_rounded(samples).tolist()
-        [0, 2, 255]
+        >>> samples = np.array([255, 511, 65535], dtype=np.uint16)
+        >>> _uint16_to_uint8_high_byte(samples).tolist()
+        [0, 1, 255]
 
         ```
     """
-    return np.clip(np.rint(values / 256), 0, 255).astype(np.uint8)
+    return (values >> 8).astype(np.uint8)
 
 
 def _composite_over_bgra(

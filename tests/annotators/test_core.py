@@ -6,6 +6,7 @@ from typing import Any, cast
 from unittest.mock import patch
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 from supervision import _cv2 as cv2
@@ -34,7 +35,11 @@ from supervision.annotators.core import (
     TriangleAnnotator,
     _heatmap_hsv_to_bgr_luts,
 )
-from supervision.annotators.utils import PENDING_TRACK_ID, ColorLookup
+from supervision.annotators.utils import (
+    PENDING_TRACK_COLOR,
+    PENDING_TRACK_ID,
+    ColorLookup,
+)
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.draw.color import Color, ColorPalette
@@ -459,6 +464,114 @@ class TestHaloAnnotator:
         result = HaloAnnotator().annotate(scene=scene.copy(), detections=detections)
         assert np.array_equal(result, scene)
 
+    @pytest.fixture
+    def halo_detections(self) -> Detections:
+        """Create a single square mask for a 100-by-300 scene."""
+        mask = np.zeros((100, 300), dtype=bool)
+        mask[20:30, 20:30] = True
+        return _create_detections(xyxy=[[20, 20, 30, 30]], mask=[mask], class_id=[0])
+
+    @pytest.mark.parametrize(
+        ("dtype", "channels", "value", "opacity", "halo_pixel"),
+        [
+            pytest.param(np.uint16, 3, 1000, 0.8, [212, 203, 207], id="uint16"),
+            pytest.param(np.uint16, 0, 1000, 0.8, 212, id="uint16-gray"),
+            pytest.param(
+                np.uint16,
+                4,
+                [1000, 1000, 1000, 500],
+                0.8,
+                [212, 203, 207, 500],
+                id="uint16-bgra",
+            ),
+            pytest.param(np.int16, 3, -5, 0.8, [11, 3, 7], id="int16-negative"),
+            pytest.param(np.float32, 3, 10.7, 0.8, [14.94, 6.14, 10.14], id="float32"),
+            pytest.param(np.int64, 3, 2**63 - 1, 1.0, [16, 5, 10], id="int64-full"),
+            pytest.param(np.uint64, 3, 2**64 - 1, 1.0, [16, 5, 10], id="uint64-full"),
+            pytest.param(np.uint16, 3, 2**16 - 1, 1.0, [16, 5, 10], id="uint16-full"),
+        ],
+    )
+    def test_non_uint8_scene_blends_only_halo_pixels(
+        self,
+        dtype: npt.DTypeLike,
+        channels: int,
+        value: float | list[int],
+        opacity: float,
+        halo_pixel: float | list[float],
+        halo_detections: Detections,
+    ) -> None:
+        """Non-uint8 scenes keep their dtype and every pixel outside the halo."""
+        shape = (100, 300, channels) if channels else (100, 300)
+        scene: npt.NDArray[Any] = np.full(shape, value, dtype=dtype)
+
+        result = HaloAnnotator(opacity=opacity).annotate(
+            scene=scene.copy(), detections=halo_detections
+        )
+
+        assert result.dtype == dtype
+        assert np.allclose(result[25, 15], halo_pixel, atol=1e-5)
+        assert np.array_equal(result[:, 100:], scene[:, 100:])
+        assert np.array_equal(result[20:30, 20:30], scene[20:30, 20:30])
+
+    @pytest.mark.parametrize(
+        ("dtype", "value"),
+        [
+            pytest.param(np.int64, 2**63 - 1, id="int64-max"),
+            pytest.param(np.int64, 2**63 - 2, id="int64-below-max"),
+            pytest.param(np.int64, 2**53 + 3, id="int64-above-float-precision"),
+            pytest.param(np.int64, 2**53 + 1, id="int64-rounds-into-float-range"),
+            pytest.param(np.int64, -(2**53 + 1), id="int64-below-float-precision"),
+            pytest.param(np.int64, -(2**63), id="int64-min"),
+            pytest.param(np.uint64, 2**64 - 1, id="uint64-max"),
+            pytest.param(np.uint64, 2**64 - 2, id="uint64-below-max"),
+            pytest.param(np.uint64, 2**53 + 3, id="uint64-above-float-precision"),
+            pytest.param(np.uint64, 2**53 + 1, id="uint64-rounds-into-float-range"),
+            pytest.param(np.uint64, 0, id="uint64-min"),
+        ],
+    )
+    def test_faint_halo_keeps_64_bit_values(
+        self, dtype: npt.DTypeLike, value: int, halo_detections: Detections
+    ) -> None:
+        """A faint halo keeps 64-bit values exactly, including the dtype limits."""
+        scene: npt.NDArray[Any] = np.full((100, 300, 3), value, dtype=dtype)
+
+        with np.errstate(invalid="raise"):
+            result = HaloAnnotator(opacity=1e-20).annotate(
+                scene=scene.copy(), detections=halo_detections
+            )
+
+        assert np.array_equal(result, scene)
+
+    @pytest.mark.parametrize("opacity", [0.8, 1.0])
+    @pytest.mark.parametrize(
+        ("dtype", "reference_dtype", "low", "high"),
+        [
+            pytest.param(np.int64, np.int32, -1000, 1000, id="signed"),
+            pytest.param(np.uint64, np.uint16, 0, 256, id="unsigned"),
+        ],
+    )
+    def test_small_64_bit_values_match_narrower_integer_blend(
+        self,
+        dtype: npt.DTypeLike,
+        reference_dtype: npt.DTypeLike,
+        low: int,
+        high: int,
+        opacity: float,
+        halo_detections: Detections,
+    ) -> None:
+        """Small 64-bit pixel values blend the same way as narrower integers."""
+        scene = np.random.default_rng(0).integers(low, high, (100, 300, 3))
+        annotator = HaloAnnotator(opacity=opacity)
+
+        result = annotator.annotate(
+            scene=scene.astype(dtype), detections=halo_detections
+        )
+        reference = annotator.annotate(
+            scene=scene.astype(reference_dtype), detections=halo_detections
+        )
+
+        assert np.array_equal(result, reference)
+
 
 @pytest.mark.parametrize(
     ("annotator_class", "position_argument"),
@@ -849,8 +962,78 @@ class TestTraceAnnotatorEmptyDetections:
         )
 
 
+@pytest.mark.parametrize(
+    "annotator_factory",
+    [
+        pytest.param(LabelAnnotator, id="label-text"),
+        pytest.param(RichLabelAnnotator, id="rich-label-text"),
+        pytest.param(partial(DotAnnotator, outline_thickness=2), id="dot-outline"),
+        pytest.param(
+            partial(TriangleAnnotator, outline_thickness=2), id="triangle-outline"
+        ),
+    ],
+)
+def test_pending_track_greys_only_the_main_color(
+    annotator_factory: Callable[..., Any], test_image: np.ndarray
+) -> None:
+    """A pending track keeps its label text and outline colors on the grey fill."""
+    detections = _create_detections(
+        xyxy=[[20, 40, 80, 90]], class_id=[0], tracker_id=[PENDING_TRACK_ID]
+    )
+    grey_annotator = annotator_factory(
+        color=PENDING_TRACK_COLOR, color_lookup=ColorLookup.INDEX
+    )
+    expected = grey_annotator.annotate(scene=test_image.copy(), detections=detections)
+    annotator = annotator_factory(color_lookup=ColorLookup.TRACK)
+
+    result = annotator.annotate(scene=test_image.copy(), detections=detections)
+
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize(
+    ("annotator_factory", "color_argument"),
+    [
+        pytest.param(LabelAnnotator, "text_color", id="label-text"),
+        pytest.param(RichLabelAnnotator, "text_color", id="rich-label-text"),
+        pytest.param(
+            partial(DotAnnotator, outline_thickness=2),
+            "outline_color",
+            id="dot-outline",
+        ),
+        pytest.param(
+            partial(TriangleAnnotator, outline_thickness=2),
+            "outline_color",
+            id="triangle-outline",
+        ),
+    ],
+)
+def test_pending_track_accepts_empty_secondary_palette(
+    annotator_factory: Callable[..., Any], color_argument: str, test_image: np.ndarray
+) -> None:
+    """An empty secondary palette retains the pending-track grey fallback."""
+    detections = _create_detections(
+        xyxy=[[20, 40, 80, 90]], class_id=[0], tracker_id=[PENDING_TRACK_ID]
+    )
+    expected_annotator = annotator_factory(
+        color=PENDING_TRACK_COLOR,
+        color_lookup=ColorLookup.INDEX,
+        **{color_argument: PENDING_TRACK_COLOR},
+    )
+    expected = expected_annotator.annotate(
+        scene=test_image.copy(), detections=detections
+    )
+    annotator = annotator_factory(
+        color_lookup=ColorLookup.TRACK, **{color_argument: ColorPalette(colors=[])}
+    )
+
+    result = annotator.annotate(scene=test_image.copy(), detections=detections)
+
+    np.testing.assert_array_equal(result, expected)
+
+
 class TestTraceAnnotatorPendingTracks:
-    """Tests for TraceAnnotator on frames that carry pending (`-1`) tracks."""
+    """Tests for frames that carry negative tracker IDs."""
 
     def test_rejects_lookup_not_sized_to_original_detections(
         self, test_image: np.ndarray
@@ -876,16 +1059,16 @@ class TestTraceAnnotatorPendingTracks:
     def test_custom_color_lookup_stays_aligned_when_track_is_pending(
         self, test_image: np.ndarray
     ) -> None:
-        """Each confirmed track takes its own entry of a per-detection lookup."""
+        """Only confirmed tracks enter history and draw in their assigned colour."""
         palette = ColorPalette.from_hex(["#ff0000", "#00ff00", "#0000ff"])
         annotator = TraceAnnotator(color=palette, thickness=1)
-        custom_color_lookup = np.array([1, 2])
+        custom_color_lookup = np.array([0, 1, 2])
         annotator.annotate(
             scene=test_image.copy(),
             detections=_create_detections(
-                xyxy=[[0, 0, 10, 10], [40, 40, 60, 60]],
-                class_id=[0, 0],
-                tracker_id=[-1, 7],
+                xyxy=[[0, 0, 10, 10], [0, 20, 10, 30], [40, 40, 60, 60]],
+                class_id=[0, 0, 0],
+                tracker_id=[-2, -1, 0],
             ),
             custom_color_lookup=custom_color_lookup,
         )
@@ -893,14 +1076,62 @@ class TestTraceAnnotatorPendingTracks:
         scene = annotator.annotate(
             scene=test_image.copy(),
             detections=_create_detections(
-                xyxy=[[0, 0, 10, 10], [60, 40, 80, 60]],
-                class_id=[0, 0],
-                tracker_id=[-1, 7],
+                xyxy=[[20, 0, 30, 10], [20, 20, 30, 30], [60, 40, 80, 60]],
+                class_id=[0, 0, 0],
+                tracker_id=[-2, -1, 0],
             ),
             custom_color_lookup=custom_color_lookup,
         )
 
-        assert tuple(scene[50, 60]) == Color.BLUE.as_bgr()
+        expected = test_image.copy()
+        expected[50, 50:71] = Color.BLUE.as_bgr()
+        np.testing.assert_array_equal(annotator.trace.tracker_id, [0, 0])
+        np.testing.assert_array_equal(scene, expected)
+
+    def test_ignores_negative_ids_held_in_object_arrays(
+        self, test_image: np.ndarray
+    ) -> None:
+        """A negative number in an object array is unconfirmed like any other."""
+        annotator = TraceAnnotator(thickness=1)
+        for xyxy in (
+            [[0, 0, 10, 10], [40, 40, 60, 60]],
+            [[0, 0, 10, 10], [60, 40, 80, 60]],
+        ):
+            detections = _create_detections(
+                xyxy=xyxy, class_id=[0, 0], tracker_id=[-2, 7]
+            )
+            detections.tracker_id = np.array([-2, 7], dtype=object)
+            annotator.annotate(scene=test_image.copy(), detections=detections)
+
+        np.testing.assert_array_equal(annotator.trace.tracker_id, [7, 7])
+
+    def test_index_color_lookup_keeps_input_row_of_confirmed_track(
+        self, test_image: np.ndarray
+    ) -> None:
+        """A confirmed track keeps the palette entry of its row in the input."""
+        palette = ColorPalette.from_hex(["#ff0000", "#00ff00"])
+        annotator = TraceAnnotator(
+            color=palette, color_lookup=ColorLookup.INDEX, thickness=1
+        )
+        annotator.annotate(
+            scene=test_image.copy(),
+            detections=_create_detections(
+                xyxy=[[0, 0, 10, 10], [40, 40, 60, 60]],
+                class_id=[0, 0],
+                tracker_id=[-2, 7],
+            ),
+        )
+
+        scene = annotator.annotate(
+            scene=test_image.copy(),
+            detections=_create_detections(
+                xyxy=[[0, 0, 10, 10], [60, 40, 80, 60]],
+                class_id=[0, 0],
+                tracker_id=[-2, 7],
+            ),
+        )
+
+        assert tuple(scene[50, 60]) == palette.by_idx(1).as_bgr()
 
 
 class TestAnnotatorRoiAndStripOptimizations:

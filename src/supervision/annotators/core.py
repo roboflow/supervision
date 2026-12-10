@@ -1,6 +1,8 @@
 import importlib
+import numbers
 import re
 from collections.abc import Iterator
+from fractions import Fraction
 from functools import lru_cache, partial
 from math import sqrt
 from types import ModuleType
@@ -16,7 +18,6 @@ from supervision import _cv2 as cv2
 from supervision.annotators.base import BaseAnnotator
 from supervision.annotators.utils import (
     _DETECTION_COLOR_HELPER_DEPRECATION,
-    PENDING_TRACK_ID,
     ColorLookup,
     Trace,
     _iter_resolved_colors,
@@ -69,7 +70,7 @@ from supervision.image.ops import (
     _opacity_alpha,
     _overlay_image,
     _true_bounds,
-    _uint16_to_uint8_rounded,
+    _uint16_to_uint8_high_byte,
     crop_image,
     letterbox_image,
     scale_image,
@@ -149,7 +150,7 @@ def _load_icon_from_path(
     elif icon.dtype == np.uint16:
         # The overlay writes the icon into an 8-bit scene, where a 16-bit value wraps
         # modulo 256 and redraws a bright icon as a dark one; keep the high byte.
-        icon_array = _uint16_to_uint8_rounded(icon)
+        icon_array = _uint16_to_uint8_high_byte(icon)
     else:
         raise ValueError(
             f"Icon image ('{icon_path}') has an unsupported pixel type "
@@ -623,6 +624,9 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
     labels match what the other annotators draw on the same scene. Integer modes
     deeper than 8 bits scale it by 257, the mapping of 0-255 onto 0-65535 that
     :func:`~supervision.image.conversion.ensure_cv2_image_for_class_method` applies.
+    Pillow reads a fill tuple in the scene's own color space, so CMYK, YCbCr, LAB
+    and HSV scenes get the color converted the way Pillow converts RGB pixels, as
+    the other annotators' RGB drawing is converted back to those modes.
 
     Args:
         color: Color to draw.
@@ -640,6 +644,9 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
         return (color.b, 255)
     if mode == "I" or mode.startswith("I;16"):
         return color.b * 257
+    if mode in ("CMYK", "YCbCr", "LAB", "HSV"):
+        pixel = Image.new("RGB", (1, 1), color.as_rgb()).convert(mode).getpixel((0, 0))
+        return cast(tuple[int, ...], pixel)
     return color.as_rgb()
 
 
@@ -1119,6 +1126,73 @@ class ColorAnnotator(BaseAnnotator):
         return scene
 
 
+def _blend_halo_pixels(
+    scene: npt.NDArray[Any],
+    color: npt.NDArray[np.uint8],
+    alpha: "npt.NDArray[np.floating[Any]]",
+) -> None:
+    """Blend a halo into a scene that is not uint8, in its own dtype.
+
+    Only pixels with a positive halo weight are written, so the rest of the
+    scene keeps its values. Colors are blended as 0-255 values, as on 8-bit
+    scenes. Integer results are clipped to the dtype's range and truncated
+    toward zero. For 64-bit integers, if either the original or blended value
+    has magnitude above 2**53, truncate the exact change toward zero, add it
+    to the original, and clip the sum. An infinite weight saturates channels
+    whose value differs from the halo color. The alpha channel of a 4-channel
+    scene is left unchanged.
+
+    Example:
+        ```pycon
+        >>> scene = np.array([[1000, 1000]], dtype=np.uint16)
+        >>> color = np.array([[0, 0]], dtype=np.uint8)
+        >>> _blend_halo_pixels(scene, color, np.array([[0.5, 0.0]]))
+        >>> scene.tolist()
+        [[500, 1000]]
+
+        ```
+    """
+    # Views with a channel axis, so gray and color scenes share one code path;
+    # writing through them updates the scene in place.
+    channels = scene[..., np.newaxis] if scene.ndim == 2 else scene[..., :3]
+    colors = color[..., np.newaxis] if color.ndim == 2 else color[..., :3]
+    halo = alpha > 0
+    weight = alpha[halo][:, np.newaxis]
+    blended = channels[halo] * (1 - weight) + colors[halo] * weight
+    if not np.issubdtype(scene.dtype, np.integer):
+        channels[halo] = blended
+        return
+    limits = np.iinfo(scene.dtype)
+    if scene.dtype.itemsize < 8:
+        # float64 holds every value of these dtypes, so clipping is exact.
+        channels[halo] = np.clip(blended, limits.min, limits.max)
+        return
+    pixels = channels[halo]
+    # Check the original in its integer dtype: casting 2**53 + 1 to float64
+    # would round it down into the range where every integer is representable.
+    float_exact_limit = 2**53
+    in_range = (pixels <= float_exact_limit) & (np.abs(blended) <= float_exact_limit)
+    if limits.min < 0:
+        in_range &= pixels >= -float_exact_limit
+    pixels[in_range] = np.clip(blended[in_range], limits.min, limits.max)
+
+    # Use exact arithmetic only where the float blend can lose integer precision.
+    halo_colors = colors[halo]
+    for row, channel in zip(*np.nonzero(~in_range), strict=True):
+        pixel = int(pixels[row, channel])
+        target = int(halo_colors[row, channel])
+        halo_weight = weight[row, 0]
+        # A finite opacity can overflow while computing the halo weight.
+        if halo_weight == np.inf:
+            if target != pixel:
+                pixels[row, channel] = limits.max if target > pixel else limits.min
+            continue
+        exact_weight = Fraction(*halo_weight.as_integer_ratio())
+        result = pixel + int(exact_weight * (target - pixel))
+        pixels[row, channel] = min(max(result, limits.min), limits.max)
+    channels[halo] = pixels
+
+
 class HaloAnnotator(BaseAnnotator):
     """A class for drawing Halos on an image using provided detections.
 
@@ -1253,7 +1327,7 @@ class HaloAnnotator(BaseAnnotator):
 
     def _blend_strips(
         self,
-        scene: npt.NDArray[np.uint8],
+        scene: npt.NDArray[Any],
         colored_mask: npt.NDArray[np.uint8],
         gray: npt.NDArray[np.uint8],
     ) -> None:
@@ -1290,6 +1364,9 @@ class HaloAnnotator(BaseAnnotator):
             alpha_mask = alpha if scene.ndim == 2 else alpha[:, :, np.newaxis]
             scene_strip = scene[start:stop]
             color_strip = colored_mask[start:stop]
+            if scene.dtype != np.uint8:
+                _blend_halo_pixels(scene_strip, color_strip, alpha)
+                continue
             blended_strip = np.clip(
                 scene_strip.astype(np.float32) * (1 - alpha_mask)
                 + color_strip.astype(np.float32) * alpha_mask,
@@ -1719,6 +1796,7 @@ class DotAnnotator(BaseAnnotator):
                     detection_idx=detection_idx,
                     color_lookup=self.color_lookup,
                     custom_color_lookup=custom_color_lookup,
+                    grey_pending_track=False,
                 )
                 yield (
                     region,
@@ -1995,6 +2073,7 @@ class LabelAnnotator(_BaseLabelAnnotator):
                 detections=detections,
                 detection_idx=idx,
                 color_lookup=color_lookup,
+                grey_pending_track=False,
             )
 
             box_xyxy = label_property[:4].astype(int)
@@ -2225,8 +2304,9 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
             text_color: The color to use for the text.
             font_path: Path to the font file (e.g., ".ttf" or ".otf")
                 to use for rendering text. If `None`, the default PIL font will be used.
-                With the `rtl` extra installed, Arabic and Hebrew lines in RGB or
-                RGBA images are drawn with `khatt`, using this font when supplied.
+                With the `rtl` extra installed, Arabic and Hebrew lines in RGB,
+                RGBA or palette (`P`, `PA`) images are drawn with `khatt`, using
+                this font when supplied.
                 Missing glyphs use Noto Naskh Arabic or Rubik (Hebrew). Other image
                 modes fall back to Pillow, which requires Raqm for shaping and may
                 not support every image mode.
@@ -2279,7 +2359,13 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
                 `ImageType` is a flexible type, accepting either `numpy.ndarray`
                 or `PIL.Image.Image`. Grayscale scenes, shaped `(H, W)` or
                 `(H, W, 1)` or given as a Pillow grayscale image (`1`, `L`, `LA`,
-                `I`, `F` or `I;16`), are supported.
+                `La`, `I`, `F` or `I;16`), are supported. Palette images (`P`,
+                `PA`) are drawn on a color copy whose painted pixels are written
+                back as palette indices. RGB and RGBA palettes can add opaque
+                entries in undefined slots or reuse entries unused by untouched
+                pixels, excluding the background and transparency indices. The
+                most frequent drawn colors get the available slots, and other
+                colors use the nearest opaque entry.
             detections: Object detections to annotate.
             labels: Custom labels for each detection.
             custom_color_lookup: Custom color lookup array.
@@ -2469,6 +2555,7 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
                 detections=detections,
                 detection_idx=idx,
                 color_lookup=color_lookup,
+                grey_pending_track=False,
             )
 
             box_xyxy = label_property[:4].astype(int)
@@ -2719,6 +2806,21 @@ class BlurAnnotator(BaseAnnotator):
         return scene
 
 
+def _is_negative_id(value: object) -> bool:
+    """Return whether a tracker ID marks an unconfirmed track.
+
+    Args:
+        value: One element of a tracker ID array, possibly `None` or a string.
+
+    Returns:
+        `True` for a real number below zero; booleans, `NaN` and non-numbers are
+        never negative.
+    """
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Real):
+        return False
+    return bool(value < 0)
+
+
 class TraceAnnotator(BaseAnnotator):
     """A class for drawing trace paths on an image based on detection coordinates.
 
@@ -2801,6 +2903,9 @@ class TraceAnnotator(BaseAnnotator):
         custom_color_lookup: npt.NDArray[np.int_] | None = None,
     ) -> ImageType:
         """Draws trace paths on the frame based on the detection coordinates provided.
+
+        Detections with negative tracker IDs are unconfirmed: they are neither
+        stored in the trace nor drawn.
 
         Args:
             scene: The image on which the traces will be drawn.
@@ -2902,12 +3007,22 @@ class TraceAnnotator(BaseAnnotator):
                         del existing_cache[stale_id]
             return scene
 
-        if detections.tracker_id is None:
+        tracker_ids = detections.tracker_id
+        if tracker_ids is None:
             raise ValueError(
                 "The `tracker_id` field is missing in the provided detections."
                 " See more: https://supervision.roboflow.com/latest/how_to/track_objects"
             )
-        is_confirmed = detections.tracker_id != PENDING_TRACK_ID
+        if tracker_ids.dtype.kind in "iuf":
+            # Negating `<` keeps NaN on its previous path.
+            is_confirmed = ~(tracker_ids < 0)
+        else:
+            # Object arrays may hold `None` or booleans, which are never negative
+            # IDs; only real numbers below zero are unconfirmed.
+            is_confirmed = np.array(
+                [not _is_negative_id(value) for value in tracker_ids.tolist()],
+                dtype=bool,
+            )
         # Validate before filtering so an invalid lookup cannot happen to match only
         # the confirmed tracks. The matching lookup then drops pending-track entries.
         if custom_color_lookup is not None:
@@ -2917,6 +3032,17 @@ class TraceAnnotator(BaseAnnotator):
                     f"does not match length of detections {len(detections)}"
                 )
             custom_color_lookup = custom_color_lookup[is_confirmed]
+        # Filtering compacts the rows, so an index lookup must keep each surviving
+        # track's row in the input, or its color would shift when a pending track
+        # sits before it.
+        active_lookup = (
+            self.color_lookup if custom_color_lookup is None else custom_color_lookup
+        )
+        if (
+            isinstance(active_lookup, ColorLookup)
+            and active_lookup == ColorLookup.INDEX
+        ):
+            custom_color_lookup = np.flatnonzero(is_confirmed)
 
         # Avoid slicing/copying dense masks that TraceAnnotator does not read
         # (only CENTER_OF_MASS anchors inspect `detections.mask`), while preserving
@@ -2948,7 +3074,7 @@ class TraceAnnotator(BaseAnnotator):
                     if detections.class_id is not None
                     else None
                 ),
-                tracker_id=detections.tracker_id[is_confirmed],
+                tracker_id=tracker_ids[is_confirmed],
                 data=confirmed_data,
             )
 
@@ -3527,6 +3653,7 @@ class TriangleAnnotator(BaseAnnotator):
                     detection_idx=detection_idx,
                     color_lookup=self.color_lookup,
                     custom_color_lookup=custom_color_lookup,
+                    grey_pending_track=False,
                 )
                 yield (
                     region,
@@ -4298,6 +4425,9 @@ class ComparisonAnnotator:
         if not isinstance(scene, np.ndarray):
             return scene
         if detections_1.is_empty() and detections_2.is_empty():
+            # Nothing to compare, but the legend stays, so it does not drop out of
+            # video frames where neither set has a detection.
+            self._draw_labels(scene)
             return scene
 
         use_obb = self._use_obb(detections_1, detections_2)
