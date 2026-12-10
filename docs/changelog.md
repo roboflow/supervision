@@ -71,6 +71,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Datasets and metrics**: `sv.metrics.Precision`, `sv.metrics.Recall`, `sv.metrics.F1Score` and `sv.metrics.MeanAverageRecall` now accept an empty prediction without `class_id`, such as `sv.Detections(xyxy=np.empty((0, 4)))` for an image in which the model found nothing, and count that image's nonignored targets as missed, as `sv.metrics.MeanAveragePrecision` already does. Before, when the image had nonignored targets, `compute()` raised a `ValueError` saying that the metric requires `class_id` on both predictions and targets. Nonempty predictions without `class_id` are handled as before. ([#3225](https://github.com/roboflow/supervision/pull/3225))
 
+- **Annotators**: `sv.LabelAnnotator` and `sv.RichLabelAnnotator` with `smart_position=True` now spread labels within the frame. Before, the labels were spread apart without regard to the frame and then shifted back into it, so a label pushed past a frame edge could land on top of its neighbor again: for detections `[5, 10, 105, 200]` and `[30, 15, 130, 210]` near the top-left corner of a 640x480 frame, labelled `person 0.91` and `person 0.88`, the second label hid the end of the first. Now no push moves a label past a frame edge, so a label pushed against an edge stays there while the labels overlapping it move away. Labels that spreading never pushes past a frame edge are placed as before. `supervision.detection.shapes.boxes.spread_out_boxes` takes a new optional `resolution_wh` argument for this.
+
 ## Releases
 
 Each release links to its GitHub release page.

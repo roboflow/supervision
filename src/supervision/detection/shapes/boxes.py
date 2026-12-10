@@ -774,6 +774,7 @@ def scale_boxes(
 def spread_out_boxes(
     xyxy: npt.NDArray[np.number],
     max_iterations: int = 100,
+    resolution_wh: tuple[int, int] | None = None,
 ) -> npt.NDArray[np.number]:
     """Spread out boxes that overlap with each other.
 
@@ -783,6 +784,11 @@ def spread_out_boxes(
     Args:
         xyxy: Numpy array of shape (N, 4) where N is the number of boxes.
         max_iterations: Maximum number of iterations to run the algorithm for.
+        resolution_wh: Optional `(width, height)` of the frame. When given, each
+            push is limited so that a box inside the frame stays inside it: a box
+            against an edge stays there while the boxes overlapping it move away.
+            A box larger than the frame is held at the left or top edge instead,
+            as in :func:`~supervision.annotators.utils.snap_boxes`.
 
     Example:
         ```pycon
@@ -847,6 +853,17 @@ def spread_out_boxes(
         force_vectors[(force_vectors < 0) & (force_vectors > -2)] = -2
 
         force_vectors = force_vectors.astype(int)
+
+        if resolution_wh is not None:
+            # Clamp each push to the frame, widened by the 1 px padding. The lower
+            # bound wins, so a box larger than the frame is held at its left or top
+            # edge.
+            force_vectors = np.maximum(
+                np.minimum(
+                    force_vectors, np.add(resolution_wh, 1) - xyxy_padded[:, 2:]
+                ),
+                -1 - xyxy_padded[:, :2],
+            )
 
         xyxy_padded[:, [0, 1]] += force_vectors
         xyxy_padded[:, [2, 3]] += force_vectors

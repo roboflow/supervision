@@ -16,7 +16,7 @@ from supervision.annotators.core import (
 from supervision.annotators.utils import ColorLookup
 from supervision.detection.core import Detections
 from supervision.detection.shapes.boxes import spread_out_boxes
-from supervision.draw.color import Color
+from supervision.draw.color import Color, ColorPalette
 from supervision.geometry.core import Position
 from tests.helpers import _create_detections, assert_image_mostly_same
 
@@ -86,13 +86,11 @@ class TestLabelAnnotator:
         calls = 0
         original_spread_out_boxes = spread_out_boxes
 
-        def counting_spread_out_boxes(
-            boxes: np.ndarray, max_iterations: int = 100
-        ) -> np.ndarray:
+        def counting_spread_out_boxes(boxes: np.ndarray, **kwargs: Any) -> np.ndarray:
             """Count label-placement calls while retaining the original behavior."""
             nonlocal calls
             calls += 1
-            return original_spread_out_boxes(boxes, max_iterations=max_iterations)
+            return original_spread_out_boxes(boxes, **kwargs)
 
         monkeypatch.setattr(
             annotators_core, "spread_out_boxes", counting_spread_out_boxes
@@ -415,13 +413,11 @@ class TestRichLabelAnnotator:
         calls = 0
         original_spread_out_boxes = spread_out_boxes
 
-        def counting_spread_out_boxes(
-            boxes: np.ndarray, max_iterations: int = 100
-        ) -> np.ndarray:
+        def counting_spread_out_boxes(boxes: np.ndarray, **kwargs: Any) -> np.ndarray:
             """Count label-placement calls while retaining the original behavior."""
             nonlocal calls
             calls += 1
-            return original_spread_out_boxes(boxes, max_iterations=max_iterations)
+            return original_spread_out_boxes(boxes, **kwargs)
 
         monkeypatch.setattr(
             annotators_core, "spread_out_boxes", counting_spread_out_boxes
@@ -589,3 +585,28 @@ class TestRichLabelAnnotator:
 
         with pytest.raises(ModuleNotFoundError, match="missing dependency"):
             RichLabelAnnotator()._rtl_engine(draw, "سيارة")
+
+
+@pytest.mark.parametrize("annotator_class", [LabelAnnotator, RichLabelAnnotator])
+def test_smart_position_keeps_label_at_frame_edge_uncovered(
+    annotator_class: type[LabelAnnotator | RichLabelAnnotator],
+) -> None:
+    """A label snapped into the frame corner is not covered by its neighbor."""
+    palette = ColorPalette.from_hex(["#ff0000", "#0000ff"])
+    # Text in its background color draws each label as one solid rectangle.
+    annotator = annotator_class(
+        color=palette,
+        text_color=palette,
+        color_lookup=ColorLookup.INDEX,
+        smart_position=True,
+    )
+    detections = _create_detections(xyxy=[[5, 10, 105, 200], [30, 15, 130, 210]])
+    first = cast(Detections, detections[:1])
+    labels = ["person 0.91", "person 0.88"]
+    scene = np.zeros((480, 640, 3), dtype=np.uint8)
+
+    alone = annotator.annotate(scene.copy(), first, labels=labels[:1])
+    both = annotator.annotate(scene.copy(), detections, labels=labels)
+
+    red = np.array([0, 0, 255], dtype=np.uint8)
+    assert np.all(both == red, axis=-1).sum() == np.all(alone == red, axis=-1).sum()
