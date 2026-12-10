@@ -13,6 +13,7 @@ from supervision.detection.shapes.converters import (
     MIN_POLYGON_POINT_COUNT,
     _base48_decode,
     _base48_encode,
+    _contour_search_box,
     _delta_decode,
     _delta_encode,
     _mask_to_rle_counts,
@@ -1532,6 +1533,15 @@ class TestMaskToPolygonsContourCrop:
                 _region_mask((40, 50), [(slice(34, 40), slice(10, 20))]),
                 id="bottom-edge",
             ),
+            # Box origin has exactly one zero component: x on the left, y on top.
+            pytest.param(
+                _region_mask((40, 50), [(slice(10, 20), slice(0, 6))]),
+                id="left-edge",
+            ),
+            pytest.param(
+                _region_mask((40, 50), [(slice(0, 6), slice(20, 30))]),
+                id="top-edge",
+            ),
             pytest.param(
                 _region_mask((40, 50), [(slice(5, 6), slice(7, 8))]), id="one-pixel"
             ),
@@ -1700,6 +1710,60 @@ class TestMaskToPolygonsContourCrop:
         assert [polygon.tolist() for polygon in result] == [
             [[20, 8], [20, 11], [24, 11], [24, 8]]
         ]
+
+
+@pytest.mark.parametrize(
+    ("mask", "expected_box"),
+    [
+        pytest.param(
+            _region_mask((300, 400), [(slice(80, 120), slice(200, 250))]),
+            (199, 79, 251, 121),
+            id="interior-padded",
+        ),
+        pytest.param(
+            _region_mask((300, 400), [(slice(0, 40), slice(0, 50))]),
+            (0, 0, 51, 41),
+            id="clamped-top-left",
+        ),
+        pytest.param(
+            _region_mask((300, 400), [(slice(260, 300), slice(350, 400))]),
+            (349, 259, 400, 300),
+            id="clamped-bottom-right",
+        ),
+        pytest.param(
+            _region_mask((300, 400), [(slice(0, 300), slice(0, 40))]),
+            (0, 0, 41, 300),
+            id="three-edges-cropped",
+        ),
+        pytest.param(
+            _region_mask(
+                (300, 400),
+                [
+                    (slice(0, 1), slice(200, 201)),
+                    (slice(299, 300), slice(200, 201)),
+                    (slice(150, 151), slice(0, 1)),
+                    (slice(150, 151), slice(399, 400)),
+                ],
+            ),
+            (0, 0, 400, 300),
+            id="all-four-edges",
+        ),
+        pytest.param(
+            _region_mask((300, 400), [(slice(10, 250), slice(10, 300))]),
+            (0, 0, 400, 300),
+            id="box-over-half-frame",
+        ),
+        pytest.param(_region_mask((300, 400), []), None, id="large-empty"),
+        pytest.param(_region_mask((30, 40), []), (0, 0, 40, 30), id="small-empty"),
+    ],
+)
+def test_contour_search_box(
+    mask: npt.NDArray[np.bool_], expected_box: tuple[int, int, int, int] | None
+) -> None:
+    """The box is the padded crop, the whole frame, or None for a large empty mask."""
+    result = _contour_search_box(mask)
+
+    assert result == expected_box
 
 
 def test_mask_to_polygons_polygon_to_mask_round_trip() -> None:
