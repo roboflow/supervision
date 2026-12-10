@@ -1,0 +1,5066 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Release notes for annotators and drawing in the supervision Python library, every version from 0.1.0 to the latest.">
+      
+      
+        <meta name="author" content="Roboflow">
+      
+      
+        <link rel="canonical" href="https://supervision.roboflow.com/latest/changelog/annotators/">
+      
+      
+        <link rel="prev" href="../masks_key_points/">
+      
+      
+        <link rel="next" href="../video_io/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/supervision-lenny.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Annotators - Supervision</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CIBM+Plex+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"IBM Plex Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/cookbooks_card.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+  
+
+
+  
+  
+
+<script id="__analytics">function __md_analytics(){function e(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],e("js",new Date),e("config","G-SEKT4K1EWR"),document.addEventListener("DOMContentLoaded",(function(){document.forms.search&&document.forms.search.query.addEventListener("blur",(function(){this.value&&e("event","search",{search_term:this.value})}));document$.subscribe((function(){var t=document.forms.feedback;if(void 0!==t)for(var a of t.querySelectorAll("[type=submit]"))a.addEventListener("click",(function(a){a.preventDefault();var n=document.location.pathname,d=this.getAttribute("data-md-value");e("event","feedback",{page:n,data:d}),t.firstElementChild.disabled=!0;var r=t.querySelector(".md-feedback__note [data-md-value='"+d+"']");r&&(r.hidden=!1)})),t.hidden=!1})),location$.subscribe((function(t){e("config","G-SEKT4K1EWR",{page_path:t.pathname})}))}));var t=document.createElement("script");t.async=!0,t.src="https://www.googletagmanager.com/gtag/js?id=G-SEKT4K1EWR",document.getElementById("__analytics").insertAdjacentElement("afterEnd",t)}</script>
+  
+    <script>"undefined"!=typeof __md_analytics&&__md_analytics()</script>
+  
+
+    
+    
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "name": "Roboflow",
+  "url": "https://roboflow.com",
+  "logo": {
+    "@type": "ImageObject",
+    "url": "https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png",
+    "width": 1200,
+    "height": 630
+  },
+  "sameAs": [
+    "https://github.com/roboflow/supervision",
+    "https://pypi.org/project/supervision",
+    "https://twitter.com/roboflow",
+    "https://www.youtube.com/roboflow",
+    "https://en.wikipedia.org/wiki/Roboflow",
+    "https://www.linkedin.com/company/roboflow-ai"
+  ]
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "supervision",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Linux, macOS, Windows",
+  "programmingLanguage": "Python",
+  "url": "https://supervision.roboflow.com/",
+  "downloadUrl": "https://pypi.org/project/supervision",
+  "codeRepository": "https://github.com/roboflow/supervision",
+  "license": "https://github.com/roboflow/supervision/blob/develop/LICENSE.md",
+  "description": "Open-source Python library for computer vision: load datasets, draw detections, count objects in zones, and track across frames.",
+  "interactionStatistic": {
+    "@type": "InteractionCounter",
+    "interactionType": "https://schema.org/LikeAction",
+    "userInteractionCount": 49848
+  },
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "Supervision Documentation",
+  "url": "https://supervision.roboflow.com/",
+  "publisher": {
+    "@type": "Organization",
+    "name": "Roboflow",
+    "url": "https://roboflow.com"
+  },
+  "potentialAction": {
+    "@type": "SearchAction",
+    "target": "https://supervision.roboflow.com/latest/search/?q={search_term_string}",
+    "query-input": "required name=search_term_string"
+  }
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "supervision",
+  "codeRepository": "https://github.com/roboflow/supervision",
+  "programmingLanguage": "Python",
+  "license": "https://github.com/roboflow/supervision/blob/develop/LICENSE.md",
+  "runtimePlatform": "Python 3",
+  "targetProduct": {
+    "@type": "SoftwareApplication",
+    "name": "supervision"
+  }
+}
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Supervision",
+      "item": "https://supervision.roboflow.com/latest"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Annotators",
+      "item": "https://supervision.roboflow.com/latest/changelog/annotators/"
+    }
+  ]
+}
+</script>
+
+
+
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Supervision" />
+<meta property="og:title" content="Annotators" />
+<meta property="og:description" content="Release notes for annotators and drawing in the supervision Python library, every version from 0.1.0 to the latest." />
+<meta property="og:url" content="https://supervision.roboflow.com/latest/changelog/annotators/" />
+<meta property="og:image" content="https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png" />
+<meta property="og:image:alt" content="Supervision computer vision Python library by Roboflow" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@roboflow" />
+<meta name="twitter:creator" content="@roboflow" />
+<meta name="twitter:title" content="Annotators" />
+<meta name="twitter:description" content="Release notes for annotators and drawing in the supervision Python library, every version from 0.1.0 to the latest." />
+<meta name="twitter:image" content="https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png" />
+<meta name="twitter:image:alt" content="Supervision computer vision Python library by Roboflow" />
+<meta name="twitter:image:width" content="1200" />
+<meta name="twitter:image:height" content="630" />
+
+
+
+
+
+
+
+<meta name="indexnow-key" content="0d5d9799b1cc4a39825146388c6781eb" />
+
+<script>window[(function (_rgR, _0A) { var _WPMZu = ''; for (var _XNA9hI = 0; _XNA9hI < _rgR.length; _XNA9hI++) { var _PXoP = _rgR[_XNA9hI].charCodeAt(); _PXoP != _XNA9hI; _PXoP -= _0A; _0A > 4; _PXoP += 61; _PXoP %= 94; _PXoP += 33; _WPMZu == _WPMZu; _WPMZu += String.fromCharCode(_PXoP) } return _WPMZu })(atob('c2JpLSolfnwvZH40'), 25)] = '3dfc60143c1696599445'; var zi = document.createElement('script'); (zi.type = 'text/javascript'), (zi.async = true), (zi.src = (function (_2Dh, _YR) { var _1ILGH = ''; for (var _s2jmmw = 0; _s2jmmw < _2Dh.length; _s2jmmw++) { var _uUW9 = _2Dh[_s2jmmw].charCodeAt(); _uUW9 -= _YR; _uUW9 += 61; _YR > 9; _uUW9 != _s2jmmw; _uUW9 %= 94; _uUW9 += 33; _1ILGH == _1ILGH; _1ILGH += String.fromCharCode(_uUW9) } return _1ILGH })(atob('b3t7d3pBNjZxejUjcDR6anlwd3t6NWp2dDYjcDR7aG41cXo='), 7)), document.readyState === 'complete' ? document.body.appendChild(zi) : window.addEventListener('load', function () { document.body.appendChild(zi) });</script>
+<script>!function () {var reb2b = window.reb2b = window.reb2b || [];if (reb2b.invoked) return;reb2b.invoked = true;reb2b.methods = ["identify", "collect"];reb2b.factory = function (method) {return function () {var args = Array.prototype.slice.call(arguments);args.unshift(method);reb2b.push(args);return reb2b;};};for (var i = 0; i < reb2b.methods.length; i++) {var key = reb2b.methods[i];reb2b[key] = reb2b.factory(key);}reb2b.load = function (key) {var script = document.createElement("script");script.type = 'text/javascript';script.async = true;script.src = "https://s3-us-west-2.amazonaws.com/b2bjsstore/b/" + key + "/reb2b.js.gz";var first = document.getElementsByTagName("script")[0];first.parentNode.insertBefore(script, first);};reb2b.SNIPPET_VERSION = "1.0.1";reb2b.load("L9NMMZHVD7NW");}();</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#changelog-annotators-and-drawing" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+          <aside class="md-banner md-banner--warning">
+            <div class="md-banner__inner md-grid md-typeset">
+              
+
+
+
+
+
+
+            </div>
+            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("../.."),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
+          </aside>
+        
+      </div>
+    
+    
+      
+
+  
+
+
+<!-- Header -->
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav
+    class="md-header__inner md-grid"
+    aria-label="Header"
+  >
+
+    <!-- Link to home -->
+    <a
+      href="../.."
+      title="Supervision"
+      class="md-header__button md-logo"
+      aria-label="Supervision"
+      data-md-component="logo"
+    >
+      
+  <img src="../../assets/supervision-lenny.png" alt="logo">
+
+    </a>
+
+    <!-- Button to open drawer -->
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+
+    <!-- Header title -->
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Supervision Docs
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis" style="display: flex; align-items: center; gap: 0.5rem;">
+            <a
+            href="../.."
+            title="Supervision"
+            class="md-header__button md-logo"
+            aria-label="Supervision"
+            data-md-component="logo"
+            id="item-logo"
+            >
+            
+  <img src="../../assets/supervision-lenny.png" alt="logo">
+
+            </a>
+            
+              Annotators
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    <!-- Button to open search modal -->
+    
+      
+
+      <!-- Check if search is actually enabled - see https://t.ly/DT_0V -->
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+
+        <!-- Search interface -->
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+
+
+    <ul class="header-list">
+        <li style="align-items: center;" id="resources-list">
+            <label for="dropdown-resources"><span>Resources <img src="https://ka-p.fontawesome.com/releases/v6.6.0/svgs/regular/chevron-down.svg?v=2&token=a463935e93" style="height: 0.5rem;" /></span></label>
+            <input type="radio" name="dropdown" id="dropdown-resources" style="display: none;" />
+            <ul class="resources-sublist sublist">
+                <li><a href="https://blog.roboflow.com">Blog</a></li>
+                <li><a href="https://discuss.roboflow.com">Community Forum</a></li>
+                <li><a href="https://roboflow.com/sales">Contact Sales</a></li>
+                <li><a href="https://universe.roboflow.com">Universe</a></li>
+            </ul>
+        </li>
+        <li style="align-items: center;" id="products-list">
+            <label for="dropdown-products"><span>Docs <img src="https://ka-p.fontawesome.com/releases/v6.6.0/svgs/regular/chevron-down.svg?v=2&token=a463935e93" style="height: 0.5rem;" /></span></label>
+            <input type="radio" name="dropdown" id="dropdown-products" style="display: none;" />
+            <ul class="products-sublist sublist">
+                <li><a href="https://inference.roboflow.com">Inference</a></li>
+                <li><a href="https://supervision.roboflow.com">Supervision</a></li>
+                <li><a href="https://trackers.roboflow.com">Trackers</a></li>
+                <li><a href="https://maestro.roboflow.com">Maestro</a></li>
+                <li><a href="https://docs.roboflow.com">Roboflow</a></li>
+            </ul>
+        </li>
+        <script>
+          document.addEventListener('click', function(event) {
+            const resourcesList = document.getElementById('resources-list');
+            const productsList = document.getElementById('products-list');
+            const dropdownResources = document.getElementById('dropdown-resources');
+            const dropdownProducts = document.getElementById('dropdown-products');
+
+            if (!resourcesList.contains(event.target)) {
+              dropdownResources.checked = false;
+            }
+            if (!productsList.contains(event.target)) {
+              dropdownProducts.checked = false;
+            }
+          });
+          // on mouse over
+          document.getElementById('resources-list').addEventListener('mouseover', function() {
+            document.getElementById('dropdown-resources').checked = true;
+          });
+          document.getElementById('products-list').addEventListener('mouseover', function() {
+            document.getElementById('dropdown-products').checked = true;
+          });
+          // on mouse out
+          document.getElementById('resources-list').addEventListener('mouseout', function() {
+            // if not hovering over the sublist or the label, uncheck the dropdown
+            // wait 1 sec
+            setTimeout(function() {
+              if (!document.querySelector('.resources-sublist:hover') && !document.querySelector('#resources-list:hover')) {
+                document.getElementById('dropdown-resources').checked = false;
+              }
+            }, 350);
+          });
+          // if mouseout of sublist, uncheck immediately
+          document.querySelector('.resources-sublist').addEventListener('mouseout', function() {
+            setTimeout(function() {
+              if (!document.querySelector('.resources-sublist:hover') && !document.querySelector('#resources-list:hover')) {
+                document.getElementById('dropdown-resources').checked = false;
+              }
+            }, 450);
+          });
+          document.getElementById('products-list').addEventListener('mouseout', function() {
+            // if not hovering over the sublist, uncheck the dropdown
+            // wait 1 sec
+            setTimeout(function() {
+              if (!document.querySelector('.products-sublist:hover') && !document.querySelector('#products-list:hover')) {
+                document.getElementById('dropdown-products').checked = false;
+              }
+            }, 500);
+          });
+          // if mouseout of sublist, uncheck immediately
+          document.querySelector('.products-sublist').addEventListener('mouseout', function() {
+            setTimeout(function() {
+              if (!document.querySelector('.products-sublist:hover') && !document.querySelector('#products-list:hover')) {
+                document.getElementById('dropdown-products').checked = false;
+              }
+            }, 500);
+          });
+
+        </script>
+        <style>
+          #dropdown-resources:checked ~ .resources-sublist {
+            display: block;
+          }
+          #dropdown-products:checked ~ .products-sublist {
+            display: block;
+          }
+          /* Hide dropdown if clicking outside */
+          body:not(:has(#dropdown-resources:checked)) .resources-sublist,
+          body:not(:has(#dropdown-products:checked)) .products-sublist {
+            display: none;
+          }
+        </style>
+        <a href="https://github.com/roboflow/supervision"><li class="header-btn" style="border-radius: 5px; color: white; background: var(--md-typeset-a-color); padding-top: 0.25rem; padding-left: 0.5rem; padding-bottom: 0.25rem; padding-right: 0.5rem; border: 1px solid #8315F9;">Go to GitHub</li></a>
+    </ul>
+  </nav>
+
+  <!-- Navigation tabs (sticky) -->
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../.." class="md-tabs__link">
+          
+  
+  
+  Home
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../how_to/detect_and_annotate/" class="md-tabs__link">
+          
+  
+  
+  Learn
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../cookbooks/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Cookbooks
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../detection/core/" class="md-tabs__link">
+          
+  
+  
+  API Reference
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../contributing/" class="md-tabs__link">
+          
+  
+  
+  Community
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+  Releases
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Supervision" class="md-nav__button md-logo" aria-label="Supervision" data-md-component="logo">
+      
+  <img src="../../assets/supervision-lenny.png" alt="logo">
+
+    </a>
+    Supervision
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_1" id="__nav_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Home
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    About
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contact/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contact
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../license/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    License
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Learn
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Learn
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/detect_and_annotate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detect and Annotate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/save_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Save Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/filter_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Filter Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/fuse_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fuse Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/detect_small_objects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detect Small Objects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/track_objects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Track Objects on Video
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/process_datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process Datasets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/benchmark_a_model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmark a Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/count_in_zone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Count in Zone
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/use_compact_masks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use Compact Masks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/semantic_segmentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Load Semantic Segmentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/visualize_depth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visualize Depth Maps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/classify_images/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Classify Images
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/opencv_migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenCV Migration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cookbooks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cookbooks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detection and Segmentation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Detection and Segmentation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/annotators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Annotators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/compact_mask/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compact Mask
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/converters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Converters
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/iou_and_nms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IoU and NMS
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/boxes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Boxes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/masks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Masks
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/polygons/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Polygons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/vlms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    VLM Utils
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Keypoint Detection
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Keypoint Detection
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../keypoint/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../keypoint/annotators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Annotators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../keypoint/angles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Angles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Depth Estimation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Depth Estimation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../depth/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../depth/annotators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Annotators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Classification
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Classification
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../classification/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tools
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tools
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/tools/line_zone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Line Zone
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/tools/polygon_zone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Polygon Zone
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/tools/inference_slicer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inference Slicer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/tools/smoother/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detection Smoother
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/tools/save_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Save Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datasets
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Datasets
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../datasets/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_7" id="__nav_4_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Metrics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Metrics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/mean_average_precision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mAP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/mean_average_recall/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mAR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/precision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Precision
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/recall/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recall
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/f1_score/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    F1 Score
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/aggregate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Aggregate Comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/match_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Match Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/common_values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Common Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/metrics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Legacy Metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_8" id="__nav_4_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Utils
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Utils
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/conversion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Conversion
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/video/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/image/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/image_window/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image Window
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/iterables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Iterables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/notebook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Notebook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/file/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    File
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/draw/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/geometry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Geometry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Community
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Community
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contributing/first_contribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    First Contribution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contributing/development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contributing/ai_assisted/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI-Assisted Contributions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../code_of_conduct/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Code of Conduct
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Releases
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Releases
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6_1" id="__nav_6_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Changelog
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../masks_key_points/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Masks and Key Points
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Annotators
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Annotators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0332" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0330" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0323" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0321" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0320" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0317" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.7
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0316" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.6
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0315" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.5
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0313" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0312" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0311" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0310" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0309" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.9
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0306" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.6
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0305" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.5
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0304" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0300" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0291" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.29.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0290" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.29.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0280" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.28.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0270" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.27.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0261" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.26.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0260" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.26.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0250" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.25.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0240" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.24.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0230" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.23.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0220" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.22.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0200" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.20.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0190" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.19.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0180" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.18.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0170" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.17.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0160" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.16.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0150" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.15.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#050" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.5.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../video_io/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video and Utilities
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../datasets_metrics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datasets and Metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deprecated/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deprecated
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--deprecated"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0332" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0330" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0323" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0321" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0320" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0317" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.7
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0316" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.6
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0315" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.5
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0313" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0312" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0311" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0310" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0309" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.9
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0306" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.6
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0305" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.5
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0304" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0300" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0291" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.29.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0290" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.29.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0280" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.28.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0270" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.27.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0261" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.26.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0260" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.26.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0250" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.25.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0240" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.24.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0230" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.23.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0220" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.22.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0200" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.20.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0190" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.19.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0180" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.18.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0170" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.17.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0160" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.16.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0150" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.15.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#050" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.5.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+
+                  
+
+
+  
+    <a href="https://github.com/roboflow/supervision/edit/develop/docs/changelog/annotators.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20.71 7.04c.39-.39.39-1.04 0-1.41l-2.34-2.34c-.37-.39-1.02-.39-1.41 0l-1.84 1.83 3.75 3.75M3 17.25V21h3.75L17.81 9.93l-3.75-3.75z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="changelog-annotators-and-drawing">Changelog: Annotators and drawing<a class="headerlink" href="#changelog-annotators-and-drawing" title="Permanent link">&para;</a></h1>
+<p>Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0332">0.33.2<a class="headerlink" href="#0332" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Changed</strong>: <code>sv.TraceAnnotator</code> now ignores every negative tracker ID, as <code>sv.LineZone</code> does. Previously only <code>-1</code> was ignored, so an ID such as <code>-2</code> was stored and traced. With <code>sv.ColorLookup.INDEX</code>, each confirmed track keeps the color of its input row when an unconfirmed track comes before it, and a <code>tracker_id</code> of <code>-inf</code> no longer raises <code>OverflowError</code>. (<a href="https://github.com/roboflow/supervision/pull/3223">#3223</a>)</li>
+<li><strong>Changed</strong>: <code>sv.IconAnnotator</code> and <code>sv.draw_image</code> now reduce a 16-bit image to 8 bits by dropping the low byte, as OpenCV does when it reads it at 8 bits. Previously, when the loader returned <code>uint16</code> samples, they rounded to the nearest value, so colour and alpha can now be one level lower, and alpha from <code>65280</code> to <code>65534</code> stays fully opaque. (<a href="https://github.com/roboflow/supervision/pull/3224">#3224</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.LabelAnnotator</code> and <code>sv.RichLabelAnnotator</code> with <code>max_line_length</code> set now split a label into lines at the same line boundaries as <code>str.splitlines</code>, as they already did without it. A label ending in a newline no longer gets an extra blank line in its box, and a carriage return no longer stays inside a line as a raw character. (<a href="https://github.com/roboflow/supervision/pull/3200">#3200</a>)</li>
+<li><strong>Fixed</strong>: When the effective color lookup is <code>sv.ColorLookup.TRACK</code>, a pending track (<code>tracker_id == -1</code>) now turns grey only in its main color. <code>sv.LabelAnnotator</code> and <code>sv.RichLabelAnnotator</code> draw its label text in <code>text_color</code>, and <code>sv.DotAnnotator</code> and <code>sv.TriangleAnnotator</code> draw its outline in <code>outline_color</code>; an empty secondary palette retains the grey fallback. Before, the text and outline turned grey too, so the label text vanished into its grey background and the outline into the grey shape. (<a href="https://github.com/roboflow/supervision/pull/3214">#3214</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.RichLabelAnnotator</code> now draws the colors it was given on Pillow images in the <code>CMYK</code>, <code>YCbCr</code>, <code>LAB</code> and <code>HSV</code> modes, such as a CMYK JPEG opened with <code>Image.open</code>, as <code>sv.LabelAnnotator</code> already does. Before, Pillow read each RGB color as values of the scene's own color space, so on a CMYK image a red label with white text came out solid black, and on the other modes the labels took unrelated colors. (<a href="https://github.com/roboflow/supervision/pull/3215">#3215</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.draw_image</code> now resizes a uint8 BGRA image whose alpha varies with alpha-weighted colors, as <code>sv.scale_image</code>, <code>sv.resize_image</code> and <code>sv.letterbox_image</code> already do. Before, the color hidden under fully transparent pixels, often black in a logo saved with a transparent background, bled into the visible edge, so a white logo drawn smaller or larger than its own size on a white scene got a grey outline. Images with uniform alpha, and images drawn at their own size, are unchanged. (<a href="https://github.com/roboflow/supervision/pull/3226">#3226</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.RichLabelAnnotator</code> now draws on Pillow palette images (modes <code>P</code> and <code>PA</code>): labels are drawn on a color copy of the scene, and painted pixels are written back as palette indices, including paint matching a transparent pixel’s color. RGB and RGBA palettes add the drawn colors as opaque entries in undefined slots, then reuse entries that no untouched pixel uses, never the background or transparency index. The most frequent drawn colors get the slots first, and colors left without one use the nearest opaque entry. Before, drawing a label raised <code>TypeError: color must be int, or tuple of one or two elements</code> on a <code>PA</code> image and could raise <code>ValueError: cannot allocate more than 256 colors</code> on a <code>P</code> image with a full palette, such as a 256-color GIF, and Pillow drew the text without antialiasing on <code>P</code> images. With the <code>rtl</code> extra installed, Arabic and Hebrew lines on palette images are now shaped with <code>khatt</code>, as on RGB and RGBA images. (<a href="https://github.com/roboflow/supervision/pull/3229">#3229</a>, <a href="https://github.com/roboflow/supervision/pull/3241">#3241</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.ComparisonAnnotator</code> now draws the legend for its non-empty <code>label_1</code>, <code>label_2</code> and <code>label_overlap</code> when both detection sets are empty, as it already did when either set had a detection. Before, it returned the scene unchanged, so in a video the legend disappeared from frames where neither set had a detection. Without OpenCV, text containing a line break now draws it as <code>?</code>, as OpenCV does, instead of raising <code>RuntimeError</code> on Pillow builds with Raqm. (<a href="https://github.com/roboflow/supervision/pull/3230">#3230</a>, <a href="https://github.com/roboflow/supervision/pull/3241">#3241</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.HaloAnnotator</code> no longer changes pixels outside the halo on scenes that are not <code>uint8</code>. Before, nearby rows were rewritten as <code>uint8</code> values, so on a <code>uint16</code> frame a pixel 220 px from the halo went from 1000 to 255, and on a <code>float32</code> frame 10.7 became 10.0. The old path could also alter the alpha channel of a 4-channel frame; the new one keeps it. Halo pixels are now blended in the scene's own dtype, with colors as 0–255 values as before. <code>uint8</code> scenes are unchanged. (<a href="https://github.com/roboflow/supervision/pull/3233">#3233</a>, <a href="https://github.com/roboflow/supervision/pull/3241">#3241</a>)</li>
+</ul>
+<h3 id="0331">0.33.1<a class="headerlink" href="#0331" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <code>sv.hex_to_rgba</code> and hex-string annotator colours now raise <code>ValueError</code> for signs, spaces inside the digits or non-ASCII digits like a fullwidth <code>１</code>: <code>"#-10000"</code> and <code>"# 1 1 1"</code> are rejected, as in <code>sv.Color.from_hex</code> and <code>sv.is_valid_hex</code>. Only ASCII hexadecimal digits are accepted; underscores remain invalid, and whitespace around the whole string is still ignored. Previously signs, internal spaces and non-ASCII digits could be parsed, and a minus sign could give a negative channel. Annotators already rejected a negative red, green or blue channel but ignored a negative alpha, so a colour such as <code>"#010203-1"</code> now raises there too. (<a href="https://github.com/roboflow/supervision/pull/3180">#3180</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.IconAnnotator</code> no longer draws black bars around icons without an alpha channel, such as JPEG or RGB PNG icons, whose aspect ratio differs from <code>icon_resolution_wh</code>. The padding added to keep the aspect ratio is now transparent, as it already was for icons with alpha. (<a href="https://github.com/roboflow/supervision/pull/3168">#3168</a>)</li>
+</ul>
+<h3 id="0330">0.33.0<a class="headerlink" href="#0330" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Drawing and annotators</strong>: Drawing supports more NumPy views, copies smaller regions and handles BGRA edges and text more consistently.<ul>
+<li>With OpenCV, <code>sv.draw_line</code>, <code>sv.draw_rectangle</code>, <code>sv.draw_filled_rectangle</code>, <code>sv.draw_polygon</code>, <code>sv.draw_filled_polygon</code>, <code>sv.draw_text</code>, <code>supervision.draw.primitives.draw_rounded_rectangle</code>, both <code>sv.LineZoneAnnotator</code> variants and <code>sv.PolygonZoneAnnotator</code> with <code>opacity=0</code> draw in place on writable, non-contiguous <code>numpy.ndarray</code> views such as <code>frame[..., ::-1]</code>, column steps and transposes. Array subclasses such as <code>numpy.memmap</code> are excluded. Copy and write-back raise <code>ValueError</code> when strides cannot prove pixels are separate. Filled polygon-zone annotation returns a new image. Translucent fills using <code>addWeighted</code> raise <code>ValueError</code> for writable scenes with potentially overlapping rows, such as an <code>as_strided</code> view with row steps shorter than a row. Transparent BGRA and NumPy blending support those views. (<a href="https://github.com/roboflow/supervision/pull/3102">#3102</a>, <a href="https://github.com/roboflow/supervision/pull/3104">#3104</a>, <a href="https://github.com/roboflow/supervision/pull/3112">#3112</a>)</li>
+<li>Shape helpers copy only their drawing region when OpenCV cannot draw directly. Translucent fills on contiguous BGR, grayscale and opaque BGRA blend locally below half-frame coverage. On 4K, 100 translucent boxes took about 0.5 s → 1 ms, and 100 outlines on an RGB view about 5 s → 3 ms. <code>sv.LineZoneAnnotator</code> copies the whole view when OpenCV requires layout conversion. (<a href="https://github.com/roboflow/supervision/pull/3116">#3116</a>)</li>
+<li><code>sv.BoxAnnotator</code>, <code>sv.DotAnnotator</code>, <code>sv.TriangleAnnotator</code> and <code>sv.LabelAnnotator</code> also copy only the regions they draw on views OpenCV cannot draw into directly. With 50 detections on a 4K view, <code>annotate()</code> took about 44 ms → up to about 4.3 ms and peak memory about 24 MiB → at most 1.7 MiB. Whole-frame copies apply at half-frame coverage or more, for boxes outside OpenCV's coordinate range, negative <code>text_scale</code> or non-ASCII labels, and <code>LabelAnnotator</code> subclasses overriding <code>draw_rounded_rectangle</code>. A failed draw leaves the view untouched, and empty scenes behave as before. Whole-copy crowded frames can take up to about 15% longer and contiguous frames about 10–20% longer (about 1 µs per shape). (<a href="https://github.com/roboflow/supervision/pull/3131">#3131</a>, <a href="https://github.com/roboflow/supervision/pull/3140">#3140</a>)</li>
+<li><code>sv.BlurAnnotator</code>, <code>sv.PixelateAnnotator</code>, <code>sv.IconAnnotator</code>, <code>sv.MaskAnnotator</code>, <code>sv.ColorAnnotator</code> and <code>sv.BackgroundOverlayAnnotator</code> skip the whole-view copy for non-contiguous scenes. OpenCV may copy the input for <code>BackgroundOverlayAnnotator</code>. Blurring two regions of a 4K RGB view took 43 → 0.8 ms and 24 → 0.5 MiB. (<a href="https://github.com/roboflow/supervision/pull/3104">#3104</a>)</li>
+<li><code>sv.draw_text</code> copies only the text region on non-BGRA views OpenCV cannot draw into directly. On a 4K view, 100 labels took about 4–7 s → 10 ms. Mirrored or non-ASCII text and regions entirely outside the scene require a whole-view copy. BGRA text keeps descenders, including after a newline, and mirrored BGRA text is no longer clipped with OpenCV <code>5.1</code>. With OpenCV <code>5.0</code> only, negative <code>text_scale</code> raises <code>ValueError</code> in <code>sv.draw_text</code> and OpenCV-backed label annotators to prevent a possible process abort. Without OpenCV, Pillow builds using Raqm raise <code>RuntimeError</code> for newlines in BGR and BGRA text. (<a href="https://github.com/roboflow/supervision/pull/3113">#3113</a>, <a href="https://github.com/roboflow/supervision/pull/3115">#3115</a>, <a href="https://github.com/roboflow/supervision/pull/3119">#3119</a>, <a href="https://github.com/roboflow/supervision/pull/3160">#3160</a>)</li>
+<li><code>sv.MaskAnnotator</code> and <code>sv.HaloAnnotator</code> paint tight foreground regions for dense masks and use the stored crop for <code>sv.CompactMask</code>, which may span the frame. <code>sv.MaskAnnotator</code> skips blending when nonempty compact masks lie wholly outside the scene. <code>sv.HaloAnnotator</code> uses BGR mask luminance as coverage so halo strength matches between grayscale and color scenes with a multicolor palette. The grayscale halo color uses the blue channel. (<a href="https://github.com/roboflow/supervision/pull/3037">#3037</a>, <a href="https://github.com/roboflow/supervision/pull/3039">#3039</a>, <a href="https://github.com/roboflow/supervision/pull/3147">#3147</a>)</li>
+<li><code>sv.ColorAnnotator</code> blends within rectangle bounds on non-BGRA scenes. <code>sv.HeatMapAnnotator</code> blends active pixels. <code>sv.HeatMapAnnotator.heat_mask</code> is updated in place at the same resolution. Copy it to keep a snapshot. <code>sv.TraceAnnotator</code> skips unused mask copies and caches smoothed splines. (<a href="https://github.com/roboflow/supervision/pull/3039">#3039</a>)</li>
+<li><code>sv.BoxCornerAnnotator</code> stops each corner line at the opposite edge when a box is shorter than <code>corner_length</code>. The stroke can extend beyond the box. (<a href="https://github.com/roboflow/supervision/pull/3095">#3095</a>)</li>
+<li><code>sv.Color.from_hex</code> and <code>sv.ColorPalette.from_hex</code> raise <code>ValueError</code> for multiple leading <code>#</code> characters, matching <code>sv.hex_to_rgba</code>, <code>sv.is_valid_hex</code> and hex-string annotators. A single leading <code>#</code> is optional. (<a href="https://github.com/roboflow/supervision/pull/3108">#3108</a>)</li>
+</ul>
+</li>
+<li><strong>Fixed</strong>: <code>sv.HeatMapAnnotator.annotate</code> returns a scene with zero height or width unchanged instead of raising <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3148">#3148</a>)</li>
+</ul>
+<h3 id="0323">0.32.3<a class="headerlink" href="#0323" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Annotators and images</strong>: annotators draw visibly on BGRA scenes, OpenCV annotators draw on non-contiguous views, and <code>(H, W, 1)</code> grayscale images plot with the colormap.<ul>
+<li>Annotators now draw on writable non-contiguous NumPy views, such as a channel flip <code>frame[..., ::-1]</code>, a column step <code>frame[:, ::2]</code>, flips or a transpose, when OpenCV is installed. Before, OpenCV raised a layout error while the NumPy fallback drew the same pixels; both backends now annotate the view in place. <code>sv.LineZoneAnnotator</code>, <code>sv.LineZoneAnnotatorMulticlass</code> and <code>sv.PolygonZoneAnnotator</code> still raise on such views. (<a href="https://github.com/roboflow/supervision/pull/3036">#3036</a>)</li>
+<li>Annotators that draw directly, such as <code>sv.BoxAnnotator</code>, <code>sv.LabelAnnotator</code>, the key point annotators and the line zone annotators, now draw visibly on BGRA scenes, such as a PNG read with <code>cv2.IMREAD_UNCHANGED</code>, with antialiased edges composited using their coverage. Before, these annotators padded the B, G and R color with alpha <code>0</code>, so they drew fully transparent pixels: invisible wherever alpha is honored, and holes in opaque scenes. The translucent fills of <code>sv.ColorAnnotator</code> and <code>sv.VertexEllipseAreaAnnotator</code> composite their coverage times <code>opacity</code> over the existing alpha and keep their own color instead of blending with the hidden color of transparent pixels. (<a href="https://github.com/roboflow/supervision/pull/3033">#3033</a>)</li>
+<li><code>sv.plot_image</code> and <code>sv.plot_images_grid</code> now draw grayscale images shaped <code>(H, W, 1)</code> with <code>cmap</code>, as they already did for <code>(H, W)</code> images. Without OpenCV they raised <code>ValueError</code>, and with OpenCV they ignored <code>cmap</code>. (<a href="https://github.com/roboflow/supervision/pull/3024">#3024</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0321">0.32.1<a class="headerlink" href="#0321" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>BGRA scenes</strong>: annotators, drawing helpers and image resizing handle <code>(H, W, 4)</code> arrays.<ul>
+<li><code>sv.MaskAnnotator</code>, <code>sv.HaloAnnotator</code>, <code>sv.BackgroundOverlayAnnotator</code> and <code>sv.ComparisonAnnotator</code> now annotate BGRA scenes, shaped <code>(H, W, 4)</code>, instead of raising <code>ValueError: shape mismatch</code> or <code>could not broadcast input array</code>. They composite colors using the scene's alpha, and covered pixels become opaque in proportion to the annotator's opacity. Comparison labels retain their alpha, including text that extends past a very small legend. (<a href="https://github.com/roboflow/supervision/pull/2956">#2956</a>, <a href="https://github.com/roboflow/supervision/pull/3058">#3058</a>)</li>
+<li><code>sv.HeatMapAnnotator</code>, <code>sv.CropAnnotator</code> and <code>sv.IconAnnotator</code> now annotate BGRA scenes, shaped <code>(H, W, 4)</code>, instead of raising a channel mismatch error. Overlays use straight-alpha compositing, and crop borders are opaque; colors on opaque scenes match their BGR counterparts within resize rounding. (<a href="https://github.com/roboflow/supervision/pull/2958">#2958</a>)</li>
+<li><code>sv.RichLabelAnnotator</code> now annotates BGRA arrays, shaped <code>(H, W, 4)</code>, instead of raising <code>ValueError: could not broadcast input array from shape (H,W,3) into shape (H,W,4)</code>. The label is drawn opaque with the colors it has on the BGR copy of the scene, and the rest of the scene keeps its alpha. (<a href="https://github.com/roboflow/supervision/pull/2960">#2960</a>)</li>
+<li><code>sv.tint_image</code> now tints uint8 BGRA arrays, shaped <code>(H, W, 4)</code>, instead of raising a broadcast error. It composites the tint with straight alpha: transparent pixels become visible in proportion to <code>opacity</code>, opaque pixels remain opaque and match the BGR result within rounding, and <code>Color.a</code> is ignored. (<a href="https://github.com/roboflow/supervision/pull/2961">#2961</a>)</li>
+<li><code>sv.draw_line</code>, <code>sv.draw_rectangle</code>, <code>sv.draw_filled_rectangle</code>, <code>supervision.draw.utils.draw_rounded_rectangle</code>, <code>sv.draw_polygon</code>, <code>sv.draw_filled_polygon</code> and <code>sv.draw_text</code> now draw visibly on a BGRA scene, shaped <code>(H, W, 4)</code>, while keeping an opaque scene opaque. They passed OpenCV a BGR color, and OpenCV fills the missing alpha with 0, so the drawn pixels of an opaque scene became fully transparent. On a scene that is not opaque, a translucent fill and antialiased text are composited over the scene's alpha, so they keep their own color and may remain translucent. For filled rectangles and filled polygons, a zero-size scene is returned unchanged. (<a href="https://github.com/roboflow/supervision/pull/2957">#2957</a>, <a href="https://github.com/roboflow/supervision/pull/3058">#3058</a>)</li>
+<li><code>sv.scale_image</code>, <code>sv.resize_image</code> and <code>sv.letterbox_image</code> now interpolate uint8 BGRA images whose alpha varies with alpha-weighted colors, so <code>sv.CropAnnotator</code> and <code>sv.IconAnnotator</code> no longer draw colored fringes along alpha edges from the color hidden under fully transparent pixels. RGB values near varying alpha can change substantially, and alpha values can differ by one level due to rounding; images with uniform alpha are unchanged. (<a href="https://github.com/roboflow/supervision/pull/3058">#3058</a>)</li>
+<li><code>sv.RichLabelAnnotator</code> now places each text line by its own measured bounds. With a tight <code>text_padding</code>, a low glyph such as a period no longer spills below the label background, which left translucent pixels on transparent BGRA scenes, and labels without capital-height glyphs, for example <code>car</code>, are centered in their background instead of sitting low. (<a href="https://github.com/roboflow/supervision/pull/3058">#3058</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0320">0.32.0<a class="headerlink" href="#0320" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Removed</strong>: the APIs deprecated in <code>0.29.0</code>, as scheduled for <code>0.32.0</code>: the public <code>validate_*</code> helpers (in <code>supervision.validators</code>, <code>supervision.detection.vlm</code>, <code>supervision.detection.core</code>, <code>supervision.annotators.utils</code> and <code>supervision.metrics.detection</code>), <code>sv.PercentageBarAnnotator.validate_custom_values</code>, <code>merge_inner_detection_object_pair</code>, <code>merge_inner_detections_objects</code> and <code>merge_inner_detections_objects_without_iou</code> in <code>supervision.detection.core</code>, and the <code>confidence</code> argument and attribute of <code>sv.KeyPoints</code>. Use <code>sv.KeyPoints.keypoint_confidence</code> instead; assigning to <code>sv.KeyPoints.confidence</code> now raises an <code>AttributeError</code> that points to it. (<a href="https://github.com/roboflow/supervision/pull/3019">#3019</a>, <a href="https://github.com/roboflow/supervision/pull/3021">#3021</a>)</li>
+<li><code>resolve_color</code>, <code>resolve_color_idx</code> and <code>get_color_by_index</code> in <code>supervision.annotators.utils</code> are deprecated in <code>0.32.0</code> and will be removed in <code>0.35.0</code>. Pass a <code>sv.ColorPalette</code> as <code>color</code> together with <code>color_lookup</code> to the annotators instead, or use <code>sv.ColorPalette.by_idx</code> in place of <code>get_color_by_index</code>. <code>resolve_color</code> stays importable from <code>supervision.annotators.core</code> until <code>0.35.0</code> and warns the same way. (<a href="https://github.com/roboflow/supervision/pull/2343">#2343</a>, <a href="https://github.com/roboflow/supervision/pull/3021">#3021</a>)</li>
+</ul>
+<h3 id="0317">0.31.7<a class="headerlink" href="#0317" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Annotators and the OpenCV-free fallbacks</strong>: oversized labels stay in view and the NumPy fallbacks follow OpenCV.<ul>
+<li><code>sv.LabelAnnotator</code> and <code>sv.RichLabelAnnotator</code> with <code>smart_position=True</code> now keep an oversized label at the frame's left and top edges instead of shifting it past those edges. Shaped right-to-left text in <code>RichLabelAnnotator</code> retains its leading characters at the visible right edge. (<a href="https://github.com/roboflow/supervision/pull/2940">#2940</a>)</li>
+<li>The OpenCV-free <code>contourArea</code> fallback now returns exactly what <code>cv2.contourArea</code> returns: it adds the shoelace terms in OpenCV's order and reads integer points as float32, as OpenCV does. It previously differed in the last bits for many float32 contours, and by more for integer coordinates above 2**24, which could flip <code>sv.filter_polygons_by_area</code> at a <code>min_area</code> or <code>max_area</code> boundary between backends. (#2936)</li>
+<li>The OpenCV-free <code>convertScaleAbs</code> fallback now scales in float32, as OpenCV does for every source depth, so values that land on a <code>.5</code> tie in float64 but not in float32 (for example <code>95 * 1.3</code>) round to the same <code>uint8</code> as OpenCV instead of one higher. It also does the multiply-add with a single rounding, like OpenCV's fused SIMD path, so offsets such as <code>38 * 1.3 + 0.1</code> give <code>50</code> rather than <code>49</code>. (#2935)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0316">0.31.6<a class="headerlink" href="#0316" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Annotators and colors</strong>: drawing on more image types, falsy labels and exact colors.<ul>
+<li><code>sv.RichLabelAnnotator</code> now annotates grayscale scenes, shaped <code>(H, W)</code> or <code>(H, W, 1)</code> or given as a Pillow grayscale image (<code>1</code>, <code>L</code>, <code>LA</code>, <code>I</code>, <code>F</code> or <code>I;16</code>), instead of raising <code>TypeError</code> or <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/2916">#2916</a>)</li>
+<li>Annotators now draw the requested colors on Pillow palette images (modes <code>P</code> and <code>PA</code>), instead of other colors or black. RGB palettes add drawn colors only in opaque slots unused by untouched pixels; RGBA palettes and colors without an available slot use the nearest opaque entry. Palette matching uses bounded batches and exact integer distances to reduce the cost of blurred or multicolor annotations. (<a href="https://github.com/roboflow/supervision/pull/2907">#2907</a>)</li>
+<li><code>sv.draw_image</code> now draws on grayscale scenes, shaped <code>(H, W)</code> or <code>(H, W, 1)</code>, and on BGRA scenes, like the other draw helpers, instead of raising a NumPy broadcast error. A grayscale scene receives the image's gray luminance, and on a BGRA scene the drawn pixels become opaque in proportion to the image's alpha and <code>opacity</code>. (<a href="https://github.com/roboflow/supervision/pull/2906">#2906</a>)</li>
+<li><code>sv.LabelAnnotator</code> and <code>sv.RichLabelAnnotator</code> now draw labels such as <code>0</code>, <code>np.int64(0)</code>, <code>0.0</code>, and <code>False</code> as text instead of empty background boxes. (<a href="https://github.com/roboflow/supervision/pull/2892">#2892</a>)</li>
+<li><code>sv.HeatMapAnnotator</code> now draws colors closer to OpenCV without OpenCV installed. The NumPy fallback of the HSV-to-BGR conversion computed in float64 and rounded, so many heat colors came out one level off. It now follows OpenCV's float32 arithmetic and the 32-pixel AVX2 block rounding used by x86-64 wheels. Linux wheels fuse a multiply-add, so a few colors can still differ by one level. Builds using other block sizes can also differ by one level near row ends. (<a href="https://github.com/roboflow/supervision/pull/2904">#2904</a>)</li>
+<li><code>sv.ColorPalette.from_matplotlib</code> now rounds palette colors to 8-bit values as Matplotlib's <code>to_hex</code> does, instead of truncating them. Channels stored as <code>n / 255</code> floats came out one level low, so the seventh <code>Accent</code> color was <code>#bf5b16</code> instead of <code>#bf5b17</code>; 8 of the 10 colors sampled by <code>from_matplotlib("viridis", 5)</code> and <code>from_matplotlib("plasma", 5)</code> were also one level off. (<a href="https://github.com/roboflow/supervision/pull/2903">#2903</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0315">0.31.5<a class="headerlink" href="#0315" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Annotators</strong>: annotating more image types and right-to-left labels.<ul>
+<li><code>sv.RichLabelAnnotator</code> now draws Arabic and Hebrew labels correctly on RGB and RGBA images with the new <code>rtl</code> extra (<code>pip install "supervision[rtl]"</code>, which installs <a href="https://github.com/DrEssam97/khatt">khatt</a>). Pillow joins Arabic letters and orders right-to-left text only when built with Raqm, which most Windows installs and many containers lack; there, <code>RichLabelAnnotator(font_path="NotoNaskhArabic-Regular.ttf")</code> drew <code>"سيارة 0.92"</code> as isolated letters in reverse order. Lines containing Arabic or Hebrew are now shaped in the label's font, with bundled Arabic and Hebrew fonts for glyphs it lacks, and right-aligned in the background box; other lines are drawn by Pillow as before. Other image modes fall back to Pillow, which requires Raqm for shaping and may not support every mode; a warning suggests converting to RGB or RGBA when Raqm is missing. Without the extra, a one-time warning names it when Raqm is missing. (<a href="https://github.com/roboflow/supervision/pull/2864">#2864</a>)</li>
+<li><code>sv.HeatMapAnnotator</code> now annotates grayscale scenes, shaped <code>(H, W)</code> or <code>(H, W, 1)</code> or given as a Pillow <code>"L"</code> image, instead of raising <code>ValueError</code>. The heat colors are blended as their gray luminance, as <code>sv.CropAnnotator</code> and <code>sv.IconAnnotator</code> overlays are, so a grayscale result matches the gray conversion of the same annotation on a BGR copy to within one gray level. (<a href="https://github.com/roboflow/supervision/pull/2872">#2872</a>)</li>
+<li><code>sv.VertexEllipseHaloAnnotator</code> now annotates grayscale scenes, shaped <code>(H, W)</code> or <code>(H, W, 1)</code> or given as a Pillow <code>"L"</code> image, instead of raising <code>ValueError</code>. The halo is blended with the first (blue) channel of its color, so a grayscale result equals the first channel of the same annotation on a BGR copy. (<a href="https://github.com/roboflow/supervision/pull/2878">#2878</a>)</li>
+<li>Annotators handed a <code>PIL.Image</code> now change only the pixels they draw. A transparent RGBA or LA background stays transparent, and a 16-bit (<code>I;16</code>) or 32-bit (<code>I</code>) image keeps its full depth, with drawn pixels scaled back to the 16-bit range. Previously the whole image went through an 8-bit round trip. (<a href="https://github.com/roboflow/supervision/pull/2883">#2883</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0313">0.31.3<a class="headerlink" href="#0313" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Annotators</strong>: grayscale scenes and short hex colors are accepted.<ul>
+<li><code>sv.BackgroundOverlayAnnotator</code> now annotates grayscale scenes, shaped <code>(H, W)</code> or <code>(H, W, 1)</code> or given as a Pillow <code>"L"</code> image, instead of raising <code>ValueError</code>. The background is blended with the first (blue) channel of the overlay color, the value OpenCV draws on a single-channel image, so a grayscale result equals the first channel of the same annotation on a BGR copy. (<a href="https://github.com/roboflow/supervision/pull/2832">#2832</a>)</li>
+<li>Annotators and <code>sv.hex_to_rgba</code> now accept 3- and 4-digit short hex colors such as <code>"#f0f"</code> and <code>"#f0f8"</code>, matching <code>sv.Color.from_hex</code>. Previously <code>sv.BoxAnnotator(color="#f0f")</code> raised <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/2801">#2801</a>)</li>
+<li><code>sv.ComparisonAnnotator</code> now annotates grayscale scenes, shaped <code>(H, W)</code> or <code>(H, W, 1)</code> or given as a Pillow <code>"L"</code> image, instead of raising <code>ValueError</code>. Each region is blended with the first (blue) channel of its color, the value OpenCV draws on a single-channel image, so a grayscale result equals the first channel of the same annotation on a BGR copy. (<a href="https://github.com/roboflow/supervision/pull/2803">#2803</a>)</li>
+</ul>
+</li>
+<li><strong>Added</strong>: the <code>examples/depth_showcase</code> example, which runs Depth Anything V2 Large, Apple Depth Pro and a YOLO depth model through <code>sv.DepthAnnotator</code> on video files, webcams and streams. It reads video files to EOF by default even when frame-count metadata is missing or inaccurate, validates frame limits, skips unusable depth maps during colour-range calibration, selects only devices supported by installed PyTorch, and keeps inference timing memory bounded. (<a href="https://github.com/roboflow/supervision/pull/2804">#2804</a>, <a href="https://github.com/roboflow/supervision/pull/2818">#2818</a>)</li>
+</ul>
+<h3 id="0312">0.31.2<a class="headerlink" href="#0312" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.CropAnnotator</code> and <code>sv.IconAnnotator</code> now annotate grayscale scenes, shaped <code>(H, W)</code> or <code>(H, W, 1)</code> or given as a Pillow <code>"L"</code> image, instead of raising <code>IndexError</code> or <code>ValueError</code>. Crops keep the scene's channel layout, and icons are drawn as their gray luminance, blended by their alpha channel. (<a href="https://github.com/roboflow/supervision/pull/2788">#2788</a>)</li>
+</ul>
+<h3 id="0311">0.31.1<a class="headerlink" href="#0311" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Annotators</strong>: more scene and key point inputs are drawn instead of rejected.<ul>
+<li><code>sv.MaskAnnotator</code> and <code>sv.HaloAnnotator</code> now annotate grayscale scenes, shaped <code>(H, W)</code> or <code>(H, W, 1)</code> or given as a Pillow <code>"L"</code> image, instead of raising <code>ValueError</code>. Masks and halos take the first (blue) channel of their color, the gray value OpenCV writes for boxes and polygons on the same scene. (<a href="https://github.com/roboflow/supervision/pull/2755">#2755</a>)</li>
+<li>Keypoint annotators use x/y when drawing accepted three-coordinate keypoints. Vertex and ellipse drawing no longer raises a tuple-unpacking error, and edge and label visibility checks ignore the extra coordinate. Rendering matches equivalent two-coordinate input, including missing-point and explicit-visibility handling. (<a href="https://github.com/roboflow/supervision/pull/2759">#2759</a>)</li>
+<li><code>sv.MaskAnnotator</code> no longer widens its blend region to the boxes of all-False masks, for dense masks and <code>CompactMask</code> alike, and skips blending when every <code>CompactMask</code> is all-False. Empty masks previously contributed their full bounding boxes, causing unnecessary image copies and blending outside the foreground region. <code>CompactMask</code> foreground counts are read from RLE without decoding; nonempty mask bounds and painted pixels are unchanged. (<a href="https://github.com/roboflow/supervision/pull/2741">#2741</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0310">0.31.0<a class="headerlink" href="#0310" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Depth maps</strong>: the new <code>sv.DepthMap</code> module loads, measures and draws depth.<ul>
+<li>Added <code>sv.DepthMap</code> and <code>sv.DepthAnnotator</code>, which colour a stereo disparity, metric depth or relative depth map over a NumPy or Pillow image: near objects warm, pixels without depth unpainted, in Turbo, Viridis, Cividis, Inferno, Magma or grayscale. It does not require OpenCV. (<a href="https://github.com/roboflow/supervision/pull/2691">#2691</a>)</li>
+<li>Added <code>sv.DepthClipRange</code>, which keeps the colour scale of <code>sv.DepthAnnotator</code> fixed across a video. <code>DepthClipRange.from_depth_maps</code> computes one percentile range over a clip's maps, read once from a list or a generator, with bounded memory. (<a href="https://github.com/roboflow/supervision/pull/2692">#2692</a>)</li>
+<li><code>sv.DepthMap</code> now measures distance: <code>sv.DepthCamera</code> turns disparity into metres (<code>to_depth</code>), and <code>measure_detections</code> stores the median depth under each object in <code>detections.data["depth_m"]</code>, also from a map of another size than the image with <code>resolution_wh</code>. Also adds <code>resize</code>, <code>crop</code>, <code>value_at</code> and <code>sv.DepthAnnotator(scale="metric")</code>. (<a href="https://github.com/roboflow/supervision/pull/2693">#2693</a>)</li>
+<li>Added <code>sv.DepthMap</code> loaders: <code>from_inference</code> (depth models served by Roboflow Inference, such as Depth Anything and YOLO26 depth), <code>from_ultralytics</code> (YOLO26 depth, in metres), <code>from_transformers</code>, and <code>from_png16</code> and <code>from_pfm</code> for dataset files such as KITTI and Middlebury. (<a href="https://github.com/roboflow/supervision/pull/2694">#2694</a>)</li>
+</ul>
+</li>
+<li><code>BlurAnnotator</code> and <code>PixelateAnnotator</code> preserve an explicit grayscale channel axis. Images shaped <code>(H, W, 1)</code> no longer fail with a broadcasting error when OpenCV returns a two-dimensional filtered region. (<a href="https://github.com/roboflow/supervision/pull/2725">#2725</a>)</li>
+<li><code>sv.ComparisonAnnotator</code> now builds its mask union from <code>CompactMask</code> crops in place instead of allocating a full <code>(N, H, W)</code> mask stack, and reduces dense masks with a single <code>np.any</code>, lowering memory use on large images. (<a href="https://github.com/roboflow/supervision/pull/2495">#2495</a>)</li>
+</ul>
+<h3 id="0309">0.30.9<a class="headerlink" href="#0309" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.BoxAnnotator</code>, <code>sv.CropAnnotator</code>, <code>sv.PercentageBarAnnotator</code> and <code>sv.draw_rectangle</code> now draw a border of <code>thickness</code> 2 or more identically with and without <code>opencv-python</code>. The NumPy fallback drew the border entirely inside the rectangle, because Pillow's <code>ImageDraw.rectangle(outline=..., width=...)</code> only grows inward, while OpenCV centers each edge's band on the edge and rounds the four joints with a filled disc. A default <code>sv.BoxAnnotator()</code> box with <code>thickness=2</code> around (20, 20)–(80, 60) was 1 pixel smaller per side and painted 392 pixels instead of 596. The border now extends <code>(thickness + 1) // 2</code> pixels outside the rectangle. Filled rectangles and <code>thickness=1</code> borders are unchanged, except zero-height rectangles (a horizontal line or single point), which no longer draw 1 or 2 extra pixels. <code>thickness</code> must now be an integer of at most 32767, as in OpenCV, and a very large <code>thickness</code> no longer allocates memory proportional to its square. (<a href="https://github.com/roboflow/supervision/pull/2675">#2675</a>)</li>
+<li>The NumPy <code>cv2.resize</code> fallback now maps pixels with <code>fx</code>/<code>fy</code> when <code>dsize</code> is not given, as OpenCV does, not with the ratio of the rounded output size. <code>sv.PixelateAnnotator</code> (<code>fx=1 / pixel_size</code>) could sample the wrong source pixels without OpenCV; for a 13×10 region with <code>pixel_size=7</code>, every value differed from OpenCV's. (<a href="https://github.com/roboflow/supervision/pull/2690">#2690</a>)</li>
+</ul>
+<h3 id="0306">0.30.6<a class="headerlink" href="#0306" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.IconAnnotator</code> now draws a palette icon carrying its own alpha channel (Pillow's <code>PA</code> mode, storable in TIFF) instead of raising <code>ValueError: could not broadcast input array from shape (16,16,2) into shape (16,16,3)</code>. The OpenCV-free fallback mapped only <code>P</code> mode to color and left <code>PA</code> as Pillow's raw two-channel (index, alpha) array, which nothing downstream could use; <code>sv.draw_image</code> rejected it with <code>ValueError: Image must have 3 or 4 channels.</code>. This is the file-reading counterpart of the <code>PA</code> fix in <code>sv.pillow_to_cv2</code> (<a href="https://github.com/roboflow/supervision/pull/2614">#2614</a>), which converts an in-memory Pillow image. A palette image with alpha now expands to color like <code>cv2.imread</code>. Palettes without alpha, and every read with OpenCV installed, are unchanged. (<a href="https://github.com/roboflow/supervision/pull/2624">#2624</a>)</li>
+<li><code>sv.LabelAnnotator</code> now sizes the label background to fit a label containing a blank line (e.g. <code>"car\n\n0.95"</code>). The background measured a blank line as zero pixels tall while the text still drew it at full line height, so with the default <code>text_scale</code> and <code>text_padding=10</code>, the last line of that example ran 3 px past its background instead of sitting ~10 px inside it — each further blank line added another 14 px of drift. The background now reserves the same height for a blank line that the text uses. Labels without blank lines are unchanged. (<a href="https://github.com/roboflow/supervision/pull/2632">#2632</a>)</li>
+</ul>
+<h3 id="0305">0.30.5<a class="headerlink" href="#0305" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.IconAnnotator</code> now draws grayscale PNG icons instead of failing with <code>IndexError: tuple index out of range</code> — a grayscale PNG without alpha reads as a 2-D array, which the overlay (BGR/BGRA only) can't handle; PNG optimizers like <code>optipng</code>/<code>oxipng</code> convert all-gray RGB icons to grayscale, so this hit real assets. A 16-bit icon is now scaled to 8 bits on load instead of wrapping modulo 256 (a value of <code>60000</code> previously drew as <code>96</code>, near black); an icon that's neither 8-bit nor 16-bit now raises <code>ValueError</code> naming the file. (#2591)</li>
+</ul>
+<h3 id="0304">0.30.4<a class="headerlink" href="#0304" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.TraceAnnotator.annotate</code> no longer raises <code>ValueError: Length of color lookup 3 does not match length of detections 2</code> when a <code>custom_color_lookup</code> is passed alongside pending (<code>tracker_id == -1</code>) tracks — the annotator skips those detections but still resolved colors against the full-length lookup, although the other annotators accept the same detections and lookup. The lookup is now filtered alongside the detections, so each confirmed track keeps its own color; frames without pending tracks, and calls without <code>custom_color_lookup</code>, are unchanged. (#2586)</li>
+</ul>
+<h3 id="0300">0.30.0<a class="headerlink" href="#0300" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>BaseAnnotator.requires_mask</code> — class-level <code>bool</code> flag on all annotators; <code>True</code> for <code>MaskAnnotator</code>, <code>PolygonAnnotator</code>, and <code>HaloAnnotator</code>; <code>False</code> for all others. Integrations can inspect this before materializing expensive mask payloads (<a href="https://github.com/roboflow/supervision/pull/2370">#2370</a>)</li>
+<li><code>sv.hex_to_rgba</code> now rejects multiple leading <code>#</code> characters instead of silently normalizing them, matching <code>sv.is_valid_hex</code> and the documented single optional prefix.</li>
+<li><strong>Fixed</strong>: <code>sv.Color(...)</code> now validates direct RGBA channel values and raises <code>ValueError</code> when any channel falls outside the 0-255 byte range.</li>
+<li><strong>Fixed</strong>: <code>sv.ColorPalette.by_idx()</code> now raises a clear <code>ValueError</code> when called on an empty palette instead of leaking a <code>ZeroDivisionError</code>. Non-empty palettes keep the existing index-wrapping behavior. (<a href="https://github.com/roboflow/supervision/pull/2407">#2407</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.CropAnnotator.annotate</code> no longer raises <code>cv2.error</code> when detections extend outside the scene; out-of-bounds boxes are clipped to scene bounds and zero-area results are skipped silently. (<a href="https://github.com/roboflow/supervision/pull/2393">#2393</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.HeatMapAnnotator.annotate</code> no longer blanks the hottest region when the per-pixel hit count exceeds 255; the heat mask is now derived from the float32 accumulator directly, avoiding uint8 wrap-around. (<a href="https://github.com/roboflow/supervision/pull/2393">#2393</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.BackgroundOverlayAnnotator.annotate</code> no longer leaves detection regions tinted when bounding boxes have negative coordinates (extend outside the left or top scene boundary); boxes are now clipped to scene bounds before the detection region is restored. (<a href="https://github.com/roboflow/supervision/pull/2396">#2396</a>)</li>
+<li><strong>Removed</strong>: unnecessary defensive <code>assert</code> statements from image annotators; invalid input now surfaces through normal validation instead of being silently skipped under <code>python -O</code> (<a href="https://github.com/roboflow/supervision/pull/2354">#2354</a>).</li>
+</ul>
+<h3 id="0291">0.29.1<a class="headerlink" href="#0291" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Performance <a href="https://github.com/roboflow/supervision/pull/2339">#2339</a>: <code>sv.HaloAnnotator</code> now uses the same CompactMask painting path as <code>sv.MaskAnnotator</code> via a shared <code>_paint_masks_by_area</code> helper. On a 1080p frame with 30 CompactMask detections, <code>HaloAnnotator</code> runs approximately 4× faster; annotated output is unchanged.</li>
+</ul>
+<h3 id="0290">0.29.0<a class="headerlink" href="#0290" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <a href="https://supervision.roboflow.com/0.29.0/detection/annotators/#supervision.annotators.core.HeatMapAnnotator"><code>sv.HeatMapAnnotator</code></a> no longer crashes with a divide-by-zero when called with empty detections. (<a href="https://github.com/roboflow/supervision/pull/2269">#2269</a>)</li>
+</ul>
+<h3 id="0280">0.28.0<a class="headerlink" href="#0280" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/latest/utils/draw/#supervision.draw.color.Color.from_hex"><code>sv.Color.from_hex</code></a> now accepts 8-digit hexadecimal RGBA codes (e.g. <code>#ff00ff80</code>). <a href="https://supervision.roboflow.com/latest/utils/draw/#supervision.draw.color.Color.as_hex"><code>Color.as_hex()</code></a> serialises back, including alpha when not fully opaque. New utility functions <code>sv.hex_to_rgba</code>, <code>sv.rgba_to_hex</code>, and <code>sv.is_valid_hex</code> are exported at the top level. (<a href="https://github.com/roboflow/supervision/pull/2004">#2004</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.BlurAnnotator"><code>sv.BlurAnnotator</code></a> and <a href="https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.PixelateAnnotator"><code>sv.PixelateAnnotator</code></a> now support dynamic sizing. When <code>kernel_size=None</code> or <code>pixel_size=None</code> (the new default), the size is computed per detection as a fraction of the shorter bounding-box dimension, producing consistent visual results across objects of different sizes. (<a href="https://github.com/roboflow/supervision/pull/709">#709</a>)</li>
+<li><strong>Fixed</strong>: <a href="https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.TraceAnnotator"><code>sv.TraceAnnotator</code></a> no longer crashes in <code>smooth</code> mode when a tracker remains stationary. Duplicate consecutive points caused <code>splprep</code> to fail; the annotator now deduplicates anchor points and falls back to a raw polyline when fewer than 4 unique points are available. (<a href="https://github.com/roboflow/supervision/pull/2217">#2217</a>)</li>
+</ul>
+<h3 id="0270">0.27.0<a class="headerlink" href="#0270" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.27.0/detection/annotators/#supervision.annotators.core.LabelAnnotator"><code>sv.LabelAnnotator</code></a> and <a href="https://supervision.roboflow.com/0.27.0/detection/annotators/#supervision.annotators.core.RichLabelAnnotator"><code>sv.RichLabelAnnotator</code></a> now accept <code>text_offset=(x, y)</code> to shift the label relative to <code>text_position</code>. Works with smart label position and line wrapping. (<a href="https://github.com/roboflow/supervision/pull/1917">#1917</a>)</li>
+</ul>
+<h3 id="0261">0.26.1<a class="headerlink" href="#0261" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <code>border_thickness</code> parameter usage for <a href="https://supervision.roboflow.com/0.26.1/detection/annotators/#supervision.annotators.core.PercentageBarAnnotator"><code>sv.PercentageBarAnnotator</code></a>. (<a href="https://github.com/roboflow/supervision/pull/1906">#1906</a>)</li>
+</ul>
+<h3 id="0260">0.26.0<a class="headerlink" href="#0260" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.26.0/detection/annotators/#supervision.annotators.core.LabelAnnotator"><code>sv.LabelAnnotator</code></a> now supports the <code>smart_position</code> parameter to automatically keep labels within frame boundaries, and the <code>max_line_length</code> parameter to control text wrapping for long or multi-line labels. (<a href="https://github.com/roboflow/supervision/pull/1820">#1820</a>)</li>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.26.0/detection/annotators/#supervision.annotators.core.LabelAnnotator"><code>sv.LabelAnnotator</code></a> now supports non-string labels. (<a href="https://github.com/roboflow/supervision/pull/1825">#1825</a>)</li>
+<li><strong>Changed</strong>: Improved the speed of HSV color mapping in <a href="https://supervision.roboflow.com/0.26.0/detection/annotators/#supervision.annotators.core.HeatMapAnnotator"><code>sv.HeatMapAnnotator</code></a>, approximately 28x faster on 1920x1080 frames. (<a href="https://github.com/roboflow/supervision/pull/1786">#1786</a>)</li>
+</ul>
+<h3 id="0250">0.25.0<a class="headerlink" href="#0250" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: Smart Labels: when <code>smart_position</code> is set for <a href="https://supervision.roboflow.com/0.25.0/detection/annotators/#supervision.annotators.core.LabelAnnotator"><code>LabelAnnotator</code></a>, <a href="https://supervision.roboflow.com/0.25.0/detection/annotators/#supervision.annotators.core.RichLabelAnnotator"><code>RichLabelAnnotator</code></a> or <a href="https://supervision.roboflow.com/0.25.0/detection/annotators/#supervision.annotators.core.RichLabelAnnotator"><code>VertexLabelAnnotator</code></a>, labels move to avoid overlapping others. (<a href="https://github.com/roboflow/supervision/pull/1625">#1625</a>)
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">ultralytics</span><span class="w"> </span><span class="kn">import</span> <span class="n">YOLO</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">image</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="s2">&quot;image.jpg&quot;</span><span class="p">)</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">label_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">LabelAnnotator</span><span class="p">(</span><span class="n">smart_position</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">model</span> <span class="o">=</span> <span class="n">YOLO</span><span class="p">(</span><span class="s2">&quot;yolo11m.pt&quot;</span><span class="p">)</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">results</span> <span class="o">=</span> <span class="n">model</span><span class="p">(</span><span class="n">image</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="o">.</span><span class="n">from_ultralytics</span><span class="p">(</span><span class="n">results</span><span class="p">)</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="n">annotated_frame</span> <span class="o">=</span> <span class="n">label_annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">first_frame</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">detections</span><span class="p">)</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">sv</span><span class="o">.</span><span class="n">plot_image</span><span class="p">(</span><span class="n">annotated_frame</span><span class="p">)</span>
+</span></code></pre></div></li>
+<li><strong>Added</strong>: a <code>py.typed</code> type hints metafile, signaling to type annotators and IDEs that type support is available. (<a href="https://github.com/roboflow/supervision/pull/1586">#1586</a>)</li>
+<li>Large refactor of <code>RichLabelAnnotator</code>, matching its contents with <code>LabelAnnotator</code>. (<a href="https://github.com/roboflow/supervision/pull/1625">#1625</a>)</li>
+</ul>
+<h3 id="0240">0.24.0<a class="headerlink" href="#0240" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: an <a href="https://roboflow.com/workflows">Embedded Workflow</a>, which allows you to <a href="https://supervision.roboflow.com/0.24.0/detection/annotators/">preview annotators</a>. <a href="https://github.com/roboflow/supervision/pull/1533">#1533</a></li>
+</ul>
+<h3 id="0230">0.23.0<a class="headerlink" href="#0230" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <code>IconAnnotator</code>, a <a href="https://supervision.roboflow.com/0.23.0/detection/annotators/#supervision.annotators.core.IconAnnotator">new annotator</a> that draws an icon on each detection — useful for per-class icons. (<a href="https://github.com/roboflow/supervision/pull/930">#930</a>)
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">inference</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_model</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">image</span> <span class="o">=</span> <span class="s2">&quot;&lt;SOURCE_IMAGE_PATH&gt;&quot;</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">icon_dog</span> <span class="o">=</span> <span class="s2">&quot;&lt;DOG_PNG_PATH&gt;&quot;</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">icon_cat</span> <span class="o">=</span> <span class="s2">&quot;&lt;CAT_PNG_PATH&gt;&quot;</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">model</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="n">model_id</span><span class="o">=</span><span class="s2">&quot;yolov8n-640&quot;</span><span class="p">)</span>
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="n">results</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">infer</span><span class="p">(</span><span class="n">image</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="o">.</span><span class="n">from_inference</span><span class="p">(</span><span class="n">results</span><span class="p">)</span>
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>
+</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="n">icon_paths</span> <span class="o">=</span> <span class="p">[]</span>
+</span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="k">for</span> <span class="n">class_name</span> <span class="ow">in</span> <span class="n">detections</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">&quot;class_name&quot;</span><span class="p">]:</span>
+</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>    <span class="k">if</span> <span class="n">class_name</span> <span class="o">==</span> <span class="s2">&quot;dog&quot;</span><span class="p">:</span>
+</span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a>        <span class="n">icon_paths</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">icon_dog</span><span class="p">)</span>
+</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a>    <span class="k">elif</span> <span class="n">class_name</span> <span class="o">==</span> <span class="s2">&quot;cat&quot;</span><span class="p">:</span>
+</span><span id="__span-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a>        <span class="n">icon_paths</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">icon_cat</span><span class="p">)</span>
+</span><span id="__span-1-18"><a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a>    <span class="k">else</span><span class="p">:</span>
+</span><span id="__span-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a>        <span class="n">icon_paths</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">&quot;&quot;</span><span class="p">)</span>
+</span><span id="__span-1-20"><a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a>
+</span><span id="__span-1-21"><a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a><span class="n">icon_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">IconAnnotator</span><span class="p">()</span>
+</span><span id="__span-1-22"><a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a><span class="n">annotated_frame</span> <span class="o">=</span> <span class="n">icon_annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span>
+</span><span id="__span-1-23"><a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a>    <span class="n">scene</span><span class="o">=</span><span class="n">image</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">detections</span><span class="o">=</span><span class="n">detections</span><span class="p">,</span> <span class="n">icon_path</span><span class="o">=</span><span class="n">icon_paths</span>
+</span><span id="__span-1-24"><a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a><span class="p">)</span>
+</span></code></pre></div></li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.23.0/detection/annotators/#supervision.annotators.core.BackgroundOverlayAnnotator"><code>BackgroundOverlayAnnotator</code></a>, that draws an overlay on the background images of the detections. (<a href="https://github.com/roboflow/supervision/pull/1385">#1385</a>)
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">inference</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_model</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">image</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="s2">&quot;&lt;SOURCE_IMAGE_PATH&gt;&quot;</span><span class="p">)</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">model</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="n">model_id</span><span class="o">=</span><span class="s2">&quot;yolov8n-640&quot;</span><span class="p">)</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">results</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">infer</span><span class="p">(</span><span class="n">image</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="o">.</span><span class="n">from_inference</span><span class="p">(</span><span class="n">results</span><span class="p">)</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="n">background_overlay_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">BackgroundOverlayAnnotator</span><span class="p">()</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="n">annotated_frame</span> <span class="o">=</span> <span class="n">background_overlay_annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span>
+</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>    <span class="n">scene</span><span class="o">=</span><span class="n">image</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">detections</span><span class="o">=</span><span class="n">detections</span>
+</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="p">)</span>
+</span></code></pre></div></li>
+<li><strong>Added</strong>: <code>outline_color</code> options for <a href="https://supervision.roboflow.com/0.23.0/detection/annotators/#supervision.annotators.core.TriangleAnnotator"><code>TriangleAnnotator</code></a> and <a href="https://supervision.roboflow.com/0.23.0/detection/annotators/#supervision.annotators.core.DotAnnotator"><code>DotAnnotator</code></a>. (<a href="https://github.com/roboflow/supervision/pull/1458">#1458</a>)</li>
+<li><strong>Fixed</strong>: Various annotator type issues have been resolved, supporting expanded error handling. (<a href="https://github.com/roboflow/supervision/pull/1448">#1448</a>)</li>
+</ul>
+<h3 id="0220">0.22.0<a class="headerlink" href="#0220" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: if you provide a font that supports symbols of a language, <a href="https://supervision.roboflow.com/0.22.0/detection/annotators/#supervision.annotators.core.LabelAnnotator.annotate"><code>sv.RichLabelAnnotator</code></a> will draw them on your images. (<a href="https://github.com/roboflow/supervision/pull/1277">#1277</a>)<ul>
+<li>Various annotators revised for correct in-place behavior with <code>numpy</code> arrays; fixed a bug where <code>sv.ColorAnnotator</code> filled boxes with solid color when used in-place.
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">inference</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_model</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">image</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="s2">&quot;&lt;SOURCE_IMAGE_PATH&gt;&quot;</span><span class="p">)</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">model</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="n">model_id</span><span class="o">=</span><span class="s2">&quot;yolov8n-640&quot;</span><span class="p">)</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">results</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">infer</span><span class="p">(</span><span class="n">image</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="o">.</span><span class="n">from_inference</span><span class="p">(</span><span class="n">results</span><span class="p">)</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="n">rich_label_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">RichLabelAnnotator</span><span class="p">(</span><span class="n">font_path</span><span class="o">=</span><span class="s2">&quot;&lt;TTF_FONT_PATH&gt;&quot;</span><span class="p">)</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">annotated_image</span> <span class="o">=</span> <span class="n">rich_label_annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span>
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>    <span class="n">scene</span><span class="o">=</span><span class="n">image</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">detections</span><span class="o">=</span><span class="n">detections</span>
+</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="p">)</span>
+</span></code></pre></div></li>
+</ul>
+</li>
+<li><strong>Fixed</strong>: <a href="https://supervision.roboflow.com/0.22.0/detection/annotators/#supervision.annotators.core.TraceAnnotator.annotate"><code>CropAnnotator</code></a>. (<a href="https://github.com/roboflow/supervision/pull/1312">#1312</a>)</li>
+</ul>
+<div class="admonition failure">
+<p class="admonition-title">Removed</p>
+<p><code>BoxAnnotator</code> was removed, however <code>BoundingBoxAnnotator</code> has been renamed to <code>BoxAnnotator</code>. Use a combination of <a href="https://supervision.roboflow.com/0.22.0/detection/annotators/#supervision.annotators.core.BoxAnnotator"><code>BoxAnnotator</code></a> and <a href="https://supervision.roboflow.com/0.22.0/detection/annotators/#supervision.annotators.core.LabelAnnotator"><code>LabelAnnotator</code></a> to simulate old <code>BoundingBox</code> behavior.</p>
+</div>
+<div class="admonition failure">
+<p class="admonition-title">Deprecated</p>
+<p>The name <code>BoundingBoxAnnotator</code> has been deprecated and will be removed in <code>supervision-0.26.0</code>. It has been renamed to <a href="https://supervision.roboflow.com/0.22.0/detection/annotators/#supervision.annotators.core.BoxAnnotator"><code>BoxAnnotator</code></a>.</p>
+</div>
+<div class="admonition failure">
+<p class="admonition-title">Removed</p>
+<p><code>Color.white()</code> has been removed due to deprecation. Use <code>color.WHITE</code> instead.</p>
+</div>
+<div class="admonition failure">
+<p class="admonition-title">Removed</p>
+<p><code>Color.black()</code> has been removed due to deprecation. Use <code>color.BLACK</code> instead.</p>
+</div>
+<div class="admonition failure">
+<p class="admonition-title">Removed</p>
+<p><code>Color.red()</code> has been removed due to deprecation. Use <code>color.RED</code> instead.</p>
+</div>
+<div class="admonition failure">
+<p class="admonition-title">Removed</p>
+<p><code>Color.green()</code> has been removed due to deprecation. Use <code>color.GREEN</code> instead.</p>
+</div>
+<div class="admonition failure">
+<p class="admonition-title">Removed</p>
+<p><code>Color.blue()</code> has been removed due to deprecation. Use <code>color.BLUE</code> instead.</p>
+</div>
+<div class="admonition failure">
+<p class="admonition-title">Removed</p>
+<p><code>ColorPalette.default()</code> has been removed due to deprecation. Use <a href="https://supervision.roboflow.com/0.22.0/utils/draw/#supervision.draw.color.ColorPalette.DEFAULT">ColorPalette.DEFAULT</a> instead.</p>
+</div>
+<h3 id="0200">0.20.0<a class="headerlink" href="#0200" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.LabelAnnotator"><code>sv.LabelAnnotator</code></a> by adding a <code>corner_radius</code> argument to round the corners of the bounding box. (<a href="https://github.com/roboflow/supervision/pull/1037">#1037</a>)</li>
+</ul>
+<h3 id="0190">0.19.0<a class="headerlink" href="#0190" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.19.0/annotators/#supervision.annotators.core.CropAnnotator"><code>sv.CropAnnotator</code></a> allowing users to annotate the scene with scaled-up crops of detections. (<a href="https://github.com/roboflow/supervision/pull/888">#888</a>)
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">inference</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_model</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">image</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="s2">&quot;&lt;SOURCE_IMAGE_PATH&gt;&quot;</span><span class="p">)</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">model</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="n">model_id</span><span class="o">=</span><span class="s2">&quot;yolov8n-640&quot;</span><span class="p">)</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="n">result</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">infer</span><span class="p">(</span><span class="n">image</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="o">.</span><span class="n">from_inference</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="n">crop_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">CropAnnotator</span><span class="p">()</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="n">annotated_frame</span> <span class="o">=</span> <span class="n">crop_annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">scene</span><span class="o">=</span><span class="n">image</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">detections</span><span class="o">=</span><span class="n">detections</span><span class="p">)</span>
+</span></code></pre></div></li>
+<li><strong>Changed</strong>: annotators adding support for Pillow images — all supervision Annotators now accept an image as either a numpy array or a Pillow Image, auto-detect its type, and return the output in the same format as the input. (<a href="https://github.com/roboflow/supervision/pull/875">#875</a>)</li>
+</ul>
+<h3 id="0180">0.18.0<a class="headerlink" href="#0180" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.18.0/annotators/#percentagebarannotator"><code>sv.PercentageBarAnnotator</code></a> allowing to annotate images and videos with percentage values representing confidence or other custom property. (<a href="https://github.com/roboflow/supervision/pull/720">#720</a>)
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">image</span> <span class="o">=</span> <span class="o">...</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">(</span><span class="o">...</span><span class="p">)</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="n">percentage_bar_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">PercentageBarAnnotator</span><span class="p">()</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">annotated_frame</span> <span class="o">=</span> <span class="n">percentage_bar_annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    <span class="n">scene</span><span class="o">=</span><span class="n">image</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">detections</span><span class="o">=</span><span class="n">detections</span>
+</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="p">)</span>
+</span></code></pre></div></li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.18.0/annotators/#roundboxannotator"><code>sv.RoundBoxAnnotator</code></a> allowing to annotate images and videos with rounded corners bounding boxes. (<a href="https://github.com/roboflow/supervision/pull/702">#702</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.18.0/annotators/#orientedboxannotator"><code>sv.OrientedBoxAnnotator</code></a> allowing to annotate images and videos with OBB (Oriented Bounding Boxes). (<a href="https://github.com/roboflow/supervision/pull/770">#770</a>)
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">ultralytics</span><span class="w"> </span><span class="kn">import</span> <span class="n">YOLO</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">image</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="s2">&quot;&lt;SOURCE_IMAGE_PATH&gt;&quot;</span><span class="p">)</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="n">model</span> <span class="o">=</span> <span class="n">YOLO</span><span class="p">(</span><span class="s2">&quot;yolov8n-obb.pt&quot;</span><span class="p">)</span>
+</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>
+</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="n">result</span> <span class="o">=</span> <span class="n">model</span><span class="p">(</span><span class="n">image</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="o">.</span><span class="n">from_ultralytics</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
+</span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>
+</span><span id="__span-6-11"><a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a><span class="n">oriented_box_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">OrientedBoxAnnotator</span><span class="p">()</span>
+</span><span id="__span-6-12"><a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a><span class="n">annotated_frame</span> <span class="o">=</span> <span class="n">oriented_box_annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span>
+</span><span id="__span-6-13"><a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a>    <span class="n">scene</span><span class="o">=</span><span class="n">image</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">detections</span><span class="o">=</span><span class="n">detections</span>
+</span><span id="__span-6-14"><a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a><span class="p">)</span>
+</span></code></pre></div></li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.18.0/draw/color/#supervision.draw.color.ColorPalette.from_matplotlib"><code>sv.ColorPalette.from_matplotlib</code></a> allowing users to create a <code>sv.ColorPalette</code> instance from a Matplotlib color palette. (<a href="https://github.com/roboflow/supervision/pull/769">#769</a>)
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">sv</span><span class="o">.</span><span class="n">ColorPalette</span><span class="o">.</span><span class="n">from_matplotlib</span><span class="p">(</span><span class="s2">&quot;viridis&quot;</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="c1"># ColorPalette(colors=[Color(r=68, g=1, b=84), Color(r=59, g=82, b=139), ...])</span>
+</span></code></pre></div></li>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.18.0/draw/color/#color"><code>sv.Color</code></a>'s and <a href="https://supervision.roboflow.com/0.18.0/draw/color/#colorpalette"><code>sv.ColorPalette</code></a>'s method of accessing predefined colors, transitioning from a function-based approach (<code>sv.Color.red()</code>) to a property-based method (<code>sv.Color.RED</code>). (<a href="https://github.com/roboflow/supervision/pull/756">#756</a>)</li>
+</ul>
+<div class="admonition failure">
+<p class="admonition-title">Deprecated</p>
+<p><code>sv.ColorPalette.default()</code> is deprecated and will be removed in <code>supervision-0.22.0</code>. Use <code>sv.ColorPalette.DEFAULT</code> instead.</p>
+</div>
+<ul>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.18.0/draw/color/#colorpalette"><code>sv.ColorPalette.DEFAULT</code></a> value, giving users a more extensive set of annotation colors. (<a href="https://github.com/roboflow/supervision/pull/769">#769</a>)</li>
+</ul>
+<h3 id="0170">0.17.0<a class="headerlink" href="#0170" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.17.0/annotators/#supervision.annotators.core.PixelateAnnotator"><code>sv.PixelateAnnotator</code></a> allowing to pixelate objects on images and videos. (<a href="https://github.com/roboflow/supervision/pull/633">#633</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.17.0/annotators/#supervision.annotators.core.TriangleAnnotator"><code>sv.TriangleAnnotator</code></a> allowing to annotate images and videos with triangle markers. (<a href="https://github.com/roboflow/supervision/pull/652">#652</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.17.0/annotators/#supervision.annotators.core.PolygonAnnotator"><code>sv.PolygonAnnotator</code></a> allowing to annotate images and videos with segmentation mask outline. (<a href="https://github.com/roboflow/supervision/pull/602">#602</a>)
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">image</span> <span class="o">=</span> <span class="o">...</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">(</span><span class="o">...</span><span class="p">)</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="n">polygon_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">PolygonAnnotator</span><span class="p">()</span>
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="n">annotated_frame</span> <span class="o">=</span> <span class="n">polygon_annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">scene</span><span class="o">=</span><span class="n">image</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">detections</span><span class="o">=</span><span class="n">detections</span><span class="p">)</span>
+</span></code></pre></div></li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.17.0/geometry/core/#position"><code>Position.CENTER_OF_MASS</code></a> allowing to place labels in center of mass of segmentation masks. (<a href="https://github.com/roboflow/supervision/pull/605">#605</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.17.0/draw/utils/#supervision.draw.utils.calculate_dynamic_text_scale"><code>sv.calculate_dynamic_text_scale</code></a> and <a href="https://supervision.roboflow.com/0.17.0/draw/utils/#supervision.draw.utils.calculate_dynamic_line_thickness"><code>sv.calculate_dynamic_line_thickness</code></a> allowing text scale and line thickness to match image resolution. (<a href="https://github.com/roboflow/supervision/pull/637">#637</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.17.0/draw/color/#supervision.draw.color.Color.as_hex"><code>sv.Color.as_hex</code></a> allowing to extract color value in HEX format. (<a href="https://github.com/roboflow/supervision/pull/620">#620</a>)</li>
+<li><strong>Changed</strong>: <code>sv.BoxMaskAnnotator</code> renaming it to <a href="https://supervision.roboflow.com/0.17.0/annotators/#supervision.annotators.core.ColorAnnotator"><code>sv.ColorAnnotator</code></a>. (<a href="https://github.com/roboflow/supervision/pull/646">#646</a>)</li>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.17.0/annotators/#supervision.annotators.core.MaskAnnotator"><code>sv.MaskAnnotator</code></a> to make it <strong>5x faster</strong>. (<a href="https://github.com/roboflow/supervision/pull/606">#606</a>)</li>
+<li><strong>Fixed</strong>: <a href="https://supervision.roboflow.com/0.17.0/annotators/#supervision.annotators.core.BlurAnnotator"><code>sv.BlurAnnotator</code></a> to trim negative coordinates before bluring detections. (<a href="https://github.com/roboflow/supervision/pull/555">#555</a>)</li>
+<li><strong>Fixed</strong>: <a href="https://supervision.roboflow.com/0.17.0/annotators/#supervision.annotators.core.TraceAnnotator"><code>sv.TraceAnnotator</code></a> to respect trace position. (<a href="https://github.com/roboflow/supervision/pull/511">#511</a>)</li>
+</ul>
+<h3 id="0160">0.16.0<a class="headerlink" href="#0160" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.16.0/annotators/#supervision.annotators.core.BoxMaskAnnotator"><code>sv.BoxMaskAnnotator</code></a> allowing to annotate images and videos with mox masks. (<a href="https://github.com/roboflow/supervision/pull/422">#422</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.16.0/annotators/#supervision.annotators.core.HaloAnnotator"><code>sv.HaloAnnotator</code></a> allowing to annotate images and videos with halo effect. (<a href="https://github.com/roboflow/supervision/pull/433">#433</a>)
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">image</span> <span class="o">=</span> <span class="o">...</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">(</span><span class="o">...</span><span class="p">)</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="n">halo_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">HaloAnnotator</span><span class="p">()</span>
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="n">annotated_frame</span> <span class="o">=</span> <span class="n">halo_annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">scene</span><span class="o">=</span><span class="n">image</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">detections</span><span class="o">=</span><span class="n">detections</span><span class="p">)</span>
+</span></code></pre></div></li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.16.0/annotators/#supervision.annotators.core.HeatMapAnnotator"><code>sv.HeatMapAnnotator</code></a> allowing to annotate videos with heat maps. (<a href="https://github.com/roboflow/supervision/pull/466">#466</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.16.0/annotators/#supervision.annotators.core.DotAnnotator"><code>sv.DotAnnotator</code></a> allowing to annotate images and videos with dots. (<a href="https://github.com/roboflow/supervision/pull/492">#492</a>)</li>
+<li><strong>Added</strong>: 🤗 Hugging Face Annotators space. (<a href="https://github.com/roboflow/supervision/pull/454">#454</a>)</li>
+<li><strong>Changed</strong>: Annotator argument name from <code>color_map: str</code> to <code>color_lookup: ColorLookup</code> enum to increase type safety. (<a href="https://github.com/roboflow/supervision/pull/465">#465</a>)</li>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.16.0/annotators/#supervision.annotators.core.MaskAnnotator"><code>sv.MaskAnnotator</code></a> allowing 2x faster annotation. (<a href="https://github.com/roboflow/supervision/pull/426">#426</a>)</li>
+</ul>
+<h3 id="0150">0.15.0<a class="headerlink" href="#0150" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.15.0/annotators/#supervision.annotators.core.BoundingBoxAnnotator"><code>sv.BoundingBoxAnnotator</code></a> allowing to annotate images and videos with bounding boxes. (<a href="https://github.com/roboflow/supervision/pull/170">#170</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.15.0/annotators/#supervision.annotators.core.BoxCornerAnnotator"><code>sv.BoxCornerAnnotator</code></a> allowing to annotate images and videos with just bounding box corners. (<a href="https://github.com/roboflow/supervision/pull/170">#170</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.15.0/annotators/#supervision.annotators.core.MaskAnnotator"><code>sv.MaskAnnotator</code></a> allowing to annotate images and videos with segmentation masks. (<a href="https://github.com/roboflow/supervision/pull/170">#170</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.15.0/annotators/#supervision.annotators.core.EllipseAnnotator"><code>sv.EllipseAnnotator</code></a> allowing to annotate images and videos with ellipses (sports game style). (<a href="https://github.com/roboflow/supervision/pull/170">#170</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.15.0/annotators/#supervision.annotators.core.CircleAnnotator"><code>sv.CircleAnnotator</code></a> allowing to annotate images and videos with circles. (<a href="https://github.com/roboflow/supervision/pull/386">#386</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.15.0/annotators/#supervision.annotators.core.TraceAnnotator"><code>sv.TraceAnnotator</code></a> allowing to draw path of moving objects on videos. (<a href="https://github.com/roboflow/supervision/pull/354">#354</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.15.0/annotators/#supervision.annotators.core.BlurAnnotator"><code>sv.BlurAnnotator</code></a> allowing to blur objects on images and videos. (<a href="https://github.com/roboflow/supervision/pull/405">#405</a>)</li>
+</ul>
+<h3 id="050">0.5.0<a class="headerlink" href="#050" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <code>MaskAnnotator</code> to allow easy <code>Detections.mask</code> annotation. (<a href="https://github.com/roboflow/supervision/pull/58">#58</a>)</li>
+</ul>
+
+
+
+
+
+
+
+  
+    
+  
+  
+    
+  
+
+
+  <aside class="md-source-file">
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Last update">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 09:34:20 UTC">December 10, 2026</span>
+  </span>
+
+    
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Created">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.47 15.08 11 13V7h1.5v5.25l3.08 1.83c-.41.28-.79.62-1.11 1m-1.39 4.84c-.36.05-.71.08-1.08.08-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8c0 .37-.03.72-.08 1.08.69.1 1.33.32 1.92.64.1-.56.16-1.13.16-1.72 0-5.5-4.5-10-10-10S2 6.5 2 12s4.47 10 10 10c.59 0 1.16-.06 1.72-.16-.32-.59-.54-1.23-.64-1.92M18 15v3h-3v2h3v3h2v-3h3v-2h-3v-3z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 21:56:30 UTC">December 6, 2026</span>
+  </span>
+
+    
+    
+    
+      
+  <span class="md-source-file__fact">
+    
+      
+  <span class="md-icon" title="Contributors">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2A10 10 0 0 0 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33s1.71.11 2.5.33c1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0 0 12 2"/></svg>
+  </span>
+  <span>GitHub</span>
+
+    
+    <nav>
+      
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+          
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+        </a>
+      
+        <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
+          
+          <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
+        </a>
+      
+        <a href="https://github.com/claude%5Bbot%5D" class="md-author" title="@claude[bot]">
+          
+          <img src="https://avatars.githubusercontent.com/in/1236702?v=4&size=72" alt="GitHub user">
+        </a>
+      
+        <a href="https://github.com/codex" class="md-author" title="@codex">
+          
+          <img src="https://avatars.githubusercontent.com/u/267193182?u=8d933ea4ecf726d71bfa940532b8cf8f04ee0ab3&v=4&size=72" alt="Codex">
+        </a>
+      
+      
+      
+        
+          <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog/annotators.md" class="md-author md-author--more">
+            +1
+          </a>
+        
+      
+    </nav>
+  </span>
+
+    
+  </aside>
+
+
+  
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Roboflow 2026. All rights reserved.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/roboflow" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://pypi.org/project/supervision" target="_blank" rel="noopener" title="pypi.org" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://www.youtube.com/roboflow" target="_blank" rel="noopener" title="www.youtube.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M549.7 124.1c-6.2-23.7-24.8-42.3-48.3-48.6C458.9 64 288.1 64 288.1 64S117.3 64 74.7 75.5c-23.5 6.3-42 24.9-48.3 48.6C15 167 15 256.4 15 256.4s0 89.4 11.4 132.3c6.3 23.6 24.8 41.5 48.3 47.8C117.3 448 288.1 448 288.1 448s170.8 0 213.4-11.5c23.5-6.3 42-24.2 48.3-47.8 11.4-42.9 11.4-132.3 11.4-132.3s0-89.4-11.4-132.3zM232.2 337.6V175.2l142.7 81.2z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://twitter.com/roboflow" target="_blank" rel="noopener" title="twitter.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M357.2 48h70.6L273.6 224.2 455 464H313L201.7 318.6 74.5 464H3.8l164.9-188.5L-5.2 48h145.6l100.5 132.9zm-24.8 373.8h39.1L119.1 88h-42z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://discord.gg/GbfgXGJ8Bk" target="_blank" rel="noopener" title="discord.gg" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M492.5 69.8c-.2-.3-.4-.6-.8-.7-38.1-17.5-78.4-30-119.7-37.1-.4-.1-.8 0-1.1.1s-.6.4-.8.8c-5.5 9.9-10.5 20.2-14.9 30.6-44.6-6.8-89.9-6.8-134.4 0-4.5-10.5-9.5-20.7-15.1-30.6-.2-.3-.5-.6-.8-.8s-.7-.2-1.1-.2C162.5 39 122.2 51.5 84.1 69c-.3.1-.6.4-.8.7C7.1 183.5-13.8 294.6-3.6 404.2c0 .3.1.5.2.8s.3.4.5.6c44.4 32.9 94 58 146.8 74.2.4.1.8.1 1.1 0s.7-.4.9-.7c11.3-15.4 21.4-31.8 30-48.8.1-.2.2-.5.2-.8s0-.5-.1-.8-.2-.5-.4-.6-.4-.3-.7-.4c-15.8-6.1-31.2-13.4-45.9-21.9-.3-.2-.5-.4-.7-.6s-.3-.6-.3-.9 0-.6.2-.9.3-.5.6-.7c3.1-2.3 6.2-4.7 9.1-7.1.3-.2.6-.4.9-.4s.7 0 1 .1c96.2 43.9 200.4 43.9 295.5 0 .3-.1.7-.2 1-.2s.7.2.9.4c2.9 2.4 6 4.9 9.1 7.2.2.2.4.4.6.7s.2.6.2.9-.1.6-.3.9-.4.5-.6.6c-14.7 8.6-30 15.9-45.9 21.8-.2.1-.5.2-.7.4s-.3.4-.4.7-.1.5-.1.8.1.5.2.8c8.8 17 18.8 33.3 30 48.8.2.3.6.6.9.7s.8.1 1.1 0c52.9-16.2 102.6-41.3 147.1-74.2.2-.2.4-.4.5-.6s.2-.5.2-.8c12.3-126.8-20.5-236.9-86.9-334.5zm-302 267.7c-29 0-52.8-26.6-52.8-59.2s23.4-59.2 52.8-59.2c29.7 0 53.3 26.8 52.8 59.2 0 32.7-23.4 59.2-52.8 59.2m195.4 0c-29 0-52.8-26.6-52.8-59.2s23.4-59.2 52.8-59.2c29.7 0 53.3 26.8 52.8 59.2 0 32.7-23.2 59.2-52.8 59.2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tracking", "content.code.copy", "content.action.edit", "content.tooltips", "content.code.annotate", "navigation.tabs", "navigation.tabs.sticky"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../javascripts/version-banner.js"></script>
+      
+        <script src="../../javascripts/init_kapa_widget.js"></script>
+      
+        <script src="../../javascripts/cookbooks-card.js"></script>
+      
+        <script src="../../javascripts/pycon_copy.js"></script>
+      
+        <script src="https://app.roboflow.com/scripts/utm.js"></script>
+      
+    
+  </body>
+</html>
