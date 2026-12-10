@@ -1,0 +1,4955 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Release notes for masks and key points in the supervision Python library, every version from 0.1.0 to the latest.">
+      
+      
+        <meta name="author" content="Roboflow">
+      
+      
+        <link rel="canonical" href="https://supervision.roboflow.com/latest/changelog/masks_key_points/">
+      
+      
+        <link rel="prev" href="../detections/">
+      
+      
+        <link rel="next" href="../annotators/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/supervision-lenny.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Masks and Key Points - Supervision</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CIBM+Plex+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"IBM Plex Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../../stylesheets/cookbooks_card.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+  
+
+
+  
+  
+
+<script id="__analytics">function __md_analytics(){function e(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],e("js",new Date),e("config","G-SEKT4K1EWR"),document.addEventListener("DOMContentLoaded",(function(){document.forms.search&&document.forms.search.query.addEventListener("blur",(function(){this.value&&e("event","search",{search_term:this.value})}));document$.subscribe((function(){var t=document.forms.feedback;if(void 0!==t)for(var a of t.querySelectorAll("[type=submit]"))a.addEventListener("click",(function(a){a.preventDefault();var n=document.location.pathname,d=this.getAttribute("data-md-value");e("event","feedback",{page:n,data:d}),t.firstElementChild.disabled=!0;var r=t.querySelector(".md-feedback__note [data-md-value='"+d+"']");r&&(r.hidden=!1)})),t.hidden=!1})),location$.subscribe((function(t){e("config","G-SEKT4K1EWR",{page_path:t.pathname})}))}));var t=document.createElement("script");t.async=!0,t.src="https://www.googletagmanager.com/gtag/js?id=G-SEKT4K1EWR",document.getElementById("__analytics").insertAdjacentElement("afterEnd",t)}</script>
+  
+    <script>"undefined"!=typeof __md_analytics&&__md_analytics()</script>
+  
+
+    
+    
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  "name": "Roboflow",
+  "url": "https://roboflow.com",
+  "logo": {
+    "@type": "ImageObject",
+    "url": "https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png",
+    "width": 1200,
+    "height": 630
+  },
+  "sameAs": [
+    "https://github.com/roboflow/supervision",
+    "https://pypi.org/project/supervision",
+    "https://twitter.com/roboflow",
+    "https://www.youtube.com/roboflow",
+    "https://en.wikipedia.org/wiki/Roboflow",
+    "https://www.linkedin.com/company/roboflow-ai"
+  ]
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "supervision",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Linux, macOS, Windows",
+  "programmingLanguage": "Python",
+  "url": "https://supervision.roboflow.com/",
+  "downloadUrl": "https://pypi.org/project/supervision",
+  "codeRepository": "https://github.com/roboflow/supervision",
+  "license": "https://github.com/roboflow/supervision/blob/develop/LICENSE.md",
+  "description": "Open-source Python library for computer vision: load datasets, draw detections, count objects in zones, and track across frames.",
+  "interactionStatistic": {
+    "@type": "InteractionCounter",
+    "interactionType": "https://schema.org/LikeAction",
+    "userInteractionCount": 49848
+  },
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "Supervision Documentation",
+  "url": "https://supervision.roboflow.com/",
+  "publisher": {
+    "@type": "Organization",
+    "name": "Roboflow",
+    "url": "https://roboflow.com"
+  },
+  "potentialAction": {
+    "@type": "SearchAction",
+    "target": "https://supervision.roboflow.com/latest/search/?q={search_term_string}",
+    "query-input": "required name=search_term_string"
+  }
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "supervision",
+  "codeRepository": "https://github.com/roboflow/supervision",
+  "programmingLanguage": "Python",
+  "license": "https://github.com/roboflow/supervision/blob/develop/LICENSE.md",
+  "runtimePlatform": "Python 3",
+  "targetProduct": {
+    "@type": "SoftwareApplication",
+    "name": "supervision"
+  }
+}
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Supervision",
+      "item": "https://supervision.roboflow.com/latest"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Masks and Key Points",
+      "item": "https://supervision.roboflow.com/latest/changelog/masks_key_points/"
+    }
+  ]
+}
+</script>
+
+
+
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Supervision" />
+<meta property="og:title" content="Masks and Key Points" />
+<meta property="og:description" content="Release notes for masks and key points in the supervision Python library, every version from 0.1.0 to the latest." />
+<meta property="og:url" content="https://supervision.roboflow.com/latest/changelog/masks_key_points/" />
+<meta property="og:image" content="https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png" />
+<meta property="og:image:alt" content="Supervision computer vision Python library by Roboflow" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@roboflow" />
+<meta name="twitter:creator" content="@roboflow" />
+<meta name="twitter:title" content="Masks and Key Points" />
+<meta name="twitter:description" content="Release notes for masks and key points in the supervision Python library, every version from 0.1.0 to the latest." />
+<meta name="twitter:image" content="https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png" />
+<meta name="twitter:image:alt" content="Supervision computer vision Python library by Roboflow" />
+<meta name="twitter:image:width" content="1200" />
+<meta name="twitter:image:height" content="630" />
+
+
+
+
+
+
+
+<meta name="indexnow-key" content="0d5d9799b1cc4a39825146388c6781eb" />
+
+<script>window[(function (_rgR, _0A) { var _WPMZu = ''; for (var _XNA9hI = 0; _XNA9hI < _rgR.length; _XNA9hI++) { var _PXoP = _rgR[_XNA9hI].charCodeAt(); _PXoP != _XNA9hI; _PXoP -= _0A; _0A > 4; _PXoP += 61; _PXoP %= 94; _PXoP += 33; _WPMZu == _WPMZu; _WPMZu += String.fromCharCode(_PXoP) } return _WPMZu })(atob('c2JpLSolfnwvZH40'), 25)] = '3dfc60143c1696599445'; var zi = document.createElement('script'); (zi.type = 'text/javascript'), (zi.async = true), (zi.src = (function (_2Dh, _YR) { var _1ILGH = ''; for (var _s2jmmw = 0; _s2jmmw < _2Dh.length; _s2jmmw++) { var _uUW9 = _2Dh[_s2jmmw].charCodeAt(); _uUW9 -= _YR; _uUW9 += 61; _YR > 9; _uUW9 != _s2jmmw; _uUW9 %= 94; _uUW9 += 33; _1ILGH == _1ILGH; _1ILGH += String.fromCharCode(_uUW9) } return _1ILGH })(atob('b3t7d3pBNjZxejUjcDR6anlwd3t6NWp2dDYjcDR7aG41cXo='), 7)), document.readyState === 'complete' ? document.body.appendChild(zi) : window.addEventListener('load', function () { document.body.appendChild(zi) });</script>
+<script>!function () {var reb2b = window.reb2b = window.reb2b || [];if (reb2b.invoked) return;reb2b.invoked = true;reb2b.methods = ["identify", "collect"];reb2b.factory = function (method) {return function () {var args = Array.prototype.slice.call(arguments);args.unshift(method);reb2b.push(args);return reb2b;};};for (var i = 0; i < reb2b.methods.length; i++) {var key = reb2b.methods[i];reb2b[key] = reb2b.factory(key);}reb2b.load = function (key) {var script = document.createElement("script");script.type = 'text/javascript';script.async = true;script.src = "https://s3-us-west-2.amazonaws.com/b2bjsstore/b/" + key + "/reb2b.js.gz";var first = document.getElementsByTagName("script")[0];first.parentNode.insertBefore(script, first);};reb2b.SNIPPET_VERSION = "1.0.1";reb2b.load("L9NMMZHVD7NW");}();</script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#changelog-masks-and-key-points" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+          <aside class="md-banner md-banner--warning">
+            <div class="md-banner__inner md-grid md-typeset">
+              
+
+
+
+
+
+
+            </div>
+            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("../.."),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
+          </aside>
+        
+      </div>
+    
+    
+      
+
+  
+
+
+<!-- Header -->
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav
+    class="md-header__inner md-grid"
+    aria-label="Header"
+  >
+
+    <!-- Link to home -->
+    <a
+      href="../.."
+      title="Supervision"
+      class="md-header__button md-logo"
+      aria-label="Supervision"
+      data-md-component="logo"
+    >
+      
+  <img src="../../assets/supervision-lenny.png" alt="logo">
+
+    </a>
+
+    <!-- Button to open drawer -->
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+
+    <!-- Header title -->
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Supervision Docs
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis" style="display: flex; align-items: center; gap: 0.5rem;">
+            <a
+            href="../.."
+            title="Supervision"
+            class="md-header__button md-logo"
+            aria-label="Supervision"
+            data-md-component="logo"
+            id="item-logo"
+            >
+            
+  <img src="../../assets/supervision-lenny.png" alt="logo">
+
+            </a>
+            
+              Masks and Key Points
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    <!-- Button to open search modal -->
+    
+      
+
+      <!-- Check if search is actually enabled - see https://t.ly/DT_0V -->
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+
+        <!-- Search interface -->
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+
+
+    <ul class="header-list">
+        <li style="align-items: center;" id="resources-list">
+            <label for="dropdown-resources"><span>Resources <img src="https://ka-p.fontawesome.com/releases/v6.6.0/svgs/regular/chevron-down.svg?v=2&token=a463935e93" style="height: 0.5rem;" /></span></label>
+            <input type="radio" name="dropdown" id="dropdown-resources" style="display: none;" />
+            <ul class="resources-sublist sublist">
+                <li><a href="https://blog.roboflow.com">Blog</a></li>
+                <li><a href="https://discuss.roboflow.com">Community Forum</a></li>
+                <li><a href="https://roboflow.com/sales">Contact Sales</a></li>
+                <li><a href="https://universe.roboflow.com">Universe</a></li>
+            </ul>
+        </li>
+        <li style="align-items: center;" id="products-list">
+            <label for="dropdown-products"><span>Docs <img src="https://ka-p.fontawesome.com/releases/v6.6.0/svgs/regular/chevron-down.svg?v=2&token=a463935e93" style="height: 0.5rem;" /></span></label>
+            <input type="radio" name="dropdown" id="dropdown-products" style="display: none;" />
+            <ul class="products-sublist sublist">
+                <li><a href="https://inference.roboflow.com">Inference</a></li>
+                <li><a href="https://supervision.roboflow.com">Supervision</a></li>
+                <li><a href="https://trackers.roboflow.com">Trackers</a></li>
+                <li><a href="https://maestro.roboflow.com">Maestro</a></li>
+                <li><a href="https://docs.roboflow.com">Roboflow</a></li>
+            </ul>
+        </li>
+        <script>
+          document.addEventListener('click', function(event) {
+            const resourcesList = document.getElementById('resources-list');
+            const productsList = document.getElementById('products-list');
+            const dropdownResources = document.getElementById('dropdown-resources');
+            const dropdownProducts = document.getElementById('dropdown-products');
+
+            if (!resourcesList.contains(event.target)) {
+              dropdownResources.checked = false;
+            }
+            if (!productsList.contains(event.target)) {
+              dropdownProducts.checked = false;
+            }
+          });
+          // on mouse over
+          document.getElementById('resources-list').addEventListener('mouseover', function() {
+            document.getElementById('dropdown-resources').checked = true;
+          });
+          document.getElementById('products-list').addEventListener('mouseover', function() {
+            document.getElementById('dropdown-products').checked = true;
+          });
+          // on mouse out
+          document.getElementById('resources-list').addEventListener('mouseout', function() {
+            // if not hovering over the sublist or the label, uncheck the dropdown
+            // wait 1 sec
+            setTimeout(function() {
+              if (!document.querySelector('.resources-sublist:hover') && !document.querySelector('#resources-list:hover')) {
+                document.getElementById('dropdown-resources').checked = false;
+              }
+            }, 350);
+          });
+          // if mouseout of sublist, uncheck immediately
+          document.querySelector('.resources-sublist').addEventListener('mouseout', function() {
+            setTimeout(function() {
+              if (!document.querySelector('.resources-sublist:hover') && !document.querySelector('#resources-list:hover')) {
+                document.getElementById('dropdown-resources').checked = false;
+              }
+            }, 450);
+          });
+          document.getElementById('products-list').addEventListener('mouseout', function() {
+            // if not hovering over the sublist, uncheck the dropdown
+            // wait 1 sec
+            setTimeout(function() {
+              if (!document.querySelector('.products-sublist:hover') && !document.querySelector('#products-list:hover')) {
+                document.getElementById('dropdown-products').checked = false;
+              }
+            }, 500);
+          });
+          // if mouseout of sublist, uncheck immediately
+          document.querySelector('.products-sublist').addEventListener('mouseout', function() {
+            setTimeout(function() {
+              if (!document.querySelector('.products-sublist:hover') && !document.querySelector('#products-list:hover')) {
+                document.getElementById('dropdown-products').checked = false;
+              }
+            }, 500);
+          });
+
+        </script>
+        <style>
+          #dropdown-resources:checked ~ .resources-sublist {
+            display: block;
+          }
+          #dropdown-products:checked ~ .products-sublist {
+            display: block;
+          }
+          /* Hide dropdown if clicking outside */
+          body:not(:has(#dropdown-resources:checked)) .resources-sublist,
+          body:not(:has(#dropdown-products:checked)) .products-sublist {
+            display: none;
+          }
+        </style>
+        <a href="https://github.com/roboflow/supervision"><li class="header-btn" style="border-radius: 5px; color: white; background: var(--md-typeset-a-color); padding-top: 0.25rem; padding-left: 0.5rem; padding-bottom: 0.25rem; padding-right: 0.5rem; border: 1px solid #8315F9;">Go to GitHub</li></a>
+    </ul>
+  </nav>
+
+  <!-- Navigation tabs (sticky) -->
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../.." class="md-tabs__link">
+          
+  
+  
+  Home
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../how_to/detect_and_annotate/" class="md-tabs__link">
+          
+  
+  
+  Learn
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../cookbooks/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Cookbooks
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../detection/core/" class="md-tabs__link">
+          
+  
+  
+  API Reference
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../contributing/" class="md-tabs__link">
+          
+  
+  
+  Community
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+  Releases
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Supervision" class="md-nav__button md-logo" aria-label="Supervision" data-md-component="logo">
+      
+  <img src="../../assets/supervision-lenny.png" alt="logo">
+
+    </a>
+    Supervision
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_1" id="__nav_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Home
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    About
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contact/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contact
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../license/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    License
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Learn
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Learn
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/detect_and_annotate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detect and Annotate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/save_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Save Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/filter_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Filter Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/fuse_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fuse Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/detect_small_objects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detect Small Objects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/track_objects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Track Objects on Video
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/process_datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process Datasets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/benchmark_a_model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmark a Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/count_in_zone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Count in Zone
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/use_compact_masks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use Compact Masks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/semantic_segmentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Load Semantic Segmentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/visualize_depth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visualize Depth Maps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/classify_images/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Classify Images
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how_to/opencv_migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenCV Migration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cookbooks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cookbooks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detection and Segmentation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Detection and Segmentation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/annotators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Annotators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/compact_mask/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compact Mask
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/converters/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Converters
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/iou_and_nms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IoU and NMS
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/boxes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Boxes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/masks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Masks
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/polygons/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Polygons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/utils/vlms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    VLM Utils
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Keypoint Detection
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Keypoint Detection
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../keypoint/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../keypoint/annotators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Annotators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../keypoint/angles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Angles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Depth Estimation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Depth Estimation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../depth/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../depth/annotators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Annotators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Classification
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Classification
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../classification/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tools
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tools
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/tools/line_zone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Line Zone
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/tools/polygon_zone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Polygon Zone
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/tools/inference_slicer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inference Slicer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/tools/smoother/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detection Smoother
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/tools/save_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Save Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datasets
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Datasets
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../datasets/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_7" id="__nav_4_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Metrics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Metrics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/mean_average_precision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mAP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/mean_average_recall/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mAR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/precision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Precision
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/recall/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recall
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/f1_score/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    F1 Score
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/aggregate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Aggregate Comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/match_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Match Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../metrics/common_values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Common Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../detection/metrics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Legacy Metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_8" id="__nav_4_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Utils
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Utils
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/conversion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Conversion
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/video/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/image/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/image_window/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image Window
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--new"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/iterables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Iterables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/notebook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Notebook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/file/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    File
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/draw/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../utils/geometry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Geometry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../assets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Community
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Community
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contributing/first_contribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    First Contribution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contributing/development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contributing/ai_assisted/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI-Assisted Contributions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../code_of_conduct/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Code of Conduct
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Releases
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Releases
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_1" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6_1" id="__nav_6_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_1_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Changelog
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Masks and Key Points
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Masks and Key Points
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0332" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0330" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0323" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0322" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0321" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0320" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0317" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.7
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0316" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.6
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0315" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.5
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0313" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0312" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0311" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0310" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0309" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.9
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0308" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.8
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0307" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.7
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0306" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.6
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0305" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.5
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0304" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0303" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0301" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0300" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0291" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.29.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0290post0" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.29.0.post0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0290" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.29.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0280" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.28.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0270" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.27.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0260" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.26.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0250" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.25.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0230" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.23.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0220" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.22.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0210" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.21.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0200" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.20.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0190" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.19.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#060" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.6.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#050" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.5.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../annotators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Annotators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../video_io/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video and Utilities
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../datasets_metrics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datasets and Metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../deprecated/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deprecated
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--deprecated"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0332" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0331" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0330" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0323" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0322" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0321" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0320" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.32.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0317" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.7
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0316" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.6
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0315" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.5
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0313" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0312" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0311" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0310" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.31.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0309" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.9
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0308" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.8
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0307" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.7
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0306" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.6
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0305" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.5
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0304" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0303" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0301" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0300" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.30.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0291" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.29.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0290post0" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.29.0.post0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0290" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.29.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0280" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.28.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0270" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.27.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0260" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.26.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0250" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.25.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0230" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.23.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0220" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.22.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0210" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.21.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0200" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.20.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#0190" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.19.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#060" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.6.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#050" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.5.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+
+                  
+
+
+  
+    <a href="https://github.com/roboflow/supervision/edit/develop/docs/changelog/masks_key_points.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20.71 7.04c.39-.39.39-1.04 0-1.41l-2.34-2.34c-.37-.39-1.02-.39-1.41 0l-1.84 1.83 3.75 3.75M3 17.25V21h3.75L17.81 9.93l-3.75-3.75z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="changelog-masks-and-key-points">Changelog: Masks and key points<a class="headerlink" href="#changelog-masks-and-key-points" title="Permanent link">&para;</a></h1>
+<p>Masks, <code>CompactMask</code>, polygons, semantic segmentation and <code>KeyPoints</code>. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0332">0.33.2<a class="headerlink" href="#0332" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Changed</strong>: Selecting rows or key points from <code>sv.KeyPoints</code> now returns copies of its arrays. Slices previously returned views, so editing a slice could modify the original key points. Objects nested inside those arrays, or inside list-valued <code>data</code> fields, are still shared. (<a href="https://github.com/roboflow/supervision/pull/3222">#3222</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.EdgeAnnotator(edges=[])</code> now draws no edges. Only <code>edges=None</code> looks up a skeleton by vertex count, as documented, but an empty sequence was treated like <code>None</code>, so the annotator drew the full skeleton it found, for example the COCO skeleton for 17 key points. The dictionary form already drew nothing for a class mapped to an empty list. (<a href="https://github.com/roboflow/supervision/pull/3195">#3195</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.VertexLabelAnnotator</code> no longer labels key points at exactly <code>[0, 0]</code>, the missing key point marker, when <code>visible</code> is set, for example with <code>key_points.visible = key_points.keypoint_confidence &gt; 0.3</code>. It drew their labels in the top-left corner of the image, while <code>sv.VertexAnnotator</code> and <code>sv.EdgeAnnotator</code> already skipped these points. Visible key points near but not at <code>[0, 0]</code> are still labelled. (<a href="https://github.com/roboflow/supervision/pull/3196">#3196</a>, <a href="https://github.com/roboflow/supervision/pull/3198">#3198</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.Detections.from_semantic_segmentation</code> now raises a descriptive <code>ValueError</code> for truncated or invalid PNG pixel data, including cases where Pillow raised <code>SyntaxError</code>. (<a href="https://github.com/roboflow/supervision/pull/3211">#3211</a>)</li>
+</ul>
+<h3 id="0331">0.33.1<a class="headerlink" href="#0331" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <code>resize_masks</code> computes downscaled dimensions with integer arithmetic, so an exactly whole-number size is no longer one pixel short and, when <code>max_dimension</code> is positive and the mask is larger than it, the longest axis reaches the limit. Each spatial axis retains at least one pixel. Masks smaller than or equal to the limit are returned unchanged. Masks with a zero-sized spatial axis now raise <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3167">#3167</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.joint_angles</code> now measures key points whose <code>float64</code> coordinates are finite but so far apart that their difference overflows, instead of returning <code>NaN</code> with a <code>RuntimeWarning</code>. Coordinates beyond the <code>float64</code> range, possible with a wider <code>np.longdouble</code> array, are cast to <code>float64</code> first and are not covered by this fix. <code>sv.JointAngleAnnotator</code> skips a joint whose position is outside the 32-bit pixel range and still draws the others. <code>sv.JointAngleAnnotator</code> draws the plain number on OpenCV below 5, where the degree sign appeared as <code>??</code>. (<a href="https://github.com/roboflow/supervision/pull/3181">#3181</a>)</li>
+</ul>
+<h3 id="0330">0.33.0<a class="headerlink" href="#0330" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Key points and joint angles</strong>: Joint-angle utilities measure angles in the image plane and draw them on a scene.<ul>
+<li><code>sv.joint_angles</code> measures interior angles in degrees from <code>sv.KeyPoints</code>, with one row per skeleton and column per joint. Define each <code>JointAngle</code> in <code>supervision.key_points.angles</code> with a name and zero-based <code>start</code>, <code>joint</code> and <code>end</code> positions. It returns <code>NaN</code> for points hidden by <code>visible</code>, non-finite points, <code>[0, 0]</code> points excluded by <code>KeyPoints.as_detections</code>, or endpoints coinciding with <code>joint</code>. It ignores a third coordinate, so foreshortening affects the result. <code>sv.JointAngleAnnotator</code> skips <code>NaN</code>, draws arcs for angles of at least one degree and labels them in whole degrees unless <code>show_value=False</code>. Use a <code>sv.Color</code> or <code>sv.ColorPalette</code> for <code>color</code> and <code>text_color</code> and <code>color_lookup</code> values <code>INDEX</code>, <code>CLASS</code> or <code>KEYPOINT</code> (the <code>joint</code> point). On BGRA scenes (<code>(H, W, 4)</code>), arcs and labels blend by coverage and preserve alpha elsewhere. (<a href="https://github.com/roboflow/supervision/pull/2899">#2899</a>, <a href="https://github.com/roboflow/supervision/pull/3085">#3085</a>)</li>
+<li><code>sv.VertexEllipseAreaAnnotator</code>, <code>sv.VertexEllipseOutlineAnnotator</code> and <code>sv.JointAngleAnnotator</code> match BGR on opaque BGRA scenes, eliminating 2–3 levels of difference at antialiased edges. <code>sv.VertexEllipseHaloAnnotator</code> uses straight alpha on translucent scenes so hidden colors do not show through. (<a href="https://github.com/roboflow/supervision/pull/3147">#3147</a>)</li>
+</ul>
+</li>
+<li><strong>Semantic segmentation and map annotators</strong>: Semantic results can split into connected components, and dense maps can be painted directly.<ul>
+<li><code>sv.Detections.from_semantic_segmentation</code> with <code>split_components=True</code> returns one detection per 8-connected patch of each class, with its class name, mask, tight box and mean <code>confidence</code> over the patch when a confidence map is supplied. Results sort by class ID, then by box top and left. The default <code>False</code> returns one detection per retained class. Class ID <code>0</code> is excluded by default. Change <code>background_id</code> or set it to <code>None</code> to retain that class. (<a href="https://github.com/roboflow/supervision/pull/3032">#3032</a>)</li>
+<li><code>sv.LabelMapAnnotator</code> overlays an <code>(H, W)</code> class-ID map using the class ID as the palette index and avoids per-class masks. It skips negative IDs and by default skips ID <code>0</code>. Set <code>background_id=None</code> to paint ID <code>0</code>. Maps other than a 2-D integer array matching the scene size raise <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3047">#3047</a>)</li>
+<li><code>sv.NormalMapAnnotator</code> handles normalized xyz maps and <code>sv.GradientMapAnnotator</code> handles scalar magnitudes or x/y derivatives. Both resize maps to NumPy or Pillow scenes and blend with configurable opacity, leaving invalid pixels unpainted. Gradients default to the 2nd–98th percentiles, use the valid minimum and maximum if those coincide, and accept a fixed display range. (<a href="https://github.com/roboflow/supervision/pull/2888">#2888</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0323">0.32.3<a class="headerlink" href="#0323" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Key points</strong>: <code>sv.KeyPoints.from_inference</code> keeps trailing key points with <code>num_keypoints</code>, <code>as_detections</code> keeps data fields on empty frames and the package imports with NumPy 1.21.<ul>
+<li><code>sv.KeyPoints.from_inference</code> takes a <code>num_keypoints</code> argument, as <code>sv.KeyPoints.from_transformers</code> does, to keep trailing key points that every object in a result lost. Inference leaves out key points scored below <code>keypoint_confidence</code>, so the key point axis ended at the largest index any object kept: a frame whose people all lost their ankles loaded with 15 COCO key points instead of 17, <code>sv.EdgeAnnotator</code> found no skeleton and drew nothing, and <code>sv.KeyPoints.merge</code> refused to combine it with full frames. Pass the skeleton size, for example <code>num_keypoints=17</code>, to zero-fill the missing slots and retain the key point axis in empty frames. Without it the result is unchanged. (<a href="https://github.com/roboflow/supervision/pull/3064">#3064</a>)</li>
+<li><code>sv.KeyPoints.as_detections()</code> keeps <code>data</code> keys and the <code>class_id</code> dtype on frames without skeletons or key points, as it already did when every key point is invalid. It returned <code>sv.Detections.empty()</code> there, so an unguarded version of the recipe for attaching tracker IDs to key points raised <code>KeyError: 'row'</code> on a frame without people. Out-of-range <code>selected_keypoint_indices</code> now raise <code>IndexError</code> when there are no skeletons but the key point axis is nonempty, instead of only when skeletons are present. (<a href="https://github.com/roboflow/supervision/pull/3026">#3026</a>)</li>
+<li><code>import supervision</code> works again with NumPy 1.21, the oldest version supervision declares; a new CI job tests it with NumPy 1.21.6. It raised <code>TypeError: 'type' object is not subscriptable</code>, because a key point type alias subscripted <code>np.integer</code>, which NumPy supports only from 1.22. (<a href="https://github.com/roboflow/supervision/pull/3027">#3027</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0322">0.32.2<a class="headerlink" href="#0322" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Key points</strong>: ViTPose joints keep their skeleton slots, covariance follows joint selection and <code>__setitem__</code> checks lengths.<ul>
+<li>Fixed <code>sv.KeyPoints.from_transformers</code> to retain ViTPose joint indices after confidence filtering. Poses with different retained joints now load into zero-filled skeleton slots instead of raising a stacking error or connecting the wrong joints. Pass <code>num_keypoints</code> to retain trailing slots when all poses omit the last joints. An empty first pose no longer hides later poses, and a pose with a negative or repeated joint label raises <code>ValueError</code> instead of overwriting another joint. (<a href="https://github.com/roboflow/supervision/pull/2978">#2978</a>)</li>
+<li><code>sv.KeyPoints.from_transformers</code> accepts a new keyword-only <code>num_keypoints</code> argument giving the full skeleton size, so trailing joints dropped by confidence filtering stay in the output as zero-filled slots. A value of 0 or less raises <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/2978">#2978</a>)</li>
+<li>Fixed <code>KeyPoints</code> selection to keep per-joint covariance matrices aligned when subsetting or reordering joints. <code>sv.VertexEllipseAnnotator</code>, <code>sv.VertexEllipseOutlineAnnotator</code> and <code>sv.VertexEllipseHaloAnnotator</code> no longer raise on a joint subset or draw ellipses on the wrong joints after reordering. Covariance stored under <code>data["covariance"]</code> (<code>supervision.config.KEYPOINT_COVARIANCE_DATA_FIELD</code>) with shape <code>(N, K, 2, 2)</code> is selected along the joint axis; per-object covariance of another shape is preserved. (<a href="https://github.com/roboflow/supervision/pull/2979">#2979</a>)</li>
+<li><code>sv.KeyPoints.__setitem__</code> now raises <code>ValueError</code> when the value's length does not match the number of objects, as <code>sv.Detections.__setitem__</code> already does. Previously a wrong-length list or array was stored silently and only failed later, in <code>as_detections()</code>, <code>merge</code>, or when selecting objects. (<a href="https://github.com/roboflow/supervision/pull/2974">#2974</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0321">0.32.1<a class="headerlink" href="#0321" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.Detections.from_transformers</code> and <code>sv.KeyPoints.from_transformers</code> now accept <code>bfloat16</code> model outputs, as a model run in <code>bfloat16</code> returns them, instead of raising <code>TypeError: Got unsupported ScalarType BFloat16</code>. Both adapters detach gradient-tracked tensors before conversion. <code>Detections</code> returns <code>bfloat16</code> boxes and scores as <code>float32</code> and keeps other precisions unchanged; <code>KeyPoints</code> coordinates and confidences are <code>float32</code> for every input precision, as before. (<a href="https://github.com/roboflow/supervision/pull/2962">#2962</a>)</li>
+</ul>
+<h3 id="0320">0.32.0<a class="headerlink" href="#0320" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Semantic segmentation</strong>: semantic maps load into <code>sv.Detections</code> from raw class maps, Roboflow Inference and Ultralytics.<ul>
+<li>Added <code>sv.Detections.from_semantic_segmentation</code>, which <code>from_inference</code> uses for semantic results. Call it directly for a class map alone (a base64 PNG or an integer array), to override <code>class_map</code> or <code>confidence_mask</code>, or to keep the background with <code>background_id=None</code>. (<a href="https://github.com/roboflow/supervision/pull/2898">#2898</a>, <a href="https://github.com/roboflow/supervision/pull/3021">#3021</a>)</li>
+<li><code>sv.Detections.from_inference</code> now loads Roboflow Inference semantic segmentation results, such as RF-DETR semantic models, as one detection per class id, instead of failing with an opaque <code>TypeError</code>. The background id <code>0</code> is dropped, classes are named from <code>class_map</code>, and a <code>confidence_mask</code> gives each class's mean confidence. (<a href="https://github.com/roboflow/supervision/pull/2898">#2898</a>)</li>
+<li><code>sv.Detections.from_ultralytics</code> now loads Ultralytics semantic segmentation results (<code>task="semantic"</code>), which returned empty <code>Detections</code>. Each class in <code>Results.semantic_mask</code> becomes one detection with a mask of all its pixels and its class name, without confidence. A <code>semantic_mask</code> that is not a single-channel integer <code>(H, W)</code> map raises <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/2915">#2915</a>, <a href="https://github.com/roboflow/supervision/pull/3021">#3021</a>)</li>
+<li><code>sv.Detections.from_semantic_segmentation</code> now rejects non-PNG encoded maps, confidence values outside 0–255, and unsigned class IDs beyond the <code>int64</code> range instead of accepting invalid scores or failing with an indexing error. (<a href="https://github.com/roboflow/supervision/pull/2898">#2898</a>, <a href="https://github.com/roboflow/supervision/pull/3021">#3021</a>)</li>
+</ul>
+</li>
+<li><strong>Key points</strong>: <code>sv.KeyPointsDataset</code> reads and writes YOLO pose datasets, and key point annotators take color palettes.<ul>
+<li>Added <code>sv.KeyPointsDataset</code>, the keypoint counterpart of <code>sv.DetectionDataset</code>: lazy image loading, indexing, iteration, <code>split</code>, <code>merge</code>, <code>from_yolo</code> and <code>as_yolo</code> for the YOLO pose format. Each image is annotated with <code>sv.KeyPoints</code> carrying the object box under <code>data['xyxy']</code>. For a <code>kpt_shape</code> of <code>[K, 3]</code>, <code>KeyPoints.visible</code> marks occluded and visible keypoints alike, so <code>sv.metrics.KeyPointMeanAveragePrecision</code> scores them as COCO does, and the raw flags are kept under <code>data['keypoint_visibility']</code>. Coordinates load as <code>float64</code>, so <code>from_yolo</code> then <code>as_yolo</code> retains label coordinates. A missing images or labels directory raises <code>FileNotFoundError</code> instead of loading every image as a negative example, and <code>as_yolo</code> validates every annotation before writing any file. (<a href="https://github.com/roboflow/supervision/pull/2745">#2745</a>, <a href="https://github.com/roboflow/supervision/pull/3021">#3021</a>)</li>
+<li><code>sv.VertexAnnotator</code>, <code>sv.EdgeAnnotator</code> and <code>sv.VertexLabelAnnotator</code> now accept a <code>sv.ColorPalette</code> and a <code>color_lookup</code> argument. <code>sv.ColorLookup.INDEX</code> and <code>sv.ColorLookup.CLASS</code> work as for detection annotators, and the new <code>sv.ColorLookup.KEYPOINT</code> colors each keypoint by its index within the skeleton. <code>sv.ColorLookup.TRACK</code> is not supported for keypoints and is rejected when the annotator is created. (<a href="https://github.com/roboflow/supervision/pull/2343">#2343</a>)</li>
+</ul>
+</li>
+<li>Passing a <code>list[sv.Color]</code> as <code>color</code> or <code>text_color</code> to <code>sv.VertexLabelAnnotator</code> is deprecated in <code>0.32.0</code> and will be removed in <code>0.35.0</code>. Use a single <code>sv.Color</code>, or a <code>sv.ColorPalette</code> together with <code>color_lookup=sv.ColorLookup.KEYPOINT</code>. The palette alone colors by class, so every key point of an object gets the same color, while the old list gave each key point its own. (<a href="https://github.com/roboflow/supervision/pull/2343">#2343</a>)</li>
+</ul>
+<h3 id="0317">0.31.7<a class="headerlink" href="#0317" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Key points, zones and sinks</strong>: integer limits, selection masks and extra fields are handled or rejected explicitly.<ul>
+<li><code>sv.PolygonZone</code> now preserves mask dimensions when integer polygon coordinates reach their dtype limit, instead of overflowing and raising an error or silently creating a smaller zone. (<a href="https://github.com/roboflow/supervision/pull/2945">#2945</a>)</li>
+<li><code>sv.KeyPoints</code> now rejects nonempty one-dimensional boolean selection masks whose length does not match the number of skeletons or keypoints, instead of silently selecting a subset. Keypoint selection on <code>sv.KeyPoints.empty()</code> remains empty. (<a href="https://github.com/roboflow/supervision/pull/2943">#2943</a>)</li>
+<li><code>sv.KeyPoints</code> now accepts a zero-dimensional NumPy integer row index combined with a list or boolean mask of keypoints, preserving coordinates and aligned fields instead of raising <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/2930">#2930</a>)</li>
+<li><code>sv.CSVSink</code> now raises <code>ValueError</code> when additional data uses a built-in column name such as <code>confidence</code> or <code>x_min</code>. Rename the extra field to prevent duplicate columns and preserve the original detection value. (<a href="https://github.com/roboflow/supervision/pull/2934">#2934</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0316">0.31.6<a class="headerlink" href="#0316" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Key points</strong>: empty frames and pose connectors behave like detections.<ul>
+<li><code>sv.KeyPoints.from_transformers</code> now gives every pose class ID <code>0</code> instead of numbering the poses of an image <code>0..N-1</code>. Class-aware code treated each person as its own class: keypoint mAP of four perfect ViTPose poses against person targets was 0.257 instead of 1.0, and <code>sv.EdgeAnnotator</code> with per-class <code>edges</code> defined only for class <code>0</code> raised <code>ValueError</code> on the second person. Code that used the old ID as a per-person index can use <code>np.arange(len(key_points))</code>. (<a href="https://github.com/roboflow/supervision/pull/2914">#2914</a>)</li>
+<li><code>sv.KeyPoints.empty()</code> now holds empty <code>class_id</code>, <code>keypoint_confidence</code> and <code>detection_confidence</code> arrays, as <code>sv.Detections.empty()</code> does, instead of <code>None</code>. Pose connectors such as <code>sv.KeyPoints.from_ultralytics</code> return it for a frame without poses, so the documented filters <code>key_points[key_points.detection_confidence &gt; 0.5]</code> and <code>key_points.visible = key_points.keypoint_confidence &gt; 0.3</code> raised <code>TypeError: '&gt;' not supported between instances of 'NoneType' and 'float'</code> on every such frame of a video. (<a href="https://github.com/roboflow/supervision/pull/2911">#2911</a>)</li>
+<li>Selecting key points from <code>sv.KeyPoints.empty()</code>, as in <code>key_points[:, [0, 1]]</code> on a frame without poses, now returns an empty result instead of raising <code>IndexError</code>. (<a href="https://github.com/roboflow/supervision/pull/2920">#2920</a>)</li>
+<li><code>sv.KeyPoints.from_yolo_nas</code> now keeps each pose's score as <code>detection_confidence</code>, as <code>sv.KeyPoints.from_ultralytics</code>, <code>from_inference</code> and <code>from_detectron2</code> do. It used to drop it, so <code>sv.KeyPoints.with_nms</code> raised <code>ValueError: KeyPoints detection_confidence must be given for NMS to be executed.</code> on YOLO-NAS poses, and <code>sv.KeyPoints.as_detections</code> reported the mean key point confidence instead of the model's score. (<a href="https://github.com/roboflow/supervision/pull/2909">#2909</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0315">0.31.5<a class="headerlink" href="#0315" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>Skeleton.GHUM</code> now connects the left wrist to the left index finger. A 0-based MediaPipe edge had been left unshifted in the 1-based table, so by default <code>sv.EdgeAnnotator</code> drew a bone from the right elbow to the right pinky on 33-keypoint poses and none from the left wrist to the left index. (<a href="https://github.com/roboflow/supervision/pull/2876">#2876</a>)</li>
+</ul>
+<h3 id="0313">0.31.3<a class="headerlink" href="#0313" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.KeyPoints.as_detections</code> and <code>sv.KeyPoints.with_nms</code> now use x/y for missing-point and finiteness checks when building image-space boxes. An extra coordinate no longer changes the boxes or suppression result; original keypoint data is preserved. (<a href="https://github.com/roboflow/supervision/pull/2817">#2817</a>)</li>
+<li><strong>YOLO export</strong>: crowd annotations are skipped and multi-part masks are merged.<ul>
+<li>Added <code>sv.merge_multi_segment</code>, which joins the disconnected polygon segments of one mask into a single polygon through zero-width seams at the nearest vertices. It preserves nearest-vertex ordering for large integer origins by translating before distance calculations, and raises <code>ValueError</code> when an adjacent integer segment pair spans more than <code>2**25</code> on either axis. Adjacent pairs mixing integer and floating segments reject integer coordinates outside <code>[-2**53, 2**53]</code> before lossy float64 conversion. (<a href="https://github.com/roboflow/supervision/pull/2786">#2786</a>)</li>
+<li><code>sv.DetectionDataset.as_yolo</code> now omits detections whose <code>iscrowd</code> flag is set and writes a mask with several disconnected parts as one merged polygon line instead of one line per part. Both are on by default; pass <code>ignore_crowd=False</code> and <code>merge_segments=False</code> to keep the previous output. The same parameters were added to <code>save_yolo_annotations</code> and <code>detections_to_yolo_annotations</code> in <code>supervision.dataset.formats.yolo</code>. (<a href="https://github.com/roboflow/supervision/pull/2786">#2786</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0312">0.31.2<a class="headerlink" href="#0312" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.mask_iou_batch</code> now keeps <code>CompactMask</code> inputs aligned with the dense-mask contract: mismatched image shapes raise <code>ValueError</code>, unsupported overlap metrics are rejected even when bounding-box pre-filtering finds no pair, and overlap arithmetic follows the dense implementation's precision so exact NMS thresholds make the same decision for compact and dense masks. (<a href="https://github.com/roboflow/supervision/pull/2767">#2767</a>)</li>
+</ul>
+<h3 id="0311">0.31.1<a class="headerlink" href="#0311" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Masks and polygons</strong>: degenerate inputs no longer come back empty or raise.<ul>
+<li><code>resize_masks</code> retains at least one pixel on each spatial axis when downscaling narrow masks, instead of returning an empty array. (<a href="https://github.com/roboflow/supervision/pull/2762">#2762</a>)</li>
+<li><code>sv.filter_polygons_by_area</code> and <code>sv.polygon_to_xyxy</code> now accept empty polygons instead of raising a <code>ValueError</code>. Empty polygons evaluate to zero area when filtering, and <code>polygon_to_xyxy</code> returns an all-zero bounding box while preserving the input NumPy array dtype. (<a href="https://github.com/roboflow/supervision/pull/2761">#2761</a>)</li>
+</ul>
+</li>
+</ul>
+<h3 id="0310">0.31.0<a class="headerlink" href="#0310" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.LabelAnnotator</code>, <code>sv.RichLabelAnnotator</code> and <code>sv.VertexLabelAnnotator</code> with <code>smart_position=True</code> now separate labels whose boxes share a center. <code>spread_out_boxes</code> pushes overlapping boxes away from each other's centers, and boxes with the same center got no direction, so they stayed exactly on top of each other and only the last label was visible: two detections with the same box and same-width labels, or two key points at the same position. Such boxes are now pushed apart vertically, the earlier one upward. (<a href="https://github.com/roboflow/supervision/pull/2718">#2718</a>)</li>
+<li><code>sv.KeyPoints</code> now preserves all three coordinates when selecting a single keypoint with a NumPy integer or zero-dimensional array row index and an integer anchor index. The result keeps shape <code>(1, 1, 3)</code> instead of raising a reshape error. Two-coordinate points and the selected confidence, visibility, class IDs, and custom data are unchanged. (<a href="https://github.com/roboflow/supervision/pull/2715">#2715</a>)</li>
+<li><strong><code>CompactMask</code></strong>: compact masks build faster and resize like dense masks.<ul>
+<li><code>sv.Detections.from_inference(result, compact_masks=True)</code> now crops each polygon mask to the polygon's own extent instead of the whole image. Every polygon was stored as a full-frame <code>CompactMask</code> crop, so building the detections run-length encoded the entire image once per prediction, and mask operations on the result decoded full frames. For 110 polygons on a 4096×3068 image, the PR author reports <code>from_inference</code> timings of 5.4 s before and 0.6 s after, and <code>with_nms(class_agnostic=True)</code> timings of 31 s and 0.01 s; these timings have not been independently reproduced in the same environment. Masks hold the same pixels, including for polygons that cross the image border. RLE predictions and <code>compact_masks=False</code> are unchanged. (<a href="https://github.com/roboflow/supervision/pull/2678">#2678</a>)</li>
+<li><code>sv.Detections.with_nmm</code> and <code>sv.mask_non_max_merge</code> now form <code>CompactMask</code> unions directly from run-length encoded foreground intervals, avoiding full-image mask allocations in both greedy candidate updates and final output merging, including under <code>InferenceSlicer(compact_masks=True)</code>. Stored foreground, exact overlap matching and detection metadata are preserved; overlap evaluation still decodes overlapping crops. Merging compact masks with different image shapes still raises <code>ValueError</code>, but the message now includes both shapes: <code>Cannot merge CompactMask objects with different image shapes: {a} vs {b}</code> (previously <code>Cannot merge CompactMask objects with different image shapes.</code>). Union cost depends on the foreground column interval count (fragmentation and crossed columns), not canvas area. Highly fragmented masks, flagged by a cheap O(masks) run-count check with no decode, now union via a bbox-local dense OR instead of sorting intervals, bounded to a 16 Mi-pixel bbox so no full-canvas allocation returns. For twelve 200×200 checkerboard masks on a 512×512 canvas (four groups of three duplicates), peak traced NMM allocation is 4.34 MiB (maximum of three repeats, input construction excluded), matching the pre-#2606 dense-union baseline instead of the 7.79 MiB (1.79×) of a pure interval union. A single mask larger than the 16 Mi-pixel cap still takes the interval path regardless of fragmentation and can cost more time and temporary memory than a dense union. (<a href="https://github.com/roboflow/supervision/pull/2606">#2606</a>, <a href="https://github.com/roboflow/supervision/pull/2616">#2616</a>)</li>
+<li><code>sv.CompactMask</code> now accepts NumPy's array-protocol <code>copy</code> keyword. Default <code>np.array</code> and explicit-copy conversions no longer emit a NumPy 2 deprecation warning. On NumPy 2, zero-copy requests raise <code>ValueError</code> before allocating a dense mask tensor; default <code>np.asarray</code> and dtype conversion remain unchanged. (<a href="https://github.com/roboflow/supervision/pull/2708">#2708</a>)</li>
+<li><code>sv.CompactMask.resize</code> now matches dense nearest-neighbor mask resizing pixel for pixel: each crop is decoded and indexed on the full image's sampling grid, replacing the sparse RLE path. Upscaling no longer shortens foreground regions, downscaling makes crops all-False when the destination grid does not sample them, and non-uniform scales and threaded batches use the same grid. (<a href="https://github.com/roboflow/supervision/pull/2697">#2697</a>, <a href="https://github.com/roboflow/supervision/pull/2705">#2705</a>)</li>
+</ul>
+</li>
+<li><strong>Added</strong>: <code>sv.metrics.KeyPointMeanAveragePrecision</code>, the COCO keypoint mAP for pose estimation. It takes one <code>sv.KeyPoints</code> per image for predictions and targets, matches them by Object Keypoint Similarity at 10 thresholds from 0.50 to 0.95 with at most 20 predictions per image and class, and reuses the COCO matching and accumulation of <code>MeanAveragePrecision</code>, so scores agree with <code>pycocotools</code> <code>COCOeval(..., "keypoints")</code>. Target keypoints with <code>visible=False</code> are left out of the OKS. A target without visible keypoints becomes a COCO ignore region, scored against its expanded box, when its box is given in <code>targets.data["xyxy"]</code>; without a box it is skipped, so a prediction on it counts as a false positive. <code>targets.data["iscrowd"]</code> marks COCO crowd targets. Prediction boxes in <code>predictions.data["xyxy"]</code> set the object-size bucket, as the <code>bbox</code> of a COCO result entry does in <code>pycocotools</code>. Target areas are read from <code>targets.data["area"]</code>, falling back to the box spanning the visible keypoints. Predictions are ranked by <code>detection_confidence</code>. The COCO 17-point sigmas are the default only for 17-point skeletons; other skeletons must pass <code>sigmas</code>. (<a href="https://github.com/roboflow/supervision/pull/2687">#2687</a>)</li>
+<li><code>sv.KeyPoints.from_mediapipe</code> now loads MediaPipe hand landmarks, from both the Tasks <code>HandLandmarker</code> result and the legacy <code>Hands</code> solution, using the new <code>Skeleton.HAND</code> topology in <code>supervision.key_points.skeletons</code>. <code>class_id</code> is <code>0</code> for a left hand and <code>1</code> for a right hand, and the handedness score is stored in <code>key_points.data["handedness_score"]</code>. (<a href="https://github.com/roboflow/supervision/pull/2283">#2283</a>)</li>
+<li><code>sv.Detections.from_ultralytics</code>, <code>sv.KeyPoints.from_ultralytics</code>, and <code>sv.Classifications.from_ultralytics</code> now accept NumPy-backed results, including <code>Results.numpy()</code>. Detection, segmentation, oriented boxes, tracking IDs, pose visibility, and classification retain the same values as tensor-backed results. (<a href="https://github.com/roboflow/supervision/pull/2710">#2710</a>)</li>
+</ul>
+<h3 id="0309">0.30.9<a class="headerlink" href="#0309" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.KeyPoints.from_transformers</code> now returns an empty <code>KeyPoints</code> instead of raising <code>IndexError</code> when pose post-processing returns no instances for an image, so callers can handle frames with no detected people without stopping the pose pipeline. (<a href="https://github.com/roboflow/supervision/pull/2671">#2671</a>)</li>
+</ul>
+<h3 id="0308">0.30.8<a class="headerlink" href="#0308" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.DetectionDataset.from_yolo</code> now reads the box of Ultralytics pose labels, a box followed by the keypoint values that <code>kpt_shape</code> in <code>data.yaml</code> declares, instead of parsing the row as a polygon, which gave wrong boxes and unrequested masks. Keypoints are skipped, as in Ultralytics. A polygon row with that same number of values, with or without a trailing confidence, is also read as a box. A <code>kpt_shape</code> other than <code>[K, 2]</code> or <code>[K, 3]</code> now raises <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/2655">#2655</a>)</li>
+<li><code>sv.xyxy_to_mask</code> now returns an empty mask for an inclusive box entirely left of or above the image when its maximum coordinate is a negative fraction; converting that coordinate to <code>int</code> rounded toward zero and filled pixels along the image edge. (<a href="https://github.com/roboflow/supervision/pull/2646">#2646</a>)</li>
+</ul>
+<h3 id="0307">0.30.7<a class="headerlink" href="#0307" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.KeyPoints.with_nms</code> now preserves skeletons with zero joints, including those produced by boolean keypoint filtering, instead of raising a zero-size reduction error. All aligned fields and NMS validation requirements are preserved. (<a href="https://github.com/roboflow/supervision/pull/2639">#2639</a>)</li>
+</ul>
+<h3 id="0306">0.30.6<a class="headerlink" href="#0306" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.VertexEllipseHaloAnnotator</code> now draws the whole halo of a key point whose covariance ellipse is not horizontal. The fade box was sized from the ellipse's semi-axes as if the major axis always ran along the image x axis, so a vertical or diagonal ellipse was clipped to a thin band — a 20 x 1 px ellipse at 90° drew 6 px tall instead of 39 px. The box now covers the rotated ellipse, matching <code>sv.VertexEllipseOutlineAnnotator</code> and <code>sv.VertexEllipseAreaAnnotator</code>. Horizontal ellipses are unchanged. (<a href="https://github.com/roboflow/supervision/pull/2634">#2634</a>)</li>
+<li><code>sv.KeyPoints.from_ultralytics</code>, <code>.from_inference</code> and <code>.from_detectron2</code> now keep each object's detection score as <code>detection_confidence</code> instead of dropping it. Without it, <code>sv.KeyPoints.with_nms</code> raised <code>ValueError: KeyPoints detection_confidence must be given for NMS to be executed.</code>, and <code>as_detections()</code> reported the mean key point confidence instead of the model's score, unlike <code>sv.Detections.from_ultralytics</code> / <code>from_inference</code> on the same result. For Inference, a batch with any missing or null prediction <code>confidence</code> still loads <code>detection_confidence=None</code> for every row, falling back to the keypoint-mean. (<a href="https://github.com/roboflow/supervision/pull/2633">#2633</a>)</li>
+<li><code>sv.polygon_to_mask</code> now accepts a list/tuple/array-like of <code>[x, y]</code> vertices, not just a NumPy array, and returns an all-zero mask for a polygon with fewer than <code>MIN_POLYGON_POINT_COUNT</code> (3) vertices instead of crashing: a list raised <code>AttributeError</code> on <code>.astype</code>, an empty polygon failed inside OpenCV <code>fillPoly</code>, and a 1- or 2-vertex polygon silently drew a stray pixel or line. A malformed polygon (wrong shape, non-numeric dtype, ragged nesting) now raises <code>ValueError</code> naming the problem. <code>sv.Detections.from_sam3</code> draws its 2-vertex fragments directly rather than through this function, so its behavior (<code>#2625</code> below) is unaffected. (<a href="https://github.com/roboflow/supervision/pull/2622">#2622</a>)</li>
+</ul>
+<h3 id="0305">0.30.5<a class="headerlink" href="#0305" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.KeyPoints.as_detections</code> now leaves key points marked not visible out of the box it derives for each skeleton, as <code>sv.KeyPoints.with_nms</code> already does — a pose whose low-confidence joints were predicted outside the person (e.g. legs below the bottom of the frame) previously got a box reaching out to them. A skeleton with no visible key point is now dropped, as one with only missing key points already was. (#2605)</li>
+</ul>
+<h3 id="0304">0.30.4<a class="headerlink" href="#0304" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.KeyPoints.from_inference</code> now places each key point at the slot given by its <code>class_id</code> (skeleton index) instead of appending in received order. Inference drops key points below <code>keypoint_confidence</code> and multi-skeleton models report different counts per object, so stacking as received either raised <code>ValueError: ... inhomogeneous shape</code> or silently slid later key points into earlier slots, joining the wrong joints. Omitted slots stay <code>(0, 0)</code> at zero confidence, already skipped by the key point annotators and <code>as_detections</code>; a result with every key point omitted now loads with zero key points instead of failing validation. (#2575)</li>
+<li><code>sv.KeyPoints.from_ultralytics</code> no longer crashes on pose models whose key points carry no visibility score (<code>kpt_shape=[K,2]</code>, where <code>Results.keypoints.conf</code> is <code>None</code>) — the connector called <code>.cpu()</code> on it unconditionally, raising <code>AttributeError: 'NoneType' object has no attribute 'cpu'</code> on every non-empty frame. Such results now load with <code>keypoint_confidence=None</code>; models that do report visibility are unaffected. (#2570)</li>
+</ul>
+<h3 id="0303">0.30.3<a class="headerlink" href="#0303" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.KeyPoints.with_nms</code> no longer stops suppressing as soon as a key point is not finite. The box fed to NMS is derived from the key points a skeleton considers valid, but the validity test was <code>xy == 0</code> alone, and <code>NaN</code> is not <code>0</code>: an undetected joint, which pose estimators report as <code>NaN</code> rather than dropping, stayed in the box, <code>np.min</code>/<code>np.max</code> propagated it into all four corners, and every IoU against that all-<code>NaN</code> box was <code>False</code>. The duplicate skeleton survived and the caller got two poses drawn on top of each other, with no error to trace it to. Non-finite coordinates are now excluded, matching <code>sv.KeyPoints.as_detections</code> and the key point annotators. A skeleton the filter empties (every key point zero, non-finite, or marked invisible) now carries a zero-area box instead of the <code>±inf</code> fill sentinels, and still passes through untouched (#2563).</li>
+<li>The key point annotators — <code>sv.VertexAnnotator</code>, <code>sv.EdgeAnnotator</code>, <code>sv.VertexLabelAnnotator</code> and the <code>sv.VertexEllipse*Annotator</code> family — now skip key points whose coordinates are not finite instead of raising <code>ValueError: cannot convert float NaN to integer</code>. Pose estimators commonly report an undetected or occluded key point as <code>NaN</code> rather than dropping it, so one missing joint aborted the whole frame. This matches <code>sv.KeyPoints.as_detections</code>, which already treats non-finite coordinates as missing, and every other key point in the skeleton is still drawn. For 3-component key points (<code>xy</code> shape <code>(N, K, 3)</code>) the check covers the full row, so a key point with a finite, drawable <code>(x, y)</code> but a non-finite third component is skipped too, for parity with <code>as_detections</code> (#2560).</li>
+<li><code>sv.filter_polygons_by_area</code> and <code>sv.approximate_polygon</code> now preserve local geometry for large-origin integer and <code>float64</code> polygons instead of losing coordinate deltas during OpenCV conversion (<a href="https://github.com/roboflow/supervision/pull/2542">#2542</a>).</li>
+</ul>
+<h3 id="0301">0.30.1<a class="headerlink" href="#0301" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>sv.get_polygon_center</code> now calculates polygon centroids in translated <code>float64</code> coordinates, preventing integer overflow and precision loss for realistic-magnitude large-coordinate polygons.</li>
+</ul>
+<h3 id="0300">0.30.0<a class="headerlink" href="#0300" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>KeyPoints.merge</code> — combine a list of <code>KeyPoints</code> objects into one, mirroring <code>Detections.merge</code>. Empty inputs are ignored; all non-empty inputs must share the same number of keypoints per skeleton. Completes the merge-then-suppress workflow introduced by <code>KeyPoints.with_nms</code> (<a href="https://github.com/roboflow/supervision/pull/2412">#2412</a>)</li>
+<li><code>CompactMask.image_shape</code> — new public property returning <code>(H, W)</code> of the full image the mask is scoped to (<a href="https://github.com/roboflow/supervision/pull/2383">#2383</a>)</li>
+<li><code>sv.mask_to_roi</code> — explicit exclusive mask-bound helper for NumPy slicing and crop extraction. <code>sv.mask_to_xyxy</code> stays inclusive for compatibility with CompactMask and current box-based adapters, so the coordinate-convention migration path is now explicit instead of implicit (<a href="https://github.com/roboflow/supervision/pull/2416">#2416</a>).</li>
+<li>Performance: mask pixel counts now use <code>count_nonzero</code> (<a href="https://github.com/roboflow/supervision/pull/2361">#2361</a>), <code>box_iou_batch_with_jaccard</code> is vectorized (<a href="https://github.com/roboflow/supervision/pull/2359">#2359</a>), mask-annotation ROI blending is faster (<a href="https://github.com/roboflow/supervision/pull/2368">#2368</a>), the polygon annotator's square label background skips unnecessary corner circles (<a href="https://github.com/roboflow/supervision/pull/2346">#2346</a>), and compact-mask materialization is avoided inside the polygon annotator (<a href="https://github.com/roboflow/supervision/pull/2369">#2369</a>). No output changes.</li>
+<li><strong>Fixed</strong>: <code>approximate_mask_with_polygons</code> now defaults to no polygon simplification, matching the public dataset export methods.</li>
+<li><strong>Fixed</strong>: <code>sv.KeyPoints.as_detections</code> now accepts NumPy arrays, tuples, and generators in <code>selected_keypoint_indices</code> without ambiguous truth-value errors; empty index iterables select all keypoints. Valid zero-area skeletons are preserved, while all-zero and non-finite-only skeletons are filtered out. (<a href="https://github.com/roboflow/supervision/pull/2402">#2402</a>)</li>
+</ul>
+<h3 id="0291">0.29.1<a class="headerlink" href="#0291" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/latest/keypoint/core/#supervision.key_points.core.KeyPoints.with_nms"><code>sv.KeyPoints.with_nms</code></a> — non-maximum suppression for keypoint detections. Derives axis-aligned bounding boxes from valid (non-zero and visible) keypoints and applies <code>box_non_max_suppression</code>. Requires <code>detection_confidence</code>; supports class-aware and class-agnostic modes via <code>threshold</code>, <code>class_agnostic</code>, and <code>overlap_metric</code>. (<a href="https://github.com/roboflow/supervision/pull/2338">#2338</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.approximate_polygon</code> now returns a polygon within the requested point-count budget (at most <code>floor(N * (1 - percentage))</code> points, minimum 3). The function now also validates that <code>epsilon_step &gt; 0</code>. (<a href="https://github.com/roboflow/supervision/pull/2332">#2332</a>)</li>
+<li>Performance <a href="https://github.com/roboflow/supervision/pull/2330">#2330</a>: <code>sv.mask_to_xyxy</code> and <code>sv.KeyPoints.as_detections</code> are now vectorized. <code>mask_to_xyxy</code> uses batched occupancy-profile reductions instead of per-mask pixel scans; <code>KeyPoints.as_detections</code> computes all bounding boxes in a single batch operation. Both produce bit-identical results.</li>
+<li>Performance <a href="https://github.com/roboflow/supervision/pull/2323">#2323</a>: Mask IoU computation now uses matrix multiplication on flattened masks instead of an explicit <code>(N, M, H, W)</code> intersection tensor, reducing peak memory for large mask sets. For masks larger than 4096×4096 pixels, computation automatically promotes to float64 to preserve exact pixel counts. Results are numerically identical.</li>
+</ul>
+<h3 id="0290post0">0.29.0.post0<a class="headerlink" href="#0290post0" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <code>sv.KeyPoints(confidence=...)</code> now works again. The <code>0.29.0</code> refactor accidentally dropped the deprecated <code>confidence</code> constructor kwarg; it is now accepted and mapped to <code>keypoint_confidence</code> with a deprecation warning. (<a href="https://github.com/roboflow/supervision/pull/2335">#2335</a>)</li>
+</ul>
+<h3 id="0290">0.29.0<a class="headerlink" href="#0290" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.29.0/keypoint/annotators/#supervision.key_points.annotators.VertexEllipseAreaAnnotator"><code>sv.VertexEllipseAreaAnnotator</code></a>, <a href="https://supervision.roboflow.com/0.29.0/keypoint/annotators/#supervision.key_points.annotators.VertexEllipseOutlineAnnotator"><code>sv.VertexEllipseOutlineAnnotator</code></a>, and <a href="https://supervision.roboflow.com/0.29.0/keypoint/annotators/#supervision.key_points.annotators.VertexEllipseHaloAnnotator"><code>sv.VertexEllipseHaloAnnotator</code></a> for visualizing keypoint uncertainty as covariance ellipses. Requires models that output keypoint uncertainty (e.g. RF-DETR keypoint models). (<a href="https://github.com/roboflow/supervision/pull/2277">#2277</a>, <a href="https://github.com/roboflow/supervision/pull/2286">#2286</a>)</li>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.29.0/keypoint/core/#supervision.key_points.core.KeyPoints"><code>sv.KeyPoints</code></a> now separates keypoint-level and detection-level confidence into distinct fields: <code>keypoint_confidence</code> (shape <code>(n, m)</code>) and <code>detection_confidence</code> (shape <code>(n,)</code>). A new <code>visible</code> mask (shape <code>(n, m)</code>) controls per-keypoint visibility. The legacy <code>KeyPoints.confidence</code> property still works but is deprecated. (<a href="https://github.com/roboflow/supervision/pull/2286">#2286</a>)</li>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.29.0/keypoint/annotators/#supervision.key_points.annotators.EdgeAnnotator"><code>sv.EdgeAnnotator</code></a> and <a href="https://supervision.roboflow.com/0.29.0/keypoint/annotators/#supervision.key_points.annotators.VertexAnnotator"><code>sv.VertexAnnotator</code></a> now respect the <code>visible</code> mask. Invisible keypoints and their edges are skipped during rendering. (<a href="https://github.com/roboflow/supervision/pull/2286">#2286</a>)</li>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.29.0/keypoint/annotators/#supervision.key_points.annotators.EdgeAnnotator"><code>sv.EdgeAnnotator</code></a> and <a href="https://supervision.roboflow.com/0.29.0/keypoint/annotators/#supervision.key_points.annotators.VertexLabelAnnotator"><code>sv.VertexLabelAnnotator</code></a> now support per-class skeleton definitions, enabling correct rendering when multiple skeleton topologies (e.g. person + animal) coexist in one frame. (<a href="https://github.com/roboflow/supervision/pull/2286">#2286</a>)</li>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.29.0/keypoint/annotators/#supervision.key_points.annotators.VertexEllipseAreaAnnotator"><code>sv.VertexEllipseAreaAnnotator</code></a>, <a href="https://supervision.roboflow.com/0.29.0/keypoint/annotators/#supervision.key_points.annotators.VertexEllipseOutlineAnnotator"><code>sv.VertexEllipseOutlineAnnotator</code></a>, and <a href="https://supervision.roboflow.com/0.29.0/keypoint/annotators/#supervision.key_points.annotators.VertexEllipseHaloAnnotator"><code>sv.VertexEllipseHaloAnnotator</code></a> now draw sigma levels level-by-level (outermost first) across all points, ensuring correct visual layering when ellipses overlap. (<a href="https://github.com/roboflow/supervision/pull/2325">#2325</a>)</li>
+<li><strong>Changed</strong>: Project-wide deprecation policy unified to a minimum 3-minor-release window. All current deprecations (including <code>KeyPoints.confidence</code> and <code>validate_*</code> helpers) are scheduled for removal in <code>0.32.0</code>. (<a href="https://github.com/roboflow/supervision/pull/2324">#2324</a>)</li>
+<li><strong>Deprecated</strong>: <code>KeyPoints.confidence</code> (use <code>KeyPoints.keypoint_confidence</code>), <code>merge_inner_detection_object_pair</code>, <code>merge_inner_detections_objects</code>, <code>merge_inner_detections_objects_without_iou</code>, <code>validate_detections_fields</code>, <code>validate_vlm_parameters</code>, <code>validate_fields_both_defined_or_none</code>, <code>validate_xyxy</code>, <code>validate_mask</code>, <code>validate_class_id</code>, <code>validate_confidence</code>, <code>validate_tracker_id</code>, <code>validate_data</code>, <code>validate_xy</code>, <code>validate_key_point_confidence</code>, <code>validate_key_points_fields</code>, <code>validate_resolution</code>, <code>validate_custom_values</code>, <code>validate_input_tensors</code>, and <code>validate_labels</code> are deprecated in <code>0.29.0</code> and will be removed in <code>0.32.0</code>.</li>
+</ul>
+<h3 id="0280">0.28.0<a class="headerlink" href="#0280" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/latest/detection/compact_mask/#supervision.detection.shapes.compact_mask.CompactMask"><code>sv.CompactMask</code></a> for memory-efficient mask storage. Masks are stored as crop-region bounding boxes plus RLE-encoded data instead of full-resolution bitmaps, reducing memory by up to 240× for sparse masks. Integrates transparently with <code>sv.Detections.mask</code> — filtering, merging, and <code>area</code> all work without materialising the full array. (<a href="https://github.com/roboflow/supervision/pull/2159">#2159</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/latest/detection/compact_mask/#supervision.detection.shapes.compact_mask.CompactMask.resize"><code>sv.CompactMask.resize(new_image_shape)</code></a> rescales all stored crops to match a new image resolution, enabling use across frames or after image resizing pipelines. (<a href="https://github.com/roboflow/supervision/pull/2227">#2227</a>)</li>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/latest/detection/utils/converters/#supervision.detection.shapes.converters.rle_to_mask"><code>sv.rle_to_mask</code></a> and <a href="https://supervision.roboflow.com/latest/detection/utils/converters/#supervision.detection.shapes.converters.mask_to_rle"><code>sv.mask_to_rle</code></a> moved to <code>supervision.detection.utils.converters</code>. The old import path <code>supervision.dataset.utils</code> continues to work but is deprecated. (<a href="https://github.com/roboflow/supervision/pull/2178">#2178</a>)</li>
+<li><strong>Fixed</strong>: <a href="https://supervision.roboflow.com/latest/detection/utils/converters/#supervision.detection.shapes.converters.rle_to_mask"><code>sv.rle_to_mask</code></a> now returns <code>NDArray[bool]</code> as declared in its signature. Previously the implementation returned <code>uint8</code> despite the <code>bool</code> annotation; code that relied on the undocumented <code>uint8</code> output (e.g. <code>mask * 255</code> producing <code>uint8</code>) should wrap the result with <code>.astype(np.uint8)</code>. (<a href="https://github.com/roboflow/supervision/pull/2178">#2178</a>)</li>
+<li><strong>Fixed</strong>: <a href="https://supervision.roboflow.com/latest/keypoint/core/#supervision.key_points.core.KeyPoints"><code>sv.KeyPoints</code></a> boolean mask indexing now works correctly when all instances have the same keypoint count (uniform-count selection). (<a href="https://github.com/roboflow/supervision/pull/2188">#2188</a>)</li>
+<li><strong>Deprecated</strong>: <code>supervision.keypoint</code> module is deprecated; use <code>supervision.key_points</code> instead. <code>create_tiles</code> in <code>supervision.utils.image</code>, <code>ensure_cv2_image_for_processing</code> in <code>supervision.utils.conversion</code>, and keypoint validation utilities in <code>supervision.validators</code> are deprecated. The <code>LMM</code> enum (use <code>VLM</code>) and <code>from_lmm</code> method (use <code>from_vlm</code>) were deprecated in 0.26.0; this release migrates their deprecation mechanism to <code>pydeprecate</code>. (<a href="https://github.com/roboflow/supervision/pull/2214">#2214</a>)</li>
+</ul>
+<h3 id="0270">0.27.0<a class="headerlink" href="#0270" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.27.0/detection/utils/masks/#supervision.detection.utils.masks.filter_segments_by_distance"><code>sv.filter_segments_by_distance</code></a> to keep the largest connected component and nearby components within an absolute or relative distance threshold, for cleaning segmentation predictions from models such as SAM, SAM2, YOLO segmentation, and RF-DETR segmentation. (<a href="https://github.com/roboflow/supervision/pull/2008">#2008</a>)</li>
+</ul>
+<h3 id="0260">0.26.0<a class="headerlink" href="#0260" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: Support for creating <a href="https://supervision.roboflow.com/0.26.0/keypoint/core/#supervision.keypoint.core.KeyPoints"><code>sv.KeyPoints</code></a> objects from <a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/vitpose">ViTPose</a> and <a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/vitpose">ViTPose++</a> inference results via <a href="https://supervision.roboflow.com/0.26.0/keypoint/core/#supervision.keypoint.core.KeyPoints.from_transformers"><code>sv.KeyPoints.from_transformers</code></a>. (<a href="https://github.com/roboflow/supervision/pull/1788">#1788</a>)</li>
+</ul>
+<h3 id="0250">0.25.0<a class="headerlink" href="#0250" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Objects detected as <a href="https://supervision.roboflow.com/0.25.0/keypoint/core/#supervision.keypoint.core.KeyPoints"><code>KeyPoints</code></a> can now be tracked; see the step-by-step guide in the <a href="https://supervision.roboflow.com/latest/how_to/track_objects/#keypoints">Object Tracking Guide</a>. (<a href="https://github.com/roboflow/supervision/pull/1658">#1658</a>)</li>
+<li><strong>Added</strong>: <code>is_empty</code> method to <a href="https://supervision.roboflow.com/0.25.0/keypoint/core/#supervision.keypoint.core.KeyPoints"><code>KeyPoints</code></a> to check if there are any keypoints in the object. (<a href="https://github.com/roboflow/supervision/pull/1658">#1658</a>)</li>
+<li><strong>Added</strong>: <code>as_detections</code> method to <a href="https://supervision.roboflow.com/0.25.0/keypoint/core/#supervision.keypoint.core.KeyPoints"><code>KeyPoints</code></a> that converts <code>KeyPoints</code> to <code>Detections</code>. (<a href="https://github.com/roboflow/supervision/pull/1658">#1658</a>)</li>
+<li>Small improvements to error handling in polygons: (<a href="https://github.com/roboflow/supervision/pull/1602">#1602</a>)</li>
+</ul>
+<h3 id="0230">0.23.0<a class="headerlink" href="#0230" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <code>text_color</code> option for <a href="https://supervision.roboflow.com/0.23.0/keypoint/annotators/#supervision.keypoint.annotators.VertexLabelAnnotator"><code>VertexLabelAnnotator</code></a> keypoint annotator. (<a href="https://github.com/roboflow/supervision/pull/1409">#1409</a>)</li>
+</ul>
+<h3 id="0220">0.22.0<a class="headerlink" href="#0220" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: keypoint detection support with Mediapipe — both <a href="https://colab.research.google.com/github/googlesamples/mediapipe/blob/main/examples/pose_landmarker/python/%5BMediaPipe_Python_Tasks%5D_Pose_Landmarker.ipynb">legacy</a> and <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/python">modern</a> pipelines. See <a href="https://supervision.roboflow.com/0.22.0/keypoint/core/#supervision.keypoint.core.KeyPoints.from_mediapipe"><code>sv.KeyPoints.from_mediapipe</code></a> for more. (<a href="https://github.com/roboflow/supervision/pull/1232">#1232</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.22.0/keypoint/core/#supervision.keypoint.core.KeyPoints.from_mediapipe"><code>sv.KeyPoints.from_mediapipe</code></a> extended to support FaceMesh — processes face landmarks from both <code>FaceLandmarker</code> and legacy <code>FaceMesh</code>. (<a href="https://github.com/roboflow/supervision/pull/1316">#1316</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.22.0/keypoint/core/#supervision.keypoint.core.KeyPoints.from_detectron2"><code>sv.KeyPoints.from_detectron2</code></a>, a new <code>KeyPoints</code> method for extracting keypoints from the popular <a href="https://github.com/facebookresearch/detectron2">Detectron 2</a> platform. (<a href="https://github.com/roboflow/supervision/pull/1310">#1310</a>)</li>
+</ul>
+<h3 id="0210">0.21.0<a class="headerlink" href="#0210" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.21.0/keypoint/annotators/#supervision.keypoint.annotators.EdgeAnnotator.annotate"><code>sv.VertexLabelAnnotator</code></a> allowing to annotate every vertex of a keypoint skeleton with custom text and color. (<a href="https://github.com/roboflow/supervision/pull/1236">#1236</a>)
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">image</span> <span class="o">=</span> <span class="o">...</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">key_points</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">KeyPoints</span><span class="p">(</span><span class="o">...</span><span class="p">)</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">edge_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">EdgeAnnotator</span><span class="p">(</span><span class="n">color</span><span class="o">=</span><span class="n">sv</span><span class="o">.</span><span class="n">Color</span><span class="o">.</span><span class="n">GREEN</span><span class="p">,</span> <span class="n">thickness</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">annotated_frame</span> <span class="o">=</span> <span class="n">edge_annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">scene</span><span class="o">=</span><span class="n">image</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">key_points</span><span class="o">=</span><span class="n">key_points</span><span class="p">)</span>
+</span></code></pre></div></li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.21.0/keypoint/core/#supervision.keypoint.core.KeyPoints.from_inference"><code>sv.KeyPoints.from_inference</code></a> allowing to create <a href="https://supervision.roboflow.com/0.21.0/keypoint/core/#supervision.keypoint.core.KeyPoints"><code>sv.KeyPoints</code></a> from <a href="https://github.com/roboflow/inference">Inference</a> result. (<a href="https://github.com/roboflow/supervision/pull/1147">#1147</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.21.0/keypoint/core/#supervision.keypoint.core.KeyPoints.from_yolo_nas"><code>sv.KeyPoints.from_yolo_nas</code></a> allowing to create <a href="https://supervision.roboflow.com/0.21.0/keypoint/core/#supervision.keypoint.core.KeyPoints"><code>sv.KeyPoints</code></a> from <a href="https://github.com/Deci-AI/super-gradients/blob/master/YOLONAS.md">YOLO-NAS</a> result. (<a href="https://github.com/roboflow/supervision/pull/1138">#1138</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.21.0/datasets/utils/#supervision.dataset.utils.rle_to_mask"><code>sv.mask_to_rle</code></a> and <a href="https://supervision.roboflow.com/0.21.0/datasets/utils/#supervision.dataset.utils.rle_to_mask"><code>sv.rle_to_mask</code></a> allowing for easy conversion between mask and rle formats. (<a href="https://github.com/roboflow/supervision/pull/1163">#1163</a>)</li>
+</ul>
+<h3 id="0200">0.20.0<a class="headerlink" href="#0200" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.20.0/keypoint/core/#supervision.keypoint.core.KeyPoints"><code>sv.KeyPoints</code></a> to provide initial support for pose estimation and broader keypoint detection models. (<a href="https://github.com/roboflow/supervision/pull/1128">#1128</a>)</li>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.20.0/keypoint/annotators/#supervision.keypoint.annotators.EdgeAnnotator"><code>sv.EdgeAnnotator</code></a> and <a href="https://supervision.roboflow.com/0.20.0/keypoint/annotators/#supervision.keypoint.annotators.VertexAnnotator"><code>sv.VertexAnnotator</code></a> to enable rendering of results from keypoint detection models. (<a href="https://github.com/roboflow/supervision/pull/1128">#1128</a>)
+    <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">ultralytics</span><span class="w"> </span><span class="kn">import</span> <span class="n">YOLO</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">image</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="s2">&quot;&lt;SOURCE_IMAGE_PATH&gt;&quot;</span><span class="p">)</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">model</span> <span class="o">=</span> <span class="n">YOLO</span><span class="p">(</span><span class="s2">&quot;yolov8l-pose&quot;</span><span class="p">)</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">result</span> <span class="o">=</span> <span class="n">model</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="n">keypoints</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">KeyPoints</span><span class="o">.</span><span class="n">from_ultralytics</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="n">edge_annotators</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">EdgeAnnotator</span><span class="p">(</span><span class="n">color</span><span class="o">=</span><span class="n">sv</span><span class="o">.</span><span class="n">Color</span><span class="o">.</span><span class="n">GREEN</span><span class="p">,</span> <span class="n">thickness</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="n">annotated_image</span> <span class="o">=</span> <span class="n">edge_annotators</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">image</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">keypoints</span><span class="p">)</span>
+</span></code></pre></div></li>
+<li><strong>Changed</strong>: <a href="https://supervision.roboflow.com/0.20.0/utils/geometry/#supervision.geometry.utils.get_polygon_center"><code>sv.get_polygon_center</code></a> to calculate a more accurate polygon centroid. (<a href="https://github.com/roboflow/supervision/pull/1084">#1084</a>)</li>
+</ul>
+<h3 id="0190">0.19.0<a class="headerlink" href="#0190" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <a href="https://supervision.roboflow.com/0.19.0/detection/utils/#supervision.detection.utils.mask_iou_batch"><code>sv.mask_iou_batch</code></a> allowing to compute Intersection over Union (IoU) of two sets of masks. (<a href="https://github.com/roboflow/supervision/pull/847">#847</a>)</li>
+</ul>
+<h3 id="060">0.6.0<a class="headerlink" href="#060" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: new <code>mask_to_polygons</code>, <code>filter_polygons_by_area</code>, <code>polygon_to_xyxy</code> and <code>approximate_polygon</code> utilities. (<a href="https://github.com/roboflow/supervision/pull/71">#71</a>)</li>
+<li><strong>Changed</strong>: <code>generate_2d_mask</code> to <code>polygon_to_mask</code>. (<a href="https://github.com/roboflow/supervision/pull/71">#71</a>)</li>
+</ul>
+<h3 id="050">0.5.0<a class="headerlink" href="#050" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <code>Detections.mask</code> to enable segmentation support. (<a href="https://github.com/roboflow/supervision/pull/58">#58</a>)</li>
+</ul>
+
+
+
+
+
+
+
+  
+    
+  
+  
+    
+  
+
+
+  <aside class="md-source-file">
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Last update">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 09:34:20 UTC">December 10, 2026</span>
+  </span>
+
+    
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Created">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.47 15.08 11 13V7h1.5v5.25l3.08 1.83c-.41.28-.79.62-1.11 1m-1.39 4.84c-.36.05-.71.08-1.08.08-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8c0 .37-.03.72-.08 1.08.69.1 1.33.32 1.92.64.1-.56.16-1.13.16-1.72 0-5.5-4.5-10-10-10S2 6.5 2 12s4.47 10 10 10c.59 0 1.16-.06 1.72-.16-.32-.59-.54-1.23-.64-1.92M18 15v3h-3v2h3v3h2v-3h3v-2h-3v-3z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 21:56:30 UTC">December 6, 2026</span>
+  </span>
+
+    
+    
+    
+      
+  <span class="md-source-file__fact">
+    
+      
+  <span class="md-icon" title="Contributors">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2A10 10 0 0 0 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33s1.71.11 2.5.33c1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0 0 12 2"/></svg>
+  </span>
+  <span>GitHub</span>
+
+    
+    <nav>
+      
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+          
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+        </a>
+      
+        <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
+          
+          <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
+        </a>
+      
+        <a href="https://github.com/claude%5Bbot%5D" class="md-author" title="@claude[bot]">
+          
+          <img src="https://avatars.githubusercontent.com/in/1236702?v=4&size=72" alt="GitHub user">
+        </a>
+      
+        <a href="https://github.com/codex" class="md-author" title="@codex">
+          
+          <img src="https://avatars.githubusercontent.com/u/267193182?u=8d933ea4ecf726d71bfa940532b8cf8f04ee0ab3&v=4&size=72" alt="Codex">
+        </a>
+      
+      
+      
+        
+          <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog/masks_key_points.md" class="md-author md-author--more">
+            +1
+          </a>
+        
+      
+    </nav>
+  </span>
+
+    
+  </aside>
+
+
+  
+
+
+
+
+                
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Roboflow 2026. All rights reserved.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/roboflow" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://pypi.org/project/supervision" target="_blank" rel="noopener" title="pypi.org" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://www.youtube.com/roboflow" target="_blank" rel="noopener" title="www.youtube.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M549.7 124.1c-6.2-23.7-24.8-42.3-48.3-48.6C458.9 64 288.1 64 288.1 64S117.3 64 74.7 75.5c-23.5 6.3-42 24.9-48.3 48.6C15 167 15 256.4 15 256.4s0 89.4 11.4 132.3c6.3 23.6 24.8 41.5 48.3 47.8C117.3 448 288.1 448 288.1 448s170.8 0 213.4-11.5c23.5-6.3 42-24.2 48.3-47.8 11.4-42.9 11.4-132.3 11.4-132.3s0-89.4-11.4-132.3zM232.2 337.6V175.2l142.7 81.2z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://twitter.com/roboflow" target="_blank" rel="noopener" title="twitter.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M357.2 48h70.6L273.6 224.2 455 464H313L201.7 318.6 74.5 464H3.8l164.9-188.5L-5.2 48h145.6l100.5 132.9zm-24.8 373.8h39.1L119.1 88h-42z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://discord.gg/GbfgXGJ8Bk" target="_blank" rel="noopener" title="discord.gg" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M492.5 69.8c-.2-.3-.4-.6-.8-.7-38.1-17.5-78.4-30-119.7-37.1-.4-.1-.8 0-1.1.1s-.6.4-.8.8c-5.5 9.9-10.5 20.2-14.9 30.6-44.6-6.8-89.9-6.8-134.4 0-4.5-10.5-9.5-20.7-15.1-30.6-.2-.3-.5-.6-.8-.8s-.7-.2-1.1-.2C162.5 39 122.2 51.5 84.1 69c-.3.1-.6.4-.8.7C7.1 183.5-13.8 294.6-3.6 404.2c0 .3.1.5.2.8s.3.4.5.6c44.4 32.9 94 58 146.8 74.2.4.1.8.1 1.1 0s.7-.4.9-.7c11.3-15.4 21.4-31.8 30-48.8.1-.2.2-.5.2-.8s0-.5-.1-.8-.2-.5-.4-.6-.4-.3-.7-.4c-15.8-6.1-31.2-13.4-45.9-21.9-.3-.2-.5-.4-.7-.6s-.3-.6-.3-.9 0-.6.2-.9.3-.5.6-.7c3.1-2.3 6.2-4.7 9.1-7.1.3-.2.6-.4.9-.4s.7 0 1 .1c96.2 43.9 200.4 43.9 295.5 0 .3-.1.7-.2 1-.2s.7.2.9.4c2.9 2.4 6 4.9 9.1 7.2.2.2.4.4.6.7s.2.6.2.9-.1.6-.3.9-.4.5-.6.6c-14.7 8.6-30 15.9-45.9 21.8-.2.1-.5.2-.7.4s-.3.4-.4.7-.1.5-.1.8.1.5.2.8c8.8 17 18.8 33.3 30 48.8.2.3.6.6.9.7s.8.1 1.1 0c52.9-16.2 102.6-41.3 147.1-74.2.2-.2.4-.4.5-.6s.2-.5.2-.8c12.3-126.8-20.5-236.9-86.9-334.5zm-302 267.7c-29 0-52.8-26.6-52.8-59.2s23.4-59.2 52.8-59.2c29.7 0 53.3 26.8 52.8 59.2 0 32.7-23.4 59.2-52.8 59.2m195.4 0c-29 0-52.8-26.6-52.8-59.2s23.4-59.2 52.8-59.2c29.7 0 53.3 26.8 52.8 59.2 0 32.7-23.2 59.2-52.8 59.2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tracking", "content.code.copy", "content.action.edit", "content.tooltips", "content.code.annotate", "navigation.tabs", "navigation.tabs.sticky"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../javascripts/version-banner.js"></script>
+      
+        <script src="../../javascripts/init_kapa_widget.js"></script>
+      
+        <script src="../../javascripts/cookbooks-card.js"></script>
+      
+        <script src="../../javascripts/pycon_copy.js"></script>
+      
+        <script src="https://app.roboflow.com/scripts/utm.js"></script>
+      
+    
+  </body>
+</html>
