@@ -3461,6 +3461,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0332" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0331" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4026,6 +4037,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0332" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0331" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4450,6 +4472,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-masks-and-key-points">Changelog: Masks and key points<a class="headerlink" href="#changelog-masks-and-key-points" title="Permanent link">&para;</a></h1>
 <p>Masks, <code>CompactMask</code>, polygons, semantic segmentation and <code>KeyPoints</code>. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0332">0.33.2<a class="headerlink" href="#0332" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Changed</strong>: Selecting rows or key points from <code>sv.KeyPoints</code> now returns copies of its arrays. Slices previously returned views, so editing a slice could modify the original key points. Objects nested inside those arrays, or inside list-valued <code>data</code> fields, are still shared. (<a href="https://github.com/roboflow/supervision/pull/3222">#3222</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.EdgeAnnotator(edges=[])</code> now draws no edges. Only <code>edges=None</code> looks up a skeleton by vertex count, as documented, but an empty sequence was treated like <code>None</code>, so the annotator drew the full skeleton it found, for example the COCO skeleton for 17 key points. The dictionary form already drew nothing for a class mapped to an empty list. (<a href="https://github.com/roboflow/supervision/pull/3195">#3195</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.VertexLabelAnnotator</code> no longer labels key points at exactly <code>[0, 0]</code>, the missing key point marker, when <code>visible</code> is set, for example with <code>key_points.visible = key_points.keypoint_confidence &gt; 0.3</code>. It drew their labels in the top-left corner of the image, while <code>sv.VertexAnnotator</code> and <code>sv.EdgeAnnotator</code> already skipped these points. Visible key points near but not at <code>[0, 0]</code> are still labelled. (<a href="https://github.com/roboflow/supervision/pull/3196">#3196</a>, <a href="https://github.com/roboflow/supervision/pull/3198">#3198</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.Detections.from_semantic_segmentation</code> now raises a descriptive <code>ValueError</code> for truncated or invalid PNG pixel data, including cases where Pillow raised <code>SyntaxError</code>. (<a href="https://github.com/roboflow/supervision/pull/3211">#3211</a>)</li>
+</ul>
 <h3 id="0331">0.33.1<a class="headerlink" href="#0331" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Fixed</strong>: <code>resize_masks</code> computes downscaled dimensions with integer arithmetic, so an exactly whole-number size is no longer one pixel short and, when <code>max_dimension</code> is positive and the mask is larger than it, the longest axis reaches the limit. Each spatial axis retains at least one pixel. Masks smaller than or equal to the limit are returned unchanged. Masks with a zero-sized spatial axis now raise <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3167">#3167</a>)</li>
@@ -4739,7 +4768,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 11:29:27 UTC">December 9, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 09:34:20 UTC">December 10, 2026</span>
   </span>
 
     

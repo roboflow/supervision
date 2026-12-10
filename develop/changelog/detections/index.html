@@ -3433,6 +3433,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0332" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0331" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4224,6 +4235,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0332" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0331" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4846,6 +4868,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-detections-tracking-and-zones">Changelog: Detections, tracking and zones<a class="headerlink" href="#changelog-detections-tracking-and-zones" title="Permanent link">&para;</a></h1>
 <p><code>Detections</code>, model connectors, overlap and NMS, zones, tracking, slicing and VLM parsing. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0332">0.33.2<a class="headerlink" href="#0332" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Changed</strong>: <code>sv.DetectionsSmoother</code> now validates <code>length</code> at initialization (rejecting booleans, non-integers, and values below <code>1</code> with <code>ValueError</code>) instead of silently dropping detections when <code>length=0</code> or failing lazily on the first update. Integer subclasses use their index value for the history length. <code>DetectionsSmoother.get_smoothed_detections</code> now drops <code>class_id</code> when any returned track has <code>class_id=None</code> (retaining class IDs when all tracks supply them) and keeps only <code>data</code> keys shared by all returned tracks so merging cached tracks with mismatched optional fields no longer raises <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3210">#3210</a>)</li>
+<li><strong>Changed</strong>: <code>sv.denormalize_boxes</code> now returns <code>float32</code> for <code>float16</code> input so large image dimensions can be scaled without overflowing <code>float16</code>. (<a href="https://github.com/roboflow/supervision/pull/3217">#3217</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.InferenceSlicer</code> now filters detections without <code>class_id</code>, such as <code>sv.Detections.from_easyocr</code> results, class-agnostically with <code>NON_MAX_SUPPRESSION</code> or <code>NON_MAX_MERGE</code>. For nonempty detections, both filters still require <code>confidence</code>, and nonempty slices must consistently provide or omit <code>class_id</code>. Detections with <code>class_id</code> are still filtered per class. (<a href="https://github.com/roboflow/supervision/pull/3191">#3191</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.oriented_box_iou_batch</code> and <code>sv.mask_iou_batch</code>, including with <code>sv.CompactMask</code> inputs, now accept <code>overlap_metric</code> as a case-insensitive name such as <code>"ios"</code>, as <code>sv.box_iou_batch</code> and <code>Detections.with_nms</code> already do. Before, every string, even <code>"IOS"</code>, raised <code>ValueError: overlap_metric IOS is not supported, only 'IOU' and 'IOS' are supported</code>. An unknown name now raises the same <code>ValueError</code> as in <code>sv.box_iou_batch</code>. (<a href="https://github.com/roboflow/supervision/pull/3192">#3192</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.LineZone.in_count_per_class</code>, <code>sv.LineZone.out_count_per_class</code> and <code>sv.LineZone.class_id_to_name</code> now use plain <code>int</code> keys for class IDs, as documented and as <code>sv.PolygonZone</code> already does. The count dictionaries still use <code>None</code> for detections without a class ID. Previously, class ID keys were NumPy integers, so <code>json.dumps</code> of the counts raised <code>TypeError: keys must be str, int, float, bool or None, not int64</code>. (<a href="https://github.com/roboflow/supervision/pull/3194">#3194</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.oriented_box_iou_batch</code> now computes overlap for large <code>float16</code> boxes without overflowing during coordinate subtraction. (<a href="https://github.com/roboflow/supervision/pull/3216">#3216</a>)</li>
+<li><strong>Fixed</strong>: Qwen2.5-VL and Qwen3-VL skip boxes that overflow during coordinate scaling and retain the other detections. (<a href="https://github.com/roboflow/supervision/pull/3218">#3218</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.LineZone</code> now leaves out of its crossing counts and track history detections whose <code>tracker_id</code> is not a non-negative whole number that fits <code>int64</code>, as <code>sv.PolygonZone</code> does for its track state. Previously fractional IDs such as <code>3.2</code> and <code>3.7</code> shared one track and could count a false crossing, booleans were counted, and <code>NaN</code> raised <code>ValueError</code>. <code>sv.PolygonZone</code> now also ignores masked tracker IDs. (<a href="https://github.com/roboflow/supervision/pull/3219">#3219</a>, <a href="https://github.com/roboflow/supervision/pull/3241">#3241</a>)</li>
+</ul>
 <h3 id="0331">0.33.1<a class="headerlink" href="#0331" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Deprecated</strong>: <code>sv.Detections.from_inference</code> deprecates values in native oriented-box responses that native validation rejects but <code>0.33.0</code> converted: numeric strings, booleans and non-NumPy numbers such as <code>decimal.Decimal</code> in <code>obb</code> or <code>confidence</code>, a nested <code>obb</code> such as <code>[[cx, cy, w, h, theta]]</code>, and fractional, integer-string, boolean or <code>decimal.Decimal</code> <code>tracker_id</code> values when every prediction has one. Such responses are still parsed natively, to the same values as in <code>0.33.0</code>, with fractional tracker IDs truncated, but now warn and will raise <code>ValueError</code> from <code>0.36.0</code>. Send plain numbers, a flat <code>obb</code> and integral IDs. (<a href="https://github.com/roboflow/supervision/pull/3178">#3178</a>)</li>
@@ -5805,7 +5838,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 11:29:27 UTC">December 9, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 09:34:20 UTC">December 10, 2026</span>
   </span>
 
     
