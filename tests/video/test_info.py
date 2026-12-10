@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from supervision import _cv2 as cv2
+from supervision._cv2._video import _packet_timing
 from supervision.video.frames import get_video_frames_generator
 from supervision.video.info import VideoInfo, _video_timing
 from tests.helpers import write_browser_recorded_webm
@@ -113,26 +114,67 @@ class TestVideoInfoFrameRate:
         assert count / fps == pytest.approx(1.132, abs=0.01)
 
     @pytest.mark.parametrize(
-        ("frame_count", "gap_after", "fps"),
+        ("frame_count", "gap_after", "slow_after", "fps"),
         [
-            pytest.param(4, 2, 3.534, id="four-frames-with-pause"),
-            pytest.param(4, None, 30.30, id="four-frames"),
-            pytest.param(20, None, 29.85, id="twenty-frames"),
+            pytest.param(4, 2, None, 3.534, id="four-frames-with-pause"),
+            pytest.param(4, None, None, 30.30, id="four-frames"),
+            pytest.param(20, None, None, 29.85, id="twenty-frames"),
+            pytest.param(64, None, 2, 10.32, id="sixty-four-frames-at-the-cap"),
         ],
     )
     def test_short_browser_webm_reports_its_frames(
-        self, tmp_path: Path, frame_count: int, gap_after: int | None, fps: float
+        self,
+        tmp_path: Path,
+        frame_count: int,
+        gap_after: int | None,
+        slow_after: int | None,
+        fps: float,
     ) -> None:
         """A short browser WebM reports its real frame count and timestamp rate."""
         source_path = str(tmp_path / "short.webm")
         write_browser_recorded_webm(
-            source_path, frame_count=frame_count, gap_after=gap_after
+            source_path,
+            frame_count=frame_count,
+            gap_after=gap_after,
+            slow_after=slow_after,
         )
 
         video_info = VideoInfo.from_video_path(source_path)
 
         assert video_info.total_frames == frame_count
         assert video_info.fps == pytest.approx(fps, rel=0.01)
+
+    @pytest.mark.parametrize(
+        ("frame_count", "counted"),
+        [
+            pytest.param(64, True, id="cap-counts-only-packets-with-data"),
+            pytest.param(65, False, id="over-the-cap"),
+        ],
+    )
+    def test_packet_cap_ignores_the_flush_packet(
+        self, tmp_path: Path, frame_count: int, counted: bool
+    ) -> None:
+        """The packet cap counts real packets only, not PyAV's empty flush packet."""
+        source_path = str(tmp_path / "capped.webm")
+        write_browser_recorded_webm(source_path, frame_count=frame_count)
+
+        timing = _packet_timing(source_path, max_packets=64)
+
+        assert (timing is not None and timing[1] == frame_count) == counted
+
+    def test_packet_timing_skips_other_containers(self, tmp_path: Path) -> None:
+        """Containers other than the requested formats are not demuxed."""
+        video_path = str(tmp_path / "short.mp4")
+        writer = cv2.VideoWriter(
+            video_path, cv2.VideoWriter_fourcc(*"mp4v"), 25, (64, 48)
+        )
+        for _ in range(10):
+            writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
+        writer.release()
+
+        timing = _packet_timing(video_path, container_formats=frozenset({"webm"}))
+
+        assert timing is None
 
     def test_short_constant_rate_video_keeps_metadata(self, tmp_path: Path) -> None:
         """A short video whose timestamps agree keeps the metadata values exactly."""

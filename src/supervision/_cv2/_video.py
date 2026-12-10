@@ -122,7 +122,9 @@ def _timed_frame_rate(
 
 
 def _packet_timing(
-    path: str, max_packets: int | None = None
+    path: str,
+    max_packets: int | None = None,
+    container_formats: frozenset[str] | None = None,
 ) -> tuple[float, int] | None:
     """Return the frame rate and frame count of a file's video packet timestamps.
 
@@ -130,24 +132,33 @@ def _packet_timing(
     missing container duration does not change the result and the cost does not grow
     with resolution. The rate runs to the end of the last frame (see
     :func:`~supervision._cv2._video._timed_frame_rate`). Returns `None` when fewer than
-    two timed packets are found, or when the stream holds more than `max_packets`
-    packets, timed or not.
+    two timed packets are found, when the stream holds more than `max_packets`
+    packets with data, timed or not, or when `container_formats` is given and the
+    file's container is not one of them. The cap bounds the video packets read, not
+    the file: packets of other streams before the end are still read and skipped.
     """
     import av
 
     container = av.open(path, mode="r")
     try:
+        names = set(container.format.name.split(","))
+        if container_formats is not None and not names & container_formats:
+            return None
         stream = container.streams.video[0]
         time_base = stream.time_base
         packets: list[tuple[int, int]] = []
-        for seen, packet in enumerate(container.demux(stream), start=1):
-            # Skipped packets count toward the bound too, so a stream of untimed or
-            # empty packets cannot make a capped call read the whole file.
-            if max_packets is not None and seen > max_packets:
-                return None
-            if packet.pts is None or packet.size <= 0:
+        with_data = 0
+        for packet in container.demux(stream):
+            # PyAV ends every demux with an empty flush packet, so only packets with
+            # data count toward the cap; untimed ones still count, so they cannot
+            # make a capped call read the whole stream.
+            if packet.size <= 0:
                 continue
-            packets.append((packet.pts, packet.duration or 0))
+            with_data += 1
+            if max_packets is not None and with_data > max_packets:
+                return None
+            if packet.pts is not None:
+                packets.append((packet.pts, packet.duration or 0))
     finally:
         container.close()
     if len(packets) < 2 or time_base is None:

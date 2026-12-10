@@ -23,6 +23,9 @@ _FPS_SAMPLE_INTERVALS = 30
 # FFmpeg estimates the rate of a file without one from its first frames, so a short
 # browser WebM gets a plausible but wrong rate, and Matroska stores no frame count.
 _MAX_SHORT_VIDEO_FRAMES = 2 * (_FPS_SAMPLE_INTERVALS + 2)
+# Only Matroska, and WebM built on it, stores no frame count, so only there can
+# the count of a short video be a guess from the probed rate.
+_UNCOUNTED_CONTAINER_FORMATS = frozenset({"matroska", "webm"})
 
 
 def _measure_fps(video: cv2.VideoCapture) -> float | None:
@@ -163,13 +166,17 @@ class VideoInfo:
                         total_frames = round(total_frames * measured_fps / fps)
                     fps = measured_fps
         elif 0 < total_frames <= _MAX_SHORT_VIDEO_FRAMES:
-            # Counting a short video's packets is bounded by max_packets. A count
+            # Counting a short WebM's video packets is capped at max_packets. A count
             # that differs from the metadata means its rate was estimated, so use
             # the timestamps; otherwise the metadata values are kept exactly.
             import av
 
             try:
-                timing = _packet_timing(video_path, max_packets=_MAX_SHORT_VIDEO_FRAMES)
+                timing = _packet_timing(
+                    video_path,
+                    max_packets=_MAX_SHORT_VIDEO_FRAMES,
+                    container_formats=_UNCOUNTED_CONTAINER_FORMATS,
+                )
             except (av.FFmpegError, OSError, IndexError) as exc:
                 # PyAV may fail on a file OpenCV opened; keep the metadata then.
                 logger.warning(
