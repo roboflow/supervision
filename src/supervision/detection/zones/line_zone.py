@@ -925,15 +925,26 @@ class LineZoneAnnotator:
             text, cv2.FONT_HERSHEY_SIMPLEX, self.text_scale, self.text_thickness
         )[0]
 
+        multiline = "\n" in text
+        label_dimension = 0 if multiline else label_image.shape[0]
         label_anchor = self._calculate_anchor_in_frame(
             vector=vector,
             line_angle_degrees=line_angle_degrees,
             text_width=text_width,
             text_height=text_height,
             is_in_count=is_in_count,
-            label_dimension=label_image.shape[0],
+            label_dimension=label_dimension,
             is_mapped=is_mapped,
         )
+
+        if multiline:
+            # Clamp visible pixels, not the larger transparent rotation canvas.
+            rows, columns = np.nonzero(label_image[..., 3])
+            half = label_image.shape[0] // 2
+            x, y = label_anchor[0] - half, label_anchor[1] - half
+            if rows.size and not is_mapped:
+                x, y = max(x, -int(columns.min())), max(y, -int(rows.min()))
+            label_anchor = (x, y)
 
         frame = _overlay_image(frame, label_image, label_anchor)
 
@@ -968,11 +979,18 @@ class LineZoneAnnotator:
                 Returns:
                     The label of shape (H, W, 4), in BGRA format.
         """
-        text_width, text_height = cv2.getTextSize(
+        (text_width, text_height), text_baseline = cv2.getTextSize(
             text, cv2.FONT_HERSHEY_SIMPLEX, text_scale, text_thickness
-        )[0]
+        )
 
         annotation_dim = int((max(text_width, text_height) + text_padding * 2) * 1.5)
+        if "\n" in text:
+            # The first line is centered; the last baseline can reach a rotated corner.
+            half_width = text_width / 2 + text_padding
+            half_height = text_height / 2 + text_baseline + text_padding
+            annotation_dim = max(
+                annotation_dim, 2 * math.ceil(math.hypot(half_width, half_height)) + 4
+            )
         annotation_shape = (annotation_dim, annotation_dim)
         annotation_center = Point(annotation_dim // 2, annotation_dim // 2)
 
