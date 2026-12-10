@@ -447,14 +447,44 @@ def test_select_compact_mask_slice_returns_fresh_arrays() -> None:
     assert detections.mask.offsets[0, 0] == 0
 
 
-def test_setitem_rejects_data_length_mismatch() -> None:
-    """Data assignment rejects values not aligned with detections length."""
-    detections = Detections(
-        xyxy=np.array([[0, 0, 1, 1], [2, 2, 3, 3]], dtype=np.float32)
-    )
+class TestDetectionsSetItem:
+    """Tests for assigning `data` values through `Detections.__setitem__`."""
 
-    with pytest.raises(ValueError, match=r"must be \(2,\)"):
-        detections["name"] = np.array(["cat"])
+    @staticmethod
+    def _two_detections() -> Detections:
+        """Build two detections without `data`."""
+        return Detections(xyxy=np.array([[0, 0, 1, 1], [2, 2, 3, 3]], dtype=np.float32))
+
+    def test_rejects_data_length_mismatch(self) -> None:
+        """Data assignment rejects values not aligned with detections length."""
+        detections = self._two_detections()
+
+        with pytest.raises(ValueError, match=r"must be \(2,\)"):
+            detections["name"] = np.array(["cat"])
+
+    @pytest.mark.skipif(
+        np.lib.NumpyVersion(np.__version__) < "1.24.0",
+        reason="NumPy < 1.24 builds an object array from items of different shapes",
+    )
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(
+                [np.zeros((3, 2)), np.ones((4, 2))], id="polygons-of-different-sizes"
+            ),
+            pytest.param([["cat"], ["dog", "puppy"]], id="nested-lists"),
+        ],
+    )
+    def test_keeps_list_with_items_of_different_shapes(self, value: list[Any]) -> None:
+        """A list NumPy cannot stack is stored as given, as the constructor does."""
+        detections = self._two_detections()
+
+        detections["value"] = value
+
+        stored = detections["value"]
+        assert isinstance(stored, list)
+        for stored_item, item in zip(stored, value, strict=True):
+            np.testing.assert_array_equal(stored_item, item)
 
 
 def test_get_data_returns_detection_data_value() -> None:

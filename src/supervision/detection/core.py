@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -3039,7 +3040,10 @@ class Detections:
 
         Args:
             key: The key in the data dictionary to set.
-            value: The value to set for the key.
+            value: The value to set for the key. A list is stored as an array,
+                unless NumPy cannot build one array from it, as with polygons
+                that have different vertex counts; such a list is stored as
+                given, as the constructor stores it.
 
         Example:
             ```python
@@ -3083,7 +3087,10 @@ class Detections:
             raise TypeError("Value must be a np.ndarray or a list")
 
         if isinstance(value, list):
-            value = np.array(value)
+            # NumPy 1.24+ raises for items of different shapes, such as polygons
+            # with different vertex counts; keep that list, as the constructor does.
+            with contextlib.suppress(ValueError):
+                value = np.array(value)
 
         _validate_data({key: value}, len(self))
         self.data[key] = value

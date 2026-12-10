@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
@@ -1542,7 +1543,10 @@ class KeyPoints:
                 NumPy array containing data shared across objects. Scalar arrays are
                 preserved by object selection but are not supported by
                 :meth:`~supervision.key_points.core.KeyPoints.merge`. Keypoint-aligned
-                data fields require object and keypoint dimensions.
+                data fields require object and keypoint dimensions. A list is stored
+                as an array, unless NumPy cannot build one array from it, as with
+                entries of different lengths; such a list is stored as given, as the
+                constructor stores it.
 
         Examples:
             ```python
@@ -1587,7 +1591,10 @@ class KeyPoints:
             raise TypeError("Value must be a np.ndarray or a list")
 
         if isinstance(value, list):
-            value = np.array(value)
+            # NumPy 1.24+ raises for entries of different shapes; keep that list,
+            # as the constructor does.
+            with contextlib.suppress(ValueError):
+                value = np.array(value)
 
         _validate_data({key: value}, len(self))
         self.data[key] = value

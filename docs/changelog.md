@@ -71,6 +71,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Datasets and metrics**: `sv.metrics.Precision`, `sv.metrics.Recall`, `sv.metrics.F1Score` and `sv.metrics.MeanAverageRecall` now accept an empty prediction without `class_id`, such as `sv.Detections(xyxy=np.empty((0, 4)))` for an image in which the model found nothing, and count that image's nonignored targets as missed, as `sv.metrics.MeanAveragePrecision` already does. Before, when the image had nonignored targets, `compute()` raised a `ValueError` saying that the metric requires `class_id` on both predictions and targets. Nonempty predictions without `class_id` are handled as before. ([#3225](https://github.com/roboflow/supervision/pull/3225))
 
+- **Detections**: With NumPy 1.24 or later, assigning a list to `data` through `sv.Detections.__setitem__` or `sv.KeyPoints.__setitem__`, as in `detections["polygons"] = polygons`, now stores a list that NumPy cannot build one array from, such as polygons with different vertex counts, as given, as the `sv.Detections` and `sv.KeyPoints` constructors already do. Before, the assignment raised `ValueError: setting an array element with a sequence. The requested array has an inhomogeneous shape ...`. Lists that NumPy can build one array from are still stored as arrays.
+
 ## Releases
 
 Each release links to its GitHub release page.

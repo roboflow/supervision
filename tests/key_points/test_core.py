@@ -643,6 +643,19 @@ class TestKeyPointsSetItem:
 
         np.testing.assert_array_equal(key_points.data["name"], np.asarray(value))
 
+    @pytest.mark.skipif(
+        np.lib.NumpyVersion(np.__version__) < "1.24.0",
+        reason="NumPy < 1.24 builds an object array from entries of different shapes",
+    )
+    def test_keeps_list_with_entries_of_different_shapes(self) -> None:
+        """A list NumPy cannot stack is stored as given, as the constructor does."""
+        key_points = self._two_skeletons()
+        value = [["left"], ["left", "right"]]
+
+        key_points["tags"] = value
+
+        assert key_points.data["tags"] == value
+
     @pytest.mark.parametrize(
         "value",
         [
