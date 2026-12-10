@@ -157,19 +157,22 @@ def calculate_masks_centroids(
             return cast(npt.NDArray[np.int_], np.empty((0, 2), dtype=int))
 
         centroids: npt.NDArray[np.float64] = np.zeros((n, 2), dtype=np.float64)
-        areas = masks.area
         for i in range(n):
-            total = int(areas[i])
-            if total == 0:
-                continue
-
             intervals = _rle_to_column_intervals(
                 masks._rles[i],
                 int(masks._crop_shapes[i, 0]),
                 np.zeros(2, dtype=np.int32),
             )
+            # Directly constructed RLEs can run past the crop. Drop those columns,
+            # as decoding does; interval columns are sorted, so one slice suffices.
+            crop_width = masks._crop_shapes[i, 1]
+            intervals = intervals[: np.searchsorted(intervals[:, 0], crop_width)]
             x, y_start, y_stop = intervals.astype(np.float64).T
             lengths = y_stop - y_start
+            total = lengths.sum()
+            if total == 0:
+                continue
+
             # Each interval covers full pixels: x centers are x + 0.5 and the mean
             # y center is the midpoint of the inclusive-start/exclusive-stop span.
             # Local floating-point moments avoid offset rounding and int64 overflow.
