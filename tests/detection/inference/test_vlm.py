@@ -795,6 +795,22 @@ class TestFromFlorence2Segmentation:
         _, _, masks, _ = from_florence_2(florence_result, (10, 10))
         np.testing.assert_array_equal(masks, expected_mask)
 
+    def test_rounds_sub_pixel_vertices(self) -> None:
+        """Sub-pixel vertices round to the nearest pixel in both mask and box."""
+        florence_result = {
+            "<REFERRING_EXPRESSION_SEGMENTATION>": {
+                "polygons": [[[2.4, 2.6, 7.6, 2.6, 7.6, 7.4, 2.4, 7.4]]],
+                "labels": [""],
+            }
+        }
+        expected_mask = np.zeros((1, 10, 10), dtype=bool)
+        expected_mask[0, 3:8, 2:9] = True
+
+        xyxy, _, masks, _ = from_florence_2(florence_result, (10, 10))
+
+        np.testing.assert_array_equal(xyxy, np.array([[2, 3, 8, 7]], dtype=np.float32))
+        np.testing.assert_array_equal(masks, expected_mask)
+
     def test_accepts_float_resolution(self) -> None:
         """A float `resolution_wh` is cast to int as `polygon_to_mask` does."""
         florence_result = {

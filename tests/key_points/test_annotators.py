@@ -670,6 +670,21 @@ class TestVertexEllipseHaloAnnotator:
 
 
 class TestVertexLabelAnnotator:
+    def test_label_with_line_break_draws_two_lines(self) -> None:
+        """A label with a newline draws its second line below the first."""
+        scene = np.zeros((140, 120, 3), dtype=np.uint8)
+        key_points = sv.KeyPoints(xy=np.array([[[60.0, 40.0]]], dtype=np.float32))
+        annotator = sv.VertexLabelAnnotator(
+            color=sv.Color.RED, text_color=sv.Color.WHITE, text_scale=1.0
+        )
+
+        result = annotator.annotate(
+            scene=scene.copy(), key_points=key_points, labels=["a\nb"]
+        )
+
+        ink_rows = np.flatnonzero(np.all(result == 255, axis=2).any(axis=1))
+        assert np.count_nonzero(np.diff(ink_rows) > 1) == 1
+
     def test_smart_position_draws_overlapping_labels(self) -> None:
         """Label padding preserves integer coordinates accepted by the renderer."""
         scene = np.zeros((120, 120, 3), dtype=np.uint8)

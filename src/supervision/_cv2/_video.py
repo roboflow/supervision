@@ -121,6 +121,92 @@ def _timed_frame_rate(
     return count / (span + last_duration)
 
 
+def _packet_timing(
+    path: str,
+    max_packets: int | None = None,
+    container_formats: frozenset[str] | None = None,
+) -> tuple[float, int] | None:
+    """Return the frame rate and frame count of a file's video packet timestamps.
+
+    Only the video stream is demuxed, without decoding, so a longer audio track or a
+    missing container duration does not change the result and the cost does not grow
+    with resolution. A VP8 packet whose frame header clears the show-frame bit
+    (RFC 6386, section 9.1) is decoded but never displayed, so it is not counted;
+    other codecs in these containers store one displayed frame per packet. The rate
+    runs to the end of the last frame (see
+    :func:`~supervision._cv2._video._timed_frame_rate`). Returns `None` when fewer than
+    two timed packets are found, when the stream holds more than `max_packets`
+    packets with data, timed or not, or when `container_formats` is given and the
+    file's container is not one of them. The cap bounds the video packets read, not
+    the file: packets of other streams before the end are still read and skipped.
+
+    Args:
+        path: Path of the video file.
+        max_packets: Most video packets with data to read, or `None` for no cap.
+        container_formats: FFmpeg demuxer names to scan, or `None` for any.
+
+    Returns:
+        The frame rate and the number of timed video packets, or `None`.
+
+    Example:
+        ```python
+        from supervision._cv2._video import _packet_timing
+
+        timing = _packet_timing(
+            "recording.webm",
+            max_packets=64,
+            container_formats=frozenset({"matroska", "webm"}),
+        )
+        if timing is not None:
+            fps, frame_count = timing
+        ```
+    """
+    import av
+
+    container = av.open(path, mode="r")
+    try:
+        names = set(container.format.name.split(","))
+        if container_formats is not None and not names & container_formats:
+            return None
+        stream = container.streams.video[0]
+        time_base = stream.time_base
+        is_vp8 = stream.codec_context.name == "vp8"
+        packets: list[tuple[int, int]] = []
+        with_data = 0
+        for packet in container.demux(stream):
+            # PyAV ends every demux with an empty flush packet, so only packets with
+            # data count toward the cap; untimed ones still count, so they cannot
+            # make a capped call read the whole stream.
+            if packet.size <= 0:
+                continue
+            with_data += 1
+            if max_packets is not None and with_data > max_packets:
+                return None
+            # Bit 4 of a VP8 frame tag is show_frame; a hidden frame such as an
+            # alternate reference only updates the decoder and is never displayed.
+            if is_vp8 and not memoryview(packet)[0] & 0x10:
+                continue
+            if packet.pts is not None:
+                packets.append((packet.pts, packet.duration or 0))
+    finally:
+        container.close()
+    if len(packets) < 2 or time_base is None:
+        return None
+    # Sort by presentation time: the last frame shown is the one whose duration ends
+    # the video, whatever order the packets are stored in.
+    packets.sort()
+    first_pts = packets[0][0]
+    previous_pts = packets[-2][0]
+    last_pts, last_duration = packets[-1]
+    rate = _timed_frame_rate(
+        count=len(packets),
+        span=float((last_pts - first_pts) * time_base),
+        last_interval=float((last_pts - previous_pts) * time_base),
+        last_duration=float(last_duration * time_base),
+    )
+    return (rate, len(packets)) if rate > 0 else None
+
+
 def _quarter_turns(rotation: int) -> int:
     """Return the counterclockwise quarter turns OpenCV applies for a display rotation.
 
@@ -227,36 +313,10 @@ class _VideoCapture:
 
         The rate runs to the end of the last frame, as the decoded timing the OpenCV
         path uses for a browser WebM does, so both backends report the same rate and the
-        frame count over it keeps the video's duration. Only the video stream is
-        demuxed, on a second handle, so a longer audio track or a missing container
-        duration does not change the result.
+        frame count over it keeps the video's duration.
         """
-        import av
-
-        container = av.open(str(self._source), mode="r")
-        try:
-            stream = container.streams.video[0]
-            time_base = stream.time_base
-            # Sort by presentation time: the last frame shown is the one whose
-            # duration ends the video, whatever order the packets are stored in.
-            packets = sorted(
-                (packet.pts, packet.duration or 0)
-                for packet in container.demux(stream)
-                if packet.pts is not None and packet.size > 0
-            )
-        finally:
-            container.close()
-        if len(packets) < 2:
-            return 0.0
-        first_pts = packets[0][0]
-        previous_pts = packets[-2][0]
-        last_pts, last_duration = packets[-1]
-        return _timed_frame_rate(
-            count=len(packets),
-            span=float((last_pts - first_pts) * time_base),
-            last_interval=float((last_pts - previous_pts) * time_base),
-            last_duration=float(last_duration * time_base),
-        )
+        timing = _packet_timing(str(self._source))
+        return timing[0] if timing is not None else 0.0
 
     def _rotation(self) -> int:
         """Return the stream's display rotation, decoding one frame on a second handle.
