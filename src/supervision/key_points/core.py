@@ -749,8 +749,8 @@ class KeyPoints:
         )
 
         # Only pose models populate `visibility` with a real score. Hand and face
-        # landmarks always declare the field but leave it unset, so the legacy
-        # proto2 branches below opt out of reading it.
+        # landmarks always declare the field but leave it unset, so the hand and
+        # face branches below opt out of reading it.
         read_landmark_visibility = True
 
         # Handedness lives beside the landmarks on the original result object, so it
@@ -766,8 +766,10 @@ class KeyPoints:
                 ]
         elif getattr(mediapipe_results, "face_landmarks", None) is not None:
             results = mediapipe_results.face_landmarks
+            read_landmark_visibility = False
         elif getattr(mediapipe_results, "hand_landmarks", None) is not None:
             results = mediapipe_results.hand_landmarks
+            read_landmark_visibility = False
             handedness_pairs = _tasks_api_handedness(mediapipe_results)
         elif getattr(mediapipe_results, "multi_face_landmarks", None) is not None:
             results = [
@@ -808,10 +810,11 @@ class KeyPoints:
                 ]
                 prediction_xy.append(keypoint_xy)
 
-                # The Tasks API leaves `visibility` as None when unset and the
-                # legacy proto2 solutions default it to 0.0. Neither is a real
-                # score for hand and face models, so those keypoints are reported
-                # as fully visible instead of as fabricated zero confidence.
+                # The Tasks API from MediaPipe 0.10.32 leaves `visibility` as None
+                # when unset, while earlier Tasks API releases and the legacy
+                # proto2 solutions default it to 0.0. Neither is a real score for
+                # hand and face models, so those keypoints are reported as fully
+                # visible instead of as fabricated zero confidence.
                 visibility = getattr(landmark, "visibility", None)
                 if visibility is None or not read_landmark_visibility:
                     visibility = 1.0

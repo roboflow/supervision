@@ -602,7 +602,7 @@ class _FakeMediapipeLandmarkWithoutVisibility:
 
 
 class _FakeMediapipeLandmarkWithNoneVisibility:
-    """Tasks API landmark: `visibility` is declared but left unset, so it is None."""
+    """Tasks API landmark from MediaPipe 0.10.32+: unset `visibility` is None."""
 
     def __init__(self, x: float, y: float) -> None:
         self.x = x
@@ -611,7 +611,11 @@ class _FakeMediapipeLandmarkWithNoneVisibility:
 
 
 class _FakeMediapipeLandmarkWithZeroVisibility:
-    """Legacy proto2 landmark: unset `visibility` reads back as the 0.0 default."""
+    """Landmark whose unset `visibility` reads back as the 0.0 proto2 default.
+
+    Legacy solutions return such landmarks, and so does the Tasks API up to
+    MediaPipe 0.10.26, which copied every landmark field from its proto.
+    """
 
     def __init__(self, x: float, y: float) -> None:
         self.x = x
