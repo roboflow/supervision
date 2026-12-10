@@ -31,6 +31,7 @@ from supervision.detection.shapes.converters import (
     xyxy_to_xcycarh,
     xyxy_to_xywh,
 )
+from supervision.image.ops import _true_bounds
 
 
 @pytest.mark.parametrize(
@@ -1608,12 +1609,6 @@ def test_mask_to_polygons_matches_full_frame_contours(
             id="over-half-frame",
         ),
         pytest.param(
-            _region_mask((40, 50), [(slice(0, 40), slice(10, 50))]),
-            0,
-            (40, 50),
-            id="touches-all-edges",
-        ),
-        pytest.param(
             _region_mask((40, 50), [(slice(8, 12), slice(20, 25))]),
             2001,
             (40, 50),
@@ -1637,6 +1632,38 @@ def test_mask_to_polygons_searches_padded_box(
     mask_to_polygons(mask)
 
     assert find_contours.call_args.args[0].shape == searched_shape
+
+
+@pytest.mark.usefixtures("crop_small_masks")
+def test_mask_to_polygons_skips_bounds_scan_for_mask_on_every_edge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mask touching all four edges is searched whole without the bounds scan."""
+    mask = _region_mask(
+        (40, 50),
+        [
+            (slice(0, 1), slice(0, 50)),
+            (slice(39, 40), slice(0, 50)),
+            (slice(0, 40), slice(0, 1)),
+            (slice(0, 40), slice(49, 50)),
+        ],
+    )
+    true_bounds = Mock(wraps=_true_bounds)
+    monkeypatch.setattr(
+        "supervision.detection.shapes.converters._true_bounds", true_bounds
+    )
+    expected = [
+        np.squeeze(contour, axis=1)
+        for contour in cv2.find_contours(mask.astype(np.uint8))
+        if contour.shape[0] >= MIN_POLYGON_POINT_COUNT
+    ]
+
+    result = mask_to_polygons(mask)
+
+    true_bounds.assert_not_called()
+    assert [polygon.tolist() for polygon in result] == [
+        polygon.tolist() for polygon in expected
+    ]
 
 
 @pytest.mark.usefixtures("crop_small_masks")
