@@ -289,7 +289,24 @@ class _NumpyYamlDumper(yaml.Dumper):
         return super().represent_data(data)
 
     def _represent_tagged_data(self, data: Any) -> yaml.Node:
-        """Preserve PyYAML's native tags and aliases throughout reconstruction."""
+        """Preserve PyYAML's native tags and aliases throughout reconstruction.
+
+        Args:
+            data: Object to represent using PyYAML's native rules.
+
+        Returns:
+            YAML node produced by PyYAML's native representer.
+
+        Example:
+            ```pycon
+            >>> text = yaml.dump({("cat",): ("dog",)}, Dumper=_NumpyYamlDumper)
+            >>> text.count("!!python/tuple")
+            1
+            >>> yaml.full_load(text)
+            {('cat',): ['dog']}
+
+            ```
+        """
         self._representing_tagged = True
         try:
             return super().represent_data(data)
