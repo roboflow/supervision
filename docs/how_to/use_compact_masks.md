@@ -359,7 +359,7 @@ These figures apply to the **mask handling stage**, not end-to-end pipeline FPS.
 | Mask NMS                       | 15×–369× faster                                                                | Same as IoU; dense is skipped above 1 GB, compact still runs                                              |
 | `Detections.merge`             | 49×–112,345× faster                                                            | Concatenates references, no new `(N, H, W)` array                                                         |
 | `with_offset`                  | 165×–233,361× faster                                                           | Shifts crop origins, RLE data untouched (`InferenceSlicer` stitching)                                     |
-| `sv.calculate_masks_centroids` | 5.8×–2,558× faster                                                             | Works on crops, no `np.indices((H, W))`                                                                   |
+| `sv.calculate_masks_centroids` | 5.8×–2,558× faster                                                             | Sums RLE column intervals; no crop decoded, no `np.indices((H, W))`                                       |
 | `with_nmm` memory              | ~450 MiB → under 1 MiB (4096², twelve 64² masks)                               | Union computed in crop coordinates; flat as the canvas grows                                              |
 | `from_yolo` dataset load       | ~2.4× faster, ~430 → ~167 MiB peak RSS                                         | One polygon encoded at a time                                                                             |
 
