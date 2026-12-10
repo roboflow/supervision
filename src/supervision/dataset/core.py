@@ -2017,8 +2017,8 @@ class KeyPointsDataset(BaseDataset):
 
         If the loader can confirm that different images share a nonempty
         label file, it warns and preserves the loaded keypoints for both
-        images. A shared label may go unreported if its file identity is
-        unavailable.
+        images. A shared label may go unreported if the label file status is
+        unavailable or the filesystem reports inode ``0``.
 
         Images load in sorted path order, so ``image_paths`` and seeded
         :meth:`~supervision.dataset.core.KeyPointsDataset.split` results do not
