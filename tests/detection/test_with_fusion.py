@@ -1674,6 +1674,28 @@ class TestDetectionsFuse:
         assert isinstance(names, np.ndarray)
         assert names.tolist() == ["a"]
 
+    @pytest.mark.parametrize("ragged_first", [False, True])
+    def test_mixed_ragged_metadata_preserves_selected_rows(
+        self, ragged_first: bool
+    ) -> None:
+        """Fusion keeps ragged and uniform metadata in either input order."""
+        ragged = _fusion_detections(
+            "box", [(0, 0, 10, 10), (20, 20, 30, 30)], [0.9, 0.8]
+        )
+        uniform = _fusion_detections(
+            "box", [(0, 0, 10, 10), (60, 60, 70, 70)], [0.7, 0.6]
+        )
+        ragged["tags"] = [[1], [2, 3]]
+        uniform["tags"] = [[4], [5]]
+        inputs = (ragged, uniform) if ragged_first else (uniform, ragged)
+
+        result = Detections.fuse(*inputs)
+
+        assert len(result.data["tags"]) == 3
+        np.testing.assert_array_equal(result.data["tags"][0], [1])
+        np.testing.assert_array_equal(result.data["tags"][1], [2, 3])
+        np.testing.assert_array_equal(result.data["tags"][2], [5])
+
     def test_masks_are_fused_when_every_input_has_them(self) -> None:
         """Mask detections fuse by mask overlap."""
         masks = _rect_masks((20, 20), [(0, 0, 10, 10), (2, 0, 12, 10)])
