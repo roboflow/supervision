@@ -19,6 +19,7 @@ from supervision.dataset.formats.yolo import (
     _extract_class_names,
     _image_name_to_annotation_name,
     _polygons_to_masks,
+    _read_label_file,
     _with_seg_mask,
     detections_to_yolo_annotations,
     load_yolo_annotations,
@@ -1274,6 +1275,47 @@ def _keep_label_files(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
     """Leave the label files, and what the filesystem reports for them, as written."""
 
 
+def _write_empty_label(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Write an empty label file for the `frame` stem."""
+    (labels / "frame.txt").touch()
+
+
+def _remove_label_before_open(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Write a box label for the `frame` stem that is removed right before it opens.
+
+    The removal lands after any check that the label exists, as when another process
+    deletes the label while the dataset loads.
+    """
+    label = labels / "frame.txt"
+    label.write_text(_BOX_LABEL, encoding="utf-8")
+
+    def remove_then_open(file: str, *args: Any, **kwargs: Any) -> Any:
+        """Remove the label file, then open `file` as the loader asked."""
+        if Path(file) == label:
+            label.unlink(missing_ok=True)
+        return open(file, *args, **kwargs)
+
+    monkeypatch.setattr("supervision.io.file.open", remove_then_open, raising=False)
+
+
+def _retarget_label_after_read(
+    monkeypatch: pytest.MonkeyPatch, label: Path, target: Path
+) -> None:
+    """Point the `label` link at `target` right after the YOLO loader reads it."""
+
+    def read_then_retarget(file_path: str) -> tuple[list[str], tuple[int, int] | None]:
+        """Read the label file, then retarget `label` if it was the file read."""
+        lines_and_identity = _read_label_file(file_path)
+        if Path(file_path) == label:
+            label.unlink()
+            label.symlink_to(target)
+        return lines_and_identity
+
+    monkeypatch.setattr(
+        "supervision.dataset.formats.yolo._read_label_file", read_then_retarget
+    )
+
+
 def _change_second_label_after_read(
     monkeypatch: pytest.MonkeyPatch, labels: Path, relink_to_first: bool
 ) -> None:
@@ -1473,16 +1515,52 @@ class TestSharedYoloLabels:
             dataset.annotations[str(images / "frame.png")].xyxy, [[60, 30, 140, 70]]
         )
 
-    @pytest.mark.parametrize("empty_label_file", [False, True])
-    def test_does_not_warn_without_annotations(
-        self, tmp_path: Path, recwarn: pytest.WarningsRecorder, empty_label_file: bool
+    def test_warns_for_aliases_after_first_link_is_retargeted(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        recwarn: pytest.WarningsRecorder,
     ) -> None:
-        """Allow same-stem background images without a shared object label."""
+        """Warn for the remaining links to a label after the first one is retargeted."""
+        _write_labelled_images(
+            tmp_path, {"a.jpg": (100, 100), "b.jpg": (100, 100), "c.jpg": (100, 100)}
+        )
+        labels = tmp_path / "labels"
+        shared, other = tmp_path / "shared.txt", tmp_path / "other.txt"
+        shared.write_text(_BOX_LABEL, encoding="utf-8")
+        other.write_text(_BOX_LABEL, encoding="utf-8")
+        try:
+            for stem in ("a", "b", "c"):
+                (labels / f"{stem}.txt").symlink_to(shared)
+        except (NotImplementedError, OSError) as error:
+            pytest.skip(f"symlinks are unavailable: {error}")
+        _retarget_label_after_read(monkeypatch, labels / "a.txt", other)
+
+        _load_labelled_images(tmp_path)
+
+        assert len(recwarn) == 1
+        assert re.search(r"b\.txt.*b\.jpg.*c\.jpg", str(recwarn[0].message))
+
+    @pytest.mark.parametrize(
+        "write_label",
+        [
+            pytest.param(_keep_label_files, id="no-label-file"),
+            pytest.param(_write_empty_label, id="empty-label-file"),
+            pytest.param(_remove_label_before_open, id="label-removed-before-open"),
+        ],
+    )
+    def test_does_not_warn_without_annotations(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        recwarn: pytest.WarningsRecorder,
+        write_label: Callable[[pytest.MonkeyPatch, Path], None],
+    ) -> None:
+        """Load same-stem background images as empty, without a shared-label warning."""
         _write_labelled_images(
             tmp_path, {"frame.jpg": (100, 100), "frame.png": (100, 100)}
         )
-        if empty_label_file:
-            (tmp_path / "labels" / "frame.txt").touch()
+        write_label(monkeypatch, tmp_path / "labels")
 
         dataset = _load_labelled_images(tmp_path)
 

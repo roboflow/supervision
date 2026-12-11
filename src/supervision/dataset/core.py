@@ -594,6 +594,13 @@ class DetectionDataset(BaseDataset):
         their respective fields (`classes`, `images`, `annotations`) into a
         single :class:`~supervision.dataset.core.DetectionDataset` object.
 
+        Classes are merged by name: the merged `classes` list holds each distinct
+        name once, in sorted order, and every `class_id` is remapped to it. Classes
+        that share a name become one class, whether they come from different
+        datasets or from one dataset, such as a YOLO `names: [car, car, person]` or
+        two COCO categories named `car`. Rename such classes before merging to keep
+        them apart.
+
         Args:
             dataset_list: A list of :class:`~supervision.dataset.core.DetectionDataset`
                 objects to merge.
@@ -628,6 +635,24 @@ class DetectionDataset(BaseDataset):
             2
             >>> ds_merged.classes
             ['cat', 'dog', 'person']
+
+            ```
+
+            Same-named classes within one dataset become one class:
+
+            ```pycon
+            >>> ds_cars = sv.DetectionDataset(
+            ...     classes=['car', 'car', 'person'],
+            ...     images=['img3.jpg'],
+            ...     annotations={'img3.jpg': sv.Detections(
+            ...         xyxy=np.zeros((3, 4)), class_id=np.array([0, 1, 2])
+            ...     )}
+            ... )
+            >>> ds_merged = sv.DetectionDataset.merge([ds_cars])
+            >>> ds_merged.classes
+            ['car', 'person']
+            >>> ds_merged.annotations['img3.jpg'].class_id.tolist()
+            [0, 0, 1]
 
             ```
         """
@@ -1065,13 +1090,14 @@ class DetectionDataset(BaseDataset):
                 keeps the source IDs for existing labels. When both are written,
                 IDs are normalized. If class names have changed or merged source
                 mappings disagree, export both annotations and a new YAML.
-            min_image_area_percentage: The minimum percentage of
-                detection area relative to
-                the image area for a detection to be included.
+            min_image_area_percentage: Minimum area of each mask contour, relative
+                to the mask's height times width. This limit is skipped when the
+                mask yields just one valid contour.
                 Argument is used only for segmentation datasets.
-            max_image_area_percentage: The maximum percentage
-                of detection area relative to
-                the image area for a detection to be included.
+            max_image_area_percentage: Maximum area of each mask contour, relative
+                to the mask's height times width. Contours are filtered one by one,
+                before `merge_segments` joins them, so a detection written with
+                several contours can exceed this limit in total.
                 Argument is used only for segmentation datasets.
             approximation_percentage: The percentage of polygon points to
                 be removed from the input polygon, in the range [0, 1).
@@ -1545,13 +1571,17 @@ class DetectionDataset(BaseDataset):
                 where the images should be saved.
                 If not provided, images will not be saved.
             annotations_path: The path to COCO annotation file.
-            min_image_area_percentage: The minimum percentage of
-                detection area relative to
-                the image area for a detection to be included.
+            min_image_area_percentage: Minimum area of each mask contour, relative
+                to the mask's height times width. This limit is skipped when the
+                mask yields just one valid contour.
                 Argument is used only for segmentation datasets.
-            max_image_area_percentage: The maximum percentage of
-                detection area relative to
-                the image area for a detection to be included.
+            max_image_area_percentage: Maximum area of each mask contour, relative
+                to the mask's height times width. Parts are filtered one by one, so
+                an object written with several parts can exceed this limit in total.
+                Neither limit filters a mask written as RLE, such as a mask with
+                holes or several disconnected parts when `detections.data` holds no
+                `iscrowd`. A mask whose contours are all filtered out keeps a
+                box-only annotation, with an empty `segmentation` and a warning.
                 Argument is used only for segmentation datasets.
             approximation_percentage: The percentage of polygon points
                 to be removed from the input polygon,

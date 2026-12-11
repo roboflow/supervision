@@ -520,12 +520,14 @@ def save_pascal_voc_annotations(
         dataset: Dataset whose annotations are saved.
         annotations_directory_path: Destination directory for ``.xml`` files;
             created automatically if it does not exist.
-        min_image_area_percentage: Minimum detection area as a fraction of the
-            image area. Detections below this threshold are omitted. Must be in
-            ``[0, 1]``. Default ``0.0`` keeps all detections.
-        max_image_area_percentage: Maximum detection area as a fraction of the
-            image area. Detections above this threshold are omitted. Must be in
-            ``[0, 1]``. Default ``1.0`` keeps all detections.
+        min_image_area_percentage: Minimum area of each mask contour, relative to
+            the mask's height times width. This limit is skipped when the mask
+            yields just one valid contour. Must be in ``[0, 1]``. Default ``0.0``
+            keeps every contour.
+        max_image_area_percentage: Maximum area of each mask contour, relative to
+            the mask's height times width. Parts are filtered one by one, so an
+            object written with several parts can exceed this limit in total. Must
+            be in ``[0, 1]``. Default ``1.0`` keeps every contour.
         approximation_percentage: Fraction of polygon vertices to remove when
             approximating instance masks as polygons. Range ``[0, 1)``. Default
             ``0.75`` applies aggressive simplification.
