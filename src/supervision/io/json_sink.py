@@ -117,10 +117,11 @@ class JSONSink:
         NumPy scalars such as ``np.int64`` and ``np.float32`` are serialized as
         JSON numbers, and as their Python values when used as dictionary keys,
         so ``{np.int64(2): 5}`` is written as ``{"2": 5}``. Scalars with no Python
-        equivalent, such as ``np.longdouble``, raise ``TypeError``. NumPy arrays
-        are serialized as JSON arrays. A zero-dimensional array such as
-        ``np.array(7)`` has no length, so it is broadcast to every row and written
-        as its single value.
+        equivalent, such as ``np.longdouble``, raise ``TypeError``, and so do keys
+        whose Python value is not a valid JSON key, such as a complex number.
+        NumPy arrays are serialized as JSON arrays. A zero-dimensional array such
+        as ``np.array(7)`` has no length, so it is broadcast to every row and
+        written as its single value.
         Non-finite floats (``NaN``, ``inf``, ``-inf``) are written as ``null``,
         so the file stays valid JSON for strict parsers.
 
@@ -293,10 +294,10 @@ class JSONSink:
         :func:`json.dump` never passes keys to its ``default`` hook and raises on a
         NumPy scalar key, such as the ``np.int64`` class IDs from ``np.unique``, so
         such a key is converted to its Python value here, as
-        :meth:`_json_default` converts NumPy values. JSON object keys are strings,
-        so a ``NaN`` key was always written as the valid key ``"NaN"``;
-        ``allow_nan=False`` would now reject it, so it is converted here to keep
-        that output.
+        :meth:`~supervision.io.json_sink.JSONSink._json_default` converts NumPy
+        values. JSON object keys are strings, so a ``NaN`` key was always written
+        as the valid key ``"NaN"``; ``allow_nan=False`` would now reject it, so it
+        is converted here to keep that output.
 
         Args:
             key: Dictionary key from row data.
