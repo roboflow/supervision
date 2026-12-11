@@ -1,5 +1,7 @@
 """Test native Inference oriented boxes and their compatibility fallbacks."""
 
+from __future__ import annotations
+
 import math
 from collections.abc import Callable, Iterator, Mapping
 from decimal import Decimal
