@@ -80,6 +80,7 @@ from supervision.detection.overlap.nms import (
     oriented_box_non_max_suppression,  # noqa: F401
     oriented_box_soft_non_max_suppression,  # noqa: F401
 )
+from supervision.detection.shapes._footprints import _detections_to_union_mask
 from supervision.detection.shapes._obb_frame import (
     corners_to_frame,
     frame_to_corners,
@@ -2312,6 +2313,60 @@ class Detections:
             ```
         """
         return len(self.xyxy) == 0
+
+    def complement(self, resolution_wh: tuple[int, int]) -> Detections:
+        """Return one detection that covers everything these detections do not.
+
+        Annotate the result to act on the negative space of a frame, for example to
+        dim or tint the background with
+        :class:`~supervision.annotators.core.MaskAnnotator`.
+
+        The covered region is the union of the segmentation masks when
+        :attr:`~supervision.detection.core.Detections.mask` is set, otherwise of the
+        oriented boxes in ``data[ORIENTED_BOX_COORDINATES]``, otherwise of the boxes
+        in :attr:`~supervision.detection.core.Detections.xyxy`.
+
+        Args:
+            resolution_wh: Frame width and height in pixels. Pass the size of the
+                image you annotate; masks of another size are cropped or zero-padded
+                to it.
+
+        Returns:
+            A :class:`~supervision.detection.core.Detections` with exactly one row.
+                Its `mask`, of shape `(1, height, width)`, marks the uncovered
+                pixels and its `xyxy` spans the whole frame. `class_id` is `0`, so
+                annotators that color by class work on it, and `metadata` is copied.
+                `confidence`, `tracker_id` and `data` are not set. Empty detections
+                give a mask of the whole frame.
+
+        Raises:
+            ValueError: If `resolution_wh` is not a pair of positive integers.
+            ValueError: If the dense mask or the oriented box corners do not have one
+                entry per detection.
+
+        Examples:
+            ```pycon
+            >>> import supervision as sv
+            >>> detections = sv.Detections(xyxy=np.array([[1, 1, 3, 3]]))
+            >>> outside = detections.complement(resolution_wh=(4, 4))
+            >>> print(outside.mask[0].astype(int))
+            [[1 1 1 1]
+             [1 0 0 1]
+             [1 0 0 1]
+             [1 1 1 1]]
+            >>> print(outside.xyxy)
+            [[0. 0. 4. 4.]]
+
+            ```
+        """
+        width, height = _validate_resolution(resolution_wh)
+        covered = _detections_to_union_mask(self, (width, height))
+        return self.__class__(
+            xyxy=np.array([[0, 0, width, height]], dtype=np.float32),
+            mask=~covered[np.newaxis],
+            class_id=np.array([0], dtype=int),
+            metadata=dict(self.metadata),
+        )
 
     @classmethod
     def merge(cls, detections_list: list[Detections]) -> Detections:

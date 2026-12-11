@@ -18,9 +18,12 @@ from supervision.annotators.core import (
     BlurAnnotator,
     ComparisonAnnotator,
     CropAnnotator,
+    HaloAnnotator,
     HeatMapAnnotator,
     IconAnnotator,
+    MaskAnnotator,
     PixelateAnnotator,
+    PolygonAnnotator,
 )
 from supervision.annotators.utils import ColorLookup
 from supervision.config import ORIENTED_BOX_COORDINATES
@@ -969,6 +972,53 @@ class TestSingleChannelOverlayAnnotators:
 
         assert result.shape == scene_shape
         np.testing.assert_array_equal(result.reshape(48, 48), expected)
+
+
+class TestAnnotatorsOnComplement:
+    """Annotators applied to :meth:`Detections.complement`."""
+
+    @pytest.mark.parametrize("use_mask", [False, True])
+    @pytest.mark.parametrize(
+        "scene_shape",
+        [
+            pytest.param((40, 60, 3), id="bgr"),
+            pytest.param((40, 60, 4), id="bgra"),
+            pytest.param((40, 60), id="gray"),
+            pytest.param((40, 60, 1), id="gray-channel-axis"),
+        ],
+    )
+    def test_mask_annotator_matches_background_overlay(
+        self, scene_shape: tuple[int, ...], use_mask: bool
+    ) -> None:
+        """A masked fill of the complement equals the background overlay."""
+        scene = np.random.default_rng(0).integers(0, 256, scene_shape, dtype=np.uint8)
+        xyxy = np.array([[5, 5, 25, 30], [15, 10, 50, 35]], dtype=np.float32)
+        mask = xyxy_to_mask(xyxy, (60, 40)) if use_mask else None
+        detections = Detections(xyxy=xyxy, mask=mask, class_id=np.array([1, 2]))
+        color = Color(r=200, g=30, b=100)
+        expected = BackgroundOverlayAnnotator(color=color, opacity=0.6).annotate(
+            scene.copy(), detections
+        )
+
+        result = MaskAnnotator(color=color, opacity=0.6).annotate(
+            scene.copy(), detections.complement(resolution_wh=(60, 40))
+        )
+
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize("annotator_class", [HaloAnnotator, PolygonAnnotator])
+    def test_other_mask_annotators_accept_complement(
+        self, annotator_class: type[HaloAnnotator] | type[PolygonAnnotator]
+    ) -> None:
+        """Default color lookup works on the complement, which has a class."""
+        scene = np.zeros((40, 60, 3), dtype=np.uint8)
+        detections = _create_detections(xyxy=[[5, 5, 25, 30]], class_id=[1])
+
+        result = annotator_class().annotate(
+            scene, detections.complement(resolution_wh=(60, 40))
+        )
+
+        assert result.shape == (40, 60, 3)
 
 
 class TestBackgroundOverlayAnnotator:

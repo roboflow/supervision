@@ -8,11 +8,12 @@ import numpy.typing as npt
 
 from supervision import Detections
 from supervision import _cv2 as cv2
-from supervision._cv2._drawing import _fill_poly
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection.shapes.compact_mask import (
-    CompactMask,
-    _rle_split_cols,
+from supervision.detection.shapes._footprints import (
+    _boxes_union_mask,
+    _detections_to_union_mask,
+    _polygons_union_mask,
+    _validate_shape,
 )
 from supervision.detection.shapes.converters import (
     MIN_POLYGON_POINT_COUNT,
@@ -38,91 +39,6 @@ from supervision.geometry.utils import get_polygon_center
 #: Largest timestamp magnitude ``PolygonZone.trigger`` accepts: the difference of
 #: any two timestamps within it, and so any dwell time, is a finite float.
 _MAX_TIMESTAMP_MAGNITUDE = float(np.finfo(np.float64).max) / 2
-
-
-def _polygons_union_mask(
-    polygons: npt.NDArray[np.number], resolution_wh: tuple[int, int]
-) -> npt.NDArray[np.bool_]:
-    """Rasterize the union of filled polygons onto one boolean canvas.
-
-    Polygons rising more than a canvas height above the canvas are rasterized by
-    the NumPy port of OpenCV's ``fillPoly``, which paints the same pixels but only
-    visits canvas rows, so their cost is bounded by the canvas, not their extent.
-
-    Args:
-        polygons: Polygon vertices of shape ``(N, K, 2)`` in ``x``, ``y`` pixels,
-            with ``K`` at least 1, truncated to integers as
-            :func:`~supervision.detection.shapes.converters.polygon_to_mask` does.
-            Polygons with non-finite vertices cover nothing.
-        resolution_wh: Canvas width and height in pixels.
-
-    Returns:
-        Boolean array of shape ``(height, width)`` marking covered pixels.
-    """
-    width, height = resolution_wh
-    canvas = np.zeros((height, width), dtype=np.uint8)
-    finite = np.isfinite(polygons).all(axis=(1, 2))
-    # One `fillPoly` call shares a single even-odd fill across all its contours,
-    # so overlapping polygons would cancel each other out. Painting each polygon
-    # separately onto the same canvas keeps their union.
-    valid = np.trunc(polygons[finite].astype(np.float64))
-    limits = np.iinfo(np.int32)
-    if np.any((valid < limits.min) | (valid > limits.max)):
-        raise ValueError(
-            "Polygon corner coordinates must fit in int32 after truncation; check "
-            "that oriented box corners, and any coord_transform mapping them, give "
-            "frame-scale pixel coordinates."
-        )
-    for polygon in valid.astype(np.int32):
-        # OpenCV scans every row from a polygon's top vertex, including rows above
-        # the canvas, so one corner far above the frame stalls it without painting
-        # anything. Rows below, left or right of the canvas cost nothing, and a
-        # polygon rising at most a canvas height above keeps OpenCV's speed.
-        fill = _fill_poly if polygon[:, 1].min() < -height else cv2.fillPoly
-        fill(canvas, [polygon], color=(1,))
-    return canvas.astype(bool)
-
-
-def _boxes_union_mask(
-    xyxy: npt.NDArray[np.number], resolution_wh: tuple[int, int]
-) -> npt.NDArray[np.bool_]:
-    """Rasterize the union of half-open axis-aligned boxes onto one boolean canvas.
-
-    Covers the same pixels as
-    :func:`~supervision.detection.shapes.converters.xyxy_to_mask` with
-    ``coordinate_convention="exclusive"`` reduced over the boxes, but allocates
-    only the canvas, never one mask per box: box corners are accumulated in a
-    2D difference array whose prefix sums count how many boxes cover each pixel.
-
-    Args:
-        xyxy: Boxes of shape ``(N, 4)`` as ``x_min``, ``y_min``, ``x_max``,
-            ``y_max`` pixels, truncated toward zero. Boxes with a non-finite
-            coordinate cover nothing.
-        resolution_wh: Canvas width and height in pixels.
-
-    Returns:
-        Boolean array of shape ``(height, width)`` marking covered pixels.
-    """
-    width, height = resolution_wh
-    boxes = np.asarray(xyxy, dtype=np.float64)
-    boxes = boxes[np.isfinite(boxes).all(axis=1)]
-    # Truncate like `int()` in `xyxy_to_mask`, then clip every edge into the
-    # canvas so each half-open span [min, max) indexes inside the counter below.
-    limits = np.array([width, height, width, height], dtype=np.float64)
-    edges = np.clip(np.trunc(boxes), 0, limits).astype(np.intp)
-    edges = edges[(edges[:, 2] > edges[:, 0]) & (edges[:, 3] > edges[:, 1])]
-    x_min, y_min, x_max, y_max = edges.T
-    # +1 at the top-left and bottom-right corners, -1 at the other two; the
-    # prefix sums along both axes turn this into a per-pixel coverage count.
-    # `np.add.at` accumulates corners shared by duplicate or adjacent boxes.
-    coverage = np.zeros((height + 1, width + 1), dtype=np.int32)
-    np.add.at(coverage, (y_min, x_min), 1)
-    np.add.at(coverage, (y_min, x_max), -1)
-    np.add.at(coverage, (y_max, x_min), -1)
-    np.add.at(coverage, (y_max, x_max), 1)
-    np.cumsum(coverage, axis=0, out=coverage)
-    np.cumsum(coverage, axis=1, out=coverage)
-    return coverage[:height, :width] > 0
 
 
 def _quad_row_spans(
@@ -213,7 +129,7 @@ def _quads_union_mask(
     quadrilateral by the even-odd rule, counting points on its right or bottom
     boundary as inside and on its left or top boundary as outside. On an
     axis-aligned rectangle this selects exactly the pixels
-    :func:`~supervision.detection.zones.polygon_zone._boxes_union_mask` covers by
+    :func:`~supervision.detection.shapes._footprints._boxes_union_mask` covers by
     truncating the box edges, so rectangles take that vectorized path. Other
     quadrilaterals, such as rotated, sheared or perspective-mapped boxes, are
     scanned row by row with
@@ -257,31 +173,6 @@ def _quads_union_mask(
     return canvas
 
 
-def _validate_shape(
-    actual: tuple[int, ...], expected: tuple[int | str, ...], name: str
-) -> None:
-    """Reject an array whose shape differs from ``expected`` before it is reduced.
-
-    Args:
-        actual: Shape of the array to check.
-        expected: Required shape; a string entry names a free dimension of any size.
-        name: How the array is called in the error message.
-
-    Raises:
-        ValueError: If the dimension count differs.
-        ValueError: If a fixed dimension mismatches.
-    """
-    fixed_match = all(
-        isinstance(want, str) or want == got
-        for want, got in zip(expected, actual, strict=False)
-    )
-    if len(actual) != len(expected) or not fixed_match:
-        expected_text = "(" + ", ".join(str(dim) for dim in expected) + ")"
-        raise ValueError(
-            f"{name} must have shape {expected_text}; got shape {tuple(actual)}."
-        )
-
-
 def _footprint_polygons(detections: Detections) -> npt.NDArray[np.float64]:
     """Return each detection's footprint corners as an ``(N, 4, 2)`` array.
 
@@ -311,86 +202,6 @@ def _footprint_polygons(detections: Detections) -> npt.NDArray[np.float64]:
     return xyxy_to_polygons(detections.xyxy).astype(np.float64)
 
 
-def _detections_to_union_mask(
-    detections: Detections, resolution_wh: tuple[int, int]
-) -> npt.NDArray[np.bool_]:
-    """Rasterize the union of all detection footprints onto one boolean canvas.
-
-    The footprint source follows the order
-    :attr:`~supervision.detection.core.Detections.area` uses: segmentation masks
-    (dense or :class:`~supervision.detection.shapes.compact_mask.CompactMask`, which is
-    never densified), then oriented boxes stored in
-    ``data[ORIENTED_BOX_COORDINATES]``, then axis-aligned boxes. Axis-aligned
-    boxes use the exclusive convention of
-    :attr:`~supervision.detection.core.Detections.box_area`, so a box
-    ``[0, 0, 10, 10]`` covers 100 pixels.
-
-    The canvas shares its origin with the frame the detections come from, but
-    need not share its size: masks are cropped to the canvas when the frame is
-    larger and zero-padded when it is smaller, and boxes are clipped to it.
-
-    Args:
-        detections: Detections whose footprints are unioned.
-        resolution_wh: Canvas width and height in pixels.
-
-    Returns:
-        Boolean array of shape ``(height, width)`` marking covered pixels; all
-            `False` for empty `detections`.
-
-    Raises:
-        ValueError: If a dense mask is not of shape ``(N, H, W)``, with ``N``
-            detections.
-        ValueError: If the oriented box corners are not of shape ``(N, 4, 2)``, with
-            ``N`` detections.
-    """
-    width, height = resolution_wh
-    if len(detections) == 0:
-        return np.zeros((height, width), dtype=bool)
-    mask = detections.mask
-    if mask is not None:
-        if not isinstance(mask, CompactMask):
-            _validate_shape(np.shape(mask), (len(detections), "H", "W"), "mask")
-        canvas = np.zeros((height, width), dtype=bool)
-        if isinstance(mask, CompactMask):
-            # Read only columns intersecting the zone; even a single foreground
-            # run can span a crop too large to decode or expand into intervals.
-            for rle, shape, offset in zip(mask._rles, mask._crop_shapes, mask.offsets):
-                crop_h, crop_w = (int(value) for value in shape)
-                offset_x, offset_y = (int(value) for value in offset)
-                x_start = max(0, -offset_x)
-                x_stop = min(crop_w, width - offset_x)
-                if x_stop <= x_start or offset_y >= height or offset_y + crop_h <= 0:
-                    continue
-                columns = _rle_split_cols(rle, crop_h, crop_w, x_start, x_stop - 1)
-                for x, runs in enumerate(columns, start=x_start + offset_x):
-                    y = offset_y
-                    for index, length in enumerate(runs):
-                        end = y + length
-                        if index % 2 and end > 0 and y < height:
-                            canvas[max(y, 0) : min(end, height), x] = True
-                        y = end
-        else:
-            # Reduce only the overlapping window: pixels beyond the canvas are
-            # outside the zone, and canvas pixels beyond the frame stay empty.
-            overlap_h = min(int(mask.shape[1]), height)
-            overlap_w = min(int(mask.shape[2]), width)
-            canvas[:overlap_h, :overlap_w] = np.any(
-                mask[:, :overlap_h, :overlap_w], axis=0
-            )
-        return canvas
-    if ORIENTED_BOX_COORDINATES in detections.data:
-        polygons = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
-        # Oriented boxes have exactly four corners; any other count would be
-        # rasterized as a different shape, or fail inside the backend.
-        _validate_shape(
-            polygons.shape,
-            (len(detections), 4, 2),
-            f"data[{ORIENTED_BOX_COORDINATES!r}]",
-        )
-        return _polygons_union_mask(polygons, resolution_wh)
-    return _boxes_union_mask(detections.xyxy, resolution_wh)
-
-
 def _transform_footprints_to_union_mask(
     detections: Detections,
     resolution_wh: tuple[int, int],
@@ -401,7 +212,7 @@ def _transform_footprints_to_union_mask(
     Footprint corners keep their continuous coordinates through the transform and
     are quantized once, in the zone's reference frame, so fractional or scaling
     camera motion does not bias the covered area. Oriented boxes are rasterized
-    by :func:`~supervision.detection.zones.polygon_zone._polygons_union_mask`, as
+    by :func:`~supervision.detection.shapes._footprints._polygons_union_mask`, as
     without a transform. Axis-aligned boxes are rasterized by
     :func:`~supervision.detection.zones.polygon_zone._quads_union_mask`, which
     truncates like the untransformed box path, so a box that stays axis-aligned

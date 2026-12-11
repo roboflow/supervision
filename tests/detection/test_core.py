@@ -1073,6 +1073,134 @@ def test_is_empty(detections: Detections, expected: bool) -> None:
     assert detections.is_empty() == expected
 
 
+def _region(*boxes: tuple[int, int, int, int]) -> np.ndarray:
+    """Return a 6x8 boolean canvas with the half-open `(x1, y1, x2, y2)` boxes set."""
+    canvas = np.zeros((6, 8), dtype=bool)
+    for x_min, y_min, x_max, y_max in boxes:
+        canvas[y_min:y_max, x_min:x_max] = True
+    return canvas
+
+
+def _mask_detections(mask: np.ndarray, compact: bool = False) -> Detections:
+    """Wrap one `(H, W)` mask in detections whose box spans the whole mask."""
+    height, width = mask.shape
+    xyxy = np.array([[0, 0, width, height]], dtype=np.float32)
+    if compact:
+        masks = CompactMask.from_dense(mask[None], xyxy, image_shape=mask.shape)
+        return Detections(xyxy=xyxy, mask=masks)
+    return Detections(xyxy=xyxy, mask=mask[None])
+
+
+class TestDetectionsComplement:
+    """Tests for Detections.complement."""
+
+    @pytest.mark.parametrize(
+        ("detections", "covered"),
+        [
+            pytest.param(
+                _create_detections(xyxy=[[1, 1, 4, 3]]),
+                _region((1, 1, 4, 3)),
+                id="box",
+            ),
+            pytest.param(
+                _create_detections(xyxy=[[0, 0, 4, 4], [2, 2, 6, 5]]),
+                _region((0, 0, 4, 4), (2, 2, 6, 5)),
+                id="overlapping-boxes",
+            ),
+            pytest.param(
+                _create_detections(xyxy=[[-3, -3, 2, 2]]),
+                _region((0, 0, 2, 2)),
+                id="box-partly-outside",
+            ),
+            pytest.param(
+                _mask_detections(_region((2, 1, 5, 4))),
+                _region((2, 1, 5, 4)),
+                id="dense-mask-wins-over-box",
+            ),
+            pytest.param(
+                _mask_detections(_region((2, 1, 5, 4)), compact=True),
+                _region((2, 1, 5, 4)),
+                id="compact-mask",
+            ),
+            pytest.param(
+                _mask_detections(np.ones((3, 4), dtype=bool)),
+                _region((0, 0, 4, 3)),
+                id="mask-smaller-than-frame",
+            ),
+            pytest.param(
+                _mask_detections(np.ones((6, 8), dtype=bool)),
+                _region((0, 0, 8, 6)),
+                id="fully-covered-frame",
+            ),
+            pytest.param(Detections.empty(), _region(), id="empty"),
+        ],
+    )
+    def test_mask_covers_everything_outside_detections(
+        self, detections: Detections, covered: np.ndarray
+    ) -> None:
+        """The single mask is the inverse of the union of all footprints."""
+        outside = detections.complement(resolution_wh=(8, 6))
+
+        np.testing.assert_array_equal(outside.mask, ~covered[None])
+
+    def test_oriented_box_footprint_wins_over_enclosing_box(self) -> None:
+        """Corners of an oriented box's enclosing box stay in the complement."""
+        detections = _make_obb_detections(
+            quads=[_rotated_rect(10, 10, 10, 4, 45)], scores=[0.9], class_ids=[0]
+        )
+
+        outside = detections.complement(resolution_wh=(20, 20))
+
+        x_min, y_min = detections.xyxy[0, :2].astype(int)
+        mask = np.asarray(outside.mask)
+        assert mask[0, y_min, x_min]
+        assert not mask[0, 10, 10]
+
+    def test_returns_one_frame_sized_row_with_class_zero(self) -> None:
+        """Per-detection values are dropped; the row spans the frame as class 0."""
+        detections = Detections(
+            xyxy=np.array([[1, 1, 3, 3], [4, 4, 6, 6]], dtype=np.float32),
+            confidence=np.array([0.9, 0.8]),
+            class_id=np.array([3, 7]),
+            tracker_id=np.array([1, 2]),
+            data={"class_name": np.array(["cat", "dog"])},
+        )
+
+        outside = detections.complement(resolution_wh=(8, 6))
+
+        assert len(outside) == 1
+        np.testing.assert_array_equal(outside.xyxy, [[0, 0, 8, 6]])
+        np.testing.assert_array_equal(outside.class_id, [0])
+        assert outside.confidence is None
+        assert outside.tracker_id is None
+        assert outside.data == {}
+
+    def test_copies_metadata(self) -> None:
+        """Frame metadata is carried over in a dictionary of its own."""
+        detections = Detections.empty()
+        detections.metadata["frame"] = 5
+
+        outside = detections.complement(resolution_wh=(8, 6))
+
+        assert outside.metadata == {"frame": 5}
+        assert outside.metadata is not detections.metadata
+
+    @pytest.mark.parametrize(
+        "resolution_wh",
+        [
+            pytest.param((0, 6), id="zero-width"),
+            pytest.param((8, -1), id="negative-height"),
+            pytest.param((8.0, 6.0), id="floats"),
+        ],
+    )
+    def test_raises_for_invalid_resolution(
+        self, resolution_wh: tuple[Any, Any]
+    ) -> None:
+        """The frame size must be a pair of positive integers."""
+        with pytest.raises(ValueError, match="resolution"):
+            Detections.empty().complement(resolution_wh=resolution_wh)
+
+
 class TestDetectionsToCompactMasks:
     """Tests for Detections.to_compact_masks."""
 

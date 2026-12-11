@@ -4321,6 +4321,9 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
 
     You can use the `force_box` parameter to force the annotator to use bounding boxes.
 
+    To apply another mask-based annotator to the background, pass it the result of
+    :meth:`~supervision.detection.core.Detections.complement`.
+
     !!! warning
 
     This annotator uses
