@@ -954,56 +954,38 @@ def _hand_landmarks(count: int) -> list[list[_FakeMediapipeLandmarkWithoutVisibi
     ]
 
 
-def _legacy_hand_landmarks(count: int) -> list[_FakeMediapipePose]:
-    """Build `count` two-landmark hands for the legacy `multi_hand_landmarks` shape."""
-    return [_FakeMediapipePose(landmarks=hand) for hand in _hand_landmarks(count)]
-
-
 class TestFromMediapipeHandedness:
     """Tests for handedness-derived `class_id` and `data` on MediaPipe hand results."""
 
-    @pytest.mark.parametrize(
-        "mediapipe_results",
-        [
-            pytest.param(
-                _FakeMediapipeResults(
-                    hand_landmarks=_hand_landmarks(2),
-                    handedness=[
-                        [_FakeMediapipeHandednessCategory("Left", 0.98)],
-                        [_FakeMediapipeHandednessCategory("Right", 0.75)],
-                    ],
-                ),
-                id="tasks-api",
-            ),
-            pytest.param(
-                _FakeMediapipeResults(
-                    multi_hand_landmarks=_legacy_hand_landmarks(2),
-                    multi_handedness=[
-                        _FakeMediapipeHandedness(
-                            [_FakeMediapipeClassification("Left", 0.98)]
-                        ),
-                        _FakeMediapipeHandedness(
-                            [_FakeMediapipeClassification("Right", 0.75)]
-                        ),
-                    ],
-                ),
-                id="legacy-solution",
-            ),
-        ],
-    )
-    def test_maps_labels_to_class_id_and_keeps_score_in_data(
-        self, mediapipe_results: _FakeMediapipeResults
-    ) -> None:
+    def test_maps_labels_to_class_id_and_keeps_score_in_data(self) -> None:
         """Left/Right map to stable class ids and the score lands in `data`.
 
         Both MediaPipe generations report the same decision under different attribute
         names, so each must yield an identical `KeyPoints` regardless of which API
         produced the result.
         """
-        key_points = KeyPoints.from_mediapipe(
-            mediapipe_results, resolution_wh=(100, 200)
+        hands = _hand_landmarks(2)
+        tasks_results = _FakeMediapipeResults(
+            hand_landmarks=hands,
+            handedness=[
+                [_FakeMediapipeHandednessCategory("Left", 0.98)],
+                [_FakeMediapipeHandednessCategory("Right", 0.75)],
+            ],
+        )
+        legacy_results = _FakeMediapipeResults(
+            multi_hand_landmarks=[_FakeMediapipePose(landmarks=hand) for hand in hands],
+            multi_handedness=[
+                _FakeMediapipeHandedness([_FakeMediapipeClassification("Left", 0.98)]),
+                _FakeMediapipeHandedness([_FakeMediapipeClassification("Right", 0.75)]),
+            ],
         )
 
+        key_points = KeyPoints.from_mediapipe(tasks_results, resolution_wh=(100, 200))
+        legacy_key_points = KeyPoints.from_mediapipe(
+            legacy_results, resolution_wh=(100, 200)
+        )
+
+        assert key_points == legacy_key_points
         np.testing.assert_array_equal(key_points.class_id, np.array([0, 1]))
         handedness_score = key_points.data[HANDEDNESS_SCORE_DATA_FIELD]
         assert isinstance(handedness_score, np.ndarray)
