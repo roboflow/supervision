@@ -59,8 +59,8 @@ class FPSMonitor:
         """Adds a new time stamp to the deque for FPS calculation.
 
         Time stamps come from `time.perf_counter`, the highest-resolution clock
-        available. `time.monotonic` is too coarse for timing single frames: on
-        Windows before Python 3.13 it advances in 15.6 ms steps.
+        available. `time.monotonic` is too coarse for timing single frames: on Windows
+        before Python 3.13 it advances in 15.6 ms steps.
         """
         self.all_timestamps.append(time.perf_counter())
 
