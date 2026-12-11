@@ -4295,6 +4295,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <h2 id="merge-dataset">Merge Dataset<a class="headerlink" href="#merge-dataset" title="Permanent link">&para;</a></h2>
 <p>If you have multiple datasets that you would like to merge, you can do so using the <a href="https://supervision.roboflow.com/latest/datasets/core/#supervision.dataset.core.DetectionDataset.merge"><code>sv.DetectionDataset.merge</code></a> method.</p>
+<p>Classes are merged by name: the merged dataset lists each distinct class name once, in sorted order, and remaps every <code>class_id</code> to that list. Classes that share a name become one class, whether they come from different datasets or from one dataset, such as a YOLO <code>data.yaml</code> with <code>names: [car, car, person]</code> or a COCO file with two categories named <code>car</code>. To keep such classes apart, give them distinct names before merging.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="3:5"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio" /><input id="__tabbed_3_2" name="__tabbed_3" type="radio" /><input id="__tabbed_3_3" name="__tabbed_3" type="radio" /><input id="__tabbed_3_4" name="__tabbed_3" type="radio" /><input id="__tabbed_3_5" name="__tabbed_3" type="radio" /><div class="tabbed-labels"><label for="__tabbed_3_1">COCO</label><label for="__tabbed_3_2">YOLO</label><label for="__tabbed_3_3">Pascal VOC</label><label for="__tabbed_3_4">CreateML</label><label for="__tabbed_3_5">LabelMe</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -4616,7 +4617,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="can-i-split-a-dataset-into-trainvaltest-sets">Can I split a dataset into train/val/test sets?<a class="headerlink" href="#can-i-split-a-dataset-into-trainvaltest-sets" title="Permanent link">&para;</a></h3>
 <p><code>DetectionDataset.split(split_ratio=0.8)</code> returns exactly two datasets: train (80%) and test (20%). If you need a validation set, split one of those subsets in a separate step.</p>
 <h3 id="can-i-merge-two-datasets-together">Can I merge two datasets together?<a class="headerlink" href="#can-i-merge-two-datasets-together" title="Permanent link">&para;</a></h3>
-<p>Yes. <code>DetectionDataset.merge([dataset_a, dataset_b])</code> combines multiple datasets into one. Useful for combining datasets from different sources.</p>
+<p>Yes. <code>DetectionDataset.merge([dataset_a, dataset_b])</code> combines multiple datasets into one. Useful for combining datasets from different sources. Classes are merged by name, so classes that share a name, even within one dataset, become one class.</p>
 <h3 id="what-augmentations-are-available">What augmentations are available?<a class="headerlink" href="#what-augmentations-are-available" title="Permanent link">&para;</a></h3>
 <p>Common augmentations such as flip, rotate, translate, scale, crop, color jitter, and Gaussian blur can be applied using an external library like Albumentations, as shown in the augmentation example above. Supervision does not provide an <code>sv.Augmenter</code> pipeline.</p>
 <h2 id="author">Author<a class="headerlink" href="#author" title="Permanent link">&para;</a></h2>
@@ -4645,7 +4646,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 8, 2026 13:46:19 UTC">December 8, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 23:35:53 UTC">December 11, 2026</span>
   </span>
 
     
