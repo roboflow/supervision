@@ -1,6 +1,9 @@
 """Test native Inference oriented boxes and their compatibility fallbacks."""
 
+from __future__ import annotations
+
 import math
+from collections.abc import Callable, Iterator, Mapping
 from decimal import Decimal
 from typing import Any, NoReturn
 
@@ -80,12 +83,92 @@ _ORDINARY_BOX = {"x": 40, "y": 30, "width": 12, "height": 20}
 _TRIANGLE = [{"x": 35, "y": 25}, {"x": 45, "y": 25}, {"x": 40, "y": 35}]
 
 
-class _NoIterArray(np.ndarray):
-    """Represent an array subclass that NumPy converts but Python cannot iterate."""
+def _refusing_obb(method: str, error: type[Exception]) -> np.ndarray:
+    """Return the first ``obb`` as an array whose Python ``method`` raises ``error``.
+
+    NumPy converts such an array without calling ``__iter__`` or ``__len__``.
+    """
+
+    def refuse(self: np.ndarray) -> NoReturn:
+        """Raise instead of answering the Python protocol call."""
+        raise error(method)
+
+    subclass = type(f"Refusing{error.__name__}Array", (np.ndarray,), {method: refuse})
+    return np.array(_FIRST_OBB).view(subclass)
+
+
+class _UfuncFreeFloat(float):
+    """Represent a float subclass that refuses every NumPy ufunc."""
+
+    __array_ufunc__ = None
+
+
+class _UfuncRaisingFloat(float):
+    """Represent a float subclass whose NumPy ufunc hook raises."""
+
+    def __array_ufunc__(self, *args: Any, **kwargs: Any) -> NoReturn:
+        """Refuse the ufunc call with a TypeError."""
+        raise TypeError("ufunc refused")
+
+
+class _DriftingPrediction(Mapping[str, Any]):
+    """Represent a prediction whose ``confidence`` is text on the first read only."""
+
+    def __init__(self, prediction: dict[str, Any]) -> None:
+        """Wrap a prediction and count reads of its ``confidence``."""
+        self._prediction = prediction
+        self._confidence_reads = 0
+
+    def __getitem__(self, key: str) -> Any:
+        """Return ``"0.6"`` for the first ``confidence`` read and ``0.7`` after."""
+        if key != "confidence":
+            return self._prediction[key]
+        self._confidence_reads += 1
+        return "0.6" if self._confidence_reads == 1 else 0.7
+
+    def __iter__(self) -> Iterator[str]:
+        """Iterate the wrapped prediction's keys."""
+        return iter(self._prediction)
+
+    def __len__(self) -> int:
+        """Return the wrapped prediction's key count."""
+        return len(self._prediction)
+
+
+class _LookupOnlyPrediction(Mapping[str, Any]):
+    """Represent a prediction that answers key lookups but refuses iteration."""
+
+    def __init__(self, prediction: dict[str, Any]) -> None:
+        """Wrap a prediction whose keys can only be looked up."""
+        self._prediction = prediction
+
+    def __getitem__(self, key: str) -> Any:
+        """Return the wrapped prediction's value for ``key``."""
+        return self._prediction[key]
 
     def __iter__(self) -> NoReturn:
-        """Refuse Python iteration, which NumPy conversion does not use."""
-        raise TypeError("no iteration")
+        """Refuse iteration, which reading known fields never needs."""
+        raise RuntimeError("no iteration")
+
+    def __len__(self) -> NoReturn:
+        """Refuse to count keys, which reading known fields never needs."""
+        raise RuntimeError("no length")
+
+
+class _UniterablePoints(list[dict[str, int]]):
+    """Represent polygon points whose Python iteration raises RuntimeError."""
+
+    def __iter__(self) -> NoReturn:
+        """Refuse iteration with an error the point check does not name."""
+        raise RuntimeError("no iteration")
+
+
+def _id_dtypes(detections: sv.Detections) -> tuple[np.dtype[Any], np.dtype[Any]]:
+    """Return the class_id and tracker_id dtypes, which Detections equality ignores."""
+    return (
+        np.asarray(detections.class_id).dtype,
+        np.asarray(detections.tracker_id).dtype,
+    )
 
 
 def _tile_callback(tile_responses: list[dict[str, Any]]) -> Any:
@@ -397,11 +480,15 @@ class TestNativeOBBInference:
         for prediction in response["predictions"]:
             prediction.update(overrides)
 
+        corners_shape = (len(response["predictions"]), 4, 2) if native else ()
+
         detections = sv.Detections.from_inference(response)
 
         assert len(detections) == len(response["predictions"])
         assert IMAGE_DIMENSIONS_METADATA_FIELD not in detections.metadata
         assert detections.metadata.get(NATIVE_OBB_DATA_FIELD) is native
+        corners = np.asarray(detections.data.get(ORIENTED_BOX_COORDINATES))
+        assert corners.shape == corners_shape
         np.testing.assert_equal(detections.tracker_id, tracker_id)
         assert detections.mask is None
 
@@ -445,6 +532,7 @@ class TestNativeOBBInference:
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
     )
+    @pytest.mark.filterwarnings("error::RuntimeWarning")
     @pytest.mark.parametrize(
         "overrides",
         [
@@ -473,7 +561,8 @@ class TestNativeOBBInference:
     def test_falls_back_when_native_prediction_is_invalid(
         self, native_response_with_boxes: dict[str, Any], overrides: dict[str, Any]
     ) -> None:
-        """A malformed native row falls back for the entire response."""
+        """A malformed native row falls back for the entire response, without a NumPy
+        warning."""
         response = native_response_with_boxes
         response["predictions"][0].update(overrides)
         expected = _ordinary_detections(response)
@@ -577,11 +666,6 @@ class TestNativeOBBInference:
                 {"obb": range(40, 45)}, {"obb": [40, 41, 42, 43, 44]}, id="range-obb"
             ),
             pytest.param(
-                {"obb": np.array(_FIRST_OBB).view(_NoIterArray)},
-                {},
-                id="obb-array-without-iteration",
-            ),
-            pytest.param(
                 {"class_id": np.timedelta64(7, "ns")}, {}, id="timedelta-class-id"
             ),
             pytest.param(
@@ -589,6 +673,11 @@ class TestNativeOBBInference:
             ),
             pytest.param(
                 {"tracker_id": 7.9}, {"tracker_id": 7}, id="fractional-tracker-id"
+            ),
+            pytest.param(
+                {"tracker_id": -7.9},
+                {"tracker_id": -7},
+                id="negative-fractional-tracker-id",
             ),
             pytest.param(
                 {"tracker_id": True}, {"tracker_id": 1}, id="boolean-tracker-id"
@@ -619,7 +708,111 @@ class TestNativeOBBInference:
             detections = sv.Detections.from_inference(response)
 
         assert detections == expected
+        assert _id_dtypes(detections) == _id_dtypes(expected)
         assert [item.category for item in w] == [SupervisionWarnings]
+
+    @pytest.mark.filterwarnings("error::supervision.utils.internal.SupervisionWarnings")
+    @pytest.mark.parametrize(
+        ("unusual", "plain"),
+        [
+            pytest.param(
+                {"obb": _refusing_obb("__iter__", TypeError)},
+                {},
+                id="obb-iteration-raises-type-error",
+            ),
+            pytest.param(
+                {"obb": _refusing_obb("__iter__", NotImplementedError)},
+                {},
+                id="obb-iteration-raises-not-implemented-error",
+            ),
+            pytest.param(
+                {"obb": _refusing_obb("__iter__", OverflowError)},
+                {},
+                id="obb-iteration-raises-overflow-error",
+            ),
+            pytest.param(
+                {"obb": _refusing_obb("__len__", RuntimeError)},
+                {},
+                id="obb-length-raises-runtime-error",
+            ),
+            pytest.param(
+                {"class_id": _UfuncFreeFloat(7.0)}, {}, id="class-id-refuses-ufuncs"
+            ),
+            pytest.param(
+                {"class_id": _UfuncRaisingFloat(7.0)},
+                {},
+                id="class-id-ufunc-hook-raises",
+            ),
+            pytest.param(
+                {"tracker_id": _UfuncFreeFloat(3.0)},
+                {"tracker_id": 3},
+                id="tracker-id-refuses-ufuncs",
+            ),
+        ],
+    )
+    def test_parses_values_refusing_python_protocols_natively(
+        self, unusual: dict[str, Any], plain: dict[str, Any]
+    ) -> None:
+        """Arrays refusing iteration and floats refusing ufuncs parse like plain values,
+        as 0.33.0 parsed them."""
+        response = _response()
+        response["predictions"] = response["predictions"][:1]
+        response["predictions"][0].update(plain)
+        expected = sv.Detections.from_inference(response)
+        response["predictions"][0].update(unusual)
+
+        detections = sv.Detections.from_inference(response)
+
+        assert detections == expected
+        assert _id_dtypes(detections) == _id_dtypes(expected)
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "prediction_type",
+        [
+            pytest.param(_DriftingPrediction, id="value-changing-between-reads"),
+            pytest.param(_LookupOnlyPrediction, id="prediction-refusing-iteration"),
+        ],
+    )
+    def test_reads_each_prediction_once(
+        self, prediction_type: Callable[[dict[str, Any]], Mapping[str, Any]]
+    ) -> None:
+        """Native parsing looks up each needed value once, as 0.33.0 read it."""
+        response = _response()
+        response["predictions"] = [prediction_type(response["predictions"][0])]
+
+        detections = sv.Detections.from_inference(response)
+
+        np.testing.assert_array_equal(detections.confidence, [0.6])
+        assert detections.metadata[NATIVE_OBB_DATA_FIELD] is True
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_mask_retry_keeps_first_read_values_and_obb_bounds(self) -> None:
+        """A fallback retried without masks loads the values and bounds of its first
+        read."""
+        response = _response()
+        del response["image"]["height"]
+        prediction = response["predictions"][0]
+        prediction.update(
+            obb=[40, 30, 12, 20, 0],
+            detection_id="",
+            points=_TRIANGLE,
+            x=1.7e308,
+            y=30,
+            width=1.7e308,
+            height=20,
+        )
+        response["predictions"] = [_DriftingPrediction(prediction)]
+
+        detections = sv.Detections.from_inference(response)
+
+        np.testing.assert_array_equal(detections.confidence, [0.6])
+        np.testing.assert_array_equal(detections.xyxy, [[34, 20, 46, 40]])
+        assert detections.mask is None
 
     def test_warns_and_parses_deprecated_image_size_natively(self) -> None:
         """An image size that 0.33.0 read as an integer still gives its dimensions."""
@@ -630,6 +823,7 @@ class TestNativeOBBInference:
             detections = sv.Detections.from_inference(response)
 
         assert detections.metadata[IMAGE_DIMENSIONS_METADATA_FIELD] == [79, 101]
+        assert np.shape(detections.data[ORIENTED_BOX_COORDINATES]) == (2, 4, 2)
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
@@ -646,6 +840,7 @@ class TestNativeOBBInference:
         merged = sv.Detections.merge(tiles)
 
         assert merged == sv.Detections.from_inference(_response())
+        assert np.asarray(merged.class_id).dtype == np.int64
 
     @pytest.mark.parametrize(
         ("native", "overrides", "tracker_id", "confidence"),
@@ -744,52 +939,71 @@ class TestNativeOBBInference:
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
     )
+    @pytest.mark.filterwarnings("error::RuntimeWarning")
     @pytest.mark.parametrize(
-        ("obb", "error", "match"),
+        "obb",
         [
-            pytest.param([40, 30, 0, 20, 0], KeyError, r"^'x'$", id="zero-width"),
+            pytest.param([40, 30, 0, 20, 0], id="zero-width"),
+            pytest.param([1.7e308, 0, 1.7e308, 1, 0], id="corner-beyond-float-range"),
             pytest.param(
-                [1.7e308, 0, 1.7e308, 1, 0],
-                ValueError,
-                "finite",
-                id="corner-beyond-float-range",
+                ["1.7e308", "0", "1.7e308", "1", "0"],
+                id="string-corner-beyond-float-range",
             ),
         ],
     )
-    def test_obb_without_finite_bounds_raises(
-        self, obb: list[float], error: type[Exception], match: str
-    ) -> None:
-        """An invalid row whose ``obb`` gives no finite bounds raises instead of
-        loading."""
+    def test_obb_without_finite_bounds_raises(self, obb: list[Any]) -> None:
+        """An invalid row whose ``obb`` gives no finite bounds fails in the ordinary
+        parser, as in 0.33.0."""
         response = _response()
         response["predictions"] = response["predictions"][:1]
         response["predictions"][0].update(obb=obb, detection_id="")
 
-        with pytest.raises(error, match=match):
+        with pytest.raises(KeyError, match=r"^'x'$"):
             sv.Detections.from_inference(response)
 
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
     @pytest.mark.parametrize(
-        ("tracker_ids", "row_count"),
+        ("tracker_ids", "row_count", "image_width", "partial_logs"),
         [
-            pytest.param([3, None], 2, id="some-rows"),
-            pytest.param([None, 4], 2, id="only-second-row"),
-            pytest.param([], 0, id="empty-payload"),
+            pytest.param([3, None], 2, 101, 1, id="some-rows"),
+            pytest.param([None, 4], 2, 101, 1, id="only-second-row"),
+            pytest.param([], 0, 101, 0, id="empty-payload"),
+            pytest.param(
+                [3, None],
+                2,
+                np.timedelta64(101, "ns"),
+                1,
+                id="some-rows-with-deprecated-image-width",
+            ),
         ],
     )
     def test_ignores_tracker_id_unless_present_on_every_row(
-        self, tracker_ids: list[int | None], row_count: int
+        self,
+        tracker_ids: list[int | None],
+        row_count: int,
+        image_width: Any,
+        partial_logs: int,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """A partial or empty native tracker_id payload leaves tracker_id unset."""
+        """A partial or empty native tracker_id payload leaves tracker_id unset, and a
+        partial one is logged once."""
         response = _response()
+        response["image"]["width"] = image_width
         response["predictions"] = response["predictions"][:row_count]
         for prediction, tracker_id in zip(response["predictions"], tracker_ids):
             if tracker_id is not None:
                 prediction["tracker_id"] = tracker_id
 
-        detections = sv.Detections.from_inference(response)
+        with caplog.at_level(
+            "WARNING", logger="supervision.detection.inference.adapters"
+        ):
+            detections = sv.Detections.from_inference(response)
 
         assert len(detections) == row_count
         assert detections.tracker_id is None
+        assert caplog.text.count("Partial tracker_id") == partial_logs
 
     @pytest.mark.parametrize(
         "predictions",
@@ -1012,6 +1226,31 @@ class TestNativeOBBInference:
                 id="numpy-points",
             ),
             pytest.param(
+                {"points": memoryview(bytes(48)).cast("d", (3, 2))},
+                [40, 35, 60, 45],
+                id="multi-dimensional-memoryview-points",
+            ),
+            pytest.param(
+                {"points": _UniterablePoints(_TRIANGLE)},
+                [40, 35, 60, 45],
+                id="points-refusing-iteration",
+            ),
+            pytest.param(
+                {
+                    "x": Decimal("50"),
+                    "y": Decimal("40"),
+                    "width": Decimal("20"),
+                    "height": Decimal("10"),
+                },
+                [40, 35, 60, 45],
+                id="decimal-ordinary-box",
+            ),
+            pytest.param(
+                {"x": Decimal("50")},
+                [34, 20, 46, 40],
+                id="decimal-and-float-ordinary-box",
+            ),
+            pytest.param(
                 {"rle": {"size": [0, 1], "counts": [0]}},
                 [40, 35, 60, 45],
                 id="zero-size-rle",
@@ -1046,6 +1285,7 @@ class TestNativeOBBInference:
 
         detections = sv.Detections.from_inference(response, compact_masks=compact_masks)
 
+        assert len(detections) == len(response["predictions"])
         np.testing.assert_array_equal(detections.xyxy[0], expected_xyxy)
         assert detections.mask is None
 
@@ -1055,20 +1295,91 @@ class TestNativeOBBInference:
     def test_fallback_keeps_masks_of_readable_string_vertices(
         self, native_response_with_boxes: dict[str, Any]
     ) -> None:
-        """Vertices the ordinary parser can convert still produce masks."""
+        """Vertices the ordinary parser can convert give the masks of their numbers."""
         response = native_response_with_boxes
+        vertices = [{"x": 10, "y": 10}, {"x": 20, "y": 10}, {"x": 20, "y": 20}]
         for row in response["predictions"]:
             row["detection_id"] = ""
+            row["points"] = vertices
+        expected = sv.Detections.from_inference(response)
+        for row in response["predictions"]:
             row["points"] = [
-                {"x": "10", "y": "10"},
-                {"x": "20", "y": "10"},
-                {"x": "20", "y": "20"},
+                {k: str(v) for k, v in point.items()} for point in vertices
             ]
 
         detections = sv.Detections.from_inference(response)
 
-        assert detections.mask is not None
-        assert np.asarray(detections.mask).any(axis=(1, 2)).all()
+        assert expected.mask is not None
+        assert np.asarray(expected.mask).sum(axis=(1, 2)).min() > 1
+        np.testing.assert_array_equal(detections.mask, expected.mask)
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize("compact_masks", [False, True])
+    @pytest.mark.parametrize(
+        "task_type", ["oriented-object-detection", "object-detection"]
+    )
+    @pytest.mark.parametrize(
+        "mask_field",
+        [
+            pytest.param(
+                {
+                    "points": [
+                        {"x": 35, "y": 25},
+                        {"x": 3e9, "y": 2.5e9},
+                        {"x": 40, "y": 35},
+                    ]
+                },
+                id="vertex-beyond-int32",
+            ),
+            pytest.param(
+                {"rle": {"size": [79, 101], "counts": [100.9, 50.9, 7829.9]}},
+                id="fractional-rle-counts",
+            ),
+            pytest.param(
+                {
+                    "rle": {
+                        "size": [79, 101],
+                        "counts": np.array([100.9, 50.9, 7829.9], dtype=object),
+                    }
+                },
+                id="fractional-object-array-rle-counts",
+            ),
+            pytest.param(
+                {"rle": {"size": [79, 101], "counts": [100.9, 50.9, Decimal(7829)]}},
+                id="fractional-rle-counts-mixed-with-decimal",
+            ),
+            pytest.param(
+                {"rle": {"size": [79, 101], "counts": [100.9, 50.9, "7829"]}},
+                id="fractional-rle-counts-mixed-with-text",
+            ),
+        ],
+    )
+    def test_mask_distorted_by_integer_cast_loads_box_only(
+        self,
+        mask_field: dict[str, Any],
+        task_type: str,
+        compact_masks: bool,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A mask that the integer cast would distort loads box-only with a warning, in
+        a fallback or an ordinary response."""
+        response = _response()
+        response["task_type"] = task_type
+        response["predictions"] = response["predictions"][:1]
+        response["predictions"][0].update(mask_field, detection_id="", **_ORDINARY_BOX)
+
+        with caplog.at_level(
+            "WARNING", logger="supervision.detection.inference.adapters"
+        ):
+            detections = sv.Detections.from_inference(
+                response, compact_masks=compact_masks
+            )
+
+        np.testing.assert_array_equal(detections.xyxy, [[34, 20, 46, 40]])
+        assert detections.mask is None
+        assert caplog.records
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"

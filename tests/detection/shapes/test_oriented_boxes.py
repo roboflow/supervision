@@ -38,6 +38,10 @@ def _rotated_rect(
     return rotated
 
 
+#: One zero-area box, passed as both operands to take the self-comparison branch.
+_ZERO_AREA_BOX = np.array([[[5, 5], [5, 5], [5, 5], [5, 5]]], dtype=np.float32)
+
+
 def _rotated_rect_shifted_along_axis(
     width: float, height: float, angle_deg: float, shift: float
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -383,6 +387,7 @@ class TestOrientedBoxIouBatch:
                 np.array([[[5, 5], [5, 5], [5, 5], [5, 5]]], dtype=np.float32),
                 id="self-comparison-zero-area",
             ),
+            pytest.param(_ZERO_AREA_BOX, _ZERO_AREA_BOX, id="same-object-zero-area"),
         ],
     )
     def test_scores_zero_without_body_overlap(
