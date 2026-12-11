@@ -613,8 +613,8 @@ class _FakeMediapipeLandmarkWithNoneVisibility:
 class _FakeMediapipeLandmarkWithZeroVisibility:
     """Landmark whose unset `visibility` reads back as the 0.0 proto2 default.
 
-    Legacy solutions return such landmarks, and so does the Tasks API up to
-    MediaPipe 0.10.26, which copied every landmark field from its proto.
+    Legacy solutions return such landmarks, and so does the Tasks API up to MediaPipe
+    0.10.26, which copied every landmark field from its proto.
     """
 
     def __init__(self, x: float, y: float) -> None:
