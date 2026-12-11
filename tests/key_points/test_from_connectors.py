@@ -889,6 +889,40 @@ def test_from_yolo_nas_input(
                 class_id=None,
             ),
         ),  # multi_face_landmarks: legacy proto2; visibility always forced to 1.0
+        pytest.param(
+            _FakeMediapipeResults(
+                hand_landmarks=[
+                    [
+                        _FakeMediapipeLandmarkWithZeroVisibility(0.1, 0.2),
+                        _FakeMediapipeLandmarkWithZeroVisibility(0.3, 0.4),
+                    ]
+                ]
+            ),
+            (100, 200),
+            _create_key_points(
+                xy=[[[10.0, 40.0], [30.0, 80.0]]],
+                confidence=[[1.0, 1.0]],
+                class_id=None,
+            ),
+            id="tasks-hand-landmarks-unset-visibility-read-as-zero",
+        ),
+        pytest.param(
+            _FakeMediapipeResults(
+                face_landmarks=[
+                    [
+                        _FakeMediapipeLandmarkWithZeroVisibility(0.1, 0.2),
+                        _FakeMediapipeLandmarkWithZeroVisibility(0.3, 0.4),
+                    ]
+                ]
+            ),
+            (100, 200),
+            _create_key_points(
+                xy=[[[10.0, 40.0], [30.0, 80.0]]],
+                confidence=[[1.0, 1.0]],
+                class_id=None,
+            ),
+            id="tasks-face-landmarks-unset-visibility-read-as-zero",
+        ),
     ],
 )
 def test_from_mediapipe_input(

@@ -16,6 +16,7 @@ from supervision.detection.shapes.boxes import pad_boxes, spread_out_boxes
 from supervision.draw.color import Color, ColorPalette
 from supervision.draw.primitives import (
     _draw_antialiased,
+    _extra_lines_height,
     draw_rounded_rectangle,
     draw_text,
 )
@@ -1449,13 +1450,19 @@ class VertexLabelAnnotator:
                 color=color,
                 border_radius=self.border_radius,
             )
+            # Keep the last line's descent inside the expanded background.
+            text_origin = (
+                box[0],
+                box[3]
+                - _extra_lines_height(text, font, self.text_scale, self.text_thickness),
+            )
             _draw_antialiased(
                 scene,
                 text_color.as_bgr(),
                 lambda image, draw_color: cv2.putText(
                     image,
                     text,
-                    (box[0], box[3]),
+                    text_origin,
                     font,
                     self.text_scale,
                     draw_color,
@@ -1480,6 +1487,8 @@ class VertexLabelAnnotator:
             fontScale=text_scale,
             thickness=text_thickness,
         )[0]
+        # getTextSize reports one line's height; include extra lines and descent.
+        text_h += _extra_lines_height(text, font, text_scale, text_thickness)
         center_x, center_y = center_coordinates
         return (
             center_x - text_w // 2,

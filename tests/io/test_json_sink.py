@@ -402,19 +402,19 @@ def test_json_sink(
 
 
 @pytest.mark.parametrize(
-    ("scalar", "expected"),
+    ("scalar", "expected", "expected_key"),
     [
-        pytest.param(np.int64(7), 7, id="np_int64"),
-        pytest.param(np.float32(0.5), pytest.approx(0.5), id="np_float32"),
-        pytest.param(np.float64(1.5), pytest.approx(1.5), id="np_float64"),
-        pytest.param(np.int32(3), 3, id="np_int32"),
-        pytest.param(np.bool_(True), True, id="np_bool"),
+        pytest.param(np.int64(7), 7, "7", id="np_int64"),
+        pytest.param(np.float32(0.5), pytest.approx(0.5), "0.5", id="np_float32"),
+        pytest.param(np.float64(1.5), pytest.approx(1.5), "1.5", id="np_float64"),
+        pytest.param(np.int32(3), 3, "3", id="np_int32"),
+        pytest.param(np.bool_(True), True, "true", id="np_bool"),
     ],
 )
 def test_json_sink_serializes_numpy_scalar_custom_data(
-    tmp_path: Any, scalar: Any, expected: Any
+    tmp_path: Any, scalar: Any, expected: Any, expected_key: str
 ) -> None:
-    """NumPy scalar in custom_data serializes as a JSON number or boolean."""
+    """NumPy scalar in custom_data serializes as a JSON value and as a dict key."""
     file_name = str(tmp_path / "test_numpy_scalar.json")
     detections = sv.Detections(
         xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
@@ -422,10 +422,11 @@ def test_json_sink_serializes_numpy_scalar_custom_data(
         confidence=np.array([0.9]),
     )
     with sv.JSONSink(file_name) as sink:
-        sink.append(detections, custom_data={"value": scalar})
+        sink.append(detections, custom_data={"value": scalar, "counts": {scalar: 2}})
     with open(file_name) as f:
         data = json.load(f)
     assert data[0]["value"] == expected
+    assert data[0]["counts"] == {expected_key: 2}
 
 
 def test_json_sink_serializes_nested_numpy_array_custom_data(tmp_path: Any) -> None:
@@ -745,6 +746,33 @@ class _LengthCursorList(list[Any]):
 
 class TestJSONSinkNonFiniteValues:
     """Non-finite floats are written as null so the file stays valid JSON."""
+
+    @pytest.mark.parametrize(
+        "counts",
+        [
+            pytest.param({np.float32("nan"): 1, "NaN": 2}, id="numpy-key-first"),
+            pytest.param({"NaN": 2, np.float32("nan"): 1}, id="string-key-first"),
+            pytest.param({np.int64(2): 1, "2": 2}, id="integer-key-first"),
+            pytest.param({"2": 2, np.int64(2): 1}, id="integer-string-first"),
+        ],
+    )
+    def test_colliding_keys_raise(self, tmp_path: Path, counts: dict[Any, int]) -> None:
+        """Reject distinct keys that normalize to the same dictionary key."""
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+
+        with pytest.raises(ValueError, match=r"dictionary keys.*collision"):
+            with sv.JSONSink(str(tmp_path / "output.json")) as sink:
+                sink.append(detections, custom_data={"counts": counts})
+
+    def test_python_key_names_keep_json_behavior(self, tmp_path: Path) -> None:
+        """Python integer and string keys retain the standard JSON behavior."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"counts": {2: 1, "2": 2}})
+
+        assert _load_strict(file_name)[0]["counts"] == {"2": 2}
 
     @pytest.mark.parametrize(
         "value",
