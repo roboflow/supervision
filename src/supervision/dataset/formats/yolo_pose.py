@@ -22,7 +22,9 @@ from supervision.dataset.formats.yolo import (
     _parse_class_id,
     _parse_relative_xyxy,
     _read_data_yaml,
+    _read_label_file,
     _remap_yolo_export_lines,
+    _warn_if_shared_label,
 )
 from supervision.dataset.utils import (
     _image_file_resolution_wh,
@@ -33,7 +35,6 @@ from supervision.detection.shapes._typing import _DetectionDataType
 from supervision.detection.shapes.boxes import _sort_box_corners, denormalize_boxes
 from supervision.io.file import (
     list_files_with_extensions,
-    read_txt_file,
     save_text_file,
     save_yaml_file,
 )
@@ -348,6 +349,7 @@ def load_yolo_pose_annotations(
     )
 
     annotations: dict[str, KeyPoints] = {}
+    label_images: dict[tuple[int, int], tuple[str, str]] = {}
     for image_path in tqdm(
         image_paths,
         total=len(image_paths),
@@ -361,7 +363,7 @@ def load_yolo_pose_annotations(
             continue
 
         resolution_wh = _image_file_resolution_wh(image_path)
-        lines = read_txt_file(file_path=annotation_path, skip_empty=True)
+        lines, label_identity = _read_label_file(annotation_path)
         try:
             key_points = yolo_pose_annotations_to_key_points(
                 lines=lines,
@@ -374,12 +376,16 @@ def load_yolo_pose_annotations(
                 key_points.class_id = _class_ids_to_indices(
                     class_id=key_points.class_id, declared_class_ids=class_ids
                 )
-            annotations[image_path] = key_points
         except ValueError as error:
             # One bad label among thousands of files must be traceable to its file.
             raise ValueError(
                 f"Invalid YOLO pose annotation file '{annotation_path}': {error}"
             ) from error
+        if len(key_points):
+            _warn_if_shared_label(
+                label_images, label_identity, image_path, annotation_path
+            )
+        annotations[image_path] = key_points
 
     return classes, image_paths, annotations, (keypoint_count, value_dim), flip_idx
 

@@ -2015,6 +2015,11 @@ class KeyPointsDataset(BaseDataset):
         whose keys start above ``0`` or skip values, such as ``{1: person}``,
         each label id is mapped to the name declared for it.
 
+        If the loader can confirm that different images share a nonempty
+        label file, it warns and preserves the loaded keypoints for both
+        images. A shared label may go unreported if the label file status is
+        unavailable or the filesystem reports inode ``0``.
+
         Images load in sorted path order, so ``image_paths`` and seeded
         :meth:`~supervision.dataset.core.KeyPointsDataset.split` results do not
         depend on the order in which the filesystem lists files.
