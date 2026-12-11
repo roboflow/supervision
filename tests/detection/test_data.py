@@ -224,6 +224,16 @@ def test_merge_data(
                 )
 
 
+def test_merge_data_mixed_array_rows_do_not_alias_input() -> None:
+    """Mixed metadata merge keeps array rows independent of the source."""
+    source = np.array([[4], [5]])
+
+    merged = merge_data([{"tags": [[1], [2, 3]]}, {"tags": source}])
+    merged["tags"][2][0] = 42
+
+    np.testing.assert_array_equal(source, [[4], [5]])
+
+
 @pytest.mark.parametrize(
     ("data", "index", "expected_result", "exception"),
     [
