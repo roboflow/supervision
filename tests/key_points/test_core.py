@@ -1467,9 +1467,29 @@ class TestKeyPointsConstructor:
         """Custom __init__ must assign every dataclass field — guards against drift."""
         field_names = {f.name for f in dataclasses.fields(KeyPoints)}
         init_params = set(inspect.signature(KeyPoints.__init__).parameters) - {"self"}
+        # One distinct object per field: same-shaped pairs such as `visible` and
+        # `keypoint_confidence` would hide a swapped assignment under equality.
+        sentinels: dict[str, Any] = {
+            "xy": np.array([[[1.0, 2.0], [3.0, 4.0]]], dtype=np.float32),
+            "class_id": np.array([7]),
+            "keypoint_confidence": np.array([[0.25, 0.5]], dtype=np.float32),
+            "detection_confidence": np.array([0.75], dtype=np.float32),
+            "visible": np.array([[True, False]]),
+            "data": {"tag": np.array(["sentinel"])},
+        }
+
+        key_points = KeyPoints(**sentinels)
+
         assert field_names == init_params, (
             f"Field/init drift: {field_names.symmetric_difference(init_params)}"
         )
+        assert set(sentinels) == field_names
+        mismatched = [
+            name
+            for name, value in sentinels.items()
+            if getattr(key_points, name) is not value
+        ]
+        assert mismatched == []
 
 
 class TestCovarianceSelection:

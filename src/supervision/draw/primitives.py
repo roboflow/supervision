@@ -33,7 +33,6 @@ from supervision.image.conversion import (
     _annotation_coverage_for_copy,
     _draw_into_region,
     _draw_into_scene,
-    _gray_plane,
     _mark_annotation_coverage,
     _needs_contiguous_copy,
     _opencv_can_draw_into,
@@ -474,7 +473,7 @@ def _draw_shapes(
             destination = scene[y_min:y_max, x_min:x_max]
             original = destination.copy()
             patch = original.copy()
-            coverage = _annotation_coverage_for(_gray_plane(destination))
+            coverage = _annotation_coverage_for(destination)
             old_coverage = coverage.copy() if coverage is not None else None
             with _annotation_coverage_for_copy(destination, patch):
                 draw(patch, (x_min, y_min))
@@ -1183,7 +1182,11 @@ def draw_text(
         return scene
 
     def draw_on_scene(destination: _UInt8Image, offset: tuple[int, int]) -> None:
-        """Draw the background and glyphs, with `destination` starting at `offset`."""
+        """Draw the background and glyphs, with `destination` starting at `offset`.
+
+        The glyphs are also drawn on the active annotation coverage, as
+        :func:`~supervision.draw.primitives._draw_antialiased` does for its shapes.
+        """
         x_offset, y_offset = offset
         if background_color is not None:
             draw_filled_rectangle(
@@ -1196,11 +1199,13 @@ def draw_text(
                 ),
                 background_color,
             )
-        put_glyphs(
-            destination,
-            (text_origin[0] - x_offset, text_origin[1] - y_offset),
-            text_color.as_bgr(),
-        )
+        origin = (text_origin[0] - x_offset, text_origin[1] - y_offset)
+        put_glyphs(destination, origin, text_color.as_bgr())
+        # Glyphs of the scene's own luminance change no pixel, so on an `La`
+        # scene only their recorded coverage makes them visible.
+        coverage = _annotation_coverage_for(destination)
+        if coverage is not None:
+            put_glyphs(coverage, origin, (255,))
 
     # Negative scales mirror the glyphs around the origin, and OpenCV 5.1 draws
     # non-ASCII text, such as stacked combining marks, beyond its reported size, so
@@ -1408,12 +1413,11 @@ def draw_image(
 
     # Perform blending
     scene_roi = scene[rect_y : rect_y + rect_height, rect_x : rect_x + rect_width]
-    roi_plane = _gray_plane(scene_roi)
-    coverage = _annotation_coverage_for(roi_plane)
+    coverage = _annotation_coverage_for(scene_roi)
     if coverage is not None:
-        overlay_gray = _match_overlay_to_scene_channels(image_np[:, :, :3], roi_plane)
+        overlay_gray = _match_overlay_to_scene_channels(image_np[:, :, :3], scene_roi)
         _mark_annotation_coverage(
-            coverage, overlay_gray == roi_plane, alpha_scaled / 255
+            coverage, overlay_gray == scene_roi, alpha_scaled / 255
         )
     blended_roi = _blend_overlay(
         scene_roi, image_np, alpha_scaled, rect_width, rect_height
