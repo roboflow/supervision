@@ -748,6 +748,33 @@ class TestJSONSinkNonFiniteValues:
     """Non-finite floats are written as null so the file stays valid JSON."""
 
     @pytest.mark.parametrize(
+        "counts",
+        [
+            pytest.param({np.float32("nan"): 1, "NaN": 2}, id="numpy-key-first"),
+            pytest.param({"NaN": 2, np.float32("nan"): 1}, id="string-key-first"),
+            pytest.param({np.int64(2): 1, "2": 2}, id="integer-key-first"),
+            pytest.param({"2": 2, np.int64(2): 1}, id="integer-string-first"),
+        ],
+    )
+    def test_colliding_keys_raise(self, tmp_path: Path, counts: dict[Any, int]) -> None:
+        """Reject distinct keys that normalize to the same dictionary key."""
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+
+        with pytest.raises(ValueError, match=r"dictionary keys.*collision"):
+            with sv.JSONSink(str(tmp_path / "output.json")) as sink:
+                sink.append(detections, custom_data={"counts": counts})
+
+    def test_python_key_names_keep_json_behavior(self, tmp_path: Path) -> None:
+        """Python integer and string keys retain the standard JSON behavior."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"counts": {2: 1, "2": 2}})
+
+        assert _load_strict(file_name)[0]["counts"] == {"2": 2}
+
+    @pytest.mark.parametrize(
         "value",
         [
             pytest.param(float("nan"), id="python-nan"),

@@ -124,6 +124,9 @@ class JSONSink:
         written as its single value.
         Non-finite floats (``NaN``, ``inf``, ``-inf``) are written as ``null``,
         so the file stays valid JSON for strict parsers.
+        If key normalization makes distinct dictionary keys equal or gives a NumPy
+        key the same JSON name as a string key, closing the sink raises
+        ``ValueError`` instead of silently discarding an entry.
 
     Args:
         file_name: The name of the JSON file where the detections will be stored.
@@ -257,15 +260,25 @@ class JSONSink:
 
     @staticmethod
     def _replace_in_dict(value: dict[Any, Any]) -> dict[Any, Any]:
-        """Return ``value``, or a copy when a key or item had to be replaced."""
+        """Replace nested values and reject collisions between normalized keys."""
         replaced: dict[Any, Any] | None = None
         for index, (key, item) in enumerate(value.items()):
             new_key = JSONSink._json_key(key)
             new_item = JSONSink._replace_non_finite(item)
+            # JSON renders numeric, boolean and null keys as strings; a newly
+            # supported NumPy key must not silently duplicate an existing name.
+            if isinstance(key, np.generic) and (
+                new_key is None or isinstance(new_key, (int, float, bool))
+            ):
+                if json.dumps(new_key) in value:
+                    raise ValueError("Normalized dictionary keys have a collision.")
             if replaced is None and (new_key is not key or new_item is not item):
                 # First change: copy the entries already visited, unchanged.
                 replaced = dict(itertools.islice(value.items(), index))
             if replaced is not None:
+                # A normalized key can match a different key already copied.
+                if new_key in replaced:
+                    raise ValueError("Normalized dictionary keys have a collision.")
                 replaced[new_key] = new_item
         return value if replaced is None else replaced
 
