@@ -1,7 +1,7 @@
 ---
 comments: true
 description: Migrate Supervision installations after OpenCV becomes an ambient optional backend: use the included fallback by default or select one compatible OpenCV wheel for your application.
-date_modified: 2026-12-05
+date_modified: 2026-12-10
 ---
 
 # Migrate to Supervision Without an OpenCV Dependency
@@ -34,7 +34,7 @@ pip install opencv-python supervision
 
 Do not install both `opencv-python` and `opencv-python-headless`. If another dependency, such as a model runtime, already provides a compatible `cv2`, keep that installation instead of adding a second wheel family.
 
-Supervision's CI tests the OpenCV backend with OpenCV 5.0. The commands above do not limit the version, and CI does not yet cover later OpenCV releases.
+Supervision's CI tests the OpenCV backend with OpenCV 5.1. The commands above do not limit the version, and CI does not yet cover later OpenCV releases.
 
 ## Verify the selected backend
 

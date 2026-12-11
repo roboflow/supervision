@@ -14,6 +14,7 @@ from types import ModuleType
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from supervision import ClassificationDataset, Classifications, _cv2
 from supervision._cv2._image import _add_weighted, _flip, _imwrite
@@ -241,6 +242,28 @@ def test_folder_export_writes_jpeg_images(
     assert saved is not None
     assert saved.shape == (8, 10, 3)
     np.testing.assert_array_equal(saved, np.full((8, 10, 3), 120, dtype=np.uint8))
+
+
+@pytest.mark.parametrize(
+    ("dtype", "expected"),
+    [
+        pytest.param(np.bool_, [[0, 255], [255, 0]], id="bool-as-0-and-255"),
+        pytest.param(np.uint8, [[0, 1], [1, 0]], id="uint8-cast-keeps-0-and-1"),
+    ],
+)
+def test_fallback_imwrite_scales_only_boolean_images(
+    tmp_path: Path, dtype: type, expected: list[list[int]]
+) -> None:
+    """Save a boolean mask as 0 and 255, and its `astype(np.uint8)` copy as 0 and 1."""
+    mask = np.array([[False, True], [True, False]])
+    image_path = tmp_path / "mask.png"
+
+    written = _imwrite(str(image_path), mask.astype(dtype))
+
+    assert written
+    # Pillow reads the file back so that neither check depends on OpenCV.
+    with Image.open(image_path) as saved:
+        np.testing.assert_array_equal(np.asarray(saved), expected)
 
 
 class TestNonAsciiImagePaths:

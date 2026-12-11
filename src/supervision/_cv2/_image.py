@@ -483,7 +483,11 @@ def _resize_linear_uint8(
     scale_x: float,
     scale_y: float,
 ) -> npt.NDArray[np.uint8]:
-    """Resize uint8 images bit-exactly like OpenCV's fixed-point `INTER_LINEAR`.
+    """Resize uint8 images like OpenCV's generic fixed-point `INTER_LINEAR` kernel.
+
+    `cv2.resize` does not always match this kernel: on macOS arm64 with OpenCV 5.1,
+    images of one to four channels differed by a few levels in measurements, and
+    some exact halvings by much more.
 
     Each row is first interpolated horizontally into `int32` sums scaled by
     `2**11`. The vertical pass then mirrors OpenCV's SIMD `VResizeLinearVec_32s8u`:
@@ -564,6 +568,11 @@ def _resize_half_uint8(
     A full 2x2 block is rounded with `(sum + 2) >> 2` when the image has 1, 3 or 4
     channels and with `cvRound(sum * 0.25f)` (half to even) otherwise. A block cut
     by an odd last row or column averages its in-bounds pixels with `cvRound`.
+
+    On macOS arm64 with OpenCV 5.1, `cv2.resize` differs widely from this function
+    for some images with an odd width or height (by more than 100 levels on some
+    random-noise images). Even sizes match for one, three and four channels;
+    two-channel images can differ by one level.
 
     Odd edges average only their available pixels, rounding half to even:
 
@@ -1046,7 +1055,7 @@ def _opencv_encoder_values(
     OpenCV writes JPEG, BMP and WebP as 8-bit, PNG as 8- or 16-bit and TIFF in most
     types. It saturates any other type to `uint8`, rounding half to even with NaN
     becoming 0, and logs an "Unsupported depth" warning instead of failing. Boolean
-    images are written as 0 and 1 in every format.
+    images are written as 0 and 255 in every format, as OpenCV 5.1 does.
 
     Example:
         ```pycon
@@ -1058,7 +1067,7 @@ def _opencv_encoder_values(
     """
     values = np.asarray(image)
     if values.dtype == np.bool_:
-        return values.astype(np.uint8)
+        return values.astype(np.uint8) * 255
     supported = _OPENCV_ENCODER_DTYPES.get(image_format or "")
     if supported is None or values.dtype in supported:
         return values
