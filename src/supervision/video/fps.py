@@ -56,8 +56,13 @@ class FPSMonitor:
         return frame_intervals / taken_time if taken_time != 0 else 0.0
 
     def tick(self) -> None:
-        """Adds a new time stamp to the deque for FPS calculation."""
-        self.all_timestamps.append(time.monotonic())
+        """Adds a new time stamp to the deque for FPS calculation.
+
+        Time stamps come from `time.perf_counter`, the highest-resolution clock
+        available. `time.monotonic` is too coarse for timing single frames: on
+        Windows before Python 3.13 it advances in 15.6 ms steps.
+        """
+        self.all_timestamps.append(time.perf_counter())
 
     def reset(self) -> None:
         """Clears all the time stamps from the deque."""
