@@ -643,6 +643,19 @@ class TestKeyPointsSetItem:
 
         np.testing.assert_array_equal(key_points.data["name"], np.asarray(value))
 
+    @pytest.mark.skipif(
+        np.lib.NumpyVersion(np.__version__) < "1.24.0",
+        reason="NumPy < 1.24 builds an object array from entries of different shapes",
+    )
+    def test_keeps_list_with_entries_of_different_shapes(self) -> None:
+        """A list NumPy cannot stack is stored as given, as the constructor does."""
+        key_points = self._two_skeletons()
+        value = [["left"], ["left", "right"]]
+
+        key_points["tags"] = value
+
+        assert key_points.data["tags"] == value
+
     @pytest.mark.parametrize(
         "value",
         [
@@ -1348,6 +1361,26 @@ def test_key_points_merge(
     with exception:
         result = KeyPoints.merge(key_points_list=key_points_list)
         assert result == expected_result, f"Expected: {expected_result}, Got: {result}"
+
+
+@pytest.mark.skipif(
+    np.lib.NumpyVersion(np.__version__) < "1.24.0",
+    reason="NumPy < 1.24 converts ragged lists to object arrays",
+)
+def test_key_points_merge_mixed_assigned_data() -> None:
+    """Merge ragged and uniform assigned metadata without losing entries."""
+    ragged = KeyPoints(xy=np.zeros((2, 1, 2)))
+    uniform = KeyPoints(xy=np.zeros((2, 1, 2)))
+    ragged["tags"] = [[1], [2, 3]]
+    uniform["tags"] = [[4], [5]]
+
+    merged = KeyPoints.merge([ragged, uniform])
+
+    assert isinstance(merged.data["tags"], list)
+    np.testing.assert_array_equal(merged.data["tags"][0], [1])
+    np.testing.assert_array_equal(merged.data["tags"][1], [2, 3])
+    np.testing.assert_array_equal(merged.data["tags"][2], [4])
+    np.testing.assert_array_equal(merged.data["tags"][3], [5])
 
 
 def test_key_points_iteration() -> None:
