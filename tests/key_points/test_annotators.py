@@ -391,10 +391,14 @@ class TestVertexEllipseAnnotator:
         interval_start = 0
 
         def traced_ellipse(*args: Any, **kwargs: Any) -> Any:
-            """Record the traced peak since the previous draw, leaving draws out."""
+            """Record the traced peak since the previous draw, then inside this draw,
+            each against the memory in use when its interval began."""
             nonlocal interval_start
             growth.append(tracemalloc.get_traced_memory()[1] - interval_start)
+            tracemalloc.reset_peak()
+            draw_start = tracemalloc.get_traced_memory()[0]
             drawn = draw_ellipse(*args, **kwargs)
+            growth.append(tracemalloc.get_traced_memory()[1] - draw_start)
             tracemalloc.reset_peak()
             interval_start = tracemalloc.get_traced_memory()[0]
             return drawn
@@ -1463,6 +1467,39 @@ class TestJointAngleAnnotator:
         expected = annotator.annotate(scene=scene.copy(), key_points=on_canvas)
 
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize(
+        "joint_y",
+        [
+            # OpenCV's and Pillow's text metrics put the band where only the glyph
+            # stroke reaches the scene at different heights.
+            pytest.param(-160.0, id="opencv-stroke-band"),
+            pytest.param(-290.0, id="pillow-stroke-band"),
+        ],
+    )
+    def test_off_scene_joint_keeps_label_stroke_reaching_scene(
+        self, monkeypatch: pytest.MonkeyPatch, joint_y: float
+    ) -> None:
+        """A joint above the scene whose thick label stroke alone reaches the scene
+        draws as it does without off-scene culling."""
+        annotator = sv.JointAngleAnnotator(
+            angles=[JOINT], text_thickness=100, text_padding=0
+        )
+        # A right angle opening downwards, so its label hangs below the joint.
+        key_points = sv.KeyPoints(
+            xy=np.array(
+                [[[300.0, joint_y + 100.0], [200.0, joint_y], [100.0, joint_y + 100.0]]]
+            )
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(sv.JointAngleAnnotator, "_reaches_scene", lambda *_: True)
+            expected = annotator.annotate(
+                np.zeros((300, 400, 3), dtype=np.uint8), key_points
+            )
+
+        result = annotator.annotate(np.zeros((300, 400, 3), dtype=np.uint8), key_points)
 
         np.testing.assert_array_equal(result, expected)
 

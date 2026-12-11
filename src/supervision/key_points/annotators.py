@@ -17,6 +17,9 @@ from supervision.draw.color import Color, ColorPalette
 from supervision.draw.primitives import (
     _draw_antialiased,
     _extra_lines_height,
+    _mirrored_text_bounds,
+    _text_layout,
+    _text_region,
     draw_rounded_rectangle,
     draw_text,
 )
@@ -135,9 +138,10 @@ def _ellipse_footprint(
 ) -> tuple[tuple[slice, slice], npt.NDArray[np.uint8]] | None:
     """Rasterize a filled anti-aliased ellipse inside its box on a frame.
 
-    The box is clipped to the frame, so the mask costs the ellipse's own area, never
-    a full frame, and holds the values the same ellipse drawn on the whole frame
-    would have.
+    The mask covers only the ellipse's box clipped to the frame, so it costs that
+    box's area, and holds the values the same ellipse drawn on the whole frame would
+    have. The saving over a frame-sized mask shrinks as the box grows: an ellipse
+    whose box covers the frame still gets a frame-sized mask.
 
     Args:
         center: Center of the ellipse in pixels, as ``(x, y)``.
@@ -156,6 +160,8 @@ def _ellipse_footprint(
         ((slice(0, 5, None), slice(0, 5, None)), (5, 5))
         >>> _ellipse_footprint((-20, 5), (3, 2), 0.0, (10, 10)) is None
         True
+        >>> _ellipse_footprint((15, 15), (20, 20), 0.0, (30, 30))[1].shape
+        (30, 30)
 
         ```
     """
@@ -782,8 +788,8 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
                 if footprint is None:
                     continue
                 region, mask = footprint
-                # Only the ellipse's own box is touched, so each ellipse costs its
-                # area rather than full-frame temporaries.
+                # Only the ellipse's box clipped to the frame is touched, so each
+                # ellipse's temporaries are that box's size, at most the frame's.
                 layer_region = _gray_plane(layer)[region]
                 # Each antialiased ellipse blends into the overlay drawn so far,
                 # so its edge covers its share of what earlier ellipses left open;
@@ -1817,33 +1823,143 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
         A joint far off the scene must not be drawn at all: its pixel coordinates can
         leave the drawing backend's range, where the label background raises and the
         arc wraps round onto the scene as a stray stripe. The arc fits in a square of
-        half-size ``radius + thickness`` around the joint, and the label in a square of
-        its half diagonal around its centre. ``text`` is ``None`` when no label is
-        drawn.
+        half-size ``radius + thickness`` around the joint, and the label in the box of
+        :meth:`~supervision.key_points.annotators.JointAngleAnnotator._label_region`,
+        which includes a thick glyph stroke reaching past the label's background.
+
+        Args:
+            scene_shape: Shape of the scene, starting with its height and width.
+            joint_xy: Pixel position of the joint, as ``(x, y)``.
+            bisector: Direction from the joint to its label, in radians, clockwise
+                from +x in image coordinates.
+            text: Label text, or ``None`` when no label is drawn.
+
+        Returns:
+            ``True`` when the arc or the label can paint a pixel of the scene, and
+                ``False`` when the joint can be skipped.
+
+        Example:
+            ```pycon
+            >>> knee = JointAngle(name="knee", start=0, joint=1, end=2)
+            >>> annotator = JointAngleAnnotator(angles=[knee])
+            >>> annotator._reaches_scene((100, 100), np.array([50.0, 50.0]), 0.0, "90")
+            True
+            >>> # Far left of the scene, with the label on the far side of the joint.
+            >>> annotator._reaches_scene(
+            ...     (100, 100), np.array([-500.0, 50.0]), np.pi, "90"
+            ... )
+            False
+
+            ```
         """
-        squares = [(joint_xy, float(self.radius + self.thickness))]
-        if text is not None:
-            squares.append(self._label_placement(text, joint_xy, bisector))
         height, width = scene_shape[:2]
         # One pixel for the anti-aliased edge and one for truncating the float
         # position to whole pixels, so no pixel the backend would paint is lost.
-        margin = 2.0
-        for center, half_size in squares:
-            reach = half_size + margin
-            if (
-                -reach <= center[0] <= width - 1 + reach
-                and -reach <= center[1] <= height - 1 + reach
-            ):
-                return True
-        return False
+        reach = self.radius + self.thickness + 2.0
+        if (
+            -reach <= joint_xy[0] <= width - 1 + reach
+            and -reach <= joint_xy[1] <= height - 1 + reach
+        ):
+            return True
+        if text is None:
+            return False
+        region = self._label_region(text, joint_xy, bisector)
+        # A label with no region lies beyond the int32 pixel range, far from any scene.
+        if region is None:
+            return False
+        x_min, y_min, x_max, y_max = region
+        return x_min < width and y_min < height and x_max > 0 and y_max > 0
+
+    def _label_region(
+        self, text: str, joint_xy: npt.NDArray[np.float64], bisector: float
+    ) -> tuple[int, int, int, int] | None:
+        """Return the box a joint's label can paint, as its renderer bounds it.
+
+        The box holds the padded background and the glyphs with their whole stroke,
+        laid out and bounded as :func:`~supervision.draw.primitives.draw_text` does,
+        so a thick stroke reaching past the background is included. Glyphs drawn at a
+        negative scale are mirrored around their origin, so their mirrored bounds are
+        added.
+
+        Args:
+            text: Label text.
+            joint_xy: Pixel position of the joint, as ``(x, y)``.
+            bisector: Direction from the joint to its label, in radians, clockwise
+                from +x in image coordinates.
+
+        Returns:
+            The box as ``(x_min, y_min, x_max, y_max)`` in scene pixels, with exclusive
+                maximums, or ``None`` when the label lies beyond the int32 pixel range.
+
+        Example:
+            ```pycon
+            >>> knee = JointAngle(name="knee", start=0, joint=1, end=2)
+            >>> annotator = JointAngleAnnotator(angles=[knee])
+            >>> joint = np.array([50.0, 50.0])
+            >>> x_min, y_min, x_max, y_max = annotator._label_region("90", joint, 0.0)
+            >>> center = annotator._label_placement("90", joint, 0.0)
+            >>> bool(x_min < center[0] < x_max and y_min < center[1] < y_max)
+            True
+            >>> annotator._label_region("90", np.array([3e9, 50.0]), 0.0) is None
+            True
+
+            ```
+        """
+        center = self._label_placement(text, joint_xy, bisector)
+        text_rect, text_origin, text_size, text_baseline = _text_layout(
+            text=text,
+            text_anchor=Point(x=float(center[0]), y=float(center[1])),
+            text_font=cv2.FONT_HERSHEY_SIMPLEX,
+            text_scale=self.text_scale,
+            text_thickness=self.text_thickness,
+            text_padding=self.text_padding,
+        )
+        region = _text_region(
+            text_rect, text_origin, text_size, text_baseline, self.text_thickness
+        )
+        if region is None or self.text_scale >= 0:
+            return region
+        mirrored = _mirrored_text_bounds(
+            text=text,
+            text_origin=text_origin,
+            text_font=cv2.FONT_HERSHEY_SIMPLEX,
+            text_scale=self.text_scale,
+            text_thickness=self.text_thickness,
+        )
+        return (
+            min(region[0], mirrored[0]),
+            min(region[1], mirrored[1]),
+            max(region[2], mirrored[2]),
+            max(region[3], mirrored[3]),
+        )
 
     def _label_placement(
         self, text: str, joint_xy: npt.NDArray[np.float64], bisector: float
-    ) -> tuple[npt.NDArray[np.float64], float]:
-        """Return the centre of a joint's label and half the diagonal of its box.
+    ) -> npt.NDArray[np.float64]:
+        """Return the centre of a joint's label, on its bisector just outside the arc.
 
-        The label sits on the bisector, just outside the arc, so it never covers the arc
-        or the joint itself; the half diagonal bounds the padded text box.
+        The centre sits ``radius + thickness`` plus half the diagonal of the padded
+        text box from the joint, so the label never covers the arc or the joint itself.
+
+        Args:
+            text: Label text, measured with the annotator's text settings.
+            joint_xy: Pixel position of the joint, as ``(x, y)``.
+            bisector: Direction from the joint to its label, in radians, clockwise
+                from +x in image coordinates. The arc's start and end angles are in
+                degrees instead.
+
+        Returns:
+            The centre of the label, as ``(x, y)`` in pixels.
+
+        Example:
+            ```pycon
+            >>> knee = JointAngle(name="knee", start=0, joint=1, end=2)
+            >>> annotator = JointAngleAnnotator(angles=[knee], radius=20, thickness=2)
+            >>> center = annotator._label_placement("90", np.array([50.0, 50.0]), 0.0)
+            >>> bool(center[0] > 50.0 + 20 + 2), float(center[1])
+            (True, 50.0)
+
+            ```
         """
         (text_width, text_height), _ = cv2.getTextSize(
             text, cv2.FONT_HERSHEY_SIMPLEX, self.text_scale, self.text_thickness
@@ -1854,8 +1970,7 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
             )
         )
         distance = self.radius + self.thickness + half_diagonal
-        center = joint_xy + distance * np.array([np.cos(bisector), np.sin(bisector)])
-        return center, half_diagonal
+        return joint_xy + distance * np.array([np.cos(bisector), np.sin(bisector)])
 
     def _draw_value(
         self,
@@ -1868,7 +1983,7 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
     ) -> None:
         """Draw the label on the bisector, just outside the arc so it never covers the
         arc or the joint itself."""
-        center, _ = self._label_placement(text, joint_xy, bisector)
+        center = self._label_placement(text, joint_xy, bisector)
         draw_text(
             scene=scene,
             text=text,

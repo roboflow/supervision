@@ -942,6 +942,57 @@ def _text_placement(
     return text_rect, text_origin
 
 
+def _text_layout(
+    text: str,
+    text_anchor: Point,
+    text_font: int,
+    text_scale: float,
+    text_thickness: int,
+    text_padding: int,
+) -> tuple[Rect, tuple[int, int], tuple[int, int], int]:
+    """Lay out text centered on its anchor, measured by the active backend.
+
+    It is the layout :func:`~supervision.draw.primitives.draw_text` draws, so code that
+    bounds that paint with :func:`~supervision.draw.primitives._text_region` works on
+    the same boxes.
+
+    Args:
+        text: Text to lay out, with newlines separating lines.
+        text_anchor: Point the text box is centered on.
+        text_font: OpenCV font face.
+        text_scale: Font scale.
+        text_thickness: Stroke thickness.
+        text_padding: Padding between the text and its background box.
+
+    Returns:
+        The padded background box, the glyph origin of the first line, the one-line
+            text size and the baseline reported by the backend's ``getTextSize``.
+
+    Example:
+        ```pycon
+        >>> rect, origin, size, baseline = _text_layout(
+        ...     "A", Point(50, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 1, 2
+        ... )
+        >>> rect.x < origin[0] < 50 < origin[1] < rect.y + rect.height
+        True
+
+        ```
+    """
+    text_size, text_baseline = cv2.getTextSize(
+        text=text,
+        fontFace=text_font,
+        fontScale=text_scale,
+        thickness=text_thickness,
+    )
+    # Multiline baseline includes both line advances and the last line's descent.
+    extra_height = _extra_lines_height(text, text_font, text_scale, text_thickness)
+    text_rect, text_origin = _text_placement(
+        text_anchor, (text_size[0], text_size[1] + extra_height), text_padding
+    )
+    text_origin = (text_origin[0], text_origin[1] - extra_height)
+    return text_rect, text_origin, text_size, text_baseline
+
+
 def _extra_lines_height(
     text: str, text_font: int, text_scale: float, text_thickness: int
 ) -> int:
@@ -1170,19 +1221,14 @@ def draw_text(
 
         ```
     """
-    text_size, text_baseline = cv2.getTextSize(
+    text_rect, text_origin, text_size, text_baseline = _text_layout(
         text=text,
-        fontFace=text_font,
-        fontScale=text_scale,
-        thickness=text_thickness,
+        text_anchor=text_anchor,
+        text_font=text_font,
+        text_scale=text_scale,
+        text_thickness=text_thickness,
+        text_padding=text_padding,
     )
-
-    # Multiline baseline includes both line advances and the last line's descent.
-    extra_height = _extra_lines_height(text, text_font, text_scale, text_thickness)
-    text_rect, text_origin = _text_placement(
-        text_anchor, (text_size[0], text_size[1] + extra_height), text_padding
-    )
-    text_origin = (text_origin[0], text_origin[1] - extra_height)
 
     def put_glyphs(
         destination: _UInt8Image, origin: tuple[int, int], color: tuple[int, ...]

@@ -112,8 +112,11 @@ def _mark_annotation_coverage(
         coverage: Coverage map, or a view of it, updated in place.
         painted: Boolean mask of the pixels the paint covers, shaped like `coverage`.
             Either may carry the singleton channel axis of an `(H, W, 1)` view.
-        opacity: Paint opacity from `0` to `1`, a scalar or an array broadcastable
-            to `painted`, with or without that axis.
+        opacity: Paint opacity from `0` to `1`, a scalar or an array. It broadcasts
+            against the `(H, W)` plane of `painted`, after a singleton channel axis
+            is dropped from `painted` and from a 3-D `opacity`: an `(H, W)`, `(W,)`
+            or `(H, W, 1)` opacity fits an `(H, W, 1)` mask, while a `(W, 1)` one,
+            which NumPy alone would broadcast to that mask, raises `ValueError`.
 
     Example:
         ```pycon
