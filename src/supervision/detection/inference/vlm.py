@@ -725,8 +725,11 @@ def from_florence_2(
         # polygons when the object is not a single connected region. The parts are
         # merged so that every instance becomes exactly one detection.
         for polygons_of_instance in result["polygons"]:
+            # The original Florence-2 processor returns float vertices, usually
+            # between whole pixels; round them like the dataset loaders do, since
+            # truncating shifts the mask and box up and to the left by up to a pixel.
             parts = [
-                np.reshape(part, (-1, 2)).astype(np.int32)
+                np.round(np.reshape(part, (-1, 2))).astype(np.int32)
                 for part in polygons_of_instance
             ]
             # Parts below the minimum vertex count draw nothing into the mask, so

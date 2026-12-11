@@ -1529,6 +1529,8 @@ class DetectionDataset(BaseDataset):
             processing.
             - If a mask consists of a single, contiguous region without any holes, it
             will be encoded as a polygon, preserving the outline of the object.
+            A region that lies in one row or column of pixels, such as a straight
+            line one pixel thick, has no polygon outline and is saved as RLE instead.
             - If `detections.data` holds `iscrowd`, as it does after
             :meth:`~supervision.dataset.core.DetectionDataset.from_coco`, a mask with
             `iscrowd=0` is always encoded as polygons, with holes joined to their
