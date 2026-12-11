@@ -340,17 +340,19 @@ def _within_edge_distance(
 ) -> npt.NDArray[np.bool_]:
     """Mark the pixels within `threshold` of the nearest pixel of `main_mask`.
 
-    Distances are exact Euclidean distances between pixel centres, so a pixel `d`
-    pixels away along an axis is `d` away and one `d` pixels away along a diagonal
-    is `d * sqrt(2)` away. Only the box of `main_mask` grown by `threshold` is
-    measured, because no pixel outside it can be that close.
+    Euclidean distances between pixel centres are computed in float64. A pixel
+    `d` pixels away along an axis is `d` away, and one `d` pixels away along a
+    diagonal is `d * sqrt(2)` away. The transform is limited to the main mask's
+    bounding box, expanded by the threshold rounded up to a whole pixel and
+    clipped to the mask.
 
     Args:
         main_mask: Boolean `(H, W)` mask with at least one `True` pixel.
         threshold: Largest distance to mark; finite and not negative.
 
     Returns:
-        Boolean `(H, W)` mask, `True` where the distance is at most `threshold`.
+        Boolean `(H, W)` mask, `True` where the computed distance is at most
+        `threshold`.
 
     Example:
         ```pycon
@@ -363,12 +365,14 @@ def _within_edge_distance(
     """
     from scipy import ndimage
 
-    rows = np.flatnonzero(main_mask.any(axis=1))
-    columns = np.flatnonzero(main_mask.any(axis=0))
+    roi = mask_to_roi(main_mask)
+    assert roi is not None
+    x1, y1, x2, y2 = roi
     reach = int(np.ceil(threshold))
-    top, bottom = max(int(rows[0]) - reach, 0), int(rows[-1]) + reach + 1
-    left, right = max(int(columns[0]) - reach, 0), int(columns[-1]) + reach + 1
-    window = (slice(top, bottom), slice(left, right))
+    window = (
+        slice(max(y1 - reach, 0), y2 + reach),
+        slice(max(x1 - reach, 0), x2 + reach),
+    )
     nearby = np.zeros_like(main_mask)
     nearby[window] = ndimage.distance_transform_edt(~main_mask[window]) <= threshold
     return nearby
@@ -385,12 +389,12 @@ def filter_segments_by_distance(
     threshold.
 
     Distance can be absolute in pixels or relative to the image diagonal.
+    A component is kept if its computed distance is at most the threshold.
 
     Args:
         mask: Boolean mask HxW.
         absolute_distance: Max allowed distance in pixels to the main component.
-            A component at exactly this distance is kept. Ignored if
-            `relative_distance` is provided.
+            Ignored if `relative_distance` is provided.
         relative_distance: Fraction of the diagonal. If set, threshold = fraction * sqrt(H^2 + W^2).
         connectivity: Defines which neighboring pixels are considered connected.
             - 4-connectedness: Only orthogonal neighbors.
@@ -407,9 +411,10 @@ def filter_segments_by_distance(
               ```
             Default is 8.
         mode: Defines how distance between components is measured.
-            - "edge": Uses the Euclidean distance between the two nearest pixels
-              of the components, measured between pixel centres, so two pixels
-              with one empty pixel between them are 2 apart.
+            - "edge": Uses the Euclidean distance between the centres of the two
+              nearest pixels of the components, computed in float64. With one
+              empty pixel between two pixels in the same row or column, their
+              centres are 2 pixels apart.
             - "centroid": Uses distance between component centroids.
 
     Returns:

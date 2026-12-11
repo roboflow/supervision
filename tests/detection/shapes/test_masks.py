@@ -1182,16 +1182,19 @@ class TestFilterSegmentsByDistanceEdgeMode:
 
         np.testing.assert_array_equal(result, expected)
 
-    def test_relative_distance_uses_same_euclidean_measure(self) -> None:
-        """A relative threshold is compared with the exact pixel distance too."""
-        mask = _mask_with_main_block_and_pixel((104, 0))
+    def test_relative_threshold_overrides_absolute_cutoff(self) -> None:
+        """Keep a segment inside the relative cutoff and outside the absolute cutoff."""
+        mask = _mask_with_main_block_and_pixel((88, 44))
         diagonal = float(np.hypot(*mask.shape))
 
         result = filter_segments_by_distance(
-            mask=mask, relative_distance=100.0 / diagonal, mode="edge"
+            mask=mask,
+            absolute_distance=90.0,
+            relative_distance=100.0 / diagonal,
+            mode="edge",
         )
 
-        assert not result[9, 113]
+        np.testing.assert_array_equal(result, mask)
 
     def test_matches_nearest_pixel_reference_on_seeded_masks(self) -> None:
         """Agree with a brute-force nearest-pixel filter on random block masks."""
