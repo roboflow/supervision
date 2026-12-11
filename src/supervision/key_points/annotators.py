@@ -1410,7 +1410,7 @@ class VertexLabelAnnotator:
                 color=color,
                 border_radius=self.border_radius,
             )
-            # The first baseline sits above the box bottom by the extra lines' height.
+            # Keep the last line's descent inside the expanded background.
             text_origin = (
                 box[0],
                 box[3]
@@ -1447,7 +1447,7 @@ class VertexLabelAnnotator:
             fontScale=text_scale,
             thickness=text_thickness,
         )[0]
-        # getTextSize reports one line's height; the box also spans the extra lines.
+        # getTextSize reports one line's height; include extra lines and descent.
         text_h += _extra_lines_height(text, font, text_scale, text_thickness)
         center_x, center_y = center_coordinates
         return (
