@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import yaml
 from PIL import Image
 
 from supervision import _cv2 as cv2
@@ -730,6 +731,7 @@ def create_yolo_dataset(
     images_dir.mkdir(parents=True, exist_ok=True)
     labels_dir.mkdir(parents=True, exist_ok=True)
 
+    image_width, image_height, image_channels = image_size
     min_objects, max_objects = objects_per_image_range
     num_classes = len(classes)
     image_annotations = []
@@ -737,7 +739,7 @@ def create_yolo_dataset(
     for i in range(num_images):
         # Create dummy image
         img_path = images_dir / f"image_{i:03d}.jpg"
-        img = np.zeros(image_size, dtype=np.uint8)
+        img = np.zeros((image_height, image_width, image_channels), dtype=np.uint8)
         cv2.imwrite(str(img_path), img)
 
         # Determine number of objects for this image
@@ -769,8 +771,7 @@ def create_yolo_dataset(
 
     # Create data.yaml
     data_yaml_path = dataset_path / "data.yaml"
-    yaml_content = "names:\n" + "\n".join(f"- {cls}" for cls in classes) + "\n"
-    data_yaml_path.write_text(yaml_content)
+    data_yaml_path.write_text(yaml.safe_dump({"names": list(classes)}))
 
     return {
         "tmpdir": dataset_path,

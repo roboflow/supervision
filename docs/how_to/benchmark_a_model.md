@@ -430,9 +430,12 @@ def callback(image: np.ndarray) -> sv.Detections:
     return predictions[np.isin(predictions.class_id, np.arange(len(test_set.classes)))]
 
 
+from supervision.metrics import MetricTarget
+
 confusion_matrix = sv.ConfusionMatrix.benchmark(
     dataset=test_set,
     callback=callback,
+    metric_target=MetricTarget.MASKS,
     save_directory_path="./results",
 )
 ```

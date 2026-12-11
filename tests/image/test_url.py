@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
@@ -12,6 +13,15 @@ import requests
 from supervision import _cv2 as cv2
 from supervision._cv2._image import _encode_png_16bit_color, _imdecode
 from supervision.image.url import _decode_image_from_bytes, load_image_from_url
+
+if TYPE_CHECKING:
+    import numpy.typing as npt
+    from typing_extensions import assert_type
+
+    def _check_load_image_from_url_overloads() -> None:
+        """Pin the return type of both `load_image_from_url` overloads for mypy."""
+        assert_type(load_image_from_url("url"), npt.NDArray[np.uint8])
+        assert_type(load_image_from_url("url", cv2.IMREAD_UNCHANGED), npt.NDArray[Any])
 
 
 def test_decode_unchanged_16bit_png_keeps_depth() -> None:

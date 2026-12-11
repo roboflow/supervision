@@ -160,7 +160,7 @@ The first pass reads one map at a time, so memory stays bounded however long the
 
 ## Label Objects with Their Distance
 
-[measure_detections][supervision.depth.core.DepthMap.measure_detections] stores the median depth inside each mask, or each box without masks, in `detections.data["depth_m"]`, ready for labels drawn with [sv.LabelAnnotator][supervision.annotators.core.LabelAnnotator]. Here `depth_map` is the stereo map with a camera from [Load a Depth Map](#load-a-depth-map). When the map has another size than the image, such as a monocular model's output, pass the image's size as `resolution_wh`: the map is stretched over the image as `sv.DepthAnnotator` draws it, and its values keep their unit.
+[measure_detections][supervision.depth.core.DepthMap.measure_detections] stores the median depth inside each mask, or each box without masks, in `detections.data["depth_m"]`, ready for labels drawn with [sv.LabelAnnotator][supervision.annotators.core.LabelAnnotator]. The example builds its own stereo map with a camera, as in [Load a Depth Map](#load-a-depth-map), so it does not depend on the `depth_map` of the examples above. When the map has another size than the image, such as a monocular model's output, pass the image's size as `resolution_wh`: the map is stretched over the image as `sv.DepthAnnotator` draws it, and its values keep their unit.
 
 <!--phmdoctest-skip-->
 
@@ -168,10 +168,17 @@ The first pass reads one map at a time, so memory stays bounded however long the
 import numpy as np
 from inference import get_model
 
+disparity = np.load("<DISPARITY_NPY_PATH>")  # float32 pixels, left view
+stereo_map = sv.DepthMap(
+    disparity,
+    kind="disparity_px",
+    camera=sv.DepthCamera(fx_px=1050.0, baseline_m=0.12),
+)
+
 model = get_model(model_id="rfdetr-small")
 detections = sv.Detections.from_inference(model.infer(image)[0])
 height, width = image.shape[:2]
-detections = depth_map.measure_detections(detections, resolution_wh=(width, height))
+detections = stereo_map.measure_detections(detections, resolution_wh=(width, height))
 
 labels = [
     f"{name} {depth:.1f} m" if np.isfinite(depth) else f"{name} no depth"

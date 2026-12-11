@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+import pytest
 import yaml
 
 try:
@@ -92,7 +93,6 @@ def test_release_docs_explain_opencv_migration() -> None:
     )
     visible_faq = re.sub(r"<!--.*?-->", "", faq, flags=re.DOTALL)
     assert f"]({migration_page})" in visible_faq
-    assert migration_page not in (config.get("exclude_docs") or "")
     assert _normalize_whitespace("no longer installs an OpenCV distribution") in (
         _normalize_whitespace(changelog)
     )
@@ -100,3 +100,86 @@ def test_release_docs_explain_opencv_migration() -> None:
     assert migration.is_file()
     migration_text = _normalize_whitespace(migration.read_text(encoding="utf-8"))
     assert _normalize_whitespace("opencv-python-headless supervision") in migration_text
+
+
+def _gitignore_pattern_regex(pattern: str) -> re.Pattern[str]:
+    """Translate one gitignore-style line into a regex over a docs-relative path."""
+    directory_only = pattern.endswith("/")
+    pattern = pattern.rstrip("/")
+    anchored = "/" in pattern
+    pattern = pattern.lstrip("/")
+    body = ""
+    position = 0
+    while position < len(pattern):
+        if pattern.startswith("**/", position):
+            body += "(?:.*/)?"
+            position += 3
+        elif pattern.startswith("**", position):
+            body += ".*"
+            position += 2
+        elif pattern[position] == "*":
+            body += "[^/]*"
+            position += 1
+        elif pattern[position] == "?":
+            body += "[^/]"
+            position += 1
+        else:
+            body += re.escape(pattern[position])
+            position += 1
+    prefix = "" if anchored else "(?:.*/)?"
+    # A match on a parent directory also excludes everything below it.
+    suffix = "/.*" if directory_only else "(?:/.*)?"
+    return re.compile(f"^{prefix}{body}{suffix}$")
+
+
+def _is_excluded(exclude_docs: str, page: str) -> bool:
+    """Return whether mkdocs-style `exclude_docs` lines exclude `page`."""
+    excluded = False
+    for line in exclude_docs.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        negated = line.startswith("!")
+        if _gitignore_pattern_regex(line.lstrip("!")).match(page):
+            excluded = not negated
+    return excluded
+
+
+@pytest.mark.parametrize(
+    "exclude_docs",
+    [
+        pytest.param("how_to/opencv_migration.md", id="exact-path"),
+        pytest.param("how_to/opencv_*.md", id="glob-bypassing-substring-check"),
+        pytest.param("/how_to/", id="anchored-directory"),
+        pytest.param("**/opencv_migration.md", id="double-star-prefix"),
+        pytest.param("opencv_migration.md", id="bare-file-name"),
+        pytest.param("how_to/*\n!how_to/other.md", id="glob-with-unrelated-negation"),
+    ],
+)
+def test_exclude_docs_matcher_flags_migration_page(exclude_docs: str) -> None:
+    """The matcher flags every pattern shape that drops the migration page."""
+    assert _is_excluded(exclude_docs, "how_to/opencv_migration.md")
+
+
+@pytest.mark.parametrize(
+    "exclude_docs",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("how_to/other_*.md", id="other-glob"),
+        pytest.param("how_to/*\n!how_to/opencv_migration.md", id="negated-back"),
+    ],
+)
+def test_exclude_docs_matcher_passes_unrelated_patterns(exclude_docs: str) -> None:
+    """The matcher leaves the migration page alone for unrelated patterns."""
+    assert not _is_excluded(exclude_docs, "how_to/opencv_migration.md")
+
+
+def test_opencv_migration_page_is_not_excluded_from_docs() -> None:
+    """Keep the migration page out of every `exclude_docs` pattern, globs included."""
+    config_text = (PROJECT_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    # The loader subclasses yaml.SafeLoader, so it builds no arbitrary objects.
+    config = yaml.load(config_text, _MkDocsConfigLoader)  # noqa: S506
+
+    assert not _is_excluded(
+        config.get("exclude_docs") or "", "how_to/opencv_migration.md"
+    )
