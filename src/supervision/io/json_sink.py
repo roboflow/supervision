@@ -9,7 +9,7 @@ import os
 from collections.abc import Iterable
 from copy import deepcopy
 from types import TracebackType
-from typing import Any
+from typing import Any, TypeAlias
 
 import numpy as np
 
@@ -21,6 +21,11 @@ logger = _get_logger(__name__)
 _RESERVED_FIELDS = frozenset(
     ("x_min", "y_min", "x_max", "y_max", "class_id", "confidence", "tracker_id")
 )
+
+#: Each ``list`` or ``tuple`` subclass already iterated in one walk of row data,
+#: with the plain list made of it, keyed by its ``id``. Holding the subclass keeps
+#: its ``id`` from passing to another object while the walk runs.
+_SnapshotCache: TypeAlias = dict[int, tuple[Any, list[Any]]]
 
 
 def _slice_value(value: Any, i: int, n: int) -> Any:
@@ -225,9 +230,7 @@ class JSONSink:
         )
 
     @staticmethod
-    def _replace_non_finite(
-        value: Any, snapshots: dict[int, list[Any]] | None = None
-    ) -> Any:
+    def _replace_non_finite(value: Any, snapshots: _SnapshotCache | None = None) -> Any:
         """Return ``value`` with every non-finite float replaced by ``None``.
 
         :func:`json.dump` writes Python floats itself, so its ``default`` hook never
@@ -241,8 +244,8 @@ class JSONSink:
 
         Args:
             value: Row data, possibly nested in dictionaries, lists or tuples.
-            snapshots: Plain lists already made of subclasses in this walk, keyed by
-                ``id``. ``None`` starts a new walk.
+            snapshots: Subclasses already iterated in this walk, with the plain
+                lists made of them. ``None`` starts a new walk.
 
         Returns:
             ``value`` itself when it holds no non-finite float, non-finite key or
@@ -280,7 +283,7 @@ class JSONSink:
 
     @staticmethod
     def _replace_in_dict(
-        value: dict[Any, Any], snapshots: dict[int, list[Any]]
+        value: dict[Any, Any], snapshots: _SnapshotCache
     ) -> dict[Any, Any]:
         """Replace nested values and reject collisions between normalized keys."""
         replaced: dict[Any, Any] | None = None
@@ -306,14 +309,14 @@ class JSONSink:
 
     @staticmethod
     def _replace_in_sequence(
-        value: list[Any] | tuple[Any, ...], snapshots: dict[int, list[Any]]
+        value: list[Any] | tuple[Any, ...], snapshots: _SnapshotCache
     ) -> list[Any] | tuple[Any, ...]:
         """Return ``value``, or a plain list when it is a subclass or an item changed.
 
         Args:
             value: List or tuple of row data.
-            snapshots: Plain lists already made of subclasses in this walk, keyed by
-                ``id``.
+            snapshots: Subclasses already iterated in this walk, with the plain
+                lists made of them.
 
         Returns:
             ``value`` itself when it is an exact ``list`` or ``tuple`` whose items
@@ -334,21 +337,26 @@ class JSONSink:
         return value if replaced is None else replaced
 
     @staticmethod
-    def _snapshot_sequences(value: Any, snapshots: dict[int, list[Any]]) -> Any:
+    def _snapshot_sequences(value: Any, snapshots: _SnapshotCache) -> Any:
         """Return ``value`` with every ``list`` or ``tuple`` subclass in it as a list.
 
         A subclass may share one iterator, iterate only once, reuse one buffer for
         every item or report a length that does not fit an index. It is iterated
-        once, and each item is copied as it is yielded, before the next one is
-        requested. :func:`copy.deepcopy` alone would rebuild the subclass from that
-        iterator and keep one copy of an item yielded twice, so a reused buffer
-        would repeat its first state. Dictionaries, lists and tuples are rebuilt
-        only where a nested subclass changed; other values are returned unchanged.
+        once per walk, even when the walk reaches it again, and each item is copied
+        as it is yielded, before the next one is requested. :func:`copy.deepcopy`
+        alone would rebuild the subclass from that iterator and keep one copy of an
+        item yielded twice, so a reused buffer would repeat its first state. A
+        buffer that is itself a ``list`` or ``tuple`` subclass is one subclass
+        reached again, so it keeps its first state. Dictionaries, lists, tuples and
+        NumPy object arrays are rebuilt only where a nested subclass changed, an
+        object array as nested lists; other values are returned unchanged.
 
         Args:
-            value: Row data, possibly nested in dictionaries, lists or tuples.
-            snapshots: Plain lists already made of subclasses in this walk, keyed by
-                ``id``, so a subclass shared by several rows is iterated once.
+            value: Row data, possibly nested in dictionaries, lists, tuples or NumPy
+                object arrays.
+            snapshots: Subclasses already iterated in this walk, with the plain
+                lists made of them, so a subclass reached again is not iterated
+                again.
 
         Returns:
             ``value`` itself when it holds no subclass, otherwise a copy with each
@@ -374,21 +382,32 @@ class JSONSink:
             }
             unchanged = all(map(operator.is_, copied.values(), value.values()))
             return value if unchanged else copied
+        if isinstance(value, np.ndarray) and value.dtype.kind == "O":
+            # `tolist` returns the stored objects themselves, so a subclass in the
+            # array is snapshotted here instead of being rebuilt by `deepcopy`.
+            converted = value.tolist()
+            copied = JSONSink._snapshot_sequences(converted, snapshots)
+            return value if copied is converted else copied
         if not isinstance(value, (list, tuple)):
             return value
         if type(value) in (list, tuple):
             items = [JSONSink._snapshot_sequences(item, snapshots) for item in value]
             return value if all(map(operator.is_, items, value)) else items
-        snapshot = snapshots.get(id(value))
-        if snapshot is None:
+        cached = snapshots.get(id(value))
+        if cached is None:
             # A comprehension, unlike `list(value)`, never asks the subclass for its
             # `__len__`, which may raise or advance that iterator. Each item gets
-            # its own memo, as an iterator may yield one object again in a new state.
+            # its own `deepcopy` memo, as an iterator may yield one buffer again in
+            # a new state, while `snapshots` is shared, so a subclass held twice is
+            # iterated once.
             snapshot = [
-                deepcopy(JSONSink._snapshot_sequences(item, {})) for item in value
+                deepcopy(JSONSink._snapshot_sequences(item, snapshots))
+                for item in value
             ]
-            snapshots[id(value)] = snapshot
-        return snapshot
+            # A yielded subclass may be freed once its snapshot is made; holding it
+            # keeps its `id` from matching a later subclass.
+            cached = snapshots[id(value)] = (value, snapshot)
+        return cached[1]
 
     @staticmethod
     def _json_key(key: Any) -> Any:
@@ -509,10 +528,12 @@ class JSONSink:
 
         The appended rows are deep-copied so later changes to arrays or nested
         containers in ``detections.data`` or ``custom_data`` do not change the
-        saved values. A ``list`` or ``tuple`` subclass is saved as a plain list of
-        the items its iterator yields, each copied as it is yielded, and is
-        iterated once even when it is broadcast to several rows. JSON
-        serialization still happens when the sink is closed.
+        saved values. A ``list`` or ``tuple`` subclass, also one held in a NumPy
+        object array, is saved as a plain list of the items its iterator yields,
+        each copied as it is yielded, and is iterated once even when it is
+        broadcast to several rows or held more than once. An object array holding
+        such a subclass is saved as nested lists. JSON serialization still happens
+        when the sink is closed.
 
         Args:
             detections: The detection data.

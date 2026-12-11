@@ -736,6 +736,15 @@ class _ReusedBufferList(list[Any]):
             yield buffer
 
 
+class _NewItemList(list[Any]):
+    """A list whose iterator yields each stored item inside a new one-shot list."""
+
+    def __iter__(self) -> Iterator[Any]:
+        """Yield a new one-shot list holding each stored item in turn."""
+        for item in list.__iter__(self):
+            yield _OneShotList([item])
+
+
 class _OverflowingLengthList(list[Any]):
     """A list whose reported length does not fit an index-sized integer."""
 
@@ -769,6 +778,37 @@ def _append_row(sink: sv.JSONSink, value: Any) -> None:
 def _buffer_row(sink: sv.JSONSink, value: Any) -> None:
     """Add a row holding `value` straight to the rows the sink writes."""
     sink.data.append({"v": value})
+
+
+def _as_is(value: Any) -> Any:
+    """Return `value` itself, held in no container."""
+    return value
+
+
+def _in_zero_dim_object_array(value: Any) -> np.ndarray:
+    """Hold `value` in a zero-dimensional object array, written as its one value."""
+    held = np.empty(1, dtype=object)
+    held[0] = value
+    return held.reshape(())
+
+
+def _one_shot_list_held_twice() -> _OneShotList:
+    """Build a one-shot list holding one other one-shot list twice."""
+    shared = _OneShotList([1, 2])
+    return _OneShotList([shared, shared])
+
+
+def _one_shot_list_held_twice_in_containers() -> _OneShotList:
+    """Build a one-shot list whose list and dictionary hold one one-shot list."""
+    shared = _OneShotList([1, 2])
+    return _OneShotList([[shared], {"k": shared}])
+
+
+def _reused_buffer_held_twice_in_object_array() -> np.ndarray:
+    """Build an object array holding one reused-buffer list in both items."""
+    held = np.empty(2, dtype=object)
+    held[0] = held[1] = _ReusedBufferList([1, 2])
+    return held
 
 
 class TestJSONSinkListSubclasses:
@@ -822,6 +862,13 @@ class TestJSONSinkListSubclasses:
         ],
     )
     @pytest.mark.parametrize(
+        "hold",
+        [
+            pytest.param(_as_is, id="as-is"),
+            pytest.param(_in_zero_dim_object_array, id="in-zero-dim-object-array"),
+        ],
+    )
+    @pytest.mark.parametrize(
         ("values", "expected"),
         [
             pytest.param([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], id="all-finite"),
@@ -833,6 +880,7 @@ class TestJSONSinkListSubclasses:
         self,
         tmp_path: Path,
         add_row: Callable[[sv.JSONSink, Any], None],
+        hold: Callable[[Any], Any],
         values: list[float],
         expected: list[float | None],
     ) -> None:
@@ -840,9 +888,69 @@ class TestJSONSinkListSubclasses:
         file_name = str(tmp_path / "output.json")
 
         with sv.JSONSink(file_name) as sink:
-            add_row(sink, _ReusedBufferList(values))
+            add_row(sink, hold(_ReusedBufferList(values)))
 
         assert _load_strict(file_name)[0]["v"] == [{"value": x} for x in expected]
+
+    @pytest.mark.parametrize(
+        "add_row",
+        [
+            pytest.param(_append_row, id="append"),
+            pytest.param(_buffer_row, id="buffered-row"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("build_value", "expected"),
+        [
+            pytest.param(
+                _one_shot_list_held_twice,
+                [[1, 2], [1, 2]],
+                id="by-list-subclass",
+            ),
+            pytest.param(
+                _one_shot_list_held_twice_in_containers,
+                [[[1, 2]], {"k": [1, 2]}],
+                id="in-containers-of-list-subclass",
+            ),
+            pytest.param(
+                _reused_buffer_held_twice_in_object_array,
+                [[{"value": 1}, {"value": 2}]] * 2,
+                id="in-object-array",
+            ),
+        ],
+    )
+    def test_writes_list_subclass_held_twice(
+        self,
+        tmp_path: Path,
+        add_row: Callable[[sv.JSONSink, Any], None],
+        build_value: Callable[[], Any],
+        expected: list[Any],
+    ) -> None:
+        """A list subclass held twice in one row is written whole both times."""
+        file_name = str(tmp_path / "output.json")
+
+        with sv.JSONSink(file_name) as sink:
+            add_row(sink, build_value())
+
+        assert _load_strict(file_name)[0]["v"] == expected
+
+    @pytest.mark.parametrize(
+        "add_row",
+        [
+            pytest.param(_append_row, id="append"),
+            pytest.param(_buffer_row, id="buffered-row"),
+        ],
+    )
+    def test_writes_new_list_subclass_yielded_for_each_item(
+        self, tmp_path: Path, add_row: Callable[[sv.JSONSink, Any], None]
+    ) -> None:
+        """A new list subclass yielded for each item is written with its own item."""
+        file_name = str(tmp_path / "output.json")
+
+        with sv.JSONSink(file_name) as sink:
+            add_row(sink, _NewItemList(range(8)))
+
+        assert _load_strict(file_name)[0]["v"] == [[x] for x in range(8)]
 
     @pytest.mark.parametrize(
         "list_type",

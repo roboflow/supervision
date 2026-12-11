@@ -606,8 +606,12 @@ class TestSaveYamlFile:
 
         # Written in full on every visit, the 2**16 leaves would take megabytes.
         assert file_path.stat().st_size < 4096
-        result = read_yaml_file(file_path)["value"]
-        assert result[0] is result[1]
+        level = read_yaml_file(file_path)["value"]
+        # Only an alias loads as the same object, so every level must be one.
+        for _ in range(16):
+            assert level[0] is level[1]
+            level = level[0]
+        assert level == [1, "cat"]
 
     @pytest.mark.parametrize(
         "nan_type",
