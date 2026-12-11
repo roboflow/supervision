@@ -698,11 +698,10 @@ class TestIconAnnotator:
         Image.fromarray(icon[..., [2, 1, 0, 3]]).save(icon_path)
         detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
         annotator = IconAnnotator(icon_resolution_wh=(16, 16))
-        expected = annotator.annotate(
-            scene=np.zeros((48, 48, 3), dtype=np.uint8),
-            detections=detections,
-            icon_path=str(icon_path),
-        )
+        # The icon covers rows 8:24 and columns 16:32, so its opaque square lands at
+        # rows 12:20 and columns 20:28; its transparent pixels leave the scene as is.
+        expected = np.zeros((48, 48, 4), dtype=np.uint8)
+        expected[12:20, 20:28] = (255, 0, 0, 255)
 
         result = annotator.annotate(
             scene=np.zeros((48, 48, 4), dtype=np.uint8),
@@ -710,9 +709,7 @@ class TestIconAnnotator:
             icon_path=str(icon_path),
         )
 
-        assert result.shape == (48, 48, 4)
-        np.testing.assert_array_equal(result[..., :3], expected)
-        np.testing.assert_array_equal(result[..., 3], np.any(expected, axis=2) * 255)
+        np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
         ("icon", "background", "expected_slice", "expected_color"),
@@ -821,7 +818,7 @@ class TestIconAnnotator:
         icon = np.zeros((16, 16, 3), dtype=np.float32)
         monkeypatch.setattr(cv2, "imread", lambda path, flags: icon)
 
-        with pytest.raises(ValueError, match="unsupported pixel type"):
+        with pytest.raises(ValueError, match=r"float32\.tiff.*'float32'"):
             _annotate_icon(tmp_path / "float32.tiff")
 
     def test_annotate_emits_no_deprecation_warning(

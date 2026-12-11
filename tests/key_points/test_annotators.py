@@ -1,3 +1,4 @@
+import tracemalloc
 from collections.abc import Callable
 from importlib import import_module
 from typing import Any
@@ -349,6 +350,80 @@ class TestVertexEllipseAnnotator:
         """Invalid constructor parameters raise ValueError."""
         with pytest.raises(ValueError, match=match):
             sv.VertexEllipseAnnotator(**kwargs)
+
+    @pytest.mark.parametrize(
+        "center",
+        [
+            pytest.param((15, 15), id="inside"),
+            # Not (0, 0): key points there are missing and draw nothing.
+            pytest.param((1, 1), id="clipped-at-corner"),
+            pytest.param((29, 12), id="clipped-at-edge"),
+            pytest.param((-40, 15), id="off-frame"),
+        ],
+    )
+    def test_la_coverage_matches_painted_ellipse(self, center: tuple[int, int]) -> None:
+        """Black paint on a transparent La scene gets the alpha white paint gets as
+        luminance on a black L scene, also where the frame edge clips the ellipse."""
+        key_points = _wide_covariance_point(*center)
+        painted = sv.VertexEllipseAnnotator(
+            sigma=2.0, color=sv.Color.WHITE, opacity=1.0
+        ).annotate(Image.new("L", (30, 30), 0), key_points)
+        annotator = sv.VertexEllipseAnnotator(
+            sigma=2.0, color=sv.Color.BLACK, opacity=1.0
+        )
+
+        result = annotator.annotate(Image.new("La", (30, 30), (0, 0)), key_points)
+
+        np.testing.assert_array_equal(np.asarray(result)[..., 1], np.asarray(painted))
+
+    def test_each_ellipse_on_la_scene_allocates_less_than_frame(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each ellipse on an La scene allocates far less than a byte per pixel."""
+        height, width = 600, 800
+        scene = Image.new("La", (width, height), (0, 0))
+        key_points = sv.KeyPoints(
+            xy=np.array([[[100.0, 100.0], [400.0, 300.0], [700.0, 500.0]]]),
+            data={"covariance": np.tile(np.diag([25.0, 16.0]), (1, 3, 1, 1))},
+        )
+        growth: list[int] = []
+        draw_ellipse = _cv2.ellipse
+        interval_start = 0
+
+        def traced_ellipse(*args: Any, **kwargs: Any) -> Any:
+            """Record the traced peak since the previous draw, then inside this draw,
+            each against the memory in use when its interval began."""
+            nonlocal interval_start
+            growth.append(tracemalloc.get_traced_memory()[1] - interval_start)
+            tracemalloc.reset_peak()
+            draw_start = tracemalloc.get_traced_memory()[0]
+            drawn = draw_ellipse(*args, **kwargs)
+            growth.append(tracemalloc.get_traced_memory()[1] - draw_start)
+            tracemalloc.reset_peak()
+            interval_start = tracemalloc.get_traced_memory()[0]
+            return drawn
+
+        monkeypatch.setattr(_cv2, "ellipse", traced_ellipse)
+        tracemalloc.start()
+        try:
+            sv.VertexEllipseAnnotator().annotate(scene, key_points)
+        finally:
+            tracemalloc.stop()
+
+        # The first interval holds the overlay and layer, allocated once per call.
+        assert len(growth) > 1
+        assert max(growth[1:]) < height * width
+
+
+def _wide_covariance_point(x: int, y: int) -> sv.KeyPoints:
+    """One key point at `(x, y)` whose 2-sigma ellipse is 28 px wide and 16 px tall.
+
+    The anti-aliased ends of its major axis reach one pixel past the axis length.
+    """
+    return sv.KeyPoints(
+        xy=np.array([[[x, y]]], dtype=np.float32),
+        data={"covariance": np.array([[[[49.0, 0.0], [0.0, 16.0]]]])},
+    )
 
 
 _COVARIANCE_ANNOTATOR_CLASSES = [
@@ -1357,17 +1432,74 @@ class TestJointAngleAnnotator:
         np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.filterwarnings("error")
+    @pytest.mark.parametrize("show_value", [False, True])
+    @pytest.mark.parametrize(
+        "off_canvas",
+        [
+            pytest.param(
+                [[1e308, 1.0], [-1e308, 1.0], [-1e308, 2.0]], id="beyond-int32"
+            ),
+            # The label's background used to raise in OpenCV's `rectangle`.
+            pytest.param(
+                [[1e12, 50.0], [2147483647.0, 50.0], [2147483647.0, 100.0]],
+                id="int32-max-rays-right",
+            ),
+            # The arc used to wrap round onto the scene as a full-width stripe.
+            pytest.param(
+                [[2147483000.0, 50.0], [2147483647.0, 50.0], [2147483647.0, 100.0]],
+                id="int32-max-rays-left",
+            ),
+            pytest.param(
+                [[-1e12, 50.0], [-2147483648.0, 50.0], [-2147483648.0, 100.0]],
+                id="int32-min",
+            ),
+        ],
+    )
     def test_extreme_off_canvas_joint_leaves_other_joints_drawable(
-        self, scene: np.ndarray
+        self, scene: np.ndarray, off_canvas: list[list[float]], show_value: bool
     ) -> None:
-        """An off-canvas joint outside the pixel coordinate range is skipped."""
-        annotator = sv.JointAngleAnnotator(angles=[JOINT])
+        """A joint far off the canvas paints nothing; the on-canvas joint is intact."""
+        annotator = sv.JointAngleAnnotator(angles=[JOINT], show_value=show_value)
         on_canvas = _right_angle()
-        off_canvas = np.array([[[1e308, 1.0], [-1e308, 1.0], [-1e308, 2.0]]])
-        key_points = sv.KeyPoints(xy=np.concatenate((on_canvas.xy, off_canvas)))
+        key_points = sv.KeyPoints(
+            xy=np.concatenate((on_canvas.xy, np.array([off_canvas])))
+        )
         expected = annotator.annotate(scene=scene.copy(), key_points=on_canvas)
 
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize(
+        "joint_y",
+        [
+            # OpenCV's and Pillow's text metrics put the band where only the glyph
+            # stroke reaches the scene at different heights.
+            pytest.param(-160.0, id="opencv-stroke-band"),
+            pytest.param(-290.0, id="pillow-stroke-band"),
+        ],
+    )
+    def test_off_scene_joint_keeps_label_stroke_reaching_scene(
+        self, monkeypatch: pytest.MonkeyPatch, joint_y: float
+    ) -> None:
+        """A joint above the scene whose thick label stroke alone reaches the scene
+        draws as it does without off-scene culling."""
+        annotator = sv.JointAngleAnnotator(
+            angles=[JOINT], text_thickness=100, text_padding=0
+        )
+        # A right angle opening downwards, so its label hangs below the joint.
+        key_points = sv.KeyPoints(
+            xy=np.array(
+                [[[300.0, joint_y + 100.0], [200.0, joint_y], [100.0, joint_y + 100.0]]]
+            )
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(sv.JointAngleAnnotator, "_reaches_scene", lambda *_: True)
+            expected = annotator.annotate(
+                np.zeros((300, 400, 3), dtype=np.uint8), key_points
+            )
+
+        result = annotator.annotate(np.zeros((300, 400, 3), dtype=np.uint8), key_points)
 
         np.testing.assert_array_equal(result, expected)
 

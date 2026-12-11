@@ -55,6 +55,7 @@ from supervision.geometry.core import Point, Position, Rect
 from supervision.image.conversion import (
     _annotation_coverage_for,
     _ensure_cv2_image_for_numpy_writes,
+    _gray_plane,
     _mark_annotation_coverage,
     ensure_cv2_image_for_class_method,
     ensure_pil_image_for_class_method,
@@ -865,7 +866,7 @@ class MaskAnnotator(BaseAnnotator):
         scene_roi[:] = _keep_single_channel_axis(tmp, scene_roi)
         if coverage is not None:
             assert mask_union is not None
-            unchanged_color = colored_mask == scene_roi
+            unchanged_color = _gray_plane(colored_mask == scene_roi)
             _mark_annotation_coverage(
                 coverage[y1:y2, x1:x2], mask_union & unchanged_color, self.opacity
             )
@@ -1111,7 +1112,7 @@ class ColorAnnotator(BaseAnnotator):
             if painted is not None:
                 painted[by1 - ry1 : by2 - ry1 + 1, bx1 - rx1 : bx2 - rx1 + 1] = True
         if paint_coverage is not None and painted is not None:
-            unchanged_color = roi_with_boxes == scene_roi
+            unchanged_color = _gray_plane(roi_with_boxes == scene_roi)
             _mark_annotation_coverage(
                 paint_coverage[ry1 : ry2 + 1, rx1 : rx2 + 1],
                 painted & unchanged_color,
@@ -3508,7 +3509,7 @@ class HeatMapAnnotator(BaseAnnotator):
         )
         coverage = _annotation_coverage_for(scene)
         if coverage is not None:
-            same_color = heat_overlay_roi == scene_roi
+            same_color = _gray_plane(heat_overlay_roi == scene_roi)
             _mark_annotation_coverage(
                 coverage[hy1:hy2, hx1:hx2], mask2d_roi & same_color, self.opacity
             )
@@ -4556,7 +4557,7 @@ class ComparisonAnnotator:
         if coverage is not None:
             union = mask_overlap | mask_1 | mask_2
             _mark_annotation_coverage(
-                coverage, union & (color_layer == scene), self.opacity
+                coverage, union & _gray_plane(color_layer == scene), self.opacity
             )
 
         if _is_bgra(scene):

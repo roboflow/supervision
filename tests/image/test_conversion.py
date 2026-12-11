@@ -44,6 +44,7 @@ from supervision.draw.primitives import (
     draw_line,
     draw_rectangle,
     draw_rounded_rectangle,
+    draw_text,
 )
 from supervision.geometry.core import Point, Position, Rect
 from supervision.image.conversion import (
@@ -232,6 +233,21 @@ def _draw_nested_box(
         return array
 
     _annotate_custom(scene, draw)
+
+
+def _draw_on_view(
+    scene: Image.Image,
+    select_view: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]],
+    draw: Callable[[npt.NDArray[np.uint8]], object],
+) -> None:
+    """Run `draw` on `select_view(array)` from inside a custom annotator."""
+
+    def annotate(array: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+        """Draw on the selected view and return the converted scene."""
+        draw(select_view(array))
+        return array
+
+    _annotate_custom(scene, annotate)
 
 
 def test_ensure_cv2_image_for_processing_when_pillow_image_submitted(
@@ -1049,6 +1065,140 @@ class TestAnnotatePillowScene:
                 [(2, 7)],
                 id="nested-unrelated-scratch",
             ),
+            pytest.param(
+                10,
+                lambda scene: _draw_on_view(
+                    scene,
+                    lambda array: array[:, :, np.newaxis],
+                    lambda view: draw_rectangle(view, Rect(2, 2, 4, 4), Color.BLACK),
+                ),
+                [(4, 2)],
+                255,
+                [(8, 8)],
+                id="rectangle-primitive-on-channel-view",
+            ),
+            pytest.param(
+                10,
+                lambda scene: _draw_on_view(
+                    scene,
+                    lambda array: array.reshape(*array.shape, 1),
+                    lambda view: draw_rectangle(view, Rect(2, 2, 4, 4), Color.BLACK),
+                ),
+                [(4, 2)],
+                255,
+                [(8, 8)],
+                id="rectangle-primitive-on-reshaped-channel-view",
+            ),
+            pytest.param(
+                10,
+                # odd columns are outside the view and stay transparent
+                lambda scene: _draw_on_view(
+                    scene,
+                    lambda array: array[:, ::2, np.newaxis],
+                    lambda view: draw_rectangle(view, Rect(2, 2, 4, 4), Color.BLACK),
+                ),
+                [(4, 2)],
+                255,
+                [(3, 2), (8, 8)],
+                id="rectangle-primitive-on-strided-channel-view",
+            ),
+            pytest.param(
+                10,
+                lambda scene: _draw_on_view(
+                    scene,
+                    lambda array: array.reshape(*array.shape, 1),
+                    lambda view: draw_filled_rectangle(
+                        view, Rect(2, 2, 4, 4), Color.BLACK, opacity=0.5
+                    ),
+                ),
+                [(4, 4)],
+                128,
+                [(8, 8)],
+                id="translucent-fill-on-channel-view",
+            ),
+            pytest.param(
+                10,
+                lambda scene: _draw_on_view(
+                    scene,
+                    lambda array: array[:, :, np.newaxis],
+                    lambda view: draw_rounded_rectangle(
+                        view, Rect(2, 2, 4, 4), Color.BLACK, 1
+                    ),
+                ),
+                [(4, 2)],
+                255,
+                [(8, 8)],
+                id="rounded-rectangle-primitive-on-channel-view",
+            ),
+            pytest.param(
+                10,
+                lambda scene: _draw_on_view(
+                    scene,
+                    lambda array: array[:, :, np.newaxis],
+                    lambda view: _overlay_image(
+                        view, np.zeros((4, 4, 3), dtype=np.uint8), (2, 2)
+                    ),
+                ),
+                [(3, 3)],
+                255,
+                [(8, 8)],
+                id="image-overlay-on-channel-view",
+            ),
+            pytest.param(
+                10,
+                # only the single opaque icon pixel may be painted
+                lambda scene: _draw_on_view(
+                    scene,
+                    lambda array: array[:, :, np.newaxis],
+                    lambda view: _overlay_image(view, _make_one_pixel_icon(), (2, 2)),
+                ),
+                [(2, 2)],
+                255,
+                [(3, 3)],
+                id="icon-overlay-on-channel-view-respects-alpha",
+            ),
+            pytest.param(
+                20,
+                lambda scene: _draw_on_view(
+                    scene,
+                    lambda array: array[:, :, np.newaxis],
+                    lambda view: MaskAnnotator(color=Color.BLACK, opacity=0.5).annotate(
+                        view, _make_detections(mask=_make_mask(np.s_[2:12, 2:12]))
+                    ),
+                ),
+                [(7, 7)],
+                128,
+                [(18, 18)],
+                id="mask-on-channel-view",
+            ),
+            pytest.param(
+                20,
+                lambda scene: _draw_on_view(
+                    scene,
+                    lambda array: array[:, :, np.newaxis],
+                    lambda view: ColorAnnotator(
+                        color=Color.BLACK, opacity=0.5
+                    ).annotate(view, _make_detections((1, 1, 4, 4), (12, 12, 15, 15))),
+                ),
+                [(2, 2), (13, 13)],
+                128,
+                [(8, 8)],
+                id="color-boxes-on-channel-view",
+            ),
+            pytest.param(
+                20,
+                lambda scene: _draw_on_view(
+                    scene,
+                    lambda array: array[:, :, np.newaxis],
+                    lambda view: ComparisonAnnotator(color_1=Color.BLACK).annotate(
+                        view, _make_detections(class_id=None), Detections.empty()
+                    ),
+                ),
+                [(7, 7)],
+                191,
+                [(18, 18)],
+                id="comparison-on-channel-view",
+            ),
         ],
     )
     def test_paints_same_luminance_on_la(
@@ -1176,24 +1326,70 @@ class TestAnnotatePillowScene:
         with pytest.raises(ValueError, match="Coverage mask"):
             mark_annotation_coverage(scene, mask)
 
-    def test_same_luminance_label_is_visible_on_la(self) -> None:
-        """A label's black background paints the same footprint as a white one."""
+    @pytest.mark.parametrize(
+        "draw",
+        [
+            pytest.param(
+                lambda scene, color: LabelAnnotator(
+                    color=color, text_color=color
+                ).annotate(scene, _make_detections((10, 30, 40, 50)), labels=["A"]),
+                id="label",
+            ),
+            pytest.param(
+                lambda scene, color: _annotate_custom(
+                    scene,
+                    lambda array: draw_text(
+                        array, "A", Point(30, 30), text_color=color
+                    ),
+                ),
+                id="text-primitive",
+            ),
+            pytest.param(
+                lambda scene, color: _draw_on_view(
+                    scene,
+                    lambda array: array[:, :, np.newaxis],
+                    lambda view: draw_text(view, "A", Point(30, 30), text_color=color),
+                ),
+                id="text-primitive-on-channel-view",
+            ),
+        ],
+    )
+    def test_same_luminance_text_is_visible_on_la(
+        self, draw: Callable[[Image.Image, Color], object]
+    ) -> None:
+        """Black text on black `La` paints the footprint white text paints on `L`."""
         scene = Image.new("La", (60, 60), color=(0, 0))
         reference = Image.new("L", (60, 60), color=0)
-        detections = _make_detections((10, 30, 40, 50))
 
-        LabelAnnotator(color=Color.BLACK, text_color=Color.BLACK).annotate(
-            scene, detections, labels=["A"]
-        )
-        LabelAnnotator(color=Color.WHITE, text_color=Color.WHITE).annotate(
-            reference, detections, labels=["A"]
-        )
+        draw(scene, Color.BLACK)
+        draw(reference, Color.WHITE)
 
         expected = np.asarray(reference) > 0
         assert expected.any()
         np.testing.assert_array_equal(np.asarray(scene)[..., 1] > 0, expected)
 
-    def test_same_luminance_heat_map_is_visible_on_la(self) -> None:
+    @pytest.mark.parametrize(
+        "annotate",
+        [
+            pytest.param(
+                lambda annotator, scene, detections: annotator.annotate(
+                    scene, detections
+                ),
+                id="scene",
+            ),
+            pytest.param(
+                lambda annotator, scene, detections: _draw_on_view(
+                    scene,
+                    lambda array: array[:, :, np.newaxis],
+                    lambda view: annotator.annotate(view, detections),
+                ),
+                id="channel-view",
+            ),
+        ],
+    )
+    def test_same_luminance_heat_map_is_visible_on_la(
+        self, annotate: Callable[[HeatMapAnnotator, Image.Image, Detections], object]
+    ) -> None:
         """A heat-map overlay marks its active area without replaying the frame."""
         scene = Image.new("La", (20, 20), color=(51, 170))
         detections = _make_detections((6, 6, 10, 10), class_id=None)
@@ -1201,7 +1397,7 @@ class TestAnnotatePillowScene:
             opacity=0.5, radius=2, kernel_size=None, top_hue=0, low_hue=0
         )
 
-        annotator.annotate(scene, detections)
+        annotate(annotator, scene, detections)
 
         assert scene.getpixel((8, 10)) == (63, 213)
         assert scene.getpixel((18, 18)) == (51, 170)

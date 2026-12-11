@@ -98,7 +98,10 @@ def _joint_rays(
         rays = points - joint
     overflow = ~np.isfinite(rays).all(axis=1)
     if overflow.any():
-        rays[overflow] = points[overflow] / 2 - joint[overflow] / 2
+        # Halving a subnormal component of an overflowing row underflows; its share
+        # of a ray near the float64 limit is far below rounding, so it can go.
+        with np.errstate(under="ignore"):
+            rays[overflow] = points[overflow] / 2 - joint[overflow] / 2
     return rays
 
 
@@ -187,16 +190,20 @@ def joint_angles(
         has_length = np.any(ray_start != 0, axis=1) & np.any(ray_end != 0, axis=1)
         rows = rows[has_length]
         ray_start, ray_end = ray_start[has_length], ray_end[has_length]
-        # Scaling each ray so its largest component is 1 keeps the angle and stops
-        # cross and dot from overflowing or underflowing at extreme coordinates;
-        # zero-length rays are already gone, so no divisor is 0.
-        ray_start /= np.abs(ray_start).max(axis=1, keepdims=True)
-        ray_end /= np.abs(ray_end).max(axis=1, keepdims=True)
-        # atan2(|cross|, dot) stays accurate near 0 and 180 degrees, where arccos of
-        # the normalised dot product loses precision.
-        cross = np.abs(
-            ray_start[:, 0] * ray_end[:, 1] - ray_start[:, 1] * ray_end[:, 0]
-        )
-        dot = np.einsum("ij,ij->i", ray_start, ray_end)
-        result[rows, column] = np.degrees(np.arctan2(cross, dot))
+        # Subnormal or tiny components still underflow in the products and in a
+        # near-zero angle; flushing them to zero cannot change the angle, so a
+        # caller's `np.seterr(under="raise")` must not turn them into an error.
+        with np.errstate(under="ignore"):
+            # Scaling each ray so its largest component is 1 keeps the angle and
+            # stops cross and dot from overflowing or underflowing at extreme
+            # coordinates; zero-length rays are already gone, so no divisor is 0.
+            ray_start /= np.abs(ray_start).max(axis=1, keepdims=True)
+            ray_end /= np.abs(ray_end).max(axis=1, keepdims=True)
+            # atan2(|cross|, dot) stays accurate near 0 and 180 degrees, where
+            # arccos of the normalised dot product loses precision.
+            cross = np.abs(
+                ray_start[:, 0] * ray_end[:, 1] - ray_start[:, 1] * ray_end[:, 0]
+            )
+            dot = np.einsum("ij,ij->i", ray_start, ray_end)
+            result[rows, column] = np.degrees(np.arctan2(cross, dot))
     return result
