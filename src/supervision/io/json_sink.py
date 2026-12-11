@@ -115,12 +115,18 @@ class JSONSink:
         element is written to the corresponding detection row; any other value
         is broadcast to all rows.
         NumPy scalars such as ``np.int64`` and ``np.float32`` are serialized as
-        JSON numbers. Scalars with no Python equivalent, such as ``np.longdouble``,
-        raise ``TypeError``. NumPy arrays are serialized as JSON arrays. A
-        zero-dimensional array such as ``np.array(7)`` has no length, so it is
-        broadcast to every row and written as its single value.
+        JSON numbers, and as their Python values when used as dictionary keys,
+        so ``{np.int64(2): 5}`` is written as ``{"2": 5}``. Scalars with no Python
+        equivalent, such as ``np.longdouble``, raise ``TypeError``, and so do keys
+        whose Python value is not a valid JSON key, such as a complex number.
+        NumPy arrays are serialized as JSON arrays. A zero-dimensional array such
+        as ``np.array(7)`` has no length, so it is broadcast to every row and
+        written as its single value.
         Non-finite floats (``NaN``, ``inf``, ``-inf``) are written as ``null``,
         so the file stays valid JSON for strict parsers.
+        If key normalization makes distinct dictionary keys equal or gives a NumPy
+        key the same JSON name as a string key, closing the sink raises
+        ``ValueError`` instead of silently discarding an entry.
 
     Args:
         file_name: The name of the JSON file where the detections will be stored.
@@ -254,15 +260,25 @@ class JSONSink:
 
     @staticmethod
     def _replace_in_dict(value: dict[Any, Any]) -> dict[Any, Any]:
-        """Return ``value``, or a copy when a key or item had to be replaced."""
+        """Replace nested values and reject collisions between normalized keys."""
         replaced: dict[Any, Any] | None = None
         for index, (key, item) in enumerate(value.items()):
             new_key = JSONSink._json_key(key)
             new_item = JSONSink._replace_non_finite(item)
+            # JSON renders numeric, boolean and null keys as strings; a newly
+            # supported NumPy key must not silently duplicate an existing name.
+            if isinstance(key, np.generic) and (
+                new_key is None or isinstance(new_key, (int, float, bool))
+            ):
+                if json.dumps(new_key) in value:
+                    raise ValueError("Normalized dictionary keys have a collision.")
             if replaced is None and (new_key is not key or new_item is not item):
                 # First change: copy the entries already visited, unchanged.
                 replaced = dict(itertools.islice(value.items(), index))
             if replaced is not None:
+                # A normalized key can match a different key already copied.
+                if new_key in replaced:
+                    raise ValueError("Normalized dictionary keys have a collision.")
                 replaced[new_key] = new_item
         return value if replaced is None else replaced
 
@@ -286,19 +302,30 @@ class JSONSink:
 
     @staticmethod
     def _json_key(key: Any) -> Any:
-        """Return a non-finite float key as the string :func:`json.dump` wrote for it.
+        """Return a dictionary key in a form :func:`json.dump` writes as a string.
 
-        JSON object keys are strings, so a ``NaN`` key was always written as the valid
-        key ``"NaN"``; ``allow_nan=False`` would now reject it, so it is converted
-        here to keep that output.
+        :func:`json.dump` never passes keys to its ``default`` hook and raises on a
+        NumPy scalar key, such as the ``np.int64`` class IDs from ``np.unique``, so
+        such a key is converted to its Python value here, as
+        :meth:`~supervision.io.json_sink.JSONSink._json_default` converts NumPy
+        values. JSON object keys are strings, so a ``NaN`` key was always written
+        as the valid key ``"NaN"``; ``allow_nan=False`` would now reject it, so it
+        is converted here to keep that output.
 
         Args:
             key: Dictionary key from row data.
 
         Returns:
             ``"NaN"``, ``"Infinity"`` or ``"-Infinity"`` for a non-finite float key,
-            otherwise ``key`` unchanged.
+            the Python value of any other NumPy scalar key that has one, otherwise
+            ``key`` unchanged.
         """
+        # `.item()` returns the NumPy scalar itself for types with no Python
+        # equivalent, such as `np.longdouble`, which `json.dump` still rejects.
+        if isinstance(key, np.generic) and not isinstance(
+            item := key.item(), np.generic
+        ):
+            key = item
         if isinstance(key, float) and not math.isfinite(key):
             if math.isnan(key):
                 return "NaN"
