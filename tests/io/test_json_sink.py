@@ -711,9 +711,38 @@ class _SharedCursorList(list[Any]):
         yield from list.__iter__(self)
         self._cursor = None
 
-    def __deepcopy__(self, memo: dict[int, Any]) -> "_SharedCursorList":
-        """Copy into an instance with its own cursor."""
-        return _SharedCursorList(list.__getitem__(self, slice(None)))
+
+class _OneShotList(list[Any]):
+    """A list whose stored items can be iterated only once."""
+
+    _used = False
+
+    def __iter__(self) -> Iterator[Any]:
+        """Iterate the stored items the first time, then nothing."""
+        if self._used:
+            return iter(())
+        self._used = True
+        return list.__iter__(self)
+
+
+class _ReusedBufferList(list[Any]):
+    """A list whose iterator yields one dictionary, updated in place for each item."""
+
+    def __iter__(self) -> Iterator[Any]:
+        """Yield the same dictionary, holding each stored item in turn."""
+        buffer: dict[str, Any] = {}
+        for item in list.__iter__(self):
+            buffer["value"] = item
+            yield buffer
+
+
+class _NewItemList(list[Any]):
+    """A list whose iterator yields each stored item inside a new one-shot list."""
+
+    def __iter__(self) -> Iterator[Any]:
+        """Yield a new one-shot list holding each stored item in turn."""
+        for item in list.__iter__(self):
+            yield _OneShotList([item])
 
 
 class _OverflowingLengthList(list[Any]):
@@ -739,9 +768,222 @@ class _LengthCursorList(list[Any]):
         """Count the items by advancing the shared cursor."""
         return sum(1 for _ in self)
 
-    def __deepcopy__(self, memo: dict[int, Any]) -> "_LengthCursorList":
-        """Copy into an instance with an unused cursor."""
-        return _LengthCursorList(list.__getitem__(self, slice(None)))
+
+def _append_row(sink: sv.JSONSink, value: Any) -> None:
+    """Append one detection whose row holds `value`, sliced from custom data."""
+    detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+    sink.append(detections, custom_data={"v": [value]})
+
+
+def _buffer_row(sink: sv.JSONSink, value: Any) -> None:
+    """Add a row holding `value` straight to the rows the sink writes."""
+    sink.data.append({"v": value})
+
+
+def _as_is(value: Any) -> Any:
+    """Return `value` itself, held in no container."""
+    return value
+
+
+def _in_zero_dim_object_array(value: Any) -> np.ndarray:
+    """Hold `value` in a zero-dimensional object array, written as its one value."""
+    held = np.empty(1, dtype=object)
+    held[0] = value
+    return held.reshape(())
+
+
+def _one_shot_list_held_twice() -> _OneShotList:
+    """Build a one-shot list holding one other one-shot list twice."""
+    shared = _OneShotList([1, 2])
+    return _OneShotList([shared, shared])
+
+
+def _one_shot_list_held_twice_in_containers() -> _OneShotList:
+    """Build a one-shot list whose list and dictionary hold one one-shot list."""
+    shared = _OneShotList([1, 2])
+    return _OneShotList([[shared], {"k": shared}])
+
+
+def _reused_buffer_held_twice_in_object_array() -> np.ndarray:
+    """Build an object array holding one reused-buffer list in both items."""
+    held = np.empty(2, dtype=object)
+    held[0] = held[1] = _ReusedBufferList([1, 2])
+    return held
+
+
+class TestJSONSinkListSubclasses:
+    """List subclasses are written as their iterator yields each item, once."""
+
+    @pytest.mark.parametrize(
+        "add_row",
+        [
+            pytest.param(_append_row, id="append"),
+            pytest.param(_buffer_row, id="buffered-row"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "list_type",
+        [
+            pytest.param(_EmptySliceList, id="slicing-differs-from-iteration"),
+            pytest.param(_SharedCursorList, id="shared-cursor"),
+            pytest.param(_OneShotList, id="one-shot"),
+            pytest.param(_OverflowingLengthList, id="length-overflows"),
+            pytest.param(_LengthCursorList, id="length-advances-cursor"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            pytest.param([1, float("nan"), 2], [1, None, 2], id="nan-becomes-null"),
+            pytest.param([1, 2, 3], [1, 2, 3], id="all-finite"),
+        ],
+    )
+    def test_writes_every_item(
+        self,
+        tmp_path: Path,
+        add_row: Callable[[sv.JSONSink, Any], None],
+        list_type: type[list[float]],
+        values: list[float],
+        expected: list[float | None],
+    ) -> None:
+        """Every item of a list subclass is written, a NaN as null."""
+        file_name = str(tmp_path / "output.json")
+
+        with sv.JSONSink(file_name) as sink:
+            add_row(sink, list_type(values))
+
+        assert _load_strict(file_name)[0]["v"] == expected
+
+    @pytest.mark.parametrize(
+        "add_row",
+        [
+            pytest.param(_append_row, id="append"),
+            pytest.param(_buffer_row, id="buffered-row"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "hold",
+        [
+            pytest.param(_as_is, id="as-is"),
+            pytest.param(_in_zero_dim_object_array, id="in-zero-dim-object-array"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            pytest.param([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], id="all-finite"),
+            pytest.param([1.0, 2.0, float("nan")], [1.0, 2.0, None], id="nan-last"),
+            pytest.param([float("nan"), 2.0, 3.0], [None, 2.0, 3.0], id="nan-first"),
+        ],
+    )
+    def test_writes_each_state_of_reused_buffer(
+        self,
+        tmp_path: Path,
+        add_row: Callable[[sv.JSONSink, Any], None],
+        hold: Callable[[Any], Any],
+        values: list[float],
+        expected: list[float | None],
+    ) -> None:
+        """An iterator reusing one buffer is written with the state of every item."""
+        file_name = str(tmp_path / "output.json")
+
+        with sv.JSONSink(file_name) as sink:
+            add_row(sink, hold(_ReusedBufferList(values)))
+
+        assert _load_strict(file_name)[0]["v"] == [{"value": x} for x in expected]
+
+    @pytest.mark.parametrize(
+        "add_row",
+        [
+            pytest.param(_append_row, id="append"),
+            pytest.param(_buffer_row, id="buffered-row"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("build_value", "expected"),
+        [
+            pytest.param(
+                _one_shot_list_held_twice,
+                [[1, 2], [1, 2]],
+                id="by-list-subclass",
+            ),
+            pytest.param(
+                _one_shot_list_held_twice_in_containers,
+                [[[1, 2]], {"k": [1, 2]}],
+                id="in-containers-of-list-subclass",
+            ),
+            pytest.param(
+                _reused_buffer_held_twice_in_object_array,
+                [[{"value": 1}, {"value": 2}]] * 2,
+                id="in-object-array",
+            ),
+        ],
+    )
+    def test_writes_list_subclass_held_twice(
+        self,
+        tmp_path: Path,
+        add_row: Callable[[sv.JSONSink, Any], None],
+        build_value: Callable[[], Any],
+        expected: list[Any],
+    ) -> None:
+        """A list subclass held twice in one row is written whole both times."""
+        file_name = str(tmp_path / "output.json")
+
+        with sv.JSONSink(file_name) as sink:
+            add_row(sink, build_value())
+
+        assert _load_strict(file_name)[0]["v"] == expected
+
+    @pytest.mark.parametrize(
+        "add_row",
+        [
+            pytest.param(_append_row, id="append"),
+            pytest.param(_buffer_row, id="buffered-row"),
+        ],
+    )
+    def test_writes_new_list_subclass_yielded_for_each_item(
+        self, tmp_path: Path, add_row: Callable[[sv.JSONSink, Any], None]
+    ) -> None:
+        """A new list subclass yielded for each item is written with its own item."""
+        file_name = str(tmp_path / "output.json")
+
+        with sv.JSONSink(file_name) as sink:
+            add_row(sink, _NewItemList(range(8)))
+
+        assert _load_strict(file_name)[0]["v"] == [[x] for x in range(8)]
+
+    @pytest.mark.parametrize(
+        "list_type",
+        [
+            pytest.param(_SharedCursorList, id="shared-cursor"),
+            pytest.param(_OneShotList, id="one-shot"),
+            pytest.param(_OverflowingLengthList, id="length-overflows"),
+        ],
+    )
+    def test_append_broadcasts_list_to_every_row(
+        self, tmp_path: Path, list_type: type[list[int]]
+    ) -> None:
+        """A list broadcast to several detections is written whole in every row."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32)
+        )
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"v": list_type([1, 2, 3])})
+
+        assert [row["v"] for row in _load_strict(file_name)] == [[1, 2, 3]] * 2
+
+    def test_writes_one_shot_list_shared_by_buffered_rows(self, tmp_path: Path) -> None:
+        """A one-shot list held by two buffered rows is written whole in both."""
+        file_name = str(tmp_path / "output.json")
+        shared = _OneShotList([1, 2, 3])
+
+        with sv.JSONSink(file_name) as sink:
+            _buffer_row(sink, shared)
+            _buffer_row(sink, shared)
+
+        assert [row["v"] for row in _load_strict(file_name)] == [[1, 2, 3]] * 2
 
 
 class TestJSONSinkNonFiniteValues:
@@ -835,28 +1077,6 @@ class TestJSONSinkNonFiniteValues:
             sink.append(detections)
 
         assert _load_strict(file_name)[0]["x_max"] is None
-
-    @pytest.mark.parametrize(
-        "list_type",
-        [
-            pytest.param(_EmptySliceList, id="slicing-differs-from-iteration"),
-            pytest.param(_SharedCursorList, id="shared-cursor"),
-            pytest.param(_OverflowingLengthList, id="length-overflows"),
-            pytest.param(_LengthCursorList, id="length-advances-cursor"),
-        ],
-    )
-    def test_write_and_close_keeps_items_before_first_replacement_in_list_subclass(
-        self, tmp_path: Path, list_type: type[list[float]]
-    ) -> None:
-        """Replacing NaN in a list subclass keeps all of its other items."""
-        file_name = str(tmp_path / "output.json")
-        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
-        custom_data = {"v": [[list_type([1, float("nan"), 2])]]}
-
-        with sv.JSONSink(file_name) as sink:
-            sink.append(detections, custom_data=custom_data)
-
-        assert _load_strict(file_name)[0]["v"] == [[1, None, 2]]
 
     @pytest.mark.parametrize(
         ("key", "value", "expected"),

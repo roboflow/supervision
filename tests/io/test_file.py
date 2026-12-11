@@ -39,6 +39,23 @@ def _object_array_cycle(length: int) -> np.ndarray:
     return arrays[0]
 
 
+def _object_array_diamond(depth: int) -> np.ndarray:
+    """Nest `depth` object arrays that each hold the previous level twice."""
+    level = np.array([1, "cat"], dtype=object)
+    for _ in range(depth):
+        parent = np.empty(2, dtype=object)
+        parent[0] = parent[1] = level
+        level = parent
+    return level
+
+
+def _type_tree(value: Any) -> Any:
+    """Return the type of `value`, or for a list the type trees of its items."""
+    if isinstance(value, list):
+        return [_type_tree(item) for item in value]
+    return type(value)
+
+
 class TestNormalizeHttpUrl:
     def test_returns_normalized_http_url(self) -> None:
         """Valid HTTPS URL is returned normalized."""
@@ -418,7 +435,7 @@ class TestSaveYamlFile:
 
         result = read_yaml_file(file_path)["value"]
         assert result == expected
-        assert type(result) is type(expected)
+        assert _type_tree(result) == _type_tree(expected)
 
     def test_saves_shared_tuple_with_alias(self, tmp_path: Path) -> None:
         """Shared tuple values remain shared after safe loading."""
@@ -579,6 +596,41 @@ class TestSaveYamlFile:
             sort_keys=False,
             default_flow_style=None,
         )
+
+    def test_saves_object_array_reached_twice_with_alias(self, tmp_path: Path) -> None:
+        """Nested object arrays reached twice are written once, then aliased."""
+        file_path = tmp_path / "data.yaml"
+        value = _object_array_diamond(16)
+
+        save_yaml_file({"value": value}, file_path)
+
+        # Written in full on every visit, the 2**16 leaves would take megabytes.
+        assert file_path.stat().st_size < 4096
+        level = read_yaml_file(file_path)["value"]
+        # Only an alias loads as the same object, so every level must be one.
+        for _ in range(16):
+            assert level[0] is level[1]
+            level = level[0]
+        assert level == [1, "cat"]
+
+    @pytest.mark.parametrize(
+        "nan_type",
+        [
+            pytest.param(np.float32, id="float32"),
+            pytest.param(np.float64, id="float64"),
+        ],
+    )
+    def test_keeps_numpy_nan_keys_apart(
+        self, tmp_path: Path, nan_type: Callable[[str], Any]
+    ) -> None:
+        """Distinct NumPy NaN keys load back as distinct keys with their values."""
+        file_path = tmp_path / "data.yaml"
+        data = {nan_type("nan"): "first", nan_type("nan"): "second"}
+
+        save_yaml_file(data, file_path)
+
+        loaded = yaml.unsafe_load(file_path.read_text(encoding="utf-8"))
+        assert sorted(loaded.values()) == ["first", "second"]
 
     def test_saves_numpy_integer_keys_as_plain_integers(self, tmp_path: Path) -> None:
         """NumPy integer keys, as in a YOLO `names` mapping, stay integer keys."""
