@@ -187,7 +187,7 @@ Yes. Use `sv.LineZone` — define a start and end point. `zone.trigger(detection
 
 ### Why do my line counts differ from the example video?
 
-If the totals are swapped, check the order of the endpoints. For a horizontal line drawn from left to right, a track moving up across the line increments `in_count`. Reversing the endpoints swaps the directions. The [LineZone example](../detection/tools/line_zone.md#supervision.detection.zones.line_zone.LineZone) shows both orientations with the same detections.
+If the totals are swapped, check the order of the endpoints. For a horizontal line drawn from left to right, a confirmed upward crossing increments `in_count`. Reversing the endpoints swaps the directions. The [LineZone example](../detection/tools/line_zone.md#supervision.detection.zones.line_zone.LineZone) shows both orientations with the same detections.
 
 If the total number of crossings differs, compare the tracker IDs on both sides of the line. A new ID starts a new history. With the default anchors, a box that straddles the line does not yet count as a crossing. To see which tracks counted on a frame, use the masks returned by `trigger` to index `detections.tracker_id`, for example `detections.tracker_id[crossed_in]`.
 

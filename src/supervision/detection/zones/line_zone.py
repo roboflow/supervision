@@ -113,9 +113,9 @@ class LineZone:
             different class names.
 
     Example:
-        For a horizontal line drawn from left to right, a track moving
-        from below the line to above it counts as "in". Reversing the
-        endpoints swaps the directions. If the tracker assigns a new ID
+        For a horizontal line drawn from left to right, a confirmed upward
+        crossing counts as "in". Reversing the endpoints swaps the
+        directions. If the tracker assigns a new ID
         above the line, the two observations no longer form a crossing.
 
         ```pycon
@@ -143,10 +143,10 @@ class LineZone:
         >>> reversed_line.in_count, reversed_line.out_count
         (0, 1)
         >>> new_track = sv.Detections(xyxy=above.xyxy, tracker_id=np.array([2]))
-        >>> line = sv.LineZone(start=start, end=end)
-        >>> _ = line.trigger(below)
-        >>> _ = line.trigger(new_track)
-        >>> line.in_count, line.out_count
+        >>> fresh_line = sv.LineZone(start=start, end=end)
+        >>> _ = fresh_line.trigger(below)
+        >>> _ = fresh_line.trigger(new_track)
+        >>> fresh_line.in_count, fresh_line.out_count
         (0, 0)
 
         ```
