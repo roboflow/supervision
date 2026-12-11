@@ -1,4 +1,5 @@
 import logging
+import warnings
 from itertools import chain
 from typing import Any, cast
 
@@ -8,6 +9,28 @@ import numpy.typing as npt
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
 
 logger = logging.getLogger(__name__)
+
+# NumPy before 1.24 builds an object array from items of different shapes and
+# only warns, while later versions raise ValueError. np.exceptions is 1.25+.
+_RaggedArrayWarning = getattr(np, "exceptions", np).VisibleDeprecationWarning
+
+
+def as_array_unless_ragged(value: Any) -> Any:
+    """Converts a value to an array unless NumPy cannot stack its items.
+
+    Args:
+        value: A list or an array.
+
+    Returns:
+        The value as an array, or the value unchanged when its items have
+            different shapes, such as polygons with different vertex counts.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", _RaggedArrayWarning)
+        try:
+            return np.asarray(value)
+        except (ValueError, _RaggedArrayWarning):
+            return value
 
 
 def is_data_equal(
@@ -55,8 +78,8 @@ def merge_data(
             npt.NDArray[np.generic].
 
     Returns:
-        A single data payload containing the merged data, preserving the original data
-            types (list or npt.NDArray[np.generic]).
+        A single data payload containing the merged data. Fields containing only
+            arrays remain arrays; fields containing a list become lists.
 
     Raises:
         ValueError: If data values within a single object have different lengths.
@@ -82,9 +105,7 @@ def merge_data(
             merged_data[key].append(data[key])
 
     for key in merged_data:
-        if all(isinstance(item, list) for item in merged_data[key]):
-            merged_data[key] = list(chain.from_iterable(merged_data[key]))
-        elif all(isinstance(item, np.ndarray) for item in merged_data[key]):
+        if all(isinstance(item, np.ndarray) for item in merged_data[key]):
             ndim = merged_data[key][0].ndim
             if ndim == 1:
                 merged_data[key] = np.hstack(merged_data[key])
@@ -92,6 +113,13 @@ def merge_data(
                 merged_data[key] = np.vstack(merged_data[key])
             else:
                 raise ValueError(f"Unexpected array dimension for key '{key}'.")
+        elif all(isinstance(item, (list, np.ndarray)) for item in merged_data[key]):
+            # Copy arrays before splitting rows to keep array inputs independent.
+            values = (
+                item.copy() if isinstance(item, np.ndarray) else item
+                for item in merged_data[key]
+            )
+            merged_data[key] = list(chain.from_iterable(values))
         else:
             raise ValueError(
                 f"Inconsistent data types for key '{key}'. Only np.ndarray and list "
