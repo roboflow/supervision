@@ -19,6 +19,7 @@ from supervision.detection.shapes.compact_mask import (
 )
 from supervision.detection.shapes.converters import (
     _mask_to_rle_counts,
+    _require_whole_rle_counts,
     polygon_to_mask,
     rle_to_mask,
 )
@@ -216,11 +217,7 @@ def _resolve_rle_mask(
         if not isinstance(counts, (str, bytes)):
             # The integer cast of the dense decoder truncates fractional counts into
             # a different mask; the compact decoder rejects them itself.
-            values = np.asarray(counts)
-            if values.dtype.kind == "f" and not np.array_equal(
-                values, np.trunc(values)
-            ):
-                raise ValueError("RLE counts must be whole numbers")
+            _require_whole_rle_counts(counts)
         mask: npt.NDArray[np.bool_] = rle_to_mask(counts, (w, h))
         if (h, w) != (image_height, image_width):
             mask = cv2.resize(

@@ -1,7 +1,7 @@
 """Test native Inference oriented boxes and their compatibility fallbacks."""
 
 import math
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from decimal import Decimal
 from typing import Any, NoReturn
 
@@ -131,6 +131,26 @@ class _DriftingPrediction(Mapping[str, Any]):
     def __len__(self) -> int:
         """Return the wrapped prediction's key count."""
         return len(self._prediction)
+
+
+class _LookupOnlyPrediction(Mapping[str, Any]):
+    """Represent a prediction that answers key lookups but refuses iteration."""
+
+    def __init__(self, prediction: dict[str, Any]) -> None:
+        """Wrap a prediction whose keys can only be looked up."""
+        self._prediction = prediction
+
+    def __getitem__(self, key: str) -> Any:
+        """Return the wrapped prediction's value for ``key``."""
+        return self._prediction[key]
+
+    def __iter__(self) -> NoReturn:
+        """Refuse iteration, which reading known fields never needs."""
+        raise RuntimeError("no iteration")
+
+    def __len__(self) -> NoReturn:
+        """Refuse to count keys, which reading known fields never needs."""
+        raise RuntimeError("no length")
 
 
 class _UniterablePoints(list[dict[str, int]]):
@@ -744,16 +764,53 @@ class TestNativeOBBInference:
         assert detections == expected
         assert _id_dtypes(detections) == _id_dtypes(expected)
 
-    def test_reads_each_prediction_once(self) -> None:
-        """A value that changes between reads parses as 0.33.0 read it, once."""
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "prediction_type",
+        [
+            pytest.param(_DriftingPrediction, id="value-changing-between-reads"),
+            pytest.param(_LookupOnlyPrediction, id="prediction-refusing-iteration"),
+        ],
+    )
+    def test_reads_each_prediction_once(
+        self, prediction_type: Callable[[dict[str, Any]], Mapping[str, Any]]
+    ) -> None:
+        """Native parsing looks up each needed value once, as 0.33.0 read it."""
         response = _response()
-        response["predictions"] = [_DriftingPrediction(response["predictions"][0])]
+        response["predictions"] = [prediction_type(response["predictions"][0])]
 
-        with pytest.warns(SupervisionWarnings, match=r"deprecated in `0\.33\.1`"):
-            detections = sv.Detections.from_inference(response)
+        detections = sv.Detections.from_inference(response)
 
         np.testing.assert_array_equal(detections.confidence, [0.6])
         assert detections.metadata[NATIVE_OBB_DATA_FIELD] is True
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_mask_retry_keeps_first_read_values_and_obb_bounds(self) -> None:
+        """A fallback retried without masks loads the values and bounds of its first
+        read."""
+        response = _response()
+        del response["image"]["height"]
+        prediction = response["predictions"][0]
+        prediction.update(
+            obb=[40, 30, 12, 20, 0],
+            detection_id="",
+            points=_TRIANGLE,
+            x=1.7e308,
+            y=30,
+            width=1.7e308,
+            height=20,
+        )
+        response["predictions"] = [_DriftingPrediction(prediction)]
+
+        detections = sv.Detections.from_inference(response)
+
+        np.testing.assert_array_equal(detections.confidence, [0.6])
+        np.testing.assert_array_equal(detections.xyxy, [[34, 20, 46, 40]])
+        assert detections.mask is None
 
     def test_warns_and_parses_deprecated_image_size_natively(self) -> None:
         """An image size that 0.33.0 read as an integer still gives its dimensions."""
@@ -1277,6 +1334,23 @@ class TestNativeOBBInference:
             pytest.param(
                 {"rle": {"size": [79, 101], "counts": [100.9, 50.9, 7829.9]}},
                 id="fractional-rle-counts",
+            ),
+            pytest.param(
+                {
+                    "rle": {
+                        "size": [79, 101],
+                        "counts": np.array([100.9, 50.9, 7829.9], dtype=object),
+                    }
+                },
+                id="fractional-object-array-rle-counts",
+            ),
+            pytest.param(
+                {"rle": {"size": [79, 101], "counts": [100.9, 50.9, Decimal(7829)]}},
+                id="fractional-rle-counts-mixed-with-decimal",
+            ),
+            pytest.param(
+                {"rle": {"size": [79, 101], "counts": [100.9, 50.9, "7829"]}},
+                id="fractional-rle-counts-mixed-with-text",
             ),
         ],
     )

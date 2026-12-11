@@ -1,6 +1,6 @@
 """Parse native Inference OBB tuples without altering ordered sides or front."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -626,9 +626,10 @@ def _ordinary_fallback_row(row: Any, keep_masks: bool) -> Any:
     bounds of a readable `obb`. The copy drops `points` the ordinary parser cannot
     read, which native parsing never looked at. Without `keep_masks` it drops every
     mask field, since the ordinary parser needs the response `image` to decode them.
+    A row copied before keeps its bounds, so a copy can be copied again.
 
     Args:
-        row: One prediction of an Inference response.
+        row: One prediction of an Inference response, or a copy of one.
         keep_masks: Whether the copy keeps `points`, `rle` and `rle_mask`.
 
     Returns:
@@ -642,6 +643,8 @@ def _ordinary_fallback_row(row: Any, keep_masks: bool) -> Any:
         (['obb'], [34.0, 20.0, 46.0, 40.0])
         >>> row == {"obb": [40, 30, 12, 20, 0], "points": []}
         True
+        >>> _ordinary_fallback_row(fallback, keep_masks=False).bounds.tolist()
+        [34.0, 20.0, 46.0, 40.0]
 
         ```
     """
@@ -654,6 +657,10 @@ def _ordinary_fallback_row(row: Any, keep_masks: bool) -> Any:
     }
     if "points" in fallback and not _has_readable_points(fallback["points"]):
         del fallback["points"]
+    if isinstance(row, _BoundedPrediction):
+        # `_has_ordinary_box` would read the bounds as the row's centre box, so a
+        # centre box that gave no finite bounds would replace them.
+        return _BoundedPrediction(fallback, row.bounds)
     if "obb" in row and not _has_ordinary_box(row):
         bounds = _obb_bounds(row["obb"])
         if bounds is not None:
@@ -675,7 +682,8 @@ def _ordinary_fallback_result(
     caller's response is never modified.
 
     Args:
-        result: Inference response that failed native oriented-box validation.
+        result: Inference response that failed native oriented-box validation, or a
+            copy that this function returned for one.
         keep_masks: Whether rows of a response with `image` keep their mask fields.
 
     Returns:
@@ -704,19 +712,21 @@ def _ordinary_fallback_result(
 
 
 def _parse_ordinary_fallback(
-    response: dict[str, Any], fallback: dict[str, Any], compact_masks: bool
+    fallback: dict[str, Any], compact_masks: bool
 ) -> tuple[Any, ...]:
     """Parse a fallback copy, retrying without masks when its parsing fails.
 
     Native parsing reads no mask data, so mask data must not stop the load of a
     response that only failed native validation: any error of the first parse
-    retries without masks. An error that the retry also raises propagates, so a row
-    the ordinary parser cannot read even without masks still fails. NumPy error
-    settings are ignored for this fallback parse only.
+    retries the same copy without its masks, so the retry reads no prediction
+    again. An error that the retry also raises propagates, so a row the ordinary
+    parser cannot read even without masks still fails. NumPy error settings are
+    ignored for this fallback parse only.
 
     Args:
-        response: Inference response that failed native oriented-box validation.
-        fallback: Copy of `response` prepared for the ordinary parser.
+        fallback: Copy of an Inference response that failed native oriented-box
+            validation, prepared for the ordinary parser by
+            :func:`~supervision.detection.shapes.native_obb._ordinary_fallback_result`.
         compact_masks: Whether masks are returned as
             :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
 
@@ -732,8 +742,7 @@ def _parse_ordinary_fallback(
 
     Example:
         ```pycon
-        >>> response = {"predictions": []}
-        >>> parsed = _parse_ordinary_fallback(response, response, compact_masks=False)
+        >>> parsed = _parse_ordinary_fallback({"predictions": []}, compact_masks=False)
         >>> parsed[0].shape
         (0, 4)
 
@@ -747,7 +756,7 @@ def _parse_ordinary_fallback(
         except Exception as error:
             # Any mask decoder can fail here, `cv2.error` included.
             parsed = process_roboflow_result(
-                roboflow_result=_ordinary_fallback_result(response, keep_masks=False),
+                roboflow_result=_ordinary_fallback_result(fallback, keep_masks=False),
                 compact_masks=compact_masks,
             )
             # Warn only now: a retry that also raised was not a mask failure.
@@ -755,27 +764,67 @@ def _parse_ordinary_fallback(
             return parsed
 
 
-def _read_rows_once(result: dict[str, Any]) -> dict[str, Any]:
-    """Return a response copy whose prediction rows are each read once into a dict.
+class _ReadOncePrediction(Mapping[str, Any]):
+    """Prediction that reads each value of its source once, when first looked up.
 
-    Native parsing can read a row twice, strictly and then leniently, so a mapping
-    whose values change between reads would parse differently from `0.33.0`, which
-    read each value once. Predictions that are not a list or tuple of mappings are
-    left as they are, for native validation to reject.
+    Native parsing can look a value up twice, strictly and then leniently, and a
+    fallback copies it again, so a mapping whose values change between reads would
+    parse differently from `0.33.0`, which read each value once. Values are read
+    only on lookup, so a prediction that refuses iteration or holds an unreadable
+    extra field still parses natively, as `0.33.0` looked up only known fields.
+
+    Args:
+        prediction: One prediction of a native oriented-box response.
+
+    Example:
+        ```pycon
+        >>> row = _ReadOncePrediction({"class": "plane", "heading": True})
+        >>> row["class"], row.get("confidence"), sorted(row)
+        ('plane', None, ['class', 'heading'])
+
+        ```
+    """
+
+    def __init__(self, prediction: Mapping[str, Any]) -> None:
+        """Wrap `prediction` without reading any of its values."""
+        self._prediction = prediction
+        self._values: dict[str, Any] = {}
+
+    def __getitem__(self, key: str) -> Any:
+        """Return the value of `key`, reading it from the source on first lookup."""
+        if key not in self._values:
+            self._values[key] = self._prediction[key]
+        return self._values[key]
+
+    def __iter__(self) -> Iterator[str]:
+        """Iterate the source's keys, which only a fallback copy needs."""
+        return iter(self._prediction)
+
+    def __len__(self) -> int:
+        """Return the source's key count."""
+        return len(self._prediction)
+
+
+def _read_rows_once(result: dict[str, Any]) -> dict[str, Any]:
+    """Return a response copy whose prediction rows read each value once.
+
+    See :class:`~supervision.detection.shapes.native_obb._ReadOncePrediction`.
+    Predictions that are not a list or tuple of mappings are left as they are, for
+    native validation to reject.
 
     Args:
         result: Native oriented-box response.
 
     Returns:
-        A shallow copy of `result` with plain `dict` rows, or `result` itself when
-        its `predictions` are not a list or tuple of mappings.
+        A shallow copy of `result` whose rows read their source once, or `result`
+        itself when its `predictions` are not a list or tuple of mappings.
 
     Example:
         ```pycon
         >>> response = {"predictions": [{"class": "plane"}]}
-        >>> copy = _read_rows_once(response)
-        >>> copy == response, copy["predictions"][0] is response["predictions"][0]
-        (True, False)
+        >>> row = _read_rows_once(response)["predictions"][0]
+        >>> row["class"], row is response["predictions"][0]
+        ('plane', False)
         >>> response = {"predictions": None}
         >>> _read_rows_once(response) is response
         True
@@ -787,7 +836,7 @@ def _read_rows_once(result: dict[str, Any]) -> dict[str, Any]:
         isinstance(row, Mapping) for row in rows
     ):
         return result
-    return {**result, "predictions": [dict(row) for row in rows]}
+    return {**result, "predictions": [_ReadOncePrediction(row) for row in rows]}
 
 
 def _try_parse_native_obb_result(

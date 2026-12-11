@@ -589,6 +589,24 @@ class _SourceMembership:
         codes: Code of each row's source among the repeated sources, or `-1` for
             a row whose source occurs once, shape `(n,)`.
         source_sizes: Number of rows of each repeated source, shape `(r,)`.
+
+    Examples:
+        Rows 0 and 1 share a source, so once row 0 joins cluster 0, row 1 may only
+        join another cluster. Row 2 has a source of its own and is never blocked:
+
+        ```pycon
+        >>> membership = _SourceMembership.from_sources(np.array([5, 5, 7]))
+        >>> membership.eligible(1, cluster_count=1) is None
+        True
+        >>> membership.add(0, cluster=0)
+        >>> membership.eligible(1, cluster_count=2).tolist()
+        [False, True]
+        >>> membership.holds_source_of(0, np.array([1, 2])).tolist()
+        [True, False]
+        >>> _SourceMembership.from_sources(np.array([5, 7])) is None
+        True
+
+        ```
     """
 
     def __init__(

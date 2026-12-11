@@ -1002,9 +1002,7 @@ class Detections:
             )
         else:
             parsed = _parse_ordinary_fallback(
-                response=response,
-                fallback=roboflow_result,
-                compact_masks=compact_masks,
+                fallback=roboflow_result, compact_masks=compact_masks
             )
         xyxy, confidence, class_id, masks, trackers, data = parsed
 

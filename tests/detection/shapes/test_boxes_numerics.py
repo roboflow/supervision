@@ -122,6 +122,10 @@ _FLOAT_NONFINITE = list(product(_FLOAT_DTYPES, _NONFINITE))
 _PAD_CAST_FAILURES = list(product(("float32", "float64"), ("max",)))
 #: Float64 IoU probes whose spans overflow or whose area underflows.
 _IOU_FLOAT64_EXTREMES = list(product(("float64",), ("max", "tiny")))
+#: Largest finite float64, whose full spans overflow.
+_FLOAT64_MAX = float(np.finfo(np.float64).max)
+#: Largest float64 below 1, where `1 - factor` is one float step.
+_BELOW_ONE = float(np.nextafter(1.0, 0.0))
 
 
 def _padding(value: int | float, label: str) -> tuple[int, int]:
@@ -357,6 +361,48 @@ class TestScaleBoxes:
         assert result.shape == expected.shape
         np.testing.assert_array_equal(result, expected)
         np.testing.assert_array_equal(np.signbit(result), np.signbit(expected))
+
+    @pytest.mark.parametrize(
+        ("coords", "factor"),
+        [
+            pytest.param(
+                [-0.9 * _FLOAT64_MAX, 0, 0.9 * _FLOAT64_MAX, 1],
+                2.0**-60,
+                id="factor-below-epsilon",
+            ),
+            pytest.param(
+                [-0.9 * _FLOAT64_MAX, 0, 0.9 * _FLOAT64_MAX, 1],
+                1e-300,
+                id="factor-near-underflow",
+            ),
+            pytest.param(
+                [-3 * 2.0**969, 0, _FLOAT64_MAX, 1],
+                _BELOW_ONE,
+                id="factor-below-one-with-small-lower-corner",
+            ),
+            pytest.param(
+                [-_FLOAT64_MAX, 0, 3 * 2.0**969, 1],
+                -_BELOW_ONE,
+                id="factor-above-minus-one-with-small-upper-corner",
+            ),
+            pytest.param(
+                [-0.3 * _FLOAT64_MAX, 0, 0.9 * _FLOAT64_MAX, 1],
+                0.5,
+                id="half-factor-with-corner-near-zero",
+            ),
+            pytest.param([-1e300, 0, 1e300, 1], 1e-300, id="finite-span-control"),
+        ],
+    )
+    def test_shrinks_overflowing_float64_span_to_exact_corners(
+        self, coords: list[float], factor: float
+    ) -> None:
+        """A factor below 1 in magnitude rounds each corner of a float64 span once."""
+        boxes = np.array([coords], dtype=np.float64)
+        expected = _scale_expected(coords, factor, "float64", label="finite")
+
+        result = _call(scale_boxes, boxes, factor)
+
+        np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
         ("dtype", "label"), _pending_matrix("scale_boxes", _FLOAT_NONFINITE)

@@ -657,6 +657,45 @@ def is_compressed_rle(rle: object) -> bool:
     return isinstance(rle, (str, bytes))
 
 
+def _require_whole_rle_counts(counts: Any) -> None:
+    """Reject uncompressed RLE counts holding a non-finite or fractional float.
+
+    An integer cast would truncate such a count into a different mask, so each float
+    is checked before any cast: a float array as a whole, and every value of an
+    object or text array, which keeps the scalar types of a mixed sequence.
+
+    Args:
+        counts: Uncompressed COCO RLE counts, as a sequence or array of run lengths.
+
+    Raises:
+        ValueError: If a count is a non-finite or fractional float.
+
+    Examples:
+        ```pycon
+        >>> _require_whole_rle_counts([5, 2.0, np.float32(2)])
+        >>> _require_whole_rle_counts(np.array([0.5, 4], dtype=object))
+        Traceback (most recent call last):
+        ...
+        ValueError: COCO RLE counts must be finite whole numbers.
+
+        ```
+    """
+    uncast_counts = np.asarray(counts)
+    if uncast_counts.dtype.kind == "f":
+        if not np.all(
+            np.isfinite(uncast_counts) & (uncast_counts == np.trunc(uncast_counts))
+        ):
+            raise ValueError("COCO RLE counts must be finite whole numbers.")
+    elif uncast_counts.dtype.kind in "OSUc":
+        # Preserve the original scalar types in heterogeneous sequences.
+        if any(
+            isinstance(count, (float, np.floating))
+            and (not np.isfinite(count) or count != np.trunc(count))
+            for count in np.asarray(counts, dtype=object).flat
+        ):
+            raise ValueError("COCO RLE counts must be finite whole numbers.")
+
+
 def _mask_to_rle_counts(mask_2d: npt.NDArray[Any]) -> npt.NDArray[np.int32]:
     """Encode a 2D boolean mask as COCO F-order run lengths (int32 array).
 
