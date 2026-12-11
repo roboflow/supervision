@@ -648,10 +648,10 @@ class DetectionDataset(BaseDataset):
             ...         xyxy=np.zeros((3, 4)), class_id=np.array([0, 1, 2])
             ...     )}
             ... )
-            >>> ds_merged = sv.DetectionDataset.merge([ds_cars])
-            >>> ds_merged.classes
+            >>> ds_cars_merged = sv.DetectionDataset.merge([ds_cars])
+            >>> ds_cars_merged.classes
             ['car', 'person']
-            >>> ds_merged.annotations['img3.jpg'].class_id.tolist()
+            >>> ds_cars_merged.annotations['img3.jpg'].class_id.tolist()
             [0, 0, 1]
 
             ```

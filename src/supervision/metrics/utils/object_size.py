@@ -219,7 +219,7 @@ def get_obb_size_category(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.in
         the enum values of ObjectSizeCategory. Shaped (N,).
 
     Raises:
-        TypeError: If `xyxyxyxy` holds complex numbers.
+        TypeError: If `xyxyxyxy` has a complex dtype.
         ValueError: If `xyxyxyxy` is not shaped (N, 4, 2).
 
     Example:
@@ -275,6 +275,23 @@ def _check_real_coordinates(coordinates: npt.NDArray[np.number]) -> None:
     Casting to float discards the imaginary part with only a `ComplexWarning`, and the
     shoelace formula's absolute value takes the complex modulus, so either way a complex
     box would be sized silently by a value it does not hold.
+
+    Args:
+        coordinates: Box corners, such as ``xyxy`` shaped ``(N, 4)`` or oriented box
+            corners shaped ``(N, 4, 2)``. Only the dtype is checked.
+
+    Raises:
+        TypeError: If `coordinates` has a complex dtype.
+
+    Example:
+        ```pycon
+        >>> _check_real_coordinates(np.array([[0, 0, 10, 10]]))
+        >>> _check_real_coordinates(np.array([[0, 0, 10 + 1000j, 10 + 1000j]]))
+        Traceback (most recent call last):
+        ...
+        TypeError: Box coordinates must be real-valued, got dtype complex128
+
+        ```
     """
     if np.iscomplexobj(coordinates):
         raise TypeError(
@@ -353,7 +370,7 @@ def get_detection_areas(
         Per-detection pixel areas shaped ``(N,)``.
 
     Raises:
-        TypeError: If the box or oriented box coordinates used hold complex numbers.
+        TypeError: If the box or oriented box coordinates used have a complex dtype.
         ValueError: If area metadata is malformed.
         ValueError: If the content required by ``metric_target`` is missing.
     """
@@ -403,7 +420,7 @@ def get_detection_size_category(
         the enum values of ObjectSizeCategory. Shaped (N,).
 
     Raises:
-        TypeError: If the box or oriented box coordinates used hold complex numbers.
+        TypeError: If the box or oriented box coordinates used have a complex dtype.
         ValueError: If area metadata is not one-dimensional.
         ValueError: If area metadata is not aligned with the detections.
 

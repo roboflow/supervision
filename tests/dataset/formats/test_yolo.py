@@ -1515,13 +1515,22 @@ class TestSharedYoloLabels:
             dataset.annotations[str(images / "frame.png")].xyxy, [[60, 30, 140, 70]]
         )
 
-    def test_warns_for_aliases_after_first_link_is_retargeted(
+    @pytest.mark.parametrize(
+        ("retargeted_stem", "expected_message"),
+        [
+            pytest.param("a", r"b\.txt.*b\.jpg.*c\.jpg", id="first-link-retargeted"),
+            pytest.param("b", r"a\.txt.*a\.jpg.*c\.jpg", id="second-link-retargeted"),
+        ],
+    )
+    def test_warns_for_remaining_aliases_after_link_is_retargeted(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         recwarn: pytest.WarningsRecorder,
+        retargeted_stem: str,
+        expected_message: str,
     ) -> None:
-        """Warn for the remaining links to a label after the first one is retargeted."""
+        """Warn for the links that still share a label after one is retargeted."""
         _write_labelled_images(
             tmp_path, {"a.jpg": (100, 100), "b.jpg": (100, 100), "c.jpg": (100, 100)}
         )
@@ -1534,12 +1543,14 @@ class TestSharedYoloLabels:
                 (labels / f"{stem}.txt").symlink_to(shared)
         except (NotImplementedError, OSError) as error:
             pytest.skip(f"symlinks are unavailable: {error}")
-        _retarget_label_after_read(monkeypatch, labels / "a.txt", other)
+        _retarget_label_after_read(
+            monkeypatch, labels / f"{retargeted_stem}.txt", other
+        )
 
         _load_labelled_images(tmp_path)
 
         assert len(recwarn) == 1
-        assert re.search(r"b\.txt.*b\.jpg.*c\.jpg", str(recwarn[0].message))
+        assert re.search(expected_message, str(recwarn[0].message))
 
     @pytest.mark.parametrize(
         "write_label",

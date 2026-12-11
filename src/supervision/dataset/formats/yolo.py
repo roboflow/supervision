@@ -746,6 +746,47 @@ def _is_same_label_file(first_path: str, second_path: str) -> bool:
         return False
 
 
+def _has_label_identity(file_path: str, label_identity: tuple[int, int]) -> bool:
+    """Check that a label path still opens the file with the given identity.
+
+    The status comes from an open handle, as in
+    :func:`~supervision.dataset.formats.yolo._read_label_file`, so both identities come
+    from the same call rather than from a handle and a path lookup.
+
+    Args:
+        file_path: Path to the YOLO label file.
+        label_identity: The ``(st_dev, st_ino)`` identity that
+            :func:`~supervision.dataset.formats.yolo._read_label_file` returned.
+
+    Returns:
+        ``True`` if the path opens the file with that identity, ``False`` if it opens
+        another file or cannot be opened or identified.
+
+    Example:
+        ```pycon
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as directory:
+        ...     label_path = os.path.join(directory, "frame.txt")
+        ...     save_text_file(["0 0.5 0.5 0.2 0.2"], label_path)
+        ...     _, label_identity = _read_label_file(label_path)
+        ...     has_identity = _has_label_identity(label_path, label_identity)
+        ...     os.remove(label_path)
+        ...     has_identity_after_removal = _has_label_identity(
+        ...         label_path, label_identity
+        ...     )
+        >>> has_identity, has_identity_after_removal
+        (True, False)
+
+        ```
+    """
+    try:
+        with open(file_path, "rb") as label_file:
+            label_stat = os.fstat(label_file.fileno())
+    except OSError:
+        return False
+    return (label_stat.st_dev, label_stat.st_ino) == label_identity
+
+
 def load_yolo_annotations(
     images_directory_path: str,
     annotations_directory_path: str,
@@ -898,10 +939,12 @@ def load_yolo_annotations(
                         UserWarning,
                         stacklevel=2,
                     )
-                else:
+                elif _has_label_identity(annotation_path, label_identity):
                     # The stored path no longer names this file: it was removed or
                     # retargeted, or its inode was reused. Keep the current path,
-                    # which does, so later aliases are still compared against it.
+                    # which still does, so later aliases are compared against it.
+                    # A current path changed after its read never replaces a valid
+                    # stored path.
                     label_images[label_identity] = (image_path, annotation_path)
         annotations[image_path] = annotation
     return classes, image_paths, annotations
