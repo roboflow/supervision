@@ -17,6 +17,7 @@ from supervision.config import (
     ORIENTED_BOX_COORDINATES,
 )
 from supervision.detection._data import (
+    as_array_unless_ragged,
     get_data_item,
     is_data_equal,
     is_metadata_equal,
@@ -2579,8 +2580,9 @@ class Detections:
         only the fields that every nonempty input has and drops the others: if some
         input has no mask, `tracker_id`, `class_id` or `confidence`, that field is
         dropped from all of them. Only `data` keys present in every nonempty input
-        are kept. Compatible list and array values are combined as arrays, and
-        oriented corners use the first nonempty input's layout. When dense and
+        are kept. Compatible list and array values are combined as arrays; ragged
+        lists remain lists. Oriented corners use the first nonempty input's layout.
+        When dense and
         compact masks are mixed, the output uses compact masks without discarding
         foreground. Collection metadata is retained only when every nonempty input
         has the same value for the key. Fusion requires `confidence` and, unless
@@ -2683,11 +2685,14 @@ class Detections:
                 aligned_detections.class_id = None
             if not keep_tracker_id:
                 aligned_detections.tracker_id = None
-            aligned_detections.data = {
-                key: np.asarray(value) if key in array_keys else value
-                for key, value in item.data.items()
-                if key in shared_keys
-            }
+            aligned_detections.data = {}
+            for key, value in item.data.items():
+                if key not in shared_keys:
+                    continue
+                if key in array_keys:
+                    # Ragged lists must reach merge_data without forced conversion.
+                    value = as_array_unless_ragged(value)
+                aligned_detections.data[key] = value
             if oriented_shape is not None:
                 corners = np.asarray(item.data[ORIENTED_BOX_COORDINATES])
                 if corners.shape[1:] not in ((8,), (4, 2)):
@@ -3044,7 +3049,10 @@ class Detections:
 
         Args:
             key: The key in the data dictionary to set.
-            value: The value to set for the key.
+            value: The value to set for the key. A list is stored as an array,
+                unless NumPy cannot build one array from it, as with polygons
+                that have different vertex counts; such a list is stored as
+                given, as the constructor stores it.
 
         Example:
             ```python
@@ -3088,7 +3096,9 @@ class Detections:
             raise TypeError("Value must be a np.ndarray or a list")
 
         if isinstance(value, list):
-            value = np.array(value)
+            # Keep a list of items with different shapes, such as polygons with
+            # different vertex counts, as the constructor does.
+            value = as_array_unless_ragged(value)
 
         _validate_data({key: value}, len(self))
         self.data[key] = value
