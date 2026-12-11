@@ -15,6 +15,7 @@ from supervision.config import (
     KEYPOINT_COVARIANCE_DATA_FIELD,
 )
 from supervision.detection._data import (
+    as_array_unless_ragged,
     get_data_item,
     is_data_equal,
     merge_data,
@@ -1542,7 +1543,10 @@ class KeyPoints:
                 NumPy array containing data shared across objects. Scalar arrays are
                 preserved by object selection but are not supported by
                 :meth:`~supervision.key_points.core.KeyPoints.merge`. Keypoint-aligned
-                data fields require object and keypoint dimensions.
+                data fields require object and keypoint dimensions. A list is stored
+                as an array, unless NumPy cannot build one array from it, as with
+                entries of different lengths; such a list is stored as given, as the
+                constructor stores it.
 
         Examples:
             ```python
@@ -1587,7 +1591,8 @@ class KeyPoints:
             raise TypeError("Value must be a np.ndarray or a list")
 
         if isinstance(value, list):
-            value = np.array(value)
+            # Keep a list of entries with different shapes, as the constructor does.
+            value = as_array_unless_ragged(value)
 
         _validate_data({key: value}, len(self))
         self.data[key] = value
