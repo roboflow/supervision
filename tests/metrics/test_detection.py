@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
@@ -411,6 +411,24 @@ class TestDetectionMetrics:
             np.testing.assert_allclose(result, expected_result, atol=1e-5)
 
     @pytest.mark.parametrize(
+        "confidence_dtype",
+        [np.float16, np.float32, np.float64, np.longdouble, np.int64],
+    )
+    def test_detections_to_tensor_dtype_follows_confidence(
+        self, confidence_dtype: type[np.number]
+    ) -> None:
+        """The confidence column widens the tensor dtype by NumPy promotion."""
+        detections = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float64),
+            class_id=np.array([0]),
+            confidence=np.array([1], dtype=confidence_dtype),
+        )
+
+        result = detections_to_tensor(detections, with_confidence=True)
+
+        assert result.dtype == np.result_type(np.float32, confidence_dtype)
+
+    @pytest.mark.parametrize(
         (
             "predictions",
             "targets",
@@ -526,18 +544,29 @@ class TestDetectionMetrics:
                 np.array([[0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 0, 1], [2, 3, 0, 0]]),
                 DoesNotRaise(),
             ),
+            pytest.param(
+                (DETECTION_TENSORS[0].astype(np.float64),),
+                (TARGET_TENSORS[0].astype(np.float64),),
+                CLASSES,
+                0.2,
+                0.5,
+                IDEAL_CONF_MATRIX,
+                DoesNotRaise(),
+                id="tuple-inputs",
+            ),
         ],
     )
     def test_from_tensors(
         self,
-        predictions: list[np.ndarray],
-        targets: list[np.ndarray],
+        predictions: Sequence[np.ndarray],
+        targets: Sequence[np.ndarray],
         classes: list[str],
         conf_threshold: float,
         iou_threshold: float,
         expected_result: np.ndarray | None,
         exception: AbstractContextManager[object],
     ) -> None:
+        """The confusion matrix matches the expected counts for any input sequence."""
         with exception:
             result = ConfusionMatrix.from_tensors(
                 predictions=predictions,

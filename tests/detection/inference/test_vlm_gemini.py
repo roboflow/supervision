@@ -540,19 +540,28 @@ class TestGeminiMasksForBoxesOutsideImage:
         assert not detections.mask.any()
 
     @pytest.mark.parametrize(
-        ("box_2d", "probabilities", "expected_columns"),
+        ("box_2d", "probabilities", "expected_columns", "background_columns"),
         [
             pytest.param(
                 [0, 500, 1000, 1500],
                 np.array([[255, 255, 0, 0]], dtype=np.uint8),
                 (500, 1000),
+                (0, 500),
                 id="overshoot-right-keeps-left-columns",
             ),
             pytest.param(
                 [0, -500, 1000, 500],
                 np.array([[0, 0, 255, 255]], dtype=np.uint8),
                 (10, 500),
+                (500, 1000),
                 id="overshoot-left-keeps-right-columns",
+            ),
+            pytest.param(
+                [0, 500, 1000, 1500],
+                np.array([[255, 0, 0, 0]], dtype=np.uint8),
+                (500, 740),
+                (760, 1000),
+                id="overshoot-right-keeps-transition-in-visible-part",
             ),
         ],
     )
@@ -561,6 +570,7 @@ class TestGeminiMasksForBoxesOutsideImage:
         box_2d: list[int],
         probabilities: np.ndarray,
         expected_columns: tuple[int, int],
+        background_columns: tuple[int, int],
     ) -> None:
         """The visible part is the matching slice of the PNG, not a squashed copy."""
         result = self._response((box_2d, probabilities))
@@ -571,6 +581,7 @@ class TestGeminiMasksForBoxesOutsideImage:
 
         assert isinstance(detections.mask, np.ndarray)
         assert detections.mask[0, :, slice(*expected_columns)].all()
+        assert not detections.mask[0, :, slice(*background_columns)].any()
 
     def test_out_of_range_box_does_not_drop_other_detections(self) -> None:
         """Items with in-range boxes keep their masks next to an out-of-range one."""

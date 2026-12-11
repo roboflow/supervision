@@ -182,8 +182,7 @@ for path, image, annotation in ds:
   train_dataset, test_dataset = dataset.split(split_ratio=0.7)
   test_dataset, valid_dataset = test_dataset.split(split_ratio=0.5)
 
-  len(train_dataset), len(test_dataset), len(valid_dataset)
-  # (700, 150, 150)
+  assert (len(train_dataset), len(test_dataset), len(valid_dataset)) == (700, 150, 150)
   ```
 
 - merge
@@ -197,10 +196,8 @@ for path, image, annotation in ds:
       images=images_1,
       annotations={path: sv.Detections.empty() for path in images_1},
   )
-  len(ds_1)
-  # 100
-  ds_1.classes
-  # ['dog', 'person']
+  assert len(ds_1) == 100
+  assert ds_1.classes == ["dog", "person"]
 
   images_2 = [f"home_{i}.jpg" for i in range(200)]
   ds_2 = sv.DetectionDataset(
@@ -208,16 +205,12 @@ for path, image, annotation in ds:
       images=images_2,
       annotations={path: sv.Detections.empty() for path in images_2},
   )
-  len(ds_2)
-  # 200
-  ds_2.classes
-  # ['cat']
+  assert len(ds_2) == 200
+  assert ds_2.classes == ["cat"]
 
   ds_merged = sv.DetectionDataset.merge([ds_1, ds_2])
-  len(ds_merged)
-  # 300
-  ds_merged.classes
-  # ['cat', 'dog', 'person']
+  assert len(ds_merged) == 300
+  assert ds_merged.classes == ["cat", "dog", "person"]
   ```
 
 - save

@@ -134,7 +134,7 @@ demo_predictions = [
 
 dense_metric = MeanAveragePrecision(max_detection_thresholds=(1, 10, 1000))
 dense_result = dense_metric.update(demo_predictions, demo_targets).compute()
-print(dense_result.max_detection_thresholds)  # (1, 10, 1000)
+assert dense_result.max_detection_thresholds == (1, 10, 1000)
 ```
 
 The sequence must contain exactly three strictly increasing positive integers. AP uses its largest value; the smaller values preserve the evaluator's COCO limit structure. The default remains unchanged. Higher limits also increase matching work and memory use, especially for masks.
