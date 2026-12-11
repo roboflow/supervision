@@ -19,7 +19,8 @@ if TYPE_CHECKING:
     from typing_extensions import assert_type
 
     def _check_load_image_from_url_overloads() -> None:
-        """Pin the return type of both `load_image_from_url` overloads for mypy."""
+        """Pin the return type of both overloads of
+        :func:`~supervision.image.url.load_image_from_url`."""
         assert_type(load_image_from_url("url"), npt.NDArray[np.uint8])
         assert_type(load_image_from_url("url", cv2.IMREAD_UNCHANGED), npt.NDArray[Any])
 

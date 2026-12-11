@@ -123,6 +123,15 @@ def _gitignore_pattern_regex(pattern: str) -> re.Pattern[str]:
         elif pattern[position] == "?":
             body += "[^/]"
             position += 1
+        elif pattern[position] == "[" and "]" in pattern[position + 2 :]:
+            # A bracket expression runs to the first `]` after its first member,
+            # which may itself be `]`; `!` or `^` right after `[` negates it.
+            close = pattern.index("]", position + 2)
+            members = pattern[position + 1 : close]
+            negation = "^" if members[0] in "!^" else ""
+            members = members.lstrip("!^").replace("\\", "\\\\")
+            body += f"[{negation}{members}]"
+            position = close + 1
         else:
             body += re.escape(pattern[position])
             position += 1
@@ -154,6 +163,9 @@ def _is_excluded(exclude_docs: str, page: str) -> bool:
         pytest.param("**/opencv_migration.md", id="double-star-prefix"),
         pytest.param("opencv_migration.md", id="bare-file-name"),
         pytest.param("how_to/*\n!how_to/other.md", id="glob-with-unrelated-negation"),
+        pytest.param("how_to/opencv_migration.[m]d", id="bracket-class"),
+        pytest.param("how_to/opencv_migration.[a-z]d", id="bracket-range"),
+        pytest.param("how_to/opencv_migration.[!x]d", id="negated-bracket-class"),
     ],
 )
 def test_exclude_docs_matcher_flags_migration_page(exclude_docs: str) -> None:
@@ -167,6 +179,8 @@ def test_exclude_docs_matcher_flags_migration_page(exclude_docs: str) -> None:
         pytest.param("", id="empty"),
         pytest.param("how_to/other_*.md", id="other-glob"),
         pytest.param("how_to/*\n!how_to/opencv_migration.md", id="negated-back"),
+        pytest.param("how_to/opencv_migration.[!m]d", id="bracket-excluding-m"),
+        pytest.param("how_to/opencv_migration.[x-z]d", id="bracket-other-range"),
     ],
 )
 def test_exclude_docs_matcher_passes_unrelated_patterns(exclude_docs: str) -> None:
