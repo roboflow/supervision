@@ -577,6 +577,109 @@ def _pick_cluster(
     return -1
 
 
+class _SourceMembership:
+    """Record which clusters each repeated source has joined during a fusion.
+
+    A Weighted Box Fusion cluster holds at most one row per source. Only a source
+    with two or more rows can meet itself in a cluster, so only the joins of those
+    rows are stored, once under the source and once under the cluster. The
+    bookkeeping grows with those joins instead of with clusters times sources.
+
+    Args:
+        codes: Code of each row's source among the repeated sources, or `-1` for
+            a row whose source occurs once, shape `(n,)`.
+        source_sizes: Number of rows of each repeated source, shape `(r,)`.
+    """
+
+    def __init__(
+        self, codes: npt.NDArray[np.intp], source_sizes: npt.NDArray[np.intp]
+    ) -> None:
+        """Start with no recorded joins."""
+        self._codes = codes
+        # Every row joins at most one cluster, so a source's rows bound its joins.
+        # Source `s` keeps its clusters in `_joined[_starts[s]:][:_filled[s]]`.
+        self._starts = np.cumsum(source_sizes) - source_sizes
+        self._filled = np.zeros(len(source_sizes), dtype=np.intp)
+        self._joined = np.empty(int(source_sizes.sum()), dtype=np.intp)
+        self._sources_in_cluster: dict[int, list[int]] = {}
+
+    @classmethod
+    def from_sources(
+        cls, sources: npt.NDArray[np.integer] | None
+    ) -> _SourceMembership | None:
+        """Build the bookkeeping for the source ids of one class.
+
+        Args:
+            sources: Source id of each row, shape `(n,)`, or `None`.
+
+        Returns:
+            The bookkeeping, or `None` when there are no sources or none repeats,
+                so that no row can ever be blocked.
+        """
+        if sources is None:
+            return None
+        _, codes, counts = np.unique(sources, return_inverse=True, return_counts=True)
+        repeated = counts > 1
+        if not np.any(repeated):
+            return None
+        repeated_codes = np.cumsum(repeated) - 1
+        row_codes = np.where(repeated[codes], repeated_codes[codes], -1)
+        return cls(row_codes, counts[repeated])
+
+    def eligible(
+        self, row: int | np.intp, cluster_count: int
+    ) -> npt.NDArray[np.bool_] | None:
+        """Return which existing clusters a row may join.
+
+        Args:
+            row: Index of the row about to be matched.
+            cluster_count: Number of clusters that exist now.
+
+        Returns:
+            Mask of shape `(cluster_count,)` of the clusters that hold no row of
+                its source, or `None` when its source has joined no cluster yet.
+        """
+        code = self._codes[row]
+        if code < 0 or not self._filled[code]:
+            return None
+        start = self._starts[code]
+        eligible = np.ones(cluster_count, dtype=bool)
+        eligible[self._joined[start : start + self._filled[code]]] = False
+        return eligible
+
+    def add(self, row: int | np.intp, cluster: int) -> None:
+        """Record that a row joined a cluster.
+
+        Args:
+            row: Index of the row.
+            cluster: Index of the cluster it joined or started.
+        """
+        code = self._codes[row]
+        if code < 0:
+            return
+        self._joined[self._starts[code] + self._filled[code]] = cluster
+        self._filled[code] += 1
+        self._sources_in_cluster.setdefault(int(cluster), []).append(int(code))
+
+    def holds_source_of(
+        self, cluster: int, rows: npt.NDArray[np.intp]
+    ) -> npt.NDArray[np.bool_]:
+        """Return, per row, whether a cluster already holds a row of its source.
+
+        Args:
+            cluster: Index of an existing cluster.
+            rows: Indices of the rows to check.
+
+        Returns:
+            Boolean array aligned with `rows`.
+        """
+        members = self._sources_in_cluster.get(cluster)
+        if members is None:
+            return np.zeros(len(rows), dtype=bool)
+        # Rows of a source that occurs once carry -1, which no member code equals.
+        return np.isin(self._codes[rows], members)
+
+
 def _fuse_single_class_boxes(
     boxes: npt.NDArray[np.number],
     scores: npt.NDArray[np.number],
@@ -657,20 +760,7 @@ def _fuse_single_class_boxes(
     uniform_boxes = box_weights == "uniform"
     cluster_sizes: list[int] = []
     cluster_count = 0
-    if sources is None:
-        source_codes = None
-        source_in_cluster = None
-    else:
-        _, source_codes = np.unique(sources, return_inverse=True)
-        source_count = int(source_codes.max()) + 1
-        if source_count == box_count:
-            source_in_cluster = None
-        else:
-            # Only seedable rows can open clusters.
-            cluster_capacity = (
-                box_count if can_seed is None else int(np.count_nonzero(can_seed))
-            )
-            source_in_cluster = np.zeros((cluster_capacity, source_count), dtype=bool)
+    membership = _SourceMembership.from_sources(sources)
     limits = np.finfo(np.float64)
     # A box's weight is its score times its source factor (the factor is 1 without
     # source weights), so the smallest effective weight drives the range check.
@@ -736,7 +826,6 @@ def _fuse_single_class_boxes(
             return
         # Gathered once: every moved cluster is compared with these rows again.
         late_boxes = boxes_float[late]
-        late_codes = None if source_codes is None else source_codes[late]
 
         def can_join(cluster: int, start: int) -> npt.NDArray[np.bool_]:
             """Find late rows whose overlap and source allow a match.
@@ -757,8 +846,8 @@ def _fuse_single_class_boxes(
                 late_boxes[start:], fused_boxes[cluster], overlap_metric
             )
             joinable = _is_suppressing_overlap(overlaps, iou_threshold)
-            if source_in_cluster is not None and late_codes is not None:
-                joinable &= ~source_in_cluster[cluster, late_codes[start:]]
+            if membership is not None:
+                joinable &= ~membership.holds_source_of(cluster, late[start:])
             return joinable
 
         yield from _rows_with_open_cluster(late, cluster_count, can_join, box_clusters)
@@ -767,8 +856,8 @@ def _fuse_single_class_boxes(
         box = boxes_float[box_index]
         score = float(scores_float[box_index])
         eligible = None
-        if source_in_cluster is not None and source_codes is not None:
-            eligible = ~source_in_cluster[:cluster_count, source_codes[box_index]]
+        if membership is not None:
+            eligible = membership.eligible(box_index, cluster_count)
         cluster = _best_matching_cluster(
             fused_boxes[:cluster_count], box, iou_threshold, overlap_metric, eligible
         )
@@ -794,8 +883,8 @@ def _fuse_single_class_boxes(
             cluster_sizes.append(0)
 
         box_clusters[box_index] = cluster
-        if source_in_cluster is not None and source_codes is not None:
-            source_in_cluster[cluster, source_codes[box_index]] = True
+        if membership is not None:
+            membership.add(box_index, cluster)
         weight = math.ldexp(score, -cluster_exponents[cluster])
         weight_sums[cluster] += weight
         factor = 1.0
@@ -1235,20 +1324,7 @@ def _fuse_single_class_oriented_boxes(
     cluster_sizes = np.zeros(box_count, dtype=np.int64)
     cluster_count = 0
     zero_origin = np.zeros(2, dtype=np.float64)
-    if sources is None:
-        source_codes = None
-        source_in_cluster = None
-    else:
-        _, source_codes = np.unique(sources, return_inverse=True)
-        source_count = int(source_codes.max()) + 1
-        if source_count == box_count:
-            source_in_cluster = None
-        else:
-            # Only seedable rows can open clusters.
-            cluster_capacity = (
-                box_count if can_seed is None else int(np.count_nonzero(can_seed))
-            )
-            source_in_cluster = np.zeros((cluster_capacity, source_count), dtype=bool)
+    membership = _SourceMembership.from_sources(sources)
 
     # Like the axis-aligned kernel, the visit is sequential because every box is
     # matched against fused boxes that earlier boxes have already moved.
@@ -1283,8 +1359,8 @@ def _fuse_single_class_oriented_boxes(
             )[:, 0]
         if cluster_count:
             eligible = None
-            if source_in_cluster is not None and source_codes is not None:
-                eligible = ~source_in_cluster[:cluster_count, source_codes[box_index]]
+            if membership is not None:
+                eligible = membership.eligible(box_index, cluster_count)
             cluster = _pick_cluster(overlaps, iou_threshold, eligible)
         if cluster < 0 and can_seed is not None and not can_seed[box_index]:
             continue
@@ -1303,8 +1379,8 @@ def _fuse_single_class_oriented_boxes(
             cluster_exponents[cluster] = np.frexp(score)[1]
 
         box_clusters[box_index] = cluster
-        if source_in_cluster is not None and source_codes is not None:
-            source_in_cluster[cluster, source_codes[box_index]] = True
+        if membership is not None:
+            membership.add(box_index, cluster)
         weight = np.ldexp(score, -cluster_exponents[cluster])
         weight_sums[cluster] += weight
         factor = 1.0

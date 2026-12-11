@@ -683,8 +683,10 @@ def scale_boxes(
 
     Note:
         Finite corners whose full span overflows the coordinate dtype are scaled
-        corner by corner, which keeps representable corners finite unless the
-        scaling also overflows float64.
+        from their halves in float64, which keeps representable corners finite
+        unless the scaling also overflows float64. With a factor of magnitude
+        below 1, the corners are the center minus and plus the scaled half-span,
+        so a shrunk width is lost only below the float64 spacing at the center.
 
     Examples:
         ```pycon
@@ -757,8 +759,16 @@ def scale_boxes(
         first = xyxy[:, :2][overflow].astype(wide_dtype) / 2
         second = xyxy[:, 2:][overflow].astype(wide_dtype) / 2
         with np.errstate(over="ignore", invalid="ignore"):
-            new_lower = first * (1 + factor) + second * (1 - factor)
-            new_upper = second * (1 + factor) + first * (1 - factor)
+            if abs(factor) < 1:
+                # Below float64 epsilon, `1 +/- factor` rounds to 1 and the
+                # weighted form drops the width. The halved span is finite, and
+                # a shrinking factor keeps both corners inside the input box.
+                half_spans = (second - first) * factor
+                new_lower = (first + second) - half_spans
+                new_upper = (first + second) + half_spans
+            else:
+                new_lower = first * (1 + factor) + second * (1 - factor)
+                new_upper = second * (1 + factor) + first * (1 - factor)
         # A large factor can overflow both weighted terms with opposite signs.
         # Scaling the half-span still gives the right corner or infinity there.
         for corners, sign in ((new_lower, -1), (new_upper, 1)):

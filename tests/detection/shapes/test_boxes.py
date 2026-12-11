@@ -1121,3 +1121,26 @@ class TestScaleBoxesWideFloatingSpans:
 
         np.testing.assert_allclose(result[0, 0], 0.24 * limit, rtol=1e-12)
         assert result[0, 2] == np.inf
+
+    @pytest.mark.parametrize(
+        ("extent", "factor"),
+        [
+            pytest.param(
+                0.9 * np.finfo(np.float64).max, 2.0**-60, id="overflowing-span-2**-60"
+            ),
+            pytest.param(
+                0.9 * np.finfo(np.float64).max, 1e-300, id="overflowing-span-1e-300"
+            ),
+            pytest.param(1e300, 1e-300, id="finite-span-control"),
+        ],
+    )
+    def test_tiny_factor_keeps_representable_width(
+        self, extent: float, factor: float
+    ) -> None:
+        """A factor below float64 epsilon keeps the shrunk width of a wide span."""
+        boxes = np.array([[-extent, 0, extent, 1]], dtype=np.float64)
+        expected = np.array([[-extent * factor, 0.5, extent * factor, 0.5]])
+
+        result = scale_boxes(boxes, factor)
+
+        np.testing.assert_allclose(result, expected, rtol=1e-12, atol=0)
