@@ -916,8 +916,8 @@ class Detections:
                 validation error, predictions without finite numbers in `x`, `y`,
                 `width` and `height` take the bounds of a readable `obb`, and
                 predictions of a response without `image` load without their
-                masks. Both fallbacks are deprecated in `0.33.0` and will be
-                removed in `0.36.0`.
+                masks. Both are part of the fallback deprecated in `0.33.0`,
+                which will be removed in `0.36.0`.
 
         Raises:
             ValueError: If PNG pixel data in a semantic result's segmentation or
@@ -1363,7 +1363,7 @@ class Detections:
             with open("<SOURCE_IMAGE_PATH>", "rb") as image_file:
                 image = image_file.read()
 
-            endpoint = "https://.cognitiveservices.azure.com/"
+            endpoint = "https://<RESOURCE_NAME>.cognitiveservices.azure.com/"
             subscription_key = ""
 
             headers = {
