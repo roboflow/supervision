@@ -722,6 +722,38 @@ class TestVertexLabelAnnotator:
 
         assert np.any(result != scene)
 
+    def test_smart_position_keeps_every_label_visible(self) -> None:
+        """Spreading overlapping labels leaves every label visible in the frame."""
+        scene = np.zeros((300, 300, 3), dtype=np.uint8)
+        key_points = sv.KeyPoints(
+            xy=np.array(
+                [
+                    [
+                        [250.0, 150.0],
+                        [252.0, 150.0],
+                        [254.0, 150.0],
+                        [256.0, 150.0],
+                        [258.0, 150.0],
+                    ]
+                ],
+                dtype=np.float32,
+            )
+        )
+        palette = sv.ColorPalette.from_hex(
+            ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff"]
+        )
+        annotator = sv.VertexLabelAnnotator(
+            color=palette,
+            text_color=palette,
+            color_lookup=sv.ColorLookup.KEYPOINT,
+            smart_position=True,
+        )
+
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        for color in palette.colors:
+            assert np.all(result == color.as_bgr(), axis=-1).sum() > 0, color
+
     @pytest.mark.parametrize(
         "key_points",
         [
