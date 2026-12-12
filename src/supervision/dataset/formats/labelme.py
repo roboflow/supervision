@@ -30,6 +30,10 @@ if TYPE_CHECKING:
 LabelMeDict = dict[str, Any]
 # Written to every exported JSON; never read back on import.
 _LABELME_EXPORT_VERSION = "5.5.0"
+_LABELME_MISSING_CLASS_ID = (
+    "class_id is required for LabelMe export, but the provided "
+    "Detections has class_id=None."
+)
 SUPPORTED_SHAPE_TYPES = ("rectangle", "polygon")
 
 __all__ = [
@@ -354,10 +358,7 @@ def detections_to_labelme_shapes(
         return []
     class_ids = detections.class_id
     if class_ids is None:
-        raise ValueError(
-            "class_id is required for LabelMe export, but the provided "
-            "Detections has class_id=None."
-        )
+        raise ValueError(_LABELME_MISSING_CLASS_ID)
     masks = detections.mask
     shapes: list[LabelMeDict] = []
     for index in range(len(detections)):
