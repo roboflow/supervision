@@ -2252,6 +2252,10 @@ class CompactMask:
             A new :class:`~supervision.detection.shapes.compact_mask.CompactMask` with
             minimal-area crops and updated offsets.
 
+        Raises:
+            ValueError: If any run has a negative length.
+            OverflowError: If a new offset exceeds the int32 range.
+
         Examples:
             ```pycon
             >>> import numpy as np
@@ -2267,12 +2271,14 @@ class CompactMask:
 
             ```
         """
-        shapes = np.ones_like(self._crop_shapes)
-        offsets = self._offsets.copy()
+        crop_shapes = np.asarray(self._crop_shapes)
+        shapes = np.ones((len(self), 2), dtype=np.int32)
+        offsets = np.asarray(self._offsets, dtype=np.int64).copy()
         rles: list[npt.NDArray[np.int32]] = []
 
-        for i, counts in enumerate(self._rles):
-            height, width = map(int, self._crop_shapes[i])
+        for i in range(len(self)):
+            counts = np.asarray(self._rles[i])
+            height, width = map(int, crop_shapes[i])
             if counts.min(initial=0) < 0:
                 raise ValueError("Run lengths must be non-negative.")
             # A handful of int64 arrays per foreground interval can exceed the
@@ -2322,7 +2328,9 @@ class CompactMask:
             shapes[i] = (new_height, new_width)
             offsets[i] += (x, y)
 
-        return CompactMask(rles, shapes, offsets, self._image_shape)
+        if offsets.max(initial=0) > np.iinfo(np.int32).max:
+            raise OverflowError("Repacked crop offset exceeds int32 range.")
+        return CompactMask(rles, shapes, offsets.astype(np.int32), self._image_shape)
 
     # ------------------------------------------------------------------
     # Slicer support

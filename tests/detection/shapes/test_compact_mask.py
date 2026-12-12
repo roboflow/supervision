@@ -1192,6 +1192,31 @@ class TestEdgeCases:
         np.testing.assert_array_equal(result._rles[0], expected)
         np.testing.assert_array_equal(masks.offsets, [[2, 3]])
 
+    def test_repack_array_subclass(self) -> None:
+        """Read the underlying run lengths of a masked array."""
+        masks = CompactMask(
+            rles=[np.ma.array([1, 1], dtype=np.int32, mask=False)],
+            crop_shapes=np.array([[1, 2]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(1, 2),
+        )
+
+        result = masks.repack()
+
+        np.testing.assert_array_equal(result.offsets, [[1, 0]])
+
+    def test_repack_offset_overflow(self) -> None:
+        """Reject a new crop origin that would wrap to a negative offset."""
+        masks = CompactMask(
+            rles=[np.array([1, 1], dtype=np.int32)],
+            crop_shapes=np.array([[1, 2]], dtype=np.int32),
+            offsets=np.array([[_INT32_LIMIT, 0]], dtype=np.int32),
+            image_shape=(1, int(_INT32_LIMIT) + 2),
+        )
+
+        with pytest.raises(OverflowError, match="offset"):
+            masks.repack()
+
     def test_repack_fragmented_mask(self) -> None:
         """Tighten a padded checkerboard without changing its foreground."""
         pixels = np.indices((29, 37)).sum(axis=0) % 2 == 0
