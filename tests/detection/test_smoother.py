@@ -1,5 +1,6 @@
 """Tests for DetectionsSmoother bounding-box and confidence smoothing."""
 
+import sys
 import warnings
 from collections.abc import Callable
 
@@ -606,12 +607,13 @@ class TestDetectionsSmoother:
         [
             pytest.param(0, id="zero"),
             pytest.param(-1, id="negative"),
+            pytest.param(sys.maxsize + 1, id="exceeds-deque-limit"),
             pytest.param(True, id="bool"),
             pytest.param(2.5, id="float"),
         ],
     )
     def test_invalid_length_raises_value_error(self, invalid_length: object) -> None:
-        """Non-integer or sub-1 window lengths are rejected at construction."""
+        """Reject non-integer and out-of-range lengths at construction."""
         with pytest.raises(ValueError, match="length must be a positive integer"):
             DetectionsSmoother(length=invalid_length)  # type: ignore[arg-type]
 

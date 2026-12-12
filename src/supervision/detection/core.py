@@ -1209,6 +1209,10 @@ class Detections:
             A new Detections object. The `class_id` field contains the prompt
                 index for each polygon.
 
+        Raises:
+            ValueError: If `resolution_wh` is not a tuple of two positive integers,
+                or a dimension is too large to convert to a finite float.
+
         Example:
             ```python
             from supervision import _cv2 as cv2
@@ -1524,6 +1528,9 @@ class Detections:
             ValueError: If required arguments are missing.
             ValueError: If disallowed arguments are provided.
             ValueError: If the specified VLM is not supported.
+            ValueError: If a parser that validates `resolution_wh` (or Qwen2.5-VL's
+                `input_wh`) receives dimensions that are not positive integers or
+                are too large to convert to a finite float.
 
         !!! example "PaliGemma"
             ```pycon
