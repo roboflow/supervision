@@ -1639,6 +1639,9 @@ def mask_iou_batch(
             ``(N, H, W)`` arrays.
         ValueError: If ``masks_true`` and ``masks_detection`` do not share the same
             spatial dimensions ``(H, W)``.
+        ValueError: If ``overlap_metric`` is not an
+            :class:`~supervision.detection.overlap.iou.OverlapMetric` or the
+            case-insensitive name of one.
 
     Examples:
         ```pycon
