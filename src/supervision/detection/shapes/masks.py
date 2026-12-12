@@ -122,6 +122,74 @@ def move_masks(
     return mask_array
 
 
+def _rle_centroid(
+    counts: npt.NDArray[np.int32],
+    height: int,
+    width: int,
+    offset: npt.NDArray[np.int32],
+) -> tuple[float, float]:
+    """Compute a centroid from prefix sums at the two ends of each foreground run.
+
+    Args:
+        counts: Column-major run lengths, starting with background.
+        height: Crop height.
+        width: Crop width.
+        offset: Crop origin in image coordinates, in (x, y) order.
+
+    Returns:
+        Mean pixel center in image coordinates, or (0, 0) for an empty mask.
+
+    Raises:
+        ValueError: If any run has a negative length.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.masks import _rle_centroid
+        >>> counts = np.array([1, 4, 1], dtype=np.int32)
+        >>> _rle_centroid(counts, 3, 2, np.array([4, 5], dtype=np.int32))
+        (5.0, 6.5)
+
+        ```
+    """
+    if counts.min(initial=0) < 0:
+        raise ValueError("Run lengths must be non-negative.")
+    if height == 0 or width == 0:
+        return 0.0, 0.0
+    size = height * width
+    wide = size * max(height, width) > np.iinfo(np.int64).max
+    area = x_sum = y_sum = position = 0
+
+    # Process whole background/foreground pairs in bounded blocks. A trailing
+    # background run cannot contribute to either moment.
+    paired = len(counts) - len(counts) % 2
+    block_size = 1 << 16
+    for start in range(0, paired, block_size):
+        block = counts[start : min(start + block_size, paired)]
+        ends = np.cumsum(block, dtype=np.int64)
+        ends += position
+        if ends[-1] > size:
+            # Like crop(), truncate overlong runs at the edge of the crop.
+            np.minimum(ends, size, out=ends)
+        position = int(ends[-1])
+        area += int((ends[1::2] - ends[::2]).sum())
+
+        # A prefix covers q complete columns and r pixels of the next one.
+        # Double the coordinates so that pixel centers are odd integers.
+        q, r = np.divmod(ends, height)
+        if wide:
+            # A large virtual crop can overflow int64 even for a single run.
+            q, r = q.astype(object), r.astype(object)
+        x = height * q * q + r * (2 * q + 1)
+        y = q * height * height + r * r
+        x_sum += int((x[1::2] - x[::2]).sum())
+        y_sum += int((y[1::2] - y[::2]).sum())
+
+    if not area:
+        return 0.0, 0.0
+    return x_sum / (2 * area) + int(offset[0]), y_sum / (2 * area) + int(offset[1])
+
+
 def calculate_masks_centroids(
     masks: npt.NDArray[np.bool_] | CompactMask,
 ) -> npt.NDArray[np.int_]:
@@ -148,26 +216,15 @@ def calculate_masks_centroids(
         ```
     """
     if isinstance(masks, CompactMask):
-        # Compute centroids per-crop to avoid materialising the full (N, H, W) array.
-        n = len(masks)
-        if n == 0:
-            return cast(npt.NDArray[np.int_], np.empty((0, 2), dtype=int))
-
-        centroids: npt.NDArray[np.float64] = np.zeros((n, 2), dtype=np.float64)
-        for i in range(n):
-            crop = masks.crop(i)
-            crop_h, crop_w = crop.shape
-            x1 = int(masks.offsets[i, 0])
-            y1 = int(masks.offsets[i, 1])
-            total = int(crop.sum())
-            if total == 0:
-                centroids[i] = [0.0, 0.0]
-                continue
-            # Match the +0.5 offset used by the dense implementation.
-            crop_rows, crop_cols = np.indices((crop_h, crop_w))
-            cx = float(np.sum((crop_cols + 0.5)[crop])) / total + x1
-            cy = float(np.sum((crop_rows + 0.5)[crop])) / total + y1
-            centroids[i] = [cx, cy]
+        centroids = np.empty((len(masks), 2), dtype=np.float64)
+        for i, counts in enumerate(masks._rles):
+            height, width = masks._crop_shapes[i]
+            centroids[i] = _rle_centroid(
+                counts=counts,
+                height=int(height),
+                width=int(width),
+                offset=masks.offsets[i],
+            )
 
         return cast(npt.NDArray[np.int_], centroids.astype(int))
 

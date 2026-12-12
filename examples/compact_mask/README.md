@@ -441,19 +441,14 @@ vertical_indices, horizontal_indices = np.indices((height, width)) + 0.5
 # reads all N x H x W values
 ```
 
-Compact: per-crop loop decodes only the bounding-box region and computes centroids within that crop:
+For a compact mask, a prefix of the column-major pixel stream contains `q` complete columns and `r` pixels in the next column. With crop height `h`, the sums of twice the pixel-center coordinates are
 
-```python
-# detection/shapes/masks.py — compact centroid path
-crop = masks.crop(i)
-crop_h, crop_w = crop.shape
-x1 = int(masks.offsets[i, 0])
-y1 = int(masks.offsets[i, 1])
-# ...
-crop_rows, crop_cols = np.indices((crop_h, crop_w))
-cx = float(np.sum((crop_cols + 0.5)[crop])) / total + x1
-cy = float(np.sum((crop_rows + 0.5)[crop])) / total + y1
-```
+- `x = h * q² + r * (2 * q + 1)`
+- `y = q * h² + r²`
+
+Subtracting the prefix at the start of each foreground run from the prefix at its end gives that run’s contribution, even when it spans several columns. Divide the totals by twice the foreground area and add the crop origin. Empty masks keep the center `(0, 0)`.
+
+The following measurements predate the change to run-based centroids.
 
 At FHD-200-50%-v600, dense centroids takes 335.90 ms; compact takes 33.39 ms — a **10x speedup**. At SAT-200-20%-v128 the speedup reaches **938x** because the dense path must allocate and scan a 13.4 GB array.
 
