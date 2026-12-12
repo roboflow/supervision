@@ -1289,6 +1289,17 @@ class TestClassificationDatasetSplit:
 # ---------------------------------------------------------------------------
 
 
+def _hide_inode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate a filesystem that cannot identify files by inode."""
+    stat = Path.stat
+
+    def no_inode(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        info = stat(path, follow_symlinks=follow_symlinks)
+        return os.stat_result((info.st_mode, 0, *info[2:]))
+
+    monkeypatch.setattr(Path, "stat", no_inode)
+
+
 class TestClassificationDatasetExportCollisions:
     """Folder exports must not overwrite images assigned to the same class."""
 
@@ -1360,13 +1371,7 @@ class TestClassificationDatasetExportCollisions:
         output.mkdir()
         (output / first.name).hardlink_to(second)
         if zero_inode:
-            stat = Path.stat
-
-            def no_inode(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
-                info = stat(path, follow_symlinks=follow_symlinks)
-                return os.stat_result((info.st_mode, 0, *info[2:]))
-
-            monkeypatch.setattr(Path, "stat", no_inode)
+            _hide_inode(monkeypatch)
 
         paths = [str(first), str(second)]
         dataset = ClassificationDataset(
@@ -1624,12 +1629,16 @@ class TestClassificationDatasetFolderRoundTrip:
         Image.fromarray(pixels).save(source_path)
         dataset = ClassificationDataset.from_folder_structure(str(tmp_path / "source"))
 
+        (tmp_path / "export").mkdir()
         dataset.as_folder_structure(str(tmp_path / "export"))
 
         exported_path = tmp_path / "export" / "cats" / file_name
         assert exported_path.read_bytes() == source_path.read_bytes()
 
-    def test_export_into_source_folder_keeps_image_files(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("zero_inode", [False, True])
+    def test_export_into_source_folder_keeps_image_files(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zero_inode: bool
+    ) -> None:
         """Exporting into the folder the dataset was loaded from leaves files intact."""
         image_path = tmp_path / "cats" / "photo.jpg"
         image_path.parent.mkdir(parents=True)
@@ -1638,6 +1647,8 @@ class TestClassificationDatasetFolderRoundTrip:
         Image.fromarray(pixels).save(image_path)
         original_bytes = image_path.read_bytes()
         dataset = ClassificationDataset.from_folder_structure(str(tmp_path))
+        if zero_inode:
+            _hide_inode(monkeypatch)
 
         dataset.as_folder_structure(str(tmp_path))
 
