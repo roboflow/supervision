@@ -7,6 +7,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -973,7 +974,7 @@ def _naive_mask_iou(
 
 
 class TestMaskIouBatch:
-    """`mask_iou_batch` (matmul intersection) matches the naive boolean reference."""
+    """All mask overlap kernels match the naive boolean reference."""
 
     @pytest.mark.parametrize(
         "overlap_metric",
@@ -1007,6 +1008,76 @@ class TestMaskIouBatch:
 
         expected = _naive_mask_iou(masks_true, masks_detection, overlap_metric)
         np.testing.assert_allclose(result, expected)
+
+    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    @pytest.mark.parametrize("symmetric", [False, True])
+    def test_tight_crops_match_dense_overlap(
+        self, metric: OverlapMetric, symmetric: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Tight crops retain empty masks, holes, frame edges and self-overlap."""
+        masks = np.zeros((4, 513, 641), dtype=bool)
+        masks[0, -13:, -19:] = True
+        masks[0, -10:-3, -15:-5] = False
+        masks[1, -6:, -5:] = True
+        masks[2, 0, 0] = True
+        other = masks if symmetric else masks[:3, ::-1, ::-1]
+        original = iou.compact_mask_iou_batch
+        calls: list[bool] = []
+
+        def record_crops(
+            left: CompactMask, right: CompactMask, overlap_metric: OverlapMetric
+        ) -> np.ndarray:
+            """Record whether the two inputs reuse one encoding."""
+            calls.append(left is right)
+            return original(left, right, overlap_metric)
+
+        monkeypatch.setattr(iou, "compact_mask_iou_batch", record_crops)
+
+        result = mask_iou_batch(masks, other, metric)
+
+        assert calls == [symmetric]
+        expected = iou._mask_iou_batch_split(masks, other, metric)
+        np.testing.assert_array_equal(result, expected)
+        np.testing.assert_allclose(result, _naive_mask_iou(masks, other, metric))
+
+    @pytest.mark.skipif(np.intp(0).itemsize < 8, reason="requires 64-bit shapes")
+    def test_crop_boxes_skip_unrepresentable_offsets(self) -> None:
+        """A virtual canvas wider than int32 coordinates must keep the dense path."""
+        masks = np.broadcast_to(np.array(False), (1, 1, 2**31 + 1))
+
+        boxes = iou._small_crop_boxes(masks)
+
+        assert boxes is None
+
+    def test_large_masks_without_bitwise_count(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A wide mask in the second batch preserves the NumPy 1.x fallback."""
+        masks = np.zeros((2, 512, 512), dtype=bool)
+        masks[0, :20, :10] = True
+        other = masks.copy()
+        other[0, -1, -1] = True
+        monkeypatch.setattr(iou, "_HAS_BITWISE_COUNT", False)
+        encode = Mock(wraps=CompactMask.from_dense)
+        monkeypatch.setattr(CompactMask, "from_dense", encode)
+        calls = _record_packed_calls(monkeypatch)
+
+        result = mask_iou_batch(masks, other)
+
+        encode.assert_not_called()
+        assert not calls
+        np.testing.assert_array_equal(result, iou._mask_iou_batch_split(masks, other))
+
+    @pytest.mark.parametrize("memory_limit", [1, 5120])
+    def test_masked_array_pixels_match_dense_data(self, memory_limit: int) -> None:
+        """Tight crops and memory-limited overlap read the same underlying pixels."""
+        pixels = np.zeros((1, 512, 512), dtype=bool)
+        pixels[0, 12:17, 14:19] = True
+        masks = np.ma.array(pixels, mask=pixels)
+
+        result = mask_iou_batch(masks, masks, memory_limit=memory_limit)
+
+        np.testing.assert_array_equal(result, [[1.0]])
 
     def test_chunking_matches_single_pass(self) -> None:
         """A tiny memory_limit forces chunking yet returns the same matrix."""

@@ -13,6 +13,7 @@ import numpy.typing as npt
 from supervision._cv2._geometry import _intersect_convex_convex
 from supervision.detection.shapes._obb_frame import _offsets_from_origin
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.image.ops import _true_bounds
 
 #: ``np.bitwise_count`` (popcount) was added in NumPy 2.0; the packed mask
 #: overlap path needs it.
@@ -1597,6 +1598,95 @@ def _mask_iou_batch_packed(
     return result
 
 
+def _small_crop_boxes(masks: npt.NDArray[np.bool_]) -> npt.NDArray[np.int32] | None:
+    """Find tight boxes if every crop occupies at most 1/64 of the canvas.
+
+    Bound the work even for fragmented masks, whose run lengths can cost four bytes per
+    pixel. Empty masks keep a single background pixel at (0, 0).
+
+    Args:
+        masks: Boolean mask stack of shape ``(N, H, W)``.
+
+    Returns:
+        Inclusive ``(N, 4)`` boxes, or ``None`` if the canvas exceeds the coordinate
+        range or a crop exceeds the area budget.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.overlap.iou import _small_crop_boxes
+        >>> masks = np.zeros((1, 16, 16), dtype=bool)
+        >>> masks[0, 5:7, 3:5] = True
+        >>> _small_crop_boxes(masks).tolist()
+        [[3, 5, 4, 6]]
+
+        ```
+    """
+    height, width = masks.shape[1:]
+    # Crop offsets, shapes and individual run lengths are stored in int32.
+    limit = np.iinfo(np.int32).max
+    if max(height, width) > limit:
+        return None
+    max_area = min(height * width // 64, limit)
+    boxes = np.zeros((len(masks), 4), dtype=np.int32)
+    for index, mask in enumerate(masks):
+        bounds = _true_bounds(mask)
+        if bounds is None:
+            continue
+        x1, y1, right, bottom = bounds
+        if (right - x1) * (bottom - y1) > max_area:
+            return None
+        # The crop encoder takes inclusive end coordinates.
+        boxes[index] = x1, y1, right - 1, bottom - 1
+    return boxes
+
+
+def _try_compact_mask_iou(
+    masks_true: npt.NDArray[np.bool_],
+    masks_detection: npt.NDArray[np.bool_],
+    overlap_metric: OverlapMetric,
+) -> npt.NDArray[np.floating] | None:
+    """Encode only after both batches qualify, reusing one encoding for self-IoU.
+
+    Args:
+        masks_true: Boolean reference masks of shape ``(N, H, W)``.
+        masks_detection: Boolean detection masks of shape ``(M, H, W)``.
+        overlap_metric: Pairwise overlap measure.
+
+    Returns:
+        The overlap matrix or ``None`` if either batch cannot use tight crops.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.overlap.iou import (
+        ...     OverlapMetric, _try_compact_mask_iou,
+        ... )
+        >>> masks = np.zeros((2, 16, 16), dtype=bool)
+        >>> masks[0, 1, 1] = True
+        >>> _try_compact_mask_iou(masks, masks, OverlapMetric.IOU).tolist()
+        [[1.0, 0.0], [0.0, 0.0]]
+
+        ```
+    """
+    boxes_true = _small_crop_boxes(masks_true)
+    if boxes_true is None:
+        return None
+    symmetric = masks_true is masks_detection
+    boxes_detection = boxes_true if symmetric else _small_crop_boxes(masks_detection)
+    if boxes_detection is None:
+        return None
+
+    shape = (masks_true.shape[1], masks_true.shape[2])
+    compact_true = CompactMask.from_dense(masks_true, boxes_true, shape)
+    compact_detection = (
+        compact_true
+        if symmetric
+        else CompactMask.from_dense(masks_detection, boxes_detection, shape)
+    )
+    return compact_mask_iou_batch(compact_true, compact_detection, overlap_metric)
+
+
 def mask_iou_batch(
     masks_true: npt.NDArray[Any] | CompactMask,
     masks_detection: npt.NDArray[Any] | CompactMask,
@@ -1611,6 +1701,10 @@ def mask_iou_batch(
     inputs are :class:`~supervision.detection.shapes.compact_mask.CompactMask`, the
     computation uses :func:`~supervision.detection.overlap.iou.compact_mask_iou_batch`
     to avoid materialising full ``(N, H, W)`` arrays.
+
+    Small batches of high-resolution boolean arrays can also use this path
+    when both batches have tight foreground crops and the float copies fit
+    the memory limit. The dense strategies below apply to the remaining inputs.
 
     Args:
         masks_true: 3D `np.ndarray` representing ground-truth masks.
@@ -1661,11 +1755,11 @@ def mask_iou_batch(
     if isinstance(masks_true, CompactMask) and isinstance(masks_detection, CompactMask):
         return compact_mask_iou_batch(masks_true, masks_detection, overlap_metric)
 
-    # Materialise any CompactMask that was passed alongside a dense array.
-    if isinstance(masks_true, CompactMask):
-        masks_true = np.asarray(masks_true)
-    if isinstance(masks_detection, CompactMask):
-        masks_detection = np.asarray(masks_detection)
+    # Read the same underlying pixels for ndarray subclasses in all kernels.
+    # Preserve identity so self-overlap can reuse the encoding.
+    symmetric = masks_true is masks_detection
+    masks_true = np.asarray(masks_true)
+    masks_detection = masks_true if symmetric else np.asarray(masks_detection)
 
     if masks_true.ndim != 3 or masks_detection.ndim != 3:
         raise ValueError(
@@ -1692,6 +1786,18 @@ def mask_iou_batch(
     detection_bytes = masks_detection.shape[0] * pixels * itemsize
     per_true_row = pixels * itemsize + 3 * masks_detection.shape[0] * 8
     float_fits = detection_bytes + masks_true.shape[0] * per_true_row <= limit_bytes
+    # For many masks a single matrix product amortizes its conversion cost.
+    if (
+        float_fits
+        and max(len(masks_true), len(masks_detection)) <= 32
+        and pixels >= 512**2
+        and masks_true.dtype == masks_detection.dtype == np.bool_
+    ):
+        compact_result = _try_compact_mask_iou(
+            masks_true, masks_detection, overlap_metric
+        )
+        if compact_result is not None:
+            return compact_result
     # The float matmul is the faster kernel on a fast BLAS, so bit-packed counting
     # is kept for the inputs where its 16-32x smaller working set matters: those
     # whose float copies would not fit `memory_limit`.
