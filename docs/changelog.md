@@ -35,7 +35,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `Detections.with_fusion(sources=...)` no longer builds a table of every cluster by every source when a source id repeats. Its memory now grows with the number of detections instead of its square: with 4000 non-overlapping detections and one repeated source id, the fusion peak drops from about 19.6 MB to 3.5 MB for boxes, and from about 18.6 MB to 2.5 MB for masks. Fused results are unchanged. ([#3259](https://github.com/roboflow/supervision/pull/3259))
 
-- **Detections**: `sv.Detections.with_nmm` can select winning rows in one pass for finite, axis-aligned float32 and float64 boxes without masks.
+- **Detections**: `sv.Detections.with_nmm` can select winning rows in one pass for finite, axis-aligned float32 and float64 boxes without masks. ([#3279](https://github.com/roboflow/supervision/pull/3279))
 
 - **Detections**: `sv.DetectionsSmoother` now rejects `length` above `sys.maxsize` with `ValueError` at construction, preventing an overflow on the first tracked frame. ([#3267](https://github.com/roboflow/supervision/pull/3267))
 
