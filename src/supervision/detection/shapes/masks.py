@@ -217,13 +217,15 @@ def calculate_masks_centroids(
     """
     if isinstance(masks, CompactMask):
         centroids = np.empty((len(masks), 2), dtype=np.float64)
-        for i, counts in enumerate(masks._rles):
-            height, width = masks._crop_shapes[i]
+        shapes = np.asarray(masks._crop_shapes)
+        offsets = np.asarray(masks.offsets)
+        for i in range(len(masks)):
+            height, width = shapes[i]
             centroids[i] = _rle_centroid(
-                counts=counts,
+                counts=np.asarray(masks._rles[i]),
                 height=int(height),
                 width=int(width),
-                offset=masks.offsets[i],
+                offset=offsets[i],
             )
 
         return cast(npt.NDArray[np.int_], centroids.astype(int))

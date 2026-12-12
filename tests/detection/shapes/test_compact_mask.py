@@ -1271,6 +1271,19 @@ class TestCalculateMasksCentroidsCompact:
 
         np.testing.assert_array_equal(actual, expected)
 
+    def test_centroid_array_subclass(self) -> None:
+        """Read the underlying run lengths of a masked array."""
+        masks = CompactMask(
+            rles=[np.ma.array([1, 1], dtype=np.int32, mask=False)],
+            crop_shapes=np.array([[1, 2]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(1, 2),
+        )
+
+        result = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(result, [[1, 0]])
+
     def test_centroid_multiple_blocks(self) -> None:
         """Keep the absolute position across blocks of foreground runs."""
         pixels = np.indices((263, 307)).sum(axis=0) % 2 == 0
