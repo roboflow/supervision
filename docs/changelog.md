@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing if a file-backed export would overwrite another source image or cannot verify that an existing destination is safe.
+- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing if a file-backed export would overwrite another source image or cannot verify that an existing destination is safe. ([#3264](https://github.com/roboflow/supervision/pull/3264))
 
 - **Detections**: `sv.Detections.from_vlm` with `sv.VLM.GOOGLE_GEMINI_3_6` and `sv.VLM.GOOGLE_GEMINI_3_7` now rounds polygon mask vertices to the nearest pixel after scaling them from Gemini's 0-1000 range to `resolution_wh`, as it already does for `sv.VLM.FLORENCE_2` and as `sv.Detections.from_inference` does. The scaled vertices usually fall between whole pixels and were truncated instead, which moved every vertex that rounds up one pixel up or to the left, so the mask no longer lined up with the box from `box_2d`: on a 10x10 image, a square with corners at 260 and 760 has the box `[2.6, 2.6, 7.6, 7.6]`, and its mask now fills rows and columns 3-8 instead of 2-7. Boxes are unchanged. ([#3254](https://github.com/roboflow/supervision/pull/3254))
 
