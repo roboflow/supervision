@@ -37,7 +37,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.DetectionsSmoother` now rejects `length` above `sys.maxsize` with `ValueError` at construction, preventing an overflow on the first tracked frame. ([#3267](https://github.com/roboflow/supervision/pull/3267))
 
-- **Masks and key points**: `sv.calculate_masks_centroids` now sums pixel centers directly from `CompactMask` run lengths, avoiding a decoded crop and coordinate grids for each mask.
+- **Masks and key points**: `sv.calculate_masks_centroids` now sums pixel centers directly from `CompactMask` run lengths, avoiding a decoded crop and coordinate grids for each mask. ([#3282](https://github.com/roboflow/supervision/pull/3282))
 
 - **Detections**: `sv.scale_boxes` no longer collapses a box to zero width when a factor below about `1e-16` shrinks a box whose float64 width overflows. `sv.scale_boxes(np.array([[-0.9e308, 0, 0.9e308, 1]]), 2**-60)` returned x corners `0.0` and `0.0`; it now returns about `-7.8e289` and `7.8e289`. Shrinking such a box by any factor between -1 and 1 now gives correctly rounded corners: `[-max, 0, max, 4]` at `0.5` returned corners one float step inside `±max/2`. ([#3259](https://github.com/roboflow/supervision/pull/3259))
 
