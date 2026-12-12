@@ -1108,6 +1108,55 @@ class TestBoxNonMaxMerge:
         result = box_non_max_merge(predictions, iou_threshold=0.5)
         assert result == []
 
+    def test_large_boxes_do_not_overflow_on_unused_diagonal(self) -> None:
+        """A large box with finite pairwise unions never needs its self-IoU."""
+        predictions = np.array(
+            [[0, 0, 1, 1, 0.9], [0, 0, 1e154, 1e154, 0.8], [2, 2, 3, 3, 0.7]]
+        )
+
+        with np.errstate(over="raise"):
+            groups = box_non_max_merge(predictions, iou_threshold=0.5)
+
+        assert groups == [[0], [1], [2]]
+
+    def test_consumed_box_cannot_trigger_underflow(self) -> None:
+        """A discarded box has a tiny intersection with the last box."""
+        side = 1e-150
+        larger = np.nextafter(side, np.inf)
+        predictions = np.array(
+            [
+                [0, 0, side, side, 0.9],
+                [0, 0, larger, larger, 0.8],
+                [side, side, 2 * side, 2 * side, 0.7],
+            ]
+        )
+
+        with np.errstate(under="raise"):
+            groups = box_non_max_merge(predictions, iou_threshold=0.5)
+
+        assert groups == [[0, 1], [2]]
+
+    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    def test_consumed_boxes_cannot_link_groups(self, metric: OverlapMetric) -> None:
+        """A lower-ranked duplicate cannot expand the winner across a block boundary."""
+        left = np.arange(70, dtype=np.float64) * 20
+        left[[31, 33]] = left[1]
+        left[[32, 65, 68]] = [3, 0, 6]
+        scores = np.linspace(1.0, 0.1, len(left))
+        predictions = np.column_stack(
+            (left, np.zeros_like(left), left + 10, np.full_like(left, 10), scores)
+        )
+
+        groups = box_non_max_merge(
+            predictions, iou_threshold=0.5, overlap_metric=metric
+        )
+
+        assert groups == [
+            [0, 32, 65],
+            [1, 31, 33],
+            *[[i] for i in range(2, 70) if i not in (31, 32, 33, 65)],
+        ]
+
     @pytest.mark.parametrize(
         ("rows", "iou_threshold", "expected_sizes"),
         [
