@@ -72,6 +72,31 @@ def test_nothing_to_draw_leaves_scene_unchanged(
 class TestMaskAnnotator:
     """Tests for MaskAnnotator class."""
 
+    @pytest.mark.parametrize(
+        "compact", [pytest.param(False, id="dense"), pytest.param(True, id="compact")]
+    )
+    def test_strided_bgr_paint(self, compact: bool) -> None:
+        """Draw a crop with holes while preserving the original row stride."""
+        scene = np.arange(54 * 86 * 3, dtype=np.uint8).reshape(54, 86, 3)
+        mask = np.zeros((54, 43), dtype=bool)
+        mask[3:42, 7:41] = True
+        mask[10:30, 13:31] = False
+        detections = Detections(
+            xyxy=np.array([[7, 3, 40, 41]]), mask=mask[None], class_id=np.array([0])
+        )
+        if compact:
+            detections = detections.to_compact_masks()
+        color = Color(r=123, g=230, b=255)
+        expected = scene.copy()
+        expected[:, ::2][mask] = color.as_bgr()
+
+        result = MaskAnnotator(color=color, opacity=1.0).annotate(
+            scene[:, ::2], detections
+        )
+
+        np.testing.assert_array_equal(result, expected[:, ::2])
+        np.testing.assert_array_equal(scene[:, 1::2], expected[:, 1::2])
+
     def test_annotate_with_single_mask(
         self, test_image: np.ndarray, test_mask: np.ndarray
     ) -> None:

@@ -230,20 +230,43 @@ def _add_weighted(
             for weight in (alpha, beta, gamma)
         )
     ):
-        lut = _uint8_add_weighted_lut(
+        plain = type(src1) is np.ndarray and type(src2) is np.ndarray
+        weights = (
             float(np.float32(alpha)),
             float(np.float32(beta)),
             float(np.float32(gamma)),
         )
+        # Each uint16 intermediate uses twice the storage of a source byte.
+        # Limit the new temporaries to about 128 KiB each for ordinary frames.
+        strip = _ADD_WEIGHTED_STRIP_ROWS
+        if plain and src1.ndim >= 2:
+            strip = max(1, min(strip, (1 << 16) // src1[0].size))
+        if plain and weights == (0.5, 0.5, 0.0) and dst is None and src1.ndim >= 2:
+            # Half-integer ties round to the even neighbor. Increment the sum
+            # before halving when the low bit of its integer half is set.
+            averaged = np.empty(src1.shape, dtype=np.uint8)
+            for start in range(0, src1.shape[0], strip):
+                rows = slice(start, start + strip)
+                total = np.add(src1[rows], src2[rows], dtype=np.uint16)
+                total += (total >> 1) & 1
+                total >>= 1
+                averaged[rows] = total
+            return averaged
+        lut = _uint8_add_weighted_lut(*weights)
         if (
             src1.ndim >= 2
             and src1.shape[0] > _ADD_WEIGHTED_STRIP_ROWS
             and (dst is None or _can_stream_blend(src1, src2, dst))
         ):
             target = dst if dst is not None else np.empty(src1.shape, dtype=np.uint8)
-            for start in range(0, src1.shape[0], _ADD_WEIGHTED_STRIP_ROWS):
-                stop = min(start + _ADD_WEIGHTED_STRIP_ROWS, src1.shape[0])
-                target[start:stop] = lut[src1[start:stop], src2[start:stop]]
+            for start in range(0, src1.shape[0], strip):
+                stop = min(start + strip, src1.shape[0])
+                if not plain:
+                    target[start:stop] = lut[src1[start:stop], src2[start:stop]]
+                    continue
+                indices = np.left_shift(src1[start:stop], 8, dtype=np.uint16)
+                indices |= src2[start:stop]
+                target[start:stop] = lut.ravel()[indices]
             return target
         # Materialize the lookup before writing an overlapping destination.
         result = lut[src1, src2]
