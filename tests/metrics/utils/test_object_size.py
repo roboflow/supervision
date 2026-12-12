@@ -317,6 +317,52 @@ def test_preserves_rectangle_area_and_category(
     np.testing.assert_array_equal(categories, [expected_category])
 
 
+def _box_detection_areas(xyxy: np.ndarray) -> np.ndarray:
+    """Return the areas of detections built from the boxes `xyxy`."""
+    return get_detection_areas(Detections(xyxy=xyxy), MetricTarget.BOXES)
+
+
+def _oriented_box_detection_areas(corners: np.ndarray) -> np.ndarray:
+    """Return the areas of detections built from the oriented box `corners`."""
+    detections = Detections(
+        xyxy=np.zeros((len(corners), 4)), data={ORIENTED_BOX_COORDINATES: corners}
+    )
+    return get_detection_areas(detections, MetricTarget.ORIENTED_BOUNDING_BOXES)
+
+
+@pytest.mark.parametrize(
+    ("fn_size", "coordinates"),
+    [
+        pytest.param(
+            get_bbox_size_category,
+            np.array([[0, 0, 10 + 1000j, 10 + 1000j]]),
+            id="bounding-box-category",
+        ),
+        pytest.param(
+            get_obb_size_category,
+            np.array([[[0, 0], [10 + 500j, 0], [10, 10], [0, 10]]]),
+            id="oriented-bounding-box-category",
+        ),
+        pytest.param(
+            _box_detection_areas,
+            np.array([[0, 0, 10 + 1000j, 10 + 1000j]], dtype=np.complex64),
+            id="bounding-box-detection-areas",
+        ),
+        pytest.param(
+            _oriented_box_detection_areas,
+            np.array([[[0, 0], [10 + 500j, 0], [10, 10], [0, 10]]]),
+            id="oriented-bounding-box-detection-areas",
+        ),
+    ],
+)
+def test_size_rejects_complex_coordinates(
+    fn_size: Callable[[np.ndarray], np.ndarray], coordinates: np.ndarray
+) -> None:
+    """Complex coordinates raise instead of losing their imaginary part."""
+    with pytest.raises(TypeError, match="real-valued"):
+        fn_size(coordinates)
+
+
 @pytest.mark.parametrize(
     "area_data",
     [

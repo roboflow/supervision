@@ -21,6 +21,7 @@ from supervision.detection.overlap._fusion import (
     _FusionBoxWeights,
     _pick_cluster,
     _prepare_fusion_sources,
+    _SourceMembership,
     _validate_can_seed,
     _validate_fusion_boxes,
     _validate_fusion_confidences,
@@ -499,20 +500,7 @@ def _fuse_single_class_masks(
         )
         return mantissa * source_mantissa, exponent + source_exponent
 
-    if sources is None:
-        source_codes = None
-        source_in_cluster = None
-    else:
-        _, source_codes = np.unique(sources, return_inverse=True)
-        source_count = int(source_codes.max()) + 1
-        if source_count == count:
-            source_in_cluster = None
-        else:
-            # Only seedable rows can open clusters.
-            cluster_capacity = (
-                count if can_seed is None else int(np.count_nonzero(can_seed))
-            )
-            source_in_cluster = np.zeros((cluster_capacity, source_count), dtype=bool)
+    membership = _SourceMembership.from_sources(sources)
 
     for position in visit_order:
         may_seed = can_seed is None or bool(can_seed[position])
@@ -525,8 +513,8 @@ def _fuse_single_class_masks(
         factor = 1.0
         if clusters:
             eligible = None
-            if source_in_cluster is not None and source_codes is not None:
-                eligible = ~source_in_cluster[: len(clusters), source_codes[position]]
+            if membership is not None:
+                eligible = membership.eligible(position, len(clusters))
             overlaps = _overlap_with_clusters(
                 clusters,
                 cluster_boxes[: len(clusters)],
@@ -576,8 +564,8 @@ def _fuse_single_class_masks(
             cluster_boxes[cluster] = merged.box
         weight = float(np.ldexp(score, -exponents[cluster]))
         mask_clusters[position] = cluster
-        if source_in_cluster is not None and source_codes is not None:
-            source_in_cluster[cluster, source_codes[position]] = True
+        if membership is not None:
+            membership.add(position, cluster)
         weight_sums[cluster] += weight
         sizes[cluster] += 1
         if not exact_boxes:

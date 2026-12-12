@@ -1334,7 +1334,11 @@ class ConfusionMatrix:
             save_directory_path: Optional directory where per-image validation
                 result grids are saved using the original image filenames. Images
                 are written directly to this directory (no subdirectory is added).
-                When ``None`` (default), no images are saved.
+                A grid whose filename already exists there, for example from
+                another dataset image with the same filename such as
+                `a/frame.jpg` and `b/frame.jpg`, overwrites that file with a
+                `UserWarning`, so give dataset images unique filenames to keep
+                every grid. When ``None`` (default), no images are saved.
             metric_target: The type of detection data to use.
                 Supports `MetricTarget.BOXES`,
                 `MetricTarget.ORIENTED_BOUNDING_BOXES` and `MetricTarget.MASKS`.
