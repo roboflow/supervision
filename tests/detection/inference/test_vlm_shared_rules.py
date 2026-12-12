@@ -25,6 +25,14 @@ _GEMINI_MODELS = (
 _RESOLUTION_EXCEPTIONS = (VLM.FLORENCE_2, VLM.MOONDREAM)
 
 
+class _FloatlessInt(int):
+    """Integer whose float conversion raises, as an `int` subclass may override."""
+
+    def __float__(self) -> float:
+        """Refuse float conversion so validation must not rely on it."""
+        raise TypeError("float conversion is not supported")
+
+
 def _box_response(vlm: VLM, items: list[object]) -> str:
     """Encode box items in the model's format, preserving malformed entries."""
     if vlm in _QWEN_MODELS:
@@ -308,6 +316,35 @@ class TestVlmResolution:
 
         with pytest.raises(ValueError, match=message):
             Detections.from_vlm(vlm, result, resolution_wh=resolution_wh, **kwargs)
+
+    @pytest.mark.parametrize(
+        "vlm",
+        [
+            pytest.param(vlm, id=vlm.value)
+            for vlm in (
+                VLM.PALIGEMMA,
+                VLM.QWEN_2_5_VL,
+                VLM.QWEN_3_VL,
+                VLM.DEEPSEEK_VL_2,
+            )
+        ],
+    )
+    def test_shared_validation_accepts_int_subclass_without_float(
+        self, vlm: VLM
+    ) -> None:
+        """The size check never converts an int subclass whose `__float__` raises.
+
+        Parsers that convert dimensions themselves, such as Gemini and Kosmos-2, still
+        fail later and are not covered here.
+        """
+        result = _resolution_response(vlm)
+        kwargs = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
+
+        detections = Detections.from_vlm(
+            vlm, result, resolution_wh=(_FloatlessInt(640), 480), **kwargs
+        )
+
+        assert isinstance(detections, Detections)
 
     @pytest.mark.parametrize(
         "resolution_wh",
