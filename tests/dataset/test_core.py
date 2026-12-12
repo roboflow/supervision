@@ -1,3 +1,4 @@
+import os
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -1290,6 +1291,95 @@ class TestClassificationDatasetSplit:
 
 class TestClassificationDatasetExportCollisions:
     """Folder exports must not overwrite images assigned to the same class."""
+
+    @pytest.mark.parametrize("destination", ["cats", "birds"])
+    @pytest.mark.parametrize("nested", [False, True])
+    def test_rejects_overwriting_another_source(
+        self, tmp_path: Path, destination: str, nested: bool
+    ) -> None:
+        """Neither a swap nor a chain may destroy an input during reclassification."""
+        cats, dogs = (tmp_path / name / "frame.jpg" for name in ("cats", "dogs"))
+        for image, color in ((cats, "red"), (dogs, "blue")):
+            image.parent.mkdir()
+            Image.new("RGB", (8, 8), color).save(image)
+        original = {p: p.read_bytes() for p in (cats, dogs)}
+        dataset = ClassificationDataset(
+            classes=["dogs", destination],
+            images=[str(cats), str(dogs)],
+            annotations={
+                str(cats): Classifications(class_id=np.array([0])),
+                str(dogs): Classifications(class_id=np.array([1])),
+            },
+        )
+
+        root = tmp_path / "missing" / ".." if nested else tmp_path
+        with pytest.raises(ValueError, match="overwrite another source"):
+            dataset.as_folder_structure(str(root))
+
+        assert not (tmp_path / "missing").exists()
+
+        assert not (tmp_path / "birds").exists()
+        assert {p: p.read_bytes() for p in original} == original
+
+    def test_rejects_alias_before_creating_class_directories(
+        self, tmp_path: Path
+    ) -> None:
+        """Creating the first class directory can make a dangling link usable."""
+        first, second = tmp_path / "frame.jpg", tmp_path / "dogs" / "frame.jpg"
+        second.parent.mkdir()
+        first.write_bytes(b"first")
+        second.write_bytes(b"second")
+        try:
+            (tmp_path / "cats").symlink_to("fresh/../dogs", target_is_directory=True)
+        except OSError:
+            pytest.skip("Directory symlinks unavailable")
+        dataset = ClassificationDataset(
+            classes=["fresh", "cats", "birds"],
+            images=[str(first), str(second)],
+            annotations={
+                str(first): Classifications(class_id=np.array([1])),
+                str(second): Classifications(class_id=np.array([2])),
+            },
+        )
+
+        with pytest.raises(ValueError, match="overwrite another source"):
+            dataset.as_folder_structure(str(tmp_path))
+
+        assert not (tmp_path / "fresh").exists()
+        assert second.read_bytes() == b"second"
+
+    @pytest.mark.parametrize("zero_inode", [False, True])
+    def test_rejects_destination_linked_to_another_source(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zero_inode: bool
+    ) -> None:
+        """An existing hard link must not let the export truncate a source file."""
+        first, second = tmp_path / "a.jpg", tmp_path / "b.jpg"
+        first.write_bytes(b"first")
+        second.write_bytes(b"second")
+        output = tmp_path / "cats"
+        output.mkdir()
+        (output / first.name).hardlink_to(second)
+        if zero_inode:
+            stat = Path.stat
+
+            def no_inode(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+                info = stat(path, follow_symlinks=follow_symlinks)
+                return os.stat_result((info.st_mode, 0, *info[2:]))
+
+            monkeypatch.setattr(Path, "stat", no_inode)
+
+        paths = [str(first), str(second)]
+        dataset = ClassificationDataset(
+            classes=["cats"],
+            images=paths,
+            annotations={p: Classifications(class_id=np.array([0])) for p in paths},
+        )
+
+        with pytest.raises(ValueError, match="overwrite another source"):
+            dataset.as_folder_structure(str(tmp_path))
+
+        assert second.read_bytes() == b"second"
+        assert not (output / second.name).exists()
 
     @pytest.mark.parametrize("second_name", ["image.png", "IMAGE.png"])
     @pytest.mark.parametrize("with_confidence", [False, True])
