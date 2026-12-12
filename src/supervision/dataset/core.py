@@ -1468,6 +1468,7 @@ class DetectionDataset(BaseDataset):
                 the loaded images and annotations.
 
         Raises:
+            ValueError: If image IDs or category IDs are not unique.
             ValueError: If ``mask_rasterizer`` is not a supported value.
             ValueError: If a polygon vertex is not a finite number.
             ImportError: If ``mask_rasterizer="pycocotools"`` and the

@@ -84,6 +84,31 @@ def coco_categories_to_classes(coco_categories: list[CocoDict]) -> list[str]:
     ]
 
 
+def _check_unique_ids(records: list[CocoDict], kind: str) -> None:
+    """Reject ambiguous annotation references before indexing COCO records.
+
+    Args:
+        records: Image or category definitions from one COCO file.
+        kind: Record type to include in the diagnostic.
+
+    Raises:
+        ValueError: If two definitions share an ID.
+
+    Example:
+        ```pycon
+        >>> from supervision.dataset.formats.coco import _check_unique_ids
+        >>> _check_unique_ids([{"id": 0}, {"id": 7}], "image")
+
+        ```
+    """
+    seen: set[int] = set()
+    for record in records:
+        record_id = record["id"]
+        if record_id in seen:
+            raise ValueError(f"COCO data contains duplicate {kind} ID {record_id!r}.")
+        seen.add(record_id)
+
+
 def build_coco_class_index_mapping(
     coco_categories: list[CocoDict], target_classes: list[str]
 ) -> dict[int, int]:
@@ -111,6 +136,7 @@ def build_coco_class_index_mapping(
         class index (0-indexed position in ``target_classes``).
 
     Raises:
+        ValueError: If category IDs are not unique.
         KeyError: If a class name in ``target_classes`` is not found in
             ``coco_categories``.
 
@@ -127,6 +153,7 @@ def build_coco_class_index_mapping(
 
         ```
     """
+    _check_unique_ids(coco_categories, "category")
     category_ids_by_name: dict[str, list[int]] = {}
     for category in sorted(coco_categories, key=lambda category: category["id"]):
         category_ids_by_name.setdefault(category["name"], []).append(category["id"])
@@ -772,6 +799,9 @@ def get_coco_class_index_mapping(annotations_path: str) -> dict[int, int]:
         A mapping from new class id (sequential ranging from 0 to 79)
         to original COCO class id (1 to 90 with skipped ids).
 
+    Raises:
+        ValueError: If category IDs are not unique.
+
     Examples:
         ```pycon
         >>> import json
@@ -851,6 +881,7 @@ def load_coco_annotations(
             directory itself, to a path outside the images directory (e.g. via
             ``../`` traversal or an absolute path), or to a subdirectory instead
             of a regular image file.
+        ValueError: If image IDs or category IDs are not unique.
         ValueError: If two image entries resolve to the same canonical path.
         ValueError: If ``mask_rasterizer`` is not a supported value. This is
             checked before the annotation file is read.
@@ -899,6 +930,7 @@ def _load_coco_annotations(
     _validate_mask_rasterizer(mask_rasterizer)
     coco_data = read_json_file(file_path=annotations_path)
     coco_images = coco_data["images"]
+    _check_unique_ids(coco_images, "image")
     coco_annotations_groups = group_coco_annotations_by_image_id(
         coco_annotations=coco_data["annotations"]
     )
