@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Masks and key points**: `sv.calculate_masks_centroids` now uses row and column sums for dense masks, avoiding full-frame coordinate grids.
+- **Masks and key points**: `sv.calculate_masks_centroids` now uses row and column sums for dense masks, avoiding full-frame coordinate grids. ([#3274](https://github.com/roboflow/supervision/pull/3274))
 
 - **Annotators**: `sv.HaloAnnotator` now produces the same result for very large opacity values under `np.errstate(all="raise")` as under NumPy's default settings, without raising `FloatingPointError`. ([#3268](https://github.com/roboflow/supervision/pull/3268))
 
