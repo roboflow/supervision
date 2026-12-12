@@ -1156,6 +1156,53 @@ class TestEdgeCases:
         # Pixel content must be identical to the original.
         np.testing.assert_array_equal(repacked.to_dense(), masks)
 
+    @pytest.mark.parametrize(
+        ("counts", "expected", "shape", "origin"),
+        [
+            pytest.param([7, 6, 7], [2, 6, 2], (5, 2), (3, 3), id="wraps-columns"),
+            pytest.param([6, 3, 2, 3, 6], [0, 6], (3, 2), (3, 4), id="joins-runs"),
+            pytest.param(
+                [0, 0, 7, 1, 0, 1], [0, 2], (2, 1), (3, 5), id="short-with-zeros"
+            ),
+            pytest.param([18, 8], [0, 2], (2, 1), (5, 6), id="clips-last-run"),
+            pytest.param([20, 1], [1], (1, 1), (2, 3), id="empty-keeps-origin"),
+        ],
+    )
+    def test_repack_run_boundaries(
+        self,
+        counts: list[int],
+        expected: list[int],
+        shape: tuple[int, int],
+        origin: tuple[int, int],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Repack sparse runs canonically without decoding a crop."""
+        masks = CompactMask(
+            rles=[np.array(counts, dtype=np.int32)],
+            crop_shapes=np.array([[5, 4]], dtype=np.int32),
+            offsets=np.array([[2, 3]], dtype=np.int32),
+            image_shape=(8, 6),
+        )
+        monkeypatch.setattr(CompactMask, "crop", lambda *_: pytest.fail("decoded crop"))
+
+        result = masks.repack()
+
+        np.testing.assert_array_equal(result._crop_shapes[0], shape)
+        np.testing.assert_array_equal(result.offsets[0], origin)
+        np.testing.assert_array_equal(result._rles[0], expected)
+        np.testing.assert_array_equal(masks.offsets, [[2, 3]])
+
+    def test_repack_fragmented_mask(self) -> None:
+        """Tighten a padded checkerboard without changing its foreground."""
+        pixels = np.indices((29, 37)).sum(axis=0) % 2 == 0
+        padded = np.pad(pixels, ((3, 4), (5, 2)))
+        masks = _make_cm(padded[None], padded.shape)
+
+        result = masks.repack()
+
+        np.testing.assert_array_equal(result.offsets, [[5, 3]])
+        np.testing.assert_array_equal(result._rles[0], _mask_to_rle_counts(pixels))
+
     def test_repack_preserves_all_false_mask(self) -> None:
         """Repack() normalises an all-False mask to a 1x1 crop."""
         img_h, img_w = 10, 10

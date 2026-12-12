@@ -77,7 +77,7 @@ def _rle_area(rle: npt.NDArray[np.int32]) -> int:
 
 
 def _foreground_column_spans(
-    rle: npt.NDArray[np.int32], crop_height: int
+    rle: npt.NDArray[np.int32], crop_height: int, *, crop_width: int | None = None
 ) -> tuple[
     npt.NDArray[np.int64],
     npt.NDArray[np.int64],
@@ -89,6 +89,7 @@ def _foreground_column_spans(
     Args:
         rle: F-order run lengths of a crop, starting with background.
         crop_height: Height of the crop.
+        crop_width: If provided, truncate overlong runs at the crop boundary.
 
     Returns:
         Flat start, exclusive flat stop, first column and number of columns of
@@ -107,6 +108,8 @@ def _foreground_column_spans(
         ```
     """
     ends = np.cumsum(rle, dtype=np.int64)
+    if crop_width is not None:
+        np.minimum(ends, crop_height * crop_width, out=ends)
     starts, stops = ends[:-1:2], ends[1::2]
     nonempty = stops > starts
     starts, stops = starts[nonempty], stops[nonempty]
@@ -2238,15 +2241,12 @@ class CompactMask:
 
         When the original ``xyxy`` boxes are padded or loose — common with
         object-detector outputs and full-image boxes used in tests — each RLE
-        crop encodes more background (``False``) pixels than necessary.  This
-        method decodes every crop, trims it to the minimal rectangle that
-        contains all ``True`` pixels, and re-encodes.  All-``False`` masks are
-        normalised to a ``1x1`` all-``False`` crop.
+        crop encodes more background (``False``) pixels than necessary. This
+        method trims each crop to its foreground bounds. All-``False`` masks
+        keep their origin and use a ``1x1`` all-``False`` crop.
 
-        The call is O(sum of crop areas) — suitable as a one-time cleanup
-        after accumulating many merges (e.g. after
-        :class:`~supervision.detection.inference.inference_slicer.InferenceSlicer`
-        tiles are merged).
+        Work scales with the number of runs. Highly fragmented crops use a
+        dense scan to limit the memory needed for intermediate intervals.
 
         Returns:
             A new :class:`~supervision.detection.shapes.compact_mask.CompactMask` with
@@ -2267,50 +2267,62 @@ class CompactMask:
 
             ```
         """
-        num_masks = len(self._rles)
-        if num_masks == 0:
-            return CompactMask(
-                [],
-                np.empty((0, 2), dtype=np.int32),
-                np.empty((0, 2), dtype=np.int32),
-                self._image_shape,
-            )
+        shapes = np.ones_like(self._crop_shapes)
+        offsets = self._offsets.copy()
+        rles: list[npt.NDArray[np.int32]] = []
 
-        new_rles: list[npt.NDArray[np.int32]] = []
-        new_crop_shapes_list: list[tuple[int, int]] = []
-        new_offsets_list: list[tuple[int, int]] = []
-
-        for mask_idx in range(num_masks):
-            crop = self.crop(mask_idx)
-            x1_off = int(self._offsets[mask_idx, 0])
-            y1_off = int(self._offsets[mask_idx, 1])
-
-            rows_any = np.any(crop, axis=1)
-            cols_any = np.any(crop, axis=0)
-
-            if not rows_any.any():
-                # All-False: normalise to 1x1 to avoid zero-sized arrays.
-                new_rles.append(_mask_to_rle_counts(np.zeros((1, 1), dtype=bool)))
-                new_crop_shapes_list.append((1, 1))
-                new_offsets_list.append((x1_off, y1_off))
+        for i, counts in enumerate(self._rles):
+            height, width = map(int, self._crop_shapes[i])
+            if counts.min(initial=0) < 0:
+                raise ValueError("Run lengths must be non-negative.")
+            # A handful of int64 arrays per foreground interval can exceed the
+            # cost of the bool crop for noisy inputs, such as a checkerboard.
+            if len(counts) > max(64, height * width // 16):
+                crop = self.crop(i)
+                bounds = _true_bounds(crop)
+                if bounds is None:
+                    rles.append(np.array([1], dtype=np.int32))
+                    continue
+                x, y, right, bottom = bounds
+                tight = crop[y:bottom, x:right]
+                rles.append(_mask_to_rle_counts(tight))
+                shapes[i] = tight.shape
+                offsets[i] += (x, y)
                 continue
 
-            y_indices = np.where(rows_any)[0]
-            x_indices = np.where(cols_any)[0]
-            y_min, y_max = int(y_indices[0]), int(y_indices[-1])
-            x_min, x_max = int(x_indices[0]), int(x_indices[-1])
+            starts, stops, columns, spans = _foreground_column_spans(
+                rle=counts, crop_height=height, crop_width=width
+            )
+            if not len(starts):
+                rles.append(np.array([1], dtype=np.int32))
+                continue
 
-            tight = crop[y_min : y_max + 1, x_min : x_max + 1]
-            new_rles.append(_mask_to_rle_counts(tight))
-            new_crop_shapes_list.append((y_max - y_min + 1, x_max - x_min + 1))
-            new_offsets_list.append((x1_off + x_min, y1_off + y_min))
+            x = int(columns[0])
+            new_width = int(columns[-1] + spans[-1]) - x
+            if (spans > 1).any():
+                # Crossing a column boundary visits both the last and first
+                # row, so the tight crop retains the full height.
+                y = 0
+                new_height = height
+                shifted = starts - x * height
+            else:
+                rows = starts % height
+                y = int(rows.min())
+                new_height = int(((stops - 1) % height).max()) + 1 - y
+                shifted = (columns - x) * new_height + (rows - y)
 
-        return CompactMask(
-            new_rles,
-            np.array(new_crop_shapes_list, dtype=np.int32),
-            np.array(new_offsets_list, dtype=np.int32),
-            self._image_shape,
-        )
+            # Removing padding may join runs across adjacent columns.
+            rles.append(
+                _intervals_to_rle_counts(
+                    starts=shifted,
+                    stops=shifted + (stops - starts),
+                    total=new_height * new_width,
+                )
+            )
+            shapes[i] = (new_height, new_width)
+            offsets[i] += (x, y)
+
+        return CompactMask(rles, shapes, offsets, self._image_shape)
 
     # ------------------------------------------------------------------
     # Slicer support
