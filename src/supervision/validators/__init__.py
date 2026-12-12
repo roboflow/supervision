@@ -1,4 +1,3 @@
-import sys
 from typing import Any
 
 import numpy as np
@@ -260,7 +259,13 @@ def _validate_resolution(
         raise ValueError(
             f"Both dimensions in resolution must be positive. Got ({w}, {h})."
         )
-    # Compare instead of converting: an `int` subclass may override `__float__`.
-    if max(w, h) > sys.float_info.max:
-        raise ValueError(f"Both dimensions in {name} must fit in finite floats.")
+    # Call the base `int` conversion: a subclass may override `__float__` or
+    # comparisons, and only the built-in conversion decides what overflows.
+    try:
+        int.__float__(w)
+        int.__float__(h)
+    except OverflowError:
+        raise ValueError(
+            f"Both dimensions in {name} must fit in finite floats."
+        ) from None
     return w, h

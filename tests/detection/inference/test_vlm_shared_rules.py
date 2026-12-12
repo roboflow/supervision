@@ -1,6 +1,7 @@
 """Characterize the shared box, class ID, and resolution rules of VLM parsers."""
 
 import json
+import sys
 
 import numpy as np
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
 from supervision.detection.inference.vlm import VLM
+from supervision.validators import _validate_resolution
 
 #: Qwen models share a fenced list of boxes.
 _QWEN_MODELS = (VLM.QWEN_2_5_VL, VLM.QWEN_3_VL)
@@ -344,7 +346,34 @@ class TestVlmResolution:
             vlm, result, resolution_wh=(_FloatlessInt(640), 480), **kwargs
         )
 
-        assert isinstance(detections, Detections)
+        assert len(detections) == 1
+
+    @pytest.mark.parametrize(
+        "input_wh",
+        [
+            pytest.param((10**400, 1000), id="width-overflow"),
+            pytest.param((1000, 10**400), id="height-overflow"),
+        ],
+    )
+    def test_qwen_2_5_vl_names_input_wh_when_too_large(
+        self, input_wh: tuple[int, int]
+    ) -> None:
+        """An oversized input_wh is reported under its own parameter name."""
+        result = _resolution_response(VLM.QWEN_2_5_VL)
+
+        with pytest.raises(ValueError, match=r"input_wh.*finite"):
+            Detections.from_vlm(
+                VLM.QWEN_2_5_VL,
+                result,
+                resolution_wh=(640, 480),
+                input_wh=input_wh,
+            )
+
+    def test_shared_validation_accepts_largest_float_rounding_boundary(self) -> None:
+        """An integer just above the largest float that still rounds to it passes."""
+        boundary = int(sys.float_info.max) + 1
+
+        assert _validate_resolution((boundary, 480)) == (boundary, 480)
 
     @pytest.mark.parametrize(
         "resolution_wh",
