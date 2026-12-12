@@ -2446,10 +2446,7 @@ class ClassificationDataset(BaseDataset):
         Images assigned to the same class must have unique basenames
         (case-insensitive). Conflicts are rejected before any files are written.
         Image files are copied unchanged; images held in memory are encoded to the
-        format their name's extension selects. Destinations are resolved before
-        writing, so when a destination file is a symlink inside the export root,
-        the extension of its target selects the format, which can be a lossy one
-        such as JPEG.
+        format their name's extension selects.
 
         Args:
             root_directory_path: The path to the directory
@@ -2493,16 +2490,13 @@ class ClassificationDataset(BaseDataset):
                 self.classes[class_id], Path(image_path).name
             )
 
-        # Reusing checked paths narrows the symlink race but cannot eliminate it.
-        resolved_paths = {}
-        for image_path, relative_path in output_paths.items():
+        for relative_path in output_paths.values():
             resolved_output_path = (root_directory / relative_path).resolve()
             if not resolved_output_path.is_relative_to(resolved_root):
                 raise ValueError(
                     "Classification output path resolves outside the requested "
                     f"root directory: {relative_path!r}."
                 )
-            resolved_paths[image_path] = str(resolved_output_path)
 
         check_no_basename_collisions(
             image_paths=self.image_paths,
@@ -2519,13 +2513,12 @@ class ClassificationDataset(BaseDataset):
             desc="Saving classification images",
             disable=not show_progress,
         ):
-            image_save_path = resolved_paths[image_path]
+            image_save_path = os.path.join(
+                root_directory_path, output_paths[image_path]
+            )
             if image_path in self._images_in_memory:
                 if not cv2.imwrite(image_save_path, self._images_in_memory[image_path]):
-                    requested_path = os.path.join(
-                        root_directory_path, output_paths[image_path]
-                    )
-                    raise OSError(f"Failed to save image to path: {requested_path}")
+                    raise OSError(f"Failed to save image to path: {image_save_path}")
                 continue
             # Copy the file as `save_dataset_images` does: decoding and re-encoding it
             # would drop alpha and bit depth and recompress lossy formats. Exporting
