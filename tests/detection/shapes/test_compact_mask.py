@@ -1205,6 +1205,34 @@ class TestEdgeCases:
 
         np.testing.assert_array_equal(result.offsets, [[1, 0]])
 
+    def test_repack_negative_run(self) -> None:
+        """Reject a negative run length before accumulating positions."""
+        masks = CompactMask(
+            rles=[np.array([2, -1, 3], dtype=np.int32)],
+            crop_shapes=np.array([[2, 2]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(2, 2),
+        )
+
+        with pytest.raises(ValueError, match="non-negative"):
+            masks.repack()
+
+    def test_repack_empty_fragmented_runs(self) -> None:
+        """Zero-length foreground runs keep the empty mask at its original origin."""
+        counts = np.tile(np.array([1, 0], dtype=np.int32), 64)
+        masks = CompactMask(
+            rles=[counts],
+            crop_shapes=np.array([[8, 8]], dtype=np.int32),
+            offsets=np.array([[2, 3]], dtype=np.int32),
+            image_shape=(11, 10),
+        )
+
+        result = masks.repack()
+
+        np.testing.assert_array_equal(result._crop_shapes, [[1, 1]])
+        np.testing.assert_array_equal(result.offsets, [[2, 3]])
+        np.testing.assert_array_equal(result._rles[0], [1])
+
     def test_repack_offset_overflow(self) -> None:
         """Reject a new crop origin that would wrap to a negative offset."""
         masks = CompactMask(
