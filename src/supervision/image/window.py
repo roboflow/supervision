@@ -51,7 +51,7 @@ class ImageWindow:
         for frame in sv.get_video_frames_generator(source_path="video.mp4"):
             annotated = frame.copy()  # draw annotations on this copy
             window.show(annotated)
-            if window.wait_key(delay_ms=1) == "q":
+            if window.wait_key(delay_ms=1) == "q" or not window.is_open:
                 break
         window.close()
         ```
@@ -64,7 +64,7 @@ class ImageWindow:
         with sv.ImageWindow("preview") as window:
             for frame in sv.get_video_frames_generator(source_path="video.mp4"):
                 window.show(frame)
-                if window.wait_key(delay_ms=1) == "q":
+                if window.wait_key(delay_ms=1) == "q" or not window.is_open:
                     break
         ```
     """

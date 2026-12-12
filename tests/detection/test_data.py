@@ -670,9 +670,13 @@ def test_merge_metadata(
 class _RaisesOnCompare:
     """Object whose equality comparison raises, mimicking strict third-party types."""
 
+    def __init__(self, error: type[Exception] = TypeError) -> None:
+        """Remember the exception type that every comparison raises."""
+        self._error = error
+
     def __eq__(self, other: object) -> bool:
-        """Always raise TypeError instead of returning a verdict."""
-        raise TypeError("comparison is not supported")
+        """Always raise the configured error instead of returning a verdict."""
+        raise self._error("comparison is not supported")
 
 
 @pytest.mark.parametrize(
@@ -724,6 +728,12 @@ class _RaisesOnCompare:
         ),
         pytest.param(
             _RaisesOnCompare(), "anything", False, id="comparison-raises-typeerror"
+        ),
+        pytest.param(
+            _RaisesOnCompare(RuntimeError),
+            "anything",
+            False,
+            id="comparison-raises-runtimeerror",
         ),
         pytest.param("source.png", "source.png", True, id="scalar-equal"),
         pytest.param("source.png", "other.png", False, id="scalar-differing"),

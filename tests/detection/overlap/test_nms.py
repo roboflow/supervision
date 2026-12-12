@@ -972,34 +972,40 @@ def test_mask_non_max_merge_uses_exact_iou() -> None:
 
 
 def test_mask_non_max_merge_compact_mask_matches_dense_chained_union() -> None:
-    """CompactMask NMM matches dense masks when merge candidates expand."""
+    """CompactMask NMM matches dense masks when only the grown union admits a mask.
+
+    Masks 0 and 1 overlap at IoS 1/3. Mask 2 overlaps each of them at IoS 1/6, below the
+    threshold, but their union at IoS 1/3.
+    """
     predictions = np.array(
         [
-            [0, 0, 6, 2, 0.9, 0],
-            [0, 0, 6, 2, 0.8, 0],
-            [0, 0, 6, 2, 0.7, 0],
+            [0, 0, 15, 0, 0.9, 0],
+            [0, 0, 15, 0, 0.8, 0],
+            [0, 0, 15, 0, 0.7, 0],
         ],
         dtype=np.float32,
     )
-    masks = np.zeros((3, 2, 6), dtype=bool)
-    masks[0, :, 0:2] = True
-    masks[1, :, 1:4] = True
-    masks[2, :, 3:5] = True
+    masks = np.zeros((3, 1, 16), dtype=bool)
+    masks[0, 0, 0:6] = True
+    masks[1, 0, 4:10] = True
+    masks[2, 0, [1, 8, 12, 13, 14, 15]] = True
     compact_mask = CompactMask.from_dense(
         masks=masks,
-        xyxy=np.array([[0, 0, 5, 1], [0, 0, 5, 1], [0, 0, 5, 1]], dtype=np.float32),
-        image_shape=(2, 6),
+        xyxy=np.array([[0, 0, 15, 0]] * 3, dtype=np.float32),
+        image_shape=(1, 16),
     )
 
     dense_result = mask_non_max_merge(
         predictions=predictions,
         masks=masks,
-        iou_threshold=0.2,
+        iou_threshold=0.3,
+        overlap_metric=OverlapMetric.IOS,
     )
     compact_result = mask_non_max_merge(
         predictions=predictions,
         masks=compact_mask,
-        iou_threshold=0.2,
+        iou_threshold=0.3,
+        overlap_metric=OverlapMetric.IOS,
     )
 
     assert sorted([sorted(group) for group in dense_result]) == [[0, 1, 2]]

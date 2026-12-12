@@ -410,7 +410,7 @@ Here, predictions in purple are targets (ground truth), and predictions in teal 
 
 ## Visual Benchmarking
 
-To inspect where a model succeeds and fails, pass `save_directory_path` to `sv.ConfusionMatrix.benchmark(...)`. For every dataset image it writes a 2x2 result grid — `Ground Truth`, `True Positives`, `False Positives`, and `False Negatives` panels — directly into that directory, reusing the original image filenames. This makes it easy to skim through per-image outcomes alongside the aggregate confusion matrix. The callback below uses the RF-DETR model and class mappings from the preceding example.
+To inspect where a model succeeds and fails, pass `save_directory_path` to `sv.ConfusionMatrix.benchmark(...)`. For every dataset image it writes a 2x2 result grid — `Ground Truth`, `True Positives`, `False Positives`, and `False Negatives` panels — directly into that directory, reusing the original image filenames. This makes it easy to skim through per-image outcomes alongside the aggregate confusion matrix. A grid whose filename already exists in that directory, for example from another dataset image with the same filename such as `a/frame.jpg` and `b/frame.jpg`, overwrites that file with a `UserWarning`, so give dataset images unique filenames to keep every grid. The callback below uses the RF-DETR model and class mappings from the preceding example.
 
 <!--phmdoctest-skip-->
 
@@ -430,9 +430,12 @@ def callback(image: np.ndarray) -> sv.Detections:
     return predictions[np.isin(predictions.class_id, np.arange(len(test_set.classes)))]
 
 
+from supervision.metrics import MetricTarget
+
 confusion_matrix = sv.ConfusionMatrix.benchmark(
     dataset=test_set,
     callback=callback,
+    metric_target=MetricTarget.MASKS,
     save_directory_path="./results",
 )
 ```
@@ -582,7 +585,7 @@ Yes. Convert model outputs to `Detections` with masks and use `MeanAveragePrecis
 
 ### What is a ConfusionMatrix and how do I use it?
 
-`sv.ConfusionMatrix` visualizes true positives, false positives, and false negatives per class. Create one with `sv.ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes, conf_threshold=0.5, iou_threshold=0.5)`, then call `confusion_matrix.plot()` to render a heatmap. If you want per-image validation visualizations saved to disk, pass `save_directory_path="./results"` to `sv.ConfusionMatrix.benchmark(...)`; it will write 2x2 result grids directly into that directory using the original image filenames, with `Ground Truth`, `True Positives`, `False Positives`, and `False Negatives` panels.
+`sv.ConfusionMatrix` visualizes true positives, false positives, and false negatives per class. Create one with `sv.ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes, conf_threshold=0.5, iou_threshold=0.5)`, then call `confusion_matrix.plot()` to render a heatmap. If you want per-image validation visualizations saved to disk, pass `save_directory_path="./results"` to `sv.ConfusionMatrix.benchmark(...)`; it will write 2x2 result grids directly into that directory using the original image filenames, with `Ground Truth`, `True Positives`, `False Positives`, and `False Negatives` panels. Images that share a filename, such as `a/frame.jpg` and `b/frame.jpg`, overwrite each other's grid with a `UserWarning`, so give them unique filenames.
 
 ## Author
 
