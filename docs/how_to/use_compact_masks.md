@@ -104,6 +104,22 @@ This guide covers the main integration points:
 
 ---
 
+## Start with per-object masks
+
+When a model already returns a boolean crop for each object, pass the crops and their top-left `(x, y)` coordinates to [CompactMask.from_crops][supervision.detection.shapes.compact_mask.CompactMask.from_crops]. This skips the full `(N, H, W)` input array. Keep overlapping instances separate so IoU and center-of-mass calculations see every pixel of each object.
+
+```python
+import numpy as np
+import supervision as sv
+
+crops = [np.ones((12, 8), dtype=bool), np.eye(10, dtype=bool)]
+offsets = np.array([[100, 40], [102, 42]])
+masks = sv.CompactMask.from_crops(crops, offsets, (1080, 1920), cache_crops=True)
+detections = sv.Detections(xyxy=masks.bbox_xyxy, mask=masks, class_id=np.array([0, 1]))
+```
+
+By default only the run lengths and geometry are retained. For repeated crop reads in a frame, such as mask IoU followed by annotation, `cache_crops=True` also keeps a private copy of each input crop. Budget one extra byte per crop pixel. Each `crop(i)` result is independently writable. Slicing the collection drops the cache.
+
 ## Ingest COCO RLE Payloads
 
 If your model or API returns masks in the COCO RLE format (`{"size": [H, W], "counts": "..."}`) you can convert them directly to `CompactMask` without allocating an `(N, H, W)` boolean array:

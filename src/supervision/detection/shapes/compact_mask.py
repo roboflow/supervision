@@ -1327,7 +1327,7 @@ class CompactMask:
         ```
     """
 
-    __slots__ = ("_crop_shapes", "_image_shape", "_offsets", "_rles")
+    __slots__ = ("_cached_crops", "_crop_shapes", "_image_shape", "_offsets", "_rles")
 
     def __init__(
         self,
@@ -1336,6 +1336,7 @@ class CompactMask:
         offsets: npt.NDArray[np.int32],
         image_shape: tuple[int, int],
     ) -> None:
+        self._cached_crops: list[npt.NDArray[np.bool_]] | None = None
         self._rles: list[npt.NDArray[np.int32]] = rles
         self._crop_shapes: npt.NDArray[np.int32] = crop_shapes  # (N,2): (h,w)
         self._offsets: npt.NDArray[np.int32] = offsets  # (N,2): (x1,y1)
@@ -1344,6 +1345,82 @@ class CompactMask:
     # ------------------------------------------------------------------
     # Construction
     # ------------------------------------------------------------------
+
+    @classmethod
+    def from_crops(
+        cls,
+        crops: Sequence[npt.NDArray[np.bool_]],
+        offsets: npt.NDArray[np.integer[Any]],
+        image_shape: tuple[int, int],
+        *,
+        cache_crops: bool = False,
+    ) -> CompactMask:
+        """Build masks from individual boolean crops and their image origins.
+
+        Each crop keeps its full rectangle, including any background padding.
+        The inputs can be reused or modified after construction.
+
+        Args:
+            crops: Sequence of nonempty two-dimensional boolean arrays. Shapes
+                may differ and the rectangles may overlap.
+            offsets: Integer array of shape ``(N, 2)`` giving the top-left
+                ``(x, y)`` pixel of each crop.
+            image_shape: Image ``(height, width)`` in pixels, each from 1 to 32768.
+            cache_crops: Keep a private copy of each crop alongside its RLE.
+                This costs an extra byte per crop pixel and avoids decoding
+                on repeated calls to
+                :meth:`~supervision.detection.shapes.compact_mask.CompactMask.crop`.
+                Slices retain only the RLE and geometry.
+
+        Returns:
+            A :class:`~supervision.detection.shapes.compact_mask.CompactMask`
+            containing one mask per input crop, in input order.
+
+        Raises:
+            ValueError: If the shapes, dtypes or offsets are invalid, or a
+                crop falls outside the image.
+
+        Examples:
+            ```pycon
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> crops = [np.ones((2, 3), dtype=bool), np.eye(2, dtype=bool)]
+            >>> masks = sv.CompactMask.from_crops(
+            ...     crops, np.array([[4, 1], [5, 2]]), (8, 10), cache_crops=True
+            ... )
+            >>> masks.area.tolist()
+            [6, 2]
+            >>> masks.crop(1).tolist()
+            [[True, False], [False, True]]
+
+            ```
+        """
+        height, width = _validate_rle_image_shape(image_shape)
+        origins = np.asarray(offsets)
+        if origins.shape != (len(crops), 2) or not np.issubdtype(
+            origins.dtype, np.integer
+        ):
+            raise ValueError("offsets must be an integer array of shape (N, 2).")
+        shapes = np.empty((len(crops), 2), dtype=np.int32)
+        rles: list[npt.NDArray[np.int32]] = []
+        cached: list[npt.NDArray[np.bool_]] | None = [] if cache_crops else None
+        for i, crop in enumerate(crops):
+            pixels = np.asarray(crop)
+            if pixels.ndim != 2 or not pixels.size or pixels.dtype != np.bool_:
+                raise ValueError("Each crop must be a nonempty 2D boolean array.")
+            # Check bounds in Python integers before narrowing unsigned offsets.
+            x, y = map(int, origins[i])
+            h, w = pixels.shape
+            if x < 0 or y < 0 or x + w > width or y + h > height:
+                raise ValueError(f"Crop {i} must fit inside the image.")
+            if cached is not None:
+                pixels = pixels.copy(order="F")
+                cached.append(pixels)
+            rles.append(_mask_to_rle_counts(pixels))
+            shapes[i] = (h, w)
+        result = cls(rles, shapes, origins.astype(np.int32), (height, width))
+        result._cached_crops = cached
+        return result
 
     @classmethod
     def from_dense(
@@ -1707,10 +1784,11 @@ class CompactMask:
         return result
 
     def crop(self, index: int) -> npt.NDArray[np.bool_]:
-        """Decode a single mask crop without allocating the full image array.
+        """Return an independent, writable crop without allocating a full image.
 
-        This is an O(crop_area) operation — ideal for annotators that only
-        need the cropped region.
+        This takes O(crop area) time. For crops cached by
+        :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_crops`,
+        copy the stored pixels to avoid decoding the RLE.
 
         Args:
             index: Index of the mask to decode.
@@ -1731,6 +1809,9 @@ class CompactMask:
 
             ```
         """
+        cached = getattr(self, "_cached_crops", None)
+        if cached is not None:
+            return cast(npt.NDArray[np.bool_], cached[index].copy(order="F"))
         crop_h = int(self._crop_shapes[index, 0])
         crop_w = int(self._crop_shapes[index, 1])
         return _rle_counts_to_mask(self._rles[index], crop_h, crop_w)
