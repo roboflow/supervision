@@ -4,11 +4,12 @@ import io
 import itertools
 import json
 import math
+import operator
 import os
 from collections.abc import Iterable
 from copy import deepcopy
 from types import TracebackType
-from typing import Any
+from typing import Any, TypeAlias
 
 import numpy as np
 
@@ -21,6 +22,11 @@ _RESERVED_FIELDS = frozenset(
     ("x_min", "y_min", "x_max", "y_max", "class_id", "confidence", "tracker_id")
 )
 
+#: Each ``list`` or ``tuple`` subclass already iterated in one walk of row data,
+#: with the plain list made of it, keyed by its ``id``. Holding the subclass keeps
+#: its ``id`` from passing to another object while the walk runs.
+_SnapshotCache: TypeAlias = dict[int, tuple[Any, list[Any]]]
+
 
 def _slice_value(value: Any, i: int, n: int) -> Any:
     """Return the i-th element when the value stores per-detection data.
@@ -29,6 +35,8 @@ def _slice_value(value: Any, i: int, n: int) -> Any:
         - np.ndarray with ndim == 0: return as-is for broadcasting
         - np.ndarray with len equal to n: return value[i]
         - list or tuple with len equal to n: return value[i]
+        - list or tuple whose len does not fit an index: return as-is for
+          broadcasting
         - any other type: return as-is for broadcasting
 
     Args:
@@ -49,8 +57,15 @@ def _slice_value(value: Any, i: int, n: int) -> Any:
     """
     if isinstance(value, np.ndarray):
         return value[i] if value.ndim > 0 and len(value) == n else value
-    if isinstance(value, (list, tuple)) and len(value) == n:
-        return value[i]
+    if isinstance(value, (list, tuple)):
+        try:
+            length = len(value)
+        except OverflowError:
+            # A subclass reporting a length beyond the index range cannot hold one
+            # item per detection.
+            return value
+        if length == n:
+            return value[i]
     return value
 
 
@@ -115,12 +130,18 @@ class JSONSink:
         element is written to the corresponding detection row; any other value
         is broadcast to all rows.
         NumPy scalars such as ``np.int64`` and ``np.float32`` are serialized as
-        JSON numbers. Scalars with no Python equivalent, such as ``np.longdouble``,
-        raise ``TypeError``. NumPy arrays are serialized as JSON arrays. A
-        zero-dimensional array such as ``np.array(7)`` has no length, so it is
-        broadcast to every row and written as its single value.
+        JSON numbers, and as their Python values when used as dictionary keys,
+        so ``{np.int64(2): 5}`` is written as ``{"2": 5}``. Scalars with no Python
+        equivalent, such as ``np.longdouble``, raise ``TypeError``, and so do keys
+        whose Python value is not a valid JSON key, such as a complex number.
+        NumPy arrays are serialized as JSON arrays. A zero-dimensional array such
+        as ``np.array(7)`` has no length, so it is broadcast to every row and
+        written as its single value.
         Non-finite floats (``NaN``, ``inf``, ``-inf``) are written as ``null``,
         so the file stays valid JSON for strict parsers.
+        If key normalization makes distinct dictionary keys equal or gives a NumPy
+        key the same JSON name as a string key, closing the sink raises
+        ``ValueError`` instead of silently discarding an entry.
 
     Args:
         file_name: The name of the JSON file where the detections will be stored.
@@ -209,23 +230,31 @@ class JSONSink:
         )
 
     @staticmethod
-    def _replace_non_finite(value: Any) -> Any:
+    def _replace_non_finite(value: Any, snapshots: _SnapshotCache | None = None) -> Any:
         """Return ``value`` with every non-finite float replaced by ``None``.
 
         :func:`json.dump` writes Python floats itself, so its ``default`` hook never
         sees them and ``NaN`` or ``Infinity`` would reach the file as tokens that
         strict JSON parsers reject. Containers are rebuilt only where something
         changes, so rows with finite values are written without being copied, and
-        finite NumPy values are left for the ``default`` hook to convert.
+        finite NumPy values are left for the ``default`` hook to convert. A ``list``
+        or ``tuple`` subclass is always replaced by the plain list that
+        :meth:`~supervision.io.json_sink.JSONSink._snapshot_sequences` makes of it,
+        so :func:`json.dump` never iterates it again.
 
         Args:
             value: Row data, possibly nested in dictionaries, lists or tuples.
+            snapshots: Subclasses already iterated in this walk, with the plain
+                lists made of them. ``None`` starts a new walk.
 
         Returns:
-            ``value`` itself when it holds no non-finite float or non-finite key,
-            otherwise a copy of the changed parts with those floats as ``None``.
-            Other objects are returned unchanged.
+            ``value`` itself when it holds no non-finite float, non-finite key or
+            ``list`` or ``tuple`` subclass, otherwise a copy of the changed parts with
+            those floats as ``None`` and those subclasses as plain lists. Other
+            objects are returned unchanged.
         """
+        if snapshots is None:
+            snapshots = {}
         if isinstance(value, float):
             return value if math.isfinite(value) else None
         if isinstance(value, np.generic):
@@ -234,7 +263,7 @@ class JSONSink:
                 return value if math.isfinite(item) else None
             if isinstance(item, tuple):
                 # A structured scalar (`np.void`) holds a record of fields.
-                replaced = JSONSink._replace_in_sequence(item)
+                replaced = JSONSink._replace_in_sequence(item, snapshots)
                 return value if replaced is item else replaced
             return value
         if isinstance(value, np.ndarray):
@@ -244,61 +273,168 @@ class JSONSink:
             ):
                 return value
             converted = value.tolist()
-            replaced = JSONSink._replace_non_finite(converted)
+            replaced = JSONSink._replace_non_finite(converted, snapshots)
             return value if replaced is converted else replaced
         if isinstance(value, dict):
-            return JSONSink._replace_in_dict(value)
+            return JSONSink._replace_in_dict(value, snapshots)
         if isinstance(value, (list, tuple)):
-            return JSONSink._replace_in_sequence(value)
+            return JSONSink._replace_in_sequence(value, snapshots)
         return value
 
     @staticmethod
-    def _replace_in_dict(value: dict[Any, Any]) -> dict[Any, Any]:
-        """Return ``value``, or a copy when a key or item had to be replaced."""
+    def _replace_in_dict(
+        value: dict[Any, Any], snapshots: _SnapshotCache
+    ) -> dict[Any, Any]:
+        """Replace nested values and reject collisions between normalized keys."""
         replaced: dict[Any, Any] | None = None
         for index, (key, item) in enumerate(value.items()):
             new_key = JSONSink._json_key(key)
-            new_item = JSONSink._replace_non_finite(item)
+            new_item = JSONSink._replace_non_finite(item, snapshots)
+            # JSON renders numeric, boolean and null keys as strings; a newly
+            # supported NumPy key must not silently duplicate an existing name.
+            if isinstance(key, np.generic) and (
+                new_key is None or isinstance(new_key, (int, float, bool))
+            ):
+                if json.dumps(new_key) in value:
+                    raise ValueError("Normalized dictionary keys have a collision.")
             if replaced is None and (new_key is not key or new_item is not item):
                 # First change: copy the entries already visited, unchanged.
                 replaced = dict(itertools.islice(value.items(), index))
             if replaced is not None:
+                # A normalized key can match a different key already copied.
+                if new_key in replaced:
+                    raise ValueError("Normalized dictionary keys have a collision.")
                 replaced[new_key] = new_item
         return value if replaced is None else replaced
 
     @staticmethod
     def _replace_in_sequence(
-        value: list[Any] | tuple[Any, ...],
+        value: list[Any] | tuple[Any, ...], snapshots: _SnapshotCache
     ) -> list[Any] | tuple[Any, ...]:
-        """Return ``value``, or a list copy when an item had to be replaced."""
-        # A subclass can alter slicing or share one iterator, so walk it only once.
-        # A comprehension, unlike `list(value)`, never asks the subclass for its
-        # `__len__`, which may raise or advance that iterator.
-        items = value if type(value) in (list, tuple) else [item for item in value]
+        """Return ``value``, or a plain list when it is a subclass or an item changed.
+
+        Args:
+            value: List or tuple of row data.
+            snapshots: Subclasses already iterated in this walk, with the plain
+                lists made of them.
+
+        Returns:
+            ``value`` itself when it is an exact ``list`` or ``tuple`` whose items
+            need no replacement, otherwise a plain ``list``.
+        """
+        if type(value) not in (list, tuple):
+            # A subclass can alter slicing or share one iterator, so walk it only
+            # once, into a plain list that `json.dump` writes without iterating or
+            # measuring the subclass again.
+            value = JSONSink._snapshot_sequences(value, snapshots)
         replaced: list[Any] | None = None
-        for index, item in enumerate(items):
-            new_item = JSONSink._replace_non_finite(item)
+        for index, item in enumerate(value):
+            new_item = JSONSink._replace_non_finite(item, snapshots)
             if replaced is None and new_item is not item:
-                replaced = list(items[:index])
+                replaced = list(value[:index])
             if replaced is not None:
                 replaced.append(new_item)
         return value if replaced is None else replaced
 
     @staticmethod
-    def _json_key(key: Any) -> Any:
-        """Return a non-finite float key as the string :func:`json.dump` wrote for it.
+    def _snapshot_sequences(value: Any, snapshots: _SnapshotCache) -> Any:
+        """Return ``value`` with every ``list`` or ``tuple`` subclass in it as a list.
 
-        JSON object keys are strings, so a ``NaN`` key was always written as the valid
-        key ``"NaN"``; ``allow_nan=False`` would now reject it, so it is converted
-        here to keep that output.
+        A subclass may share one iterator, iterate only once, reuse one buffer for
+        every item or report a length that does not fit an index. It is iterated
+        once per walk, even when the walk reaches it again, and each item is copied
+        as it is yielded, before the next one is requested. :func:`copy.deepcopy`
+        alone would rebuild the subclass from that iterator and keep one copy of an
+        item yielded twice, so a reused buffer would repeat its first state. A
+        buffer that is itself a ``list`` or ``tuple`` subclass is one subclass
+        reached again, so it keeps its first state. Dictionaries, lists, tuples and
+        NumPy object arrays are rebuilt only where a nested subclass changed, an
+        object array as nested lists; other values are returned unchanged.
+
+        Args:
+            value: Row data, possibly nested in dictionaries, lists, tuples or NumPy
+                object arrays.
+            snapshots: Subclasses already iterated in this walk, with the plain
+                lists made of them, so a subclass reached again is not iterated
+                again.
+
+        Returns:
+            ``value`` itself when it holds no subclass, otherwise a copy with each
+            subclass as a plain list of copied items.
+
+        Example:
+            ```pycon
+            >>> class ReusedBufferList(list):
+            ...     def __iter__(self):
+            ...         buffer = {}
+            ...         for item in list.__iter__(self):
+            ...             buffer["value"] = item
+            ...             yield buffer
+            >>> JSONSink._snapshot_sequences({"v": ReusedBufferList([1, 2])}, {})
+            {'v': [{'value': 1}, {'value': 2}]}
+
+            ```
+        """
+        if isinstance(value, dict):
+            copied = {
+                key: JSONSink._snapshot_sequences(item, snapshots)
+                for key, item in value.items()
+            }
+            unchanged = all(map(operator.is_, copied.values(), value.values()))
+            return value if unchanged else copied
+        if isinstance(value, np.ndarray) and value.dtype.kind == "O":
+            # `tolist` returns the stored objects themselves, so a subclass in the
+            # array is snapshotted here instead of being rebuilt by `deepcopy`.
+            converted = value.tolist()
+            copied = JSONSink._snapshot_sequences(converted, snapshots)
+            return value if copied is converted else copied
+        if not isinstance(value, (list, tuple)):
+            return value
+        if type(value) in (list, tuple):
+            items = [JSONSink._snapshot_sequences(item, snapshots) for item in value]
+            return value if all(map(operator.is_, items, value)) else items
+        cached = snapshots.get(id(value))
+        if cached is None:
+            # A comprehension, unlike `list(value)`, never asks the subclass for its
+            # `__len__`, which may raise or advance that iterator. Each item gets
+            # its own `deepcopy` memo, as an iterator may yield one buffer again in
+            # a new state, while `snapshots` is shared, so a subclass held twice is
+            # iterated once.
+            snapshot = [
+                deepcopy(JSONSink._snapshot_sequences(item, snapshots))
+                for item in value
+            ]
+            # A yielded subclass may be freed once its snapshot is made; holding it
+            # keeps its `id` from matching a later subclass.
+            cached = snapshots[id(value)] = (value, snapshot)
+        return cached[1]
+
+    @staticmethod
+    def _json_key(key: Any) -> Any:
+        """Return a dictionary key in a form :func:`json.dump` writes as a string.
+
+        :func:`json.dump` never passes keys to its ``default`` hook and raises on a
+        NumPy scalar key, such as the ``np.int64`` class IDs from ``np.unique``, so
+        such a key is converted to its Python value here, as
+        :meth:`~supervision.io.json_sink.JSONSink._json_default` converts NumPy
+        values. JSON object keys are strings, so a ``NaN`` key was always written
+        as the valid key ``"NaN"``; ``allow_nan=False`` would now reject it, so it
+        is converted here to keep that output.
 
         Args:
             key: Dictionary key from row data.
 
         Returns:
             ``"NaN"``, ``"Infinity"`` or ``"-Infinity"`` for a non-finite float key,
-            otherwise ``key`` unchanged.
+            the Python value of any other NumPy scalar key that has one, otherwise
+            ``key`` unchanged.
         """
+        # `.item()` returns the NumPy scalar itself for types with no Python
+        # equivalent, such as `np.longdouble`, which `json.dump` still rejects.
+        if isinstance(key, np.generic) and not isinstance(
+            item := key.item(), np.generic
+        ):
+            key = item
         if isinstance(key, float) and not math.isfinite(key):
             if math.isnan(key):
                 return "NaN"
@@ -392,7 +528,12 @@ class JSONSink:
 
         The appended rows are deep-copied so later changes to arrays or nested
         containers in ``detections.data`` or ``custom_data`` do not change the
-        saved values. JSON serialization still happens when the sink is closed.
+        saved values. A ``list`` or ``tuple`` subclass, also one held in a NumPy
+        object array, is saved as a plain list of the items its iterator yields,
+        each copied as it is yielded, and is iterated once even when it is
+        broadcast to several rows or held more than once. An object array holding
+        such a subclass is saved as nested lists. JSON serialization still happens
+        when the sink is closed.
 
         Args:
             detections: The detection data.
@@ -408,4 +549,4 @@ class JSONSink:
                 including when the batch contains no detections.
         """
         parsed_rows = JSONSink.parse_detection_data(detections, custom_data)
-        self.data.extend(deepcopy(parsed_rows))
+        self.data.extend(deepcopy(JSONSink._snapshot_sequences(parsed_rows, {})))

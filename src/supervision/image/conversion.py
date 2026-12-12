@@ -23,9 +23,14 @@ _ANNOTATION_COVERAGE: ContextVar[
 def _annotation_coverage_for(
     image: npt.NDArray[np.uint8],
 ) -> npt.NDArray[np.uint8] | None:
-    """Return the active coverage view corresponding to a grayscale scene or view."""
+    """Return the active coverage view corresponding to a grayscale scene or view.
+
+    An `(H, W, 1)` view gets a coverage view with its own shape and strides, so OpenCV
+    draws on the coverage as it draws on the view, and masks computed on the view index
+    the coverage.
+    """
     active = _ANNOTATION_COVERAGE.get()
-    if active is None or image.ndim != 2 or image.dtype != np.uint8:
+    if active is None or image.dtype != np.uint8 or _gray_plane(image).ndim != 2:
         return None
     original, coverage = active
     if not np.shares_memory(image, original):
@@ -71,18 +76,17 @@ def _annotation_coverage_for_copy(
     original: npt.NDArray[Any], copied: npt.NDArray[Any]
 ) -> Iterator[None]:
     """Transfer recorded paint coverage from a temporary copy to its scene view."""
-    coverage = _annotation_coverage_for(_gray_plane(original))
+    coverage = _annotation_coverage_for(original)
     if coverage is None:
         yield
         return
-    copied_plane = _gray_plane(copied)
     # The copy's coverage starts from the coverage already recorded, so paint on the
     # copy composites over it in the same order, with the same rounding, as paint
     # drawn on the scene itself. It has the copy's own layout, which the coverage
     # lookup requires.
-    copied_coverage = np.empty_like(copied_plane, dtype=np.uint8)
+    copied_coverage = np.empty_like(copied, dtype=np.uint8)
     copied_coverage[...] = coverage
-    token = _ANNOTATION_COVERAGE.set((copied_plane, copied_coverage))
+    token = _ANNOTATION_COVERAGE.set((copied, copied_coverage))
     try:
         yield
         coverage[...] = copied_coverage
@@ -107,8 +111,12 @@ def _mark_annotation_coverage(
     Args:
         coverage: Coverage map, or a view of it, updated in place.
         painted: Boolean mask of the pixels the paint covers, shaped like `coverage`.
-        opacity: Paint opacity from `0` to `1`, a scalar or an array broadcastable
-            to `painted`.
+            Either may carry the singleton channel axis of an `(H, W, 1)` view.
+        opacity: Paint opacity from `0` to `1`, a scalar or an array. It broadcasts
+            against the `(H, W)` plane of `painted`, after a singleton channel axis
+            is dropped from `painted` and from a 3-D `opacity`: an `(H, W)`, `(W,)`
+            or `(H, W, 1)` opacity fits an `(H, W, 1)` mask, while a `(W, 1)` one,
+            which NumPy alone would broadcast to that mask, raises `ValueError`.
 
     Example:
         ```pycon
@@ -123,10 +131,19 @@ def _mark_annotation_coverage(
         >>> _mark_annotation_coverage(coverage, painted, 0.001)
         >>> coverage.tolist()
         [[214, 0]]
+        >>> channel_coverage = np.zeros((1, 2, 1), dtype=np.uint8)
+        >>> _mark_annotation_coverage(channel_coverage, painted, np.full((1, 2), 0.6))
+        >>> channel_coverage[..., 0].tolist()
+        [[153, 0]]
 
         ```
     """
+    # Masks and opacities built on an `(H, W, 1)` view keep its channel axis, while
+    # 2-D ones built from detections do not, so both are matched on their planes.
+    coverage = _gray_plane(coverage)
+    painted = _gray_plane(painted)
     weight = np.clip(np.rint(np.multiply(opacity, 255.0)), 0, 255)
+    weight = _gray_plane(np.asarray(weight))
     paint = np.broadcast_to(weight, painted.shape)[painted].astype(np.float32) / 255
     under = coverage[painted].astype(np.float32)
     # Source-over: new paint covers its share of what earlier paint left open.
@@ -157,13 +174,20 @@ def mark_annotation_coverage(
     Example:
         ```pycon
         >>> import supervision as sv
-        >>> # Inside an annotator, `scene` is the array passed by its decorator.
-        >>> # A plain array stands in here, so the final call changes nothing.
-        >>> scene = np.zeros((20, 20), dtype=np.uint8)
-        >>> footprint = np.zeros(scene.shape, dtype=np.uint8)
-        >>> result = cv2.circle(scene, (10, 10), 3, 0, -1)
-        >>> result = cv2.circle(footprint, (10, 10), 3, 255, -1)
-        >>> sv.mark_annotation_coverage(scene, footprint)
+        >>> class DotAnnotator:
+        ...     @ensure_cv2_image_for_class_method
+        ...     def annotate(self, scene):
+        ...         # `scene` is the array passed by the decorator.
+        ...         footprint = np.zeros(scene.shape[:2], dtype=np.uint8)
+        ...         _ = cv2.circle(scene, (10, 10), 3, 0, -1)
+        ...         _ = cv2.circle(footprint, (10, 10), 3, 255, -1)
+        ...         sv.mark_annotation_coverage(scene, footprint)
+        ...         return scene
+        >>> # Black paint on transparent black changes no pixel value.
+        >>> scene = Image.new("La", (20, 20), color=(0, 0))
+        >>> _ = DotAnnotator().annotate(scene)
+        >>> scene.getpixel((10, 10)), scene.getpixel((0, 0))
+        ((0, 255), (0, 0))
 
         ```
     """
@@ -171,7 +195,7 @@ def mark_annotation_coverage(
         raise ValueError(
             "Coverage mask must match the scene size and be bool or uint8."
         )
-    coverage = _annotation_coverage_for(_gray_plane(scene))
+    coverage = _annotation_coverage_for(scene)
     if coverage is not None:
         _mark_annotation_coverage(coverage, mask != 0)
 

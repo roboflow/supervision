@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import yaml
 from PIL import Image
 
 from supervision import _cv2 as cv2
@@ -602,7 +603,7 @@ class _FakeMediapipeLandmarkWithoutVisibility:
 
 
 class _FakeMediapipeLandmarkWithNoneVisibility:
-    """Tasks API landmark: `visibility` is declared but left unset, so it is None."""
+    """Tasks API landmark from MediaPipe 0.10.32+: unset `visibility` is None."""
 
     def __init__(self, x: float, y: float) -> None:
         self.x = x
@@ -611,7 +612,11 @@ class _FakeMediapipeLandmarkWithNoneVisibility:
 
 
 class _FakeMediapipeLandmarkWithZeroVisibility:
-    """Legacy proto2 landmark: unset `visibility` reads back as the 0.0 default."""
+    """Landmark whose unset `visibility` reads back as the 0.0 proto2 default.
+
+    Legacy solutions return such landmarks, and so does the Tasks API up to MediaPipe
+    0.10.26, which copied every landmark field from its proto.
+    """
 
     def __init__(self, x: float, y: float) -> None:
         self.x = x
@@ -730,6 +735,7 @@ def create_yolo_dataset(
     images_dir.mkdir(parents=True, exist_ok=True)
     labels_dir.mkdir(parents=True, exist_ok=True)
 
+    image_width, image_height, image_channels = image_size
     min_objects, max_objects = objects_per_image_range
     num_classes = len(classes)
     image_annotations = []
@@ -737,7 +743,7 @@ def create_yolo_dataset(
     for i in range(num_images):
         # Create dummy image
         img_path = images_dir / f"image_{i:03d}.jpg"
-        img = np.zeros(image_size, dtype=np.uint8)
+        img = np.zeros((image_height, image_width, image_channels), dtype=np.uint8)
         cv2.imwrite(str(img_path), img)
 
         # Determine number of objects for this image
@@ -769,8 +775,7 @@ def create_yolo_dataset(
 
     # Create data.yaml
     data_yaml_path = dataset_path / "data.yaml"
-    yaml_content = "names:\n" + "\n".join(f"- {cls}" for cls in classes) + "\n"
-    data_yaml_path.write_text(yaml_content)
+    data_yaml_path.write_text(yaml.safe_dump({"names": list(classes)}))
 
     return {
         "tmpdir": dataset_path,

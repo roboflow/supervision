@@ -335,48 +335,47 @@ def resize_masks(
     return resized_masks.reshape(masks.shape[0], new_height, new_width)
 
 
-def _chamfer_distances(main_mask: npt.NDArray[np.bool_]) -> npt.NDArray[np.int64]:
-    """Return OpenCV 3x3 L2 chamfer distances as fixed-point integers."""
-    height, width = main_mask.shape
-    horizontal_vertical = 62587
-    diagonal = 89738
-    infinity = np.iinfo(np.int64).max // 4
-    distances = np.where(main_mask, 0, infinity).astype(np.int64)
-    horizontal_costs = np.arange(width, dtype=np.int64) * horizontal_vertical
+def _within_edge_distance(
+    main_mask: npt.NDArray[np.bool_], threshold: float
+) -> npt.NDArray[np.bool_]:
+    """Mark the pixels within `threshold` of the nearest pixel of `main_mask`.
 
-    for row in range(height):
-        current = distances[row]
-        if row:
-            previous = distances[row - 1]
-            upper_left = np.full(width, infinity, dtype=np.int64)
-            upper_right = np.full(width, infinity, dtype=np.int64)
-            upper_left[1:] = previous[:-1] + diagonal
-            upper_right[:-1] = previous[1:] + diagonal
-            current = np.minimum.reduce(
-                (current, previous + horizontal_vertical, upper_left, upper_right)
-            )
-        distances[row] = (
-            np.minimum.accumulate(current - horizontal_costs) + horizontal_costs
-        )
+    Euclidean distances between pixel centres are computed in float64. A pixel
+    `d` pixels away along an axis is `d` away, and one `d` pixels away along a
+    diagonal is `d * sqrt(2)` away. The transform is limited to the main mask's
+    bounding box, expanded by the threshold rounded up to a whole pixel and
+    clipped to the mask.
 
-    for row in range(height - 1, -1, -1):
-        current = distances[row]
-        if row + 1 < height:
-            following = distances[row + 1]
-            lower_left = np.full(width, infinity, dtype=np.int64)
-            lower_right = np.full(width, infinity, dtype=np.int64)
-            lower_left[1:] = following[:-1] + diagonal
-            lower_right[:-1] = following[1:] + diagonal
-            current = np.minimum.reduce(
-                (current, following + horizontal_vertical, lower_left, lower_right)
-            )
-        reversed_current = current[::-1]
-        distances[row] = (
-            np.minimum.accumulate(reversed_current - horizontal_costs)
-            + horizontal_costs
-        )[::-1]
+    Args:
+        main_mask: Boolean `(H, W)` mask with at least one `True` pixel.
+        threshold: Largest distance to mark; finite and not negative.
 
-    return distances
+    Returns:
+        Boolean `(H, W)` mask, `True` where the computed distance is at most
+        `threshold`.
+
+    Example:
+        ```pycon
+        >>> main_mask = np.zeros((3, 3), dtype=bool)
+        >>> main_mask[0, 0] = True
+        >>> _within_edge_distance(main_mask, 2.8).astype(int).tolist()
+        [[1, 1, 1], [1, 1, 1], [1, 1, 0]]
+
+        ```
+    """
+    from scipy import ndimage
+
+    roi = mask_to_roi(main_mask)
+    assert roi is not None
+    x1, y1, x2, y2 = roi
+    reach = int(np.ceil(threshold))
+    window = (
+        slice(max(y1 - reach, 0), y2 + reach),
+        slice(max(x1 - reach, 0), x2 + reach),
+    )
+    nearby = np.zeros_like(main_mask)
+    nearby[window] = ndimage.distance_transform_edt(~main_mask[window]) <= threshold
+    return nearby
 
 
 def filter_segments_by_distance(
@@ -390,6 +389,7 @@ def filter_segments_by_distance(
     threshold.
 
     Distance can be absolute in pixels or relative to the image diagonal.
+    A component is kept if its computed distance is at most the threshold.
 
     Args:
         mask: Boolean mask HxW.
@@ -411,7 +411,10 @@ def filter_segments_by_distance(
               ```
             Default is 8.
         mode: Defines how distance between components is measured.
-            - "edge": Uses distance between nearest edges (via distance transform).
+            - "edge": Uses the Euclidean distance between the centres of the two
+              nearest pixels of the components, computed in float64. With one
+              empty pixel between two pixels in the same row or column, their
+              centres are 2 pixels apart.
             - "centroid": Uses distance between component centroids.
 
     Returns:
@@ -508,9 +511,7 @@ def filter_segments_by_distance(
         elif np.isposinf(threshold):
             nearby_main = np.ones_like(main_mask)
         else:
-            fixed_distances = _chamfer_distances(main_mask)
-            distances = fixed_distances.astype(np.float32) / 65536
-            nearby_main = distances <= threshold
+            nearby_main = _within_edge_distance(main_mask, threshold)
         for label in range(1, num_labels):
             if label == main_label:
                 continue

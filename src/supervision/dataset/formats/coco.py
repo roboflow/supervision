@@ -561,10 +561,14 @@ def detections_to_coco_annotations(
         detections: The detections to convert. ``class_id`` must not be ``None``.
         image_id: COCO ``image_id`` shared by every produced annotation.
         annotation_id: First annotation id to assign; incremented per detection.
-        min_image_area_percentage: Lower bound on detection area / image area,
-            used only when approximating masks with polygons.
-        max_image_area_percentage: Upper bound on detection area / image area,
-            used only when approximating masks with polygons.
+        min_image_area_percentage: Minimum area of each mask contour, relative to
+            the mask's height times width, used only when approximating masks with
+            polygons. This limit is skipped when the mask yields just one valid
+            contour.
+        max_image_area_percentage: Maximum area of each mask contour, relative to
+            the mask's height times width, used only when approximating masks with
+            polygons. Parts are filtered one by one, so an object written with
+            several parts can exceed this limit in total.
         approximation_percentage: Polygon-simplification ratio in ``[0, 1)``.
 
     Returns:
@@ -592,6 +596,12 @@ def detections_to_coco_annotations(
         and is also encoded as RLE (``iscrowd=1``). Supply
         ``data={"iscrowd": np.array([0])}`` to force polygon output
         regardless of mask topology.
+
+        The area limits filter only masks written as polygons: a mask with
+        holes or multiple disjoint segments, written as RLE when ``iscrowd`` is
+        not in ``detections.data``, is not filtered. A mask whose contours are
+        all filtered out keeps a box-only annotation, with an empty
+        ``segmentation`` and a warning.
 
         A finite stored area takes precedence. Otherwise, an empty mask that
         produces no segmentation uses the bounding-box area. A nonempty mask
@@ -1024,10 +1034,17 @@ def save_coco_annotations(
     Args:
         dataset: The DetectionDataset to write.
         annotation_path: Output path for the COCO ``annotations.json``.
-        min_image_area_percentage: Lower bound on detection area / image area;
-            used only for segmentation datasets.
-        max_image_area_percentage: Upper bound on detection area / image area;
-            used only for segmentation datasets.
+        min_image_area_percentage: Minimum area of each mask contour, relative to
+            the mask's height times width; used only for segmentation datasets.
+            This limit is skipped when the mask yields just one valid contour.
+        max_image_area_percentage: Maximum area of each mask contour, relative to
+            the mask's height times width; used only for segmentation datasets.
+            Parts are filtered one by one, so an object written with several parts
+            can exceed this limit in total. Neither limit filters a mask written as
+            RLE, such as a mask with holes or several disconnected parts when its
+            detections hold no ``iscrowd`` data. A mask whose contours are all
+            filtered out keeps a box-only annotation, with an empty
+            ``segmentation`` and a warning.
         approximation_percentage: Polygon-simplification ratio in ``[0, 1)``;
             used only for segmentation datasets.
         starting_image_id: First image id to assign in the exported file.
