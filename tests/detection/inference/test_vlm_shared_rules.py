@@ -290,6 +290,8 @@ class TestVlmResolution:
         [
             pytest.param((0, 0), "resolution must be positive", id="zero-dimensions"),
             pytest.param((-1, 480), "resolution must be positive", id="negative-width"),
+            pytest.param((10**400, 480), "resolution_wh.*finite", id="width-overflow"),
+            pytest.param((640, 10**400), "resolution_wh.*finite", id="height-overflow"),
             pytest.param((640.0, 480.0), "integers", id="float-tuple"),
             pytest.param([640, 480], "tuple", id="integer-list"),
         ],
@@ -300,7 +302,7 @@ class TestVlmResolution:
         resolution_wh: tuple[float, float] | list[int],
         message: str,
     ) -> None:
-        """The shared validator requires a tuple of two positive integers."""
+        """Dimensions must be positive integers convertible to finite floats."""
         result = _resolution_response(vlm)
         kwargs = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
 

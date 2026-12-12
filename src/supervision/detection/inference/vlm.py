@@ -481,7 +481,7 @@ def from_qwen_2_5_vl(
             is an optional array of shape `(N,)` with class indices, and
             `class_name` is an array of shape `(N,)` with class names.
     """
-    in_w, in_h = _validate_resolution(input_wh)
+    in_w, in_h = _validate_resolution(input_wh, name="input_wh")
     out_w, out_h = _validate_resolution(resolution_wh)
 
     text = result.strip()

@@ -1,3 +1,4 @@
+import math
 from typing import Any
 
 import numpy as np
@@ -226,7 +227,10 @@ def _validate_keypoints_fields(
         _validate_data(data, n)
 
 
-def _validate_resolution(resolution: Any) -> tuple[int, int]:
+def _validate_resolution(
+    resolution: Any, *, name: str = "resolution_wh"
+) -> tuple[int, int]:
+    """Require two positive integer dimensions usable in floating-point scaling."""
     if not (isinstance(resolution, tuple) and len(resolution) == 2):
         message = f"""
             resolution must be a tuple of two integers, got
@@ -244,4 +248,10 @@ def _validate_resolution(resolution: Any) -> tuple[int, int]:
         raise ValueError(
             f"Both dimensions in resolution must be positive. Got ({w}, {h})."
         )
+    try:
+        finite = math.isfinite(w) and math.isfinite(h)
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ValueError(f"Both dimensions in {name} must fit in finite floats.")
     return w, h
