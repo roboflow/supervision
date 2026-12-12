@@ -664,6 +664,59 @@ class TestDetectionsWithNMM:
     """NMM-specific behaviour tests for `Detections.with_nmm`."""
 
     @pytest.mark.parametrize(
+        "offset",
+        [pytest.param(1, id="one-group"), pytest.param(50, id="separate-groups")],
+    )
+    def test_metadata_conflicts(self, offset: int) -> None:
+        """Preserve scalar NaN conflicts within and across groups."""
+        boxes = np.array([[0.0, 0.0, 10.0, 10.0], [offset, 0.0, offset + 10.0, 10.0]])
+        detections = Detections(
+            xyxy=boxes,
+            confidence=np.array([0.9, 0.8]),
+            metadata={"frame": float("nan")},
+        )
+
+        with pytest.raises(ValueError, match="Conflicting metadata for key: 'frame'"):
+            detections.with_nmm(class_agnostic=True)
+
+    @pytest.mark.parametrize(
+        "count", [pytest.param(2, id="merged-only"), pytest.param(3, id="mixed")]
+    )
+    def test_merge_winner_fields_and_precision(self, count: int) -> None:
+        """Preserve score promotion, row ownership, labels and embeddings."""
+        boxes = np.array(
+            [[0, 0, 10, 10], [0, 0, 12, 10], [20, 20, 30, 30]], dtype=np.float64
+        )
+        scores = np.array([0.6, 0.9, 0.3278912345678])
+        vectors = np.arange(6).reshape(3, 2)
+        detections = Detections(
+            xyxy=boxes[:count],
+            confidence=scores[:count],
+            class_id=np.arange(count),
+            tracker_id=np.arange(count) + 20,
+            data={"name": ["a", "b", "c"][:count], "vec": vectors[:count]},
+            metadata={"frame": 7},
+        )
+        expected_scores = np.array(
+            [np.float32((100 * 0.6 + 120 * 0.9) / 220), scores[2]][: count - 1],
+            dtype=np.float32 if count == 2 else np.float64,
+        )
+
+        actual = detections.with_nmm(class_agnostic=True)
+
+        assert actual.confidence is not None
+        assert actual.confidence.dtype == expected_scores.dtype
+        np.testing.assert_array_equal(actual.confidence, expected_scores)
+        np.testing.assert_array_equal(actual.xyxy, boxes[1:count])
+        np.testing.assert_array_equal(actual.tracker_id, np.arange(1, count) + 20)
+        np.testing.assert_array_equal(actual.class_id, np.arange(1, count))
+        assert actual.metadata == {"frame": 7}
+        assert actual.data["name"] == ["b", "c"][: count - 1]
+        np.testing.assert_array_equal(actual.data["vec"], vectors[1:count])
+        assert not np.shares_memory(actual.xyxy, boxes)
+        assert not np.shares_memory(actual.data["vec"], vectors)
+
+    @pytest.mark.parametrize(
         "origin",
         [
             pytest.param(1e9, id="large-origin"),
