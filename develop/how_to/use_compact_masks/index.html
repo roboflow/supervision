@@ -4482,7 +4482,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>All <code>CompactMask</code> inputs must share the same <code>image_shape</code>; mismatches raise <code>ValueError</code>.</p>
 <hr />
 <h2 id="merge-overlapping-predictions">Merge Overlapping Predictions<a class="headerlink" href="#merge-overlapping-predictions" title="Permanent link">&para;</a></h2>
-<p><code>Detections.with_nmm</code> and <code>mask_non_max_merge</code> keep compact masks compressed while forming mask unions. This applies to both the candidate updated during greedy matching and the final merged detection. Inputs and outputs stay compact, and no full <code>(N, H, W)</code> mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union; for full-image crops this canvas is image-sized. The limit applies to the canvas dimensions, not to total memory: input crops are decoded while the canvas is held, and encoding the result needs further temporary arrays.</p>
+<p><code>Detections.with_nmm</code> and <code>mask_non_max_merge</code> keep compact masks compressed while forming mask unions. This applies to both the candidate updated during greedy matching and the final merged detection. Inputs and outputs stay compact, and no full <code>(N, H, W)</code> mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union; for full-image crops this canvas is image-sized. The limit applies to the canvas dimensions, not to total memory: input crops are decoded while the canvas is held, and encoding the result needs further temporary arrays. Native Inference OBB rows (<code>data["native_obb"]</code>) are not unioned: each group keeps its top-confidence detection and its own mask.</p>
 <div class="admonition warning">
 <p class="admonition-title">Version requirement</p>
 <p>This large-canvas example requires <code>supervision&gt;=0.31.0</code>. Earlier versions materialize full-image dense union arrays while running CompactMask NMM, which can exhaust memory for a canvas this large.</p>
@@ -4658,7 +4658,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 8, 2026 13:46:19 UTC">December 8, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 23:59:15 UTC">December 11, 2026</span>
   </span>
 
     

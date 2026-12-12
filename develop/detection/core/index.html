@@ -11992,8 +11992,8 @@ as the video name, camera parameters, timestamp, or other global metadata.</p>
 </span><span id="__span-0-916"><a id="__codelineno-0-916" name="__codelineno-0-916"></a><span class="sd">                validation error, predictions without finite numbers in `x`, `y`,</span>
 </span><span id="__span-0-917"><a id="__codelineno-0-917" name="__codelineno-0-917"></a><span class="sd">                `width` and `height` take the bounds of a readable `obb`, and</span>
 </span><span id="__span-0-918"><a id="__codelineno-0-918" name="__codelineno-0-918"></a><span class="sd">                predictions of a response without `image` load without their</span>
-</span><span id="__span-0-919"><a id="__codelineno-0-919" name="__codelineno-0-919"></a><span class="sd">                masks. Both fallbacks are deprecated in `0.33.0` and will be</span>
-</span><span id="__span-0-920"><a id="__codelineno-0-920" name="__codelineno-0-920"></a><span class="sd">                removed in `0.36.0`.</span>
+</span><span id="__span-0-919"><a id="__codelineno-0-919" name="__codelineno-0-919"></a><span class="sd">                masks. Both are part of the fallback deprecated in `0.33.0`,</span>
+</span><span id="__span-0-920"><a id="__codelineno-0-920" name="__codelineno-0-920"></a><span class="sd">                which will be removed in `0.36.0`.</span>
 </span><span id="__span-0-921"><a id="__codelineno-0-921" name="__codelineno-0-921"></a>
 </span><span id="__span-0-922"><a id="__codelineno-0-922" name="__codelineno-0-922"></a><span class="sd">        Raises:</span>
 </span><span id="__span-0-923"><a id="__codelineno-0-923" name="__codelineno-0-923"></a><span class="sd">            ValueError: If PNG pixel data in a semantic result&#39;s segmentation or</span>
@@ -12439,7 +12439,7 @@ as the video name, camera parameters, timestamp, or other global metadata.</p>
 </span><span id="__span-0-1363"><a id="__codelineno-0-1363" name="__codelineno-0-1363"></a><span class="sd">            with open(&quot;&lt;SOURCE_IMAGE_PATH&gt;&quot;, &quot;rb&quot;) as image_file:</span>
 </span><span id="__span-0-1364"><a id="__codelineno-0-1364" name="__codelineno-0-1364"></a><span class="sd">                image = image_file.read()</span>
 </span><span id="__span-0-1365"><a id="__codelineno-0-1365" name="__codelineno-0-1365"></a>
-</span><span id="__span-0-1366"><a id="__codelineno-0-1366" name="__codelineno-0-1366"></a><span class="sd">            endpoint = &quot;https://.cognitiveservices.azure.com/&quot;</span>
+</span><span id="__span-0-1366"><a id="__codelineno-0-1366" name="__codelineno-0-1366"></a><span class="sd">            endpoint = &quot;https://&lt;RESOURCE_NAME&gt;.cognitiveservices.azure.com/&quot;</span>
 </span><span id="__span-0-1367"><a id="__codelineno-0-1367" name="__codelineno-0-1367"></a><span class="sd">            subscription_key = &quot;&quot;</span>
 </span><span id="__span-0-1368"><a id="__codelineno-0-1368" name="__codelineno-0-1368"></a>
 </span><span id="__span-0-1369"><a id="__codelineno-0-1369" name="__codelineno-0-1369"></a><span class="sd">            headers = {</span>
@@ -16542,7 +16542,7 @@ mapping is created dynamically.</p>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">&quot;&lt;SOURCE_IMAGE_PATH&gt;&quot;</span><span class="p">,</span> <span class="s2">&quot;rb&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">image_file</span><span class="p">:</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">image</span> <span class="o">=</span> <span class="n">image_file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">endpoint</span> <span class="o">=</span> <span class="s2">&quot;https://.cognitiveservices.azure.com/&quot;</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">endpoint</span> <span class="o">=</span> <span class="s2">&quot;https://&lt;RESOURCE_NAME&gt;.cognitiveservices.azure.com/&quot;</span>
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">subscription_key</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span>
 </span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>
 </span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">headers</span> <span class="o">=</span> <span class="p">{</span>
@@ -16690,7 +16690,7 @@ mapping is created dynamically.</p>
 </span><span id="__span-0-1363"><a id="__codelineno-0-1363" name="__codelineno-0-1363"></a><span class="sd">        with open(&quot;&lt;SOURCE_IMAGE_PATH&gt;&quot;, &quot;rb&quot;) as image_file:</span>
 </span><span id="__span-0-1364"><a id="__codelineno-0-1364" name="__codelineno-0-1364"></a><span class="sd">            image = image_file.read()</span>
 </span><span id="__span-0-1365"><a id="__codelineno-0-1365" name="__codelineno-0-1365"></a>
-</span><span id="__span-0-1366"><a id="__codelineno-0-1366" name="__codelineno-0-1366"></a><span class="sd">        endpoint = &quot;https://.cognitiveservices.azure.com/&quot;</span>
+</span><span id="__span-0-1366"><a id="__codelineno-0-1366" name="__codelineno-0-1366"></a><span class="sd">        endpoint = &quot;https://&lt;RESOURCE_NAME&gt;.cognitiveservices.azure.com/&quot;</span>
 </span><span id="__span-0-1367"><a id="__codelineno-0-1367" name="__codelineno-0-1367"></a><span class="sd">        subscription_key = &quot;&quot;</span>
 </span><span id="__span-0-1368"><a id="__codelineno-0-1368" name="__codelineno-0-1368"></a>
 </span><span id="__span-0-1369"><a id="__codelineno-0-1369" name="__codelineno-0-1369"></a><span class="sd">        headers = {</span>
@@ -17530,8 +17530,8 @@ detections, without ordered corners or headings. After a native
 validation error, predictions without finite numbers in <code>x</code>, <code>y</code>,
 <code>width</code> and <code>height</code> take the bounds of a readable <code>obb</code>, and
 predictions of a response without <code>image</code> load without their
-masks. Both fallbacks are deprecated in <code>0.33.0</code> and will be
-removed in <code>0.36.0</code>.</p>
+masks. Both are part of the fallback deprecated in <code>0.33.0</code>,
+which will be removed in <code>0.36.0</code>.</p>
               </div>
             </td>
           </tr>
@@ -17908,8 +17908,8 @@ natively with that warning, fractions truncated toward zero as in
 </span><span id="__span-0-916"><a id="__codelineno-0-916" name="__codelineno-0-916"></a><span class="sd">            validation error, predictions without finite numbers in `x`, `y`,</span>
 </span><span id="__span-0-917"><a id="__codelineno-0-917" name="__codelineno-0-917"></a><span class="sd">            `width` and `height` take the bounds of a readable `obb`, and</span>
 </span><span id="__span-0-918"><a id="__codelineno-0-918" name="__codelineno-0-918"></a><span class="sd">            predictions of a response without `image` load without their</span>
-</span><span id="__span-0-919"><a id="__codelineno-0-919" name="__codelineno-0-919"></a><span class="sd">            masks. Both fallbacks are deprecated in `0.33.0` and will be</span>
-</span><span id="__span-0-920"><a id="__codelineno-0-920" name="__codelineno-0-920"></a><span class="sd">            removed in `0.36.0`.</span>
+</span><span id="__span-0-919"><a id="__codelineno-0-919" name="__codelineno-0-919"></a><span class="sd">            masks. Both are part of the fallback deprecated in `0.33.0`,</span>
+</span><span id="__span-0-920"><a id="__codelineno-0-920" name="__codelineno-0-920"></a><span class="sd">            which will be removed in `0.36.0`.</span>
 </span><span id="__span-0-921"><a id="__codelineno-0-921" name="__codelineno-0-921"></a>
 </span><span id="__span-0-922"><a id="__codelineno-0-922" name="__codelineno-0-922"></a><span class="sd">    Raises:</span>
 </span><span id="__span-0-923"><a id="__codelineno-0-923" name="__codelineno-0-923"></a><span class="sd">        ValueError: If PNG pixel data in a semantic result&#39;s segmentation or</span>
