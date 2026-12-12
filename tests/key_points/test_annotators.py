@@ -1788,6 +1788,12 @@ def _has_color(region: np.ndarray, color: sv.Color) -> bool:
     return bool(np.any(np.all(region == color.as_bgr(), axis=-1)))
 
 
+def _has_text_color(region: np.ndarray, color: sv.Color, tolerance: int = 8) -> bool:
+    """Match text pixels even when antialiasing dims the brightest strokes."""
+    matches = np.isclose(region, color.as_bgr(), atol=tolerance, rtol=0)
+    return bool(np.any(np.all(matches, axis=-1)))
+
+
 class TestJointAngleAnnotatorColorPalette:
     @pytest.mark.parametrize(
         ("color_lookup", "class_id", "expected"),
@@ -1830,8 +1836,8 @@ class TestJointAngleAnnotatorColorPalette:
 
         result = annotator.annotate(scene, _two_right_angles())
 
-        assert _has_color(result[:, :100], _PALETTE.by_idx(0))
-        assert _has_color(result[:, 100:], _PALETTE.by_idx(1))
+        assert _has_text_color(result[:, :100], _PALETTE.by_idx(0))
+        assert _has_text_color(result[:, 100:], _PALETTE.by_idx(1))
 
     @pytest.mark.parametrize("channels", [3, 4])
     def test_unresolvable_text_color_raises_before_drawing(self, channels: int) -> None:
@@ -1876,9 +1882,9 @@ class TestJointAngleAnnotatorColorPalette:
 
         result = annotator.annotate(scene, _two_right_angles())
 
-        assert _has_color(result[:, :100], _PALETTE.by_idx(1))
-        assert _has_color(result[:, 100:], _PALETTE.by_idx(1))
-        assert not _has_color(result, _PALETTE.by_idx(0))
+        assert _has_text_color(result[:, :100], _PALETTE.by_idx(1))
+        assert _has_text_color(result[:, 100:], _PALETTE.by_idx(1))
+        assert not _has_text_color(result, _PALETTE.by_idx(0))
 
     def test_track_lookup_rejected_at_construction(self) -> None:
         """TRACK is rejected when the annotator is created, as for other annotators."""
