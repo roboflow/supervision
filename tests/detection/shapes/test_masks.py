@@ -716,6 +716,31 @@ def test_calculate_masks_centroids(
         assert np.array_equal(result, expected_result)
 
 
+@pytest.mark.parametrize("side", [64, 65, 257])
+def test_centroids_preserve_pixel_centers_and_empty_masks(side: int) -> None:
+    """Offset, disjoint and empty masks retain their anchors in a strided batch."""
+    masks = np.zeros((3, side, side * 2), dtype=bool)[:, :, ::2]
+    masks[0, 7:11, 12:18] = True
+    masks[1, 0, 0] = masks[1, -1, -1] = True
+
+    centers = calculate_masks_centroids(masks)
+
+    np.testing.assert_array_equal(centers, [[15, 9], [side // 2, side // 2], [0, 0]])
+    assert centers.dtype == np.int_
+
+
+@pytest.mark.parametrize("side", [64, 65])
+def test_centroids_preserve_masked_array_data(side: int) -> None:
+    """Projections use the same underlying pixels as compact mask encoding."""
+    pixels = np.zeros((1, side, side), dtype=bool)
+    pixels[0, 12:17, 14:19] = True
+    masks = np.ma.array(pixels, mask=pixels)
+
+    centers = calculate_masks_centroids(masks)
+
+    np.testing.assert_array_equal(centers, [[16, 14]])
+
+
 @pytest.mark.parametrize(
     ("mask", "expected_result", "exception"),
     [
