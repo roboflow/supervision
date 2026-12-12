@@ -32,6 +32,9 @@ jobs:
           activate-environment: true
           enable-cache: ${{ github.event_name == 'pull_request' }}
 
+      - name: Check that uv.lock is up to date
+        run: uv lock --check
+
       - name: 🎨 Augment paths in README
         # A fork PR's branch exists only on the fork, so links must point there.
         # Both values come from the event, so pass them through env, not the script.

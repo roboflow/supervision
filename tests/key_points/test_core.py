@@ -3,6 +3,7 @@ import inspect
 import warnings
 from contextlib import AbstractContextManager
 from contextlib import nullcontext as DoesNotRaise
+from copy import deepcopy
 from typing import Any
 
 import numpy as np
@@ -648,13 +649,16 @@ class TestKeyPointsSetItem:
         reason="NumPy < 1.24 builds an object array from entries of different shapes",
     )
     def test_keeps_list_with_entries_of_different_shapes(self) -> None:
-        """A list NumPy cannot stack is stored as given, as the constructor does."""
+        """Ragged lists retain their values and compare equal across copies."""
         key_points = self._two_skeletons()
         value = [["left"], ["left", "right"]]
 
         key_points["tags"] = value
 
+        assert isinstance(key_points.data["tags"], list)
         assert key_points.data["tags"] == value
+        assert key_points == key_points
+        assert key_points == deepcopy(key_points)
 
     @pytest.mark.parametrize(
         "value",

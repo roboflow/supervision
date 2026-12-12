@@ -1,11 +1,16 @@
 ---
 description: Release notes for masks and key points in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-10
+date_modified: 2026-12-12
 ---
 
 # Changelog: Masks and key points
 
 Masks, `CompactMask`, polygons, semantic segmentation and `KeyPoints`. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+
+### 0.33.3
+
+- **Fixed**: `sv.KeyPoints.from_mediapipe` now gives hand and face landmarks from the Tasks API `HandLandmarker` and `FaceLandmarker` confidence `1.0` on MediaPipe 0.10.26 and earlier, as it already did on later MediaPipe releases and for the legacy `Hands` and `FaceMesh` solutions. These hand and face models output no visibility score, and those MediaPipe releases report the unset `visibility` as `0.0` instead of `None`, so every landmark got confidence `0.0`: a filter such as `key_points.keypoint_confidence > 0.5` hid them all, and `as_detections()` gave every hand and face confidence `0.0`. Pose landmarks keep their visibility scores. ([#3250](https://github.com/roboflow/supervision/pull/3250))
+- **Fixed**: `sv.filter_segments_by_distance` with `mode="edge"` now computes the Euclidean distance between the nearest pixels of two components in float64. It used OpenCV's 3x3 chamfer approximation of the distance transform, which counts a horizontal or vertical step as 0.955 px and a diagonal step as 1.369 px, so distances were off by up to 4.5% and the error depended on direction: with `absolute_distance=100` a segment 104 px to the right of the main component was kept, while one 98.4 px away along a 2:1 slope was removed, and a segment exactly 5 px away (3 px across, 4 px down) was removed at `absolute_distance=5`. The filter keeps segments whose computed distance is at most the threshold, in pixels. `mode="centroid"` is unchanged. ([#3244](https://github.com/roboflow/supervision/pull/3244))
 
 ### 0.33.2
 

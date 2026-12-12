@@ -1130,6 +1130,9 @@ class DetectionDataset(BaseDataset):
             show_progress: If True, display a progress bar during saving.
             ignore_crowd: When True (default), detections marked with a non-zero
                 `iscrowd` flag in `detections.data` are omitted from the export.
+                This includes single pixels and one-row or one-column masks that
+                :meth:`~supervision.dataset.core.DetectionDataset.as_coco` saved
+                as crowd annotations and the default COCO loader restored.
                 When False, those detections are included.
             merge_segments: When True (default), multiple disconnected polygon
                 contours belonging to a single detection mask are joined using
@@ -1586,9 +1589,21 @@ class DetectionDataset(BaseDataset):
             `iscrowd=0` is always encoded as polygons, with holes joined to their
             outline along zero-width seams where a seam is found.
 
-            This automatic selection ensures that the masks are stored in the most
-            appropriate and space-efficient format, complying with COCO dataset
-            standards.
+        This automatic selection ensures that the masks are stored in the most
+        appropriate and space-efficient format, complying with COCO dataset
+        standards.
+
+        !!! note
+
+            When `detections.data` has no `iscrowd` field, the RLE fallback for
+            a single pixel or a line in one row or column sets `iscrowd=1`, even
+            for a single instance. By default,
+            :meth:`~supervision.dataset.core.DetectionDataset.from_coco` restores
+            the pixels and the crowd flag. As a result,
+            :meth:`~supervision.dataset.core.DetectionDataset.as_yolo` skips the
+            detection by default and
+            :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`
+            ignores it as a ground-truth target.
 
         Args:
             images_directory_path: The path to the directory
