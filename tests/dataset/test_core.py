@@ -1030,13 +1030,20 @@ class TestDetectionDatasetExportValidation:
     def test_rejects_missing_class_id_before_writing(
         self, tmp_path: Path, export_method: str, annotation_name: str, match: str
     ) -> None:
-        """A missing class ID leaves neither images nor annotations behind."""
-        source = tmp_path / "image.jpg"
-        Image.fromarray(_create_image(0)).save(source)
+        """A missing class ID on a later image leaves no images or annotations."""
+        valid_source = tmp_path / "a_valid.jpg"
+        invalid_source = tmp_path / "b_invalid.jpg"
+        for path in (valid_source, invalid_source):
+            Image.fromarray(_create_image(0)).save(path)
         dataset = DetectionDataset(
             classes=["cat"],
-            images=[str(source)],
-            annotations={str(source): _create_detections(xyxy=[[0, 0, 2, 2]])},
+            images=[str(valid_source), str(invalid_source)],
+            annotations={
+                str(valid_source): _create_detections(
+                    xyxy=[[0, 0, 2, 2]], class_id=[0]
+                ),
+                str(invalid_source): _create_detections(xyxy=[[0, 0, 2, 2]]),
+            },
         )
         output = tmp_path / "export"
 
