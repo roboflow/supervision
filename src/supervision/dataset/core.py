@@ -168,7 +168,15 @@ def _validate_and_name_class_ids(
 def _check_detections_carry_class_id(
     annotations: dict[str, Detections], error_message: str
 ) -> None:
-    """Reject non-empty detections without class IDs before writing any files."""
+    """Reject non-empty detections without class IDs before writing any files.
+
+    Args:
+        annotations: Detections keyed by image path.
+        error_message: Message of the `ValueError` raised for the first offender.
+
+    Raises:
+        ValueError: If any detections hold items but carry no `class_id`.
+    """
     for detections in annotations.values():
         if detections.class_id is None and len(detections) > 0:
             raise ValueError(error_message)
@@ -2438,7 +2446,10 @@ class ClassificationDataset(BaseDataset):
         Images assigned to the same class must have unique basenames
         (case-insensitive). Conflicts are rejected before any files are written.
         Image files are copied unchanged; images held in memory are encoded to the
-        format their name's extension selects.
+        format their name's extension selects. Destinations are resolved before
+        writing, so when a destination file is a symlink inside the export root,
+        the extension of its target selects the format, which can be a lossy one
+        such as JPEG.
 
         Args:
             root_directory_path: The path to the directory

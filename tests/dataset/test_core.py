@@ -995,6 +995,18 @@ class TestDatasetEqualityContracts:
         assert dataset != build(changed_images)
 
 
+def _make_symlinked_root(tmp_path: Path) -> tuple[Path, Path]:
+    """Create a real export directory and a symlink to it, skipping without links."""
+    real_root = tmp_path / "real_export"
+    real_root.mkdir()
+    linked_root = tmp_path / "linked_export"
+    try:
+        linked_root.symlink_to(real_root, target_is_directory=True)
+    except (NotImplementedError, OSError) as error:
+        pytest.skip(f"symlinks are unavailable: {error}")
+    return real_root, linked_root
+
+
 class TestDetectionDatasetExportValidation:
     """Detection exports reject invalid annotations and colliding paths up front."""
 
@@ -1446,11 +1458,8 @@ class TestClassificationDatasetExportCollisions:
         assert outside_image.read_bytes() == b"keep existing image"
         assert symlink.is_symlink()
 
-    def test_allows_space_and_unicode_class_names(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Copy to resolved paths while preserving spaces and Unicode in labels."""
-        monkeypatch.chdir(tmp_path)
+    def test_allows_space_and_unicode_class_names(self, tmp_path: Path) -> None:
+        """Preserve ordinary class labels that contain spaces or Unicode."""
         source = tmp_path / "source.png"
         source.write_bytes(b"source image")
         output = tmp_path / "export"
@@ -1460,13 +1469,30 @@ class TestClassificationDatasetExportCollisions:
             annotations={str(source): Classifications(class_id=np.array([0]))},
         )
 
-        with patch.object(shutil, "copyfile", wraps=shutil.copyfile) as copy_file:
-            dataset.as_folder_structure("export")
+        dataset.as_folder_structure(str(output))
 
-        destination = output.resolve() / "red fox" / source.name
+        assert (output / "red fox" / source.name).read_bytes() == b"source image"
+        assert (output / "猫").is_dir()
+
+    def test_copies_to_resolved_path_through_symlinked_root(
+        self, tmp_path: Path
+    ) -> None:
+        """The copy targets the resolved destination, not the symlinked root."""
+        source = tmp_path / "source.png"
+        source.write_bytes(b"source image")
+        real_root, linked_root = _make_symlinked_root(tmp_path)
+        dataset = ClassificationDataset(
+            classes=["cat"],
+            images=[str(source)],
+            annotations={str(source): Classifications(class_id=np.array([0]))},
+        )
+
+        with patch.object(shutil, "copyfile", wraps=shutil.copyfile) as copy_file:
+            dataset.as_folder_structure(str(linked_root))
+
+        destination = real_root.resolve() / "cat" / source.name
         assert Path(copy_file.call_args.args[1]) == destination
         assert destination.read_bytes() == b"source image"
-        assert (output / "猫").is_dir()
 
 
 class TestClassificationDatasetImageWrites:
@@ -1487,11 +1513,8 @@ class TestClassificationDatasetImageWrites:
 
         assert str(image_path) in str(error.value)
 
-    def test_writes_in_memory_pixels(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Write unchanged pixels to the resolved class directory."""
-        monkeypatch.chdir(tmp_path)
+    def test_writes_in_memory_pixels(self, tmp_path: Path) -> None:
+        """A successful export keeps the image in its class directory unchanged."""
         image = np.full((4, 4, 3), 127, dtype=np.uint8)
         dataset = ClassificationDataset(
             classes=["cat"],
@@ -1499,13 +1522,29 @@ class TestClassificationDatasetImageWrites:
             annotations={"image.png": Classifications(class_id=np.array([0]))},
         )
 
-        with patch.object(_cv2, "imwrite", wraps=_cv2.imwrite) as write_image:
-            dataset.as_folder_structure(".")
+        dataset.as_folder_structure(str(tmp_path))
 
-        destination = tmp_path.resolve() / "cat" / "image.png"
-        assert Path(write_image.call_args.args[0]) == destination
-        saved = _cv2.imread(str(destination))
+        saved = _cv2.imread(str(tmp_path / "cat" / "image.png"))
         np.testing.assert_array_equal(saved, image)
+
+    def test_writes_to_resolved_path_through_symlinked_root(
+        self, tmp_path: Path
+    ) -> None:
+        """The writer receives the resolved destination, not the symlinked root."""
+        image = np.full((4, 4, 3), 127, dtype=np.uint8)
+        real_root, linked_root = _make_symlinked_root(tmp_path)
+        dataset = ClassificationDataset(
+            classes=["cat"],
+            images={"image.png": image},
+            annotations={"image.png": Classifications(class_id=np.array([0]))},
+        )
+
+        with patch.object(_cv2, "imwrite", wraps=_cv2.imwrite) as write_image:
+            dataset.as_folder_structure(str(linked_root))
+
+        destination = real_root.resolve() / "cat" / "image.png"
+        assert Path(write_image.call_args.args[0]) == destination
+        np.testing.assert_array_equal(_cv2.imread(str(destination)), image)
 
 
 class TestClassificationDatasetFolderRoundTrip:
