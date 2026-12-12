@@ -7,6 +7,7 @@ except importlib_metadata.PackageNotFoundError:
     __version__ = "development"
 
 from supervision.annotators.core import (
+    BackgroundBlurAnnotator,
     BackgroundOverlayAnnotator,
     BlurAnnotator,
     BoxAnnotator,
@@ -191,6 +192,7 @@ from supervision.video.sink import VideoSink
 
 __all__ = [
     "VLM",
+    "BackgroundBlurAnnotator",
     "BackgroundOverlayAnnotator",
     "BaseDataset",
     "BlurAnnotator",

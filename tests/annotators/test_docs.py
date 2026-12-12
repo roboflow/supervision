@@ -24,7 +24,7 @@ EXPECTED_ANNOTATOR_TAB_GROUPS: dict[str, list[str]] = {
     "Shading": ["Color", "Halo", "Mask"],
     "Markers": ["Dot", "Triangle"],
     "Labels": ["Label", "RichLabel"],
-    "Transformative": ["Blur", "Pixelate"],
+    "Transformative": ["Blur", "Pixelate", "Background Blur"],
     "Tracking & Aggregation": ["Trace", "HeatMap"],
     "Others": [
         "PercentageBar",

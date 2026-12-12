@@ -387,6 +387,21 @@ Annotators accept detections and apply box or mask visualizations to the detecti
 
         -->
 
+    === "Background Blur"
+
+        ```python
+        import supervision as sv
+
+        image = ...
+        detections = sv.Detections(...)
+
+        background_blur_annotator = sv.BackgroundBlurAnnotator(feather=5)
+        annotated_frame = background_blur_annotator.annotate(
+            scene=image.copy(),
+            detections=detections,
+        )
+        ```
+
 === "Tracking & Aggregation"
 
     !!! warning "Removed tracker wrapper"
@@ -692,6 +707,12 @@ Annotators accept detections and apply box or mask visualizations to the detecti
 </div>
 
 :::supervision.annotators.core.BackgroundOverlayAnnotator
+
+<div class="md-typeset">
+    <h2><a href="#supervision.annotators.core.BackgroundBlurAnnotator">BackgroundBlurAnnotator</a></h2>
+</div>
+
+:::supervision.annotators.core.BackgroundBlurAnnotator
 
 <div class="md-typeset">
     <h2><a href="#supervision.annotators.core.ComparisonAnnotator">ComparisonAnnotator</a></h2>

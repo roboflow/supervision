@@ -4426,6 +4426,138 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
         return scene
 
 
+class BackgroundBlurAnnotator(BaseAnnotator):
+    """A class for blurring the background of an image outside the region of detections.
+
+    The detected objects stay sharp while everything else is blurred, like the
+    background blur of a video call. If masks are provided, the background is blurred
+    outside the masks. If masks are not provided, the background is blurred outside the
+    bounding boxes. With no detections, the whole scene is background and is blurred.
+
+    You can use the `force_box` parameter to force the annotator to use bounding boxes.
+
+    !!! warning
+
+    This annotator uses
+    :class:`~supervision.detection.core.Detections`.mask.
+    """
+
+    def __init__(
+        self,
+        kernel_size: int | None = None,
+        feather: int = 0,
+        force_box: bool = False,
+    ):
+        """
+        Args:
+            kernel_size: The size of the average pooling kernel used for blurring the
+                background. If not set, a dynamic size is computed as one-twentieth of
+                the shorter image dimension. Must be >= 1 when provided.
+            feather: Width in pixels of the soft transition on each side of the
+                detection edges, where the sharp detections fade into the blurred
+                background. `0` keeps a hard edge. Must be >= 0.
+            force_box: If `True`, forces the annotator to use bounding boxes when
+                masks are provided in the supplied
+                :class:`~supervision.detection.core.Detections`.
+        """
+        if kernel_size is not None and kernel_size < 1:
+            raise ValueError(f"kernel_size must be >= 1, got {kernel_size}.")
+        if feather < 0:
+            raise ValueError(f"feather must be >= 0, got {feather}.")
+        self.kernel_size: int | None = kernel_size
+        self.feather = feather
+        self.force_box = force_box
+
+    @_ensure_cv2_image_for_numpy_writes
+    def annotate(self, scene: ImageType, detections: Detections) -> ImageType:
+        """Blurs the scene outside of the detected regions.
+
+        Args:
+            scene: The image where the background will be blurred.
+                `ImageType` is a flexible type, accepting either `numpy.ndarray`
+                or `PIL.Image.Image`. Grayscale arrays may have shape `(H, W)`
+                or `(H, W, 1)`.
+            detections: Object detections to keep sharp.
+
+        Returns:
+            The annotated image, matching the type of `scene` (`numpy.ndarray`
+                or `PIL.Image.Image`)
+
+        Examples:
+            ```pycon
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> image = np.zeros((100, 100, 3), dtype=np.uint8)
+            >>> image[:, ::2] = 255
+            >>> mask = np.zeros((1, 100, 100), dtype=bool)
+            >>> mask[0, 40:60, 40:60] = True
+            >>> detections = sv.Detections(
+            ...     xyxy=np.array([[40, 40, 60, 60]]),
+            ...     mask=mask,
+            ...     class_id=np.array([0])
+            ... )
+            >>> background_blur_annotator = sv.BackgroundBlurAnnotator(kernel_size=10)
+            >>> annotated_frame = background_blur_annotator.annotate(
+            ...     scene=image.copy(),
+            ...     detections=detections
+            ... )
+            >>> bool((annotated_frame[40:60, 40:60] == image[40:60, 40:60]).all())
+            True
+            >>> annotated_frame[10, 10].tolist()
+            [128, 128, 128]
+
+            ```
+        """
+        if not isinstance(scene, np.ndarray):
+            return scene
+        image_height, image_width = scene.shape[:2]
+        kernel_size = self.kernel_size
+        if kernel_size is None:
+            kernel_size = max(1, min(image_height, image_width) // 20)
+        blurred = _keep_single_channel_axis(
+            cast(npt.NDArray[np.uint8], cv2.blur(scene, (kernel_size, kernel_size))),
+            scene,
+        )
+
+        foreground = np.zeros((image_height, image_width), dtype=bool)
+        if detections.mask is None or self.force_box:
+            clipped_xyxy: npt.NDArray[np.int32] = clip_boxes(
+                xyxy=detections.xyxy,
+                resolution_wh=(image_width, image_height),
+            ).astype(np.int32)
+            for x1, y1, x2, y2 in clipped_xyxy:
+                foreground[y1:y2, x1:x2] = True
+        else:
+            for mask in detections.mask:
+                foreground |= np.asarray(mask, dtype=bool)
+
+        # Trailing unit axes let per-pixel masks broadcast over the channel axis.
+        channel_axes: tuple[int, ...] = (1,) * (scene.ndim - 2)
+        if self.feather == 0:
+            background = ~foreground.reshape(foreground.shape + channel_axes)
+            np.copyto(scene, blurred, where=background)
+            return scene
+
+        # 0 = blurred background, 255 = sharp detection; values in between only occur
+        # in the feathered band, the only pixels that need a per-pixel blend.
+        feather_size = 2 * self.feather + 1
+        weight = cv2.blur(
+            foreground.astype(np.uint8) * np.uint8(255), (feather_size, feather_size)
+        )
+        background = (weight == 0).reshape(weight.shape + channel_axes)
+        np.copyto(scene, blurred, where=background)
+        band = (weight > 0) & (weight < 255)
+        if band.any():
+            band_weight = weight[band].astype(np.uint16).reshape((-1, *channel_axes))
+            sharp = scene[band].astype(np.uint16)
+            soft = blurred[band].astype(np.uint16)
+            # Integer blend with round-half-up, matching OpenCV's uint8 arithmetic.
+            scene[band] = (
+                (sharp * band_weight + soft * (255 - band_weight) + 127) // 255
+            ).astype(np.uint8)
+        return scene
+
+
 class ComparisonAnnotator:
     """Highlights the differences between two sets of detections.
 

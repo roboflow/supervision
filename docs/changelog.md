@@ -67,6 +67,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Annotators**: `sv.HaloAnnotator` uses vectorized exact arithmetic for large `int64` and `uint64` halo pixels when all weights in a blend batch are at most 1 and have at most `float64` precision. This avoids per-channel Python arithmetic while preserving exact movement toward the halo color. ([#3234](https://github.com/roboflow/supervision/pull/3234))
 
+- **Annotators**: Added `sv.BackgroundBlurAnnotator`, which blurs everything outside the detections and keeps them sharp, like a video-call background blur. It uses masks when present and boxes otherwise (or with `force_box=True`), and `feather` softens the edge between sharp and blurred. ([#3173](https://github.com/roboflow/supervision/pull/3173))
+
 ## Releases
 
 Each release links to its GitHub release page.
