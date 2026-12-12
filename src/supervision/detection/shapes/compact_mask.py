@@ -1397,15 +1397,14 @@ class CompactMask:
         """
         height, width = _validate_rle_image_shape(image_shape)
         origins = np.asarray(offsets)
-        if origins.shape != (len(crops), 2) or not np.issubdtype(
-            origins.dtype, np.integer
-        ):
+        num_masks = len(crops)
+        if origins.shape != (num_masks, 2) or origins.dtype.kind not in "iu":
             raise ValueError("offsets must be an integer array of shape (N, 2).")
-        shapes = np.empty((len(crops), 2), dtype=np.int32)
+        shapes = np.empty((num_masks, 2), dtype=np.int32)
         rles: list[npt.NDArray[np.int32]] = []
         cached: list[npt.NDArray[np.bool_]] | None = [] if cache_crops else None
-        for i, crop in enumerate(crops):
-            pixels = np.asarray(crop)
+        for i in range(num_masks):
+            pixels = np.asarray(crops[i])
             if pixels.ndim != 2 or not pixels.size or pixels.dtype != np.bool_:
                 raise ValueError("Each crop must be a nonempty 2D boolean array.")
             # Check bounds in Python integers before narrowing unsigned offsets.
@@ -1413,8 +1412,10 @@ class CompactMask:
             h, w = pixels.shape
             if x < 0 or y < 0 or x + w > width or y + h > height:
                 raise ValueError(f"Crop {i} must fit inside the image.")
+            # A bool view can use different nonzero bytes for adjacent True
+            # pixels. Store a canonical, owned crop in the encoder's scan order.
+            pixels = np.not_equal(pixels.view(np.uint8), 0, order="F")
             if cached is not None:
-                pixels = pixels.copy(order="F")
                 cached.append(pixels)
             rles.append(_mask_to_rle_counts(pixels))
             shapes[i] = (h, w)
@@ -1784,7 +1785,7 @@ class CompactMask:
         return result
 
     def crop(self, index: int) -> npt.NDArray[np.bool_]:
-        """Return an independent, writable crop without allocating a full image.
+        """Return an independent, writable array the size of the stored crop.
 
         This takes O(crop area) time. For crops cached by
         :meth:`~supervision.detection.shapes.compact_mask.CompactMask.from_crops`,

@@ -313,6 +313,20 @@ class TestFromCrops:
         np.testing.assert_array_equal(actual, np.eye(3, dtype=bool))
         np.testing.assert_array_equal(masks.offsets, [[1, 1]])
 
+    def test_noncanonical_bool_bytes(self) -> None:
+        """Adjacent nonzero bytes represent one continuous foreground run."""
+        pixels = np.array([[1, 255, 0]], dtype=np.uint8).view(bool)
+
+        masks = CompactMask.from_crops(
+            crops=[pixels],
+            offsets=np.array([[0, 0]]),
+            image_shape=(1, 3),
+            cache_crops=True,
+        )
+
+        np.testing.assert_array_equal(masks.area, [2])
+        np.testing.assert_array_equal(masks.to_dense()[0], masks.crop(0))
+
     def test_from_crops_empty_batch(self) -> None:
         """Preserve the image grid without any masks."""
         offsets = np.empty((0, 2), dtype=np.int32)
@@ -324,6 +338,11 @@ class TestFromCrops:
     @pytest.mark.parametrize(
         ("pixels", "offsets"),
         [
+            pytest.param(
+                np.eye(2, dtype=bool),
+                np.array([[0, 0]], dtype="timedelta64[D]"),
+                id="timedelta",
+            ),
             pytest.param(np.ones((2, 2)), np.array([[0, 0]]), id="numeric"),
             pytest.param(np.ones(3, bool), np.array([[0, 0]]), id="vector"),
             pytest.param(np.ones((0, 3), bool), np.array([[0, 0]]), id="zero-height"),
