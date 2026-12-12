@@ -1,8 +1,10 @@
+import shutil
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
 from threading import Lock
+from unittest.mock import patch
 
 import numpy as np
 import numpy.typing as npt
@@ -993,8 +995,43 @@ class TestDatasetEqualityContracts:
         assert dataset != build(changed_images)
 
 
-class TestDetectionDatasetExportCollisions:
-    """Regression tests for the basename-collision guard on export (DAT-04)."""
+class TestDetectionDatasetExportValidation:
+    """Detection exports reject invalid annotations and colliding paths up front."""
+
+    @pytest.mark.parametrize(
+        ("export_method", "annotation_name", "match"),
+        [
+            pytest.param(
+                "as_labelme",
+                "",
+                "class_id is required for LabelMe export",
+                id="labelme",
+            ),
+            pytest.param(
+                "as_coco",
+                "annotations.json",
+                "must include class_id for COCO",
+                id="coco",
+            ),
+        ],
+    )
+    def test_rejects_missing_class_id_before_writing(
+        self, tmp_path: Path, export_method: str, annotation_name: str, match: str
+    ) -> None:
+        """A missing class ID leaves neither images nor annotations behind."""
+        source = tmp_path / "image.jpg"
+        Image.fromarray(_create_image(0)).save(source)
+        dataset = DetectionDataset(
+            classes=["cat"],
+            images=[str(source)],
+            annotations={str(source): _create_detections(xyxy=[[0, 0, 2, 2]])},
+        )
+        output = tmp_path / "export"
+
+        with pytest.raises(ValueError, match=match):
+            getattr(dataset, export_method)(str(output), str(output / annotation_name))
+
+        assert not output.exists() or not any(output.iterdir())
 
     @pytest.mark.parametrize(
         ("export_method", "image_paths", "output_directories", "match"),
@@ -1409,8 +1446,11 @@ class TestClassificationDatasetExportCollisions:
         assert outside_image.read_bytes() == b"keep existing image"
         assert symlink.is_symlink()
 
-    def test_allows_space_and_unicode_class_names(self, tmp_path: Path) -> None:
-        """Preserve ordinary class labels that contain spaces or Unicode."""
+    def test_allows_space_and_unicode_class_names(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Copy to resolved paths while preserving spaces and Unicode in labels."""
+        monkeypatch.chdir(tmp_path)
         source = tmp_path / "source.png"
         source.write_bytes(b"source image")
         output = tmp_path / "export"
@@ -1420,9 +1460,12 @@ class TestClassificationDatasetExportCollisions:
             annotations={str(source): Classifications(class_id=np.array([0]))},
         )
 
-        dataset.as_folder_structure(str(output))
+        with patch.object(shutil, "copyfile", wraps=shutil.copyfile) as copy_file:
+            dataset.as_folder_structure("export")
 
-        assert (output / "red fox" / source.name).read_bytes() == b"source image"
+        destination = output.resolve() / "red fox" / source.name
+        assert Path(copy_file.call_args.args[1]) == destination
+        assert destination.read_bytes() == b"source image"
         assert (output / "猫").is_dir()
 
 
@@ -1444,8 +1487,11 @@ class TestClassificationDatasetImageWrites:
 
         assert str(image_path) in str(error.value)
 
-    def test_writes_in_memory_pixels(self, tmp_path: Path) -> None:
-        """A successful export keeps the image in its class directory unchanged."""
+    def test_writes_in_memory_pixels(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Write unchanged pixels to the resolved class directory."""
+        monkeypatch.chdir(tmp_path)
         image = np.full((4, 4, 3), 127, dtype=np.uint8)
         dataset = ClassificationDataset(
             classes=["cat"],
@@ -1453,9 +1499,12 @@ class TestClassificationDatasetImageWrites:
             annotations={"image.png": Classifications(class_id=np.array([0]))},
         )
 
-        dataset.as_folder_structure(str(tmp_path))
+        with patch.object(_cv2, "imwrite", wraps=_cv2.imwrite) as write_image:
+            dataset.as_folder_structure(".")
 
-        saved = _cv2.imread(str(tmp_path / "cat" / "image.png"))
+        destination = tmp_path.resolve() / "cat" / "image.png"
+        assert Path(write_image.call_args.args[0]) == destination
+        saved = _cv2.imread(str(destination))
         np.testing.assert_array_equal(saved, image)
 
 

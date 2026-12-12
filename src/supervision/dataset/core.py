@@ -20,6 +20,7 @@ from supervision import _cv2 as cv2
 from supervision.classification.core import Classifications
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.dataset.formats.coco import (
+    _COCO_MISSING_CLASS_ID,
     _load_coco_annotations,
     _validate_coco_starting_ids,
     save_coco_annotations,
@@ -32,6 +33,7 @@ from supervision.dataset.formats.createml import (
     save_createml_annotations,
 )
 from supervision.dataset.formats.labelme import (
+    _LABELME_MISSING_CLASS_ID,
     load_labelme_annotations,
     save_labelme_annotations,
 )
@@ -161,6 +163,15 @@ def _validate_and_name_class_ids(
             )
 
         annotation.data[CLASS_NAME_DATA_FIELD] = np_classes[class_ids]
+
+
+def _check_detections_carry_class_id(
+    annotations: dict[str, Detections], error_message: str
+) -> None:
+    """Reject non-empty detections without class IDs before writing any files."""
+    for detections in annotations.values():
+        if detections.class_id is None and len(detections) > 0:
+            raise ValueError(error_message)
 
 
 def _check_key_points_carry_class_id(annotations: dict[str, KeyPoints]) -> None:
@@ -1276,6 +1287,8 @@ class DetectionDataset(BaseDataset):
                 annotations_directory_path is set), which would cause one
                 output file to overwrite another. Nothing is written in that
                 case.
+            ValueError: If annotations are requested and non-empty detections
+                lack ``class_id``. Nothing is written in that case.
 
         Examples:
             ```pycon
@@ -1310,6 +1323,9 @@ class DetectionDataset(BaseDataset):
                 image_paths=self.image_paths,
                 key=lambda image_path: f"{Path(image_path).stem}.json",
                 output_kind="LabelMe annotation",
+            )
+            _check_detections_carry_class_id(
+                annotations=self.annotations, error_message=_LABELME_MISSING_CLASS_ID
             )
         if images_directory_path is not None:
             save_dataset_images(
@@ -1610,6 +1626,8 @@ class DetectionDataset(BaseDataset):
                 ``annotations_path`` is set and
                 ``starting_image_id`` or ``starting_annotation_id`` is below
                 ``1``. Nothing is written in that case.
+            ValueError: If annotations are requested and non-empty detections
+                lack ``class_id``. Nothing is written in that case.
 
         Example:
             ```pycon
@@ -1657,6 +1675,7 @@ class DetectionDataset(BaseDataset):
                 starting_image_id=starting_image_id,
                 starting_annotation_id=starting_annotation_id,
             )
+            _check_detections_carry_class_id(self.annotations, _COCO_MISSING_CLASS_ID)
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self,
@@ -2463,13 +2482,16 @@ class ClassificationDataset(BaseDataset):
                 self.classes[class_id], Path(image_path).name
             )
 
-        for relative_path in output_paths.values():
+        # Reusing checked paths narrows the symlink race but cannot eliminate it.
+        resolved_paths = {}
+        for image_path, relative_path in output_paths.items():
             resolved_output_path = (root_directory / relative_path).resolve()
             if not resolved_output_path.is_relative_to(resolved_root):
                 raise ValueError(
                     "Classification output path resolves outside the requested "
                     f"root directory: {relative_path!r}."
                 )
+            resolved_paths[image_path] = str(resolved_output_path)
 
         check_no_basename_collisions(
             image_paths=self.image_paths,
@@ -2486,12 +2508,13 @@ class ClassificationDataset(BaseDataset):
             desc="Saving classification images",
             disable=not show_progress,
         ):
-            image_save_path = os.path.join(
-                root_directory_path, output_paths[image_path]
-            )
+            image_save_path = resolved_paths[image_path]
             if image_path in self._images_in_memory:
                 if not cv2.imwrite(image_save_path, self._images_in_memory[image_path]):
-                    raise OSError(f"Failed to save image to path: {image_save_path}")
+                    requested_path = os.path.join(
+                        root_directory_path, output_paths[image_path]
+                    )
+                    raise OSError(f"Failed to save image to path: {requested_path}")
                 continue
             # Copy the file as `save_dataset_images` does: decoding and re-encoding it
             # would drop alpha and bit depth and recompress lossy formats. Exporting
