@@ -2418,6 +2418,9 @@ class ClassificationDataset(BaseDataset):
 
         Images assigned to the same class must have unique basenames
         (case-insensitive). Conflicts are rejected before any files are written.
+        Keep files and links unchanged during export. For file-backed images,
+        an existing destination without an inode ID can only be reused if it
+        resolves to the source path.
         Image files are copied unchanged; images held in memory are encoded to the
         format their name's extension selects.
 
@@ -2427,7 +2430,9 @@ class ClassificationDataset(BaseDataset):
             show_progress: If True, display a progress bar during saving.
 
         Raises:
-            ValueError: If two images would be saved to the same output path.
+            ValueError: If two images would be saved to the same output path
+                or an output would overwrite another source image or cannot be
+                distinguished from one.
             ValueError: If a class name is not a single path component or an output
                 path resolves outside `root_directory_path`.
             OSError: If an in-memory image cannot be written to its destination.
@@ -2463,8 +2468,10 @@ class ClassificationDataset(BaseDataset):
                 self.classes[class_id], Path(image_path).name
             )
 
-        for relative_path in output_paths.values():
+        resolved_outputs = {}
+        for image_path, relative_path in output_paths.items():
             resolved_output_path = (root_directory / relative_path).resolve()
+            resolved_outputs[image_path] = resolved_output_path
             if not resolved_output_path.is_relative_to(resolved_root):
                 raise ValueError(
                     "Classification output path resolves outside the requested "
@@ -2476,6 +2483,32 @@ class ClassificationDataset(BaseDataset):
             key=lambda path: output_paths[path],
             output_kind="classification image",
         )
+        # Distinct destinations can still overwrite a source before it is copied.
+        # Compare file identities so hard links and symlinks count as aliases.
+        if not self._images_in_memory and resolved_root.exists():
+            sources = set()
+            for image_path in self.image_paths:
+                source = os.stat(image_path)
+                sources.add((source.st_dev, source.st_ino))
+            for image_path, target in resolved_outputs.items():
+                try:
+                    existing = target.stat()
+                except FileNotFoundError:
+                    continue
+                # Without an inode, only an exact in-place copy is known to be safe.
+                if not existing.st_ino:
+                    if target == Path(image_path).resolve():
+                        continue
+                elif (
+                    existing.st_dev,
+                    existing.st_ino,
+                ) not in sources or target.samefile(image_path):
+                    continue
+                raise ValueError(
+                    "Export would overwrite another source image or cannot "
+                    f"verify its identity: {target}."
+                )
+
         os.makedirs(root_directory_path, exist_ok=True)
 
         for class_name in self.classes:
