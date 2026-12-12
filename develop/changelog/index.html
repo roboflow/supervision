@@ -3759,6 +3759,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Datasets and metrics</strong>: <code>supervision.io.file.save_yaml_file</code> keeps the Python-specific tag of a NumPy <code>NaN</code> mapping key, such as <code>np.float32("nan")</code>, as <code>0.33.0</code> did, so distinct <code>NaN</code> keys load back as distinct keys with <code>yaml.unsafe_load</code>. Since <code>0.33.1</code> such keys were written as plain <code>.nan</code>, which a YAML loader reads as one shared <code>nan</code>, so loading kept only the last of their values. A file with such a key now needs an unsafe loader; <code>supervision.io.file.read_yaml_file</code> rejects it. (<a href="https://github.com/roboflow/supervision/pull/3258">#3258</a>)</p>
 </li>
 <li>
+<p><strong>Datasets and metrics</strong>: When exporting annotations, <code>sv.DetectionDataset.as_labelme</code> and <code>sv.DetectionDataset.as_coco</code> now raise <code>ValueError</code> before writing any files if non-empty detections lack <code>class_id</code>. (<a href="https://github.com/roboflow/supervision/pull/3266">#3266</a>)</p>
+</li>
+<li>
 <p><strong>Datasets and metrics</strong>: <code>sv.DetectionDataset.as_coco</code> now saves a mask that is a single horizontal or vertical run of pixels, such as a line one pixel thick or a single pixel, as RLE with <code>iscrowd=1</code> when <code>iscrowd</code> is not in <code>detections.data</code>, as it already does for masks with holes or several disconnected parts. Such a mask traces no polygon, so it was written as <code>"segmentation": []</code> with a <code>UserWarning</code>; <code>pycocotools</code> raised <code>IndexError</code> on that annotation, for example in <code>COCO.annToMask</code> and in <code>COCOeval</code> with <code>iouType="segm"</code>, and <code>sv.DetectionDataset.from_coco</code> did not restore its pixels. When <code>detections.data</code> holds <code>iscrowd=0</code>, such a mask is still written as <code>"segmentation": []</code>. (<a href="https://github.com/roboflow/supervision/pull/3240">#3240</a>)</p>
 </li>
 <li>
@@ -3903,7 +3906,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 12, 2026 10:47:24 UTC">December 12, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 12, 2026 13:59:03 UTC">December 12, 2026</span>
   </span>
 
     
@@ -3931,9 +3934,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/mahmoudsegni" class="md-author" title="@mahmoudsegni">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/57681167?v=4&size=72" alt="mahmoudsegni">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -3941,14 +3944,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/mahmoudsegni" class="md-author" title="@mahmoudsegni">
+          
+          <img src="https://avatars.githubusercontent.com/u/57681167?v=4&size=72" alt="mahmoudsegni">
+        </a>
+      
         <a href="https://github.com/varunbhandarii" class="md-author" title="@varunbhandarii">
           
           <img src="https://avatars.githubusercontent.com/u/97522441?v=4&size=72" alt="varunbhandarii">
-        </a>
-      
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
-          
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
       
