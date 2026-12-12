@@ -185,6 +185,12 @@ Create `sv.PolygonZone` with a polygon defining your region. Call `zone.trigger(
 
 Yes. Use `sv.LineZone` — define a start and end point. `zone.trigger(detections)` returns a tuple of two boolean arrays, `(crossed_in, crossed_out)`, indicating which detections crossed the line in each direction. `LineZone` requires `detections.tracker_id`; run a tracker first so the same object can be matched across frames.
 
+### Why do my line counts differ from the example video?
+
+If the totals are swapped, check the order of the endpoints. For a horizontal line drawn from left to right, a confirmed upward crossing increments `in_count`. Reversing the endpoints swaps the directions. The [LineZone example](../detection/tools/line_zone.md#supervision.detection.zones.line_zone.LineZone) shows both orientations with the same detections.
+
+If the total number of crossings differs, compare the tracker IDs on both sides of the line. A new ID starts a new history. With the default anchors, a box that straddles the line does not yet count as a crossing. To see which tracks counted on a frame, use the masks returned by `trigger` to index `detections.tracker_id`, for example `detections.tracker_id[crossed_in]`.
+
 ### Can I combine zone counting with tracking?
 
 Yes. You can pass tracker IDs from `ByteTrackTracker` (external `trackers` package; `sv.ByteTrack` was removed as of `supervision-0.31.0`) alongside your detections, but `sv.PolygonZone` still evaluates the zone on each frame and reports which objects are currently inside it. To count entries into the zone, read `zone.in_count` (`supervision>=0.32.0`) after calling `zone.trigger(detections)` on every frame; `zone.out_count` counts exits. Both need `detections.tracker_id`, and an object first seen inside has not entered. If you instead want every distinct object that was ever inside, including those first seen there, discard unconfirmed detections with `detections = detections[detections.tracker_id != -1]`, then call `mask = zone.trigger(detections)` and update a set from `detections.tracker_id[mask]`.
