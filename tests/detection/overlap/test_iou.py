@@ -1430,13 +1430,13 @@ class TestBitPackedMaskOverlap:
             pytest.param(0, 1, id="float-copies-do-not-fit-use-packed"),
         ],
     )
-    def test_packed_path_runs_only_when_float_copies_exceed_limit(
+    def test_small_masks_use_packed_only_when_float_copies_exceed_limit(
         self,
         memory_limit: int,
         expected_calls: int,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Bool masks take the packed path only when the float matmul would not fit."""
+        """Tiny masks use matrix multiplication when the memory budget permits."""
         rng = np.random.default_rng(1)
         masks = rng.random((4, 16, 16)) > 0.5
         calls = _record_packed_calls(monkeypatch)
@@ -1444,6 +1444,36 @@ class TestBitPackedMaskOverlap:
         mask_iou_batch(masks, masks.copy(), memory_limit=memory_limit)
 
         assert len(calls) == expected_calls
+
+    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    @pytest.mark.parametrize(
+        ("count", "expected_calls"),
+        [
+            pytest.param(3, [(3, 2)], id="small-batch-packed"),
+            pytest.param(33, [], id="large-batch-matmul"),
+        ],
+    )
+    def test_high_resolution_dispatch(
+        self,
+        count: int,
+        expected_calls: list[tuple[int, int]],
+        metric: OverlapMetric,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Only small batches of wide masks prefer packed words by default."""
+        masks = np.zeros((count, 512, 513), dtype=bool)
+        masks[0, -4:, -7:] = True
+        other = masks[:2].copy()
+        other[0, 0, 0] = True
+        other[1, ::2, ::3] = True
+        calls = _record_packed_calls(monkeypatch)
+
+        result = mask_iou_batch(masks, other, metric)
+
+        assert calls == expected_calls
+        np.testing.assert_array_equal(
+            result, iou._mask_iou_batch_split(masks, other, metric)
+        )
 
     @pytest.mark.parametrize(
         ("dtype_true", "dtype_detection"),
@@ -1474,6 +1504,22 @@ class TestBitPackedMaskOverlap:
         np.testing.assert_allclose(
             result, _naive_overlap(masks_true, masks_detection), rtol=1e-6
         )
+
+    def test_packed_batch_uses_array_shape(self) -> None:
+        """The physical batch dimension sets the overlap shape for array subclasses."""
+
+        class CustomLength(np.ndarray):
+            """Expose a logical length independent of the stored mask count."""
+
+            def __len__(self) -> int:
+                """Return a length that differs from the physical batch size."""
+                return 0
+
+        masks = np.ones((1, 256, 256), dtype=bool).view(CustomLength)
+
+        result = mask_iou_batch(masks, masks)
+
+        np.testing.assert_array_equal(result, [[1.0]])
 
     def test_packed_detection_below_limit_does_not_warn(
         self, recwarn: pytest.WarningsRecorder

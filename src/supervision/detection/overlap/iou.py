@@ -1396,7 +1396,9 @@ def _packed_mask_iou_batch(
     masks_true_area = _count_pixels(true_words).astype(count_dtype)
     # Words that are empty in the detections cannot add to any intersection; the
     # areas above were taken before they were dropped.
-    true_words = true_words[:, detection_columns]
+    if len(detection_columns) < true_words.shape[1]:
+        # Keep the word axis contiguous in the broadcast AND below.
+        true_words = np.take(true_words, detection_columns, axis=1)
 
     intersection_area = np.empty(
         (len(true_words), len(detection_words)), dtype=count_dtype
@@ -1564,8 +1566,9 @@ def _mask_iou_batch_packed(
     detection_area = _count_pixels(packed_words).astype(count_dtype)
     # Reduce the detections to their non-empty words once, not once per chunk.
     detection_columns = np.flatnonzero(packed_words.any(axis=0))
-    # `take` returns C order; fancy indexing would return F order and need a copy.
-    detection_words = np.take(packed_words, detection_columns, axis=1)
+    detection_words = packed_words
+    if len(detection_columns) < packed_words.shape[1]:
+        detection_words = np.take(packed_words, detection_columns, axis=1)
     # Self-overlap (NMS) compares one stack with itself: slice its packed words
     # instead of packing every chunk again.
     packed_true = packed_words if masks_true is masks_detection else None
@@ -1621,11 +1624,11 @@ def mask_iou_batch(
             case-insensitive name.
         memory_limit: Memory limit in MB, default is 1024 * 5 MB (5GB).
             Controls chunking of ``masks_true`` based on estimated working
-            buffers. Boolean masks whose float32 copies fit the limit use one
-            float matrix product. Boolean masks that do not fit it use
-            bit-packed counting on NumPy >= 2.0, which needs 16-32x less memory
-            and so warns only when the packed buffers alone exceed the limit;
-            other inputs chunk the float copies. A ``UserWarning`` is raised
+            buffers. Small batches of large boolean masks can use bit-packed
+            counting on NumPy >= 2.0 even when a float matrix product fits.
+            When float copies exceed the limit, boolean masks use bit-packed
+            counting on NumPy >= 2.0 and other inputs use chunked float copies.
+            A ``UserWarning`` is raised
             when detection buffers alone exceed the limit, as chunking cannot
             reduce peak memory below that floor. The output and a minimum
             one-row chunk may also exceed the limit. Ignored when both inputs
@@ -1661,11 +1664,11 @@ def mask_iou_batch(
     if isinstance(masks_true, CompactMask) and isinstance(masks_detection, CompactMask):
         return compact_mask_iou_batch(masks_true, masks_detection, overlap_metric)
 
-    # Materialise any CompactMask that was passed alongside a dense array.
-    if isinstance(masks_true, CompactMask):
-        masks_true = np.asarray(masks_true)
-    if isinstance(masks_detection, CompactMask):
-        masks_detection = np.asarray(masks_detection)
+    # Read the same underlying pixels for ndarray subclasses in all kernels.
+    # Preserve identity so self-overlap can reuse the encoding.
+    symmetric = masks_true is masks_detection
+    masks_true = np.asarray(masks_true)
+    masks_detection = masks_true if symmetric else np.asarray(masks_detection)
 
     if masks_true.ndim != 3 or masks_detection.ndim != 3:
         raise ValueError(
@@ -1693,9 +1696,11 @@ def mask_iou_batch(
     per_true_row = pixels * itemsize + 3 * masks_detection.shape[0] * 8
     float_fits = detection_bytes + masks_true.shape[0] * per_true_row <= limit_bytes
     # The float matmul is the faster kernel on a fast BLAS, so bit-packed counting
-    # is kept for the inputs where its 16-32x smaller working set matters: those
-    # whose float copies would not fit `memory_limit`.
-    if not float_fits and _use_packed(masks_true, masks_detection):
+    # normally pays off when the float copies exceed the budget. Small batches
+    # of large masks also benefit because converting the pixels dominates.
+    small_batch = max(len(masks_true), len(masks_detection)) <= 32
+    prefer_packed = not float_fits or (small_batch and pixels >= 256**2)
+    if prefer_packed and _use_packed(masks_true, masks_detection):
         return _mask_iou_batch_packed(
             masks_true, masks_detection, overlap_metric, memory_limit
         )
