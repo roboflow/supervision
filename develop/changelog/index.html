@@ -3714,6 +3714,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <ul>
 <li>
+<p><strong>Annotators</strong>: <code>sv.VertexLabelAnnotator</code> with <code>smart_position=True</code> now limits label pushes to the frame when the label fits, as <code>sv.LabelAnnotator</code> and <code>sv.RichLabelAnnotator</code> already do. A label's padded box larger than the frame cannot fit and is aligned to the left or top edge during a push. Before, overlapping vertex labels were spread apart without regard to the frame, so a push could move a label off the image, where it is not drawn at all: for five key points at <code>y = 150</code>, <code>x = 250</code> to <code>258</code>, on a 300x300 frame, the label of the key point at <code>x = 256</code> was pushed to <code>x = 304</code> to <code>334</code> and disappeared. Labels whose boxes stay within the frame are placed as before; a label that already crosses a frame edge can be pulled back inside. (<a href="https://github.com/roboflow/supervision/pull/3263">#3263</a>)</p>
+</li>
+<li>
 <p><strong>Video and utilities</strong>: <code>sv.FPSMonitor</code> now times frames with <code>time.perf_counter</code> instead of <code>time.monotonic</code>. On Windows before Python 3.13, <code>time.monotonic</code> only advances every 15.6 ms, so some frames processed faster than that were timed as taking no time at all: a steady 500 FPS loop read <code>0.0</code> or <code>62.5</code> FPS with <code>sample_size=2</code>, and jumped between about 470 and 630 FPS with the default <code>sample_size=30</code>. It now reads close to 500 FPS. On other platforms, and on Windows with Python 3.13 or later, both clocks are equally fine-grained, so rates are unchanged. (<a href="https://github.com/roboflow/supervision/pull/3253">#3253</a>)</p>
 </li>
 <li>
@@ -3900,7 +3903,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 12, 2026 10:36:43 UTC">December 12, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 12, 2026 10:47:24 UTC">December 12, 2026</span>
   </span>
 
     
@@ -3928,9 +3931,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/varunbhandarii" class="md-author" title="@varunbhandarii">
+        <a href="https://github.com/mahmoudsegni" class="md-author" title="@mahmoudsegni">
           
-          <img src="https://avatars.githubusercontent.com/u/97522441?v=4&size=72" alt="varunbhandarii">
+          <img src="https://avatars.githubusercontent.com/u/57681167?v=4&size=72" alt="mahmoudsegni">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -3938,21 +3941,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/varunbhandarii" class="md-author" title="@varunbhandarii">
+          
+          <img src="https://avatars.githubusercontent.com/u/97522441?v=4&size=72" alt="varunbhandarii">
+        </a>
+      
         <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
           <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
-        </a>
-      
-        <a href="https://github.com/prabaljainn" class="md-author" title="@prabaljainn">
-          
-          <img src="https://avatars.githubusercontent.com/u/62801988?v=4&size=72" alt="prabaljainn">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog.md" class="md-author md-author--more">
-            +20
+            +21
           </a>
         
       
