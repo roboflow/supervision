@@ -704,13 +704,25 @@ class TestMoveMasksIntegerOffsets:
             np.array([[2, 2], [3, 2]]),
             DoesNotRaise(),
         ),  # two masks
+        pytest.param(
+            CompactMask(
+                rles=[np.array([0, 4], dtype=np.int32)],
+                crop_shapes=np.array([[1, 2]], dtype=np.int32),
+                offsets=np.array([[0, 0]], dtype=np.int32),
+                image_shape=(1, 2),
+            ),
+            np.array([[1, 0]]),
+            DoesNotRaise(),
+            id="compact-runs-past-crop-ignored",
+        ),
     ],
 )
 def test_calculate_masks_centroids(
-    masks: np.ndarray,
+    masks: np.ndarray | CompactMask,
     expected_result: np.ndarray,
     exception: AbstractContextManager[object],
 ) -> None:
+    """Each mask yields the integer (x, y) centroid of its in-bounds foreground."""
     with exception:
         result = calculate_masks_centroids(masks=masks)
         assert np.array_equal(result, expected_result)

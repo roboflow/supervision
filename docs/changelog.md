@@ -15,6 +15,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
+- **Masks and key points**: `calculate_masks_centroids` computes `CompactMask` centroids from RLE intervals without decoding dense crops, reducing temporary memory for sparse masks. ([#3201](https://github.com/roboflow/supervision/pull/3201))
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 - **Annotators**: `sv.VertexLabelAnnotator` with `smart_position=True` now limits label pushes to the frame when the label fits, as `sv.LabelAnnotator` and `sv.RichLabelAnnotator` already do. A label's padded box larger than the frame cannot fit and is aligned to the left or top edge during a push. Before, overlapping vertex labels were spread apart without regard to the frame, so a push could move a label off the image, where it is not drawn at all: for five key points at `y = 150`, `x = 250` to `258`, on a 300x300 frame, the label of the key point at `x = 256` was pushed to `x = 304` to `334` and disappeared. Labels whose boxes stay within the frame are placed as before; a label that already crosses a frame edge can be pulled back inside. ([#3263](https://github.com/roboflow/supervision/pull/3263))

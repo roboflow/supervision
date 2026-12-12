@@ -441,25 +441,39 @@ vertical_indices, horizontal_indices = np.indices((height, width)) + 0.5
 # reads all N x H x W values
 ```
 
-Compact: per-crop loop decodes only the bounding-box region and computes centroids within that crop:
+Compact: a per-mask loop reads each RLE without decoding the crop. `_rle_to_column_intervals` splits the foreground runs at column boundaries into crop-local `(x, y_start, y_stop)` intervals. The centroid is the length-weighted mean of the pixel centres (the weighted sum divided by the mask area inside the crop), plus the crop offset:
 
 ```python
 # detection/shapes/masks.py — compact centroid path
-crop = masks.crop(i)
-crop_h, crop_w = crop.shape
-x1 = int(masks.offsets[i, 0])
-y1 = int(masks.offsets[i, 1])
-# ...
-crop_rows, crop_cols = np.indices((crop_h, crop_w))
-cx = float(np.sum((crop_cols + 0.5)[crop])) / total + x1
-cy = float(np.sum((crop_rows + 0.5)[crop])) / total + y1
+for i in range(n):
+    intervals = _rle_to_column_intervals(
+        masks._rles[i],
+        int(masks._crop_shapes[i, 0]),
+        np.zeros(2, dtype=np.int32),
+    )
+    # Directly constructed RLEs can run past the crop. Drop those columns,
+    # as decoding does; interval columns are sorted, so one slice suffices.
+    crop_width = masks._crop_shapes[i, 1]
+    intervals = intervals[: np.searchsorted(intervals[:, 0], crop_width)]
+    x, y_start, y_stop = intervals.astype(np.float64).T
+    lengths = y_stop - y_start
+    total = lengths.sum()
+    if total == 0:
+        continue
+
+    # Each interval covers full pixels: x centers are x + 0.5 and the mean
+    # y center is the midpoint of the inclusive-start/exclusive-stop span.
+    # Local floating-point moments avoid offset rounding and int64 overflow.
+    cx = np.sum((x + 0.5) * lengths, dtype=np.float64) / total
+    cy = np.sum((y_start + y_stop) * lengths / 2, dtype=np.float64) / total
+    centroids[i] = np.array([cx, cy]) + masks.offsets[i]
 ```
 
 At FHD-200-50%-v600, dense centroids takes 335.90 ms; compact takes 33.39 ms — a **10x speedup**. At SAT-200-20%-v128 the speedup reaches **938x** because the dense path must allocate and scan a 13.4 GB array.
 
 | Factor                                    | Reduction           |
 | ----------------------------------------- | ------------------- |
-| Crop area vs full frame (per mask)        | fill-dependent      |
+| Runs + columns crossed vs full frame area | shape-dependent     |
 | No global `np.indices((H, W))` allocation | saves large float64 |
 | **Measured range**                        | **5.8x – 2 558x**   |
 
