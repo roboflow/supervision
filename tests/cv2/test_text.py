@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 
-from supervision._cv2._text import _get_text_size, _put_text
+from supervision._cv2 import _text
+from supervision._cv2._text import _get_text_size, _label_frame, _put_text
 from supervision._cv2.constants import (
     _FONT_HERSHEY_COMPLEX,
     _FONT_HERSHEY_COMPLEX_SMALL,
@@ -434,3 +437,45 @@ with matplotlib.rc_context({"font.weight": "bold"}):
         )
 
         assert completed.returncode == 0, completed.stderr
+
+
+def test_repeated_text_respects_clip_color_and_frame_lifetime() -> None:
+    """Reuse a line within one call and render it again in the next frame."""
+    original = np.zeros((80, 120, 3), dtype=np.uint8)
+    expected = original.copy()
+    actual = original.copy()
+    points = [((-4, 30), (255, 0, 0)), ((85, 73), (0, 150, 30))]
+    for point, color in points:
+        _put_text(expected, "person", point, 0, 0.8, color)
+
+    with patch.object(_text, "_render_line", wraps=_text._render_line) as render:
+        with _label_frame():
+            for point, color in points:
+                _put_text(actual, "person", point, 0, 0.8, color)
+        with _label_frame():
+            _put_text(original, "person", points[0][0], 0, 0.8, points[0][1])
+
+    assert render.call_count == 2
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_text_size_reuse_and_nonstandard_thickness() -> None:
+    """Reuse ordinary size lookups while accepting unhashable integer subclasses."""
+
+    class Thickness(int):
+        """Forbid hashing a value accepted by the uncached text path."""
+
+        def __hash__(self) -> int:
+            """Raise if code tries to use this value as a key."""
+            raise TypeError("not hashable")
+
+    expected = _get_text_size("person", 0, 0.8, 1)
+
+    with _label_frame():
+        first = _get_text_size("person", 0, 0.8, 1)
+        second = _get_text_size("person", 0, 0.8, 1)
+        special = _get_text_size("person", 0, 0.8, Thickness(1))
+
+    assert first is second
+    assert special == expected
+    assert first == expected

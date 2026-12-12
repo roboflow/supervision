@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw, ImageFont, features
 from scipy.interpolate import splev, splprep
 
 from supervision import _cv2 as cv2
+from supervision._cv2._text import _label_frame
 from supervision.annotators.base import BaseAnnotator
 from supervision.annotators.utils import (
     _DETECTION_COLOR_HELPER_DEPRECATION,
@@ -1963,6 +1964,7 @@ class LabelAnnotator(_BaseLabelAnnotator):
         )
 
     @_ensure_cv2_image_for_numpy_writes
+    @_label_frame()
     def annotate(
         self,
         scene: ImageType,
