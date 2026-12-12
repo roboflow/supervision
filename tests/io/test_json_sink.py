@@ -753,6 +753,14 @@ class _OverflowingLengthList(list[Any]):
         return sys.maxsize + 1
 
 
+class _LongerLengthList(list[Any]):
+    """Report one more item than the iterator yields."""
+
+    def __len__(self) -> int:
+        """Return a nonmatching length for a matching iterator."""
+        return super().__len__() + 1
+
+
 class _LengthCursorList(list[Any]):
     """A list whose length and iteration share one cursor that never restarts."""
 
@@ -809,6 +817,12 @@ def _reused_buffer_held_twice_in_object_array() -> np.ndarray:
     held = np.empty(2, dtype=object)
     held[0] = held[1] = _ReusedBufferList([1, 2])
     return held
+
+
+def _reused_buffer_with_shared_list() -> _ReusedBufferList:
+    """Yield a shared list before and after a different list in one buffer."""
+    shared = _OneShotList([1])
+    return _ReusedBufferList([shared, _OneShotList([2]), shared])
 
 
 class TestJSONSinkListSubclasses:
@@ -917,6 +931,11 @@ class TestJSONSinkListSubclasses:
                 [[{"value": 1}, {"value": 2}]] * 2,
                 id="in-object-array",
             ),
+            pytest.param(
+                _reused_buffer_with_shared_list,
+                [{"value": [1]}, {"value": [2]}, {"value": [1]}],
+                id="in-changing-buffer",
+            ),
         ],
     )
     def test_writes_list_subclass_held_twice(
@@ -953,15 +972,18 @@ class TestJSONSinkListSubclasses:
         assert _load_strict(file_name)[0]["v"] == [[x] for x in range(8)]
 
     @pytest.mark.parametrize(
-        "list_type",
+        ("list_type", "values"),
         [
-            pytest.param(_SharedCursorList, id="shared-cursor"),
-            pytest.param(_OneShotList, id="one-shot"),
-            pytest.param(_OverflowingLengthList, id="length-overflows"),
+            pytest.param(_SharedCursorList, [1, 2, 3], id="shared-cursor"),
+            pytest.param(_OneShotList, [1, 2, 3], id="one-shot"),
+            pytest.param(_OverflowingLengthList, [1, 2, 3], id="length-overflows"),
+            pytest.param(_OverflowingLengthList, [1, 2], id="overflow-matching-items"),
+            pytest.param(_LongerLengthList, [1, 2], id="longer-than-iterator"),
+            pytest.param(_LengthCursorList, [1, 2, 3], id="length-advances-cursor"),
         ],
     )
     def test_append_broadcasts_list_to_every_row(
-        self, tmp_path: Path, list_type: type[list[int]]
+        self, tmp_path: Path, list_type: type[list[int]], values: list[int]
     ) -> None:
         """A list broadcast to several detections is written whole in every row."""
         file_name = str(tmp_path / "output.json")
@@ -970,9 +992,41 @@ class TestJSONSinkListSubclasses:
         )
 
         with sv.JSONSink(file_name) as sink:
-            sink.append(detections, custom_data={"v": list_type([1, 2, 3])})
+            sink.append(detections, custom_data={"v": list_type(values)})
 
-        assert [row["v"] for row in _load_strict(file_name)] == [[1, 2, 3]] * 2
+        assert [row["v"] for row in _load_strict(file_name)] == [values] * 2
+
+    @pytest.mark.parametrize("count", [1, 2])
+    def test_append_preserves_object_fields_in_structured_arrays(
+        self, tmp_path: Path, count: int
+    ) -> None:
+        """Sliced records and broadcast arrays keep each yielded buffer state."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.zeros((count, 4)))
+        records = np.empty(1, dtype=[("label", "i4"), ("items", object)])
+        records["label"][0] = 7
+        records["items"][0] = _ReusedBufferList([1, 2, 3])
+        record = [7, [{"value": 1}, {"value": 2}, {"value": 3}]]
+        expected = [record] if count == 1 else [[record], [record]]
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"v": records})
+
+        assert [row["v"] for row in _load_strict(file_name)] == expected
+
+    def test_append_shares_broadcast_snapshot_across_rows(self, tmp_path: Path) -> None:
+        """All rows retain one isolated copy of the broadcast parent list."""
+        file_name = str(tmp_path / "output.json")
+        detections = _many_detections()
+        parent = [_OneShotList([1, 2, 3])]
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"v": parent})
+            parent.clear()
+
+        assert len({id(row["v"]) for row in sink.data}) == 1
+        values = [row["v"] for row in _load_strict(file_name)]
+        assert values == [[[1, 2, 3]]] * len(detections)
 
     def test_writes_one_shot_list_shared_by_buffered_rows(self, tmp_path: Path) -> None:
         """A one-shot list held by two buffered rows is written whole in both."""

@@ -1299,14 +1299,14 @@ def _remove_label_before_open(monkeypatch: pytest.MonkeyPatch, labels: Path) -> 
 
 
 def _retarget_label_after_read(
-    monkeypatch: pytest.MonkeyPatch, label: Path, target: Path
+    monkeypatch: pytest.MonkeyPatch, label: Path, target: Path, after_read: Path
 ) -> None:
-    """Point the `label` link at `target` right after the YOLO loader reads it."""
+    """Retarget a label after the loader reads the specified file."""
 
     def read_then_retarget(file_path: str) -> tuple[list[str], tuple[int, int] | None]:
-        """Read the label file, then retarget `label` if it was the file read."""
+        """Change the link at the chosen point in the load."""
         lines_and_identity = _read_label_file(file_path)
-        if Path(file_path) == label:
+        if Path(file_path) == after_read:
             label.unlink()
             label.symlink_to(target)
         return lines_and_identity
@@ -1516,10 +1516,22 @@ class TestSharedYoloLabels:
         )
 
     @pytest.mark.parametrize(
-        ("retargeted_stem", "expected_message"),
+        ("retargeted_stem", "after_read", "expected_messages"),
         [
-            pytest.param("a", r"b\.txt.*b\.jpg.*c\.jpg", id="first-link-retargeted"),
-            pytest.param("b", r"a\.txt.*a\.jpg.*c\.jpg", id="second-link-retargeted"),
+            pytest.param("a", "a", [r"b\.txt.*b\.jpg.*c\.jpg"], id="first-link"),
+            pytest.param("b", "b", [r"a\.txt.*a\.jpg.*c\.jpg"], id="second-link"),
+            pytest.param(
+                "a",
+                "c",
+                [r"a\.txt.*a\.jpg.*b\.jpg", r"b\.txt.*b\.jpg.*c\.jpg"],
+                id="first-link-after-first-warning",
+            ),
+            pytest.param(
+                "b",
+                "c",
+                [r"a\.txt.*a\.jpg.*b\.jpg", r"a\.txt.*a\.jpg.*c\.jpg"],
+                id="second-link-after-first-warning",
+            ),
         ],
     )
     def test_warns_for_remaining_aliases_after_link_is_retargeted(
@@ -1528,7 +1540,8 @@ class TestSharedYoloLabels:
         monkeypatch: pytest.MonkeyPatch,
         recwarn: pytest.WarningsRecorder,
         retargeted_stem: str,
-        expected_message: str,
+        after_read: str,
+        expected_messages: list[str],
     ) -> None:
         """Warn for the links that still share a label after one is retargeted."""
         _write_labelled_images(
@@ -1544,13 +1557,19 @@ class TestSharedYoloLabels:
         except (NotImplementedError, OSError) as error:
             pytest.skip(f"symlinks are unavailable: {error}")
         _retarget_label_after_read(
-            monkeypatch, labels / f"{retargeted_stem}.txt", other
+            monkeypatch=monkeypatch,
+            label=labels / f"{retargeted_stem}.txt",
+            target=other,
+            after_read=labels / f"{after_read}.txt",
         )
 
         _load_labelled_images(tmp_path)
 
-        assert len(recwarn) == 1
-        assert re.search(expected_message, str(recwarn[0].message))
+        assert len(recwarn) == len(expected_messages)
+        assert all(
+            re.search(pattern, str(warning.message))
+            for pattern, warning in zip(expected_messages, recwarn, strict=True)
+        )
 
     @pytest.mark.parametrize(
         "write_label",

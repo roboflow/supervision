@@ -22,10 +22,8 @@ _RESERVED_FIELDS = frozenset(
     ("x_min", "y_min", "x_max", "y_max", "class_id", "confidence", "tracker_id")
 )
 
-#: Each ``list`` or ``tuple`` subclass already iterated in one walk of row data,
-#: with the plain list made of it, keyed by its ``id``. Holding the subclass keeps
-#: its ``id`` from passing to another object while the walk runs.
-_SnapshotCache: TypeAlias = dict[int, tuple[Any, list[Any]]]
+#: Keep each source alongside its snapshot so its id cannot be reused mid-walk.
+_SnapshotCache: TypeAlias = dict[int, tuple[Any, Any]]
 
 
 def _slice_value(value: Any, i: int, n: int) -> Any:
@@ -337,7 +335,9 @@ class JSONSink:
         return value if replaced is None else replaced
 
     @staticmethod
-    def _snapshot_sequences(value: Any, snapshots: _SnapshotCache) -> Any:
+    def _snapshot_sequences(
+        value: Any, snapshots: _SnapshotCache, parents: _SnapshotCache | None = None
+    ) -> Any:
         """Return ``value`` with every ``list`` or ``tuple`` subclass in it as a list.
 
         A subclass may share one iterator, iterate only once, reuse one buffer for
@@ -357,6 +357,8 @@ class JSONSink:
             snapshots: Subclasses already iterated in this walk, with the plain
                 lists made of them, so a subclass reached again is not iterated
                 again.
+            parents: Rebuilt containers shared by rows in one append. Omitted
+                inside iterators whose buffers may change between yields.
 
         Returns:
             ``value`` itself when it holds no subclass, otherwise a copy with each
@@ -375,39 +377,47 @@ class JSONSink:
 
             ```
         """
+        if not isinstance(value, (dict, list, tuple, np.ndarray, np.void)):
+            return value
+        subclass = isinstance(value, (list, tuple)) and type(value) not in (list, tuple)
+        cache = snapshots if subclass else parents
+        if cache is not None and (cached := cache.get(id(value))) is not None:
+            return cached[1]
+
         if isinstance(value, dict):
-            copied = {
-                key: JSONSink._snapshot_sequences(item, snapshots)
+            copied: Any = {
+                key: JSONSink._snapshot_sequences(item, snapshots, parents)
                 for key, item in value.items()
             }
-            unchanged = all(map(operator.is_, copied.values(), value.values()))
-            return value if unchanged else copied
-        if isinstance(value, np.ndarray) and value.dtype.kind == "O":
-            # `tolist` returns the stored objects themselves, so a subclass in the
-            # array is snapshotted here instead of being rebuilt by `deepcopy`.
+            if all(map(operator.is_, copied.values(), value.values())):
+                return value
+        elif isinstance(value, (np.ndarray, np.void)):
+            # Slicing a structured array can leave a single record in a row.
+            if not value.dtype.hasobject:
+                return value
             converted = value.tolist()
-            copied = JSONSink._snapshot_sequences(converted, snapshots)
-            return value if copied is converted else copied
-        if not isinstance(value, (list, tuple)):
-            return value
-        if type(value) in (list, tuple):
-            items = [JSONSink._snapshot_sequences(item, snapshots) for item in value]
-            return value if all(map(operator.is_, items, value)) else items
-        cached = snapshots.get(id(value))
-        if cached is None:
+            copied = JSONSink._snapshot_sequences(converted, snapshots, parents)
+            if copied is converted:
+                return value
+        elif not subclass:
+            copied = [
+                JSONSink._snapshot_sequences(item, snapshots, parents) for item in value
+            ]
+            if all(map(operator.is_, copied, value)):
+                return value
+        else:
             # A comprehension, unlike `list(value)`, never asks the subclass for its
             # `__len__`, which may raise or advance that iterator. Each item gets
             # its own `deepcopy` memo, as an iterator may yield one buffer again in
             # a new state, while `snapshots` is shared, so a subclass held twice is
             # iterated once.
-            snapshot = [
+            copied = [
                 deepcopy(JSONSink._snapshot_sequences(item, snapshots))
                 for item in value
             ]
-            # A yielded subclass may be freed once its snapshot is made; holding it
-            # keeps its `id` from matching a later subclass.
-            cached = snapshots[id(value)] = (value, snapshot)
-        return cached[1]
+        if cache is not None:
+            cache[id(value)] = (value, copied)
+        return copied
 
     @staticmethod
     def _json_key(key: Any) -> Any:
@@ -484,6 +494,15 @@ class JSONSink:
         Raises:
             ValueError: If additional data uses a built-in detection field name.
         """
+        return JSONSink._parse_rows(detections, custom_data, snapshots=None)
+
+    @staticmethod
+    def _parse_rows(
+        detections: Detections,
+        custom_data: dict[str, Any] | None,
+        snapshots: _SnapshotCache | None,
+    ) -> list[dict[str, Any]]:
+        """Build rows, capturing single-pass fields before slicing for append."""
         _extra_field_names(
             detections,
             custom_data,
@@ -493,6 +512,29 @@ class JSONSink:
 
         parsed_rows = []
         n = len(detections.xyxy)
+        if not n:
+            return []
+        fields = {**getattr(detections, "data", {}), **(custom_data or {})}
+        if snapshots is not None:
+            columns: dict[int, list[Any]] = {}
+            for key, value in fields.items():
+                if not isinstance(value, (list, tuple)) or type(value) in (list, tuple):
+                    continue
+                if id(value) in columns:
+                    fields[key] = columns[id(value)]
+                    continue
+                # Measuring a subclass can exhaust its iterator. After capture a
+                # shared cursor reports zero, so use the captured count in that case.
+                items = JSONSink._snapshot_sequences(value, snapshots)
+                if len(items) == n:
+                    try:
+                        length = len(value) or len(items)
+                    except OverflowError:
+                        length = None
+                    if length != n:
+                        items = [items] * n
+                fields[key] = columns[id(value)] = items
+
         for i in range(n):
             row = {
                 "x_min": float(detections.xyxy[i][0]),
@@ -510,13 +552,8 @@ class JSONSink:
                 else int(detections.tracker_id[i]),
             }
 
-            if hasattr(detections, "data"):
-                for key, value in detections.data.items():
-                    row[key] = _slice_value(value, i, n)
-
-            if custom_data:
-                for key, value in custom_data.items():
-                    row[key] = _slice_value(value, i, n)
+            for key, value in fields.items():
+                row[key] = _slice_value(value, i, n)
 
             parsed_rows.append(row)
         return parsed_rows
@@ -548,5 +585,7 @@ class JSONSink:
                 The batch is rejected before any buffered rows are changed,
                 including when the batch contains no detections.
         """
-        parsed_rows = JSONSink.parse_detection_data(detections, custom_data)
-        self.data.extend(deepcopy(JSONSink._snapshot_sequences(parsed_rows, {})))
+        snapshots: _SnapshotCache = {}
+        parsed_rows = JSONSink._parse_rows(detections, custom_data, snapshots)
+        rows = JSONSink._snapshot_sequences(parsed_rows, snapshots, parents={})
+        self.data.extend(deepcopy(rows))

@@ -1,7 +1,9 @@
 """Tests for video metadata and frame-rate estimation."""
 
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import MagicMock, patch
 
 import av
@@ -163,13 +165,38 @@ class TestVideoInfoFrameRate:
 
         assert (None if timing is None else timing[1]) == expected
 
-    def test_packet_timing_skips_other_containers(self, tmp_path: Path) -> None:
-        """Containers other than the requested formats are not demuxed."""
+    def test_short_mp4_skips_packet_scan(self, tmp_path: Path) -> None:
+        """A short MP4 keeps its metadata without scanning video packets."""
         video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
 
-        timing = _packet_timing(video_path, container_formats=frozenset({"webm"}))
+        with _mock_packet_scan() as scan:
+            video_info = VideoInfo.from_video_path(video_path)
 
-        assert timing is None
+        scan.assert_not_called()
+        assert (video_info.fps, video_info.total_frames) == (25.0, 10)
+
+    @pytest.mark.parametrize(
+        "timestamps",
+        [
+            pytest.param([0, 40, None, 120, 160], id="untimed-packet"),
+            pytest.param(range(0, 65 * 40, 40), id="scan-truncated-at-cap"),
+        ],
+    )
+    def test_incomplete_packet_scan_keeps_metadata(
+        self, tmp_path: Path, timestamps: Sequence[int | None]
+    ) -> None:
+        """An incomplete scan cannot replace the reported count or rate."""
+        video_path = _write_constant_rate_video(tmp_path / "short.mkv", frames=5)
+        with _mock_packet_scan() as scan:
+            scan.return_value = [
+                MagicMock(spec=av.Packet, size=1, pts=pts, duration=40)
+                for pts in timestamps
+            ]
+
+            video_info = VideoInfo.from_video_path(video_path)
+
+        scan.assert_called_once()
+        assert (video_info.fps, video_info.total_frames) == (25.0, 5)
 
     def test_packet_timing_counts_delayed_frames(self, tmp_path: Path) -> None:
         """Packets stored out of display order by B-frames are counted in time order."""
@@ -186,7 +213,6 @@ class TestVideoInfoFrameRate:
     @pytest.mark.parametrize(
         ("file_name", "packet_timing"),
         [
-            pytest.param("short.mp4", {}, id="mp4-not-scanned"),
             pytest.param("short.mkv", {}, id="matroska-count-matches"),
             pytest.param(
                 "short.mkv",
@@ -292,6 +318,23 @@ class TestVideoInfoFrameRate:
         VideoInfo.from_video_path(dummy_video_path)
 
         measure_fps.assert_not_called()
+
+
+@contextmanager
+def _mock_packet_scan() -> Iterator[MagicMock]:
+    """Intercept explicit packet scans while preserving PyAV metadata decoding."""
+    open_video = av.open
+    scan = MagicMock(spec=av.container.InputContainer.demux)
+
+    def watch_demux(path: str, mode: Literal["r"] = "r") -> MagicMock:
+        """Delegate decoding to the real container and intercept direct demux calls."""
+        source = open_video(path, mode=mode)
+        return MagicMock(
+            wraps=source, format=source.format, streams=source.streams, demux=scan
+        )
+
+    with patch("av.open", side_effect=watch_demux, autospec=True):
+        yield scan
 
 
 def _write_constant_rate_video(path: Path, frames: int, max_b_frames: int = 0) -> str:

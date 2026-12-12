@@ -785,16 +785,32 @@ class _ReadOncePrediction(Mapping[str, Any]):
         ```
     """
 
+    _MISSING = object()
+
     def __init__(self, prediction: Mapping[str, Any]) -> None:
         """Wrap `prediction` without reading any of its values."""
         self._prediction = prediction
         self._values: dict[str, Any] = {}
 
     def __getitem__(self, key: str) -> Any:
-        """Return the value of `key`, reading it from the source on first lookup."""
+        """Read a required field once and preserve missing-key errors."""
         if key not in self._values:
-            self._values[key] = self._prediction[key]
-        return self._values[key]
+            try:
+                self._values[key] = self._prediction[key]
+            except KeyError:
+                self._values[key] = self._MISSING
+                raise
+        value = self._values[key]
+        if value is self._MISSING:
+            raise KeyError(key)
+        return value
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """Cache optional fields without triggering a default factory on a miss."""
+        if key not in self._values:
+            self._values[key] = self._prediction.get(key, self._MISSING)
+        value = self._values[key]
+        return default if value is self._MISSING else value
 
     def __iter__(self) -> Iterator[str]:
         """Iterate the source's keys, which only a fallback copy needs."""

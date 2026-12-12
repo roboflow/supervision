@@ -33,11 +33,26 @@ def as_array_unless_ragged(value: Any) -> Any:
             return value
 
 
+def _data_values_equal(a: Any, b: Any) -> bool:
+    """Compare dense values as arrays and ragged lists one row at a time."""
+    if isinstance(a, list):
+        a = as_array_unless_ragged(a)
+    if isinstance(b, list):
+        b = as_array_unless_ragged(b)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(
+            _data_values_equal(x, y) for x, y in zip(a, b, strict=True)
+        )
+    if isinstance(a, list) or isinstance(b, list):
+        return False
+    return bool(np.array_equal(a, b))
+
+
 def is_data_equal(
     data_a: _DetectionDataType,
     data_b: _DetectionDataType,
 ) -> bool:
-    """Compares the data payloads of two Detections instances.
+    """Compare per-object data for detections or key points.
 
     Args:
         data_a, data_b: The data payloads of the instances.
@@ -45,8 +60,8 @@ def is_data_equal(
     Returns:
         True if the data payloads are equal, False otherwise.
     """
-    return set(data_a.keys()) == set(data_b.keys()) and all(
-        np.array_equal(data_a[key], data_b[key]) for key in data_a
+    return data_a.keys() == data_b.keys() and all(
+        _data_values_equal(data_a[key], data_b[key]) for key in data_a
     )
 
 

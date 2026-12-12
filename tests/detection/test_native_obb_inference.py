@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from decimal import Decimal
+from fractions import Fraction
 from typing import Any, NoReturn
 
 import numpy as np
@@ -136,14 +138,18 @@ class _DriftingPrediction(Mapping[str, Any]):
 
 
 class _LookupOnlyPrediction(Mapping[str, Any]):
-    """Represent a prediction that answers key lookups but refuses iteration."""
+    """Represent a prediction that refuses iteration and repeated lookups."""
 
     def __init__(self, prediction: dict[str, Any]) -> None:
         """Wrap a prediction whose keys can only be looked up."""
         self._prediction = prediction
+        self._reads: set[str] = set()
 
     def __getitem__(self, key: str) -> Any:
-        """Return the wrapped prediction's value for ``key``."""
+        """Allow one lookup per key, including absent optional fields."""
+        if key in self._reads:
+            raise AssertionError(f"Repeated lookup of {key!r}")
+        self._reads.add(key)
         return self._prediction[key]
 
     def __iter__(self) -> NoReturn:
@@ -773,7 +779,7 @@ class TestNativeOBBInference:
         "prediction_type",
         [
             pytest.param(_DriftingPrediction, id="value-changing-between-reads"),
-            pytest.param(_LookupOnlyPrediction, id="prediction-refusing-iteration"),
+            pytest.param(_LookupOnlyPrediction, id="single-lookup-without-iteration"),
         ],
     )
     def test_reads_each_prediction_once(
@@ -1004,6 +1010,19 @@ class TestNativeOBBInference:
         assert len(detections) == row_count
         assert detections.tracker_id is None
         assert caplog.text.count("Partial tracker_id") == partial_logs
+
+    def test_missing_tracker_id_does_not_invoke_default_factory(self) -> None:
+        """A missing tracker ID stays absent in the input and drops batch tracking."""
+        response = _response()
+        rows = response["predictions"]
+        rows[0]["tracker_id"] = 3
+        untracked = defaultdict(int, rows[1])
+        rows[1] = untracked
+
+        detections = sv.Detections.from_inference(response)
+
+        assert "tracker_id" not in untracked
+        assert detections.tracker_id is None
 
     @pytest.mark.parametrize(
         "predictions",
@@ -1351,6 +1370,28 @@ class TestNativeOBBInference:
                 id="fractional-rle-counts-mixed-with-decimal",
             ),
             pytest.param(
+                {"rle": {"size": [79, 101], "counts": [Decimal("100.1"), 50, 7829]}},
+                id="fractional-decimal-count",
+            ),
+            pytest.param(
+                {"rle": {"size": [79, 101], "counts": [100, Fraction(101, 2), 7829]}},
+                id="fractional-fraction-count",
+            ),
+            pytest.param(
+                {
+                    "rle": {"size": [79, 101], "counts": [100.9, 50, 7829]},
+                    "points": _TRIANGLE,
+                },
+                id="fractional-rle-with-valid-polygon",
+            ),
+            pytest.param(
+                {
+                    "rle_mask": {"size": [2, 2], "counts": [0.5, 4]},
+                    "points": _TRIANGLE,
+                },
+                id="fractional-resized-rle-mask-with-valid-polygon",
+            ),
+            pytest.param(
                 {"rle": {"size": [79, 101], "counts": [100.9, 50.9, "7829"]}},
                 id="fractional-rle-counts-mixed-with-text",
             ),
@@ -1363,8 +1404,7 @@ class TestNativeOBBInference:
         compact_masks: bool,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """A mask that the integer cast would distort loads box-only with a warning, in
-        a fallback or an ordinary response."""
+        """A lossy integer cast triggers a box-only warning in either parser."""
         response = _response()
         response["task_type"] = task_type
         response["predictions"] = response["predictions"][:1]
@@ -1379,7 +1419,49 @@ class TestNativeOBBInference:
 
         np.testing.assert_array_equal(detections.xyxy, [[34, 20, 46, 40]])
         assert detections.mask is None
-        assert caplog.records
+        assert "falling back to box-only detection" in caplog.text
+
+    @pytest.mark.parametrize("compact_masks", [False, True])
+    def test_vertex_beyond_float_range_drops_batch_masks(
+        self,
+        native_response_with_boxes: dict[str, Any],
+        compact_masks: bool,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A vertex too large for float64 drops all masks and keeps both boxes."""
+        response = native_response_with_boxes
+        response["task_type"] = "object-detection"
+        first, second = response["predictions"]
+        first["points"] = _TRIANGLE
+        second["points"] = [*_TRIANGLE[:2], {"x": 10**400, "y": 35}]
+
+        with caplog.at_level(
+            "WARNING", logger="supervision.detection.inference.adapters"
+        ):
+            detections = sv.Detections.from_inference(
+                response, compact_masks=compact_masks
+            )
+
+        np.testing.assert_array_equal(
+            detections.xyxy, [[40, 35, 60, 45], [26, 18, 34, 22]]
+        )
+        assert detections.mask is None
+        assert "vertex outside the int32 range" in caplog.text
+
+    @pytest.mark.parametrize("compact_masks", [False, True])
+    def test_oversized_vertex_does_not_hide_nonfinite_coordinate(
+        self, native_response_with_boxes: dict[str, Any], compact_masks: bool
+    ) -> None:
+        """A nonfinite vertex still raises when another coordinate overflows."""
+        response = native_response_with_boxes
+        response["task_type"] = "object-detection"
+        response["predictions"][0]["points"] = [
+            *_TRIANGLE[:2],
+            {"x": 10**400, "y": math.nan},
+        ]
+
+        with pytest.raises(ValueError, match="vertex that is not a finite number"):
+            sv.Detections.from_inference(response, compact_masks=compact_masks)
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
