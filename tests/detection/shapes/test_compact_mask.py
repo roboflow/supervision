@@ -1284,6 +1284,38 @@ class TestCalculateMasksCentroidsCompact:
 
         np.testing.assert_array_equal(result, [[1, 0]])
 
+    def test_centroid_negative_run(self) -> None:
+        """Reject a negative run length before accumulating positions."""
+        masks = CompactMask(
+            rles=[np.array([2, -1, 3], dtype=np.int32)],
+            crop_shapes=np.array([[2, 2]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(2, 2),
+        )
+
+        with pytest.raises(ValueError, match="non-negative"):
+            calculate_masks_centroids(masks)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            pytest.param((0, 3), id="zero-height"),
+            pytest.param((3, 0), id="zero-width"),
+        ],
+    )
+    def test_centroid_zero_extent(self, shape: tuple[int, int]) -> None:
+        """A crop with no pixels has a zero center regardless of its offset."""
+        masks = CompactMask(
+            rles=[np.array([0], dtype=np.int32)],
+            crop_shapes=np.array([shape], dtype=np.int32),
+            offsets=np.array([[2, 1]], dtype=np.int32),
+            image_shape=(5, 5),
+        )
+
+        result = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(result, [[0, 0]])
+
     def test_centroid_multiple_blocks(self) -> None:
         """Keep the absolute position across blocks of foreground runs."""
         pixels = np.indices((263, 307)).sum(axis=0) % 2 == 0
