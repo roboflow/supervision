@@ -19,7 +19,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Annotators**: `sv.HaloAnnotator` now produces the same result for very large opacity values under `np.errstate(all="raise")` as under NumPy's default settings, without raising `FloatingPointError`. ([#3268](https://github.com/roboflow/supervision/pull/3268))
 
-- **Detections**: `sv.Detections.with_nmm` computes axis-aligned box overlaps in small batches to reduce the number of IoU calls while preserving greedy grouping.
+- **Detections**: `sv.Detections.with_nmm` computes axis-aligned box overlaps in small batches to reduce the number of IoU calls while preserving greedy grouping. ([#3277](https://github.com/roboflow/supervision/pull/3277))
 
 - **Detections**: `sv.Detections.from_vlm` and `sv.Detections.from_sam3` now raise `ValueError` when a `resolution_wh` dimension, or Qwen2.5-VL's `input_wh`, is too large to convert to a finite float, as the parsers that already validate the resolution do for other invalid values. The Moondream and Florence-2 paths that skip that validation are unchanged. ([#3267](https://github.com/roboflow/supervision/pull/3267))
 
