@@ -993,8 +993,50 @@ class TestDatasetEqualityContracts:
         assert dataset != build(changed_images)
 
 
-class TestDetectionDatasetExportCollisions:
-    """Regression tests for the basename-collision guard on export (DAT-04)."""
+class TestDetectionDatasetExportValidation:
+    """Detection exports reject invalid annotations and colliding paths up front."""
+
+    @pytest.mark.parametrize(
+        ("export_method", "annotation_name", "match"),
+        [
+            pytest.param(
+                "as_labelme",
+                "",
+                "class_id is required for LabelMe export",
+                id="labelme",
+            ),
+            pytest.param(
+                "as_coco",
+                "annotations.json",
+                "must include class_id for COCO",
+                id="coco",
+            ),
+        ],
+    )
+    def test_rejects_missing_class_id_before_writing(
+        self, tmp_path: Path, export_method: str, annotation_name: str, match: str
+    ) -> None:
+        """A missing class ID on a later image leaves no images or annotations."""
+        valid_source = tmp_path / "a_valid.jpg"
+        invalid_source = tmp_path / "b_invalid.jpg"
+        for path in (valid_source, invalid_source):
+            Image.fromarray(_create_image(0)).save(path)
+        dataset = DetectionDataset(
+            classes=["cat"],
+            images=[str(valid_source), str(invalid_source)],
+            annotations={
+                str(valid_source): _create_detections(
+                    xyxy=[[0, 0, 2, 2]], class_id=[0]
+                ),
+                str(invalid_source): _create_detections(xyxy=[[0, 0, 2, 2]]),
+            },
+        )
+        output = tmp_path / "export"
+
+        with pytest.raises(ValueError, match=match):
+            getattr(dataset, export_method)(str(output), str(output / annotation_name))
+
+        assert not output.exists() or not any(output.iterdir())
 
     @pytest.mark.parametrize(
         ("export_method", "image_paths", "output_directories", "match"),
