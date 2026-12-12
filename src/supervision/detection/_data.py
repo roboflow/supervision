@@ -34,7 +34,24 @@ def as_array_unless_ragged(value: Any) -> Any:
 
 
 def _data_values_equal(a: Any, b: Any) -> bool:
-    """Compare dense values as arrays and ragged lists one row at a time."""
+    """Compare dense values as arrays and ragged lists one row at a time.
+
+    Args:
+        a: A data value: an array, or a list that may be ragged.
+        b: The data value to compare with.
+
+    Returns:
+        True if both values hold equal rows, False otherwise.
+
+    Example:
+        ```pycon
+        >>> _data_values_equal([[1, 2], [3]], [[1, 2], [3]])
+        True
+        >>> _data_values_equal([[1, 2], [3]], [[1, 2], [4]])
+        False
+
+        ```
+    """
     if isinstance(a, list):
         a = as_array_unless_ragged(a)
     if isinstance(b, list):

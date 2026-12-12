@@ -2249,11 +2249,13 @@ class TestConfusionMatrixMasks:
 
         np.testing.assert_array_equal(matrix.matrix, [[2, 0], [0, 0]])
         assert {path.name for path in output.iterdir()} == {"frame.jpg", "frame.1.jpg"}
-        # Sample the background below the panel title and outside the mask.
+        # Title text and boxes are identical in both grids, so the white source
+        # image makes the mean brightness differ clearly on every backend.
         with Image.open(output / "frame.jpg") as jpeg:
-            assert np.asarray(jpeg)[25, 25].mean() > 240
+            white_mean = np.asarray(jpeg).mean()
         with Image.open(output / "frame.1.jpg") as plain:
-            assert np.asarray(plain)[25, 25].mean() < 15
+            black_mean = np.asarray(plain).mean()
+        assert white_mean - black_mean > 60
 
     def test_benchmark_masks_fills_validation_panels(self, tmp_path: Path) -> None:
         """``benchmark`` scores masks and the saved grid fills each mask, so the

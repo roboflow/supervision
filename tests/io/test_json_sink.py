@@ -777,6 +777,14 @@ class _LengthCursorList(list[Any]):
         return sum(1 for _ in self)
 
 
+class _ZeroLengthList(list[Any]):
+    """A list that reports no length while its iterator still yields items."""
+
+    def __len__(self) -> int:
+        """Report an empty list."""
+        return 0
+
+
 def _append_row(sink: sv.JSONSink, value: Any) -> None:
     """Append one detection whose row holds `value`, sliced from custom data."""
     detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
@@ -980,6 +988,7 @@ class TestJSONSinkListSubclasses:
             pytest.param(_OverflowingLengthList, [1, 2], id="overflow-matching-items"),
             pytest.param(_LongerLengthList, [1, 2], id="longer-than-iterator"),
             pytest.param(_LengthCursorList, [1, 2, 3], id="length-advances-cursor"),
+            pytest.param(_ZeroLengthList, [1, 2], id="zero-length-yielding-items"),
         ],
     )
     def test_append_broadcasts_list_to_every_row(

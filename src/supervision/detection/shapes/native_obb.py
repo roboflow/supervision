@@ -806,7 +806,26 @@ class _ReadOncePrediction(Mapping[str, Any]):
         return value
 
     def get(self, key: str, default: Any = None) -> Any:
-        """Cache optional fields without triggering a default factory on a miss."""
+        """Cache optional fields without triggering a default factory on a miss.
+
+        Only the missing status is cached, never the caller's `default`, so
+        repeated misses with different defaults each return their own default.
+
+        Args:
+            key: The field to read.
+            default: The value returned when the prediction has no `key`.
+
+        Returns:
+            The field's value, or `default` when it is missing.
+
+        Example:
+            ```pycon
+            >>> row = _ReadOncePrediction({"class": "plane"})
+            >>> row.get("confidence", 0.5), row.get("confidence", 0.9)
+            (0.5, 0.9)
+
+            ```
+        """
         if key not in self._values:
             self._values[key] = self._prediction.get(key, self._MISSING)
         value = self._values[key]

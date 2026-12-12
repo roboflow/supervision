@@ -166,7 +166,7 @@ The first pass reads one map at a time, so memory stays bounded however long the
 import numpy as np
 import supervision as sv
 
-image = np.zeros((240, 320, 3), dtype=np.uint8)
+stereo_image = np.zeros((240, 320, 3), dtype=np.uint8)
 disparity = np.full((120, 160), 12, dtype=np.float32)
 disparity[:, :80] = 24
 stereo_map = sv.DepthMap(
@@ -180,14 +180,15 @@ detections = sv.Detections(
     class_id=np.array([0, 0]),
     data={"class_name": np.array(["car", "car"])},
 )
-height, width = image.shape[:2]
+height, width = stereo_image.shape[:2]
 detections = stereo_map.measure_detections(detections, resolution_wh=(width, height))
 
 labels = [
     f"{name} {depth:.1f} m" if np.isfinite(depth) else f"{name} no depth"
     for name, depth in zip(detections.data["class_name"], detections.data["depth_m"])
 ]
-annotated_image = sv.DepthAnnotator(opacity=0.65).annotate(image.copy(), stereo_map)
+depth_annotator = sv.DepthAnnotator(opacity=0.65)
+annotated_image = depth_annotator.annotate(stereo_image.copy(), stereo_map)
 annotated_image = sv.LabelAnnotator().annotate(annotated_image, detections, labels)
 ```
 

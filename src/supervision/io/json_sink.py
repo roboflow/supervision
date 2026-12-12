@@ -24,6 +24,8 @@ _RESERVED_FIELDS = frozenset(
 
 #: Keep each source alongside its snapshot so its id cannot be reused mid-walk.
 _SnapshotCache: TypeAlias = dict[int, tuple[Any, Any]]
+#: Marks a subclass whose iterator yielded nothing when probed once more.
+_MISSING_ITEM = object()
 
 
 def _slice_value(value: Any, i: int, n: int) -> Any:
@@ -497,12 +499,73 @@ class JSONSink:
         return JSONSink._parse_rows(detections, custom_data, snapshots=None)
 
     @staticmethod
+    def _reported_length(
+        value: list[Any] | tuple[Any, ...], items: list[Any]
+    ) -> int | None:
+        """Return the length ``value`` reports once ``items`` were taken from it.
+
+        A subclass whose length and iteration share one cursor reports ``0`` after
+        the snapshot exhausted it, so its length is taken from ``items``. A
+        subclass that still yields items while reporting ``0`` keeps that length.
+
+        Args:
+            value: The ``list`` or ``tuple`` subclass that was snapshotted.
+            items: The plain list its iterator yielded.
+
+        Returns:
+            The length used to decide between slicing and broadcasting, or ``None``
+            when the subclass reports a length beyond the index range.
+
+        Example:
+            ```pycon
+            >>> class ZeroLength(list):
+            ...     def __len__(self):
+            ...         return 0
+            >>> JSONSink._reported_length(ZeroLength([1, 2]), [1, 2])
+            0
+
+            ```
+        """
+        try:
+            length = len(value)
+            if length == 0 and next(iter(value), _MISSING_ITEM) is _MISSING_ITEM:
+                return len(items)
+        except OverflowError:
+            return None
+        return length
+
+    @staticmethod
     def _parse_rows(
         detections: Detections,
         custom_data: dict[str, Any] | None,
         snapshots: _SnapshotCache | None,
     ) -> list[dict[str, Any]]:
-        """Build rows, capturing single-pass fields before slicing for append."""
+        """Build one row per detection from its fields and the custom data.
+
+        Args:
+            detections: The detections, one row each.
+            custom_data: Extra fields, validated against reserved names.
+            snapshots: Subclasses already iterated, shared across the append, or
+                ``None`` when no row is buffered. With a cache, a ``list`` or
+                ``tuple`` subclass is captured before slicing and then sliced or
+                broadcast by the number of items it yielded; without one, rows
+                are sliced from the values as given.
+
+        Returns:
+            The rows, each a dictionary of the box, ids and extra fields.
+
+        Raises:
+            ValueError: If additional data uses a built-in detection field name.
+
+        Example:
+            ```pycon
+            >>> detections = Detections(xyxy=np.array([[0, 0, 1, 1], [2, 2, 3, 3]]))
+            >>> rows = JSONSink._parse_rows(detections, {"tag": ["a", "b"]}, {})
+            >>> [row["tag"] for row in rows]
+            ['a', 'b']
+
+            ```
+        """
         _extra_field_names(
             detections,
             custom_data,
@@ -526,13 +589,8 @@ class JSONSink:
                 # Measuring a subclass can exhaust its iterator. After capture a
                 # shared cursor reports zero, so use the captured count in that case.
                 items = JSONSink._snapshot_sequences(value, snapshots)
-                if len(items) == n:
-                    try:
-                        length = len(value) or len(items)
-                    except OverflowError:
-                        length = None
-                    if length != n:
-                        items = [items] * n
+                if len(items) == n and JSONSink._reported_length(value, items) != n:
+                    items = [items] * n
                 fields[key] = columns[id(value)] = items
 
         for i in range(n):
