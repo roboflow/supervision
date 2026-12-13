@@ -6,15 +6,18 @@ import importlib
 import subprocess
 import sys
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 
 from supervision import _cv2
+from supervision._cv2 import _image
 from supervision._cv2._image import _copy_make_border, _resize, _resize_linear_uint8
 from supervision._cv2.constants import _BORDER_CONSTANT
 from supervision.draw.primitives import draw_text
 from supervision.geometry.core import Point
+from supervision.image.ops import resize_image
 from tests.helpers import requires_opencv
 
 cv2: Any
@@ -191,6 +194,46 @@ from supervision import _cv2
 
     assert result.returncode != 0
     assert "cannot import name" in result.stderr
+
+
+def test_resize_preserves_integer_subclass_dimensions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use the general fallback without multiplying a custom target height."""
+
+    class Height(int):
+        """A dimension that only supports use as a size."""
+
+        def __mul__(self, other: int) -> int:
+            """Fail if the fast path multiplies a custom dimension."""
+            raise RuntimeError("unexpected multiplication")
+
+    monkeypatch.setattr(_cv2, "resize", _resize)
+    image = np.arange(9, dtype=np.uint8).reshape(3, 3)
+
+    result = resize_image(image, (1, Height(1)))
+
+    np.testing.assert_array_equal(result, [[4]])
+
+
+@pytest.mark.parametrize(
+    ("size", "expected_calls"),
+    [
+        pytest.param((2, 2), 1, id="equal-factors"),
+        pytest.param((2, 3), 0, id="unequal-factors"),
+    ],
+)
+def test_integer_grid_dispatch(size: tuple[int, int], expected_calls: int) -> None:
+    """Use the integer grid only when both axes have the same reduction."""
+    image = np.arange(36, dtype=np.uint8).reshape(6, 6)
+
+    with patch.object(
+        _image, "_resize_integer_grid", wraps=_image._resize_integer_grid
+    ) as grid:
+        result = _resize(image, size)
+
+    assert grid.call_count == expected_calls
+    assert result.shape == size[::-1]
 
 
 @pytest.mark.parametrize("factor", [2, 3, 4, 5, 6])

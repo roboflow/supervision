@@ -1,6 +1,7 @@
 import warnings
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from copy import deepcopy
 from typing import Any
 
 import numpy as np
@@ -400,7 +401,10 @@ def test_select_non_empty_slice_returns_fresh_arrays() -> None:
         confidence=np.array([0.1, 0.2], dtype=np.float32),
         class_id=np.array([1, 2]),
         tracker_id=np.array([10, 20]),
-        data={"features": np.array([[1, 2], [3, 4]])},
+        data={
+            "features": np.array([[1, 2], [3, 4]]),
+            "tags": [np.array([4]), [2, 3]],
+        },
     )
 
     result = detections.select(slice(0, 1))
@@ -416,6 +420,7 @@ def test_select_non_empty_slice_returns_fresh_arrays() -> None:
     result.class_id[0] = 9
     result.tracker_id[0] = 90
     result.data["features"][0, 0] = 99
+    result.data["tags"][0][0] = 99
 
     assert detections.xyxy[0, 0] == 0
     assert isinstance(detections.mask, np.ndarray)
@@ -428,6 +433,7 @@ def test_select_non_empty_slice_returns_fresh_arrays() -> None:
     assert detections.class_id[0] == 1
     assert detections.tracker_id[0] == 10
     assert detections.data["features"][0, 0] == 1
+    np.testing.assert_array_equal(detections.data["tags"][0], [4])
 
 
 def test_select_compact_mask_slice_returns_fresh_arrays() -> None:
@@ -486,6 +492,8 @@ class TestDetectionsSetItem:
         assert isinstance(stored, list)
         for stored_item, item in zip(stored, value, strict=True):
             np.testing.assert_array_equal(stored_item, item)
+        assert detections == detections
+        assert detections == deepcopy(detections)
 
 
 @pytest.mark.skipif(
@@ -1012,11 +1020,18 @@ class TestDetectionsIntegerAnchors:
             _create_detections(xyxy=[[10, 10, 20, 20]], data={"test_1": [3]}),
             False,
         ),  # detections with xyxy, and different data field values
+        pytest.param(
+            Detections(xyxy=np.zeros((2, 4)), data={"tags": [[1], [2, 3]]}),
+            Detections(xyxy=np.zeros((2, 4)), data={"tags": [[1], [2, 4]]}),
+            False,
+            id="different-ragged-values",
+        ),
     ],
 )
 def test_equal(
     detections_a: Detections, detections_b: Detections, expected_result: bool
 ) -> None:
+    """Compare detections including per-row data values."""
     assert (detections_a == detections_b) == expected_result
 
 

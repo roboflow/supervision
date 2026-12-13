@@ -379,6 +379,8 @@ def _resize(
         if (
             not scale_from_factors
             and type(src) is np.ndarray
+            and type(width) is int
+            and type(height) is int
             and max(source_height, source_width) <= 2**23
             and scale_x == scale_y
             and scale_x >= 2
