@@ -280,7 +280,8 @@ class TestFromCrops:
     @pytest.mark.parametrize("cache_crops", [False, True])
     def test_from_crops(self, cache_crops: bool) -> None:
         """Preserve overlap, input order, padding and non-contiguous crops."""
-        crops = [np.eye(3, dtype=bool)[:, ::-1], np.ones((2, 4), dtype=bool)]
+        padded = np.array([[0, 0, 0], [0, 1, 1], [0, 0, 1]], dtype=bool)
+        crops = [padded[:, ::-1], np.ones((2, 4), dtype=bool)]
         offsets = np.array([[1, 2], [0, 3]])
         expected = np.zeros((2, 5, 4), dtype=bool)
         expected[0, 2:, 1:] = crops[0]
@@ -291,6 +292,8 @@ class TestFromCrops:
         )
 
         np.testing.assert_array_equal(masks.to_dense(), expected)
+        np.testing.assert_array_equal(masks.offsets, offsets)
+        np.testing.assert_array_equal(masks.crop(0), crops[0])
         np.testing.assert_array_equal(masks.crop(-1), crops[1])
         np.testing.assert_array_equal(masks.area, [3, 8])
         assert (masks._cached_crops is not None) == cache_crops

@@ -115,7 +115,9 @@ import supervision as sv
 crops = [np.ones((12, 8), dtype=bool), np.eye(10, dtype=bool)]
 offsets = np.array([[100, 40], [102, 42]])
 masks = sv.CompactMask.from_crops(crops, offsets, (1080, 1920), cache_crops=True)
-detections = sv.Detections(xyxy=masks.bbox_xyxy, mask=masks, class_id=np.array([0, 1]))
+crop_detections = sv.Detections(
+    xyxy=masks.bbox_xyxy, mask=masks, class_id=np.array([0, 1])
+)
 ```
 
 By default only the run lengths and geometry are retained. For repeated crop reads in a frame, such as mask IoU followed by annotation, `cache_crops=True` also keeps a private copy of each input crop. Budget one extra byte per crop pixel. Each `crop(i)` result is independently writable. Slicing the collection drops the cache.
@@ -300,7 +302,9 @@ All `CompactMask` inputs must share the same `image_shape`; mismatches raise `Va
 
 ## Merge Overlapping Predictions
 
-`Detections.with_nmm` and `mask_non_max_merge` keep compact masks compressed while forming mask unions. This applies to both the candidate updated during greedy matching and the final merged detection. Inputs and outputs stay compact, and no full `(N, H, W)` mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union; for full-image crops this canvas is image-sized. The limit applies to the canvas dimensions, not to total memory: input crops are decoded while the canvas is held, and encoding the result needs further temporary arrays. Native Inference OBB rows (`data["native_obb"]`) are not unioned: each group keeps its top-confidence detection and its own mask.
+`mask_non_max_merge` and `Detections.with_nmm` keep compact masks compressed. During greedy mask matching, newly matched masks are unioned into the candidate, including for native Inference OBBs (`data["native_obb"]`). When `Detections.with_nmm` builds the final detection, it unions the group's masks for ordinary detections. For native Inference OBBs it keeps the highest-confidence detection and its original mask.
+
+Inputs and outputs stay compact, and no full `(N, H, W)` mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union. For full-image crops this canvas is image-sized. The limit applies to the canvas dimensions. Input crops are decoded while the canvas is held, and encoding the result needs further temporary arrays.
 
 !!! Warning "Version requirement"
 

@@ -15,6 +15,7 @@ from PIL import Image
 import supervision.dataset.utils as dataset_utils
 from supervision import DetectionDataset, Detections
 from supervision import _cv2 as cv2
+from supervision.config import AREA_DATA_FIELD, ISCROWD_DATA_FIELD
 from supervision.dataset.formats.coco import (
     classes_to_coco_categories,
     coco_annotations_to_detections,
@@ -216,6 +217,66 @@ def test_detections_to_coco_annotations_encodes_mask_without_outline_as_rle(
     assert annotation["segmentation"] == {"counts": expected_counts, "size": [5, 5]}
     assert annotation["iscrowd"] == 1
     assert annotation["area"] == mask.sum()
+
+
+class TestThinMaskCocoRoundTrip:
+    @pytest.fixture
+    def reloaded(self, tmp_path: Path) -> DetectionDataset:
+        """Round-trip one horizontal line without an explicit crowd flag."""
+        image = str(tmp_path / "line.png")
+        Image.new("RGB", (5, 5)).save(image)
+        mask = np.zeros((1, 5, 5), dtype=bool)
+        mask[0, 2, 1:4] = True
+        detection = Detections(
+            xyxy=np.array([[1, 2, 4, 3]], dtype=float),
+            class_id=np.array([0]),
+            mask=mask,
+        )
+        dataset = DetectionDataset(
+            classes=["line"], images=[image], annotations={image: detection}
+        )
+        annotations = str(tmp_path / "annotations.json")
+        dataset.as_coco(annotations_path=annotations)
+        return DetectionDataset.from_coco(
+            images_directory_path=str(tmp_path), annotations_path=annotations
+        )
+
+    def test_preserves_pixels_as_crowd(self, reloaded: DetectionDataset) -> None:
+        """Default COCO loading keeps the line and marks it as crowd."""
+        expected = np.zeros((1, 5, 5), dtype=bool)
+        expected[0, 2, 1:4] = True
+
+        _, _, target = reloaded[0]
+
+        np.testing.assert_array_equal(target.mask, expected)
+        np.testing.assert_array_equal(target.data[ISCROWD_DATA_FIELD], [1])
+        np.testing.assert_array_equal(target.data[AREA_DATA_FIELD], [3])
+
+    def test_yolo_omits_line_by_default(
+        self, tmp_path: Path, reloaded: DetectionDataset
+    ) -> None:
+        """YOLO writes an empty label for the image containing only the line."""
+        labels = tmp_path / "labels"
+
+        reloaded.as_yolo(annotations_directory_path=str(labels))
+
+        assert (labels / "line.txt").read_text(encoding="utf-8") == ""
+
+    @pytest.mark.metrics
+    def test_map_ignores_line(self, reloaded: DetectionDataset) -> None:
+        """Even a perfect box match has no eligible ground truth after reload."""
+        from supervision.metrics import MeanAveragePrecision
+
+        _, _, target = reloaded[0]
+        prediction = Detections(
+            xyxy=np.array([[1, 2, 4, 3]], dtype=float),
+            class_id=np.array([0]),
+            confidence=np.array([1.0]),
+        )
+
+        result = MeanAveragePrecision().update(prediction, target).compute()
+
+        assert result.map50 == -1.0
 
 
 _DISJOINT_2X2_MASK = np.array(
