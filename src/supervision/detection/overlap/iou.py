@@ -1702,10 +1702,6 @@ def mask_iou_batch(
     computation uses :func:`~supervision.detection.overlap.iou.compact_mask_iou_batch`
     to avoid materialising full ``(N, H, W)`` arrays.
 
-    Small batches of high-resolution boolean arrays can also use this path
-    when both batches have tight foreground crops and the float copies fit
-    the memory limit. The dense strategies below apply to the remaining inputs.
-
     Args:
         masks_true: 3D `np.ndarray` representing ground-truth masks.
         masks_detection: 3D `np.ndarray` representing detection masks.
@@ -1713,17 +1709,17 @@ def mask_iou_batch(
             between pairs of masks (e.g., IoU, IoS), as an
             :class:`~supervision.detection.overlap.iou.OverlapMetric` or its
             case-insensitive name.
-        memory_limit: Memory limit in MB, default is 1024 * 5 MB (5GB).
-            Controls chunking of ``masks_true`` based on estimated working
-            buffers. Boolean masks whose float32 copies fit the limit use one
-            float matrix product. Boolean masks that do not fit it use
-            bit-packed counting on NumPy >= 2.0, which needs 16-32x less memory
-            and so warns only when the packed buffers alone exceed the limit;
-            other inputs chunk the float copies. A ``UserWarning`` is raised
-            when detection buffers alone exceed the limit, as chunking cannot
-            reduce peak memory below that floor. The output and a minimum
-            one-row chunk may also exceed the limit. Ignored when both inputs
-            are :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
+        memory_limit: Working memory budget in MiB (default 5120). When the
+            estimated float working set fits, small batches of high-resolution
+            boolean masks with tight foreground crops can use compact overlap.
+            Other arrays that fit use one float matrix product. When the
+            estimate exceeds the budget, boolean masks use bit-packed counting
+            on NumPy >= 2.0 and other arrays use chunked float copies.
+            A ``UserWarning`` reports when the estimated minimum working buffers
+            for the detections exceed a positive limit. The output and a
+            minimum one-row chunk may also exceed the limit. The budget is
+            ignored when either batch is empty or both inputs are
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
 
     Returns:
         Pairwise IoU of masks from `masks_true` and `masks_detection`.
