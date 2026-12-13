@@ -1601,6 +1601,16 @@ class TestBitPackedMaskOverlap:
                 np.ones((1, 5)),
                 id="floor-counts-noncontiguous-reshape-copy",
             ),
+            # Flattening preserves Fortran order, so viewing words needs a copy.
+            pytest.param(
+                lambda: (
+                    np.zeros((1, 1, 3 * 1024**2), dtype=bool),
+                    np.zeros((2, 1, 3 * 1024**2), dtype=bool, order="F"),
+                ),
+                1,
+                np.zeros((1, 2)),
+                id="floor-counts-fortran-packed-copy",
+            ),
         ],
     )
     def test_packed_detection_batch_above_limit_warns(

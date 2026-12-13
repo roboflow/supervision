@@ -1559,6 +1559,15 @@ def _mask_iou_batch_packed(
         and masks_detection.strides[1] != width * masks_detection.strides[2]
     ):
         packing_bytes += masks_detection.nbytes
+    elif (
+        detection_count > 1
+        and raw_bytes > 1
+        and not masks_detection.flags.c_contiguous
+        and masks_detection.reshape(detection_count, pixels).flags.f_contiguous
+    ):
+        # Here flattening is a view. Fortran-ordered packed bytes need a
+        # contiguous copy after padding, when the unpadded array is gone.
+        packing_bytes = 2 * packed_words.nbytes
 
     # Indexing needs temporary bytes even for nearly empty stacks.
     indexing_bytes = (
