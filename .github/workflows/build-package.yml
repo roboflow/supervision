@@ -31,6 +31,7 @@ jobs:
           python-version: ${{ inputs.python-version }}
           activate-environment: true
           enable-cache: ${{ github.event_name == 'pull_request' }}
+          save-cache: false
 
       - name: Check that uv.lock is up to date
         run: uv lock --check
