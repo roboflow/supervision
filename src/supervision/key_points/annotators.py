@@ -1387,6 +1387,8 @@ class VertexLabelAnnotator:
         """
         font = cv2.FONT_HERSHEY_SIMPLEX
 
+        if not isinstance(scene, np.ndarray):
+            return scene
         skeletons_count, points_count, _ = key_points.xy.shape
         if skeletons_count == 0:
             return scene
@@ -1444,7 +1446,11 @@ class VertexLabelAnnotator:
         xyxy_padded = pad_boxes(xyxy=xyxy, px=self.text_padding)
 
         if self.smart_position:
-            xyxy_padded = spread_out_boxes(xyxy_padded)
+            # Spread the labels within the frame: without the frame size, a push
+            # can move a vertex label off the image, where it is not drawn.
+            xyxy_padded = spread_out_boxes(
+                xyxy_padded, resolution_wh=(scene.shape[1], scene.shape[0])
+            )
             xyxy = pad_boxes(xyxy=xyxy_padded, px=-self.text_padding)
 
         for text, color, text_color, box, box_padded in zip(

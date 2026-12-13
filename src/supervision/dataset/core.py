@@ -20,6 +20,7 @@ from supervision import _cv2 as cv2
 from supervision.classification.core import Classifications
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.dataset.formats.coco import (
+    _COCO_MISSING_CLASS_ID,
     _load_coco_annotations,
     _validate_coco_starting_ids,
     save_coco_annotations,
@@ -32,6 +33,7 @@ from supervision.dataset.formats.createml import (
     save_createml_annotations,
 )
 from supervision.dataset.formats.labelme import (
+    _LABELME_MISSING_CLASS_ID,
     load_labelme_annotations,
     save_labelme_annotations,
 )
@@ -161,6 +163,23 @@ def _validate_and_name_class_ids(
             )
 
         annotation.data[CLASS_NAME_DATA_FIELD] = np_classes[class_ids]
+
+
+def _check_detections_carry_class_id(
+    annotations: dict[str, Detections], error_message: str
+) -> None:
+    """Reject non-empty detections without class IDs before writing any files.
+
+    Args:
+        annotations: Detections keyed by image path.
+        error_message: Message of the `ValueError` raised for the first offender.
+
+    Raises:
+        ValueError: If any detections hold items but carry no `class_id`.
+    """
+    for detections in annotations.values():
+        if detections.class_id is None and len(detections) > 0:
+            raise ValueError(error_message)
 
 
 def _check_key_points_carry_class_id(annotations: dict[str, KeyPoints]) -> None:
@@ -1111,6 +1130,9 @@ class DetectionDataset(BaseDataset):
             show_progress: If True, display a progress bar during saving.
             ignore_crowd: When True (default), detections marked with a non-zero
                 `iscrowd` flag in `detections.data` are omitted from the export.
+                This includes single pixels and one-row or one-column masks that
+                :meth:`~supervision.dataset.core.DetectionDataset.as_coco` saved
+                as crowd annotations and the default COCO loader restored.
                 When False, those detections are included.
             merge_segments: When True (default), multiple disconnected polygon
                 contours belonging to a single detection mask are joined using
@@ -1276,6 +1298,8 @@ class DetectionDataset(BaseDataset):
                 annotations_directory_path is set), which would cause one
                 output file to overwrite another. Nothing is written in that
                 case.
+            ValueError: If annotations are requested and non-empty detections
+                lack ``class_id``. Nothing is written in that case.
 
         Examples:
             ```pycon
@@ -1310,6 +1334,9 @@ class DetectionDataset(BaseDataset):
                 image_paths=self.image_paths,
                 key=lambda image_path: f"{Path(image_path).stem}.json",
                 output_kind="LabelMe annotation",
+            )
+            _check_detections_carry_class_id(
+                annotations=self.annotations, error_message=_LABELME_MISSING_CLASS_ID
             )
         if images_directory_path is not None:
             save_dataset_images(
@@ -1562,9 +1589,21 @@ class DetectionDataset(BaseDataset):
             `iscrowd=0` is always encoded as polygons, with holes joined to their
             outline along zero-width seams where a seam is found.
 
-            This automatic selection ensures that the masks are stored in the most
-            appropriate and space-efficient format, complying with COCO dataset
-            standards.
+        This automatic selection ensures that the masks are stored in the most
+        appropriate and space-efficient format, complying with COCO dataset
+        standards.
+
+        !!! note
+
+            When `detections.data` has no `iscrowd` field, the RLE fallback for
+            a single pixel or a line in one row or column sets `iscrowd=1`, even
+            for a single instance. By default,
+            :meth:`~supervision.dataset.core.DetectionDataset.from_coco` restores
+            the pixels and the crowd flag. As a result,
+            :meth:`~supervision.dataset.core.DetectionDataset.as_yolo` skips the
+            detection by default and
+            :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`
+            ignores it as a ground-truth target.
 
         Args:
             images_directory_path: The path to the directory
@@ -1610,6 +1649,8 @@ class DetectionDataset(BaseDataset):
                 ``annotations_path`` is set and
                 ``starting_image_id`` or ``starting_annotation_id`` is below
                 ``1``. Nothing is written in that case.
+            ValueError: If annotations are requested and non-empty detections
+                lack ``class_id``. Nothing is written in that case.
 
         Example:
             ```pycon
@@ -1657,6 +1698,7 @@ class DetectionDataset(BaseDataset):
                 starting_image_id=starting_image_id,
                 starting_annotation_id=starting_annotation_id,
             )
+            _check_detections_carry_class_id(self.annotations, _COCO_MISSING_CLASS_ID)
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self,
@@ -2430,12 +2472,13 @@ class ClassificationDataset(BaseDataset):
             show_progress: If True, display a progress bar during saving.
 
         Raises:
-            ValueError: If two images would be saved to the same output path
-                or an output would overwrite another source image or cannot be
-                distinguished from one.
+            ValueError: If two class-relative output paths match ignoring case,
+                a file-backed export would overwrite another source image,
+                or an existing destination has no inode ID and resolves to a
+                different path from its source.
             ValueError: If a class name is not a single path component or an output
                 path resolves outside `root_directory_path`.
-            OSError: If an in-memory image cannot be written to its destination.
+            OSError: If a file cannot be inspected, copied or written.
         """
         root_directory = Path(root_directory_path)
         resolved_root = root_directory.resolve()
