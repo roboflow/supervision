@@ -1357,16 +1357,16 @@ class TestAnnotatePillowScene:
     def test_same_luminance_text_is_visible_on_la(
         self, draw: Callable[[Image.Image, Color], object]
     ) -> None:
-        """Black text on black `La` paints the footprint white text paints on `L`."""
+        """Black text on transparent black has the opacity of white ink on black."""
         scene = Image.new("La", (60, 60), color=(0, 0))
         reference = Image.new("L", (60, 60), color=0)
 
         draw(scene, Color.BLACK)
         draw(reference, Color.WHITE)
 
-        expected = np.asarray(reference) > 0
+        expected = np.asarray(reference)
         assert expected.any()
-        np.testing.assert_array_equal(np.asarray(scene)[..., 1] > 0, expected)
+        np.testing.assert_array_equal(np.asarray(scene)[..., 1], expected)
 
     @pytest.mark.parametrize(
         "annotate",

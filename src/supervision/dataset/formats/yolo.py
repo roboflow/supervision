@@ -881,7 +881,7 @@ def load_yolo_annotations(
         # is still validated by the call above.
         pose_value_count = 0
     annotations = {}
-    label_images: dict[tuple[int, int], tuple[str, str]] = {}
+    label_images: dict[tuple[int, int], list[tuple[str, str]]] = {}
 
     for image_path in tqdm(
         image_paths,
@@ -925,12 +925,15 @@ def load_yolo_annotations(
                 f"Invalid YOLO annotation file '{annotation_path}': {error}"
             ) from error
         if len(annotation) and label_identity is not None:
-            # File identity detects aliases without merging distinct files.
-            first_image, first_label = label_images.setdefault(
-                label_identity, (image_path, annotation_path)
-            )
-            if first_image != image_path:
-                if _is_same_label_file(first_label, annotation_path):
+            # Keep each alias so a later lookup can still find a shared label
+            # if the first path was removed or retargeted after a warning.
+            aliases = label_images.setdefault(label_identity, [])
+            if not aliases or _has_label_identity(annotation_path, label_identity):
+                for first_image, first_label in aliases:
+                    if first_image == image_path or not _is_same_label_file(
+                        first_label, annotation_path
+                    ):
+                        continue
                     warnings.warn(
                         f"YOLO annotation file {first_label!r} is shared by images "
                         f"{first_image!r} and {image_path!r}. Use unique image "
@@ -939,13 +942,8 @@ def load_yolo_annotations(
                         UserWarning,
                         stacklevel=2,
                     )
-                elif _has_label_identity(annotation_path, label_identity):
-                    # The stored path no longer names this file: it was removed or
-                    # retargeted, or its inode was reused. Keep the current path,
-                    # which still does, so later aliases are compared against it.
-                    # A current path changed after its read never replaces a valid
-                    # stored path.
-                    label_images[label_identity] = (image_path, annotation_path)
+                    break
+                aliases.append((image_path, annotation_path))
         annotations[image_path] = annotation
     return classes, image_paths, annotations
 
