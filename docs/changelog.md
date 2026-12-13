@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Masks and key points**: `sv.xyxy_to_mask` with `coordinate_convention="exclusive"` now rasterizes every pixel overlapped by a box with fractional upper bounds at the image edge. The bounds were truncated with `int()`, so a box `[-0.9, -0.9, 0.9, 0.9]` on a 5x5 canvas produced an empty mask instead of setting `(0, 0)`, and `[3.1, 3.1, 4.9, 4.9]` set only `(3, 3)` instead of the 2x2 block at rows and columns 3-4. Integer-coordinate boxes, inclusive boxes and other converters are unchanged. ([#3285](https://github.com/roboflow/supervision/pull/3285))
+
 - **Annotators**: `sv.HaloAnnotator` now produces the same result for very large opacity values under `np.errstate(all="raise")` as under NumPy's default settings, without raising `FloatingPointError`. ([#3268](https://github.com/roboflow/supervision/pull/3268))
 
 - **Detections**: `sv.Detections.from_vlm` and `sv.Detections.from_sam3` now raise `ValueError` when a `resolution_wh` dimension, or Qwen2.5-VL's `input_wh`, is too large to convert to a finite float, as the parsers that already validate the resolution do for other invalid values. The Moondream and Florence-2 paths that skip that validation are unchanged. ([#3267](https://github.com/roboflow/supervision/pull/3267))
