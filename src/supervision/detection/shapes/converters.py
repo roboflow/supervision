@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import Any, Literal, cast
 
@@ -428,8 +429,10 @@ def xyxy_to_mask(
             if x_max >= x_min and y_max >= y_min:
                 masks[i, y_min : y_max + 1, x_min : x_max + 1] = True
         elif coordinate_convention == "exclusive":
-            x_max = min(width, int(x_max))
-            y_max = min(height, int(y_max))
+            # A half-open bound covers every pixel whose span intersects it,
+            # so a fractional edge must round up rather than toward zero.
+            x_max = min(width, math.ceil(x_max))
+            y_max = min(height, math.ceil(y_max))
             if x_max > x_min and y_max > y_min:
                 masks[i, y_min:y_max, x_min:x_max] = True
         else:

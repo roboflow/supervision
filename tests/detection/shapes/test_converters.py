@@ -652,6 +652,24 @@ def test_fully_outside_fractional_box_has_empty_mask(
     assert not result.any()
 
 
+@pytest.mark.parametrize(
+    ("box", "expected_rows", "expected_cols"),
+    [
+        pytest.param([-0.9, -0.9, 0.9, 0.9], (0, 1), (0, 1), id="straddles-top-left"),
+        pytest.param([3.1, 3.1, 4.9, 4.9], (3, 5), (3, 5), id="straddles-bottom-right"),
+    ],
+)
+def test_exclusive_fractional_box_overlapping_edge_pixels(
+    box: list[float], expected_rows: tuple[int, int], expected_cols: tuple[int, int]
+) -> None:
+    """Half-open boxes that overlap edge pixels must rasterize those pixels."""
+    result = xyxy_to_mask(np.array([box], dtype=float), (5, 5), "exclusive")
+
+    expected = np.zeros((1, 5, 5), dtype=bool)
+    expected[:, slice(*expected_rows), slice(*expected_cols)] = True
+    np.testing.assert_array_equal(result, expected)
+
+
 def _mask_to_xyxy_reference(
     masks: np.ndarray, coordinate_convention: str = "inclusive"
 ) -> np.ndarray:
