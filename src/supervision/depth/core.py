@@ -1101,16 +1101,25 @@ class DepthMap:
             ```
         """
         width, height = self.resolution_wh
-        scale_x = scale_y = 1.0
-        if resolution_wh is not None:
-            target_width, target_height = _check_resolution(resolution_wh)
-            scale_x, scale_y = width / target_width, height / target_height
-        column, row = x * scale_x, y * scale_y
-        if not (math.isfinite(column) and math.isfinite(row)):
+        target_width, target_height = (
+            (width, height)
+            if resolution_wh is None
+            else _check_resolution(resolution_wh)
+        )
+        if not (0 <= x < target_width and 0 <= y < target_height):
             return None
-        column_index, row_index = math.floor(column), math.floor(row)
-        if not (0 <= column_index < width and 0 <= row_index < height):
-            return None
+        if (target_width, target_height) == (width, height):
+            column_index, row_index = math.floor(x), math.floor(y)
+        else:
+            # Rounding either the scale or the product can cross a pixel boundary.
+            x_num, x_den = (
+                int(x) if isinstance(x, np.integer) else x
+            ).as_integer_ratio()
+            y_num, y_den = (
+                int(y) if isinstance(y, np.integer) else y
+            ).as_integer_ratio()
+            column_index = x_num * width // (x_den * target_width)
+            row_index = y_num * height // (y_den * target_height)
         # Only this pixel is checked; `valid_mask` would test the whole frame.
         value = self.values[row_index, column_index]
         if not _holds_depth(value, self.kind):
