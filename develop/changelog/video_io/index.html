@@ -3517,6 +3517,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0333" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0331" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4059,6 +4070,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0333" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0331" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4516,6 +4538,15 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-video-images-and-utilities">Changelog: Video, images and utilities<a class="headerlink" href="#changelog-video-images-and-utilities" title="Permanent link">&para;</a></h1>
 <p>Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs and examples. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0333">0.33.3<a class="headerlink" href="#0333" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <code>sv.FPSMonitor</code> now times frames with <code>time.perf_counter</code> instead of <code>time.monotonic</code>. On Windows before Python 3.13, <code>time.monotonic</code> only advances every 15.6 ms, so some frames processed faster than that were timed as taking no time at all: a steady 500 FPS loop read <code>0.0</code> or <code>62.5</code> FPS with <code>sample_size=2</code>, and jumped between about 470 and 630 FPS with the default <code>sample_size=30</code>. It now reads close to 500 FPS. On other platforms, and on Windows with Python 3.13 or later, both clocks are equally fine-grained, so rates are unchanged. (<a href="https://github.com/roboflow/supervision/pull/3253">#3253</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.JSONSink</code> now writes dictionaries in <code>custom_data</code> or <code>detections.data</code> whose keys are NumPy integer, floating-point or boolean scalars, such as the <code>np.int64</code> class IDs in <code>dict(zip(*np.unique(detections.class_id, return_counts=True)))</code>, with the keys of their Python values, so <code>{np.int64(2): 5}</code> is written as <code>{"2": 5}</code>, as a plain <code>int</code> key is. Before, closing the sink raised <code>TypeError: keys must be str, int, float, bool or None, not int64</code> part-way through writing, which left a truncated, invalid JSON file and lost every row buffered during the run. Keys that JSON has no key type for, such as complex numbers, <code>np.longdouble</code> and <code>np.datetime64</code> values whose Python equivalents are dates or datetimes, still raise <code>TypeError</code>. Nanosecond <code>np.datetime64</code> keys other than <code>NaT</code> convert to integers; <code>NaT</code> becomes the key <code>"null"</code>. If normalization makes distinct keys equal, or a NumPy key has the same JSON name as a string key, closing the sink raises <code>ValueError</code> rather than silently dropping an entry. (<a href="https://github.com/roboflow/supervision/pull/3251">#3251</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.JSONSink</code> now iterates a <code>list</code> or <code>tuple</code> subclass once, even when the data holds it more than once, and writes each item as its iterator yields it. The file writer iterated the subclass again, so a subclass that iterates only once or shares one iterator was written empty or as malformed JSON such as <code>[{"v": ]}]</code>, one whose iterator reuses one buffer for every item could repeat one item for all of them or raise <code>ValueError</code> for a <code>NaN</code> item, and one whose <code>__len__</code> exceeds <code>sys.maxsize</code> raised <code>OverflowError</code>. A buffer that is itself a <code>list</code> or <code>tuple</code> subclass is iterated once too, so it is written with its first state for every item. <code>sv.JSONSink.append</code> copies such a value the same way, once even when it is broadcast to several detections. It does so inside a NumPy object array too, where a reused buffer repeated its first state. It broadcasts a list whose <code>__len__</code> exceeds <code>sys.maxsize</code> instead of raising <code>OverflowError</code>, as <code>sv.CSVSink.append</code> now does too. A structured NumPy array with object fields is copied the same way, and <code>sv.JSONSink.append</code> keeps a container shared by several rows once instead of copying it for each row. (<a href="https://github.com/roboflow/supervision/pull/3258">#3258</a>)</li>
+<li><strong>Fixed</strong>: <code>supervision.io.file.save_yaml_file</code> now writes a tuple inside a zero-dimensional NumPy object array as a sequence, which <code>yaml.safe_load</code> reads as a list when the tuple holds only safe-loadable values. (<a href="https://github.com/roboflow/supervision/pull/3267">#3267</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.VideoInfo.from_video_path</code> now reports the real frame count and rate of short Matroska and WebM files, such as browser recordings. These containers store no frame count, so for a short file FFmpeg guessed the rate and derived the count from it: a 4-frame recording reported 3 frames at 33 fps. For local Matroska and WebM files reporting up to 64 frames, the video packets are now counted without decoding, skipping VP8 frames marked as not shown, and when the count differs from the metadata both values come from the packet timestamps. Other files, longer ones, short ones whose count matches, and files with a video packet that has no timestamp keep their metadata values; a short recording with a much longer audio track still reports a count derived from its duration. (<a href="https://github.com/roboflow/supervision/pull/3235">#3235</a>)</li>
+<li><strong>Fixed</strong>: Without OpenCV, <code>sv.draw_text</code>, <code>sv.VertexLabelAnnotator</code> and <code>sv.LineZoneAnnotator</code> now draw text that contains <code>\n</code> on several lines, as OpenCV 5.0 does. Before, a Pillow build with Raqm raised <code>RuntimeError: raqm_layout() failed</code>, and other builds drew each line break as a <code>?</code> on one line. Leading line breaks and one trailing <code>\n</code> add no line, and the other characters <code>str.splitlines</code> treats as line breaks are drawn as <code>?</code>. (<a href="https://github.com/roboflow/supervision/pull/3236">#3236</a>)</li>
+</ul>
 <h3 id="0331">0.33.1<a class="headerlink" href="#0331" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Changed</strong>: Without OpenCV, a long, thin, filtered, non-interlaced 16-bit RGB or RGBA PNG (one side under 256 pixels, width plus height above 16,385) read with <code>cv2.IMREAD_UNCHANGED</code> (<code>-1</code>) now decodes at 8 bits instead of 16, so it returns <code>uint8</code> rather than <code>uint16</code> and transparency keyed to a 16-bit RGB value can be lost; OpenCV keeps 16 bits for the same read. <code>sv.draw_image</code> and <code>sv.IconAnnotator</code> read image files this way, so their output pixels for such a PNG can differ too. Other non-interlaced 16-bit color PNGs that the built-in PNG reader accepts keep full precision with <code>cv2.IMREAD_UNCHANGED</code>. The default color flag returns 8 bits with either backend. Keeping 16 bits for such images could take seconds each. (<a href="https://github.com/roboflow/supervision/pull/3181">#3181</a>)</li>
@@ -4945,7 +4976,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 9, 2026 11:29:27 UTC">December 9, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 08:16:23 UTC">December 13, 2026</span>
   </span>
 
     

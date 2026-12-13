@@ -3489,6 +3489,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0333" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0332" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4015,6 +4026,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0333" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.33.3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0332" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4428,6 +4450,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-annotators-and-drawing">Changelog: Annotators and drawing<a class="headerlink" href="#changelog-annotators-and-drawing" title="Permanent link">&para;</a></h1>
 <p>Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0333">0.33.3<a class="headerlink" href="#0333" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Changed</strong>: <code>sv.HaloAnnotator</code> uses vectorized exact arithmetic for large <code>int64</code> and <code>uint64</code> halo pixels when all weights in a blend batch are at most 1 and have at most <code>float64</code> precision. This avoids per-channel Python arithmetic while preserving exact movement toward the halo color. (<a href="https://github.com/roboflow/supervision/pull/3234">#3234</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.HaloAnnotator</code> now produces the same result for very large opacity values under <code>np.errstate(all="raise")</code> as under NumPy's default settings, without raising <code>FloatingPointError</code>. (<a href="https://github.com/roboflow/supervision/pull/3268">#3268</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.VertexLabelAnnotator</code> with <code>smart_position=True</code> now limits label pushes to the frame when the label fits, as <code>sv.LabelAnnotator</code> and <code>sv.RichLabelAnnotator</code> already do. A label's padded box larger than the frame cannot fit and is aligned to the left or top edge during a push. Before, overlapping vertex labels were spread apart without regard to the frame, so a push could move a label off the image, where it is not drawn at all: for five key points at <code>y = 150</code>, <code>x = 250</code> to <code>258</code>, on a 300x300 frame, the label of the key point at <code>x = 256</code> was pushed to <code>x = 304</code> to <code>334</code> and disappeared. Labels whose boxes stay within the frame are placed as before; a label that already crosses a frame edge can be pulled back inside. A label entirely outside the frame stays where it is and takes no part in spreading. (<a href="https://github.com/roboflow/supervision/pull/3263">#3263</a>)</li>
+<li><strong>Fixed</strong>: <code>JointAngleAnnotator</code> skips a joint whose arc and label, including the stroke of thick label text, lie entirely outside the scene. A joint near the edge of the 32-bit pixel range no longer raises <code>cv2.error</code> while drawing its label or paints a stray full-width stripe across the frame; joints that paint any pixel of the scene draw exactly as before. <code>VertexEllipseAreaAnnotator</code> on Pillow <code>La</code> images now works only inside each ellipse's bounding box, clipped to the frame, instead of allocating full-frame temporary arrays for every ellipse (a peak of about 37 MB or more per ellipse at 1920x1080); the output is unchanged. The saving depends on how much smaller that box is than the frame: an ellipse whose box covers the frame still allocates frame-sized arrays. <code>sv.joint_angles</code> no longer raises <code>FloatingPointError</code> for tiny or subnormal coordinates when NumPy is set to raise on underflow (<code>np.seterr(under="raise")</code>). (<a href="https://github.com/roboflow/supervision/pull/3262">#3262</a>)</li>
+<li><strong>Fixed</strong>: On a Pillow image in mode <code>La</code> (grayscale with premultiplied alpha), paint of a transparent pixel's own luminance now turns visible in two more cases, as it already did elsewhere. Text drawn by <code>sv.draw_text</code> without a background stayed transparent: default black text on a transparent black <code>La</code> image changed no pixel. And inside a custom annotator, drawing helpers, annotators and icon overlays called on an <code>(H, W, 1)</code> view of the scene, such as <code>scene[:, :, None]</code>, <code>scene.reshape(height, width, 1)</code> or <code>scene[:, ::2, None]</code>, recorded none of that paint: a black filled <code>sv.draw_rectangle</code> on <code>scene[:, :, None]</code> of a transparent black image left every pixel transparent, while the same call on <code>scene</code> made its pixels opaque. Both now record the paint, so its pixels turn opaque, or take a translucent paint's opacity, as on the 2-D scene; drawing that changes the luminance is unchanged. (<a href="https://github.com/roboflow/supervision/pull/3262">#3262</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.LabelAnnotator</code> and <code>sv.RichLabelAnnotator</code> with <code>smart_position=True</code> now spread labels within the frame. Before, the labels were spread apart without regard to the frame and then shifted back into it, so a label pushed past a frame edge could land on top of its neighbor again: for detections <code>[5, 10, 105, 200]</code> and <code>[30, 15, 130, 210]</code> near the top-left corner of a 640x480 frame, labelled <code>person 0.91</code> and <code>person 0.88</code>, the second label hid the end of the first. Now pushes are limited by the frame, although labels can remain overlapping when their calculated pushes are blocked by frame edges. Labels that spreading never pushes past a frame edge are placed as before. <code>supervision.detection.shapes.boxes.spread_out_boxes</code> takes a new optional <code>resolution_wh</code> argument for this and promotes low-precision floating coordinates during bounded spreading. Boxes entirely outside the frame do not take part in spreading. (<a href="https://github.com/roboflow/supervision/pull/3237">#3237</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.draw_text</code> and <code>sv.VertexLabelAnnotator</code> now size the background box of text that contains <code>\n</code> to cover every line. Before, the box covered only the first line, so the other lines were drawn outside it. This applies with OpenCV 5.0 and with the built-in fallback when OpenCV is not installed. (<a href="https://github.com/roboflow/supervision/pull/3245">#3245</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.LineZoneAnnotator</code> keeps all lines of multiline count labels from running past the left or top edge of the frame when orienting text to the line, also when a coordinate transform is given. The right and bottom edges are not checked. (<a href="https://github.com/roboflow/supervision/pull/3236">#3236</a>)</li>
+</ul>
 <h3 id="0332">0.33.2<a class="headerlink" href="#0332" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Changed</strong>: <code>sv.TraceAnnotator</code> now ignores every negative tracker ID, as <code>sv.LineZone</code> does. Previously only <code>-1</code> was ignored, so an ID such as <code>-2</code> was stored and traced. With <code>sv.ColorLookup.INDEX</code>, each confirmed track keeps the color of its input row when an unconfirmed track comes before it, and a <code>tracker_id</code> of <code>-inf</code> no longer raises <code>OverflowError</code>. (<a href="https://github.com/roboflow/supervision/pull/3223">#3223</a>)</li>
@@ -4879,7 +4912,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 10, 2026 09:34:20 UTC">December 10, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 08:16:23 UTC">December 13, 2026</span>
   </span>
 
     
