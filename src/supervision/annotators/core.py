@@ -1375,7 +1375,9 @@ class HaloAnnotator(BaseAnnotator):
             return scene
 
         colored_mask, gray = self._blur_masks(scene, detections, custom_color_lookup)
-        self._blend_strips(scene, colored_mask, gray)
+        # Extreme opacity can yield infinite weights and invalid products like 0 * inf.
+        with np.errstate(over="ignore", invalid="ignore"):
+            self._blend_strips(scene, colored_mask, gray)
         return scene
 
     def _blur_masks(

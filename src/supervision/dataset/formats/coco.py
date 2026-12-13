@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 
 CocoDict = dict[str, Any]
 
+_COCO_MISSING_CLASS_ID = "Detections must include class_id for COCO export."
+
 #: Warning shown when an omitted ``mask_rasterizer`` decides how polygons are filled.
 _MASK_RASTERIZER_DEFAULT_WARNING = (
     "Loading COCO polygon segmentation without an explicit `mask_rasterizer` is "
@@ -98,6 +100,10 @@ def _check_unique_ids(records: list[CocoDict], kind: str) -> None:
         ```pycon
         >>> from supervision.dataset.formats.coco import _check_unique_ids
         >>> _check_unique_ids([{"id": 0}, {"id": 7}], "image")
+        >>> _check_unique_ids([{"id": 0}, {"id": 0}], "image")
+        Traceback (most recent call last):
+            ...
+        ValueError: COCO data contains duplicate image ID 0.
 
         ```
     """
@@ -658,7 +664,7 @@ def detections_to_coco_annotations(
     coco_annotations: list[CocoDict] = []
     for xyxy, mask, _, class_id, _, data in detections:
         if class_id is None:
-            raise ValueError("Detections must include class_id for COCO export.")
+            raise ValueError(_COCO_MISSING_CLASS_ID)
         # Python scalars keep narrow-dtype arithmetic from wrapping or overflowing.
         x1, y1, x2, y2 = xyxy.tolist()
         # Order the corners first: a reversed box would otherwise be written

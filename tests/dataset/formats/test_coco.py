@@ -1100,6 +1100,17 @@ def test_coco_annotations_to_detections(
             DoesNotRaise(),
             id="surplus-target-names-reuse-the-last-category",
         ),
+        pytest.param(
+            [
+                {"id": 1, "name": "car"},
+                {"id": 2, "name": "person"},
+                {"id": 2, "name": "bike"},
+            ],
+            ["car"],
+            {},
+            pytest.raises(ValueError, match="duplicate category ID 2"),
+            id="duplicate-id-in-unrequested-categories",
+        ),
     ],
 )
 def test_build_coco_class_index_mapping(
@@ -1117,7 +1128,7 @@ def test_build_coco_class_index_mapping(
 
 @pytest.mark.parametrize("duplicate", ["image", "category"])
 def test_from_coco_rejects_ambiguous_ids(tmp_path: Path, duplicate: str) -> None:
-    """An annotation must identify exactly one image and one category."""
+    """Reject repeated IDs in image definitions or category definitions."""
     annotations_path = tmp_path / "annotations.json"
     data = {
         "images": [

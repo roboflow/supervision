@@ -284,7 +284,9 @@ All `CompactMask` inputs must share the same `image_shape`; mismatches raise `Va
 
 ## Merge Overlapping Predictions
 
-`Detections.with_nmm` and `mask_non_max_merge` keep compact masks compressed while forming mask unions. This applies to both the candidate updated during greedy matching and the final merged detection. Inputs and outputs stay compact, and no full `(N, H, W)` mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union; for full-image crops this canvas is image-sized. The limit applies to the canvas dimensions, not to total memory: input crops are decoded while the canvas is held, and encoding the result needs further temporary arrays. Native Inference OBB rows (`data["native_obb"]`) are not unioned: each group keeps its top-confidence detection and its own mask.
+`mask_non_max_merge` and `Detections.with_nmm` keep compact masks compressed. During greedy mask matching, newly matched masks are unioned into the candidate, including for native Inference OBBs (`data["native_obb"]`). When `Detections.with_nmm` builds the final detection, it unions the group's masks for ordinary detections. For native Inference OBBs it keeps the highest-confidence detection and its original mask.
+
+Inputs and outputs stay compact, and no full `(N, H, W)` mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union. For full-image crops this canvas is image-sized. The limit applies to the canvas dimensions. Input crops are decoded while the canvas is held, and encoding the result needs further temporary arrays.
 
 !!! Warning "Version requirement"
 

@@ -480,8 +480,13 @@ def from_qwen_2_5_vl(
             shape `(N, 4)` in `(x_min, y_min, x_max, y_max)` format, `class_id`
             is an optional array of shape `(N,)` with class indices, and
             `class_name` is an array of shape `(N,)` with class names.
+
+    Raises:
+        ValueError: If `input_wh` or `resolution_wh` is not a tuple of two
+            positive integers, or a dimension is too large to convert to a finite
+            float.
     """
-    in_w, in_h = _validate_resolution(input_wh)
+    in_w, in_h = _validate_resolution(input_wh, name="input_wh")
     out_w, out_h = _validate_resolution(resolution_wh)
 
     text = result.strip()
