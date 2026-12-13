@@ -958,12 +958,7 @@ class TestFromMediapipeHandedness:
     """Tests for handedness-derived `class_id` and `data` on MediaPipe hand results."""
 
     def test_maps_labels_to_class_id_and_keeps_score_in_data(self) -> None:
-        """Left/Right map to stable class ids and the score lands in `data`.
-
-        Both MediaPipe generations report the same decision under different attribute
-        names, so each must yield an identical `KeyPoints` regardless of which API
-        produced the result.
-        """
+        """Tasks and legacy hands yield identical class IDs and float32 scores."""
         hands = _hand_landmarks(2)
         tasks_results = _FakeMediapipeResults(
             hand_landmarks=hands,
@@ -988,8 +983,11 @@ class TestFromMediapipeHandedness:
         assert key_points == legacy_key_points
         np.testing.assert_array_equal(key_points.class_id, np.array([0, 1]))
         handedness_score = key_points.data[HANDEDNESS_SCORE_DATA_FIELD]
+        legacy_score = legacy_key_points.data[HANDEDNESS_SCORE_DATA_FIELD]
         assert isinstance(handedness_score, np.ndarray)
+        assert isinstance(legacy_score, np.ndarray)
         assert handedness_score.dtype == np.float32
+        assert legacy_score.dtype == np.float32
         float32_score = cast("npt.NDArray[np.float32]", handedness_score)
         np.testing.assert_allclose(
             float32_score, np.array([0.98, 0.75], dtype=np.float32)
