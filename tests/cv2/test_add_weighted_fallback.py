@@ -132,11 +132,14 @@ def test_cold_blend_respects_numpy_underflow_policy() -> None:
     np.testing.assert_array_equal(actual, np.full_like(source, 4))
 
 
-def test_half_blend_every_uint8_pair() -> None:
+@pytest.mark.parametrize("subclass", [False, True])
+def test_half_blend_every_uint8_pair(subclass: bool) -> None:
     """Match ties to even for every byte pair with reversed, strided input."""
     left, right = np.indices((256, 256), dtype=np.uint8)
     left = left[::-1]
     expected = np.rint((left.astype(np.float64) + right) / 2).astype(np.uint8)
+    if subclass:
+        left = np.ma.array(left, mask=False)
 
     result = _add_weighted(left, 0.5, right, 0.5, 0.0)
 

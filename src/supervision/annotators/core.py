@@ -656,7 +656,10 @@ def _paint_crop(
     mask: npt.NDArray[np.bool_],
     color: tuple[int, ...],
 ) -> None:
-    """Paint a BGR crop without building two arrays of pixel coordinates.
+    """Paint the foreground of a crop in place.
+
+    For three-channel crops of at least 256 pixels, copy each channel through
+    the mask to avoid allocating coordinate arrays. Other crops use indexing.
 
     Args:
         canvas: Image view to update in place.

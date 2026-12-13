@@ -763,6 +763,7 @@ class LineZoneAnnotator:
         text_height: int,
         is_in_count: bool,
         label_dimension: int,
+        visible_origin: tuple[int, int],
         is_mapped: bool = False,
     ) -> tuple[int, int]:
         """Calculate insertion anchor in frame to position the center of the count
@@ -774,8 +775,8 @@ class LineZoneAnnotator:
             text_width: Text width.
             text_height: Text height.
             is_in_count: Whether the count should be placed over or below line.
-            label_dimension: Size of the label image. Assumes the
-                label is rectangular.
+            label_dimension: Side length of the square label image.
+            visible_origin: Left and top margins to exclude when clamping the label.
             is_mapped: Whether the line was mapped into the current frame by a
                 `coord_transform`, so it may lie off-frame. A label beyond the left
                 or top edge is then pulled back only as far as the line point it is
@@ -825,18 +826,16 @@ class LineZoneAnnotator:
 
         x1 = anchor[0] - label_dimension // 2
         y1 = anchor[1] - label_dimension // 2
+        min_x, min_y = 0, 0
         if is_mapped:
             # The bound falls with an off-frame line point instead of switching off,
             # so a sub-pixel camera move across the edge shifts the label by about
             # one pixel, never by a label width. It is taken on the float point,
             # so a midpoint at x = -0.5 is already outside.
             x, y = line_point.as_xy_float_tuple()
-            x1 = max(x1, min(0, math.floor(x)))
-            y1 = max(y1, min(0, math.floor(y)))
-        else:
-            x1, y1 = max(x1, 0), max(y1, 0)
+            min_x, min_y = min(0, math.floor(x)), min(0, math.floor(y))
 
-        return x1, y1
+        return max(x1, min_x - visible_origin[0]), max(y1, min_y - visible_origin[1])
 
     def _draw_basic_label(
         self,
@@ -925,26 +924,27 @@ class LineZoneAnnotator:
             text, cv2.FONT_HERSHEY_SIMPLEX, self.text_scale, self.text_thickness
         )[0]
 
-        multiline = "\n" in text
-        label_dimension = 0 if multiline else label_image.shape[0]
+        visible_origin = (0, 0)
+        if "\n" in text:
+            # Clamp the first line's center and visible ink, ignoring rotation padding.
+            rows, columns = np.nonzero(label_image[..., 3])
+            half = label_image.shape[0] // 2
+            if rows.size:
+                visible_origin = (
+                    min(half, int(columns.min())),
+                    min(half, int(rows.min())),
+                )
+
         label_anchor = self._calculate_anchor_in_frame(
             vector=vector,
             line_angle_degrees=line_angle_degrees,
             text_width=text_width,
             text_height=text_height,
             is_in_count=is_in_count,
-            label_dimension=label_dimension,
+            label_dimension=label_image.shape[0],
+            visible_origin=visible_origin,
             is_mapped=is_mapped,
         )
-
-        if multiline:
-            # Clamp visible pixels, not the larger transparent rotation canvas.
-            rows, columns = np.nonzero(label_image[..., 3])
-            half = label_image.shape[0] // 2
-            x, y = label_anchor[0] - half, label_anchor[1] - half
-            if rows.size and not is_mapped:
-                x, y = max(x, -int(columns.min())), max(y, -int(rows.min()))
-            label_anchor = (x, y)
 
         frame = _overlay_image(frame, label_image, label_anchor)
 

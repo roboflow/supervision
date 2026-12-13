@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 
 from supervision import _cv2 as cv2
+from supervision.annotators import core
 from supervision.annotators.base import BaseAnnotator
 from supervision.annotators.core import (
     BackgroundOverlayAnnotator,
@@ -89,13 +90,12 @@ class TestMaskAnnotator:
         color = Color(r=123, g=230, b=255)
         expected = scene.copy()
         expected[:, ::2][mask] = color.as_bgr()
+        view = scene[:, ::2]
 
-        result = MaskAnnotator(color=color, opacity=1.0).annotate(
-            scene[:, ::2], detections
-        )
+        result = MaskAnnotator(color=color, opacity=1.0).annotate(view, detections)
 
-        np.testing.assert_array_equal(result, expected[:, ::2])
-        np.testing.assert_array_equal(scene[:, 1::2], expected[:, 1::2])
+        assert result is view
+        np.testing.assert_array_equal(scene, expected)
 
     def test_annotate_with_single_mask(
         self, test_image: np.ndarray, test_mask: np.ndarray
@@ -1011,6 +1011,37 @@ class TestBgraMaskAnnotatorsParity:
 
 class TestPaintMasksByArea:
     """Tests for the _paint_masks_by_area helper function."""
+
+    @pytest.mark.parametrize(
+        ("shape", "channel_copies"),
+        [
+            pytest.param((15, 17), 0, id="255-pixels"),
+            pytest.param((16, 16), 3, id="256-pixels"),
+        ],
+    )
+    def test_bgr_crop_threshold(
+        self, shape: tuple[int, int], channel_copies: int
+    ) -> None:
+        """Switch to per-channel copies at the crop threshold, including holes."""
+        height, width = shape
+        canvas = np.zeros((*shape, 3), dtype=np.uint8)
+        mask = np.ones(shape, dtype=bool)
+        mask[1:-1, 1:-1] = False
+        detections = Detections(
+            xyxy=np.array([[0, 0, width - 1, height - 1]]), mask=mask[None]
+        )
+        expected = canvas.copy()
+        expected[mask] = Color.RED.as_bgr()
+
+        with (
+            patch.object(core, "_paint_crop", wraps=core._paint_crop) as paint,
+            patch.object(np, "copyto", wraps=np.copyto) as copyto,
+        ):
+            _paint_masks_by_area(canvas, detections, Color.RED, ColorLookup.INDEX)
+
+        paint.assert_called_once()
+        assert copyto.call_count == channel_copies
+        np.testing.assert_array_equal(canvas, expected)
 
     def test_paint_masks_by_area_is_noop_without_masks(self) -> None:
         """_paint_masks_by_area is a no-op when detections carry no mask."""
