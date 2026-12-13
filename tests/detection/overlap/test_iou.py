@@ -1210,17 +1210,31 @@ def _reference_jaccard_loop(
 _INNER_AREA, _OUTER_AREA = 2**23 + 1, 2**23 + 2
 
 
-def test_overlap_from_areas_keeps_float32_union_exact() -> None:
-    """Nested float32 areas above 2**23 divide by their exact union."""
-    intersection = np.array([[_INNER_AREA]], dtype=np.float32)
+@pytest.mark.parametrize(
+    ("inner", "outer", "expected"),
+    [
+        pytest.param(
+            _INNER_AREA,
+            _OUTER_AREA,
+            float(np.float32(_INNER_AREA) / np.float32(_OUTER_AREA)),
+            id="exact-float32-union",
+        ),
+        pytest.param(np.nan, np.nan, 0.0, id="normalize-nonfinite-areas"),
+    ],
+)
+def test_overlap_from_areas_float32(
+    inner: float, outer: float, expected: float
+) -> None:
+    """Preserve exact nested areas above 2**23 and normalize undefined ratios."""
+    intersection = np.array([[inner]], dtype=np.float32)
 
     result = iou._overlap_from_areas(
         intersection,
-        np.array([_INNER_AREA], dtype=np.float32),
-        np.array([_OUTER_AREA], dtype=np.float32),
+        np.array([inner], dtype=np.float32),
+        np.array([outer], dtype=np.float32),
     )
 
-    assert result[0, 0] == np.float32(_INNER_AREA) / np.float32(_OUTER_AREA)
+    np.testing.assert_array_equal(result, [[expected]])
 
 
 def test_compact_mask_iou_keeps_float32_union_exact() -> None:
@@ -1733,6 +1747,19 @@ class TestBitPackedMaskOverlap:
 
         assert result.dtype == expected.dtype
         np.testing.assert_array_equal(result, expected)
+
+    def test_packed_overlap_skips_normalization_copy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Empty foregrounds yield zeros without copying each chunk for cleanup."""
+        masks = np.zeros((500, 1, 1), dtype=bool)
+        normalize = Mock(wraps=np.nan_to_num)
+        monkeypatch.setattr(np, "nan_to_num", normalize)
+
+        result = mask_iou_batch(masks, masks, memory_limit=5)
+
+        normalize.assert_not_called()
+        np.testing.assert_array_equal(result, np.zeros((500, 500)))
 
     def test_chunks_with_remainder_match_float_path(
         self, monkeypatch: pytest.MonkeyPatch

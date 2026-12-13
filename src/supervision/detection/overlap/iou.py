@@ -1410,7 +1410,11 @@ def _packed_mask_iou_batch(
         )
 
     return _overlap_from_areas(
-        intersection_area, masks_true_area, detection_area, overlap_metric
+        intersection_area=intersection_area,
+        masks_true_area=masks_true_area,
+        masks_detection_area=detection_area,
+        overlap_metric=overlap_metric,
+        binary_counts=True,
     )
 
 
@@ -1456,6 +1460,8 @@ def _overlap_from_areas(
     masks_true_area: npt.NDArray[np.floating],
     masks_detection_area: npt.NDArray[np.floating],
     overlap_metric: OverlapMetric = OverlapMetric.IOU,
+    *,
+    binary_counts: bool = False,
 ) -> npt.NDArray[np.floating]:
     """Internal function.
 
@@ -1468,6 +1474,8 @@ def _overlap_from_areas(
         masks_detection_area: 1D `np.ndarray` of shape `(M,)` with mask areas.
         overlap_metric: Metric used to compute the degree of overlap
             between pairs of masks (e.g., IoU, IoS).
+        binary_counts: Whether all areas are exact counts of binary pixels.
+            In that case the division mask already handles every zero denominator.
 
     Returns:
         Pairwise overlap of shape `(N, M)`.
@@ -1499,7 +1507,8 @@ def _overlap_from_areas(
             "only 'IOU' and 'IOS' are supported"
         )
 
-    ious = np.nan_to_num(ious)
+    if not binary_counts:
+        ious = np.nan_to_num(ious)
     return cast(npt.NDArray[np.floating], ious)
 
 
@@ -1613,9 +1622,12 @@ def _mask_iou_batch_packed(
     block_budget = min(_PACKED_BLOCK_BYTES, headroom_bytes // 2)
     block_rows = min(true_count, max(block_budget // max(row_temp_bytes, 1), 1))
 
-    # Budget one area, three pairwise matrices and the larger of the temporary
-    # popcounts and a reduced row. Only separate inputs need packing per chunk.
-    per_true_row = 8 + 3 * detection_count * 8 + max(word_bytes // 8, reduced_bytes)
+    # Allow up to eight bytes each for intersection, denominator and result,
+    # plus the boolean division mask. Only separate inputs need packing per chunk.
+    pair_bytes = 3 * 8 + 1
+    per_true_row = (
+        8 + detection_count * pair_bytes + max(word_bytes // 8, reduced_bytes)
+    )
     if packed_true is None:
         per_true_row += word_bytes
         if raw_bytes < word_bytes:
