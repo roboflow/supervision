@@ -1,5 +1,7 @@
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from decimal import Decimal
+from fractions import Fraction
 from typing import Any, Literal
 
 import numpy as np
@@ -870,6 +872,27 @@ def test_mask_to_rle(
 @pytest.mark.parametrize(
     ("rle", "resolution_wh", "expected_mask", "exception"),
     [
+        pytest.param(
+            [Decimal("0.0"), Fraction(4)],
+            (2, 2),
+            np.ones((2, 2), dtype=bool),
+            DoesNotRaise(),
+            id="whole-decimal-and-fraction",
+        ),
+        pytest.param(
+            [Decimal("1.0000000000000000001"), 3],
+            (2, 2),
+            None,
+            pytest.raises(ValueError, match="finite whole numbers"),
+            id="decimal-fraction-below-float-precision",
+        ),
+        pytest.param(
+            np.array([1, Fraction(7, 2)], dtype=object),
+            (2, 2),
+            None,
+            pytest.raises(ValueError, match="finite whole numbers"),
+            id="fraction-in-object-array",
+        ),
         (
             np.array([9]),
             [3, 3],
@@ -975,6 +998,7 @@ def test_rle_to_mask(
     expected_mask: npt.NDArray[np.bool_],
     exception: AbstractContextManager[object],
 ) -> None:
+    """Decode valid runs and reject malformed counts before rasterization."""
     with exception:
         result = rle_to_mask(rle=rle, resolution_wh=resolution_wh)
         assert np.all(result == expected_mask)

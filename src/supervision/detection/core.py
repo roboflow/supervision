@@ -1351,8 +1351,9 @@ class Detections:
         concept-object-detection-40).
 
         Args:
-            azure_result: The result from Azure Image Analysis. It should
-                contain detected objects and their bounding box coordinates.
+            azure_result: The Azure Image Analysis response with detected objects
+                in `objectsResult.values`. Each object provides a `boundingBox`
+                and `tags` with class names and confidence scores.
             class_map: A mapping of class IDs to class names. If None, a new
                 mapping is created dynamically.
 
@@ -1367,20 +1368,17 @@ class Detections:
             with open("<SOURCE_IMAGE_PATH>", "rb") as image_file:
                 image = image_file.read()
 
-            endpoint = "https://<RESOURCE_NAME>.cognitiveservices.azure.com/"
-            subscription_key = ""
-
-            headers = {
-                "Content-Type": "application/octet-stream",
-                "Ocp-Apim-Subscription-Key": subscription_key
-             }
-
-            response = requests.post(endpoint,
-                headers=headers,
-                data=image
-             ).json()
-
-            detections = sv.Detections.from_azure_analyze_image(response)
+            response = requests.post(
+                "<IMAGE_ANALYSIS_ANALYZE_OPERATION_URL>",
+                params={"api-version": "<API_VERSION>", "features": "objects"},
+                headers={
+                    "Content-Type": "application/octet-stream",
+                    "Ocp-Apim-Subscription-Key": "<SUBSCRIPTION_KEY>",
+                },
+                data=image,
+            )
+            response.raise_for_status()
+            detections = sv.Detections.from_azure_analyze_image(response.json())
             ```
         """
         if "error" in azure_result:
@@ -2961,10 +2959,16 @@ class Detections:
                 else arr
             )
 
-        data = {
-            key: _own(value) if isinstance(value, np.ndarray) else list(value)
-            for key, value in get_data_item(self.data, array_index).items()
-        }
+        data = get_data_item(self.data, array_index)
+        for key, value in data.items():
+            if isinstance(value, np.ndarray):
+                data[key] = _own(value)
+            else:
+                # Mixed merges store array rows inside a list. Indexing the list
+                # copies the container but leaves those rows tied to the source.
+                data[key] = [
+                    row.copy() if isinstance(row, np.ndarray) else row for row in value
+                ]
         if isinstance(self.mask, CompactMask):
             mask = self.mask[cast(Any, array_index)]
         elif self.mask is not None:
