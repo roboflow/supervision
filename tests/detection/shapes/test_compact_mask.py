@@ -1255,6 +1255,7 @@ class TestEdgeCases:
 
         np.testing.assert_array_equal(result.offsets, [[5, 3]])
         np.testing.assert_array_equal(result._rles[0], _mask_to_rle_counts(pixels))
+        np.testing.assert_array_equal(result.to_dense(), padded[None])
 
     def test_repack_preserves_all_false_mask(self) -> None:
         """Repack() normalises an all-False mask to a 1x1 crop."""
