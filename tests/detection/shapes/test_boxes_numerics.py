@@ -13,6 +13,7 @@ from _pytest.mark.structures import ParameterSet
 
 from supervision.detection.overlap.iou import box_iou_batch
 from supervision.detection.shapes.boxes import (
+    _shrink_exactly,
     clip_boxes,
     move_boxes,
     pad_boxes,
@@ -403,6 +404,30 @@ class TestScaleBoxes:
         result = _call(scale_boxes, boxes, factor)
 
         np.testing.assert_array_equal(result, expected)
+
+    def test_exact_shrink_preserves_factor_below_float64_range(self) -> None:
+        """A tiny exact factor still produces representable float64 corners."""
+        extent = np.array([2.0**1023])
+        factor = Fraction(1, 2**1100)
+
+        lower, upper = _shrink_exactly(-extent, extent, factor)
+
+        np.testing.assert_array_equal(lower, [-(2.0**-77)])
+        np.testing.assert_array_equal(upper, [2.0**-77])
+
+    @pytest.mark.skipif(
+        np.finfo(np.longdouble).minexp >= np.finfo(np.float64).minexp,
+        reason="longdouble has no wider exponent range than float64",
+    )
+    def test_longdouble_factor_preserves_nonzero_width(self) -> None:
+        """A longdouble factor below float64 range scales an overflowing span."""
+        extent = 2.0**1023
+        boxes = np.array([[-extent, 0, extent, 0]])
+        factor = np.ldexp(np.longdouble(1), -1100)
+
+        result = scale_boxes(boxes, factor)
+
+        np.testing.assert_array_equal(result, [[-(2.0**-77), 0, 2.0**-77, 0]])
 
     @pytest.mark.parametrize(
         ("dtype", "label"), _pending_matrix("scale_boxes", _FLOAT_NONFINITE)
