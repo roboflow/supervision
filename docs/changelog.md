@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: Without OpenCV, `sv.MaskAnnotator` can blend sparse masks within their individual crops on large uint8 BGR regions.
+
 ## Releases
 
 Each release links to its GitHub release page.
