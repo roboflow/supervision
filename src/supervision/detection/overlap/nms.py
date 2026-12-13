@@ -415,6 +415,55 @@ def _soft_nms_decay_from_iou_matrix(
     return decayed
 
 
+def _suppress_box_blocks(
+    boxes: npt.NDArray[np.number],
+    categories: npt.NDArray[np.number],
+    iou_threshold: float,
+    overlap_metric: OverlapMetric,
+) -> npt.NDArray[np.bool_]:
+    """Suppress lower scoring boxes in blocks, in descending score order.
+
+    Args:
+        boxes: Sorted box coordinates of shape (N, 4).
+        categories: Class IDs in the same order, all zero for class-agnostic NMS.
+        iou_threshold: Suppress only when same-class overlap exceeds this value.
+        overlap_metric: Pairwise overlap measure.
+
+    Returns:
+        Boolean keep mask in sorted order.
+
+    Example:
+        ```pycon
+        >>> boxes = np.array([[0, 0, 4, 4], [1, 0, 5, 4], [2, 0, 6, 4]])
+        >>> _suppress_box_blocks(boxes, np.zeros(3), 0.5, OverlapMetric.IOU).tolist()
+        [True, False, True]
+
+        ```
+    """
+    remaining = np.arange(boxes.shape[0])
+    keep = np.zeros(remaining.size, dtype=bool)
+    while remaining.size:
+        # Limit the overlap matrix to 256K entries, or one row for larger inputs.
+        rows = min(64, remaining.size, max(1, 262144 // remaining.size))
+        candidates = boxes[remaining]
+        overlaps = box_iou_batch(candidates[:rows], candidates, overlap_metric)
+        # Subtracting the identity in the square loop promoted float32 overlaps
+        # to float64 before comparing against the caller's threshold.
+        suppress = _is_suppressing_overlap(overlaps.astype(np.float64), iou_threshold)
+        labels = categories[remaining]
+        suppress &= labels[:rows, None] == labels[None, :]
+        # Resolve dependencies within this block before applying its winners
+        # to the tail. A discarded row must never remove a later candidate.
+        live = np.ones(rows, dtype=bool)
+        for row in range(rows):
+            if live[row]:
+                live[row + 1 :] &= ~suppress[row, row + 1 : rows]
+        keep[remaining[:rows]] = live
+        suppress[~live, rows:] = False
+        remaining = remaining[rows:][~suppress[:, rows:].any(axis=0)]
+    return keep
+
+
 def _box_non_max_suppression_from_arrays(
     boxes: npt.NDArray[np.number],
     scores: npt.NDArray[np.number],
@@ -426,8 +475,26 @@ def _box_non_max_suppression_from_arrays(
     _validate_iou_threshold(iou_threshold)
     sort_index, sorted_categories = _sort_for_nms(scores, categories)
     sorted_boxes = boxes[sort_index]
-    ious = box_iou_batch(sorted_boxes, sorted_boxes, overlap_metric)
-    keep = _nms_loop_from_iou_matrix(ious, sorted_categories, iou_threshold)
+    # Skipping comparisons must not hide a floating-point exception for a
+    # discarded pair. Large coordinates can overflow even the sum of two areas.
+    if (
+        type(sorted_boxes) is np.ndarray
+        and type(sorted_categories) is np.ndarray
+        and sorted_boxes.shape[0] > 64
+        and np.geterr()["under"] == "ignore"
+        and sorted_boxes.dtype.kind in "iuf"
+        and (
+            sorted_boxes.dtype.kind != "f"
+            or sorted_boxes.itemsize < 8
+            or np.all(np.abs(sorted_boxes) <= np.sqrt(np.finfo(np.float64).max / 8))
+        )
+    ):
+        keep = _suppress_box_blocks(
+            sorted_boxes, sorted_categories, iou_threshold, overlap_metric
+        )
+    else:
+        ious = box_iou_batch(sorted_boxes, sorted_boxes, overlap_metric)
+        keep = _nms_loop_from_iou_matrix(ious, sorted_categories, iou_threshold)
     result: npt.NDArray[np.bool_] = keep[sort_index.argsort()]
     return result
 

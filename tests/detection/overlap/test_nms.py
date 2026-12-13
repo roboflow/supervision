@@ -264,6 +264,91 @@ def test_box_non_max_suppression(
         assert np.array_equal(result, expected_result)
 
 
+class TestBoxSuppressionBlocks:
+    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    @pytest.mark.parametrize("class_agnostic", [False, True])
+    @pytest.mark.parametrize("threshold", [0.0, 0.5, 1.0])
+    def test_preserves_greedy_winners(
+        self, metric: OverlapMetric, class_agnostic: bool, threshold: float
+    ) -> None:
+        """Match square NMS across blocks, including ties and zero-area boxes."""
+        rng = np.random.default_rng(42)
+        xy = rng.integers(0, 100, size=(193, 2))
+        boxes = np.column_stack((xy, xy + rng.integers(0, 35, size=xy.shape)))
+        scores = rng.integers(0, 8, size=len(xy))
+        categories = None if class_agnostic else rng.integers(0, 3, size=len(xy))
+        order, labels = nms_module._sort_for_nms(scores, categories)
+        overlaps = box_iou_batch(boxes[order], boxes[order], metric)
+        expected = nms_module._nms_loop_from_iou_matrix(overlaps, labels, threshold)
+
+        actual = nms_module._box_non_max_suppression_from_arrays(
+            boxes, scores, categories, threshold, metric
+        )
+
+        np.testing.assert_array_equal(actual[order], expected)
+
+    def test_uses_only_winners_across_block_boundary(self) -> None:
+        """A suppressed middle box must leave its lower-scoring neighbor alive."""
+        boxes = np.zeros((66, 4), dtype=int)
+        boxes[-3:] = [[0, 0, 4, 4], [1, 0, 5, 4], [2, 0, 6, 4]]
+        expected = np.ones(len(boxes), dtype=bool)
+        expected[-2] = False
+
+        keep = nms_module._suppress_box_blocks(
+            boxes, np.zeros(len(boxes)), 0.5, OverlapMetric.IOU
+        )
+
+        np.testing.assert_array_equal(keep, expected)
+
+    def test_compares_float32_overlap_to_unrounded_threshold(self) -> None:
+        """Retain the strict comparison when the threshold rounds up to the overlap."""
+        boxes = np.tile([0, 0, 2, 1], (65, 1))
+        boxes[-1, 2] = 1
+        scores = np.arange(65, 0, -1)
+        threshold = float(np.nextafter(0.5, 0.0))
+
+        keep = nms_module._box_non_max_suppression_from_arrays(
+            boxes, scores, None, threshold
+        )
+
+        np.testing.assert_array_equal(np.flatnonzero(keep), [0])
+
+    def test_discards_duplicates_before_building_the_next_block(self) -> None:
+        """Bound the overlap work when one box suppresses every other box."""
+        boxes = np.tile([0, 0, 4, 4], (513, 1))
+        scores = np.arange(len(boxes))
+        with patch.object(nms_module, "box_iou_batch", wraps=box_iou_batch) as overlap:
+            keep = nms_module._box_non_max_suppression_from_arrays(boxes, scores, None)
+
+        np.testing.assert_array_equal(np.flatnonzero(keep), [512])
+        overlap.assert_called_once()
+        first, second, _ = overlap.call_args.args
+        assert first.shape[0] <= 64
+        assert len(second) == len(boxes)
+
+    def test_subclasses_keep_the_original_array_dispatch(self) -> None:
+        """Keep custom array operations on the square overlap path."""
+        boxes = np.ma.array(np.tile([0.0, 0.0, 4.0, 4.0], (65, 1)))
+        scores = np.arange(65)
+
+        with patch.object(nms_module, "_suppress_box_blocks") as blocked:
+            keep = nms_module._box_non_max_suppression_from_arrays(boxes, scores, None)
+
+        blocked.assert_not_called()
+        np.testing.assert_array_equal(np.flatnonzero(keep), [64])
+
+    def test_preserves_underflow_in_skipped_pair(self) -> None:
+        """Keep underflow observable even if both affected boxes would be removed."""
+        boxes = np.tile([0.0, 0.0, 1.0, 1.0], (67, 1))
+        boxes[-2:] = [[0, 0, 1e-200, 1], [0, 0, 1, 1e-200]]
+        scores = np.arange(len(boxes), 0, -1)
+
+        with np.errstate(under="raise"), pytest.raises(FloatingPointError):
+            nms_module._box_non_max_suppression_from_arrays(
+                boxes, scores, None, 0.5, OverlapMetric.IOS
+            )
+
+
 def test_box_soft_non_max_suppression_preserves_agnostic_score_precision() -> None:
     """Keep a positive decayed score for five-column float32 predictions."""
     predictions = np.array(
