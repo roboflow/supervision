@@ -1530,7 +1530,15 @@ def _mask_iou_batch_packed(
     limit_bytes = memory_limit * 1024 * 1024
     count_dtype = _count_dtype(pixels)
     packed_words = _pack_masks(masks_detection)
-    detection_area = _count_pixels(packed_words).astype(count_dtype)
+    detection_counts = _count_pixels(packed_words)
+    detection_area = detection_counts.astype(count_dtype)
+    # Integer sums coexist first with byte popcounts and then with float areas.
+    counting_bytes = (
+        packed_words.nbytes
+        + detection_counts.nbytes
+        + max(packed_words.size, detection_area.nbytes)
+    )
+    del detection_counts
     detection_columns = np.flatnonzero(packed_words.any(axis=0))
     detection_words = packed_words
     if len(detection_columns) < packed_words.shape[1]:
@@ -1552,8 +1560,7 @@ def _mask_iou_batch_packed(
     ):
         packing_bytes += masks_detection.nbytes
 
-    # Counting and indexing need temporary bytes even for nearly empty stacks.
-    counting_bytes = packed_words.nbytes + packed_words.size + detection_count * 8
+    # Indexing needs temporary bytes even for nearly empty stacks.
     indexing_bytes = (
         packed_words.nbytes
         + detection_area.nbytes

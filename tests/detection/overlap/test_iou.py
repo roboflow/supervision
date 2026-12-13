@@ -1036,10 +1036,12 @@ class TestMaskIouBatch:
         masks_detection = np.zeros((cols, 512, 512), dtype=bool)
         dense = Mock(wraps=iou._mask_iou_batch_split)
         monkeypatch.setattr(iou, "_mask_iou_batch_split", dense)
+        packed_calls = _record_packed_calls(monkeypatch)
 
         result = mask_iou_batch(masks_true, masks_detection, memory_limit=1)
 
         dense.assert_not_called()
+        assert not packed_calls
         assert result.shape == (rows, cols)
         assert result.dtype == np.float64
 
@@ -1435,6 +1437,10 @@ def _naive_overlap(
     return result
 
 
+# One uint64 word, an integer sum and its float32 conversion just exceed 1 MiB.
+_AREA_CAST_COUNT = (1 << 20) // (8 + np.dtype(np.uintp).itemsize + 4) + 1
+
+
 @pytest.mark.skipif(
     not hasattr(np, "bitwise_count"), reason="bit-packed path needs NumPy >= 2.0"
 )
@@ -1565,6 +1571,15 @@ class TestBitPackedMaskOverlap:
                 1,
                 np.zeros((1, 600)),
                 id="packed-batch-exceeds-limit",
+            ),
+            pytest.param(
+                lambda: (
+                    np.zeros((1, 1, 64), dtype=bool),
+                    np.zeros((_AREA_CAST_COUNT, 1, 64), dtype=bool),
+                ),
+                1,
+                np.zeros((1, _AREA_CAST_COUNT)),
+                id="floor-counts-area-conversion",
             ),
             # The words fit, but the column index and one AND block do not.
             pytest.param(
@@ -1913,7 +1928,7 @@ class TestBitPackedMaskOverlap:
         ("memory_limit", "expected_warnings"),
         [
             pytest.param(4, 0, id="shared-words-fit"),
-            pytest.param(3, 1, id="intersection-exceeds-limit"),
+            pytest.param(2, 1, id="working-buffers-exceed-limit"),
         ],
     )
     def test_shared_detection_word_budget(
