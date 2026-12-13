@@ -1599,6 +1599,14 @@ class TestBoxesUnionMask:
 
         np.testing.assert_array_equal(union, expected)
 
+    def test_fractional_edge_box_covers_edge_pixel(self) -> None:
+        """A half-open box ending inside the last pixel must cover that pixel."""
+        boxes = np.array([[8.1, 6.1, 9.9, 7.9]])
+
+        union = _boxes_union_mask(boxes, (10, 8))
+
+        assert union[7, 9]
+
     def test_non_finite_box_covers_nothing(self) -> None:
         """A box with a NaN or infinite edge adds no pixels instead of failing."""
         boxes = np.array([[0, 0, 5, 8], [np.nan, 0, 9, 8], [0, 0, np.inf, 8]])
