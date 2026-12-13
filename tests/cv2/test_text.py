@@ -86,7 +86,7 @@ class TestGetTextSize:
 
         assert actual == expected
 
-    def test_string_subclass_bypasses_cache_without_type_comparison(self) -> None:
+    def test_measures_string_subclass_without_type_comparison(self) -> None:
         """Measure custom strings without invoking their metaclass equality."""
 
         class Meta(type):
