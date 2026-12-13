@@ -906,7 +906,8 @@ def _group_overlapping_box_arrays(
 ) -> list[list[int]]:
     """Apply greedy non-maximum merging directly on box and score arrays."""
     merge_groups: list[list[int]] = []
-    order = scores.argsort()[::-1]
+    # Array subclasses may expose a logical length unrelated to their row count.
+    order = np.asarray(scores.argsort())[::-1]
     # Speculative pairs can have tiny intersections that greedy selection skips.
     # Only evaluate necessary pairs when the caller observes underflow.
     max_rows = 32 if np.geterr()["under"] == "ignore" else 1
@@ -914,9 +915,12 @@ def _group_overlapping_box_arrays(
     # fit. Two box areas are bounded by eight times the largest coordinate squared.
     if (
         len(order) > 2
-        and boxes.dtype.kind == "f"
+        and boxes.dtype.kind in ("f", "c")
         and boxes.itemsize >= 8
-        and np.any(np.abs(np.asarray(boxes)) > np.sqrt(np.finfo(np.float64).max / 8))
+        # Match the real coordinates used by box_iou_batch after its float64 cast.
+        and np.any(
+            np.abs(np.asarray(boxes).real) > np.sqrt(np.finfo(np.float64).max / 8)
+        )
     ):
         max_rows = 1
     # Try one winner before batching a large set of possible duplicates.

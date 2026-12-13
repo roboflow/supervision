@@ -1102,6 +1102,21 @@ class TestUpdateMaskCandidate:
 class TestBoxNonMaxMerge:
     """box_non_max_merge groups overlapping boxes into clusters."""
 
+    def test_disjoint_boxes_share_overlap_calls(self) -> None:
+        """Compute several winner rows together while preserving score order."""
+        boxes = np.arange(32, dtype=np.float64).reshape(8, 4)
+        scores = np.arange(8, dtype=np.float64)
+
+        with (
+            np.errstate(under="ignore"),
+            patch.object(nms_module, "box_iou_batch", wraps=box_iou_batch) as overlap,
+        ):
+            groups = nms_module._group_overlapping_box_arrays(boxes, scores)
+
+        assert groups == [[i] for i in reversed(range(8))]
+        assert overlap.call_count == 1
+        assert overlap.call_args.args[0].shape == (7, 4)
+
     def test_empty_input_returns_empty_list(self) -> None:
         """An empty predictions array produces no merge groups."""
         predictions = np.empty((0, 5), dtype=np.float32)
