@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import numpy.typing as npt
@@ -660,8 +661,55 @@ def _make_rectangle_detections(kind: str, rectangles: list[list[int]]) -> Detect
     return detections
 
 
+class TestMergeBoxRows:
+    """Check exceptional groups passed directly to the row assembler."""
+
+    def test_missing_confidence(self) -> None:
+        """Reject a multi-member group without scores."""
+        detections = Detections(
+            xyxy=np.array([[0.0, 0.0, 2.0, 2.0], [1.0, 0.0, 3.0, 2.0]])
+        )
+
+        with pytest.raises(ValueError, match="confidence must be given"):
+            core._merge_box_rows(detections, [[0, 1]])
+
+    def test_zero_area_keeps_winner_score(self) -> None:
+        """Preserve the winning confidence and precision when weights sum to zero."""
+        scores = np.array([0.9123456789, 0.7])
+        detections = Detections(
+            xyxy=np.array([[0.0, 0.0, 0.0, 2.0], [1.0, 0.0, 1.0, 2.0]]),
+            confidence=scores,
+        )
+
+        result = core._merge_box_rows(detections, [[0, 1]])
+
+        assert result.confidence is not None
+        assert result.confidence.dtype == scores.dtype
+        np.testing.assert_array_equal(result.confidence, scores[:1])
+
+
 class TestDetectionsWithNMM:
     """NMM-specific behaviour tests for `Detections.with_nmm`."""
+
+    @pytest.mark.parametrize(
+        ("has_mask", "row_calls"),
+        [pytest.param(False, 1, id="boxes"), pytest.param(True, 0, id="masks")],
+    )
+    def test_row_assembly_dispatch(self, has_mask: bool, row_calls: int) -> None:
+        """Use the row assembler only for eligible box groups."""
+        masks = np.ones((2, 4, 4), dtype=bool) if has_mask else None
+        detections = Detections(
+            xyxy=np.array([[0.0, 0.0, 3.0, 3.0], [0.0, 0.0, 3.0, 3.0]]),
+            confidence=np.array([0.9, 0.8]),
+            mask=masks,
+        )
+
+        with patch.object(core, "_merge_box_rows", wraps=core._merge_box_rows) as rows:
+            result = detections.with_nmm(class_agnostic=True)
+
+        assert rows.call_count == row_calls
+        assert len(result) == 1
+        assert (result.mask is not None) == has_mask
 
     @pytest.mark.parametrize(
         "offset",
