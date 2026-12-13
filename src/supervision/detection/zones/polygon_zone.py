@@ -96,8 +96,8 @@ def _boxes_union_mask(
 
     Args:
         xyxy: Boxes of shape ``(N, 4)`` as ``x_min``, ``y_min``, ``x_max``,
-            ``y_max`` pixels, truncated toward zero. Boxes with a non-finite
-            coordinate cover nothing.
+            ``y_max`` pixels. Lower bounds are floored and upper bounds are
+            rounded up. Boxes with a non-finite coordinate cover nothing.
         resolution_wh: Canvas width and height in pixels.
 
     Returns:
@@ -106,10 +106,13 @@ def _boxes_union_mask(
     width, height = resolution_wh
     boxes = np.asarray(xyxy, dtype=np.float64)
     boxes = boxes[np.isfinite(boxes).all(axis=1)]
-    # Truncate like `int()` in `xyxy_to_mask`, then clip every edge into the
+    # Round the same way as `xyxy_to_mask`, then clip every edge into the
     # canvas so each half-open span [min, max) indexes inside the counter below.
     limits = np.array([width, height, width, height], dtype=np.float64)
-    edges = np.clip(np.trunc(boxes), 0, limits).astype(np.intp)
+    edges = np.clip(boxes, 0, limits)
+    edges[:, :2] = np.floor(edges[:, :2])
+    edges[:, 2:] = np.ceil(edges[:, 2:])
+    edges = edges.astype(np.intp)
     edges = edges[(edges[:, 2] > edges[:, 0]) & (edges[:, 3] > edges[:, 1])]
     x_min, y_min, x_max, y_max = edges.T
     # +1 at the top-left and bottom-right corners, -1 at the other two; the
