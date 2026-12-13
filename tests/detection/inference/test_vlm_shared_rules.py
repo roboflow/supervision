@@ -1,6 +1,7 @@
 """Characterize the shared box, class ID, and resolution rules of VLM parsers."""
 
 import json
+import sys
 
 import numpy as np
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
 from supervision.detection.inference.vlm import VLM
+from supervision.validators import _validate_resolution
 
 #: Qwen models share a fenced list of boxes.
 _QWEN_MODELS = (VLM.QWEN_2_5_VL, VLM.QWEN_3_VL)
@@ -23,6 +25,14 @@ _GEMINI_MODELS = (
 
 #: Models with resolution handling specific to the sample response.
 _RESOLUTION_EXCEPTIONS = (VLM.FLORENCE_2, VLM.MOONDREAM)
+
+
+class _FloatlessInt(int):
+    """Integer whose float conversion raises, as an `int` subclass may override."""
+
+    def __float__(self) -> float:
+        """Refuse float conversion so validation must not rely on it."""
+        raise TypeError("float conversion is not supported")
 
 
 def _box_response(vlm: VLM, items: list[object]) -> str:
@@ -290,6 +300,8 @@ class TestVlmResolution:
         [
             pytest.param((0, 0), "resolution must be positive", id="zero-dimensions"),
             pytest.param((-1, 480), "resolution must be positive", id="negative-width"),
+            pytest.param((10**400, 480), "resolution_wh.*finite", id="width-overflow"),
+            pytest.param((640, 10**400), "resolution_wh.*finite", id="height-overflow"),
             pytest.param((640.0, 480.0), "integers", id="float-tuple"),
             pytest.param([640, 480], "tuple", id="integer-list"),
         ],
@@ -300,12 +312,68 @@ class TestVlmResolution:
         resolution_wh: tuple[float, float] | list[int],
         message: str,
     ) -> None:
-        """The shared validator requires a tuple of two positive integers."""
+        """Dimensions must be positive integers convertible to finite floats."""
         result = _resolution_response(vlm)
         kwargs = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
 
         with pytest.raises(ValueError, match=message):
             Detections.from_vlm(vlm, result, resolution_wh=resolution_wh, **kwargs)
+
+    @pytest.mark.parametrize(
+        "vlm",
+        [
+            pytest.param(vlm, id=vlm.value)
+            for vlm in (
+                VLM.PALIGEMMA,
+                VLM.QWEN_2_5_VL,
+                VLM.QWEN_3_VL,
+                VLM.DEEPSEEK_VL_2,
+            )
+        ],
+    )
+    def test_shared_validation_accepts_int_subclass_without_float(
+        self, vlm: VLM
+    ) -> None:
+        """The size check never converts an int subclass whose `__float__` raises.
+
+        Parsers that convert dimensions themselves, such as Gemini and Kosmos-2, still
+        fail later and are not covered here.
+        """
+        result = _resolution_response(vlm)
+        kwargs = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
+
+        detections = Detections.from_vlm(
+            vlm, result, resolution_wh=(_FloatlessInt(640), 480), **kwargs
+        )
+
+        assert len(detections) == 1
+
+    @pytest.mark.parametrize(
+        "input_wh",
+        [
+            pytest.param((10**400, 1000), id="width-overflow"),
+            pytest.param((1000, 10**400), id="height-overflow"),
+        ],
+    )
+    def test_qwen_2_5_vl_names_input_wh_when_too_large(
+        self, input_wh: tuple[int, int]
+    ) -> None:
+        """An oversized input_wh is reported under its own parameter name."""
+        result = _resolution_response(VLM.QWEN_2_5_VL)
+
+        with pytest.raises(ValueError, match=r"input_wh.*finite"):
+            Detections.from_vlm(
+                VLM.QWEN_2_5_VL,
+                result,
+                resolution_wh=(640, 480),
+                input_wh=input_wh,
+            )
+
+    def test_shared_validation_accepts_largest_float_rounding_boundary(self) -> None:
+        """An integer just above the largest float that still rounds to it passes."""
+        boundary = int(sys.float_info.max) + 1
+
+        assert _validate_resolution((boundary, 480)) == (boundary, 480)
 
     @pytest.mark.parametrize(
         "resolution_wh",

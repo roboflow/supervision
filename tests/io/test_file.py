@@ -437,6 +437,16 @@ class TestSaveYamlFile:
         assert result == expected
         assert _type_tree(result) == _type_tree(expected)
 
+    def test_saves_tuple_in_zero_dimensional_object_array(self, tmp_path: Path) -> None:
+        """A tuple boxed in a scalar object array loads as a plain list."""
+        file_path = tmp_path / "data.yaml"
+        value = np.empty((), dtype=object)
+        value[()] = (1, 2)
+
+        save_yaml_file({"k": value}, file_path)
+
+        assert yaml.safe_load(file_path.read_text(encoding="utf-8")) == {"k": [1, 2]}
+
     def test_saves_shared_tuple_with_alias(self, tmp_path: Path) -> None:
         """Shared tuple values remain shared after safe loading."""
         file_path = tmp_path / "data.yaml"

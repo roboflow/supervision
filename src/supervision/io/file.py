@@ -303,6 +303,9 @@ class _NumpyYamlDumper(yaml.Dumper):
             # A zero-dimensional `np.longdouble` array gives back a NumPy scalar, so
             # the scalar conversion below still has to run on the result.
             data = data.tolist()
+            if isinstance(data, tuple):
+                # A scalar object array can hide a tuple and its existing alias.
+                return self.represent_data(data)
         if isinstance(data, np.generic):
             # The dtype kind, not the class, decides: `np.timedelta64` subclasses
             # `np.signedinteger`, and `tolist()` hands `np.longdouble` back unchanged.
