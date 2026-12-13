@@ -664,7 +664,9 @@ def _box_midpoint(
 
 
 def _shrink_exactly(
-    first: npt.NDArray[np.float64], second: npt.NDArray[np.float64], factor: float
+    first: npt.NDArray[np.float64],
+    second: npt.NDArray[np.float64],
+    factor: float | Fraction,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Scale float64 spans by a factor below 1 in magnitude, rounding each corner once.
 
@@ -697,7 +699,9 @@ def _shrink_exactly(
     starts = np.asarray(to_fraction(first), dtype=object)
     stops = np.asarray(to_fraction(second), dtype=object)
     centers = (starts + stops) / 2
-    half_spans = (stops - starts) / 2 * Fraction(float(factor))
+    # A longdouble factor can underflow to zero before scaling a large span.
+    ratio = Fraction(*factor.as_integer_ratio()) if factor else 0
+    half_spans = (stops - starts) / 2 * ratio
     # `float(Fraction)` divides two integers, which Python rounds correctly.
     return (
         (centers - half_spans).astype(np.float64),
@@ -846,7 +850,8 @@ def spread_out_boxes(
         xyxy: Numpy array of shape (N, 4) where N is the number of boxes.
         max_iterations: Maximum number of iterations to run the algorithm for.
         resolution_wh: Optional `(width, height)` of the frame. When given, each
-            push is limited by the frame, subject to coordinate precision. Boxes can
+            push is limited by the frame, subject to coordinate precision. Boxes
+            entirely outside the frame do not participate in spreading. Boxes can
             remain overlapping when their calculated pushes are blocked by frame edges.
             During a push, an oversized box is aligned to the left or top edge.
             Non-empty floating-point inputs narrower than float64 are promoted to
@@ -876,11 +881,19 @@ def spread_out_boxes(
         # Keep padding and movement precise enough for ordinary frame coordinates.
         xyxy = xyxy.astype(np.result_type(xyxy.dtype, np.float64), copy=False)
 
+    if resolution_wh is not None:
+        # Test visibility before padding so a gap of one pixel cannot bring a
+        # hidden label into contact with a visible one.
+        outside = np.any((xyxy[:, 2:] <= 0) | (xyxy[:, :2] >= resolution_wh), axis=1)
+
     xyxy_padded = cast(npt.NDArray[Any], pad_boxes(xyxy, px=1))
     for _ in range(max_iterations):
         # NxN
         iou = box_iou_batch(xyxy_padded, xyxy_padded)
         np.fill_diagonal(iou, 0)
+        if resolution_wh is not None:
+            iou[outside, :] = 0
+            iou[:, outside] = 0
         if np.all(iou == 0):
             break
 
@@ -930,6 +943,8 @@ def spread_out_boxes(
                 ),
                 -1 - xyxy_padded[:, :2],
             )
+            # Clamping a zero push would snap unrelated boxes into the frame.
+            force_vectors[~overlap_mask.any(axis=1)] = 0
 
         xyxy_padded[:, [0, 1]] += force_vectors
         xyxy_padded[:, [2, 3]] += force_vectors

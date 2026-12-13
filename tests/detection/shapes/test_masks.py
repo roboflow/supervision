@@ -628,6 +628,18 @@ class TestMoveMasksIntegerOffsets:
 @pytest.mark.parametrize(
     ("masks", "expected_result", "exception"),
     [
+        pytest.param(
+            np.empty((0, 4, 5), dtype=bool),
+            np.empty((0, 2), dtype=int),
+            DoesNotRaise(),
+            id="empty-batch",
+        ),
+        pytest.param(
+            np.empty((2, 0, 5), dtype=bool),
+            np.zeros((2, 2), dtype=int),
+            DoesNotRaise(),
+            id="empty-height",
+        ),
         (
             np.array(
                 [
@@ -711,12 +723,13 @@ def test_calculate_masks_centroids(
     expected_result: np.ndarray,
     exception: AbstractContextManager[object],
 ) -> None:
+    """Return one pair of center coordinates per mask, including empty inputs."""
     with exception:
         result = calculate_masks_centroids(masks=masks)
         assert np.array_equal(result, expected_result)
 
 
-@pytest.mark.parametrize("side", [64, 65, 257])
+@pytest.mark.parametrize("side", [64, 65, 96, 97, 257])
 def test_centroids_preserve_pixel_centers_and_empty_masks(side: int) -> None:
     """Offset, disjoint and empty masks retain their anchors in a strided batch."""
     masks = np.zeros((3, side, side * 2), dtype=bool)[:, :, ::2]
@@ -729,7 +742,7 @@ def test_centroids_preserve_pixel_centers_and_empty_masks(side: int) -> None:
     assert centers.dtype == np.int_
 
 
-@pytest.mark.parametrize("side", [64, 65])
+@pytest.mark.parametrize("side", [96, 97])
 def test_centroids_preserve_masked_array_data(side: int) -> None:
     """Projections use the same underlying pixels as compact mask encoding."""
     pixels = np.zeros((1, side, side), dtype=bool)

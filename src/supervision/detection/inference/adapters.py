@@ -19,7 +19,6 @@ from supervision.detection.shapes.compact_mask import (
 )
 from supervision.detection.shapes.converters import (
     _mask_to_rle_counts,
-    _require_whole_rle_counts,
     polygon_to_mask,
     rle_to_mask,
 )
@@ -213,12 +212,7 @@ def _resolve_rle_mask(
                 [rle_data], image_shape=(image_height, image_width), resize=True
             )
             return compact, None
-        counts = rle_data["counts"]
-        if not isinstance(counts, (str, bytes)):
-            # The integer cast of the dense decoder truncates fractional counts into
-            # a different mask; the compact decoder rejects them itself.
-            _require_whole_rle_counts(counts)
-        mask: npt.NDArray[np.bool_] = rle_to_mask(counts, (w, h))
+        mask: npt.NDArray[np.bool_] = rle_to_mask(rle_data["counts"], (w, h))
         if (h, w) != (image_height, image_width):
             mask = cv2.resize(
                 mask.astype(np.uint8),
@@ -233,6 +227,38 @@ def _resolve_rle_mask(
             exc,
         )
         return None, None
+
+
+def _polygon_vertices(prediction: dict[str, Any]) -> npt.NDArray[np.float64] | None:
+    """Read finite vertices, returning None when rounded pixels exceed int32.
+
+    Example:
+        ```pycon
+        >>> _polygon_vertices({"points": [{"x": 10**400, "y": 2}]}) is None
+        True
+
+        ```
+    """
+    coordinates = [[point["x"], point["y"]] for point in prediction["points"]]
+    try:
+        vertices = np.array(coordinates, dtype=np.float64)
+    except OverflowError:
+        # Oversized integers are finite but outside the pixel range. Still check
+        # the remaining coordinates so an overflow cannot hide NaN or infinity.
+        others = [v for pair in coordinates for v in pair if not isinstance(v, int)]
+        if np.isfinite(np.asarray(others, dtype=np.float64)).all():
+            return None
+    else:
+        if np.isfinite(vertices).all():
+            rounded = np.round(vertices)
+            int32 = np.iinfo(np.int32)
+            if np.any((rounded < int32.min) | (rounded > int32.max)):
+                return None
+            return vertices
+    raise ValueError(
+        f"Polygon prediction of class {prediction['class']!r} has a "
+        "vertex that is not a finite number."
+    )
 
 
 def _image_height_width(roboflow_result: dict[str, Any]) -> tuple[int, int]:
@@ -393,7 +419,7 @@ def _decode_compact_masks(
                 ) as per_exc:
                     logger.warning(
                         "Compact RLE decode failed for prediction at index %d; "
-                        "dropping that mask. Reason: %s",
+                        "falling back to box-only detection. Reason: %s",
                         xyxy_idx,
                         per_exc,
                     )
@@ -548,21 +574,17 @@ def process_roboflow_result(
             _resolved_mask, _pending = _resolve_rle_mask(
                 rle_data, image_height, image_width, compact_masks
             )
-            if _resolved_mask is None and _pending is None:
-                # Decode failed; treat as no-mask prediction.
-                rle_data = None
-            elif isinstance(_resolved_mask, CompactMask):
+            # A selected RLE takes precedence over points even if decoding fails.
+            if isinstance(_resolved_mask, CompactMask):
                 compact_mask = _resolved_mask
-            elif _pending is None:
+            elif _resolved_mask is not None:
                 mask = _resolved_mask
-                if compact_masks and mask is not None:
+                if compact_masks:
                     compact_mask = CompactMask.from_dense(
                         masks=mask[np.newaxis, ...],
                         xyxy=_full_image_xyxy(1, image_height, image_width),
                         image_shape=(image_height, image_width),
                     )
-            # else: _pending set → deferred to batch; mask and compact_mask stay None
-        if rle_data is not None:
             xyxy_idx = len(xyxy)
             xyxy.append([x_min, y_min, x_max, y_max])
             class_id.append(prediction["class_id"])
@@ -572,18 +594,18 @@ def process_roboflow_result(
                 if compact_mask is not None:
                     # The mask is already on the target image grid.
                     _polygon_compact_map[xyxy_idx] = compact_mask
-                else:
+                elif _pending is not None:
                     # Main COCO-RLE path: (h, w) == image size; defer to batch.
                     # Pass the detector bbox so _rle_split_cols only walks
                     # crop columns, not the full image width.
                     _coco_rle_pending.append(
                         (
                             xyxy_idx,
-                            rle_data,
+                            _pending,
                             [x_min, y_min, x_max, y_max],
                         )
                     )
-            elif mask is not None:
+            else:
                 masks.append(mask)
             tracker_ids.append(prediction.get("tracker_id"))
         elif "points" not in prediction:
@@ -595,18 +617,8 @@ def process_roboflow_result(
             tracker_ids.append(prediction.get("tracker_id"))
         elif len(prediction["points"]) >= 3:
             image_height, image_width = _image_height_width(roboflow_result)
-            vertices = np.array(
-                [[point["x"], point["y"]] for point in prediction["points"]],
-                dtype=np.float64,
-            )
-            if not np.isfinite(vertices).all():
-                raise ValueError(
-                    f"Polygon prediction of class {prediction['class']!r} has a "
-                    "vertex that is not a finite number."
-                )
-            rounded = np.round(vertices)
-            int32 = np.iinfo(np.int32)
-            if np.any((rounded < int32.min) | (rounded > int32.max)):
+            vertices = _polygon_vertices(prediction)
+            if vertices is None:
                 # Both mask paths cast the rounded vertices to int32, which would
                 # wrap or saturate this vertex and draw a different polygon.
                 logger.warning(

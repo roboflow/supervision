@@ -46,7 +46,7 @@ Measured on an Apple M4 Max. Every executed benchmark check matched the dense pa
 | `with_offset`                  | 31.67 ms  | **0.02 ms**  | **1,623×** |
 | `sv.calculate_masks_centroids` | 335.90 ms | **33.39 ms** | **10×**    |
 
-The centroid measurements on this page predate the use of row and column sums for dense masks. The dense path now avoids frame-sized coordinate grids. Compact masks still use grids sized to their stored crops.
+The centroid measurements on this page predate the use of row and column sums for dense masks. The dense path now avoids frame-sized coordinate grids.
 
 Across the 54-scenario synthetic matrix (100–400 objects, 1080p to 8192×8192, 5–50% fill, 8–600 vertex outlines), stored mask buffers are **228× to 63,726× smaller** (theoretical buffer bytes). Every operation above is faster in every scenario where the dense baseline ran (dense IoU and NMS are skipped above 1 GB). At 8192×8192 with 200 objects, dense masks need **13.4 GB** and compact masks **211 KB**, `.area` is up to 4,332× faster, filtering up to 13,137× and merging up to 112,345× faster. In the 54 scenarios the worst case is still 8× for `.area`, 5× for filtering, 49× for merging and 15× for IoU and NMS.
 
@@ -286,7 +286,9 @@ All `CompactMask` inputs must share the same `image_shape`; mismatches raise `Va
 
 ## Merge Overlapping Predictions
 
-`Detections.with_nmm` and `mask_non_max_merge` keep compact masks compressed while forming mask unions. This applies to both the candidate updated during greedy matching and the final merged detection. Inputs and outputs stay compact, and no full `(N, H, W)` mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union; for full-image crops this canvas is image-sized. The limit applies to the canvas dimensions, not to total memory: input crops are decoded while the canvas is held, and encoding the result needs further temporary arrays. Native Inference OBB rows (`data["native_obb"]`) are not unioned: each group keeps its top-confidence detection and its own mask.
+`mask_non_max_merge` and `Detections.with_nmm` keep compact masks compressed. During greedy mask matching, newly matched masks are unioned into the candidate, including for native Inference OBBs (`data["native_obb"]`). When `Detections.with_nmm` builds the final detection, it unions the group's masks for ordinary detections. For native Inference OBBs it keeps the highest-confidence detection and its original mask.
+
+Inputs and outputs stay compact, and no full `(N, H, W)` mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union. For full-image crops this canvas is image-sized. The limit applies to the canvas dimensions. Input crops are decoded while the canvas is held, and encoding the result needs further temporary arrays.
 
 !!! Warning "Version requirement"
 

@@ -180,7 +180,7 @@ def calculate_masks_centroids(
     # Boolean counts can be accumulated as integers. Keep fractional weights
     # when callers supply numeric masks.
     dtype = np.int64 if masks.dtype == np.bool_ else np.float64
-    if height * width <= 64 * 64:
+    if height * width <= 96 * 96:
         # A single reduction per axis costs less than finding a crop per small mask.
         counts = np.maximum(count_mask_pixels(masks), 1)
         xs = masks.sum(axis=1, dtype=dtype) @ (np.arange(width) + 0.5)

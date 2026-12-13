@@ -797,6 +797,18 @@ class TestVertexLabelAnnotator:
 
         assert np.any(result != scene)
 
+    def test_smart_position_leaves_off_frame_label_hidden(self) -> None:
+        """An off-frame label stays invisible while two visible labels separate."""
+        scene = np.zeros((150, 300, 3), dtype=np.uint8)
+        points = _float32_key_points([[[100, 70], [101, 70], [-200, 70]]])
+        annotator = sv.VertexLabelAnnotator(smart_position=True)
+        visible = sv.KeyPoints(xy=points.xy[:, :2])
+        expected = annotator.annotate(scene.copy(), visible)
+
+        result = annotator.annotate(scene.copy(), points)
+
+        np.testing.assert_array_equal(result, expected)
+
     def test_smart_position_keeps_every_label_visible(self) -> None:
         """Spreading overlapping labels leaves every label visible in the frame."""
         scene = np.zeros((300, 300, 3), dtype=np.uint8)
