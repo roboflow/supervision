@@ -58,6 +58,54 @@ def _draw(text: str, org: tuple[int, int] = (10, 40)) -> np.ndarray:
 class TestGetTextSize:
     """Text-metric contract of the Pillow fallback getTextSize."""
 
+    def test_reuses_measurement_within_frame(self) -> None:
+        """Return the same measured size for repeated text in a frame."""
+        expected = _get_text_size("person", 0, 0.8, 1)
+
+        with _label_frame():
+            first = _get_text_size("person", 0, 0.8, 1)
+            second = _get_text_size("person", 0, 0.8, 1)
+
+        assert first is second
+        assert first == expected
+
+    def test_unhashable_thickness(self) -> None:
+        """Keep unhashable integer subclasses out of the measurement cache."""
+
+        class Thickness(int):
+            """Forbid hashing a value accepted by the uncached text path."""
+
+            def __hash__(self) -> int:
+                """Raise if code tries to use this value as a key."""
+                raise TypeError("not hashable")
+
+        expected = _get_text_size("person", 0, 0.8, 1)
+
+        with _label_frame():
+            actual = _get_text_size("person", 0, 0.8, Thickness(1))
+
+        assert actual == expected
+
+    def test_string_subclass_bypasses_cache_without_type_comparison(self) -> None:
+        """Measure custom strings without invoking their metaclass equality."""
+
+        class Meta(type):
+            """Disallow equality checks between classes."""
+
+            def __eq__(self, other: object) -> bool:
+                """Fail if the cache guard compares classes by value."""
+                raise RuntimeError("unexpected type comparison")
+
+        class Label(str, metaclass=Meta):
+            """A string whose class does not support equality."""
+
+        expected = _get_text_size("cat", 0, 0.8, 1)
+
+        with _label_frame():
+            actual = _get_text_size(Label("cat"), 0, 0.8, 1)
+
+        assert actual == expected
+
     @pytest.mark.parametrize("font_face", FONT_FACES)
     @pytest.mark.parametrize("italic", [False, True])
     def test_returns_positive_metrics_for_every_face(
@@ -136,6 +184,7 @@ class TestGetTextSize:
             pytest.param("a\nb\n", "a\nb", id="trailing-two-lines"),
             pytest.param("\na", "a", id="leading-newline"),
             pytest.param("\n\na\nb", "a\nb", id="leading-newlines"),
+            pytest.param("\n" * 80_000 + "a\n\nb\n", "a\n\nb", id="long-prefix"),
         ],
     )
     def test_leading_and_trailing_newlines_add_nothing(
@@ -296,7 +345,7 @@ class TestPutText:
         assert rows.max() > 40
 
     def test_lines_stay_within_reported_baseline(self) -> None:
-        """Keep every line above the baseline getTextSize reports for the text."""
+        """Draw all three lines inside the reported bounds."""
         org = (10, 40)
         (width, height), baseline = _get_text_size(
             "ab\ncd\nef", _FONT_HERSHEY_SIMPLEX, 1.0, 1
@@ -305,6 +354,7 @@ class TestPutText:
         image = _draw("ab\ncd\nef", org)
 
         rows, columns = np.nonzero(np.any(image, axis=2))
+        assert np.count_nonzero(np.diff(rows) > 1) == 2
         assert columns.max() <= org[0] + width
         assert rows.min() >= org[1] - height
         assert rows.max() <= org[1] + baseline
@@ -375,7 +425,7 @@ assert np.any(image)
         assert completed.returncode == 0, completed.stderr
 
     def test_draw_text_consumer_uses_fallback_without_opencv(self) -> None:
-        """Exercise the public draw_text consumer in a cv2-free subprocess."""
+        """Draw separate lines through the public API without OpenCV."""
         completed = run_without_opencv(
             """
 
@@ -388,14 +438,15 @@ from supervision.geometry.core import Point
 image = np.zeros((96, 256, 3), dtype=np.uint8)
 result = draw_text(
     image,
-    "Fallback",
+    "Fallback\\nFallback",
     Point(80, 40),
     text_font=7,
     text_scale=0.75,
     text_color=Color.WHITE,
 )
 assert result is image
-assert np.any(image)
+rows = np.flatnonzero(image.any(axis=(1, 2)))
+assert np.count_nonzero(np.diff(rows) > 1) == 1
 """
         )
 
@@ -459,23 +510,13 @@ def test_repeated_text_respects_clip_color_and_frame_lifetime() -> None:
     np.testing.assert_array_equal(actual, expected)
 
 
-def test_text_size_reuse_and_nonstandard_thickness() -> None:
-    """Reuse ordinary size lookups while accepting unhashable integer subclasses."""
+def test_put_line_skips_empty_glyphs() -> None:
+    """Leave the image unchanged for a line with no drawable pixels."""
+    image = np.zeros((40, 100, 3), dtype=np.uint8)
+    font = _text._load_font(0, 1.0)
 
-    class Thickness(int):
-        """Forbid hashing a value accepted by the uncached text path."""
+    with patch.object(_text, "_paint") as paint:
+        _text._put_line(image, " ", 10, 25, font, 0, (255, 255, 255))
 
-        def __hash__(self) -> int:
-            """Raise if code tries to use this value as a key."""
-            raise TypeError("not hashable")
-
-    expected = _get_text_size("person", 0, 0.8, 1)
-
-    with _label_frame():
-        first = _get_text_size("person", 0, 0.8, 1)
-        second = _get_text_size("person", 0, 0.8, 1)
-        special = _get_text_size("person", 0, 0.8, Thickness(1))
-
-    assert first is second
-    assert special == expected
-    assert first == expected
+    paint.assert_not_called()
+    assert not image.any()

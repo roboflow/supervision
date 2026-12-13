@@ -174,13 +174,14 @@ def mark_annotation_coverage(
     Example:
         ```pycon
         >>> import supervision as sv
+        >>> from supervision.image.conversion import ensure_cv2_image_for_class_method
         >>> class DotAnnotator:
         ...     @ensure_cv2_image_for_class_method
         ...     def annotate(self, scene):
         ...         # `scene` is the array passed by the decorator.
-        ...         footprint = np.zeros(scene.shape[:2], dtype=np.uint8)
-        ...         _ = cv2.circle(scene, (10, 10), 3, 0, -1)
-        ...         _ = cv2.circle(footprint, (10, 10), 3, 255, -1)
+        ...         y, x = np.ogrid[:scene.shape[0], :scene.shape[1]]
+        ...         footprint = (x - 10) ** 2 + (y - 10) ** 2 <= 3 ** 2
+        ...         scene[footprint] = 0
         ...         sv.mark_annotation_coverage(scene, footprint)
         ...         return scene
         >>> # Black paint on transparent black changes no pixel value.
