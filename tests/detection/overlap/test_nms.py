@@ -430,6 +430,17 @@ class TestBoxNonMaxSuppressionBlocks:
 
         np.testing.assert_array_equal(actual[order], expected)
 
+    def test_compares_float32_overlap_to_unrounded_threshold(self) -> None:
+        """Retain the strict comparison when the threshold rounds up to the overlap."""
+        boxes = np.tile([0, 0, 2, 1], (65, 1))
+        boxes[-1, 2] = 1
+        scores = np.arange(65, 0, -1)
+        threshold = float(np.nextafter(0.5, 0.0))
+
+        keep = _box_non_max_suppression_from_arrays(boxes, scores, None, threshold)
+
+        np.testing.assert_array_equal(np.flatnonzero(keep), [0])
+
     @pytest.mark.parametrize(
         ("count", "second_index"),
         [

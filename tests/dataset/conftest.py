@@ -54,6 +54,12 @@ def report_zero_inodes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
+def hide_path_inodes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide inodes from `Path.stat` only, so `shutil` still compares real file IDs."""
+    monkeypatch.setattr(Path, "stat", _with_zero_inode(Path.stat))
+
+
+@pytest.fixture
 def hide_inodes(monkeypatch: pytest.MonkeyPatch) -> None:
     """Hide every file's inode for the duration of a test."""
     report_zero_inodes(monkeypatch)

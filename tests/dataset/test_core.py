@@ -1075,7 +1075,7 @@ class TestImageExportAliases:
         for path in images:
             assert (output / path.name).read_bytes() == path.read_bytes()
 
-    @pytest.mark.usefixtures("hide_inodes")
+    @pytest.mark.usefixtures("hide_path_inodes")
     def test_allows_in_place_without_inode(
         self, images: list[Path], dataset: DetectionDataset
     ) -> None:
