@@ -1343,16 +1343,6 @@ class TestNativeOBBInference:
         "mask_field",
         [
             pytest.param(
-                {
-                    "points": [
-                        {"x": 35, "y": 25},
-                        {"x": 3e9, "y": 2.5e9},
-                        {"x": 40, "y": 35},
-                    ]
-                },
-                id="vertex-beyond-int32",
-            ),
-            pytest.param(
                 {"rle": {"size": [79, 101], "counts": [100.9, 50.9, 7829.9]}},
                 id="fractional-rle-counts",
             ),
@@ -1420,6 +1410,39 @@ class TestNativeOBBInference:
         np.testing.assert_array_equal(detections.xyxy, [[34, 20, 46, 40]])
         assert detections.mask is None
         assert "falling back to box-only detection" in caplog.text
+
+    @pytest.mark.parametrize("compact_masks", [False, True])
+    @pytest.mark.parametrize(
+        "task_type", ["oriented-object-detection", "object-detection"]
+    )
+    def test_oversized_polygon_vertex_is_clipped(
+        self, task_type: str, compact_masks: bool
+    ) -> None:
+        """Both parsers retain a mask with vertices clipped to int32."""
+        response = _response()
+        response["task_type"] = task_type
+        response["predictions"] = response["predictions"][:1]
+        row = response["predictions"][0]
+        row.update(detection_id="", **_ORDINARY_BOX)
+        row["points"] = [
+            {"x": 35, "y": 25},
+            {"x": 3e9, "y": 2.5e9},
+            {"x": 40, "y": 35},
+        ]
+        expected = sv.polygon_to_mask(
+            np.array([[35, 25], [2**31 - 1, 2**31 - 1], [40, 35]]),
+            resolution_wh=(101, 79),
+        ).astype(bool)
+
+        detections = sv.Detections.from_inference(response, compact_masks=compact_masks)
+
+        assert detections.mask is not None
+        actual = (
+            detections.mask.to_dense()
+            if isinstance(detections.mask, sv.CompactMask)
+            else detections.mask
+        )
+        np.testing.assert_array_equal(actual[0], expected)
 
     @pytest.mark.parametrize("compact_masks", [False, True])
     def test_vertex_beyond_float_range_drops_batch_masks(
