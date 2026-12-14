@@ -5,7 +5,10 @@ import numpy.typing as npt
 
 from supervision import _cv2 as cv2
 from supervision._cv2._components import _contains_holes
-from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.compact_mask import (
+    CompactMask,
+    _rle_to_column_intervals,
+)
 
 
 def count_mask_pixels(masks: npt.NDArray[np.bool_]) -> npt.NDArray[np.int64]:
@@ -148,26 +151,34 @@ def calculate_masks_centroids(
         ```
     """
     if isinstance(masks, CompactMask):
-        # Compute centroids per-crop to avoid materialising the full (N, H, W) array.
+        # Accumulate the RLE's foreground intervals without decoding dense crops.
         n = len(masks)
         if n == 0:
             return cast(npt.NDArray[np.int_], np.empty((0, 2), dtype=int))
 
         centroids: npt.NDArray[np.float64] = np.zeros((n, 2), dtype=np.float64)
         for i in range(n):
-            crop = masks.crop(i)
-            crop_h, crop_w = crop.shape
-            x1 = int(masks.offsets[i, 0])
-            y1 = int(masks.offsets[i, 1])
-            total = int(crop.sum())
+            intervals = _rle_to_column_intervals(
+                masks._rles[i],
+                int(masks._crop_shapes[i, 0]),
+                np.zeros(2, dtype=np.int32),
+            )
+            # Directly constructed RLEs can run past the crop. Drop those columns,
+            # as decoding does; interval columns are sorted, so one slice suffices.
+            crop_width = masks._crop_shapes[i, 1]
+            intervals = intervals[: np.searchsorted(intervals[:, 0], crop_width)]
+            x, y_start, y_stop = intervals.astype(np.float64).T
+            lengths = y_stop - y_start
+            total = lengths.sum()
             if total == 0:
-                centroids[i] = [0.0, 0.0]
                 continue
-            # Match the +0.5 offset used by the dense implementation.
-            crop_rows, crop_cols = np.indices((crop_h, crop_w))
-            cx = float(np.sum((crop_cols + 0.5)[crop])) / total + x1
-            cy = float(np.sum((crop_rows + 0.5)[crop])) / total + y1
-            centroids[i] = [cx, cy]
+
+            # Each interval covers full pixels: x centers are x + 0.5 and the mean
+            # y center is the midpoint of the inclusive-start/exclusive-stop span.
+            # Local floating-point moments avoid offset rounding and int64 overflow.
+            cx = np.sum((x + 0.5) * lengths, dtype=np.float64) / total
+            cy = np.sum((y_start + y_stop) * lengths / 2, dtype=np.float64) / total
+            centroids[i] = np.array([cx, cy]) + masks.offsets[i]
 
         return cast(npt.NDArray[np.int_], centroids.astype(int))
 

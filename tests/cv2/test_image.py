@@ -577,29 +577,63 @@ def test_fallback_linear_resize_preserves_rgba_channels() -> None:
     np.testing.assert_allclose(actual, expected, atol=1, rtol=0)
 
 
-# OpenCV's arm64 builds hand some uint8 `INTER_LINEAR` resizes to the Carotene HAL
-# (`TEGRA_RESIZE`): one channel with a source at least 8 wide and an output of at
-# least 8x8, or four channels with an output at least 8 tall that is not an exact
-# 2x reduction. Carotene uses its own fixed-point kernel, up to two levels away from
-# the generic one this fallback reproduces.
-_OPENCV_MAY_USE_CAROTENE = platform.machine().lower() in {"arm64", "aarch64"}
+# OpenCV's arm64 builds (Carotene and KleidiCV backends) resize uint8 images of up to
+# four channels with their own arithmetic. Wider images stay on the generic kernel
+# this fallback reproduces.
+_OPENCV_HAS_ARM_BACKEND = platform.machine().lower() in {"arm64", "aarch64"}
+
+# An exact 2x reduction rounds by channel count, so widening cannot give a reference.
+_SKIP_ARM_ODD_HALF = pytest.mark.skipif(
+    _OPENCV_HAS_ARM_BACKEND,
+    reason="arm64 OpenCV 5.1 halves these odd sizes by size ratio, not exactly 2",
+)
+
+
+def _generic_linear_resize(
+    source: np.ndarray, dsize: tuple[int, int] | None, fx: float, fy: float
+) -> np.ndarray:
+    """Resize like OpenCV's generic `INTER_LINEAR` kernel, which the fallback copies."""
+    if not _OPENCV_HAS_ARM_BACKEND or (fx, fy) == (0.5, 0.5):
+        return np.asarray(
+            cv2.resize(source, dsize, fx=fx, fy=fy, interpolation=cv2.INTER_LINEAR)
+        )
+    # Repeating the channels past four keeps the arm64 backends out of the call.
+    stacked = np.dstack([source] * 5)
+    wide = np.asarray(
+        cv2.resize(stacked, dsize, fx=fx, fy=fy, interpolation=cv2.INTER_LINEAR)
+    )
+    return wide[..., 0] if source.ndim == 2 else wide[..., : source.shape[2]]
+
+
+_NON_HALVING_RESIZE_CASES = [
+    pytest.param((9, 9), (13, 15), 0, 0, id="gray-upscale"),
+    pytest.param((17, 23, 3), (31, 29), 0, 0, id="bgr-upscale"),
+    pytest.param((40, 37, 3), (11, 26), 0, 0, id="bgr-mixed"),
+    pytest.param((9, 7, 4), (13, 4), 0, 0, id="rgba"),
+    pytest.param((13, 10, 3), None, 0.6, 0.6, id="factor-downscale"),
+    pytest.param((13, 10, 3), None, 0.3, 3.7, id="factor-mixed"),
+    pytest.param((8, 6, 3), (6, 8), 0, 0, id="same-size"),
+]
 
 
 @pytest.mark.parametrize(
-    ("source_shape", "dsize", "fx", "fy", "carotene"),
+    ("source_shape", "dsize", "fx", "fy"),
     [
-        pytest.param((9, 9), (13, 15), 0, 0, True, id="gray-upscale"),
-        pytest.param((17, 23, 3), (31, 29), 0, 0, False, id="bgr-upscale"),
-        pytest.param((40, 37, 3), (11, 26), 0, 0, False, id="bgr-mixed"),
-        pytest.param((9, 7, 4), (13, 4), 0, 0, False, id="rgba"),
-        pytest.param((13, 10, 3), None, 0.6, 0.6, False, id="factor-downscale"),
-        pytest.param((13, 10, 3), None, 0.3, 3.7, False, id="factor-mixed"),
-        pytest.param((3, 3), None, 0.5, 0.5, False, id="half-gray-odd"),
-        pytest.param((23, 27, 3), None, 0.5, 0.5, False, id="half-bgr-odd"),
-        pytest.param((19, 38, 4), None, 0.5, 0.5, False, id="half-rgba-odd-rows"),
-        pytest.param((6, 5, 2), None, 0.5, 0.5, False, id="half-two-channel"),
-        pytest.param((5, 7, 3), None, 0.5, 0.5, False, id="half-drops-last-pixel"),
-        pytest.param((8, 6, 3), (6, 8), 0, 0, False, id="same-size"),
+        *_NON_HALVING_RESIZE_CASES,
+        pytest.param((3, 3), None, 0.5, 0.5, id="half-gray-odd"),
+        pytest.param(
+            (23, 27, 3), None, 0.5, 0.5, id="half-bgr-odd", marks=_SKIP_ARM_ODD_HALF
+        ),
+        pytest.param(
+            (19, 38, 4),
+            None,
+            0.5,
+            0.5,
+            id="half-rgba-odd-rows",
+            marks=_SKIP_ARM_ODD_HALF,
+        ),
+        pytest.param((6, 5, 2), None, 0.5, 0.5, id="half-two-channel"),
+        pytest.param((5, 7, 3), None, 0.5, 0.5, id="half-drops-last-pixel"),
     ],
 )
 def test_fallback_linear_resize_is_bit_exact_for_uint8(
@@ -607,21 +641,36 @@ def test_fallback_linear_resize_is_bit_exact_for_uint8(
     dsize: tuple[int, int] | None,
     fx: float,
     fy: float,
-    carotene: bool,
 ) -> None:
     """Reproduce OpenCV's fixed-point uint8 `INTER_LINEAR` resize pixel for pixel."""
     rng = np.random.default_rng(20261027)
     source = rng.integers(0, 256, source_shape, dtype=np.uint8)
 
     actual = _resize(source, dsize, fx=fx, fy=fy, interpolation=cv2.INTER_LINEAR)
-    expected = cv2.resize(source, dsize, fx=fx, fy=fy, interpolation=cv2.INTER_LINEAR)
+    expected = _generic_linear_resize(source, dsize, fx, fy)
 
     assert actual.dtype == expected.dtype
     assert actual.flags.c_contiguous
-    if carotene and _OPENCV_MAY_USE_CAROTENE:
-        np.testing.assert_allclose(actual, expected, atol=2, rtol=0)
-    else:
-        np.testing.assert_array_equal(actual, expected)
+    np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize(
+    ("source_shape", "dsize", "fx", "fy"), _NON_HALVING_RESIZE_CASES
+)
+def test_fallback_linear_resize_stays_close_to_native_opencv(
+    source_shape: tuple[int, ...],
+    dsize: tuple[int, int] | None,
+    fx: float,
+    fy: float,
+) -> None:
+    """Stay within two levels of `cv2.resize` on these fixed inputs, arm64 included."""
+    rng = np.random.default_rng(20261027)
+    source = rng.integers(0, 256, source_shape, dtype=np.uint8)
+
+    actual = _resize(source, dsize, fx=fx, fy=fy, interpolation=cv2.INTER_LINEAR)
+    expected = cv2.resize(source, dsize, fx=fx, fy=fy, interpolation=cv2.INTER_LINEAR)
+
+    np.testing.assert_allclose(actual, expected, atol=2, rtol=0)
 
 
 def test_fallback_linear_resize_copies_uint8_image_of_unchanged_size() -> None:

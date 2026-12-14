@@ -12,12 +12,12 @@ import pytest
 import supervision as sv
 from supervision import _cv2
 from supervision.config import ORIENTED_BOX_COORDINATES
-from supervision.detection.shapes.compact_mask import CompactMask
-from supervision.detection.zones.polygon_zone import (
+from supervision.detection.shapes._footprints import (
     _boxes_union_mask,
     _polygons_union_mask,
-    _quads_union_mask,
 )
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.zones.polygon_zone import _quads_union_mask
 from tests.helpers import (
     _ConstantTransform,
     _create_detections,
