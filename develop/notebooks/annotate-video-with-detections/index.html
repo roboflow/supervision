@@ -4859,6 +4859,9 @@ sv.plot_image(annotated_frame)</div>
 <span class="c1"># Create a video_info object for use in the VideoSink.</span>
 <span class="n">video_info</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">VideoInfo</span><span class="o">.</span><span class="n">from_video_path</span><span class="p">(</span><span class="n">video_path</span><span class="o">=</span><span class="n">path_to_video</span><span class="p">)</span>
 
+<span class="c1"># Start a new generator: the one above already gave frame 0 to next().</span>
+<span class="n">frame_generator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">get_video_frames_generator</span><span class="p">(</span><span class="n">path_to_video</span><span class="p">)</span>
+
 <span class="c1"># Create a VideoSink context manager to save our frames.</span>
 <span class="k">with</span> <span class="n">sv</span><span class="o">.</span><span class="n">VideoSink</span><span class="p">(</span><span class="n">target_path</span><span class="o">=</span><span class="s2">"output.mp4"</span><span class="p">,</span> <span class="n">video_info</span><span class="o">=</span><span class="n">video_info</span><span class="p">)</span> <span class="k">as</span> <span class="n">sink</span><span class="p">:</span>
 
@@ -4881,6 +4884,9 @@ sv.plot_image(annotated_frame)</div>
 
 # Create a video_info object for use in the VideoSink.
 video_info = sv.VideoInfo.from_video_path(video_path=path_to_video)
+
+# Start a new generator: the one above already gave frame 0 to next().
+frame_generator = sv.get_video_frames_generator(path_to_video)
 
 # Create a VideoSink context manager to save our frames.
 with sv.VideoSink(target_path="output.mp4", video_info=video_info) as sink:
@@ -4951,7 +4957,7 @@ with sv.VideoSink(target_path="output.mp4", video_info=video_info) as sink:
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 13:55:43 UTC">December 14, 2026</span>
   </span>
 
     
@@ -4984,14 +4990,14 @@ with sv.VideoSink(target_path="output.mp4", video_info=video_info) as sink:
           <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
-        <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
-          
-          <img src="https://avatars.githubusercontent.com/u/69796643?v=4&size=72" alt="jmurel">
-        </a>
-      
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
           
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
+        </a>
+      
+        <a href="https://github.com/jmurel" class="md-author" title="@jmurel">
+          
+          <img src="https://avatars.githubusercontent.com/u/69796643?v=4&size=72" alt="jmurel">
         </a>
       
         <a href="https://github.com/pratikgx" class="md-author" title="@pratikgx">
