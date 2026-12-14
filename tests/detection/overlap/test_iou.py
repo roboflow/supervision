@@ -7,6 +7,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -973,7 +974,7 @@ def _naive_mask_iou(
 
 
 class TestMaskIouBatch:
-    """`mask_iou_batch` (matmul intersection) matches the naive boolean reference."""
+    """All mask overlap kernels match the naive boolean reference."""
 
     @pytest.mark.parametrize(
         "overlap_metric",
@@ -1008,6 +1009,79 @@ class TestMaskIouBatch:
         expected = _naive_mask_iou(masks_true, masks_detection, overlap_metric)
         np.testing.assert_allclose(result, expected)
 
+    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    @pytest.mark.parametrize("symmetric", [False, True])
+    def test_tight_crops_match_dense_overlap(
+        self, metric: OverlapMetric, symmetric: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Tight crops retain empty masks, holes, frame edges and self-overlap."""
+        masks = np.zeros((4, 513, 641), dtype=bool)
+        masks[0, -13:, -19:] = True
+        masks[0, -10:-3, -15:-5] = False
+        masks[1, -6:, -5:] = True
+        masks[2, 0, 0] = True
+        other = masks if symmetric else masks[:3, ::-1, ::-1]
+        original = iou.compact_mask_iou_batch
+        calls: list[bool] = []
+
+        def record_crops(
+            left: CompactMask, right: CompactMask, overlap_metric: OverlapMetric
+        ) -> np.ndarray:
+            """Record whether the two inputs reuse one encoding."""
+            calls.append(left is right)
+            return original(left, right, overlap_metric)
+
+        monkeypatch.setattr(iou, "compact_mask_iou_batch", record_crops)
+
+        result = mask_iou_batch(masks, other, metric)
+
+        assert calls == [symmetric]
+        expected = iou._mask_iou_batch_split(masks, other, metric)
+        np.testing.assert_array_equal(result, expected)
+        np.testing.assert_allclose(result, _naive_mask_iou(masks, other, metric))
+
+    @pytest.mark.skipif(np.intp(0).itemsize < 8, reason="requires 64-bit shapes")
+    def test_crop_boxes_skip_unrepresentable_offsets(self) -> None:
+        """A virtual canvas wider than int32 coordinates must keep the dense path."""
+        masks = np.broadcast_to(np.array(False), (1, 1, 2**31 + 1))
+
+        boxes = iou._small_crop_boxes(masks)
+
+        assert boxes is None
+
+    def test_large_masks_without_bitwise_count(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """At the size threshold, a wide second batch declines crops before encoding."""
+        masks = np.zeros((2, 512, 512), dtype=bool)
+        masks[0, :20, :10] = True
+        other = masks.copy()
+        other[0, -1, -1] = True
+        monkeypatch.setattr(iou, "_HAS_BITWISE_COUNT", False)
+        try_compact = Mock(wraps=iou._try_compact_mask_iou)
+        monkeypatch.setattr(iou, "_try_compact_mask_iou", try_compact)
+        encode = Mock(wraps=CompactMask.from_dense)
+        monkeypatch.setattr(CompactMask, "from_dense", encode)
+        calls = _record_packed_calls(monkeypatch)
+
+        result = mask_iou_batch(masks, other)
+
+        try_compact.assert_called_once_with(masks, other, OverlapMetric.IOU)
+        encode.assert_not_called()
+        assert not calls
+        np.testing.assert_array_equal(result, iou._mask_iou_batch_split(masks, other))
+
+    @pytest.mark.parametrize("memory_limit", [1, 5120])
+    def test_masked_array_pixels_match_dense_data(self, memory_limit: int) -> None:
+        """Tight crops and memory-limited overlap read the same underlying pixels."""
+        pixels = np.zeros((1, 512, 512), dtype=bool)
+        pixels[0, 12:17, 14:19] = True
+        masks = np.ma.array(pixels, mask=pixels)
+
+        result = mask_iou_batch(masks, masks, memory_limit=memory_limit)
+
+        np.testing.assert_array_equal(result, [[1.0]])
+
     def test_chunking_matches_single_pass(self) -> None:
         """A tiny memory_limit forces chunking yet returns the same matrix."""
         rng = np.random.default_rng(1)
@@ -1019,11 +1093,30 @@ class TestMaskIouBatch:
 
         np.testing.assert_allclose(single_pass, chunked, rtol=1e-6)
 
-        # empty masks_true under a tiny limit must not hit np.vstack([])
-        empty = mask_iou_batch(
-            np.zeros((0, 16, 16), dtype=bool), masks_detection, memory_limit=0
-        )
-        assert empty.shape == (0, 4)
+    @pytest.mark.parametrize(
+        ("rows", "cols"),
+        [
+            pytest.param(0, 2, id="empty-reference"),
+            pytest.param(2, 0, id="empty-detection"),
+            pytest.param(0, 0, id="both-empty"),
+        ],
+    )
+    def test_empty_batch_skips_pixel_conversion(
+        self, rows: int, cols: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Return the empty overlap matrix without converting the other stack."""
+        masks_true = np.zeros((rows, 512, 512), dtype=bool)
+        masks_detection = np.zeros((cols, 512, 512), dtype=bool)
+        dense = Mock(wraps=iou._mask_iou_batch_split)
+        monkeypatch.setattr(iou, "_mask_iou_batch_split", dense)
+        packed_calls = _record_packed_calls(monkeypatch)
+
+        result = mask_iou_batch(masks_true, masks_detection, memory_limit=1)
+
+        dense.assert_not_called()
+        assert not packed_calls
+        assert result.shape == (rows, cols)
+        assert result.dtype == np.float64
 
     def test_mismatched_spatial_shape_raises(self) -> None:
         """Equal pixel counts but different (H, W) must raise, not silently mismatch."""
@@ -1190,17 +1283,31 @@ def _reference_jaccard_loop(
 _INNER_AREA, _OUTER_AREA = 2**23 + 1, 2**23 + 2
 
 
-def test_overlap_from_areas_keeps_float32_union_exact() -> None:
-    """Nested float32 areas above 2**23 divide by their exact union."""
-    intersection = np.array([[_INNER_AREA]], dtype=np.float32)
+@pytest.mark.parametrize(
+    ("inner", "outer", "expected"),
+    [
+        pytest.param(
+            _INNER_AREA,
+            _OUTER_AREA,
+            float(np.float32(_INNER_AREA) / np.float32(_OUTER_AREA)),
+            id="exact-float32-union",
+        ),
+        pytest.param(np.nan, np.nan, 0.0, id="normalize-nonfinite-areas"),
+    ],
+)
+def test_overlap_from_areas_float32(
+    inner: float, outer: float, expected: float
+) -> None:
+    """Preserve exact nested areas above 2**23 and normalize undefined ratios."""
+    intersection = np.array([[inner]], dtype=np.float32)
 
     result = iou._overlap_from_areas(
         intersection,
-        np.array([_INNER_AREA], dtype=np.float32),
-        np.array([_OUTER_AREA], dtype=np.float32),
+        np.array([inner], dtype=np.float32),
+        np.array([outer], dtype=np.float32),
     )
 
-    assert result[0, 0] == np.float32(_INNER_AREA) / np.float32(_OUTER_AREA)
+    np.testing.assert_array_equal(result, [[expected]])
 
 
 def test_compact_mask_iou_keeps_float32_union_exact() -> None:
@@ -1417,6 +1524,10 @@ def _naive_overlap(
     return result
 
 
+# One uint64 word, an integer sum and its float32 conversion just exceed 1 MiB.
+_AREA_CAST_COUNT = (1 << 20) // (8 + np.dtype(np.uintp).itemsize + 4) + 1
+
+
 @pytest.mark.skipif(
     not hasattr(np, "bitwise_count"), reason="bit-packed path needs NumPy >= 2.0"
 )
@@ -1426,24 +1537,55 @@ class TestBitPackedMaskOverlap:
     @pytest.mark.parametrize(
         ("memory_limit", "expected_calls"),
         [
-            pytest.param(1024 * 5, 0, id="float-copies-fit-keep-matmul"),
-            pytest.param(0, 1, id="float-copies-do-not-fit-use-packed"),
+            pytest.param(2, 0, id="matmul-fits"),
+            pytest.param(1, 1, id="only-float-copies-fit"),
+            pytest.param(0, 1, id="no-budget"),
         ],
     )
-    def test_packed_path_runs_only_when_float_copies_exceed_limit(
+    def test_small_masks_use_packed_when_matmul_exceeds_limit(
         self,
         memory_limit: int,
         expected_calls: int,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Bool masks take the packed path only when the float matmul would not fit."""
+        """Budget the pairwise matrices in addition to 1 MiB of float copies."""
         rng = np.random.default_rng(1)
-        masks = rng.random((4, 16, 16)) > 0.5
+        masks = rng.random((4, 128, 256)) > 0.5
         calls = _record_packed_calls(monkeypatch)
 
         mask_iou_batch(masks, masks.copy(), memory_limit=memory_limit)
 
         assert len(calls) == expected_calls
+
+    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    @pytest.mark.parametrize(
+        ("count", "expected_calls"),
+        [
+            pytest.param(3, [(3, 2)], id="small-batch-packed"),
+            pytest.param(33, [], id="large-batch-matmul"),
+        ],
+    )
+    def test_high_resolution_dispatch(
+        self,
+        count: int,
+        expected_calls: list[tuple[int, int]],
+        metric: OverlapMetric,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Only small batches of wide masks prefer packed words by default."""
+        masks = np.zeros((count, 512, 513), dtype=bool)
+        masks[0, -4:, -7:] = True
+        other = masks[:2].copy()
+        other[0, 0, 0] = True
+        other[1, ::2, ::3] = True
+        calls = _record_packed_calls(monkeypatch)
+
+        result = mask_iou_batch(masks, other, metric)
+
+        assert calls == expected_calls
+        np.testing.assert_array_equal(
+            result, iou._mask_iou_batch_split(masks, other, metric)
+        )
 
     @pytest.mark.parametrize(
         ("dtype_true", "dtype_detection"),
@@ -1475,6 +1617,22 @@ class TestBitPackedMaskOverlap:
             result, _naive_overlap(masks_true, masks_detection), rtol=1e-6
         )
 
+    def test_packed_batch_uses_array_shape(self) -> None:
+        """The physical batch dimension sets the overlap shape for array subclasses."""
+
+        class CustomLength(np.ndarray):
+            """Expose a logical length independent of the stored mask count."""
+
+            def __len__(self) -> int:
+                """Return a length that differs from the physical batch size."""
+                return 0
+
+        masks = np.ones((1, 256, 256), dtype=bool).view(CustomLength)
+
+        result = mask_iou_batch(masks, masks)
+
+        np.testing.assert_array_equal(result, [[1.0]])
+
     def test_packed_detection_below_limit_does_not_warn(
         self, recwarn: pytest.WarningsRecorder
     ) -> None:
@@ -1501,8 +1659,16 @@ class TestBitPackedMaskOverlap:
                 np.zeros((1, 600)),
                 id="packed-batch-exceeds-limit",
             ),
-            # 5 packed masks take 640 KiB, below the 1 MiB limit, but packing them
-            # and keeping the reduced copy beside them needs about 1.3 MiB.
+            pytest.param(
+                lambda: (
+                    np.zeros((1, 1, 64), dtype=bool),
+                    np.zeros((_AREA_CAST_COUNT, 1, 64), dtype=bool),
+                ),
+                1,
+                np.zeros((1, _AREA_CAST_COUNT)),
+                id="floor-counts-area-conversion",
+            ),
+            # The words fit, but the column index and one AND block do not.
             pytest.param(
                 lambda: (
                     np.ones((1, 1024, 1024), dtype=bool),
@@ -1510,7 +1676,7 @@ class TestBitPackedMaskOverlap:
                 ),
                 1,
                 np.ones((1, 5)),
-                id="floor-counts-pack-and-reduced-copies",
+                id="floor-counts-intersection-temporaries",
             ),
             # A required detection reshape copy counts toward the warning floor.
             pytest.param(
@@ -1521,6 +1687,16 @@ class TestBitPackedMaskOverlap:
                 4,
                 np.ones((1, 5)),
                 id="floor-counts-noncontiguous-reshape-copy",
+            ),
+            # Flattening preserves Fortran order, so viewing words needs a copy.
+            pytest.param(
+                lambda: (
+                    np.zeros((1, 1, 3 * 1024**2), dtype=bool),
+                    np.zeros((2, 1, 3 * 1024**2), dtype=bool, order="F"),
+                ),
+                1,
+                np.zeros((1, 2)),
+                id="floor-counts-fortran-packed-copy",
             ),
         ],
     )
@@ -1645,12 +1821,25 @@ class TestBitPackedMaskOverlap:
         assert result.dtype == expected.dtype
         np.testing.assert_array_equal(result, expected)
 
+    def test_packed_overlap_skips_normalization_copy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Empty foregrounds yield zeros without copying each chunk for cleanup."""
+        masks = np.zeros((500, 1, 1), dtype=bool)
+        normalize = Mock(wraps=np.nan_to_num)
+        monkeypatch.setattr(np, "nan_to_num", normalize)
+
+        result = mask_iou_batch(masks, masks, memory_limit=5)
+
+        normalize.assert_not_called()
+        np.testing.assert_array_equal(result, np.zeros((500, 500)))
+
     def test_chunks_with_remainder_match_float_path(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Several chunks of random masks and a short last chunk keep exact IoU."""
         rng = np.random.default_rng(10)
-        masks_true = rng.random((700, 40, 50)) > 0.7
+        masks_true = rng.random((1000, 40, 50)) > 0.7
         masks_detection = rng.random((60, 40, 50)) > 0.7
         original = iou._packed_mask_iou_batch
         chunk_sizes: list[int] = []
@@ -1719,7 +1908,8 @@ class TestBitPackedMaskOverlap:
         result = mask_iou_batch(masks_true, masks_detection, memory_limit=1)
         expected = mask_iou_batch(masks_true.copy(), masks_detection)
 
-        assert chunk_sizes == [13] * 7 + [9]
+        # A single packed detection buffer leaves room for 25 strided rows.
+        assert chunk_sizes == [25] * 4
         np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
@@ -1844,12 +2034,35 @@ class TestBitPackedMaskOverlap:
         np.testing.assert_array_equal(keep, expected_keep)
         np.testing.assert_array_equal(scores, expected_scores)
 
-    def test_warns_when_column_index_pushes_detections_past_limit(self) -> None:
-        """One 1 MiB packed mask needs over 4 MiB with its column index, so it warns."""
+    @pytest.mark.parametrize(
+        ("memory_limit", "expected_warnings"),
+        [
+            pytest.param(4, 0, id="shared-words-fit"),
+            pytest.param(2, 1, id="working-buffers-exceed-limit"),
+        ],
+    )
+    def test_shared_detection_word_budget(
+        self,
+        memory_limit: int,
+        expected_warnings: int,
+        recwarn: pytest.WarningsRecorder,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Charge once for the 1 MiB packed stack shared by both inputs."""
         masks = np.ones((1, 2048, 4096), dtype=bool)
+        take = Mock(wraps=np.take)
+        monkeypatch.setattr(np, "take", take)
 
-        with pytest.warns(UserWarning, match="exceed memory_limit"):
-            iou._mask_iou_batch_packed(masks, masks, OverlapMetric.IOU, 4)
+        result = iou._mask_iou_batch_packed(
+            masks, masks, OverlapMetric.IOU, memory_limit
+        )
+
+        take.assert_not_called()
+        assert (
+            sum("exceed memory_limit" in str(w.message) for w in recwarn)
+            == expected_warnings
+        )
+        np.testing.assert_array_equal(result, [[1.0]])
 
     def test_mask_iou_batch_budgets_packed_masks(self) -> None:
         """Bool masks whose float copies exceed memory_limit run without a warning."""
