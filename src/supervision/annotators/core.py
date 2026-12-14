@@ -4502,15 +4502,22 @@ class CropAnnotator(BaseAnnotator):
         crops_area = int(np.prod(box_sizes, axis=1, dtype=np.int64).sum())
         copy_crops = 2 * crops_area < image_height * image_width
         source_scene = scene if copy_crops else scene.copy()
-        crops = [crop_image(image=source_scene, xyxy=xyxy) for xyxy in clipped_xyxy]
-        if copy_crops:
-            crops = [crop.copy() for crop in crops]
+        crops = (
+            [crop_image(image=scene, xyxy=xyxy).copy() for xyxy in clipped_xyxy]
+            if copy_crops
+            else None
+        )
 
         for idx, (xyxy, anchor) in enumerate(zip(clipped_xyxy, anchors)):
             crop_x1, crop_y1, crop_x2, crop_y2 = xyxy
             if crop_x2 <= crop_x1 or crop_y2 <= crop_y1:
                 continue
-            resized_crop = scale_image(image=crops[idx], scale_factor=self.scale_factor)
+            crop = (
+                crops[idx]
+                if crops is not None
+                else crop_image(image=source_scene, xyxy=xyxy)
+            )
+            resized_crop = scale_image(image=crop, scale_factor=self.scale_factor)
             crop_wh = resized_crop.shape[1], resized_crop.shape[0]
             (x1, y1), (x2, y2) = self.calculate_crop_coordinates(
                 anchor=anchor, crop_wh=crop_wh, position=self.position

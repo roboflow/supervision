@@ -1404,3 +1404,44 @@ class TestOverlayImageOpaque:
 
         np.testing.assert_array_equal(result[..., :3], 11)
         np.testing.assert_array_equal(result[..., 3], 255)
+
+    def test_is_not_blended(self) -> None:
+        """An opaque overlay is copied without the cost of compositing it."""
+        scene = np.zeros((4, 4, 4), dtype=np.uint8)
+        overlay = np.full((2, 2, 4), 255, dtype=np.uint8)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("supervision.image.ops._composite_over_bgra", None)
+            _overlay_image(scene, overlay, (1, 1))
+
+        assert (scene[1:3, 1:3] == 255).all()
+        assert np.count_nonzero(scene) == 16
+
+    @pytest.mark.parametrize(
+        "scene",
+        [
+            pytest.param(np.full((2, 2, 4), -1, dtype=np.int8), id="int8"),
+            pytest.param(np.full((2, 2, 4), np.nan, dtype=np.float32), id="nan"),
+            pytest.param(np.ma.zeros((2, 2, 4), dtype=np.uint8), id="subclass"),
+            pytest.param(
+                np.lib.stride_tricks.as_strided(
+                    np.zeros(16, dtype=np.uint8), (2, 2, 4), (2, 4, 1)
+                ),
+                id="shared-memory",
+            ),
+        ],
+    )
+    def test_other_scenes_are_still_blended(self, scene: Any) -> None:
+        """Scenes a plain copy could change differently keep the composite."""
+        overlay = np.full((2, 2, 4), 255, dtype=np.uint8)
+        calls = []
+
+        def record(scene: Any, overlay: Any, alpha: Any) -> Any:
+            calls.append(scene.shape)
+            return np.zeros(scene.shape, dtype=np.uint8)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("supervision.image.ops._composite_over_bgra", record)
+            _overlay_image(scene, overlay, (0, 0))
+
+        assert calls == [(2, 2, 4)]

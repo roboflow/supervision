@@ -542,7 +542,7 @@ class TestCropAnnotator:
         assert np.all(interior == 200), (
             f"box2 crop paste region should contain original pixel 200, "
             f"got {np.unique(interior).tolist()!r}. "
-            "Regression: source_scene must be scene.copy(), not an alias."
+            "Regression: crops must be copied before any crop is pasted."
         )
 
     @pytest.mark.parametrize(
@@ -555,7 +555,7 @@ class TestCropAnnotator:
         """Each crop shows the scene before any crop was pasted, however large."""
         rng = np.random.default_rng(0)
         scene = rng.integers(0, 256, (80, 80, channels), dtype=np.uint8)
-        # The first crop is pasted over the second box and the second beside it.
+        # Pasting repaints the whole scene, so a crop taken later would show it.
         detections = _create_detections(
             xyxy=[[0, 0, size, size], [5, size - 5, size + 5, 2 * size - 5]],
             class_id=[0, 1],
