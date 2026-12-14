@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `sv.KeyPointsDataset.from_yolo` warns when different images load keypoints from the same nonempty label file if the loader can identify and confirm the shared file. A shared label may go unreported if the label file status is unavailable or the filesystem reports inode `0`. Both images and their keypoints are still loaded. ([#3213](https://github.com/roboflow/supervision/pull/3213))
+
 - **Video and utilities**: Without OpenCV, boolean images are now saved as 0 and 255 instead of 0 and 1, matching OpenCV 5.1. This affects boolean arrays written through `sv.ImageSink`, or in-memory images exported with `sv.ClassificationDataset.as_folder_structure`; pass `array.astype(np.uint8)` to keep 0 and 1. ([#3207](https://github.com/roboflow/supervision/pull/3207))
 
 - **Video and utilities**: On macOS arm64 with OpenCV 5.1, bilinear `uint8` resize without OpenCV does not always match `cv2.resize`. Exact halving (`fx=fy=0.5`) of some images with an odd width or height can differ widely, by more than 100 levels on some noisy images; `sv.PixelateAnnotator(pixel_size=2)` reaches this case. Halving even-sized grayscale, BGR and BGRA images matches, and other resizes we measured differ by only a few levels. ([#3207](https://github.com/roboflow/supervision/pull/3207))
