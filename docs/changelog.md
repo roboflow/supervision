@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.ColorAnnotator` on 8-bit BGRA scenes composites its boxes 32 rows at a time instead of the whole region around them. Output is identical. With 10 boxes of 160×320 pixels spread over a 4K BGRA frame, a call takes about 51 ms instead of 120 ms and peak memory falls from about 288 MiB to 35 MiB; with one box covering the frame it takes about 176 ms instead of 207 ms. Hundreds of small boxes crowding a 1080p frame can take up to about 10% longer.
+- **Annotators**: `sv.ColorAnnotator` on 8-bit BGRA scenes composites its boxes 32 rows at a time instead of the whole region around them, except at a NumPy `float64` opacity. Output is identical. With 10 boxes of 160×320 pixels spread over a 4K BGRA frame, a call takes about 51 ms instead of 120 ms and peak memory falls from about 288 MiB to 35 MiB; with one box covering the frame it takes about 176 ms instead of 207 ms. Hundreds of small boxes crowding a 1080p frame can take up to about 10% longer.
 
 - **Detections**: New `Detections.complement(resolution_wh)` returns one detection whose mask is every pixel the others do not cover, so you can apply `sv.MaskAnnotator` to the background of a frame, for example to dim or tint everything outside your objects. ([#3257](https://github.com/roboflow/supervision/pull/3257))
 

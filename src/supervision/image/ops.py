@@ -274,7 +274,8 @@ def _composite_bands_over_bgra(
     the masked pixels when they cover less than
     :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of that part. Other
     pixels are never written. Array subclasses and scenes whose pixels share memory
-    are composited in one go, so every pixel is read before any is written.
+    are composited in one go, so every pixel is read before any is written, and so is
+    any scene at a `float64` alpha.
 
     Args:
         scene: BGRA region of shape `(H, W, 4)`, modified in place.
@@ -298,8 +299,9 @@ def _composite_bands_over_bgra(
     if masked_rows.size == 0:
         return
     first, stop = int(masked_rows[0]), int(masked_rows[-1]) + 1
-    # Pixels that share memory are all read before any is written.
-    is_plain = _composites_pixel_by_pixel(scene, 1.0)
+    # Pixels that share memory are all read before any is written. OpenCV rounds
+    # float64 ties differently for a lone pixel, so float64 alpha is not split either.
+    is_plain = alpha.dtype == np.float32 and _composites_pixel_by_pixel(scene, 1.0)
     band_rows = _COMPOSITE_BAND_ROWS if is_plain else stop - first
     for start in range(first, stop, band_rows):
         rows = slice(start, min(start + band_rows, stop))

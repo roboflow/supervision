@@ -1017,6 +1017,23 @@ class TestBgraColorAnnotator:
         assert result is scene
         np.testing.assert_array_equal(result, expected)
 
+    def test_float64_opacity_matches_painting_the_whole_scene(self) -> None:
+        """One-pixel boxes are rounded as in a composite of the whole region."""
+        scene = np.full((70, 20, 4), (30, 40, 1, 6), dtype=np.uint8)
+        coverage = np.zeros((70, 20), dtype=np.uint8)
+        coverage[[2, 60], [3, 15]] = 255
+        opacity = np.float64(0.5)
+        expected = _composite_coverage_over_bgra(
+            scene.copy(), Color.BLACK.as_bgr(), coverage, opacity
+        )
+        detections = _create_detections(xyxy=[[3, 2, 3, 2], [15, 60, 15, 60]])
+
+        result = ColorAnnotator(
+            color=Color.BLACK, opacity=opacity, color_lookup=ColorLookup.INDEX
+        ).annotate(scene, detections)
+
+        np.testing.assert_array_equal(result, expected)
+
     def test_spread_out_boxes_need_no_frame_sized_floats(self) -> None:
         """Small boxes in two corners do not composite all between them."""
         scene = np.zeros((1000, 1000, 4), dtype=np.uint8)

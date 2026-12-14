@@ -1280,16 +1280,18 @@ class ColorAnnotator(BaseAnnotator):
                 x1, y1, x2, y2 = detections.xyxy[detection_idx].astype(int)
                 cv2.rectangle(box_colors, (x1, y1), (x2, y2), color.as_bgr(), -1)
                 cv2.rectangle(coverage, (x1, y1), (x2, y2), 1, -1)
-            if scene.dtype != np.uint8 or not _composites_pixel_by_pixel(
-                scene, self.opacity
+            # The same float steps as `_composite_coverage_over_bgra` takes for a
+            # coverage of 255, so the results match it bit for bit.
+            alpha = np.full((1, 1, 1), 255, dtype=np.float32) * (self.opacity / 255.0)
+            if (
+                scene.dtype != np.uint8
+                or alpha.dtype != np.float32
+                or not _composites_pixel_by_pixel(scene, self.opacity)
             ):
                 coverage *= 255
                 return _composite_coverage_over_bgra(
                     scene, box_colors, coverage, self.opacity
                 )
-            # The same float steps as `_composite_coverage_over_bgra` takes for a
-            # coverage of 255, so the results match it bit for bit.
-            alpha = np.full((1, 1, 1), 255, dtype=np.float32) * (self.opacity / 255.0)
             _composite_bands_over_bgra(scene, box_colors, coverage.view(bool), alpha)
             return scene
 
