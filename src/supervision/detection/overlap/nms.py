@@ -471,16 +471,18 @@ def _box_non_max_suppression_from_arrays(
     iou_threshold: float = 0.5,
     overlap_metric: OverlapMetric = OverlapMetric.IOU,
 ) -> npt.NDArray[np.bool_]:
-    """Perform NMS directly on box, score, and optional category arrays."""
+    """Perform box NMS with at most 64 rows of pairwise overlap at a time."""
     _validate_iou_threshold(iou_threshold)
     sort_index, sorted_categories = _sort_for_nms(scores, categories)
     sorted_boxes = boxes[sort_index]
+    rows = len(sorted_boxes)
+    block_size = 64
     # Skipping comparisons must not hide a floating-point exception for a
     # discarded pair. Large coordinates can overflow even the sum of two areas.
     if (
         type(sorted_boxes) is np.ndarray
         and type(sorted_categories) is np.ndarray
-        and sorted_boxes.shape[0] > 64
+        and rows > block_size
         and np.geterr()["under"] == "ignore"
         and sorted_boxes.dtype.kind in "iuf"
         and (
@@ -492,9 +494,29 @@ def _box_non_max_suppression_from_arrays(
         keep = _suppress_box_blocks(
             sorted_boxes, sorted_categories, iou_threshold, overlap_metric
         )
-    else:
+    elif rows <= block_size:
         ious = box_iou_batch(sorted_boxes, sorted_boxes, overlap_metric)
         keep = _nms_loop_from_iou_matrix(ious, sorted_categories, iou_threshold)
+    else:
+        keep = np.ones(rows, dtype=bool)
+        for start in range(0, rows, block_size):
+            stop = min(start + block_size, rows)
+            # Evaluate even suppressed rows here so floating-point errors stay visible.
+            # The dense loop subtracts a float64 identity matrix before comparing.
+            # Preserve that promotion at thresholds between adjacent float32 values.
+            block_ious = box_iou_batch(
+                sorted_boxes[start:stop], sorted_boxes, overlap_metric
+            ).astype(np.float64)
+            for offset, iou in enumerate(block_ious):
+                index = start + offset
+                if not keep[index]:
+                    continue
+                iou[index] -= 1
+                condition = _is_suppressing_overlap(iou, iou_threshold) & (
+                    sorted_categories == sorted_categories[index]
+                )
+                # Match the dense loop: in-place updates discard NumPy masks.
+                keep = keep & ~condition
     result: npt.NDArray[np.bool_] = keep[sort_index.argsort()]
     return result
 
