@@ -901,6 +901,14 @@ class DetectionDataset(BaseDataset):
     ) -> DetectionDataset:
         """Creates a Dataset instance from PASCAL VOC formatted data.
 
+        The loader groups images and XML files by stem, ignoring case and
+        Unicode normalization. If directory listing is denied, it only looks
+        up ``<stem>.xml`` directly for each image. In either case, a group
+        with no XML files keeps all its images with empty detections.
+        A single image and XML pair is used directly. In any other group
+        with XML files, every image needs a distinct exact ``<stem>.xml``
+        match or the loader raises ``ValueError``.
+
         Args:
             images_directory_path: Path to the directory containing the images.
             annotations_directory_path: Path to the directory
@@ -912,6 +920,9 @@ class DetectionDataset(BaseDataset):
         Returns:
             A DetectionDataset instance containing
                 the loaded images and annotations.
+
+        Raises:
+            ValueError: If matching an XML file to an image is ambiguous.
 
         Examples:
             ```python
