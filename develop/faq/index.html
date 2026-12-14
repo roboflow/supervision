@@ -965,6 +965,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
+  <a href="#why-does-supervision-have-no-attribute-detections" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why does supervision have no attribute Detections?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#which-object-detection-models-work-with-supervision" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3858,6 +3869,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
+  <a href="#why-does-supervision-have-no-attribute-detections" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why does supervision have no attribute Detections?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#which-object-detection-models-work-with-supervision" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3995,6 +4017,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <p>Sample asset utilities are part of the base package under <code>supervision.assets</code>.</p>
 <p>Supervision does not install OpenCV. Its image, drawing, and file-video APIs use the included fallback when <code>cv2</code> is unavailable, and automatically use a compatible <code>cv2</code> already present in your environment. See the <a href="../how_to/opencv_migration/">OpenCV migration guide</a> when upgrading an existing environment or choosing an OpenCV wheel yourself.</p>
+<h2 id="why-does-supervision-have-no-attribute-detections">Why does <code>supervision</code> have no attribute <code>Detections</code>?<a class="headerlink" href="#why-does-supervision-have-no-attribute-detections" title="Permanent link">&para;</a></h2>
+<p>If the import reports a partially initialized module or a missing <code>Detections</code> attribute, Python might be loading a local file or folder named <code>supervision</code> instead of the installed library.</p>
+<p>From the same environment and working directory as your script, run:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;import importlib.util; s = importlib.util.find_spec(&#39;supervision&#39;); print(s.origin if s else &#39;not found&#39;)&quot;</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;from importlib.metadata import version; print(version(&#39;supervision&#39;))&quot;</span>
+</span></code></pre></div>
+<p>If the first command points to an unintended local <code>supervision.py</code> or <code>supervision/</code> directory, rename the conflicting file or folder and restart Python (or your notebook kernel). A path within an intentional editable installation is not a conflict.</p>
+<p>If the second command reports <code>PackageNotFoundError</code>, install Supervision in that environment (for example, <code>python -m pip install supervision</code> when using pip). Verify the import:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;import supervision as sv; print(sv.__file__); print(sv.Detections)&quot;</span>
+</span></code></pre></div>
+<p>If the problem persists, include your full traceback, Python version, package version, and module path when asking for help. Redact personal information from paths before sharing.</p>
 <h2 id="which-object-detection-models-work-with-supervision">Which object detection models work with Supervision?<a class="headerlink" href="#which-object-detection-models-work-with-supervision" title="Permanent link">&para;</a></h2>
 <p>Supervision is model agnostic. <a href="https://github.com/roboflow/rf-detr">RF-DETR</a> works natively — its <code>predict</code> method returns an <code>sv.Detections</code> object directly, no conversion needed. <code>sv.Detections</code> also includes converters for Roboflow Inference, Hugging Face Transformers outputs, SAM, Detectron2, MMDetection, Ultralytics YOLO, YOLO-NAS, PaddleDet, NCNN, Azure AI Vision, and VLM parsers including Florence-2, PaliGemma, Qwen VL, Gemini (2.0 to 3.7), Kosmos-2, DeepSeek VL 2, and Moondream. Keypoint outputs have separate <code>sv.KeyPoints</code> converters, including MediaPipe pose, face, and hand landmarks.</p>
 <h2 id="what-can-i-do-with-supervision">What can I do with Supervision?<a class="headerlink" href="#what-can-i-do-with-supervision" title="Permanent link">&para;</a></h2>
@@ -4013,20 +4046,20 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Supervision does not support live camera capture. Manage the capture device yourself with <code>cv2.VideoCapture</code>, which works regardless of which OpenCV wheel (<code>opencv-python</code> or <code>opencv-python-headless</code>) is installed, and pass individual frames to supervision annotators:</p>
 <!--phmdoctest-skip-->
 
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>  <span class="c1"># requires: pip install opencv-python (or opencv-python-headless)</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">cap</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">VideoCapture</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">BoxAnnotator</span><span class="p">()</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">ret</span><span class="p">,</span> <span class="n">frame</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">ret</span><span class="p">:</span>
-</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>        <span class="k">break</span>
-</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>    <span class="c1"># run your detector, then annotate:</span>
-</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>    <span class="c1"># annotated = annotator.annotate(frame, detections)</span>
-</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>
-</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="n">cap</span><span class="o">.</span><span class="n">release</span><span class="p">()</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>  <span class="c1"># requires: pip install opencv-python (or opencv-python-headless)</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">cap</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">VideoCapture</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">BoxAnnotator</span><span class="p">()</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>    <span class="n">ret</span><span class="p">,</span> <span class="n">frame</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">ret</span><span class="p">:</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>        <span class="k">break</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>    <span class="c1"># run your detector, then annotate:</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>    <span class="c1"># annotated = annotator.annotate(frame, detections)</span>
+</span><span id="__span-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>
+</span><span id="__span-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="n">cap</span><span class="o">.</span><span class="n">release</span><span class="p">()</span>
 </span></code></pre></div>
 <h2 id="where-is-the-source-code">Where is the source code?<a class="headerlink" href="#where-is-the-source-code" title="Permanent link">&para;</a></h2>
 <p>The source code is available at <a href="https://github.com/roboflow/supervision">github.com/roboflow/supervision</a>.</p>
@@ -4052,7 +4085,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 8, 2026 13:46:19 UTC">December 8, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 17:08:11 UTC">December 14, 2026</span>
   </span>
 
     
