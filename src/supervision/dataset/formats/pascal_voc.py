@@ -362,11 +362,11 @@ def load_pascal_voc_annotations(
 
     Raises:
         ValueError: If a matching XML entry in the directory listing is
-            not a regular file or the match is ambiguous. XML symlinks
-            that resolve to one file are ambiguous within a normalized
-            stem group. If listing is denied and inode IDs are unavailable,
-            the loader cannot distinguish two exact ``<stem>.xml`` matches
-            in that group and rejects them.
+            not a regular file or the match is ambiguous. Within a normalized
+            stem group, XML symlinks to the same file are ambiguous. Without
+            inode IDs, the loader detects shared targets only when the links
+            resolve to the same path. If listing is also denied, it rejects
+            two exact ``<stem>.xml`` matches in that group.
     """
     # Keep distinct spellings even when Path equality ignores case on Windows.
     extensions = {".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"}

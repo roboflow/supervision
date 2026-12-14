@@ -543,8 +543,11 @@ class TestPascalVocAnnotationMatching:
         with pytest.raises(ValueError, match=r"(?i)Ambiguous Pascal VOC.*frame\.xml"):
             DetectionDataset.from_pascal_voc(str(tmp_path), str(tmp_path))
 
-    def test_exact_matches_take_precedence(self, tmp_path: Path) -> None:
-        """Distinct image and XML names can differ only in case."""
+    @pytest.mark.parametrize("_without_inodes", [False, True], indirect=True)
+    def test_exact_matches_take_precedence(
+        self, tmp_path: Path, _without_inodes: None
+    ) -> None:
+        """Case-distinct XML files in one directory match with or without IDs."""
         _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
         if (tmp_path / "FRAME.xml").exists():
             pytest.skip("Requires case-sensitive filenames")
@@ -557,8 +560,12 @@ class TestPascalVocAnnotationMatching:
         assert _class_ids(labels[str(tmp_path / "FRAME.png")]) == [1]
 
     @pytest.fixture
-    def _without_inodes(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Keep real file metadata except for unavailable inode numbers."""
+    def _without_inodes(
+        self, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+    ) -> None:
+        """Hide inode numbers unless the case explicitly requests native IDs."""
+        if not getattr(request, "param", True):
+            return
         original_stat = Path.stat
 
         def stat_without_inode(

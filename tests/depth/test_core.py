@@ -1100,8 +1100,22 @@ class TestDepthMapValueAt:
             pytest.param(-1e-9, 0.0, None, None, id="just-left-of-map"),
             pytest.param(-0.0, 0.0, None, 10.0, id="negative-zero"),
             pytest.param(0.5, 1.99, (6, 2), 10.0, id="scaled-hit-near-bottom"),
+            pytest.param(
+                np.array(np.float32(1.5), dtype=object),
+                np.array(np.int64(1), dtype=object),
+                (6, 2),
+                10.0,
+                id="scaled-object-array-coordinates",
+            ),
             pytest.param(5.99, 0.0, (6, 2), 10.0, id="scaled-last-pixel"),
             pytest.param(2.0, 0.0, (6, 2), None, id="scaled-no-depth"),
+            pytest.param(
+                np.nextafter(np.longdouble(2), np.longdouble(0)),
+                0.0,
+                (6, 2),
+                10.0,
+                id="longdouble-before-pixel-boundary",
+            ),
             pytest.param(6.0, 0.0, (6, 2), None, id="scaled-right-edge"),
             pytest.param(47.0, 0.0, (47, 1), None, id="scaled-right-edge-roundoff"),
             pytest.param(0.0, 2.0, (6, 2), None, id="scaled-bottom-edge"),
@@ -1148,6 +1162,11 @@ class TestDepthMapValueAt:
             pytest.param(np.float64(2**53), 3.0, id="numpy-float-inside"),
             pytest.param(2**53 + 1, None, id="exact-right-edge"),
             pytest.param(np.array(2**53 + 1), None, id="zero-dimensional-right-edge"),
+            pytest.param(
+                np.array(np.int64(2**53 + 1), dtype=object),
+                None,
+                id="object-array-exact-right-edge",
+            ),
         ],
     )
     def test_reads_value_near_large_resolution_edge(

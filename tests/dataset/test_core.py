@@ -1463,20 +1463,27 @@ class TestClassificationDatasetSplit:
 # ---------------------------------------------------------------------------
 
 
-def _can_create_hard_link() -> bool:
-    """Check whether the temporary filesystem allows hard links."""
+def _can_create_link(*, symbolic: bool) -> bool:
+    """Check whether the temporary filesystem allows the requested link."""
     with TemporaryDirectory() as directory:
         target = Path(directory) / "target"
         target.touch()
         try:
-            (target.parent / "link").hardlink_to(target)
-        except OSError:
+            link = target.parent / "link"
+            if symbolic:
+                link.symlink_to(target)
+            else:
+                link.hardlink_to(target)
+        except (NotImplementedError, OSError):
             return False
         return True
 
 
 _requires_hard_links = pytest.mark.skipif(
-    not _can_create_hard_link(), reason="Hard links unavailable"
+    not _can_create_link(symbolic=False), reason="Hard links unavailable"
+)
+_requires_symlinks = pytest.mark.skipif(
+    not _can_create_link(symbolic=True), reason="File symlinks unavailable"
 )
 
 
@@ -1661,12 +1668,76 @@ class TestClassificationDatasetExportCollisions:
         assert second.read_bytes() == b"second"
         assert not (output / second.name).exists()
 
+    @pytest.fixture(params=["file", "memory"])
+    def export_dataset(
+        self, request: pytest.FixtureRequest, letters: ClassificationDataset
+    ) -> ClassificationDataset:
+        """Export the same two filenames from files or in-memory pixels."""
+        letters.classes = ["cats", "dogs"]
+        if request.param == "file":
+            return letters
+        return ClassificationDataset(
+            classes=letters.classes,
+            images={"upper.png": _create_image(0), "lower.png": _create_image(255)},
+            annotations={Path(p).name: a for p, a in letters.annotations.items()},
+        )
+
+    @_requires_symlinks
+    @pytest.mark.parametrize("target_name", ["upper.png", "missing.png"])
+    def test_rejects_dangling_destination(
+        self, tmp_path: Path, export_dataset: ClassificationDataset, target_name: str
+    ) -> None:
+        """Reject dangling links even when an earlier write would fill the target."""
+        cats, dogs = tmp_path / "cats", tmp_path / "dogs"
+        cats.mkdir()
+        dogs.mkdir()
+        (dogs / "lower.png").symlink_to(Path("..") / "cats" / target_name)
+
+        with pytest.raises(ValueError, match="dangling link"):
+            export_dataset.as_folder_structure(str(tmp_path))
+
+        assert not list(cats.iterdir())
+
+    @pytest.fixture(
+        params=[
+            pytest.param("symlink", marks=_requires_symlinks, id="symlink-no-inodes"),
+            pytest.param("hardlink", marks=_requires_hard_links),
+        ]
+    )
+    def linked_images(
+        self,
+        tmp_path: Path,
+        request: pytest.FixtureRequest,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> Path:
+        """Create two class entries sharing a resolved path or an inode."""
+        first, second = tmp_path / "cats" / "red.png", tmp_path / "dogs" / "blue.png"
+        first.parent.mkdir()
+        second.parent.mkdir()
+        first.write_bytes(b"previous")
+        if request.param == "symlink":
+            second.symlink_to(first)
+            _hide_inode(monkeypatch)
+        else:
+            second.hardlink_to(first)
+        return first
+
+    def test_rejects_shared_in_place_destinations(
+        self, tmp_path: Path, linked_images: Path
+    ) -> None:
+        """In-place aliases share one output even when both copies are no-ops."""
+        dataset = ClassificationDataset.from_folder_structure(str(tmp_path))
+
+        with pytest.raises(ValueError, match="same destination"):
+            dataset.as_folder_structure(str(tmp_path))
+
+        assert linked_images.read_bytes() == b"previous"
+
     @_requires_hard_links
     def test_rejects_linked_destinations_across_classes(
-        self, tmp_path: Path, letters: ClassificationDataset
+        self, tmp_path: Path, export_dataset: ClassificationDataset
     ) -> None:
-        """Two unrelated copies must not overwrite one shared destination file."""
-        letters.classes = ["cats", "dogs"]
+        """Two images must not overwrite one shared destination file."""
         target = tmp_path / "existing.png"
         target.write_bytes(b"previous")
         cats, dogs = tmp_path / "cats", tmp_path / "dogs"
@@ -1676,7 +1747,7 @@ class TestClassificationDatasetExportCollisions:
         (dogs / "lower.png").hardlink_to(target)
 
         with pytest.raises(ValueError, match="same destination"):
-            letters.as_folder_structure(str(tmp_path))
+            export_dataset.as_folder_structure(str(tmp_path))
 
         assert target.read_bytes() == b"previous"
 
