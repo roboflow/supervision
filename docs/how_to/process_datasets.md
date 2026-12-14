@@ -273,19 +273,19 @@ ds = sv.DetectionDataset(
     classes=["person"], images=image_paths, annotations=annotations
 )
 
-len(ds)
-# 1000
+assert len(ds) == 1000
 
 ds_train, ds = ds.split(split_ratio=0.8, shuffle=True)
 ds_valid, ds_test = ds.split(split_ratio=0.5, shuffle=True)
 
-len(ds_train), len(ds_valid), len(ds_test)
-# 800, 100, 100
+assert (len(ds_train), len(ds_valid), len(ds_test)) == (800, 100, 100)
 ```
 
 ## Merge Dataset
 
 If you have multiple datasets that you would like to merge, you can do so using the [`sv.DetectionDataset.merge`](https://supervision.roboflow.com/latest/datasets/core/#supervision.dataset.core.DetectionDataset.merge) method.
+
+Classes are merged by name: the merged dataset lists each distinct class name once, in sorted order, and remaps every `class_id` to that list. Classes that share a name become one class, whether they come from different datasets or from one dataset, such as a YOLO `data.yaml` with `names: [car, car, person]` or a COCO file with two categories named `car`. To keep such classes apart, give them distinct names before merging.
 
 === "COCO"
 
@@ -652,7 +652,7 @@ For detection datasets, supervision supports YOLO, COCO JSON, Pascal VOC, Create
 
 ### Can I merge two datasets together?
 
-Yes. `DetectionDataset.merge([dataset_a, dataset_b])` combines multiple datasets into one. Useful for combining datasets from different sources.
+Yes. `DetectionDataset.merge([dataset_a, dataset_b])` combines multiple datasets into one. Useful for combining datasets from different sources. Classes are merged by name, so classes that share a name, even within one dataset, become one class.
 
 ### What augmentations are available?
 

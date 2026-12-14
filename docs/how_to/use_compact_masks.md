@@ -284,7 +284,9 @@ All `CompactMask` inputs must share the same `image_shape`; mismatches raise `Va
 
 ## Merge Overlapping Predictions
 
-`Detections.with_nmm` and `mask_non_max_merge` keep compact masks compressed while forming mask unions. This applies to both the candidate updated during greedy matching and the final merged detection. Inputs and outputs stay compact, and no full `(N, H, W)` mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union; for full-image crops this canvas is image-sized. The limit applies to the canvas dimensions, not to total memory: input crops are decoded while the canvas is held, and encoding the result needs further temporary arrays.
+`mask_non_max_merge` and `Detections.with_nmm` keep compact masks compressed. During greedy mask matching, newly matched masks are unioned into the candidate, including for native Inference OBBs (`data["native_obb"]`). When `Detections.with_nmm` builds the final detection, it unions the group's masks for ordinary detections. For native Inference OBBs it keeps the highest-confidence detection and its original mask.
+
+Inputs and outputs stay compact, and no full `(N, H, W)` mask stack is allocated. A temporary bbox-local dense canvas of up to 16 Mi pixels may be allocated for the union. For full-image crops this canvas is image-sized. The limit applies to the canvas dimensions. Input crops are decoded while the canvas is held, and encoding the result needs further temporary arrays.
 
 !!! Warning "Version requirement"
 
@@ -359,7 +361,7 @@ These figures apply to the **mask handling stage**, not end-to-end pipeline FPS.
 | Mask NMS                       | 15×–369× faster                                                                | Same as IoU; dense is skipped above 1 GB, compact still runs                                              |
 | `Detections.merge`             | 49×–112,345× faster                                                            | Concatenates references, no new `(N, H, W)` array                                                         |
 | `with_offset`                  | 165×–233,361× faster                                                           | Shifts crop origins, RLE data untouched (`InferenceSlicer` stitching)                                     |
-| `sv.calculate_masks_centroids` | 5.8×–2,558× faster                                                             | Works on crops, no `np.indices((H, W))`                                                                   |
+| `sv.calculate_masks_centroids` | 5.8×–2,558× faster                                                             | Sums RLE column intervals; no crop decoded, no `np.indices((H, W))`                                       |
 | `with_nmm` memory              | ~450 MiB → under 1 MiB (4096², twelve 64² masks)                               | Union computed in crop coordinates; flat as the canvas grows                                              |
 | `from_yolo` dataset load       | ~2.4× faster, ~430 → ~167 MiB peak RSS                                         | One polygon encoded at a time                                                                             |
 

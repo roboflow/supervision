@@ -590,6 +590,27 @@ class TestHaloAnnotator:
         assert result.max() == np.iinfo(dtype).max
 
     @pytest.mark.parametrize(
+        "dtype",
+        [
+            pytest.param(np.uint8, id="uint8"),
+            pytest.param(np.int64, id="int64"),
+            pytest.param(np.float32, id="float32"),
+        ],
+    )
+    def test_extreme_opacity_matches_default_under_strict_errors(
+        self, dtype: npt.DTypeLike, halo_detections: Detections
+    ) -> None:
+        """Strict NumPy error handling preserves the default blend for huge opacity."""
+        scene: npt.NDArray[Any] = np.zeros((100, 300, 3), dtype=dtype)
+        annotator = HaloAnnotator(opacity=1e308)
+        expected = annotator.annotate(scene=scene.copy(), detections=halo_detections)
+
+        with np.errstate(all="raise"):
+            result = annotator.annotate(scene=scene, detections=halo_detections)
+
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize(
         ("dtype", "value"),
         [
             pytest.param(np.int64, -(2**63), id="signed-min"),

@@ -20,7 +20,7 @@ from supervision._cv2.constants import _CHAIN_APPROX_SIMPLE, _RETR_TREE
 from supervision.detection.overlap.iou import oriented_box_iou_batch
 from supervision.detection.shapes.converters import mask_to_polygons, polygon_to_mask
 from supervision.detection.shapes.masks import (
-    _chamfer_distances,
+    _within_edge_distance,
     contains_multiple_segments,
     filter_segments_by_distance,
 )
@@ -234,8 +234,8 @@ def test_randomized_contours_preserve_opencv_geometry() -> None:
         assert actual_geometry == expected_geometry
 
 
-def test_chamfer_distances_match_opencv_on_seeded_masks() -> None:
-    """Match OpenCV's platform-dependent 3x3 L2 coefficients within 30 µpx."""
+def test_within_edge_distance_matches_opencv_on_seeded_masks() -> None:
+    """Match OpenCV's exact L2 distance transform, not its 3x3 approximation."""
     rng = np.random.default_rng(20260717)
 
     for _ in range(100):
@@ -243,10 +243,16 @@ def test_chamfer_distances_match_opencv_on_seeded_masks() -> None:
         main_mask = rng.random(shape) < 0.15
         if not np.any(main_mask):
             main_mask[0, 0] = True
-        expected = cv2.distanceTransform((~main_mask).astype(np.uint8), cv2.DIST_L2, 3)
-        actual = _chamfer_distances(main_mask).astype(np.float32) / 65536
+        # No threshold equals the square root of a whole number, so float32
+        # rounding of OpenCV's distances cannot move a pixel across it.
+        threshold = float(rng.choice([0.5, 1.2, 2.5, 3.7, 6.1]))
+        distances = cv2.distanceTransform(
+            (~main_mask).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE
+        )
 
-        np.testing.assert_allclose(actual, expected, atol=3e-5, rtol=0)
+        actual = _within_edge_distance(main_mask, threshold)
+
+        np.testing.assert_array_equal(actual, distances <= threshold)
 
 
 def test_geometry_consumers_use_fallback_bindings(
@@ -301,16 +307,27 @@ def test_geometry_consumers_use_fallback_bindings(
     assert oriented_box_iou_batch(boxes, boxes)[0, 1] == 1 / 3
 
 
-def test_edge_distance_uses_chamfer_threshold_without_distance_image() -> None:
-    """Preserve OpenCV's diagonal threshold while avoiding distanceTransform."""
+@pytest.mark.parametrize(
+    ("threshold", "keep_diagonal_pixel"),
+    [
+        pytest.param(2.8, False, id="below-two-root-two"),
+        pytest.param(2.83, True, id="above-two-root-two"),
+    ],
+)
+def test_edge_distance_measures_diagonal_gap_without_distance_transform(
+    threshold: float, keep_diagonal_pixel: bool
+) -> None:
+    """Measure a two-pixel diagonal gap as 2 * sqrt(2) without distanceTransform."""
     assert not hasattr(_cv2, "distanceTransform")
     mask = np.zeros((7, 7), dtype=bool)
     mask[1:3, 1:3] = True
     mask[4, 4] = True
+    expected = mask.copy()
+    expected[4, 4] = keep_diagonal_pixel
 
-    actual = filter_segments_by_distance(mask, absolute_distance=2.8, mode="edge")
+    actual = filter_segments_by_distance(mask, absolute_distance=threshold, mode="edge")
 
-    np.testing.assert_array_equal(actual, mask)
+    np.testing.assert_array_equal(actual, expected)
 
 
 @pytest.mark.parametrize(

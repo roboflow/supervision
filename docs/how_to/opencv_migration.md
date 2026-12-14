@@ -1,7 +1,7 @@
 ---
 comments: true
 description: Migrate Supervision installations after OpenCV becomes an ambient optional backend: use the included fallback by default or select one compatible OpenCV wheel for your application.
-date_modified: 2026-12-05
+date_modified: 2026-12-10
 ---
 
 # Migrate to Supervision Without an OpenCV Dependency
@@ -18,7 +18,9 @@ pip install supervision
 
 Import Matplotlib before the first text draw if its font configuration must apply.
 
-The fallback keeps Supervision's documented APIs operational. Some text and anti-aliased drawing pixels can differ from OpenCV, so use the same backend while validating image-level baselines. JPEG and WebP files written by either backend now use the same default quality settings (JPEG quality 95, lossless WebP); PNG and TIFF stay lossless in both backends, but their encoded bytes are not guaranteed to be identical between backends. Videos written with `sv.VideoSink` use OpenCV's encoder rate control in both backends, so `mp4v` and `MJPG` videos come out at about the same bit rate and quality, though their bytes differ. That also means larger files than the fallback wrote before, and `vp09` encodes several times slower; pass `codec="avc1"` to `sv.VideoSink` for smaller files. Without OpenCV, non-interlaced 16-bit color PNGs that the built-in PNG reader accepts keep full precision when read with `cv2.IMREAD_UNCHANGED` (`-1`), with one exception since `0.33.1`: a long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels and width plus height above 16,385) decodes at 8 bits, because keeping 16 bits could take seconds per image, and transparency keyed to a 16-bit RGB value can be lost. OpenCV keeps 16 bits for such images with the same flag. The default color flag returns 8 bits with either backend. With a Pillow build that uses Raqm layout, the fallback raises `RuntimeError` for `sv.draw_text` text containing a newline.
+The fallback keeps Supervision's documented APIs operational. Some text and anti-aliased drawing pixels can differ from OpenCV, so use the same backend while validating image-level baselines. JPEG and WebP files written by either backend now use the same default quality settings (JPEG quality 95, lossless WebP); PNG and TIFF stay lossless in both backends, but their encoded bytes are not guaranteed to be identical between backends. Videos written with `sv.VideoSink` use OpenCV's encoder rate control in both backends, so `mp4v` and `MJPG` videos come out at about the same bit rate and quality, though their bytes differ. That also means larger files than the fallback wrote before, and `vp09` encodes several times slower; pass `codec="avc1"` to `sv.VideoSink` for smaller files. Without OpenCV, non-interlaced 16-bit color PNGs that the built-in PNG reader accepts keep full precision when read with `cv2.IMREAD_UNCHANGED` (`-1`), with one exception since `0.33.1`: a long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels and width plus height above 16,385) decodes at 8 bits, because keeping 16 bits could take seconds per image, and transparency keyed to a 16-bit RGB value can be lost. OpenCV keeps 16 bits for such images with the same flag. The default color flag returns 8 bits with either backend.
+
+Since `0.33.3`, the fallback draws each line of `sv.draw_text` separately, including on Pillow builds with Raqm. Leading newlines and one trailing newline add no extra lines. Blank lines between lines of text preserve their spacing.
 
 ## Prefer OpenCV behavior
 
@@ -34,7 +36,7 @@ pip install opencv-python supervision
 
 Do not install both `opencv-python` and `opencv-python-headless`. If another dependency, such as a model runtime, already provides a compatible `cv2`, keep that installation instead of adding a second wheel family.
 
-Supervision's CI tests the OpenCV backend with OpenCV 5.0. The commands above do not limit the version, and CI does not yet cover later OpenCV releases.
+Supervision's CI tests the OpenCV backend with OpenCV 5.1. The commands above do not limit the version, and CI does not yet cover later OpenCV releases.
 
 ## Verify the selected backend
 

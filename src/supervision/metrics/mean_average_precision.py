@@ -1577,10 +1577,9 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                 strictly increasing positive integers.
 
         Example:
-            ```python
-            from supervision.metrics import MeanAveragePrecision
+            ```pycon
+            >>> metric = MeanAveragePrecision(max_detection_thresholds=(1, 10, 1000))
 
-            metric = MeanAveragePrecision(max_detection_thresholds=(1, 10, 1000))
             ```
         """
         thresholds = tuple(max_detection_thresholds)
