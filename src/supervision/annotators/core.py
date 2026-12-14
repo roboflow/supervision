@@ -1283,8 +1283,9 @@ class ColorAnnotator(BaseAnnotator):
             if scene.dtype != np.uint8 or not _composites_pixel_by_pixel(
                 scene, self.opacity
             ):
+                coverage *= 255
                 return _composite_coverage_over_bgra(
-                    scene, box_colors, coverage * 255, self.opacity
+                    scene, box_colors, coverage, self.opacity
                 )
             # The same float steps as `_composite_coverage_over_bgra` takes for a
             # coverage of 255, so the results match it bit for bit.
