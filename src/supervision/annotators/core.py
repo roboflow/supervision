@@ -1010,23 +1010,18 @@ def _blend_sparse_masks(
 
     # Detection boxes may be loose or miss foreground. Use the actual crops.
     if isinstance(masks, CompactMask):
+        # Keep the original bounds so clipped crops fall back to the region path.
         bounds = masks.bbox_xyxy.astype(np.int64)
         bounds[:, 2:] += 1
         areas = masks.area
+        active = bounds[areas > 0]
     else:
         if masks.dtype != np.bool_:
             return False
-        bounds = np.zeros((len(masks), 4), dtype=np.int64)
-        areas = np.zeros(len(masks), dtype=np.int64)
-        for index, mask in enumerate(masks):
-            box = _true_bounds(mask)
-            if box is None:
-                continue
-            bounds[index] = box
-            x1, y1, x2, y2 = box
-            areas[index] = np.count_nonzero(mask[y1:y2, x1:x2])
+        boxes = _mask_boxes(masks, scene.shape[:2])
+        bounds = np.asarray([box or (0, 0, 0, 0) for box in boxes], dtype=np.int64)
+        active = bounds[bounds[:, 2] > 0]
 
-    active = bounds[areas > 0]
     if len(active) < 2:
         return False
     left, top = active[:, :2].min(axis=0)
@@ -1048,6 +1043,16 @@ def _blend_sparse_masks(
     # Outside the masks the ordinary blend combines identical values.
     if not np.array_equal(table.diagonal(), np.arange(256)):
         return False
+    if not isinstance(masks, CompactMask):
+        # Only count accepted crops. A full-frame scan for each area is costly
+        # on sparse masks, and the fallback already computes its own ordering.
+        areas = np.asarray(
+            [
+                np.count_nonzero(mask[y1:y2, x1:x2])
+                for mask, (x1, y1, x2, y2) in zip(masks, bounds)
+            ],
+            dtype=np.int64,
+        )
     output = region.copy()
     for index in np.flip(np.argsort(areas)):
         ink = _resolve_detection_color(

@@ -133,10 +133,11 @@ class TestMaskAnnotator:
         masks = np.zeros((4, height, width), dtype=bool)
         masks[0, :32, :38] = True
         masks[1, -32:, -38:] = True
-        masks[2, 3:18, 19:45] = True
-        masks[2, 5:9, 21:28] = False
+        # The largest box has less foreground than mask 0, so it paints last.
+        masks[2, 3:39, 19:58] = True
+        masks[2, 5:36, 21:56] = False
         boxes = np.array(
-            [[0, 0, 37, 31], [333, 192, 370, 223], [19, 3, 44, 17], [0, 0, 0, 0]]
+            [[0, 0, 37, 31], [333, 192, 370, 223], [19, 3, 57, 38], [0, 0, 0, 0]]
         )
         detections = Detections(
             xyxy=boxes,
