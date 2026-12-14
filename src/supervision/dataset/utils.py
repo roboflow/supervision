@@ -699,6 +699,83 @@ def check_no_basename_collisions(
         seen[case_key] = (output_name, image_path)
 
 
+def _check_image_destinations(image_paths: list[str], directory: Path) -> None:
+    """Check existing image destinations before copying into a directory.
+
+    Args:
+        image_paths: Source files to copy by basename.
+        directory: Resolved output directory.
+
+    Raises:
+        ValueError: If a destination link points to a missing file or through
+            a non-directory, a non-in-place destination reports inode zero,
+            or a copy would overwrite another source or share an output file
+            with another copy.
+        OSError: If other filesystem errors prevent checking the paths.
+
+    Examples:
+        ```pycon
+        >>> from pathlib import Path
+        >>> import tempfile
+        >>> from supervision.dataset.utils import _check_image_destinations
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     first, second = Path(tmp, "a.png"), Path(tmp, "b.png")
+        ...     first.touch()
+        ...     second.touch()
+        ...     output = Path(tmp, "out")
+        ...     output.mkdir()
+        ...     (output / first.name).hardlink_to(second)
+        ...     _check_image_destinations([str(first), str(second)], output)
+        Traceback (most recent call last):
+        ...
+        ValueError: Export would overwrite another source image: ...
+
+        ```
+    """
+    if not directory.exists():
+        return
+
+    sources = {}
+    for image_path in image_paths:
+        source = Path(image_path).stat()
+        sources[image_path] = (source.st_dev, source.st_ino)
+    source_ids = set(sources.values())
+
+    destinations = set()
+    for image_path, source_id in sources.items():
+        target = directory / Path(image_path).name
+        try:
+            existing = target.stat()
+        except OSError as error:
+            # A non-directory component of a link target can surface as
+            # ERROR_INVALID_NAME on Windows instead of NotADirectoryError.
+            missing_target = (
+                isinstance(error, (FileNotFoundError, NotADirectoryError))
+                or getattr(error, "winerror", None) == 123
+            )
+            if missing_target and target.is_symlink():
+                raise ValueError(
+                    f"Cannot export through a dangling link: {target}."
+                ) from None
+            if isinstance(error, FileNotFoundError):
+                continue
+            raise
+
+        identity = (existing.st_dev, existing.st_ino)
+        if not existing.st_ino:
+            if target.resolve() == Path(image_path).resolve():
+                continue
+            raise ValueError(f"Cannot verify destination of source image: {target}.")
+        if identity == source_id:
+            # A copy onto its own source is a no-op, even via a hard link.
+            continue
+        if identity in source_ids:
+            raise ValueError(f"Export would overwrite another source image: {target}.")
+        if identity in destinations:
+            raise ValueError(f"Two images share the same destination: {target}.")
+        destinations.add(identity)
+
+
 def save_dataset_images(
     dataset: DetectionDataset | KeyPointsDataset,
     images_directory_path: str,
@@ -717,6 +794,10 @@ def save_dataset_images(
         show_progress: If ``True``, display a tqdm progress bar while
             saving images.
 
+    Raises:
+        ValueError: If basenames match after case folding or existing destinations
+            fail the checks for links and file identities.
+
     Examples:
         ```pycon
         >>> from supervision.dataset.core import DetectionDataset
@@ -731,7 +812,9 @@ def save_dataset_images(
         key=lambda image_path: Path(image_path).name,
         output_kind="image",
     )
-    Path(images_directory_path).mkdir(parents=True, exist_ok=True)
+    directory = Path(images_directory_path)
+    _check_image_destinations(dataset.image_paths, directory.resolve())
+    directory.mkdir(parents=True, exist_ok=True)
     for image_path in tqdm(
         dataset.image_paths,
         desc="Saving images",
