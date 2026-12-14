@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `sv.KeyPointsDataset.from_yolo` warns when different images load keypoints from the same nonempty label file if the loader can identify and confirm the shared file. A shared label may go unreported if the label file status is unavailable or the filesystem reports inode `0`. Both images and their keypoints are still loaded. ([#3213](https://github.com/roboflow/supervision/pull/3213))
+
 - **Annotators**: Fix pixel selection and bounds checks in `DepthMap.value_at` at scaled boundaries. ([#3290](https://github.com/roboflow/supervision/pull/3290))
 
 - **Datasets and metrics**: `sv.DetectionDataset.from_coco` rejects duplicate image or category IDs instead of assigning annotations to the wrong images or classes. `sv.get_coco_class_index_mapping` also rejects duplicate category IDs. Different IDs can still share a name. ([#3265](https://github.com/roboflow/supervision/pull/3265))
