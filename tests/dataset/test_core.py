@@ -1080,6 +1080,31 @@ class TestImageExportAliases:
         for path in images:
             assert (output / path.name).read_bytes() == path.read_bytes()
 
+    def test_allows_in_place_without_inode(
+        self,
+        images: list[Path],
+        dataset: DetectionDataset,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """An exact in-place export needs no file IDs."""
+        original = [path.read_bytes() for path in images]
+        _hide_inode(monkeypatch)
+
+        dataset.as_yolo(images_directory_path=str(images[0].parent))
+
+        assert [path.read_bytes() for path in images] == original
+
+    def test_rejects_non_directory_output(
+        self, images: list[Path], dataset: DetectionDataset
+    ) -> None:
+        """A regular file in place of the output folder is not a dangling link."""
+        original = images[0].read_bytes()
+
+        with pytest.raises(OSError, match=r"red\.png"):
+            dataset.as_yolo(images_directory_path=str(images[0]))
+
+        assert images[0].read_bytes() == original
+
     @pytest.mark.parametrize("link_target", ["red.png", "file/child.png"])
     def test_rejects_dangling_link(
         self, images: list[Path], dataset: DetectionDataset, link_target: str

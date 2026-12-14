@@ -745,14 +745,20 @@ def _check_image_destinations(image_paths: list[str], directory: Path) -> None:
         target = directory / Path(image_path).name
         try:
             existing = target.stat()
-        except (FileNotFoundError, NotADirectoryError) as error:
-            if target.is_symlink():
+        except OSError as error:
+            # A non-directory component of a link target can surface as
+            # ERROR_INVALID_NAME on Windows instead of NotADirectoryError.
+            missing_target = (
+                isinstance(error, (FileNotFoundError, NotADirectoryError))
+                or getattr(error, "winerror", None) == 123
+            )
+            if missing_target and target.is_symlink():
                 raise ValueError(
                     f"Cannot export through a dangling link: {target}."
                 ) from None
-            if isinstance(error, NotADirectoryError):
-                raise
-            continue
+            if isinstance(error, FileNotFoundError):
+                continue
+            raise
 
         identity = (existing.st_dev, existing.st_ino)
         if not existing.st_ino:
