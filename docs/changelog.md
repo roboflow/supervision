@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `sv.MaskAnnotator` can paint larger BGR masks by channel. The NumPy backend can blend large byte images using integer averaging for equal half weights or a flat lookup table for other weights. ([#3278](https://github.com/roboflow/supervision/pull/3278))
+
 - **Detections**: `sv.Detections.with_nmm` computes axis-aligned box overlaps in small batches to reduce the number of IoU calls while preserving greedy grouping. ([#3277](https://github.com/roboflow/supervision/pull/3277))
 
 - **Masks and key points**: `sv.mask_iou_batch` can use tight crops for small batches of high-resolution boolean masks. The crop encoder treats consecutive nonzero bytes in boolean views as one foreground run. ([#3275](https://github.com/roboflow/supervision/pull/3275))
