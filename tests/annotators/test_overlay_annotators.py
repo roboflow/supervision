@@ -1180,6 +1180,94 @@ class TestMaskedBlurAndPixelate:
         )
         np.testing.assert_array_equal(result[~inside], scene[~inside])
 
+    @pytest.mark.parametrize(
+        ("annotator", "scene", "region", "expected"),
+        [
+            pytest.param(
+                partial(BlurAnnotator, kernel_size=2, use_mask=True),
+                [10, 20, 30, 40, 50],
+                [True, True, True, False, True],
+                [10, 15, 25, 40, 50],
+                id="blur-even-kernel-looks-back",
+            ),
+            pytest.param(
+                partial(PixelateAnnotator, pixel_size=2, use_mask=True),
+                [0, 10, 30, 50],
+                [False, True, True, True],
+                [0, 10, 40, 40],
+                id="pixelate-grid-anchored-at-scene-corner",
+            ),
+        ],
+    )
+    def test_pinned_values_on_one_row(
+        self,
+        annotator: Callable[..., Any],
+        scene: list[int],
+        region: list[bool],
+        expected: list[int],
+    ) -> None:
+        """A row pins the window offset of an even kernel and the block grid origin."""
+        pixels = np.array([scene], dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[0, 0, len(scene), 1]], dtype=np.float32),
+            mask=np.array([[region]]),
+        )
+
+        result = annotator().annotate(pixels.copy(), detections)
+
+        assert result.tolist() == [expected]
+
+    def test_bgra_alpha_is_filtered_like_a_color_channel(self) -> None:
+        """The alpha channel takes the mean of its mask pixels like the colors do."""
+        scene = np.zeros((1, 3, 4), dtype=np.uint8)
+        scene[0, :, 3] = [0, 100, 200]
+        detections = Detections(
+            xyxy=np.array([[0, 0, 3, 1]], dtype=np.float32),
+            mask=np.ones((1, 1, 3), dtype=bool),
+        )
+
+        result = BlurAnnotator(kernel_size=3, use_mask=True).annotate(
+            scene.copy(), detections
+        )
+
+        assert result[0, :, 3].tolist() == [50, 100, 150]
+
+    @pytest.mark.parametrize(
+        "annotator",
+        [
+            pytest.param(partial(BlurAnnotator, kernel_size=5), id="blur"),
+            pytest.param(partial(PixelateAnnotator, pixel_size=4), id="pixelate"),
+        ],
+    )
+    def test_masked_array_hidden_values_do_not_leak(
+        self, annotator: Callable[..., Any]
+    ) -> None:
+        """A value hidden by a masked array and outside the region never contributes."""
+        scene = np.ma.masked_array(
+            np.array([[10, 100, 30]], dtype=np.uint8), mask=[[False, True, False]]
+        )
+        detections = Detections(
+            xyxy=np.array([[0, 0, 3, 1]], dtype=np.float32),
+            mask=np.array([[[True, False, True]]]),
+        )
+
+        result = annotator(use_mask=True).annotate(scene, detections)
+
+        assert np.asarray(result).tolist() == [[20, 100, 20]]
+
+    def test_overlapping_scene_pixels_are_rejected(self) -> None:
+        """Pixels sharing memory would be rewritten through one another."""
+        windows = np.lib.stride_tricks.sliding_window_view(
+            np.array([0, 100, 200], dtype=np.uint8), 2
+        )
+        detections = Detections(
+            xyxy=np.array([[0, 0, 2, 1]], dtype=np.float32),
+            mask=np.array([[[True, True], [False, False]]]),
+        )
+
+        with pytest.raises(ValueError, match="overlapping"):
+            BlurAnnotator(kernel_size=3, use_mask=True).annotate(windows, detections)
+
     @pytest.mark.parametrize("annotator", _MASKED_ANNOTATORS)
     @pytest.mark.parametrize(
         "mask",
@@ -1194,7 +1282,8 @@ class TestMaskedBlurAndPixelate:
         """A mask with nothing set changes no pixel."""
         scene = np.random.default_rng(0).integers(0, 256, (40, 60, 3), dtype=np.uint8)
         detections = Detections(
-            xyxy=np.zeros((len(mask), 4), dtype=np.float32), mask=mask
+            xyxy=np.tile(np.array([8, 5, 40, 30], dtype=np.float32), (len(mask), 1)),
+            mask=mask,
         )
 
         result = annotator().annotate(scene.copy(), detections)

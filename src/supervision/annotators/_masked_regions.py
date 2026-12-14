@@ -95,8 +95,10 @@ def _weighted_pixels(
         ```
     """
     weight = region.astype(np.float32)
-    channels = pixels.reshape(*region.shape, -1).astype(np.float32)
-    return channels * weight[..., np.newaxis], weight
+    # `np.asarray` drops a masked array's mask, and `where` zero-fills the pixels
+    # outside the region, so no hidden value can reach the filter.
+    channels = np.asarray(pixels).reshape(*region.shape, -1).astype(np.float32)
+    return np.where(region[..., np.newaxis], channels, np.float32(0)), weight
 
 
 def blur_inside_mask(
@@ -113,6 +115,10 @@ def blur_inside_mask(
             changed in place.
         region: Boolean array of shape `(H, W)` marking the pixels to blur.
         kernel_size: Side of the square averaging window in pixels.
+
+    Note:
+        The sums are in `float32`, so for windows of more than about 65,000 pixels the
+        mean of an 8-bit image can be off by one level.
 
     Examples:
         ```pycon

@@ -62,6 +62,7 @@ from supervision.image.conversion import (
     _ensure_cv2_image_for_numpy_writes,
     _gray_plane,
     _mark_annotation_coverage,
+    _reject_overlapping_pixels,
     ensure_cv2_image_for_class_method,
     ensure_pil_image_for_class_method,
 )
@@ -3189,6 +3190,7 @@ class BlurAnnotator(BaseAnnotator):
             and self.kernel_size is not None
             and detections.mask is not None
         ):
+            _reject_overlapping_pixels(scene)
             blur_inside_mask(
                 scene,
                 _detections_to_union_mask(detections, (image_width, image_height)),
@@ -3941,6 +3943,7 @@ class PixelateAnnotator(BaseAnnotator):
             and self.pixel_size is not None
             and detections.mask is not None
         ):
+            _reject_overlapping_pixels(scene)
             pixelate_inside_mask(
                 scene,
                 _detections_to_union_mask(detections, (image_width, image_height)),
