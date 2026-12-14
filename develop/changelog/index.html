@@ -3714,6 +3714,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <ul>
 <li>
+<p><strong>Datasets and metrics</strong>: <code>sv.KeyPointsDataset.from_yolo</code> warns when different images load keypoints from the same nonempty label file if the loader can identify and confirm the shared file. A shared label may go unreported if the label file status is unavailable or the filesystem reports inode <code>0</code>. Both images and their keypoints are still loaded. (<a href="https://github.com/roboflow/supervision/pull/3213">#3213</a>)</p>
+</li>
+<li>
 <p><strong>Video and utilities</strong>: Without OpenCV, boolean images are now saved as 0 and 255 instead of 0 and 1, matching OpenCV 5.1. This affects boolean arrays written through <code>sv.ImageSink</code>, or in-memory images exported with <code>sv.ClassificationDataset.as_folder_structure</code>; pass <code>array.astype(np.uint8)</code> to keep 0 and 1. (<a href="https://github.com/roboflow/supervision/pull/3207">#3207</a>)</p>
 </li>
 <li>
@@ -3859,7 +3862,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 14:03:48 UTC">December 14, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 14:33:01 UTC">December 14, 2026</span>
   </span>
 
     
@@ -3887,9 +3890,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/AhmetMert01" class="md-author" title="@AhmetMert01">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/190357674?v=4&size=72" alt="AhmetMert01">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -3897,21 +3900,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+          
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+        </a>
+      
         <a href="https://github.com/tongwentao" class="md-author" title="@tongwentao">
           
           <img src="https://avatars.githubusercontent.com/u/51501406?v=4&size=72" alt="tongwentao">
-        </a>
-      
-        <a href="https://github.com/qued02" class="md-author" title="@qued02">
-          
-          <img src="https://avatars.githubusercontent.com/u/159435877?v=4&size=72" alt="qued02">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog.md" class="md-author md-author--more">
-            +20
+            +19
           </a>
         
       
