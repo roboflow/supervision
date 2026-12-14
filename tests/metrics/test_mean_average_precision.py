@@ -1089,25 +1089,24 @@ class TestMeanAveragePrecisionOrientedBoundingBoxes:
         with pytest.raises(ValueError, match=ORIENTED_BOX_COORDINATES):
             metric.compute()
 
-    def test_cross_matched_obb_orients_iou_correctly(self) -> None:
-        """2x2 cross-match: pred0->target1, pred1->target0 must both score as TP.
-
-        A transposed (gt, dt) matrix would yield 0 IoU for every pair; map50=0. Passing
-        asserts the (dt, gt) orientation is correct end-to-end.
-        """
+    def test_asymmetric_oriented_boxes_match_higher_score(self) -> None:
+        """Transposing the asymmetric OBB IoU changes which prediction is a hit."""
         box_tl = np.array([[0, 0], [10, 0], [10, 10], [0, 10]], dtype=np.float32)
         box_br = np.array([[20, 20], [30, 20], [30, 30], [20, 30]], dtype=np.float32)
+        partial_box = np.array(
+            [[20, 20], [25, 20], [25, 25], [20, 25]], dtype=np.float32
+        )
         targets = Detections(
             xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float64),
             class_id=np.array([0, 0]),
             data={ORIENTED_BOX_COORDINATES: np.stack([box_tl, box_br])},
         )
-        # Predictions deliberately swapped: pred0 matches target1, pred1 matches target0
+        # Only the higher-scoring prediction meets the IoU threshold for target1.
         predictions = Detections(
-            xyxy=np.array([[20, 20, 30, 30], [0, 0, 10, 10]], dtype=np.float64),
+            xyxy=np.array([[20, 20, 30, 30], [20, 20, 25, 25]], dtype=np.float64),
             class_id=np.array([0, 0]),
             confidence=np.array([0.9, 0.8]),
-            data={ORIENTED_BOX_COORDINATES: np.stack([box_br, box_tl])},
+            data={ORIENTED_BOX_COORDINATES: np.stack([box_br, partial_box])},
         )
         metric = MeanAveragePrecision(
             metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
@@ -1115,7 +1114,7 @@ class TestMeanAveragePrecisionOrientedBoundingBoxes:
 
         result = metric.update([predictions], [targets]).compute()
 
-        assert result.map50 == pytest.approx(1.0, abs=1e-6)
+        assert result.map50 == pytest.approx(51 / 101)
 
 
 def test_crowd_gt_ignores_contained_detection() -> None:
@@ -1336,6 +1335,22 @@ class TestMeanAveragePrecisionOrientedBoxesCrowdBranch:
         # Assert
         np.testing.assert_allclose(iou, [[0.5, 1 / 3]])
 
+    def test_wide_float16_crowd_iou_divides_by_detection_area(self) -> None:
+        """Wide float16 boxes keep the crowd score at 2/3, not the plain IoU of 1/2."""
+        # Arrange
+        true_box = [[-60000, -10], [30000, -10], [30000, 10], [-60000, 10]]
+        shifted = [[-30000, -10], [60000, -10], [60000, 10], [-30000, 10]]
+        boxes_true = np.array([true_box, true_box], dtype=np.float16)
+        boxes_detection = np.array([shifted], dtype=np.float16)
+
+        # Act
+        iou = mean_average_precision._oriented_box_iou_with_jaccard(
+            boxes_true, boxes_detection, is_crowd=[True, False]
+        )
+
+        # Assert
+        np.testing.assert_allclose(iou, [[2 / 3, 1 / 2]], rtol=1e-3)
+
     def test_axis_aligned_crowd_scores_match_pycocotools_boxes(self) -> None:
         """Axis-aligned oriented boxes with a crowd target score like COCO boxes."""
         # Arrange
@@ -1533,12 +1548,8 @@ class TestMeanAveragePrecisionIgnoreFlag:
         assert result.map50 == pytest.approx(1.0, abs=1e-6)
 
 
-def test_cross_matched_masks_orient_iou_correctly() -> None:
-    """2x2 cross-match: pred0->target1, pred1->target0 must both score as TP.
-
-    A transposed (gt, dt) matrix would yield 0 IoU for every pair; map50=0. Passing
-    asserts the (dt, gt) orientation is correct end-to-end.
-    """
+def test_asymmetric_masks_orient_iou_correctly() -> None:
+    """Transposing the asymmetric mask IoU changes which prediction is a hit."""
     top_mask = np.zeros((1, 32, 32), dtype=bool)
     top_mask[0, :16, :] = True
     bottom_mask = np.zeros((1, 32, 32), dtype=bool)
@@ -1550,18 +1561,20 @@ def test_cross_matched_masks_orient_iou_correctly() -> None:
         class_id=np.array([0, 0]),
         mask=np.concatenate([top_mask, bottom_mask]),
     )
-    # Predictions deliberately swapped: pred0=bottom, pred1=top
+    partial_mask = np.zeros_like(bottom_mask)
+    partial_mask[0, 16:, :8] = True
+    # Only the bottom-half prediction meets the IoU threshold for target1.
     predictions = Detections(
-        xyxy=np.array([[0, 16, 32, 32], [0, 0, 32, 16]], dtype=np.float64),
+        xyxy=np.array([[0, 16, 32, 32], [0, 16, 8, 32]], dtype=np.float64),
         class_id=np.array([0, 0]),
         confidence=np.array([0.9, 0.8]),
-        mask=np.concatenate([bottom_mask, top_mask]),
+        mask=np.concatenate([bottom_mask, partial_mask]),
     )
     metric = MeanAveragePrecision(metric_target=MetricTarget.MASKS)
 
     result = metric.update([predictions], [targets]).compute()
 
-    assert result.map50 == pytest.approx(1.0, abs=1e-6)
+    assert result.map50 == pytest.approx(51 / 101)
 
 
 class TestEvaluationDatasetLoadPredictions:

@@ -1,6 +1,7 @@
 import base64
 import io
 import tracemalloc
+import zlib
 from collections import UserDict
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -1316,11 +1317,23 @@ def test_from_inference_compact_masks_empty_preserves_data_contract() -> None:
     assert class_name.dtype.kind == "U"
 
 
-def _png_b64(array: np.ndarray) -> str:
-    """Encode an integer array as a base64 PNG, as Inference serialises it."""
+def _png_b64(array: np.ndarray, *, truncate: bool = False) -> str:
+    """Encode an array as a base64 PNG, optionally truncating its image data."""
     buffer = io.BytesIO()
     Image.fromarray(array).save(buffer, format="PNG")
-    return base64.b64encode(buffer.getvalue()).decode()
+    png = buffer.getvalue()
+    if truncate:
+        png = png[: len(png) // 2]
+    return base64.b64encode(png).decode()
+
+
+def _png_b64_with_invalid_chunk(array: np.ndarray) -> str:
+    """Put an invalid chunk after an empty IDAT to trigger a PNG decoding error."""
+    png = base64.b64decode(_png_b64(array))
+    header = png[: png.index(b"IDAT") - 4]
+    empty_idat = bytes(4) + b"IDAT" + zlib.crc32(b"IDAT").to_bytes(4, "big")
+    invalid_chunk_header = bytes(4) + b"????"
+    return base64.b64encode(header + empty_idat + invalid_chunk_header).decode()
 
 
 def _peak_traced_detection_bytes(
@@ -1872,6 +1885,19 @@ class TestDetectionsFromSemanticSegmentation:
                 base64.b64encode(b"not a png").decode(),
                 "not a decodable PNG",
                 id="not-png",
+            ),
+            pytest.param(
+                _png_b64(
+                    np.arange(1024, dtype=np.uint16).reshape(32, 32),
+                    truncate=True,
+                ),
+                "segmentation_mask is not a decodable PNG",
+                id="truncated-png-data",
+            ),
+            pytest.param(
+                _png_b64_with_invalid_chunk(LABEL_MAP),
+                "segmentation_mask is not a decodable PNG",
+                id="invalid-png-chunk",
             ),
             pytest.param(
                 np.zeros((2, 2, 3), dtype=np.uint8),

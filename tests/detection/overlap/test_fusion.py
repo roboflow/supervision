@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import tracemalloc
 from fractions import Fraction
 from typing import Any
 
 import numpy as np
 import pytest
 
+from supervision.config import ORIENTED_BOX_COORDINATES
+from supervision.detection.core import Detections
 from supervision.detection.overlap import _fusion
 from supervision.detection.overlap._fusion import (
     _box_overlap_one_to_many,
@@ -16,6 +19,7 @@ from supervision.detection.overlap._fusion import (
 )
 from supervision.detection.overlap._mask_fusion import _mask_weighted_fusion_clusters
 from supervision.detection.overlap.iou import OverlapMetric, _box_overlap_float64
+from supervision.detection.shapes.compact_mask import CompactMask
 
 
 def _random_boxes(count: int, seed: int) -> np.ndarray:
@@ -245,6 +249,32 @@ class TestSeededShortcut:
 
         assert visits == [0, 1]
         assert calls == [0]
+
+    def test_rejected_visits_exhaust_cache_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Repeated rejections fall back to plain matching once the budget is spent."""
+        monkeypatch.setattr(_fusion, "_SEEDED_SHORTCUT_CALL_PAIRS", 400)
+        rows = np.arange(4096, dtype=np.intp)
+        labels = np.full(len(rows), -1, dtype=np.int64)
+        eligible: np.ndarray = rows % 2 == 0
+        suffix_sizes: list[int] = []
+
+        def can_join(cluster: int, start: int) -> np.ndarray:
+            """Record cache comparisons and return eligibility for the suffix."""
+            suffix_sizes.append(len(rows) - start)
+            return eligible[start:]
+
+        visits = list(_fusion._rows_with_open_cluster(rows, 1, can_join, labels))
+
+        # Cached visit c reaches row 2c - 2 and leaves the credit
+        # 4096 * 401 // 4 + 401 * (c - 1) - sum(4497 - 2k for k in 1..c), that is
+        # c**2 - 4095c + 410223. It first turns negative at c = 103, after row 204,
+        # so the cache skips odd rows up to there and plain matching resumes at 205.
+        np.testing.assert_array_equal(
+            visits, np.concatenate((rows[:205:2], rows[205:]))
+        )
+        assert suffix_sizes == [len(rows)]
 
     def test_sparse_tail_yields_only_the_rows_that_join(self) -> None:
         """Many joins in one cluster never force a visit to a row that cannot join."""
@@ -657,3 +687,99 @@ class TestRowsLeftOutOfOtherPaths:
         np.testing.assert_array_equal(result[0], expected[0])
         np.testing.assert_array_equal(result[1], expected[1])
         assert result[2].tolist() == [*expected[2].tolist(), -1]
+
+
+def _disjoint_grid_detections(count: int, geometry: str) -> Detections:
+    """Build `count` disjoint 2x2 detections of one class on a 64-column grid."""
+    rows = np.arange(count)
+    offsets = np.column_stack((rows % 64, rows // 64)).astype(np.int32) * 3
+    xyxy = np.column_stack((offsets, offsets + 2)).astype(np.float64)
+    detections = Detections(
+        xyxy=xyxy,
+        confidence=np.linspace(0.9, 0.1, count),
+        class_id=np.zeros(count, dtype=int),
+    )
+    if geometry == "oriented":
+        corners = xyxy[:, [0, 1, 2, 1, 2, 3, 0, 3]].reshape(count, 4, 2)
+        detections.data[ORIENTED_BOX_COORDINATES] = corners
+    if geometry == "mask":
+        detections.mask = CompactMask(
+            [np.array([0, 4], dtype=np.int32)] * count,
+            np.full((count, 2), 2, dtype=np.int32),
+            offsets,
+            (192, 192),
+        )
+    return detections
+
+
+def _traced_fusion(
+    detections: Detections, sources: np.ndarray, **options: Any
+) -> tuple[Detections, int]:
+    """Fuse `detections` by `sources`; return the result and its peak traced bytes."""
+    already_tracing = tracemalloc.is_tracing()
+    if not already_tracing:
+        tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        baseline, _ = tracemalloc.get_traced_memory()
+        result = detections.with_fusion(sources=sources, **options)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        if not already_tracing:
+            tracemalloc.stop()
+    return result, peak - baseline
+
+
+@pytest.mark.parametrize("geometry", ["box", "oriented", "mask"])
+@pytest.mark.parametrize(
+    "source_count",
+    [pytest.param(4000, id="distinct"), pytest.param(3999, id="repeated")],
+)
+def test_one_seed_fusion_keeps_membership_table_small(
+    geometry: str, source_count: int
+) -> None:
+    """Many sources and one seedable row use little memory and keep one cluster."""
+    count = 4000
+    rows = np.arange(count)
+    detections = _disjoint_grid_detections(count, geometry)
+
+    expected = detections[:1]
+    assert isinstance(expected, Detections)
+
+    result, peak = _traced_fusion(
+        detections, rows % source_count, num_models=source_count, can_seed=rows == 0
+    )
+
+    assert peak < 8 * 2**20
+    np.testing.assert_allclose(result.xyxy, expected.xyxy)
+    # Each geometry keeps its own payload for the single cluster, not only a box.
+    np.testing.assert_equal(
+        None if result.mask is None else np.asarray(result.mask),
+        None if expected.mask is None else np.asarray(expected.mask),
+    )
+    np.testing.assert_equal(
+        result.data.get(ORIENTED_BOX_COORDINATES),
+        expected.data.get(ORIENTED_BOX_COORDINATES),
+    )
+
+
+@pytest.mark.parametrize("geometry", ["box", "oriented", "mask"])
+def test_one_repeated_source_keeps_membership_linear(geometry: str) -> None:
+    """One repeated source among seedable rows adds no clusters-by-sources table."""
+    count = 2000
+    detections = _disjoint_grid_detections(count, geometry)
+    distinct = np.arange(count)
+    repeated = distinct.copy()
+    repeated[1] = 0
+
+    distinct_result, distinct_peak = _traced_fusion(
+        detections, distinct, num_models=count
+    )
+    repeated_result, repeated_peak = _traced_fusion(
+        detections, repeated, num_models=count
+    )
+
+    # A boolean table of every cluster by every source took count * (count - 1)
+    # bytes, 4 MB here; the extra bookkeeping of one repeated source stays small.
+    assert repeated_peak - distinct_peak < 2**20
+    np.testing.assert_array_equal(repeated_result.xyxy, distinct_result.xyxy)

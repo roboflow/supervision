@@ -11,6 +11,7 @@ import pytest
 
 import supervision as sv
 from supervision.config import CLASS_NAME_DATA_FIELD
+from supervision.detection.core import Detections
 from supervision.detection.inference.transformers import (
     append_class_names_to_data,
     png_string_to_segmentation_array,
@@ -160,6 +161,7 @@ class TestProcessTransformersDetectionResult:
             out = process_transformers_detection_result(result, None)
 
         assert out["class_id"] is None
+        assert out["data"][CLASS_NAME_DATA_FIELD].shape == (len(phrases),)
         assert out["data"][CLASS_NAME_DATA_FIELD].tolist() == phrases
 
     def test_phrase_labels_without_text_labels_become_class_names(self) -> None:
@@ -226,8 +228,6 @@ class TestProcessTransformersDetectionResult:
 
     def test_grounding_dino_result_builds_detections(self) -> None:
         """Detections.from_transformers accepts a Grounding DINO result."""
-        from supervision.detection.core import Detections
-
         result = _grounding_dino_result(["a cat", "a dog"])
 
         detections = Detections.from_transformers(result)
@@ -405,8 +405,6 @@ class TestProcessTransformersV4PanopticSegmentationResult:
 
     def test_empty_segments_info_builds_empty_detections(self) -> None:
         """Detections.from_transformers accepts a v4 panoptic result with no segment."""
-        from supervision.detection.core import Detections
-
         seg_result = {
             "png_string": make_panoptic_png(np.zeros((3, 5), dtype=np.uint8)),
             "segments_info": [],
@@ -562,8 +560,6 @@ class TestProcessTransformersV5SemanticOrInstanceSegmentationResult:
 
     def test_binary_maps_build_detections(self) -> None:
         """Detections.from_transformers accepts a `return_binary_maps=True` result."""
-        from supervision.detection.core import Detections
-
         _, seg_result = _instance_binary_maps_result()
 
         detections = Detections.from_transformers(

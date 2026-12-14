@@ -19,6 +19,7 @@ from supervision.detection.shapes.converters import (
     polygon_to_mask,
     xyxy_to_polygons,
 )
+from supervision.detection.zones._track_ids import _integral_keys
 from supervision.draw.color import Color
 from supervision.draw.primitives import (
     _map_to_drawing_coordinates,
@@ -37,8 +38,6 @@ from supervision.geometry.utils import get_polygon_center
 #: Largest timestamp magnitude ``PolygonZone.trigger`` accepts: the difference of
 #: any two timestamps within it, and so any dwell time, is a finite float.
 _MAX_TIMESTAMP_MAGNITUDE = float(np.finfo(np.float64).max) / 2
-
-_INT64_LIMITS = np.iinfo(np.int64)
 
 
 def _polygons_union_mask(
@@ -256,82 +255,6 @@ def _quads_union_mask(
             np.add.at(coverage, (rows, stops), -1)
         canvas |= np.cumsum(coverage, axis=1)[:, :width] > 0
     return canvas
-
-
-def _object_integral_key(value: object) -> int | None:
-    """Convert one id held in an object array into an `int64` key, or `None`.
-
-    Accepts the values a numeric id array would hold: integers and finite
-    integral floats, NumPy scalars included, that fit `int64`. Booleans, temporal
-    scalars, strings, `None` and any other object are unusable.
-
-    Args:
-        value: One element of an object-dtype id array.
-
-    Returns:
-        The integer key, or `None` when the value cannot name one object.
-    """
-    # NumPy classifies timedelta64 as an integer scalar, but it is never an ID.
-    if isinstance(value, (bool, np.bool_, np.timedelta64)):
-        return None
-    if isinstance(value, (int, np.integer)):
-        key = int(value)
-    elif isinstance(value, (float, np.floating)) and np.isfinite(value):
-        if value != np.trunc(value):
-            return None
-        key = int(value)
-    else:
-        return None
-    return key if _INT64_LIMITS.min <= key <= _INT64_LIMITS.max else None
-
-
-def _integral_keys(
-    values: npt.ArrayLike | None, count: int, allow_negative: bool
-) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.bool_]]:
-    """Convert per-detection ids into integer dictionary keys without ever raising.
-
-    Integer ids are used as they are and integral floats such as `3.0` become
-    `3`. Ids that cannot name one object reliably are marked unusable instead:
-    non-numeric or boolean arrays, non-finite or fractional floats, values that
-    do not fit `int64`, and negative values unless `allow_negative` is set.
-    Object arrays are judged value by value, so a placeholder such as `None`
-    marks only its own detection unusable.
-
-    Args:
-        values: Per-detection ids, or `None` when the detections carry none.
-        count: Number of detections, used when `values` is `None`.
-        allow_negative: Whether negative ids are usable keys.
-
-    Returns:
-        A pair of arrays of length `count`: the `int64` keys, `0` where unusable,
-        and a mask marking which keys are usable.
-    """
-    if values is None:
-        return np.zeros(count, dtype=np.int64), np.zeros(count, dtype=bool)
-    ids = np.asarray(values)
-    kind = ids.dtype.kind
-    if kind == "O":
-        # Object arrays can mix ids with placeholders such as `None`, and NumPy
-        # cannot type-check their elements in bulk; numeric arrays stay vectorized.
-        object_keys = [_object_integral_key(value) for value in ids.tolist()]
-        usable = np.array([key is not None for key in object_keys], dtype=bool)
-        ids = np.array(
-            [0 if key is None else key for key in object_keys], dtype=np.int64
-        )
-    elif kind not in "iuf":
-        return np.zeros(len(ids), dtype=np.int64), np.zeros(len(ids), dtype=bool)
-    elif kind == "i":
-        usable = np.ones(len(ids), dtype=bool)
-    elif kind == "u":
-        usable = ids <= np.iinfo(np.int64).max
-    else:
-        # Fractional ids would collapse onto one key when truncated, and values
-        # beyond 2**63 cannot be cast to int64, so both are unusable.
-        usable = np.isfinite(ids) & (ids == np.trunc(ids)) & (np.abs(ids) < 2.0**63)
-    if not allow_negative:
-        usable &= ids >= 0
-    keys = np.where(usable, ids, 0).astype(np.int64)
-    return keys, usable
 
 
 def _validate_shape(
@@ -1057,7 +980,7 @@ class PolygonZone:
         state, counting confirmed boundary crossings.
 
         Takes keys built by
-        :func:`~supervision.detection.zones.polygon_zone._integral_keys`, so
+        :func:`~supervision.detection.zones._track_ids._integral_keys`, so
         nothing here can raise once the frame is committed. Detections with an
         unusable `class_id` are counted under the `None` key, so the per-class
         counts always add up to `current_count`. A track whose side is unknown

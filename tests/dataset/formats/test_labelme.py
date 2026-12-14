@@ -587,6 +587,14 @@ class TestDetectionsToLabelmeShapes:
         with pytest.raises(ValueError, match="class_id"):
             detections_to_labelme_shapes(detections=detections, classes=["dog"])
 
+    def test_empty_detections_without_class_id_export_no_shapes(self) -> None:
+        """An image without objects needs no class_id and exports no shapes."""
+        detections = Detections(xyxy=np.empty((0, 4), dtype=np.float32))
+
+        shapes = detections_to_labelme_shapes(detections=detections, classes=["dog"])
+
+        assert shapes == []
+
     @pytest.mark.parametrize(
         ("class_id", "match"),
         [

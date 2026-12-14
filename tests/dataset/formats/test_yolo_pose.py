@@ -19,9 +19,11 @@ from supervision.dataset.formats.yolo_pose import (
     _extract_kpt_shape,
     key_points_to_yolo_pose_annotations,
     load_yolo_pose_annotations,
+    save_pose_data_yaml,
     save_yolo_pose_annotations,
     yolo_pose_annotations_to_key_points,
 )
+from supervision.io.file import read_yaml_file
 from supervision.key_points.core import KeyPoints
 from supervision.metrics import KeyPointMeanAveragePrecision
 from tests.dataset.formats.helpers import (
@@ -481,7 +483,7 @@ class TestLoadYoloPoseAnnotations:
             pytest.param(
                 "0 0.5 0.5 -0.4 0.6 0.25 0.3 2 0.5 0.5 2",
                 "nc: 1\nnames: ['person']\nkpt_shape: [2, 3]\n",
-                r"Invalid YOLO pose annotation file",
+                r"Invalid YOLO pose annotation file '.*a\.txt'",
                 id="negative-box-width",
             ),
         ],
@@ -1274,9 +1276,6 @@ class TestFlipIdx:
 
 def test_save_pose_data_yaml_creates_parents_and_content(tmp_path: Path) -> None:
     """Verify save_pose_data_yaml creates directories and writes metadata."""
-    from supervision.dataset.formats.yolo_pose import save_pose_data_yaml
-    from supervision.io.file import read_yaml_file
-
     yaml_path = tmp_path / "deeply" / "nested" / "pose_data.yaml"
     classes = ["athlete"]
 
@@ -1340,6 +1339,36 @@ class TestYoloPoseImageOrder:
         assert [Path(path).stem for path in dataset.image_paths] == sorted(
             _POSE_ORDER_STEMS
         )
+
+    @pytest.mark.parametrize(
+        "reorder",
+        [
+            pytest.param(reversed_paths, id="reversed-listing"),
+            pytest.param(interleaved_paths, id="interleaved-listing"),
+        ],
+    )
+    def test_image_paths_sort_across_extensions(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        reorder: Callable[[list[Path]], list[Path]],
+    ) -> None:
+        """Images are sorted by path across JPEG and PNG extensions."""
+        paths = _write_unordered_pose_dataset(tmp_path)
+        png_path = Path(paths[0]) / "b.png"
+        with Image.open(png_path) as image:
+            image.save(png_path.with_suffix(".jpg"))
+        png_path.unlink()
+        list_files_in_order(
+            monkeypatch, reorder, "supervision.dataset.formats.yolo_pose"
+        )
+
+        dataset = KeyPointsDataset.from_yolo(*paths)
+
+        assert [Path(path).stem for path in dataset.image_paths] == sorted(
+            _POSE_ORDER_STEMS
+        )
+        assert dataset.image_paths[1].endswith("b.jpg")
 
     def test_seeded_split_does_not_depend_on_listing_order(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

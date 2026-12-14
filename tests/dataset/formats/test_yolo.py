@@ -1,9 +1,13 @@
+import os
 import re
+import stat
+import sys
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import numpy as np
 import pytest
@@ -14,6 +18,8 @@ from supervision.dataset.core import DetectionDataset
 from supervision.dataset.formats.yolo import (
     _extract_class_names,
     _image_name_to_annotation_name,
+    _polygons_to_masks,
+    _read_label_file,
     _with_seg_mask,
     detections_to_yolo_annotations,
     load_yolo_annotations,
@@ -24,6 +30,7 @@ from supervision.dataset.formats.yolo import (
 )
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.io.file import _read_txt_lines, read_yaml_file
 from tests.dataset.formats.helpers import (
     interleaved_paths,
     list_files_in_order,
@@ -1231,34 +1238,188 @@ def test_detections_to_yolo_annotations_raises_for_non_integer_class_id() -> Non
         )
 
 
+_BOX_LABEL = "0 0.5 0.5 0.4 0.4\n"
+
+#: A second box label, distinct from `_BOX_LABEL`.
+_SECOND_BOX_LABEL = "0 0.2 0.2 0.2 0.2\n"
+
+#: Windows refuses to remove a file that is open, so the race cannot happen there.
+_SKIP_OPEN_FILE_REMOVAL = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows cannot remove a file that is open"
+)
+
+
+def _write_labelled_images(
+    root: Path,
+    images: dict[str, tuple[int, int]],
+    labels: tuple[str, ...] = (),
+) -> None:
+    """Write blank images of the given sizes and one box label per `labels` name."""
+    (root / "images").mkdir()
+    (root / "labels").mkdir(exist_ok=True)
+    for name, size_wh in images.items():
+        Image.new("RGB", size_wh).save(root / "images" / name)
+    for name in labels:
+        (root / "labels" / name).write_text(_BOX_LABEL, encoding="utf-8")
+    (root / "data.yaml").write_text("names: [object]\n", encoding="utf-8")
+
+
+def _load_labelled_images(root: Path) -> DetectionDataset:
+    """Load the dataset written by `_write_labelled_images`."""
+    return DetectionDataset.from_yolo(
+        str(root / "images"), str(root / "labels"), str(root / "data.yaml")
+    )
+
+
+def _keep_label_files(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Leave the label files, and what the filesystem reports for them, as written."""
+
+
+def _write_empty_label(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Write an empty label file for the `frame` stem."""
+    (labels / "frame.txt").touch()
+
+
+def _remove_label_before_open(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Write a box label for the `frame` stem that is removed right before it opens.
+
+    The removal lands after any check that the label exists, as when another process
+    deletes the label while the dataset loads.
+    """
+    label = labels / "frame.txt"
+    label.write_text(_BOX_LABEL, encoding="utf-8")
+
+    def remove_then_open(file: str, *args: Any, **kwargs: Any) -> Any:
+        """Remove the label file, then open `file` as the loader asked."""
+        if Path(file) == label:
+            label.unlink(missing_ok=True)
+        return open(file, *args, **kwargs)
+
+    monkeypatch.setattr("supervision.io.file.open", remove_then_open, raising=False)
+
+
+def _retarget_label_after_read(
+    monkeypatch: pytest.MonkeyPatch, label: Path, target: Path, after_read: Path
+) -> None:
+    """Retarget a label after the loader reads the specified file."""
+
+    def read_then_retarget(file_path: str) -> tuple[list[str], tuple[int, int] | None]:
+        """Change the link at the chosen point in the load."""
+        lines_and_identity = _read_label_file(file_path)
+        if Path(file_path) == after_read:
+            label.unlink()
+            label.symlink_to(target)
+        return lines_and_identity
+
+    monkeypatch.setattr(
+        "supervision.dataset.formats.yolo._read_label_file", read_then_retarget
+    )
+
+
+def _change_second_label_after_read(
+    monkeypatch: pytest.MonkeyPatch, labels: Path, relink_to_first: bool
+) -> None:
+    """Give `second.txt` its own box, then remove or relink it right after reading.
+
+    The change lands between reading the lines and identifying the file, so a loader
+    that identified the label by its path would fail or take it for `first.txt`.
+    """
+    (labels / "second.txt").write_text(_SECOND_BOX_LABEL, encoding="utf-8")
+
+    def read_then_change(file: TextIO, skip_empty: bool = False) -> list[str]:
+        """Read the lines of `file`, then change `second.txt` while it is open."""
+        lines = _read_txt_lines(file, skip_empty=skip_empty)
+        if Path(file.name).name == "second.txt":
+            (labels / "second.txt").unlink()
+            if relink_to_first:
+                (labels / "second.txt").hardlink_to(labels / "first.txt")
+        return lines
+
+    monkeypatch.setattr(
+        "supervision.dataset.formats.yolo._read_txt_lines", read_then_change
+    )
+
+
+def _with_zero_inode(
+    stat_function: Callable[..., os.stat_result],
+) -> Callable[..., os.stat_result]:
+    """Wrap a stat function so that it reports inode 0."""
+
+    def stat_without_inode(*args: Any, **kwargs: Any) -> os.stat_result:
+        """Return the real file status with its inode number cleared."""
+        fields = list(stat_function(*args, **kwargs))
+        fields[stat.ST_INO] = 0
+        return os.stat_result(fields)
+
+    return stat_without_inode
+
+
+def _report_zero_inodes(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Report inode 0 for every file, which `st_ino` allows when it has no file ID."""
+    for name in ("stat", "fstat"):
+        monkeypatch.setattr(os, name, _with_zero_inode(getattr(os, name)))
+
+
+class _OsWithoutFstat:
+    """Stand-in for the `os` module whose `fstat` fails and whose rest is real."""
+
+    def __getattr__(self, name: str) -> Any:
+        """Return the real `os` attribute for everything but `fstat`."""
+        return getattr(os, name)
+
+    @staticmethod
+    def fstat(fd: int) -> os.stat_result:
+        """Raise the error of a handle whose status cannot be read."""
+        raise OSError(f"cannot read the status of file descriptor {fd}")
+
+
+def _fail_fstat(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Make the YOLO loader's `os.fstat` fail, as on a filesystem without file status.
+
+    Only the loader's `os` is replaced: other code in the process, such as the test
+    runner, may call `os.fstat` while the test runs and must keep working.
+    """
+    monkeypatch.setattr("supervision.dataset.formats.yolo.os", _OsWithoutFstat())
+
+
+class _OsWithOneInode(_OsWithoutFstat):
+    """Stand-in for the `os` module whose `fstat` reports one inode for every file."""
+
+    @staticmethod
+    def fstat(fd: int) -> os.stat_result:
+        """Return the real file status with a fixed inode number."""
+        fields = list(os.fstat(fd))
+        fields[stat.ST_INO] = 1
+        return os.stat_result(fields)
+
+
+def _recycle_inodes(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
+    """Give both labels one identity, as when a removed label's inode is reused."""
+    monkeypatch.setattr("supervision.dataset.formats.yolo.os", _OsWithOneInode())
+
+
 class TestSharedYoloLabels:
     @pytest.fixture
     def case_alias(self, tmp_path: Path) -> bool:
         """Prepare label paths and report whether case variants share a file."""
         labels = tmp_path / "labels"
         labels.mkdir()
-        label = labels / "frame.txt"
-        label.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+        (labels / "frame.txt").write_text(_BOX_LABEL, encoding="utf-8")
         alias = labels / "Frame.txt"
         shared = alias.exists()
         if not shared:
-            alias.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+            alias.write_text(_BOX_LABEL, encoding="utf-8")
         return shared
 
     def test_case_variant_labels_follow_filesystem_identity(
         self, tmp_path: Path, case_alias: bool, recwarn: pytest.WarningsRecorder
     ) -> None:
         """Warn for case aliases while preserving distinct case-sensitive labels."""
-        images = tmp_path / "images"
-        images.mkdir()
-        Image.new("RGB", (100, 100)).save(images / "frame.jpg")
-        Image.new("RGB", (100, 100)).save(images / "Frame.png")
-        yaml_path = tmp_path / "data.yaml"
-        yaml_path.write_text("names: [object]\n", encoding="utf-8")
-
-        dataset = DetectionDataset.from_yolo(
-            str(images), str(tmp_path / "labels"), str(yaml_path)
+        _write_labelled_images(
+            tmp_path, {"frame.jpg": (100, 100), "Frame.png": (100, 100)}
         )
+
+        dataset = _load_labelled_images(tmp_path)
 
         assert len(recwarn) == int(case_alias)
         assert [len(annotation) for annotation in dataset.annotations.values()] == [
@@ -1268,99 +1429,176 @@ class TestSharedYoloLabels:
 
     def test_warns_when_label_paths_reference_same_file(self, tmp_path: Path) -> None:
         """Warn when differently named label paths reference one file."""
-        images = tmp_path / "images"
-        labels = tmp_path / "labels"
-        images.mkdir()
-        labels.mkdir()
-        Image.new("RGB", (100, 100)).save(images / "first.jpg")
-        Image.new("RGB", (100, 100)).save(images / "second.png")
-        label = labels / "first.txt"
-        label.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
-        (labels / "second.txt").hardlink_to(label)
-        yaml_path = tmp_path / "data.yaml"
-        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+        _write_labelled_images(
+            tmp_path,
+            {"first.jpg": (100, 100), "second.png": (100, 100)},
+            labels=("first.txt",),
+        )
+        (tmp_path / "labels" / "second.txt").hardlink_to(
+            tmp_path / "labels" / "first.txt"
+        )
 
         with pytest.warns(
             UserWarning, match=r"first\.txt.*first\.jpg.*second\.png.*distinct label"
         ):
-            dataset = DetectionDataset.from_yolo(
-                str(images), str(labels), str(yaml_path)
-            )
+            dataset = _load_labelled_images(tmp_path)
 
         assert [len(annotation) for annotation in dataset.annotations.values()] == [
             1,
             1,
         ]
 
+    @pytest.mark.parametrize(
+        ("change_labels", "second_xyxy"),
+        [
+            pytest.param(_keep_label_files, [[30, 30, 70, 70]], id="unchanged"),
+            pytest.param(
+                partial(_change_second_label_after_read, relink_to_first=False),
+                [[10, 10, 30, 30]],
+                id="second-removed-after-read",
+                marks=_SKIP_OPEN_FILE_REMOVAL,
+            ),
+            pytest.param(
+                partial(_change_second_label_after_read, relink_to_first=True),
+                [[10, 10, 30, 30]],
+                id="second-relinked-to-first-after-read",
+                marks=_SKIP_OPEN_FILE_REMOVAL,
+            ),
+            pytest.param(_report_zero_inodes, [[30, 30, 70, 70]], id="zero-inode"),
+            pytest.param(_fail_fstat, [[30, 30, 70, 70]], id="status-unavailable"),
+            pytest.param(_recycle_inodes, [[30, 30, 70, 70]], id="recycled-inode"),
+        ],
+    )
     def test_does_not_warn_for_distinct_label_files(
-        self, tmp_path: Path, recwarn: pytest.WarningsRecorder
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        recwarn: pytest.WarningsRecorder,
+        change_labels: Callable[[pytest.MonkeyPatch, Path], None],
+        second_xyxy: list[list[int]],
     ) -> None:
-        """Keep separate label files separate even when their contents match."""
+        """Keep matching labels apart, even if changed after read or unidentifiable."""
+        _write_labelled_images(
+            tmp_path,
+            {"first.jpg": (100, 100), "second.png": (100, 100)},
+            labels=("first.txt", "second.txt"),
+        )
+        change_labels(monkeypatch, tmp_path / "labels")
+
+        dataset = _load_labelled_images(tmp_path)
+
         images = tmp_path / "images"
-        labels = tmp_path / "labels"
-        images.mkdir()
-        labels.mkdir()
-        Image.new("RGB", (100, 100)).save(images / "first.jpg")
-        Image.new("RGB", (100, 100)).save(images / "second.png")
-        (labels / "first.txt").write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
-        (labels / "second.txt").write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
-        yaml_path = tmp_path / "data.yaml"
-        yaml_path.write_text("names: [object]\n", encoding="utf-8")
-
-        dataset = DetectionDataset.from_yolo(str(images), str(labels), str(yaml_path))
-
         assert not recwarn
-        assert [len(annotation) for annotation in dataset.annotations.values()] == [
-            1,
-            1,
-        ]
+        np.testing.assert_allclose(
+            dataset.annotations[str(images / "first.jpg")].xyxy, [[30, 30, 70, 70]]
+        )
+        np.testing.assert_allclose(
+            dataset.annotations[str(images / "second.png")].xyxy, second_xyxy
+        )
 
     def test_warns_and_keeps_both_annotations(self, tmp_path: Path) -> None:
         """Warn when two images load one label file and keep their annotations."""
-        images = tmp_path / "images"
-        labels = tmp_path / "labels"
-        images.mkdir()
-        labels.mkdir()
-        first = images / "frame.jpg"
-        second = images / "frame.png"
-        Image.new("RGB", (100, 100), "black").save(first)
-        Image.new("RGB", (200, 100), "white").save(second)
-        (labels / "frame.txt").write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
-        yaml_path = tmp_path / "data.yaml"
-        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+        _write_labelled_images(
+            tmp_path,
+            {"frame.jpg": (100, 100), "frame.png": (200, 100)},
+            labels=("frame.txt",),
+        )
 
         with pytest.warns(UserWarning, match=r"frame\.txt.*frame\.jpg.*frame\.png"):
-            dataset = DetectionDataset.from_yolo(
-                str(images), str(labels), str(yaml_path)
-            )
+            dataset = _load_labelled_images(tmp_path)
 
-        np.testing.assert_allclose(
-            dataset.annotations[str(first)].xyxy, [[30, 30, 70, 70]]
-        )
-        np.testing.assert_allclose(
-            dataset.annotations[str(second)].xyxy, [[60, 30, 140, 70]]
-        )
-
-    @pytest.mark.parametrize("empty_label_file", [False, True])
-    def test_does_not_warn_without_annotations(
-        self, tmp_path: Path, recwarn: pytest.WarningsRecorder, empty_label_file: bool
-    ) -> None:
-        """Allow same-stem background images without a shared object label."""
         images = tmp_path / "images"
+        np.testing.assert_allclose(
+            dataset.annotations[str(images / "frame.jpg")].xyxy, [[30, 30, 70, 70]]
+        )
+        np.testing.assert_allclose(
+            dataset.annotations[str(images / "frame.png")].xyxy, [[60, 30, 140, 70]]
+        )
+
+    @pytest.mark.parametrize(
+        ("retargeted_stem", "after_read", "expected_messages"),
+        [
+            pytest.param("a", "a", [r"b\.txt.*b\.jpg.*c\.jpg"], id="first-link"),
+            pytest.param("b", "b", [r"a\.txt.*a\.jpg.*c\.jpg"], id="second-link"),
+            pytest.param(
+                "a",
+                "c",
+                [r"a\.txt.*a\.jpg.*b\.jpg", r"b\.txt.*b\.jpg.*c\.jpg"],
+                id="first-link-after-first-warning",
+            ),
+            pytest.param(
+                "b",
+                "c",
+                [r"a\.txt.*a\.jpg.*b\.jpg", r"a\.txt.*a\.jpg.*c\.jpg"],
+                id="second-link-after-first-warning",
+            ),
+        ],
+    )
+    def test_warns_for_remaining_aliases_after_link_is_retargeted(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        recwarn: pytest.WarningsRecorder,
+        retargeted_stem: str,
+        after_read: str,
+        expected_messages: list[str],
+    ) -> None:
+        """Warn for the links that still share a label after one is retargeted."""
+        _write_labelled_images(
+            tmp_path, {"a.jpg": (100, 100), "b.jpg": (100, 100), "c.jpg": (100, 100)}
+        )
         labels = tmp_path / "labels"
-        images.mkdir()
-        labels.mkdir()
-        for name in ("frame.jpg", "frame.png"):
-            Image.new("RGB", (100, 100)).save(images / name)
-        if empty_label_file:
-            (labels / "frame.txt").touch()
-        yaml_path = tmp_path / "data.yaml"
-        yaml_path.write_text("names: [object]\n", encoding="utf-8")
+        shared, other = tmp_path / "shared.txt", tmp_path / "other.txt"
+        shared.write_text(_BOX_LABEL, encoding="utf-8")
+        other.write_text(_BOX_LABEL, encoding="utf-8")
+        try:
+            for stem in ("a", "b", "c"):
+                (labels / f"{stem}.txt").symlink_to(shared)
+        except (NotImplementedError, OSError) as error:
+            pytest.skip(f"symlinks are unavailable: {error}")
+        _retarget_label_after_read(
+            monkeypatch=monkeypatch,
+            label=labels / f"{retargeted_stem}.txt",
+            target=other,
+            after_read=labels / f"{after_read}.txt",
+        )
 
-        dataset = DetectionDataset.from_yolo(str(images), str(labels), str(yaml_path))
+        _load_labelled_images(tmp_path)
 
+        assert len(recwarn) == len(expected_messages)
+        assert all(
+            re.search(pattern, str(warning.message))
+            for pattern, warning in zip(expected_messages, recwarn, strict=True)
+        )
+
+    @pytest.mark.parametrize(
+        "write_label",
+        [
+            pytest.param(_keep_label_files, id="no-label-file"),
+            pytest.param(_write_empty_label, id="empty-label-file"),
+            pytest.param(_remove_label_before_open, id="label-removed-before-open"),
+        ],
+    )
+    def test_does_not_warn_without_annotations(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        recwarn: pytest.WarningsRecorder,
+        write_label: Callable[[pytest.MonkeyPatch, Path], None],
+    ) -> None:
+        """Load same-stem background images as empty, without a shared-label warning."""
+        _write_labelled_images(
+            tmp_path, {"frame.jpg": (100, 100), "frame.png": (100, 100)}
+        )
+        write_label(monkeypatch, tmp_path / "labels")
+
+        dataset = _load_labelled_images(tmp_path)
+
+        images = tmp_path / "images"
         assert len(recwarn) == 0
-        assert all(len(annotation) == 0 for annotation in dataset.annotations.values())
+        assert {
+            path: len(annotation) for path, annotation in dataset.annotations.items()
+        } == {str(images / "frame.jpg"): 0, str(images / "frame.png"): 0}
 
 
 @pytest.mark.parametrize(
@@ -1487,8 +1725,6 @@ def test_polygons_to_masks_multiple_polygons_shape() -> None:
     The original PR rewrite processed only a single polygon and always returned shape
     (1, H, W), breaking multi-polygon detections.
     """
-    from supervision.dataset.formats.yolo import _polygons_to_masks
-
     resolution_wh = (100, 100)
     # Fractional pixel coords ensure the rounding path inside the function is exercised
     polygon_a = np.array(
@@ -2249,32 +2485,26 @@ class TestAsYoloCrowdAnnotations:
         assert len(lines) == 2
 
 
-def test_save_data_yaml(tmp_path: Path) -> None:
-    """Verify save_data_yaml writes classes and class count and creates parents."""
-    from supervision.io.file import read_yaml_file
-
-    yaml_path = tmp_path / "nested" / "dir" / "data.yaml"
-    classes = ["dog", "cat", "horse"]
+@pytest.mark.parametrize(
+    ("relative_path", "classes"),
+    [
+        pytest.param(
+            "nested/dir/data.yaml",
+            ["dog", "cat", "horse"],
+            id="strings-into-missing-parents",
+        ),
+        # class names taken from a NumPy array, as in `class_name` data
+        pytest.param("data.yaml", list(np.array(["dog", "cat"])), id="numpy-strings"),
+    ],
+)
+def test_save_data_yaml(tmp_path: Path, relative_path: str, classes: list[str]) -> None:
+    """Verify save_data_yaml writes plain class names and count, creating parents."""
+    yaml_path = tmp_path / relative_path
 
     save_data_yaml(data_yaml_path=str(yaml_path), classes=classes)
 
     assert yaml_path.is_file()
-    data = read_yaml_file(str(yaml_path))
-    assert data == {"nc": 3, "names": ["dog", "cat", "horse"]}
-
-
-def test_save_data_yaml_writes_numpy_class_names_as_plain_strings(
-    tmp_path: Path,
-) -> None:
-    """Class names taken from a NumPy array, as in `class_name` data, load back."""
-    from supervision.io.file import read_yaml_file
-
-    yaml_path = tmp_path / "data.yaml"
-    classes = list(np.array(["dog", "cat"]))
-
-    save_data_yaml(data_yaml_path=str(yaml_path), classes=classes)
-
-    assert read_yaml_file(str(yaml_path)) == {"nc": 2, "names": ["dog", "cat"]}
+    assert read_yaml_file(str(yaml_path)) == {"nc": len(classes), "names": classes}
 
 
 _IMAGE_ORDER_STEMS = ["c", "a", "e", "b", "d"]

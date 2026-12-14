@@ -17,6 +17,7 @@ from supervision.config import (
     ORIENTED_BOX_COORDINATES,
 )
 from supervision.detection._data import (
+    as_array_unless_ragged,
     get_data_item,
     is_data_equal,
     is_metadata_equal,
@@ -107,7 +108,10 @@ from supervision.detection.shapes.converters import (
 from supervision.detection.shapes.masks import (
     calculate_masks_centroids,
 )
-from supervision.detection.shapes.native_obb import _try_parse_native_obb_result
+from supervision.detection.shapes.native_obb import (
+    _parse_ordinary_fallback,
+    _try_parse_native_obb_result,
+)
 from supervision.geometry.core import Position
 from supervision.utils.internal import (
     SupervisionWarnings,
@@ -703,8 +707,11 @@ class Detections:
                 `segmentation`, or a `torch.Tensor` holding a segmentation map
                 where values represent class IDs.
             id2label: A dictionary mapping class IDs to labels, typically part of
-                the `transformers` model configuration. If provided, the resulting
-                dictionary will include class names.
+                the `transformers` model configuration. When provided, detections
+                with numeric class IDs get class names. Object detection results
+                with `labels` take names from `text_labels` instead when it is
+                present, or from phrase `labels`. Detection results without `labels`,
+                such as class-agnostic ones, get no names, even with `text_labels`.
 
         Returns:
             A new Detections object.
@@ -898,17 +905,35 @@ class Detections:
                 direction is the native front axis; ordered width and height are
                 never canonicalized. Frozen capabilities are retained in
                 `metadata["class_heading"]`. Native validation requires an
-                explicit direction capability. An `oriented-object-detection`
-                response without `class_heading` or with a native validation
-                error is parsed as ordinary detections, without ordered corners
-                or headings. Both fallbacks are deprecated in `0.33.0` and will
-                be removed in `0.36.0`.
+                explicit direction capability. Values that native validation
+                rejects but `0.33.0` converted, such as numeric strings, booleans,
+                `decimal.Decimal` values, a nested `obb` or fractional tracker IDs,
+                are still parsed natively to the values `0.33.0` gave; they are
+                deprecated in `0.33.1` and will raise `ValueError` from `0.36.0`.
+                An `oriented-object-detection` response without `class_heading`,
+                or with any other native validation error, is parsed as ordinary
+                detections, without ordered corners or headings. After a native
+                validation error, predictions without finite numbers in `x`, `y`,
+                `width` and `height` take the bounds of a readable `obb`, and
+                predictions of a response without `image` load without their
+                masks. Both are part of the fallback deprecated in `0.33.0`,
+                which will be removed in `0.36.0`.
+
+        Raises:
+            ValueError: If PNG pixel data in a semantic result's segmentation or
+                confidence map cannot be decoded.
 
         Warns:
             SupervisionWarnings: If an `oriented-object-detection` response lacks
                 `class_heading` or fails native oriented-box validation. For a
                 validation failure, the warning includes the original error and
-                the response will raise `ValueError` from `0.36.0`.
+                the response will raise `ValueError` from `0.36.0`, also when its
+                deprecated values are still parsed natively.
+                When every native prediction carries `tracker_id`, native
+                validation requires integral numbers within the int64 range.
+                Integer strings, booleans and fractions as tracker IDs still parse
+                natively with that warning, fractions truncated toward zero as in
+                `0.33.0`.
 
         Example:
             ```python
@@ -930,11 +955,10 @@ class Detections:
             roboflow_result = roboflow_result.dict(exclude_none=True, by_alias=True)
         elif hasattr(roboflow_result, "json"):
             roboflow_result = roboflow_result.json()
-        native_obb = (
-            _try_parse_native_obb_result(roboflow_result)
-            if isinstance(roboflow_result, dict)
-            else None
-        )
+        native_obb = None
+        response = roboflow_result
+        if isinstance(roboflow_result, dict):
+            native_obb, roboflow_result = _try_parse_native_obb_result(roboflow_result)
         if native_obb is not None:
             (
                 native_xyxy,
@@ -971,14 +995,16 @@ class Detections:
         # consumer must branch on `isinstance(detections.mask, CompactMask)`. A
         # typed factory / `mask_format=` enum would be cleaner but would require a
         # deprecation cycle if introduced later.
-        if compact_masks:
-            xyxy, confidence, class_id, masks, trackers, data = process_roboflow_result(
-                roboflow_result=roboflow_result, compact_masks=True
+        # Only a response that failed native validation was swapped for a copy.
+        if roboflow_result is response:
+            parsed = process_roboflow_result(
+                roboflow_result=roboflow_result, compact_masks=compact_masks
             )
         else:
-            xyxy, confidence, class_id, masks, trackers, data = process_roboflow_result(
-                roboflow_result=roboflow_result
+            parsed = _parse_ordinary_fallback(
+                fallback=roboflow_result, compact_masks=compact_masks
             )
+        xyxy, confidence, class_id, masks, trackers, data = parsed
 
         if np.asarray(xyxy).shape[0] == 0:
             empty_detection = cls.empty()
@@ -1068,6 +1094,7 @@ class Detections:
             ValueError: If the input is a list or holds no map.
             ValueError: If a string map is not valid base64.
             ValueError: If a decoded string map is not a PNG.
+            ValueError: If PNG pixel data cannot be decoded.
             ValueError: If a map is not a single-channel integer `(H, W)` map.
             ValueError: If the two maps differ in shape.
             ValueError: If a class ID exceeds the `int64` range.
@@ -1181,6 +1208,10 @@ class Detections:
         Returns:
             A new Detections object. The `class_id` field contains the prompt
                 index for each polygon.
+
+        Raises:
+            ValueError: If `resolution_wh` is not a tuple of two positive integers,
+                or a dimension is too large to convert to a finite float.
 
         Example:
             ```python
@@ -1320,8 +1351,9 @@ class Detections:
         concept-object-detection-40).
 
         Args:
-            azure_result: The result from Azure Image Analysis. It should
-                contain detected objects and their bounding box coordinates.
+            azure_result: The Azure Image Analysis response with detected objects
+                in `objectsResult.values`. Each object provides a `boundingBox`
+                and `tags` with class names and confidence scores.
             class_map: A mapping of class IDs to class names. If None, a new
                 mapping is created dynamically.
 
@@ -1333,22 +1365,20 @@ class Detections:
             import requests
             import supervision as sv
 
-            image = open(input, "rb").read()
+            with open("<SOURCE_IMAGE_PATH>", "rb") as image_file:
+                image = image_file.read()
 
-            endpoint = "https://.cognitiveservices.azure.com/"
-            subscription_key = ""
-
-            headers = {
-                "Content-Type": "application/octet-stream",
-                "Ocp-Apim-Subscription-Key": subscription_key
-             }
-
-            response = requests.post(endpoint,
-                headers=self.headers,
-                data=image
-             ).json()
-
-            detections = sv.Detections.from_azure_analyze_image(response)
+            response = requests.post(
+                "<IMAGE_ANALYSIS_ANALYZE_OPERATION_URL>",
+                params={"api-version": "<API_VERSION>", "features": "objects"},
+                headers={
+                    "Content-Type": "application/octet-stream",
+                    "Ocp-Apim-Subscription-Key": "<SUBSCRIPTION_KEY>",
+                },
+                data=image,
+            )
+            response.raise_for_status()
+            detections = sv.Detections.from_azure_analyze_image(response.json())
             ```
         """
         if "error" in azure_result:
@@ -1496,6 +1526,9 @@ class Detections:
             ValueError: If required arguments are missing.
             ValueError: If disallowed arguments are provided.
             ValueError: If the specified VLM is not supported.
+            ValueError: If a parser that validates `resolution_wh` (or Qwen2.5-VL's
+                `input_wh`) receives dimensions that are not positive integers or
+                are too large to convert to a finite float.
 
         !!! example "PaliGemma"
             ```pycon
@@ -2363,30 +2396,29 @@ class Detections:
 
         Compact mask merge example:
 
-            ```python
-            import numpy as np
-            import supervision as sv
-            from supervision.detection.shapes.compact_mask import CompactMask
+            ```pycon
+            >>> import supervision as sv
+            >>> H, W = 720, 1280
+            >>> masks_a = np.zeros((2, H, W), dtype=bool)
+            >>> masks_a[0, 100:200, 100:300] = True
+            >>> xyxy_a = np.array([[100., 100., 299., 199.], [400., 300., 600., 500.]])
+            >>> cm_a = CompactMask.from_dense(masks_a, xyxy_a, image_shape=(H, W))
+            >>> det_compact = sv.Detections(
+            ...     xyxy=xyxy_a, mask=cm_a, class_id=np.array([0, 1])
+            ... )
+            >>> masks_b = np.zeros((1, H, W), dtype=bool)
+            >>> masks_b[0, 50:100, 50:150] = True
+            >>> xyxy_b = np.array([[50., 50., 149., 99.]])
+            >>> det_dense = sv.Detections(
+            ...     xyxy=xyxy_b, mask=masks_b, class_id=np.array([2])
+            ... )
+            >>> # Dense mask is converted to CompactMask; no (N, H, W) stack allocated.
+            >>> merged = sv.Detections.merge([det_compact, det_dense])
+            >>> isinstance(merged.mask, CompactMask)
+            True
+            >>> len(merged)
+            3
 
-            H, W = 720, 1280
-            masks_a = np.zeros((2, H, W), dtype=bool)
-            masks_a[0, 100:200, 100:300] = True
-            xyxy_a = np.array([[100., 100., 299., 199.], [400., 300., 600., 500.]])
-            cm_a = CompactMask.from_dense(masks_a, xyxy_a, image_shape=(H, W))
-
-            det_compact = sv.Detections(
-                xyxy=xyxy_a, mask=cm_a, class_id=np.array([0, 1])
-            )
-
-            masks_b = np.zeros((1, H, W), dtype=bool)
-            masks_b[0, 50:100, 50:150] = True
-            xyxy_b = np.array([[50., 50., 149., 99.]])
-            det_dense = sv.Detections(xyxy=xyxy_b, mask=masks_b, class_id=np.array([2]))
-
-            # Dense mask is converted to CompactMask; no (N, H, W) stack allocated.
-            merged = sv.Detections.merge([det_compact, det_dense])
-            assert isinstance(merged.mask, CompactMask)
-            assert len(merged) == 3
             ```
         """
         detections_list = [
@@ -2551,8 +2583,9 @@ class Detections:
         only the fields that every nonempty input has and drops the others: if some
         input has no mask, `tracker_id`, `class_id` or `confidence`, that field is
         dropped from all of them. Only `data` keys present in every nonempty input
-        are kept. Compatible list and array values are combined as arrays, and
-        oriented corners use the first nonempty input's layout. When dense and
+        are kept. Compatible list and array values are combined as arrays; ragged
+        lists remain lists. Oriented corners use the first nonempty input's layout.
+        When dense and
         compact masks are mixed, the output uses compact masks without discarding
         foreground. Collection metadata is retained only when every nonempty input
         has the same value for the key. Fusion requires `confidence` and, unless
@@ -2655,11 +2688,14 @@ class Detections:
                 aligned_detections.class_id = None
             if not keep_tracker_id:
                 aligned_detections.tracker_id = None
-            aligned_detections.data = {
-                key: np.asarray(value) if key in array_keys else value
-                for key, value in item.data.items()
-                if key in shared_keys
-            }
+            aligned_detections.data = {}
+            for key, value in item.data.items():
+                if key not in shared_keys:
+                    continue
+                if key in array_keys:
+                    # Ragged lists must reach merge_data without forced conversion.
+                    value = as_array_unless_ragged(value)
+                aligned_detections.data[key] = value
             if oriented_shape is not None:
                 corners = np.asarray(item.data[ORIENTED_BOX_COORDINATES])
                 if corners.shape[1:] not in ((8,), (4, 2)):
@@ -2923,10 +2959,16 @@ class Detections:
                 else arr
             )
 
-        data = {
-            key: _own(value) if isinstance(value, np.ndarray) else list(value)
-            for key, value in get_data_item(self.data, array_index).items()
-        }
+        data = get_data_item(self.data, array_index)
+        for key, value in data.items():
+            if isinstance(value, np.ndarray):
+                data[key] = _own(value)
+            else:
+                # Mixed merges store array rows inside a list. Indexing the list
+                # copies the container but leaves those rows tied to the source.
+                data[key] = [
+                    row.copy() if isinstance(row, np.ndarray) else row for row in value
+                ]
         if isinstance(self.mask, CompactMask):
             mask = self.mask[cast(Any, array_index)]
         elif self.mask is not None:
@@ -3016,7 +3058,10 @@ class Detections:
 
         Args:
             key: The key in the data dictionary to set.
-            value: The value to set for the key.
+            value: The value to set for the key. A list is stored as an array,
+                unless NumPy cannot build one array from it, as with polygons
+                that have different vertex counts; such a list is stored as
+                given, as the constructor stores it.
 
         Example:
             ```python
@@ -3060,7 +3105,9 @@ class Detections:
             raise TypeError("Value must be a np.ndarray or a list")
 
         if isinstance(value, list):
-            value = np.array(value)
+            # Keep a list of items with different shapes, such as polygons with
+            # different vertex counts, as the constructor does.
+            value = as_array_unless_ragged(value)
 
         _validate_data({key: value}, len(self))
         self.data[key] = value
@@ -3511,8 +3558,9 @@ class Detections:
             overlap_on: Geometry to measure overlap on: `"box"` uses the
                 oriented box when `data["xyxyxyxy"]` is present and the
                 axis-aligned box otherwise, ignoring masks for overlap (the
-                masks of a merge group are still unioned); `"mask"` uses the
-                masks. `None` (default) picks the richest geometry present:
+                masks of a merge group are still unioned except for native
+                Inference OBBs, as described in the note below). `"mask"` uses
+                the masks. `None` (default) picks the richest geometry present:
                 mask, then oriented box, then box.
 
         Returns:
@@ -3534,7 +3582,7 @@ class Detections:
             Groups of size 1 keep the original OBB unchanged.
             Native Inference OBBs (`data["native_obb"]`) instead retain the exact
             highest-confidence contributor, including its ordered geometry,
-            front, confidence and identity. Equal-confidence ties keep one
+            front, mask, confidence and identity. Equal-confidence ties keep one
             tied contributor unchanged; which one is not guaranteed. Opposite
             fronts can localize the same footprint; this policy
             selects one observed front and does not assert directional agreement.
@@ -3718,6 +3766,8 @@ class Detections:
         `class_id` into one array would give, widened to at least float32; a
         float32 input with `class_agnostic=True` therefore stays float32 and
         integer boxes become floating point.
+        Axis-aligned boxes whose areas or pairwise area sums overflow `float64`
+        are unsupported for box fusion and can produce unreliable overlap scores.
 
         To fuse the output of several models or test-time augmentation passes, use
         :meth:`~supervision.detection.core.Detections.fuse`, which labels each
@@ -3855,7 +3905,7 @@ class Detections:
             ...     class_id=np.array([0, 0]),
             ... )
             >>> ensemble = sv.Detections.merge([model_a, model_b])
-            >>> fused = ensemble.with_fusion(num_models=2)
+            >>> fused = ensemble.with_fusion(num_models=2, sources=[0, 1, 1])
             >>> fused.confidence.round(2).tolist()
             [0.85, 0.35]
 

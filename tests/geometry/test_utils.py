@@ -1,3 +1,4 @@
+import warnings
 from typing import NoReturn
 
 import numpy as np
@@ -114,8 +115,6 @@ def test_get_polygon_center_with_large_coordinates(
 
 def test_get_polygon_center_no_deprecation_warning() -> None:
     """Regression for #2384: get_polygon_center must not fire DeprecationWarning."""
-    import warnings
-
     polygon = np.array([[0, 0], [0, 2], [2, 2], [2, 0]], dtype=float)
     with warnings.catch_warnings():
         warnings.simplefilter("error", DeprecationWarning)

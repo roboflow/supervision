@@ -224,6 +224,16 @@ def test_merge_data(
                 )
 
 
+def test_merge_data_mixed_array_rows_do_not_alias_input() -> None:
+    """Mixed metadata merge keeps array rows independent of the source."""
+    source = np.array([[4], [5]])
+
+    merged = merge_data([{"tags": [[1], [2, 3]]}, {"tags": source}])
+    merged["tags"][2][0] = 42
+
+    np.testing.assert_array_equal(source, [[4], [5]])
+
+
 @pytest.mark.parametrize(
     ("data", "index", "expected_result", "exception"),
     [
@@ -660,9 +670,13 @@ def test_merge_metadata(
 class _RaisesOnCompare:
     """Object whose equality comparison raises, mimicking strict third-party types."""
 
+    def __init__(self, error: type[Exception] = TypeError) -> None:
+        """Remember the exception type that every comparison raises."""
+        self._error = error
+
     def __eq__(self, other: object) -> bool:
-        """Always raise TypeError instead of returning a verdict."""
-        raise TypeError("comparison is not supported")
+        """Always raise the configured error instead of returning a verdict."""
+        raise self._error("comparison is not supported")
 
 
 @pytest.mark.parametrize(
@@ -715,6 +729,12 @@ class _RaisesOnCompare:
         pytest.param(
             _RaisesOnCompare(), "anything", False, id="comparison-raises-typeerror"
         ),
+        pytest.param(
+            _RaisesOnCompare(RuntimeError),
+            "anything",
+            False,
+            id="comparison-raises-runtimeerror",
+        ),
         pytest.param("source.png", "source.png", True, id="scalar-equal"),
         pytest.param("source.png", "other.png", False, id="scalar-differing"),
     ],
@@ -722,7 +742,7 @@ class _RaisesOnCompare:
 def test_metadata_values_equal_returns_verdict_without_raising(
     value_a: Any, value_b: Any, expected: bool
 ) -> None:
-    """Every value pair yields a boolean verdict instead of propagating an error."""
+    """Return a boolean verdict even on TypeError, ValueError or RuntimeError."""
     assert metadata_values_equal(value_a, value_b) is expected
 
 

@@ -34,8 +34,9 @@ from supervision.detection.shapes.converters import (
 )
 from supervision.detection.shapes.polygons import merge_multi_segment
 from supervision.io.file import (
+    _open_txt_file,
+    _read_txt_lines,
     list_files_with_extensions,
-    read_txt_file,
     save_text_file,
     save_yaml_file,
 )
@@ -686,6 +687,106 @@ def _remap_yolo_export_lines(lines: list[str], class_ids: list[int]) -> list[str
     return remapped
 
 
+def _read_label_file(file_path: str) -> tuple[list[str], tuple[int, int] | None]:
+    """Read the non-blank lines of a YOLO label file and identify that file.
+
+    The identity, ``(st_dev, st_ino)``, comes from the handle the lines are read from,
+    so a label file removed or replaced after it is read can neither abort the load nor
+    be taken for another file. It is ``None`` when the filesystem cannot report one; the
+    shared-label warning is then skipped for that file.
+
+    Args:
+        file_path: Path to the YOLO label file.
+
+    Returns:
+        The non-blank lines without newline characters, and the file identity or
+        ``None``.
+
+    Example:
+        ```pycon
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as directory:
+        ...     label_path = os.path.join(directory, "frame.txt")
+        ...     save_text_file(["0 0.5 0.5 0.2 0.2", ""], label_path)
+        ...     lines, _ = _read_label_file(label_path)
+        >>> lines
+        ['0 0.5 0.5 0.2 0.2']
+
+        ```
+    """
+    with _open_txt_file(file_path) as label_file:
+        lines = _read_txt_lines(label_file, skip_empty=True)
+        try:
+            label_stat = os.fstat(label_file.fileno())
+        except OSError:
+            return lines, None
+    # st_ino identifies a file only when non-zero; a zero inode would make distinct
+    # label files on the same device look shared.
+    if label_stat.st_ino == 0:
+        return lines, None
+    return lines, (label_stat.st_dev, label_stat.st_ino)
+
+
+def _is_same_label_file(first_path: str, second_path: str) -> bool:
+    """Confirm that two label paths still name one file.
+
+    A filesystem can give the inode of a removed file to a new one, so an equal
+    identity recorded during the load is not proof by itself.
+
+    Example:
+        ```pycon
+        >>> _is_same_label_file("missing-first.txt", "missing-second.txt")
+        False
+
+        ```
+    """
+    try:
+        return os.path.samefile(first_path, second_path)
+    except OSError:
+        return False
+
+
+def _has_label_identity(file_path: str, label_identity: tuple[int, int]) -> bool:
+    """Check that a label path still opens the file with the given identity.
+
+    The status comes from an open handle, as in
+    :func:`~supervision.dataset.formats.yolo._read_label_file`, so both identities come
+    from the same call rather than from a handle and a path lookup.
+
+    Args:
+        file_path: Path to the YOLO label file.
+        label_identity: The ``(st_dev, st_ino)`` identity that
+            :func:`~supervision.dataset.formats.yolo._read_label_file` returned.
+
+    Returns:
+        ``True`` if the path opens the file with that identity, ``False`` if it opens
+        another file or cannot be opened or identified.
+
+    Example:
+        ```pycon
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as directory:
+        ...     label_path = os.path.join(directory, "frame.txt")
+        ...     save_text_file(["0 0.5 0.5 0.2 0.2"], label_path)
+        ...     _, label_identity = _read_label_file(label_path)
+        ...     has_identity = _has_label_identity(label_path, label_identity)
+        ...     os.remove(label_path)
+        ...     has_identity_after_removal = _has_label_identity(
+        ...         label_path, label_identity
+        ...     )
+        >>> has_identity, has_identity_after_removal
+        (True, False)
+
+        ```
+    """
+    try:
+        with open(file_path, "rb") as label_file:
+            label_stat = os.fstat(label_file.fileno())
+    except OSError:
+        return False
+    return (label_stat.st_dev, label_stat.st_ino) == label_identity
+
+
 def load_yolo_annotations(
     images_directory_path: str,
     annotations_directory_path: str,
@@ -699,7 +800,9 @@ def load_yolo_annotations(
     """Loads YOLO annotations and returns class names, images, and their corresponding
     detections.
 
-    Warns when images with the same filename stem load the same nonempty label file.
+    Warns when two images load the same nonempty label file, identified by its
+    device and inode number. A label file whose status cannot be read, or whose
+    inode is reported as `0`, does not warn.
 
     Args:
         images_directory_path: The path to the directory containing the images.
@@ -778,7 +881,7 @@ def load_yolo_annotations(
         # is still validated by the call above.
         pose_value_count = 0
     annotations = {}
-    label_images: dict[tuple[int, int], tuple[str, str]] = {}
+    label_images: dict[tuple[int, int], list[tuple[str, str]]] = {}
 
     for image_path in tqdm(
         image_paths,
@@ -788,12 +891,15 @@ def load_yolo_annotations(
     ):
         image_stem = Path(image_path).stem
         annotation_path = os.path.join(annotations_directory_path, f"{image_stem}.txt")
-        if not os.path.exists(annotation_path):
+        # Open the label instead of checking it first: a label removed between a
+        # check and the open must load as missing, not abort the whole dataset.
+        try:
+            lines, label_identity = _read_label_file(annotation_path)
+        except FileNotFoundError:
             annotations[image_path] = Detections.empty()
             continue
 
         w, h = _image_file_resolution_wh(image_path)
-        lines = read_txt_file(file_path=annotation_path, skip_empty=True)
         if pose_value_count:
             lines = _drop_keypoints(lines=lines, pose_value_count=pose_value_count)
         resolution_wh = (w, h)
@@ -818,21 +924,26 @@ def load_yolo_annotations(
             raise ValueError(
                 f"Invalid YOLO annotation file '{annotation_path}': {error}"
             ) from error
-        if len(annotation):
-            # File identity detects aliases without merging distinct files.
-            label_stat = os.stat(annotation_path)
-            label_identity = (label_stat.st_dev, label_stat.st_ino)
-            first_image, first_label = label_images.setdefault(
-                label_identity, (image_path, annotation_path)
-            )
-            if first_image != image_path:
-                warnings.warn(
-                    f"YOLO annotation file {first_label!r} is shared by images "
-                    f"{first_image!r} and {image_path!r}. Use unique image filenames "
-                    "without their extensions and distinct label files for each image.",
-                    UserWarning,
-                    stacklevel=2,
-                )
+        if len(annotation) and label_identity is not None:
+            # Keep each alias so a later lookup can still find a shared label
+            # if the first path was removed or retargeted after a warning.
+            aliases = label_images.setdefault(label_identity, [])
+            if not aliases or _has_label_identity(annotation_path, label_identity):
+                for first_image, first_label in aliases:
+                    if first_image == image_path or not _is_same_label_file(
+                        first_label, annotation_path
+                    ):
+                        continue
+                    warnings.warn(
+                        f"YOLO annotation file {first_label!r} is shared by images "
+                        f"{first_image!r} and {image_path!r}. Use unique image "
+                        "filenames without their extensions and distinct label files "
+                        "for each image.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+                    break
+                aliases.append((image_path, annotation_path))
         annotations[image_path] = annotation
     return classes, image_paths, annotations
 
@@ -909,12 +1020,13 @@ def detections_to_yolo_annotations(
             shape ``(N, 4, 2)``.
         image_shape: The ``(height, width)`` or ``(height, width, channels)``
             shape of the source image, used to normalize coordinates to ``[0, 1]``.
-        min_image_area_percentage: Minimum detection area as a fraction of the
-            image area; smaller detections are omitted. Ignored when
-            ``is_obb=True``.
-        max_image_area_percentage: Maximum detection area as a fraction of the
-            image area; larger detections are omitted. Ignored when
-            ``is_obb=True``.
+        min_image_area_percentage: Minimum area of each mask contour, relative to
+            the mask's height times width. This limit is skipped when the mask
+            yields just one valid contour. Ignored when ``is_obb=True``.
+        max_image_area_percentage: Maximum area of each mask contour, relative to
+            the mask's height times width. Contours are filtered one by one, before
+            ``merge_segments`` joins them, so a detection written with several
+            contours can exceed this limit in total. Ignored when ``is_obb=True``.
         approximation_percentage: Fraction of polygon points removed during
             contour approximation when saving mask annotations. Ignored when
             ``is_obb=True``.
@@ -1069,12 +1181,13 @@ def save_yolo_annotations(
         dataset: The dataset whose annotations are saved.
         annotations_directory_path: Path to the directory where annotation
             ``.txt`` files are written; created automatically if absent.
-        min_image_area_percentage: Minimum detection area as a fraction of the
-            image area; smaller detections are omitted. Ignored when
-            ``is_obb=True``.
-        max_image_area_percentage: Maximum detection area as a fraction of the
-            image area; larger detections are omitted. Ignored when
-            ``is_obb=True``.
+        min_image_area_percentage: Minimum area of each mask contour, relative to
+            the mask's height times width. This limit is skipped when the mask
+            yields just one valid contour. Ignored when ``is_obb=True``.
+        max_image_area_percentage: Maximum area of each mask contour, relative to
+            the mask's height times width. Contours are filtered one by one, before
+            ``merge_segments`` joins them, so a detection written with several
+            contours can exceed this limit in total. Ignored when ``is_obb=True``.
         approximation_percentage: Fraction of polygon points removed during
             contour approximation when saving mask annotations. Ignored when
             ``is_obb=True``.
@@ -1151,13 +1264,18 @@ def save_data_yaml(data_yaml_path: str, classes: list[str]) -> None:
         classes: List of class names ordered by class ID.
 
     Example:
-        ```python
-        import supervision as sv
+        ```pycon
+        >>> import tempfile
+        >>> import supervision as sv
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     sv.dataset.formats.yolo.save_data_yaml(
+        ...         data_yaml_path=f"{tmp}/data.yaml",
+        ...         classes=["dog", "cat"],
+        ...     )
+        ...     data = yaml.safe_load(Path(tmp, "data.yaml").read_text())
+        >>> data["nc"], data["names"]
+        (2, ['dog', 'cat'])
 
-        sv.dataset.formats.yolo.save_data_yaml(
-            data_yaml_path="dataset/data.yaml",
-            classes=["dog", "cat"],
-        )
         ```
     """
     data = {"nc": len(classes), "names": classes}

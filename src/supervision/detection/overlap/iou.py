@@ -365,6 +365,8 @@ def box_iou_batch(
 
     Bounding boxes whose summed areas overflow `float64`, such as squares with
     side lengths near `1e154`, are unsupported and can produce unreliable IoU scores.
+    Spans that overflow `float64` or areas that underflow to zero can also give
+    an overlap score of `0.0`.
 
     Args:
         boxes_true: Array of reference boxes in
@@ -753,6 +755,13 @@ def _oriented_box_pair_intersections(
         Row indices into `boxes_true`, column indices into `boxes_detection`,
         and the intersection area of each such pair.
     """
+    # Widen float16 corners before local subtraction can overflow their span.
+    # `issubdtype` also matches float16 stored in non-native byte order.
+    if np.issubdtype(boxes_true.dtype, np.float16):
+        boxes_true = boxes_true.astype(np.float32)
+    if np.issubdtype(boxes_detection.dtype, np.float16):
+        boxes_detection = boxes_detection.astype(np.float32)
+
     envelopes_true = _aabb_envelopes(boxes_true)
     envelopes_detection = (
         envelopes_true if is_self_comparison else _aabb_envelopes(boxes_detection)
@@ -822,21 +831,24 @@ def _oriented_box_pair_intersections(
 def oriented_box_iou_batch(
     boxes_true: npt.NDArray[np.number],
     boxes_detection: npt.NDArray[np.number],
-    overlap_metric: OverlapMetric = OverlapMetric.IOU,
+    overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
 ) -> npt.NDArray[np.floating]:
     """Compute pairwise overlap scores between two sets of oriented bounding boxes using
     the configured `overlap_metric`.
 
-    Overlap areas are computed exactly via convex-polygon intersection, gated by
+    Overlap areas are computed via convex-polygon intersection, gated by
     a cheap axis-aligned envelope pre-filter. No rasterization is involved, so
-    the result is free of pixel-quantization error and independent of the
-    coordinate magnitudes. It is not bit-exact: each pair's corners are rounded
-    to float32 in a local frame before the intersection, while the polygon areas
-    use the input coordinates, so identical float64 boxes can score slightly
-    below `1.0`. Compare scores with thresholds that leave a float32 margin.
+    the result is free of pixel-quantization error. Each pair is moved to a
+    local origin to minimize precision loss from a common translation. The
+    intersection uses corners rounded to float32, while the polygon areas use
+    the input coordinates, so identical float64 boxes can score slightly below
+    `1.0`. Compare scores with thresholds that leave a float32 margin. Float32
+    represents every integer up to `2**24` in magnitude. Beyond that local span,
+    features a few units wide can be lost and a small real overlap can score `0.0`.
 
     `boxes_true` and `boxes_detection` are expected to be in
     `((x1, y1), (x2, y2), (x3, y3), (x4, y4))` format.
+    Float16 coordinates are widened to float32 before computing overlaps.
 
     Note:
         Inputs must be **convex** quads with finite coordinates. Self-intersecting
@@ -860,7 +872,9 @@ def oriented_box_iou_batch(
             Last axis convention: `[..., 0]` = x-coordinates,
             `[..., 1]` = y-coordinates.
         overlap_metric: Metric used to compute the degree of overlap
-            between pairs of oriented boxes (e.g., IoU, IoS).
+            between pairs of oriented boxes (e.g., IoU, IoS), as an
+            :class:`~supervision.detection.overlap.iou.OverlapMetric` or its
+            case-insensitive name.
 
     Returns:
         Overlap matrix of shape `(N, M)`, where entry `[i, j]` is the overlap
@@ -873,9 +887,9 @@ def oriented_box_iou_batch(
         ValueError: If ``boxes_true`` or ``boxes_detection`` is 2-D with a
             column count other than 8.
         ValueError: If ``boxes_true`` or ``boxes_detection`` is not 2-D or 3-D.
-        ValueError: If ``overlap_metric`` is not
-            :attr:`~supervision.detection.overlap.iou.OverlapMetric.IOU` or
-            :attr:`~supervision.detection.overlap.iou.OverlapMetric.IOS`.
+        ValueError: If ``overlap_metric`` is not an
+            :class:`~supervision.detection.overlap.iou.OverlapMetric` or the
+            case-insensitive name of one.
 
     Examples:
         ```pycon
@@ -905,15 +919,7 @@ def oriented_box_iou_batch(
                 f"`{name}` must be 2-D (N, 8) or 3-D (N, 4, 2), got shape {arr.shape}."
             )
 
-    if overlap_metric == OverlapMetric.IOU:
-        normalize_by_union = True
-    elif overlap_metric == OverlapMetric.IOS:
-        normalize_by_union = False
-    else:
-        raise ValueError(
-            f"overlap_metric {overlap_metric} is not supported, "
-            "only 'IOU' and 'IOS' are supported"
-        )
+    normalize_by_union = OverlapMetric.from_value(overlap_metric) == OverlapMetric.IOU
 
     # Capture identity before reshape: NMS / NMM pass the same array twice, so
     # the matrix is symmetric and we can compute only its upper triangle.
@@ -1167,7 +1173,7 @@ def _keypoint_oks_batch(
 def compact_mask_iou_batch(
     masks_true: Any,
     masks_detection: Any,
-    overlap_metric: OverlapMetric = OverlapMetric.IOU,
+    overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
 ) -> npt.NDArray[np.floating]:
     """Compute pairwise overlap between two
     :class:`~supervision.detection.shapes.compact_mask.CompactMask` collections.
@@ -1176,8 +1182,9 @@ def compact_mask_iou_batch(
 
     1. Vectorised bounding-box pre-filter — pairs whose boxes do not overlap
        get IoU = 0 without any mask decoding.
-    2. Sub-crop decoding — for overlapping pairs, only the intersection region
-       of each crop is decoded and compared.
+    2. Intersection-only comparison — each overlapping crop is decoded in full
+       and only the intersection region is compared. Each decoded crop uses
+       memory proportional to its full area, even for one pixel of overlap.
     3. Crop caching — each individual crop is decoded at most once even when it
        participates in many pairs.
 
@@ -1191,7 +1198,7 @@ def compact_mask_iou_batch(
         masks_detection: :class:`~supervision.detection.shapes.compact_mask.CompactMask`
             holding the detection masks.
         overlap_metric: :class:`~supervision.detection.overlap.iou.OverlapMetric`
-            — ``IOU`` or ``IOS``.
+            — ``IOU`` or ``IOS`` — or its case-insensitive name.
 
     Returns:
         Float array of shape ``(N1, N2)`` with pairwise overlap values.
@@ -1201,11 +1208,7 @@ def compact_mask_iou_batch(
             "masks_true and masks_detection must share the same (H, W); got "
             f"{masks_true.image_shape} and {masks_detection.image_shape}."
         )
-    if overlap_metric not in (OverlapMetric.IOU, OverlapMetric.IOS):
-        raise ValueError(
-            f"overlap_metric {overlap_metric} is not supported, "
-            "only 'IOU' and 'IOS' are supported"
-        )
+    overlap_metric = OverlapMetric.from_value(overlap_metric)
 
     n1: int = len(masks_true)
     n2: int = len(masks_detection)
@@ -1597,7 +1600,7 @@ def _mask_iou_batch_packed(
 def mask_iou_batch(
     masks_true: npt.NDArray[Any] | CompactMask,
     masks_detection: npt.NDArray[Any] | CompactMask,
-    overlap_metric: OverlapMetric = OverlapMetric.IOU,
+    overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
     memory_limit: int = 1024 * 5,
 ) -> npt.NDArray[np.floating]:
     """Compute Intersection over Union (IoU) of two sets of masks - `masks_true` and
@@ -1613,7 +1616,9 @@ def mask_iou_batch(
         masks_true: 3D `np.ndarray` representing ground-truth masks.
         masks_detection: 3D `np.ndarray` representing detection masks.
         overlap_metric: Metric used to compute the degree of overlap
-            between pairs of masks (e.g., IoU, IoS).
+            between pairs of masks (e.g., IoU, IoS), as an
+            :class:`~supervision.detection.overlap.iou.OverlapMetric` or its
+            case-insensitive name.
         memory_limit: Memory limit in MB, default is 1024 * 5 MB (5GB).
             Controls chunking of ``masks_true`` based on estimated working
             buffers. Boolean masks whose float32 copies fit the limit use one
@@ -1634,6 +1639,9 @@ def mask_iou_batch(
             ``(N, H, W)`` arrays.
         ValueError: If ``masks_true`` and ``masks_detection`` do not share the same
             spatial dimensions ``(H, W)``.
+        ValueError: If ``overlap_metric`` is not an
+            :class:`~supervision.detection.overlap.iou.OverlapMetric` or the
+            case-insensitive name of one.
 
     Examples:
         ```pycon
@@ -1648,6 +1656,7 @@ def mask_iou_batch(
 
         ```
     """
+    overlap_metric = OverlapMetric.from_value(overlap_metric)
 
     if isinstance(masks_true, CompactMask) and isinstance(masks_detection, CompactMask):
         return compact_mask_iou_batch(masks_true, masks_detection, overlap_metric)

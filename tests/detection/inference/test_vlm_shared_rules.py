@@ -1,6 +1,7 @@
 """Characterize the shared box, class ID, and resolution rules of VLM parsers."""
 
 import json
+import sys
 
 import numpy as np
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
 from supervision.detection.inference.vlm import VLM
+from supervision.validators import _validate_resolution
 
 #: Qwen models share a fenced list of boxes.
 _QWEN_MODELS = (VLM.QWEN_2_5_VL, VLM.QWEN_3_VL)
@@ -23,6 +25,14 @@ _GEMINI_MODELS = (
 
 #: Models with resolution handling specific to the sample response.
 _RESOLUTION_EXCEPTIONS = (VLM.FLORENCE_2, VLM.MOONDREAM)
+
+
+class _FloatlessInt(int):
+    """Integer whose float conversion raises, as an `int` subclass may override."""
+
+    def __float__(self) -> float:
+        """Refuse float conversion so validation must not rely on it."""
+        raise TypeError("float conversion is not supported")
 
 
 def _box_response(vlm: VLM, items: list[object]) -> str:
@@ -131,22 +141,108 @@ class TestVlmFiniteBoxes:
         np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
     @pytest.mark.parametrize(
-        "vlm", [pytest.param(vlm, id=vlm.value) for vlm in _GEMINI_MODELS]
+        ("vlm", "resolution_wh", "kwargs", "expected"),
+        [
+            pytest.param(
+                VLM.QWEN_2_5_VL,
+                (1000, 1000),
+                {"input_wh": (10, 10)},
+                [[0, 0, 500, 1000], [100, 100, 200, 200]],
+                id="qwen-2-5-vl",
+            ),
+            pytest.param(
+                VLM.QWEN_3_VL,
+                (10000, 10000),
+                {},
+                [[0, 0, 50, 100], [10, 10, 20, 20]],
+                id="qwen-3-vl",
+            ),
+            *(
+                pytest.param(
+                    vlm,
+                    (2000, 2000),
+                    {},
+                    [[0, 0, 20, 10], [2, 2, 4, 4]],
+                    id=vlm.value,
+                )
+                for vlm in _GEMINI_MODELS
+            ),
+        ],
     )
-    def test_keeps_only_box_stays_finite_after_scaling(self, vlm: VLM) -> None:
+    def test_keeps_boxes_stay_finite_after_scaling(
+        self,
+        vlm: VLM,
+        resolution_wh: tuple[int, int],
+        kwargs: dict[str, tuple[int, int]],
+        expected: list[list[int]],
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
         """Finite input can overflow during rescaling and only that box is dropped."""
         result = _box_response(
             vlm,
             [
+                {"box_2d": [0, 0, 5, 10], "label": "cat"},
                 {"box_2d": [0, 0, 1e308, 1e308], "label": "dog"},
+                {"box_2d": [1, 1, 2, 2], "label": "bird"},
+            ],
+        )
+
+        detections = Detections.from_vlm(
+            vlm,
+            result,
+            resolution_wh=resolution_wh,
+            classes=["cat", "bird", "dog"],
+            **kwargs,
+        )
+
+        np.testing.assert_allclose(detections.xyxy, expected)
+        np.testing.assert_array_equal(detections.class_id, [0, 1])
+        np.testing.assert_array_equal(
+            detections.data[CLASS_NAME_DATA_FIELD], ["cat", "bird"]
+        )
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    def test_keeps_numeric_boxes_when_resolution_exceeds_int64(self) -> None:
+        """A very large resolution does not leave an object array behind."""
+        result = _box_response(
+            VLM.QWEN_3_VL,
+            [
+                {"box_2d": [0, 0, 1e308, 10], "label": "dog"},
                 {"box_2d": [0, 0, 5, 10], "label": "cat"},
             ],
         )
 
-        detections = Detections.from_vlm(vlm, result, resolution_wh=(2000, 2000))
+        detections = Detections.from_vlm(
+            VLM.QWEN_3_VL, result, resolution_wh=(10**20, 1000)
+        )
 
-        np.testing.assert_allclose(detections.xyxy, [[0, 0, 20, 10]])
+        assert detections.xyxy.dtype == np.dtype(float)
         np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+
+    @pytest.mark.parametrize(
+        "vlm", [pytest.param(vlm, id=vlm.value) for vlm in _QWEN_MODELS]
+    )
+    def test_returns_empty_arrays_when_all_boxes_overflow(self, vlm: VLM) -> None:
+        """An entirely overflowing Qwen response has the usual empty field types."""
+        result = _box_response(vlm, [{"box_2d": [0, 0, 1e308, 10], "label": "dog"}])
+        kwargs = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
+
+        detections = Detections.from_vlm(
+            vlm, result, resolution_wh=(10000, 10000), **kwargs
+        )
+
+        labels = detections.data[CLASS_NAME_DATA_FIELD]
+        assert detections.xyxy.shape == (0, 4)
+        assert detections.xyxy.dtype == np.dtype(float)
+        assert detections.class_id is not None
+        assert detections.class_id.shape == (0,)
+        assert detections.class_id.dtype == np.dtype(int)
+        assert detections.confidence is not None
+        assert detections.confidence.shape == (0,)
+        assert detections.confidence.dtype == np.dtype(float)
+        assert isinstance(labels, np.ndarray)
+        assert labels.shape == (0,)
+        assert labels.dtype == np.empty(0, dtype=str).dtype
 
 
 @pytest.mark.parametrize(
@@ -204,6 +300,8 @@ class TestVlmResolution:
         [
             pytest.param((0, 0), "resolution must be positive", id="zero-dimensions"),
             pytest.param((-1, 480), "resolution must be positive", id="negative-width"),
+            pytest.param((10**400, 480), "resolution_wh.*finite", id="width-overflow"),
+            pytest.param((640, 10**400), "resolution_wh.*finite", id="height-overflow"),
             pytest.param((640.0, 480.0), "integers", id="float-tuple"),
             pytest.param([640, 480], "tuple", id="integer-list"),
         ],
@@ -214,12 +312,68 @@ class TestVlmResolution:
         resolution_wh: tuple[float, float] | list[int],
         message: str,
     ) -> None:
-        """The shared validator requires a tuple of two positive integers."""
+        """Dimensions must be positive integers convertible to finite floats."""
         result = _resolution_response(vlm)
         kwargs = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
 
         with pytest.raises(ValueError, match=message):
             Detections.from_vlm(vlm, result, resolution_wh=resolution_wh, **kwargs)
+
+    @pytest.mark.parametrize(
+        "vlm",
+        [
+            pytest.param(vlm, id=vlm.value)
+            for vlm in (
+                VLM.PALIGEMMA,
+                VLM.QWEN_2_5_VL,
+                VLM.QWEN_3_VL,
+                VLM.DEEPSEEK_VL_2,
+            )
+        ],
+    )
+    def test_shared_validation_accepts_int_subclass_without_float(
+        self, vlm: VLM
+    ) -> None:
+        """The size check never converts an int subclass whose `__float__` raises.
+
+        Parsers that convert dimensions themselves, such as Gemini and Kosmos-2, still
+        fail later and are not covered here.
+        """
+        result = _resolution_response(vlm)
+        kwargs = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
+
+        detections = Detections.from_vlm(
+            vlm, result, resolution_wh=(_FloatlessInt(640), 480), **kwargs
+        )
+
+        assert len(detections) == 1
+
+    @pytest.mark.parametrize(
+        "input_wh",
+        [
+            pytest.param((10**400, 1000), id="width-overflow"),
+            pytest.param((1000, 10**400), id="height-overflow"),
+        ],
+    )
+    def test_qwen_2_5_vl_names_input_wh_when_too_large(
+        self, input_wh: tuple[int, int]
+    ) -> None:
+        """An oversized input_wh is reported under its own parameter name."""
+        result = _resolution_response(VLM.QWEN_2_5_VL)
+
+        with pytest.raises(ValueError, match=r"input_wh.*finite"):
+            Detections.from_vlm(
+                VLM.QWEN_2_5_VL,
+                result,
+                resolution_wh=(640, 480),
+                input_wh=input_wh,
+            )
+
+    def test_shared_validation_accepts_largest_float_rounding_boundary(self) -> None:
+        """An integer just above the largest float that still rounds to it passes."""
+        boundary = int(sys.float_info.max) + 1
+
+        assert _validate_resolution((boundary, 480)) == (boundary, 480)
 
     @pytest.mark.parametrize(
         "resolution_wh",

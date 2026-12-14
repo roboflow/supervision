@@ -361,7 +361,8 @@ class OverlapStrategy:
         Args:
             detections: Detections with `confidence` set.
             class_agnostic: Whether class ids are ignored.
-            iou_threshold: Overlap threshold above which detections are merged.
+            iou_threshold: Overlap that detections must reach to merge. A positive
+                overlap equal to the threshold merges.
             overlap_metric: Metric measuring the overlap.
 
         Returns:

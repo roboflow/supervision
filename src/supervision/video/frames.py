@@ -120,6 +120,8 @@ def get_video_frames_generator(
             A zero or negative frame count reported by the container means the
             count is unknown: `end` is not checked against it, and reading stops
             at `end` or at the stream end, whichever comes first.
+            Without OpenCV, when the container stores no frame count, setting `end`
+            decodes the video once to count its frames, even for an empty range.
         iterative_seek: If True, the generator will seek to the
             `start` frame by grabbing each frame, which is much slower. This is a
             workaround for videos that don't open at all when you set the `start` value.

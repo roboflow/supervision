@@ -1,12 +1,15 @@
 import warnings
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from copy import deepcopy
 from typing import Any
 
 import numpy as np
 import pytest
 
+import supervision as sv
 from supervision.config import ORIENTED_BOX_COORDINATES
+from supervision.detection import core
 from supervision.detection.core import (
     Detections,
 )
@@ -398,7 +401,10 @@ def test_select_non_empty_slice_returns_fresh_arrays() -> None:
         confidence=np.array([0.1, 0.2], dtype=np.float32),
         class_id=np.array([1, 2]),
         tracker_id=np.array([10, 20]),
-        data={"features": np.array([[1, 2], [3, 4]])},
+        data={
+            "features": np.array([[1, 2], [3, 4]]),
+            "tags": [np.array([4]), [2, 3]],
+        },
     )
 
     result = detections.select(slice(0, 1))
@@ -414,6 +420,7 @@ def test_select_non_empty_slice_returns_fresh_arrays() -> None:
     result.class_id[0] = 9
     result.tracker_id[0] = 90
     result.data["features"][0, 0] = 99
+    result.data["tags"][0][0] = 99
 
     assert detections.xyxy[0, 0] == 0
     assert isinstance(detections.mask, np.ndarray)
@@ -426,6 +433,7 @@ def test_select_non_empty_slice_returns_fresh_arrays() -> None:
     assert detections.class_id[0] == 1
     assert detections.tracker_id[0] == 10
     assert detections.data["features"][0, 0] == 1
+    np.testing.assert_array_equal(detections.data["tags"][0], [4])
 
 
 def test_select_compact_mask_slice_returns_fresh_arrays() -> None:
@@ -445,14 +453,67 @@ def test_select_compact_mask_slice_returns_fresh_arrays() -> None:
     assert detections.mask.offsets[0, 0] == 0
 
 
-def test_setitem_rejects_data_length_mismatch() -> None:
-    """Data assignment rejects values not aligned with detections length."""
-    detections = Detections(
-        xyxy=np.array([[0, 0, 1, 1], [2, 2, 3, 3]], dtype=np.float32)
-    )
+class TestDetectionsSetItem:
+    """Test assigning data through
+    :meth:`~supervision.detection.core.Detections.__setitem__`."""
 
-    with pytest.raises(ValueError, match=r"must be \(2,\)"):
-        detections["name"] = np.array(["cat"])
+    @staticmethod
+    def _two_detections() -> Detections:
+        """Build two detections without `data`."""
+        return Detections(xyxy=np.array([[0, 0, 1, 1], [2, 2, 3, 3]], dtype=np.float32))
+
+    def test_rejects_data_length_mismatch(self) -> None:
+        """Data assignment rejects values not aligned with detections length."""
+        detections = self._two_detections()
+
+        with pytest.raises(ValueError, match=r"must be \(2,\)"):
+            detections["name"] = np.array(["cat"])
+
+    @pytest.mark.skipif(
+        np.lib.NumpyVersion(np.__version__) < "1.24.0",
+        reason="NumPy < 1.24 builds an object array from items of different shapes",
+    )
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(
+                [np.zeros((3, 2)), np.ones((4, 2))], id="polygons-of-different-sizes"
+            ),
+            pytest.param([["cat"], ["dog", "puppy"]], id="nested-lists"),
+        ],
+    )
+    def test_keeps_list_with_items_of_different_shapes(self, value: list[Any]) -> None:
+        """A list NumPy cannot stack is stored as given, as the constructor does."""
+        detections = self._two_detections()
+
+        detections["value"] = value
+
+        stored = detections["value"]
+        assert isinstance(stored, list)
+        for stored_item, item in zip(stored, value, strict=True):
+            np.testing.assert_array_equal(stored_item, item)
+        assert detections == detections
+        assert detections == deepcopy(detections)
+
+
+@pytest.mark.skipif(
+    np.lib.NumpyVersion(np.__version__) < "1.24.0",
+    reason="NumPy < 1.24 converts ragged lists to object arrays",
+)
+def test_detections_merge_mixed_assigned_data() -> None:
+    """Merge ragged and uniform assigned metadata without losing entries."""
+    ragged = Detections(xyxy=np.zeros((2, 4)))
+    uniform = Detections(xyxy=np.zeros((2, 4)))
+    ragged["tags"] = [[1], [2, 3]]
+    uniform["tags"] = [[4], [5]]
+
+    merged = Detections.merge([ragged, uniform])
+
+    assert isinstance(merged.data["tags"], list)
+    np.testing.assert_array_equal(merged.data["tags"][0], [1])
+    np.testing.assert_array_equal(merged.data["tags"][1], [2, 3])
+    np.testing.assert_array_equal(merged.data["tags"][2], [4])
+    np.testing.assert_array_equal(merged.data["tags"][3], [5])
 
 
 def test_get_data_returns_detection_data_value() -> None:
@@ -959,11 +1020,18 @@ class TestDetectionsIntegerAnchors:
             _create_detections(xyxy=[[10, 10, 20, 20]], data={"test_1": [3]}),
             False,
         ),  # detections with xyxy, and different data field values
+        pytest.param(
+            Detections(xyxy=np.zeros((2, 4)), data={"tags": [[1], [2, 3]]}),
+            Detections(xyxy=np.zeros((2, 4)), data={"tags": [[1], [2, 4]]}),
+            False,
+            id="different-ragged-values",
+        ),
     ],
 )
 def test_equal(
     detections_a: Detections, detections_b: Detections, expected_result: bool
 ) -> None:
+    """Compare detections including per-row data values."""
     assert (detections_a == detections_b) == expected_result
 
 
@@ -1751,7 +1819,4 @@ class TestDetectionsXyxyValidation:
 )
 def test_name_is_public_function(name: str) -> None:
     """Importing the name from the core module returns the public function."""
-    import supervision as sv
-    from supervision.detection import core
-
     assert getattr(core, name) is getattr(sv, name)

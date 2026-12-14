@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import supervision as sv
-from supervision.detection.core import Detections
+from supervision.detection.core import Detections, _merge_detection_group
 from supervision.detection.shapes.compact_mask import CompactMask
 
 
@@ -258,8 +258,6 @@ class TestMerge:
         assert merged.mask.image_shape == (h, w)
 
     def test_inner_pair_with_compact(self) -> None:
-        from supervision.detection.core import _merge_detection_group
-
         h, w = 20, 20
         masks_a = np.zeros((1, h, w), dtype=bool)
         masks_a[0, 0:5, 0:5] = True

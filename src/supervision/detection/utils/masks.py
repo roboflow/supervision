@@ -2,6 +2,7 @@
 
 from deprecate import deprecated_module
 
+from supervision.detection.shapes import masks as _target
 from supervision.detection.shapes.masks import (
     calculate_masks_centroids,
     contains_holes,
@@ -27,6 +28,7 @@ __all__ = [
 
 deprecated_module(
     __name__,
+    target=_target,
     deprecated_in="0.33.0",
     remove_in="0.36.0",
     stream=_DEPRECATION_WARNING_STREAM,

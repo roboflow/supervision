@@ -201,28 +201,29 @@ def test_get_video_frames_generator_prefetch_early_termination(
     ],
 )
 def test_get_video_frames_generator_prefetch_matches_sync(
-    dummy_video_path: str,
+    numbered_video_path: str,
     prefetch: int,
     stride: int,
     start: int,
     end: int | None,
     expected_count: int,
 ) -> None:
-    """Prefetch path forwards stride/start/end and matches sync path frame for frame."""
+    """Prefetched frames match the requested indices and the synchronous output."""
     sync_frames = list(
         get_video_frames_generator(
-            dummy_video_path, stride=stride, start=start, end=end
+            numbered_video_path, stride=stride, start=start, end=end
         )
     )
     prefetched_frames = list(
         get_video_frames_generator(
-            dummy_video_path, stride=stride, start=start, end=end, prefetch=prefetch
+            numbered_video_path, stride=stride, start=start, end=end, prefetch=prefetch
         )
     )
 
     assert len(prefetched_frames) == len(sync_frames) == expected_count
-    for a, b in zip(prefetched_frames, sync_frames):
-        assert np.array_equal(a, b)
+    np.testing.assert_array_equal(prefetched_frames, sync_frames)
+    indices = [round(float(frame.mean()) / 25) for frame in prefetched_frames]
+    assert indices == list(range(start, 10 if end is None else end, stride))
 
 
 def test_get_video_frames_generator_releases_on_early_break(
@@ -698,9 +699,23 @@ def test_empty_video_frame_range_does_not_seek_or_decode(
     reported_count: int,
     start: int,
 ) -> None:
-    """An empty range validates the capture without seeking or decoding."""
+    """An empty range reads the frame count, then returns without seek or decode."""
 
     class Capture(_UnreliableCountCapture):
+        def __init__(self, frame_count: int, reported_count: float) -> None:
+            """Set the frame counts and start with no capture property read."""
+            super().__init__(frame_count=frame_count, reported_count=reported_count)
+            self.read_properties: list[int] = []
+
+        def get(self, property_id: int) -> float:
+            """Record the property read, then return the frame count estimate."""
+            self.read_properties.append(property_id)
+            return super().get(property_id)
+
+        def read(self) -> tuple[bool, npt.NDArray[np.uint8] | None]:
+            """Reject decoding a frame."""
+            raise OSError("unexpected read")
+
         def grab(self) -> bool:
             """Reject seeking by decoding frames."""
             raise OSError("unexpected grab")
@@ -709,9 +724,9 @@ def test_empty_video_frame_range_does_not_seek_or_decode(
             """Reject seeking through the capture API."""
             raise OSError("unexpected seek")
 
+    capture = Capture(frame_count=5, reported_count=reported_count)
     monkeypatch.setattr(
-        "supervision.video.frames.cv2.VideoCapture",
-        lambda source_path: Capture(frame_count=5, reported_count=reported_count),
+        "supervision.video.frames.cv2.VideoCapture", lambda source_path: capture
     )
 
     frames = get_video_frames_generator(
@@ -723,3 +738,4 @@ def test_empty_video_frame_range_does_not_seek_or_decode(
     )
 
     assert list(frames) == []
+    assert capture.read_properties == [cv2.CAP_PROP_FRAME_COUNT]

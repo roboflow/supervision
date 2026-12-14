@@ -27,17 +27,16 @@ class FPSMonitor:
             OverflowError: If the sample size is outside the Python index range.
 
         Examples:
-            ```python
-            import supervision as sv
+            ```pycon
+            >>> import supervision as sv
+            >>> fps_monitor = sv.FPSMonitor()
+            >>> # Tick once per processed frame, for example while iterating over
+            >>> # `sv.get_video_frames_generator(source_path=...)`.
+            >>> for _ in range(3):
+            ...     fps_monitor.tick()
+            >>> fps_monitor.fps >= 0.0
+            True
 
-            frames_generator = sv.get_video_frames_generator(
-                source_path="<SOURCE_FILE_PATH>")
-            fps_monitor = sv.FPSMonitor()
-
-            for frame in frames_generator:
-                # your processing code here
-                fps_monitor.tick()
-                fps = fps_monitor.fps
             ```
         """
         self.all_timestamps: deque[float] = deque(maxlen=sample_size)
@@ -57,8 +56,13 @@ class FPSMonitor:
         return frame_intervals / taken_time if taken_time != 0 else 0.0
 
     def tick(self) -> None:
-        """Adds a new time stamp to the deque for FPS calculation."""
-        self.all_timestamps.append(time.monotonic())
+        """Adds a new time stamp to the deque for FPS calculation.
+
+        Time stamps come from `time.perf_counter`, the highest-resolution clock
+        available. On Windows before Python 3.13, `time.monotonic` advances in 15.6 ms
+        steps, which is too coarse for timing some single frames.
+        """
+        self.all_timestamps.append(time.perf_counter())
 
     def reset(self) -> None:
         """Clears all the time stamps from the deque."""

@@ -310,7 +310,10 @@ def test_returns_scaled_maximum_split_and_scale(
     end: int,
     expected: tuple[float, int, float],
 ) -> None:
-    """Return the scaled maximum, its index and the squared segment length."""
+    """Return the scaled maximum, its index and the scale.
+
+    The scale is the squared segment length, or 1 for a zero-length segment.
+    """
     actual = _farthest_from_segment(xs, ys, start, end, len(xs))
 
     assert actual == expected

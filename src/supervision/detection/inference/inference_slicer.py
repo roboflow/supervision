@@ -233,7 +233,9 @@ class InferenceSlicer:
         overlap_wh: Overlap size `(width, height)` between slices. If int, both
             width and height are set to this value.
         overlap_filter: Strategy to merge overlapping detections
-            (`NON_MAX_SUPPRESSION`, `NON_MAX_MERGE`, or `KEEP_ALL`).
+            (`NON_MAX_SUPPRESSION`, `NON_MAX_MERGE`, or `KEEP_ALL`). Detections
+            with `class_id` are filtered per class; detections without it are
+            filtered class-agnostically.
         iou_threshold: IOU threshold used in merging overlap filtering.
         overlap_metric: Metric to compute overlap (`IOU` or `IOS`).
         thread_workers: Number of threads for concurrent slice inference.
@@ -337,26 +339,23 @@ class InferenceSlicer:
         Batch inference — pass multiple slices per callback call for GPU models
         that benefit from batched forward passes:
 
-        ```python
-        from supervision import _cv2 as cv2
-        import numpy as np
-        import supervision as sv
+        ```pycon
+        >>> import supervision as sv
+        >>> # Batch callback: receives list[np.ndarray], returns list[Detections]
+        >>> def batch_callback(tiles: list[np.ndarray]) -> list[sv.Detections]:
+        ...     # Run your model on the batch; return one Detections per tile.
+        ...     return [sv.Detections.empty() for _ in tiles]
+        >>> slicer = sv.InferenceSlicer(
+        ...     callback=batch_callback,
+        ...     slice_wh=640,
+        ...     overlap_wh=100,
+        ...     batch_size=8,
+        ...     thread_workers=1,  # recommended for GPU: batch not threads
+        ... )
+        >>> image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        >>> len(slicer(image))
+        0
 
-        # Batch callback: receives list[np.ndarray], returns list[Detections]
-        def batch_callback(tiles: list[np.ndarray]) -> list[sv.Detections]:
-            # Run your model on the batch; return one Detections per tile.
-            return [sv.Detections.empty() for _ in tiles]
-
-        slicer = sv.InferenceSlicer(
-            callback=batch_callback,
-            slice_wh=640,
-            overlap_wh=100,
-            batch_size=8,
-            thread_workers=1,  # recommended for GPU: batch not threads
-        )
-
-        image = cv2.imread("example.png")
-        detections = slicer(image)
         ```
     """
 
@@ -739,17 +738,24 @@ class InferenceSlicer:
         return get_image_resolution_wh(image)
 
     def _apply_overlap_filter(self, merged: Detections) -> Detections:
-        """Apply the configured overlap filter strategy to merged detections."""
+        """Apply the configured overlap filter strategy to merged detections.
+
+        Detections without ``class_id``, such as OCR results, have no classes to keep
+        apart, so the filter runs on them class-agnostically.
+        """
         if self.overlap_filter == OverlapFilter.KEEP_ALL:
             return merged
+        class_agnostic = merged.class_id is None
         if self.overlap_filter == OverlapFilter.NON_MAX_SUPPRESSION:
             return merged.with_nms(
                 threshold=self.iou_threshold,
+                class_agnostic=class_agnostic,
                 overlap_metric=self.overlap_metric,
             )
         if self.overlap_filter == OverlapFilter.NON_MAX_MERGE:
             return merged.with_nmm(
                 threshold=self.iou_threshold,
+                class_agnostic=class_agnostic,
                 overlap_metric=self.overlap_metric,
             )
         warnings.warn(

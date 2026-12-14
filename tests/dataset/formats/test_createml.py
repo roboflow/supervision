@@ -159,6 +159,18 @@ class TestDetectionsToCreatemlAnnotations:
         with pytest.raises(ValueError, match="class_id"):
             detections_to_createml_annotations(detections=detections, classes=["dog"])
 
+    def test_exports_no_annotations_for_empty_detections_without_class_id(
+        self,
+    ) -> None:
+        """An image without objects needs no class_id and exports no annotations."""
+        detections = Detections(xyxy=np.empty((0, 4), dtype=np.float32))
+
+        result = detections_to_createml_annotations(
+            detections=detections, classes=["dog"]
+        )
+
+        assert result == []
+
     @pytest.mark.parametrize("class_id", [-1, 2])
     def test_raises_when_class_id_is_out_of_range(self, class_id: int) -> None:
         """An out-of-range class_id raises instead of exporting a wrong label.

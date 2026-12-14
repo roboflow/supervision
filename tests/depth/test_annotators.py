@@ -879,6 +879,21 @@ class TestDepthClipRange:
                 (2.0, 8.0),
                 id="map-without-depth-last",
             ),
+            # Ranks round(0.1 * 10) = 1 and round(0.9 * 10) = 9 of the sorted values
+            # 1 to 11 are interior, so neither end is a minimum or maximum.
+            pytest.param(
+                [
+                    sv.DepthMap(
+                        np.array([[11, 9, 7, 5, 3, 1]], np.float32), kind="depth_m"
+                    ),
+                    sv.DepthMap(
+                        np.array([[2, 4, 6, 8, 10]], np.float32), kind="depth_m"
+                    ),
+                ],
+                {"low_percentile": 10, "high_percentile": 90},
+                (2.0, 10.0),
+                id="interior-percentile-ranks",
+            ),
         ],
     )
     def test_range_matches_clip_percentiles(
@@ -1072,8 +1087,10 @@ class TestDepthAnnotatorScene:
             pytest.param(Image.new("L", (2, 2)), id="pillow-grayscale"),
         ],
     )
-    def test_rejects_scene_is_not_three_channel(self, scene: Any) -> None:
-        """Only 3-channel scenes can be drawn on."""
+    def test_rejects_numpy_scene_without_three_channels_or_grayscale_pillow(
+        self, scene: Any
+    ) -> None:
+        """Reject NumPy scenes without 3 channels and grayscale Pillow images."""
         depth_map = sv.DepthMap(np.ones((2, 2), np.float32), kind="disparity_px")
 
         with pytest.raises(ValueError, match="3-channel"):

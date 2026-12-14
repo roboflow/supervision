@@ -21,6 +21,7 @@ from supervision.dataset.utils import (
 from supervision.detection.core import Detections
 from supervision.detection.shapes.converters import (
     MIN_POLYGON_POINT_COUNT,
+    mask_to_polygons,
     mask_to_rle,
     polygon_to_mask,
     rle_to_mask,
@@ -43,6 +44,8 @@ if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
 
 CocoDict = dict[str, Any]
+
+_COCO_MISSING_CLASS_ID = "Detections must include class_id for COCO export."
 
 #: Warning shown when an omitted ``mask_rasterizer`` decides how polygons are filled.
 _MASK_RASTERIZER_DEFAULT_WARNING = (
@@ -560,10 +563,14 @@ def detections_to_coco_annotations(
         detections: The detections to convert. ``class_id`` must not be ``None``.
         image_id: COCO ``image_id`` shared by every produced annotation.
         annotation_id: First annotation id to assign; incremented per detection.
-        min_image_area_percentage: Lower bound on detection area / image area,
-            used only when approximating masks with polygons.
-        max_image_area_percentage: Upper bound on detection area / image area,
-            used only when approximating masks with polygons.
+        min_image_area_percentage: Minimum area of each mask contour, relative to
+            the mask's height times width, used only when approximating masks with
+            polygons. This limit is skipped when the mask yields just one valid
+            contour.
+        max_image_area_percentage: Maximum area of each mask contour, relative to
+            the mask's height times width, used only when approximating masks with
+            polygons. Parts are filtered one by one, so an object written with
+            several parts can exceed this limit in total.
         approximation_percentage: Polygon-simplification ratio in ``[0, 1)``.
 
     Returns:
@@ -586,8 +593,17 @@ def detections_to_coco_annotations(
         When ``iscrowd`` is not in ``detections.data``, masks with holes
         or multiple disjoint segments are auto-encoded as RLE
         (``iscrowd=1``); simple single-region masks use polygon format
-        (``iscrowd=0``). Supply ``data={"iscrowd": np.array([0])}`` to
-        force polygon output regardless of mask topology.
+        (``iscrowd=0``). A nonempty mask whose pixels lie in one row or
+        column, such as a straight line one pixel thick, traces no polygon
+        and is also encoded as RLE (``iscrowd=1``). Supply
+        ``data={"iscrowd": np.array([0])}`` to force polygon output
+        regardless of mask topology.
+
+        The area limits filter only masks written as polygons: a mask with
+        holes or multiple disjoint segments, written as RLE when ``iscrowd`` is
+        not in ``detections.data``, is not filtered. A mask whose contours are
+        all filtered out keeps a box-only annotation, with an empty
+        ``segmentation`` and a warning.
 
         A finite stored area takes precedence. Otherwise, an empty mask that
         produces no segmentation uses the bounding-box area. A nonempty mask
@@ -617,7 +633,7 @@ def detections_to_coco_annotations(
     coco_annotations: list[CocoDict] = []
     for xyxy, mask, _, class_id, _, data in detections:
         if class_id is None:
-            raise ValueError("Detections must include class_id for COCO export.")
+            raise ValueError(_COCO_MISSING_CLASS_ID)
         # Python scalars keep narrow-dtype arithmetic from wrapping or overflowing.
         x1, y1, x2, y2 = xyxy.tolist()
         # Order the corners first: a reversed box would otherwise be written
@@ -636,14 +652,7 @@ def detections_to_coco_annotations(
                     or contains_multiple_segments(mask=mask_bool)
                 )
 
-            if iscrowd:
-                segmentation = {
-                    "counts": cast(
-                        list[int], mask_to_rle(mask=mask_bool, compressed=False)
-                    ),
-                    "size": list(mask.shape[:2]),
-                }
-            else:
+            if not iscrowd:
                 approximate = partial(
                     approximate_mask_with_polygons,
                     mask=mask_bool,
@@ -667,6 +676,14 @@ def detections_to_coco_annotations(
                 if polygons:
                     # Export ALL polygons so disjoint mask components are preserved.
                     segmentation = [list(p.flatten()) for p in polygons]
+                elif (
+                    "iscrowd" not in data
+                    and mask_bool.any()
+                    and not mask_to_polygons(mask=mask_bool)
+                ):
+                    # Pixels in one row or column, such as a straight thin line,
+                    # trace no polygon. Keep them as RLE, as for a mask with holes.
+                    iscrowd = 1
                 else:
                     warnings.warn(
                         "Skipping COCO polygon segmentation for annotation "
@@ -674,6 +691,13 @@ def detections_to_coco_annotations(
                         "returned no polygons.",
                         stacklevel=2,
                     )
+            if iscrowd:
+                segmentation = {
+                    "counts": cast(
+                        list[int], mask_to_rle(mask=mask_bool, compressed=False)
+                    ),
+                    "size": list(mask.shape[:2]),
+                }
         else:
             iscrowd = int(np.asarray(data.get("iscrowd", 0)).item())
             # When masks were not decoded during loading, fall back to the raw
@@ -974,6 +998,29 @@ def _with_seg_mask(annotation: dict[str, Any]) -> bool:
     return bool(annotation.get("segmentation"))
 
 
+def _validate_coco_starting_ids(
+    starting_image_id: int, starting_annotation_id: int
+) -> None:
+    """Reject COCO starting ids below 1, before an export writes any file.
+
+    Raises:
+        ValueError: If either starting id is below 1.
+
+    Example:
+        ```pycon
+        >>> from supervision.dataset.formats.coco import _validate_coco_starting_ids
+        >>> _validate_coco_starting_ids(1, 1)
+
+        ```
+    """
+    if starting_image_id < 1 or starting_annotation_id < 1:
+        raise ValueError(
+            "starting_image_id and starting_annotation_id must be >= 1 "
+            "(COCO spec requires 1-indexed ids); "
+            f"got {starting_image_id=}, {starting_annotation_id=}"
+        )
+
+
 def save_coco_annotations(
     dataset: DetectionDataset,
     annotation_path: str,
@@ -989,10 +1036,17 @@ def save_coco_annotations(
     Args:
         dataset: The DetectionDataset to write.
         annotation_path: Output path for the COCO ``annotations.json``.
-        min_image_area_percentage: Lower bound on detection area / image area;
-            used only for segmentation datasets.
-        max_image_area_percentage: Upper bound on detection area / image area;
-            used only for segmentation datasets.
+        min_image_area_percentage: Minimum area of each mask contour, relative to
+            the mask's height times width; used only for segmentation datasets.
+            This limit is skipped when the mask yields just one valid contour.
+        max_image_area_percentage: Maximum area of each mask contour, relative to
+            the mask's height times width; used only for segmentation datasets.
+            Parts are filtered one by one, so an object written with several parts
+            can exceed this limit in total. Neither limit filters a mask written as
+            RLE, such as a mask with holes or several disconnected parts when its
+            detections hold no ``iscrowd`` data. A mask whose contours are all
+            filtered out keeps a box-only annotation, with an empty
+            ``segmentation`` and a warning.
         approximation_percentage: Polygon-simplification ratio in ``[0, 1)``;
             used only for segmentation datasets.
         starting_image_id: First image id to assign in the exported file.
@@ -1039,12 +1093,10 @@ def save_coco_annotations(
         # to the next split to keep ids globally unique across files.
         ```
     """
-    if starting_image_id < 1 or starting_annotation_id < 1:
-        raise ValueError(
-            "starting_image_id and starting_annotation_id must be >= 1 "
-            "(COCO spec requires 1-indexed ids); "
-            f"got {starting_image_id=}, {starting_annotation_id=}"
-        )
+    _validate_coco_starting_ids(
+        starting_image_id=starting_image_id,
+        starting_annotation_id=starting_annotation_id,
+    )
     check_no_basename_collisions(
         image_paths=dataset.image_paths,
         key=lambda image_path: Path(image_path).name,

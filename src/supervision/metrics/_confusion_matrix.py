@@ -498,7 +498,11 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         if len(targets) == 0:
             return
 
-        if predictions.class_id is None or targets.class_id is None:
+        # An empty prediction, such as `Detections(xyxy=np.empty((0, 4)))`, misses
+        # every target without needing class IDs of its own.
+        if targets.class_id is None or (
+            len(predictions) > 0 and predictions.class_id is None
+        ):
             raise ValueError(
                 f"{self._metric_name} metric requires `class_id` on both "
                 "predictions and targets."

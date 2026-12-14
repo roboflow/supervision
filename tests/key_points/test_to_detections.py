@@ -306,7 +306,7 @@ def test_key_points_as_detections_confidence_over_selected_indices() -> None:
 
 
 def test_key_points_as_detections_mixed_valid_invalid_batch() -> None:
-    """Batch with one all-zero skeleton: invalid skeleton gets box zeroed."""
+    """A batch with one all-zero skeleton drops it and keeps the valid one."""
     key_points = _create_key_points(
         xy=[[[0, 0], [0, 0]], [[10, 20], [30, 40]]],
         confidence=[[0.0, 0.0], [0.8, 0.6]],

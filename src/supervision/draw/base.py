@@ -2,6 +2,7 @@
 
 from deprecate import deprecated_module
 
+from supervision.image import types as _target
 from supervision.image.types import (
     ImageType,
 )
@@ -13,6 +14,7 @@ __all__ = [
 
 deprecated_module(
     __name__,
+    target=_target,
     deprecated_in="0.33.0",
     remove_in="0.36.0",
     stream=_DEPRECATION_WARNING_STREAM,

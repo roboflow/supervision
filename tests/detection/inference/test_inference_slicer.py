@@ -572,6 +572,40 @@ def test_inference_slicer_keeps_crossed_obb_detections(
     assert len(detections) == 2
 
 
+@pytest.mark.parametrize(
+    "overlap_filter",
+    [OverlapFilter.NON_MAX_SUPPRESSION, OverlapFilter.NON_MAX_MERGE],
+)
+def test_inference_slicer_filters_detections_without_class_id(
+    overlap_filter: OverlapFilter,
+) -> None:
+    """An object seen by two tiles of a class-less model is reduced to one box."""
+    image = np.zeros((100, 200, 3), dtype=np.uint8)
+    image[40:60, 90:110] = 255
+
+    def callback(tile: np.ndarray) -> Detections:
+        """Box the bright pixels of a tile without a class, as OCR models do."""
+        ys, xs = np.nonzero(tile[:, :, 0])
+        if len(xs) == 0:
+            return Detections.empty()
+        return Detections(
+            xyxy=np.array([[xs.min(), ys.min(), xs.max() + 1, ys.max() + 1]]),
+            confidence=np.array([0.9]),
+        )
+
+    slicer = InferenceSlicer(
+        callback=callback,
+        slice_wh=(120, 100),
+        overlap_wh=(40, 0),
+        overlap_filter=overlap_filter,
+    )
+
+    detections = slicer(image)
+
+    assert detections.class_id is None
+    assert np.array_equal(detections.xyxy, [[90, 40, 110, 60]])
+
+
 class TestInferenceSlicerBatch:
     """Tests for InferenceSlicer batch_size > 1 path."""
 

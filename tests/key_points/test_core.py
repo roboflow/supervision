@@ -1,5 +1,9 @@
+import dataclasses
+import inspect
+import warnings
 from contextlib import AbstractContextManager
 from contextlib import nullcontext as DoesNotRaise
+from copy import deepcopy
 from typing import Any
 
 import numpy as np
@@ -639,6 +643,22 @@ class TestKeyPointsSetItem:
         key_points["name"] = value
 
         np.testing.assert_array_equal(key_points.data["name"], np.asarray(value))
+
+    @pytest.mark.skipif(
+        np.lib.NumpyVersion(np.__version__) < "1.24.0",
+        reason="NumPy < 1.24 builds an object array from entries of different shapes",
+    )
+    def test_keeps_list_with_entries_of_different_shapes(self) -> None:
+        """Ragged lists retain their values and compare equal across copies."""
+        key_points = self._two_skeletons()
+        value = [["left"], ["left", "right"]]
+
+        key_points["tags"] = value
+
+        assert isinstance(key_points.data["tags"], list)
+        assert key_points.data["tags"] == value
+        assert key_points == key_points
+        assert key_points == deepcopy(key_points)
 
     @pytest.mark.parametrize(
         "value",
@@ -1347,6 +1367,26 @@ def test_key_points_merge(
         assert result == expected_result, f"Expected: {expected_result}, Got: {result}"
 
 
+@pytest.mark.skipif(
+    np.lib.NumpyVersion(np.__version__) < "1.24.0",
+    reason="NumPy < 1.24 converts ragged lists to object arrays",
+)
+def test_key_points_merge_mixed_assigned_data() -> None:
+    """Merge ragged and uniform assigned metadata without losing entries."""
+    ragged = KeyPoints(xy=np.zeros((2, 1, 2)))
+    uniform = KeyPoints(xy=np.zeros((2, 1, 2)))
+    ragged["tags"] = [[1], [2, 3]]
+    uniform["tags"] = [[4], [5]]
+
+    merged = KeyPoints.merge([ragged, uniform])
+
+    assert isinstance(merged.data["tags"], list)
+    np.testing.assert_array_equal(merged.data["tags"][0], [1])
+    np.testing.assert_array_equal(merged.data["tags"][1], [2, 3])
+    np.testing.assert_array_equal(merged.data["tags"][2], [4])
+    np.testing.assert_array_equal(merged.data["tags"][3], [5])
+
+
 def test_key_points_iteration() -> None:
     """Test the iteration over KeyPoints objects."""
     key_points = _create_key_points(
@@ -1443,8 +1483,6 @@ class TestKeyPointsConstructor:
 
     def test_constructor_normal_keypoint_confidence_path(self) -> None:
         """Normal keypoint_confidence= path works and emits no deprecation warning."""
-        import warnings
-
         xy = np.array([[[1.0, 2.0], [3.0, 4.0]]], dtype=np.float32)
         kp_conf = np.array([[0.9, 0.8]], dtype=np.float32)
 
@@ -1464,14 +1502,31 @@ class TestKeyPointsConstructor:
 
     def test_keypoints_init_covers_all_dataclass_fields(self) -> None:
         """Custom __init__ must assign every dataclass field — guards against drift."""
-        import dataclasses
-        import inspect
-
         field_names = {f.name for f in dataclasses.fields(KeyPoints)}
         init_params = set(inspect.signature(KeyPoints.__init__).parameters) - {"self"}
+        # One distinct object per field: same-shaped pairs such as `visible` and
+        # `keypoint_confidence` would hide a swapped assignment under equality.
+        sentinels: dict[str, Any] = {
+            "xy": np.array([[[1.0, 2.0], [3.0, 4.0]]], dtype=np.float32),
+            "class_id": np.array([7]),
+            "keypoint_confidence": np.array([[0.25, 0.5]], dtype=np.float32),
+            "detection_confidence": np.array([0.75], dtype=np.float32),
+            "visible": np.array([[True, False]]),
+            "data": {"tag": np.array(["sentinel"])},
+        }
+
+        key_points = KeyPoints(**sentinels)
+
         assert field_names == init_params, (
             f"Field/init drift: {field_names.symmetric_difference(init_params)}"
         )
+        assert set(sentinels) == field_names
+        mismatched = [
+            name
+            for name, value in sentinels.items()
+            if getattr(key_points, name) is not value
+        ]
+        assert mismatched == []
 
 
 class TestCovarianceSelection:

@@ -206,6 +206,10 @@ def xcycwh_to_xyxy(xcycwh: npt.NDArray[np.number]) -> npt.NDArray[np.number]:
         A numpy array of shape `(N, 4)` where each row corresponds
             to a bounding box in the format `(x_min, y_min, x_max, y_max)`.
 
+    Note:
+        Integer center coordinates with magnitude above `2**53` can round to
+        float64 before the half-width or half-height is added or subtracted.
+
     Examples:
         ```pycon
         >>> import numpy as np
@@ -653,6 +657,52 @@ def is_compressed_rle(rle: object) -> bool:
     return isinstance(rle, (str, bytes))
 
 
+def _require_whole_rle_counts(counts: Any) -> None:
+    """Reject non-finite or fractional run lengths before integer conversion.
+
+    Check float arrays as a whole and mixed sequences in their original precision.
+
+    Args:
+        counts: Uncompressed COCO RLE counts, as a sequence or array of run lengths.
+
+    Raises:
+        ValueError: If a count is non-finite or fractional.
+
+    Examples:
+        ```pycon
+        >>> _require_whole_rle_counts([5, 2.0, np.float32(2)])
+        >>> _require_whole_rle_counts(np.array([0.5, 4], dtype=object))
+        Traceback (most recent call last):
+        ...
+        ValueError: COCO RLE counts must be finite whole numbers.
+
+        ```
+    """
+    uncast_counts = np.asarray(counts)
+    error = "COCO RLE counts must be finite whole numbers."
+    if uncast_counts.dtype.kind == "f":
+        if not np.all(
+            np.isfinite(uncast_counts) & (uncast_counts == np.trunc(uncast_counts))
+        ):
+            raise ValueError(error)
+    elif uncast_counts.dtype.kind == "c":
+        raise ValueError(error)
+    elif uncast_counts.dtype.kind in "OSU":
+        # A float conversion can round a Decimal or Fraction to a whole number.
+        for count in np.asarray(counts, dtype=object).flat:
+            if isinstance(count, (str, bytes)):
+                # The integer decoder already rejects fractional text.
+                continue
+            if isinstance(count, (complex, np.complexfloating)):
+                raise ValueError(error)
+            try:
+                whole = int(count)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(error) from exc
+            if count != whole:
+                raise ValueError(error)
+
+
 def _mask_to_rle_counts(mask_2d: npt.NDArray[Any]) -> npt.NDArray[np.int32]:
     """Encode a 2D boolean mask as COCO F-order run lengths (int32 array).
 
@@ -762,8 +812,8 @@ def rle_to_mask(
             marked with `True`'s and the rest is filled with `False`'s.
 
     Raises:
-        ValueError: If the sum of pixels encoded in RLE differs from the
-            number of pixels in the expected mask (computed based on resolution_wh).
+        ValueError: If uncompressed counts are non-finite or fractional, or the
+            total pixel count differs from the expected mask size.
 
     Examples:
         ```pycon
@@ -791,9 +841,8 @@ def rle_to_mask(
         counts: npt.NDArray[np.int32] = np.array(
             _delta_decode(_base48_decode(rle)), dtype=np.int32
         )
-    elif isinstance(rle, list):
-        counts = np.array(rle, dtype=np.int32)
     else:
+        _require_whole_rle_counts(rle)
         counts = np.asarray(rle, dtype=np.int32)
 
     width, height = resolution_wh

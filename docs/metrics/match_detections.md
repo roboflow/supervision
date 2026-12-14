@@ -7,8 +7,17 @@ comments: true
 Match two `sv.Detections` objects into one-to-one pairs by greedy, highest-IoU-first assignment. The function returns index arrays, so the result composes with `sv.Detections` slicing.
 
 ```python
+import numpy as np
 import supervision as sv
 
+detections_a = sv.Detections(
+    xyxy=np.array([[10, 10, 50, 50], [60, 60, 90, 90]]),
+    class_id=np.array([0, 0]),
+)
+detections_b = sv.Detections(
+    xyxy=np.array([[12, 12, 52, 52]]),
+    class_id=np.array([0]),
+)
 matched_pairs, unmatched_a, unmatched_b = sv.match_detections(
     detections_a,
     detections_b,

@@ -1,6 +1,8 @@
 """Test the subprocess helper independently of the active OpenCV backend."""
 
-from tests.helpers import run_without_opencv
+from pathlib import Path
+
+from tests import helpers
 
 
 class TestRunWithoutOpenCV:
@@ -10,7 +12,7 @@ class TestRunWithoutOpenCV:
         """Report the blocker error when a snippet imports OpenCV directly."""
         source = "import cv2"
 
-        completed = run_without_opencv(source)
+        completed = helpers.run_without_opencv(source)
 
         assert completed.returncode == 1
         assert (
@@ -18,17 +20,22 @@ class TestRunWithoutOpenCV:
         )
 
     def test_other_imports_and_env_overrides_reach_child(self) -> None:
-        """Keep the source tree importable with a caller-provided environment."""
+        """Import the checkout in a child with a caller-provided environment."""
         source = (
             "from __future__ import annotations\n"
             "import os\n"
+            "import supervision\n"
             "from supervision import _cv2\n"
-            "print(os.environ['SV_TEST_VALUE'], _cv2.BACKEND_NAME)"
+            "print(os.environ['SV_TEST_VALUE'], _cv2.BACKEND_NAME)\n"
+            "print(supervision.__file__)"
         )
 
-        completed = run_without_opencv(
+        completed = helpers.run_without_opencv(
             source, env={"PYTHONPATH": "", "SV_TEST_VALUE": "child"}
         )
 
         assert completed.returncode == 0, completed.stderr
-        assert completed.stdout.strip() == "child fallback"
+        output, import_path = completed.stdout.splitlines()
+        assert output == "child fallback"
+        source_root = Path(helpers.__file__).resolve().parents[1] / "src"
+        assert Path(import_path).resolve().is_relative_to(source_root)

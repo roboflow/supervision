@@ -21,7 +21,9 @@ from supervision.detection.overlap.iou import (
     box_iou,
     box_iou_batch,
     box_iou_batch_with_jaccard,
+    compact_mask_iou_batch,
     mask_iou_batch,
+    oriented_box_iou_batch,
 )
 from supervision.detection.overlap.nms import (
     _box_non_max_suppression,
@@ -33,6 +35,7 @@ from supervision.detection.overlap.nms import (
     oriented_box_non_max_merge,
 )
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import mask_to_xyxy
 from tests.helpers import _generate_random_boxes
 
 
@@ -1031,8 +1034,6 @@ class TestMaskIouBatch:
 
     def test_compact_masks_mismatched_spatial_shape_raises(self) -> None:
         """Compact masks must reject different image canvases like dense masks."""
-        from supervision.detection.shapes.compact_mask import CompactMask
-
         true_mask = np.zeros((1, 10, 10), dtype=bool)
         detection_mask = np.zeros((1, 20, 20), dtype=bool)
         true_compact = CompactMask.from_dense(
@@ -1047,8 +1048,6 @@ class TestMaskIouBatch:
 
     def test_compact_masks_match_dense_precision_at_nms_threshold(self) -> None:
         """Compact and dense NMS must make the same threshold decision."""
-        from supervision.detection.shapes.compact_mask import CompactMask
-
         masks = np.zeros((2, 1, 10), dtype=bool)
         masks[0, 0, 0] = True
         masks[1, 0, :] = True
@@ -1069,8 +1068,6 @@ class TestMaskIouBatch:
         self,
     ) -> None:
         """Invalid metrics must fail even when the bbox pre-filter finds no pairs."""
-        from supervision.detection.shapes.compact_mask import CompactMask
-
         true_mask = np.zeros((1, 4, 4), dtype=bool)
         true_mask[0, 0, 0] = True
         detection_mask = np.zeros((1, 4, 4), dtype=bool)
@@ -1084,11 +1081,11 @@ class TestMaskIouBatch:
             image_shape=(4, 4),
         )
 
-        with pytest.raises(ValueError, match="overlap_metric"):
+        with pytest.raises(ValueError, match="Invalid value"):
             mask_iou_batch(
                 true_compact,
                 detection_compact,
-                overlap_metric="bad",  # type: ignore[arg-type]
+                overlap_metric="bad",
             )
 
     def test_invalid_ndim_raises(self) -> None:
@@ -1145,9 +1142,6 @@ class TestMaskIouBatch:
 
     def test_compact_mask_mixed_input_gives_same_result(self) -> None:
         """CompactMask + dense mixed dispatch must match dense + dense."""
-        from supervision.detection.shapes.compact_mask import CompactMask
-        from supervision.detection.shapes.converters import mask_to_xyxy
-
         rng = np.random.default_rng(3)
         masks = (rng.random((4, 20, 24)) > 0.3).astype(bool)
         xyxy = mask_to_xyxy(masks)
@@ -1223,6 +1217,53 @@ def test_compact_mask_iou_keeps_float32_union_exact() -> None:
     result = mask_iou_batch(masks[:1], masks[1:])
 
     assert result[0, 0] == np.float32(_INNER_AREA) / np.float32(_OUTER_AREA)
+
+
+def _square_and_left_half_masks() -> tuple[np.ndarray, np.ndarray]:
+    """Return a full 4x4 mask and its left half, which give IoU 0.5 and IoS 1.0."""
+    square = np.ones((1, 4, 4), dtype=bool)
+    left_half = square.copy()
+    left_half[:, :, 2:] = False
+    return square, left_half
+
+
+@pytest.mark.parametrize(
+    ("overlap_metric", "expected"),
+    [("iou", 0.5), ("IOU", 0.5), ("ios", 1.0), ("IOS", 1.0)],
+)
+@pytest.mark.parametrize(
+    ("overlap_batch", "first", "second"),
+    [
+        pytest.param(
+            oriented_box_iou_batch,
+            np.array([[[0, 0], [4, 0], [4, 4], [0, 4]]], dtype=np.float64),
+            np.array([[[0, 0], [2, 0], [2, 4], [0, 4]]], dtype=np.float64),
+            id="oriented-box",
+        ),
+        pytest.param(mask_iou_batch, *_square_and_left_half_masks(), id="dense-mask"),
+        pytest.param(
+            compact_mask_iou_batch,
+            *(
+                CompactMask.from_dense(
+                    mask, np.array([[0, 0, 3, 3]]), image_shape=(4, 4)
+                )
+                for mask in _square_and_left_half_masks()
+            ),
+            id="compact-mask",
+        ),
+    ],
+)
+def test_overlap_batch_accepts_metric_name(
+    overlap_batch: Callable[..., np.ndarray],
+    first: Any,
+    second: Any,
+    overlap_metric: str,
+    expected: float,
+) -> None:
+    """Oriented box and mask overlap functions take metric names."""
+    result = overlap_batch(first, second, overlap_metric=overlap_metric)
+
+    assert np.allclose(result, [[expected]])
 
 
 class TestBoxIouBatchWithJaccard:

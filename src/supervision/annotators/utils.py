@@ -1,4 +1,5 @@
 import re
+import string
 import textwrap
 from collections.abc import Iterator
 from enum import Enum
@@ -297,6 +298,8 @@ def _resolve_detection_color(
     detections: Detections,
     detection_idx: int,
     color_lookup: ColorLookup | npt.NDArray[np.int_] = ColorLookup.CLASS,
+    *,
+    grey_pending_track: bool = True,
 ) -> Color:
     """Resolve the color for a single detection.
 
@@ -307,6 +310,10 @@ def _resolve_detection_color(
         detection_idx: Index of the current detection.
         color_lookup: Strategy for mapping colors. Also accepts a custom
             ``np.ndarray`` of integer indices.
+        grey_pending_track: Draw a pending track (``tracker_id == -1``) in
+            ``PENDING_TRACK_COLOR`` under ``ColorLookup.TRACK``. Colors drawn on
+            top of that fill, such as label text and outlines, pass `False` to
+            retain their configured colors. Empty palettes still use grey.
 
     Returns:
         The resolved :class:`~supervision.draw.color.Color`.
@@ -320,6 +327,9 @@ def _resolve_detection_color(
         isinstance(color_lookup, ColorLookup)
         and color_lookup == ColorLookup.TRACK
         and idx == PENDING_TRACK_ID
+        and (
+            grey_pending_track or (isinstance(color, ColorPalette) and not color.colors)
+        )
     ):
         return PENDING_TRACK_COLOR
     return _get_color_by_index(color=color, idx=idx)
@@ -348,6 +358,8 @@ def _resolve_annotator_color(
     detection_idx: int,
     color_lookup: ColorLookup | npt.NDArray[np.int_],
     custom_color_lookup: ColorLookup | npt.NDArray[np.int_] | None,
+    *,
+    grey_pending_track: bool = True,
 ) -> Color:
     """Resolve a detection's color, letting a per-call lookup override the default.
 
@@ -364,6 +376,8 @@ def _resolve_annotator_color(
             `custom_color_lookup` is `None`.
         custom_color_lookup: Per-call lookup override, or `None` to keep
             `color_lookup`.
+        grey_pending_track: Draw a pending track in ``PENDING_TRACK_COLOR``, as
+            :func:`~supervision.annotators.utils._resolve_detection_color` does.
 
     Returns:
         The resolved color for `detection_idx`.
@@ -375,6 +389,7 @@ def _resolve_annotator_color(
         color_lookup=color_lookup
         if custom_color_lookup is None
         else custom_color_lookup,
+        grey_pending_track=grey_pending_track,
     )
 
 
@@ -420,6 +435,10 @@ def wrap_text(text: object, max_line_length: int | None = None) -> list[str]:
     Falls back to str() if `text` is not already a string, so falsy values such as `0`
     are kept as text. `None` and empty text give a single empty line.
 
+    The text is split into lines at the same line boundaries as `str.splitlines`,
+    whether or not `max_line_length` is set. A single trailing line break therefore
+    adds no empty line, while empty lines between other lines are kept.
+
     Args:
         text: The text (or object) to wrap.
         max_line_length: Maximum width for each wrapped line.
@@ -442,7 +461,7 @@ def wrap_text(text: object, max_line_length: int | None = None) -> list[str]:
     if max_line_length <= 0:
         raise ValueError("max_line_length must be a positive integer")
 
-    paragraphs = text.split("\n")
+    paragraphs = text.splitlines()
     all_lines: list[str] = []
 
     for paragraph in paragraphs:
@@ -722,13 +741,12 @@ def hex_to_rgba(hex_color: str) -> tuple[int, int, int, int]:
         hex_color += "FF"  # default full opacity
     if len(hex_color) != 8:
         raise ValueError(f"Invalid hex color format: {hex_color}")
-    try:
-        r = int(hex_color[0:2], 16)
-        g = int(hex_color[2:4], 16)
-        b = int(hex_color[4:6], 16)
-        a = int(hex_color[6:8], 16)
-    except ValueError as exc:
-        raise ValueError(f"Invalid hex digits in {hex_color}") from exc
+    if not all(digit in string.hexdigits for digit in hex_color):
+        raise ValueError(f"Invalid hex digits in {hex_color}")
+    r = int(hex_color[0:2], 16)
+    g = int(hex_color[2:4], 16)
+    b = int(hex_color[4:6], 16)
+    a = int(hex_color[6:8], 16)
     return (r, g, b, a)
 
 

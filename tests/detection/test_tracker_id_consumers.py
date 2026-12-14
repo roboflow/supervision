@@ -33,6 +33,11 @@ def _frame(
     )
 
 
+def _float16_ids_with_signaling_nan() -> npt.NDArray[np.float16]:
+    """Pair track 1 with a signaling NaN without quieting its payload."""
+    return np.array([0x3C00, 0x7D00], dtype=np.uint16).view(np.float16)
+
+
 def _polygon_zone() -> PolygonZone:
     """Place the polygon below y=30 with two observations needed to cross."""
     return PolygonZone(
@@ -106,48 +111,45 @@ class TestLineZoneTrackerIds:
 
     @pytest.mark.parametrize(
         "tracker_ids",
-        [
-            pytest.param(
-                np.array([3.2, 3.7]), id="contract-pending-fractions-cross-as-one-track"
-            )
-        ],
+        [pytest.param(np.array([3.2, 3.7]), id="fractions-no-state")],
     )
-    def test_fractional_ids_can_count_crossing_within_one_frame(
+    def test_fractional_ids_leave_no_crossing_state(
         self, tracker_ids: npt.NDArray[np.float64]
     ) -> None:
-        """Pin the current false crossing from two fractional IDs sharing one key."""
+        """Fractional IDs on opposite sides leave no crossing history or counts."""
         zone = LineZone(start=Point(0, 30), end=Point(100, 30))
         detections = _frame(tracker_ids, above_line=(1,))
 
         crossed_in, crossed_out = zone.trigger(detections)
 
-        assert {
-            key: list(history) for key, history in zone.crossing_state_history.items()
-        } == {3: [False, True]}
-        assert (zone.in_count, zone.out_count) == (1, 0)
-        np.testing.assert_array_equal(crossed_in, [False, True])
+        assert zone.crossing_state_history == {}
+        assert (zone.in_count, zone.out_count) == (0, 0)
+        np.testing.assert_array_equal(crossed_in, [False, False])
         np.testing.assert_array_equal(crossed_out, [False, False])
 
     @pytest.mark.parametrize(
         "tracker_ids",
         [
-            pytest.param(
-                np.array([1.0, np.nan]), id="contract-pending-nan-raises-before-history"
-            )
+            pytest.param(np.array([1.0, np.nan]), id="nan-keeps-valid-history"),
+            pytest.param(_float16_ids_with_signaling_nan(), id="float16-signaling-nan"),
         ],
     )
-    def test_nan_raises_before_recording_any_observation(
-        self, tracker_ids: npt.NDArray[np.float64]
+    def test_nan_leaves_only_valid_track_history(
+        self, tracker_ids: npt.NDArray[np.floating[Any]]
     ) -> None:
-        """Pin the current NaN error and the absence of partial line history."""
+        """A NaN ID is skipped while the valid ID records its first side."""
         zone = LineZone(start=Point(0, 30), end=Point(100, 30))
         detections = _frame(tracker_ids)
 
-        with pytest.raises(ValueError, match=r"^cannot convert float NaN to integer$"):
-            zone.trigger(detections)
+        with np.errstate(invalid="raise"):
+            crossed_in, crossed_out = zone.trigger(detections)
 
-        assert zone.crossing_state_history == {}
+        assert {
+            key: list(history) for key, history in zone.crossing_state_history.items()
+        } == {1: [False]}
         assert (zone.in_count, zone.out_count) == (0, 0)
+        np.testing.assert_array_equal(crossed_in, [False, False])
+        np.testing.assert_array_equal(crossed_out, [False, False])
 
 
 class TestSmootherTrackerIds:
@@ -303,18 +305,22 @@ class TestPolygonZoneTrackerIds:
             pytest.param(
                 np.array([1.0, np.nan]), {1}, id="contract-pending-nan-keeps-track-1"
             ),
+            pytest.param(
+                _float16_ids_with_signaling_nan(), {1}, id="float16-signaling-nan"
+            ),
         ],
     )
     def test_unusable_numeric_ids_only_contribute_to_occupancy(
         self,
-        tracker_ids: npt.NDArray[np.float64],
+        tracker_ids: npt.NDArray[np.floating[Any]],
         expected_keys: set[int],
     ) -> None:
         """Pin current occupancy for fractional or NaN IDs without tracker state."""
         zone = _polygon_zone()
         detections = _frame(tracker_ids)
 
-        inside = zone.trigger(detections)
+        with np.errstate(invalid="raise"):
+            inside = zone.trigger(detections)
 
         np.testing.assert_array_equal(inside, [True, True])
         assert zone.current_count == 2

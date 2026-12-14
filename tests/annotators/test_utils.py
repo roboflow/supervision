@@ -1,6 +1,7 @@
 import re
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from importlib import import_module
 from typing import cast
 
 import numpy as np
@@ -253,8 +254,6 @@ def test_resolve_color_accepts_negative_class_id() -> None:
 
 def test_resolve_color_accepts_palette_from_src_namespace() -> None:
     """Palette instances imported through src.supervision still resolve by index."""
-    from importlib import import_module
-
     SrcColorPalette = import_module("src.supervision.draw.color").ColorPalette
 
     detections = _create_detections(xyxy=[[0, 0, 10, 10]], class_id=[0])
@@ -343,6 +342,20 @@ def test_detection_annotator_color_rejects_keypoint_lookup() -> None:
             pytest.raises(ValueError, match="positive integer"),
         ),  # width -1 - invalid
         (None, 10, [""], DoesNotRaise()),  # text None, width set
+        pytest.param(
+            "abc\n", 80, ["abc"], DoesNotRaise(), id="trailing-newline-wrapped"
+        ),
+        pytest.param(
+            "line1\n\nline3\n",
+            80,
+            ["line1", "", "line3"],
+            DoesNotRaise(),
+            id="blank-middle-line-trailing-newline-wrapped",
+        ),
+        pytest.param("\n", 80, [""], DoesNotRaise(), id="single-newline-wrapped"),
+        pytest.param(
+            "a\rb", 80, ["a", "b"], DoesNotRaise(), id="carriage-return-wrapped"
+        ),
     ],
 )
 def test_wrap_text(
@@ -416,6 +429,9 @@ def test_hex_to_rgba_valid(
         pytest.param("##FFF", id="short-form-multiple-prefixes"),
         pytest.param("1234567", id="seven-digits"),
         pytest.param("##000000", id="multiple-prefixes"),
+        pytest.param("#-10000", id="signed-channel"),
+        pytest.param("#+1+1+1", id="plus-signs"),
+        pytest.param("# 1 1 1", id="embedded-spaces"),
     ],
 )
 def test_hex_to_rgba_invalid(hex_color: str) -> None:

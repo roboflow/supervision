@@ -423,6 +423,17 @@ class TestGradientMapAnnotator:
                 np.zeros((1, 2, 3), np.uint8), cast(Any, [[0.0, 1.0]])
             )
 
+    def test_leaves_overflowing_magnitude_unpainted(self) -> None:
+        """Components whose magnitude overflows leave the scene intact."""
+        annotator = sv.GradientMapAnnotator(display_range=(0.0, 25.0), opacity=1.0)
+        original = np.zeros((1, 1, 3), dtype=np.uint8)
+        scene = original.copy()
+        gradient_map = np.full((1, 1, 2), 1.7e308)
+
+        annotator.annotate(scene, gradient_map)
+
+        np.testing.assert_array_equal(scene, original)
+
 
 class TestMapAnnotatorScene:
     @pytest.mark.parametrize("case", MAP_CASES)

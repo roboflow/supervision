@@ -697,6 +697,24 @@ def test_from_vlm_google_gemini_3_6_parses_polygon_segmentation() -> None:
     assert not detections.mask[0, 40, 19]
 
 
+@pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_3_6, VLM.GOOGLE_GEMINI_3_7])
+def test_from_vlm_google_gemini_structured_rounds_sub_pixel_polygon_vertices(
+    vlm: VLM,
+) -> None:
+    """Polygon vertices scaled between whole pixels round to the nearest pixel."""
+    result = (
+        '{"boxes": [{"box_2d": [260, 240, 740, 760], '
+        '"mask": [[240, 260], [760, 260], [760, 740], [240, 740]], '
+        '"label": "square"}]}'
+    )
+    expected_mask = np.zeros((1, 10, 10), dtype=bool)
+    expected_mask[0, 3:8, 2:9] = True
+
+    detections = Detections.from_vlm(vlm=vlm, result=result, resolution_wh=(10, 10))
+
+    np.testing.assert_array_equal(detections.mask, expected_mask)
+
+
 def test_from_vlm_google_gemini_3_6_class_filter_can_remove_all_items() -> None:
     """Filtering every Gemini 3.6 item returns valid empty detections."""
     result = (

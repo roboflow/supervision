@@ -53,8 +53,9 @@ def filter_polygons_by_area(
             no maximum area constraint will be applied.
 
     Returns:
-        A new list of polygons containing only those with
-            areas within the specified thresholds.
+        A list of polygons containing only those with areas within the specified
+            thresholds. When both `min_area` and `max_area` are `None`, returns the
+            input list itself.
 
     Examples:
         ```pycon
@@ -99,14 +100,15 @@ def approximate_polygon(
             and its approximation.
 
     Returns:
-        A new 2D NumPy array of shape `(M, 2)` containing the `x`, `y`
-            coordinates of the approximated polygon's points. `M` is at most
-            `floor(N * (1 - percentage))` (minimum 3). Because epsilon
-            advances in discrete `epsilon_step` increments, `M` may be
-            noticeably smaller than the budget when a single step crosses
-            the target band. At least 3 points are always kept; when further
-            simplification would collapse the polygon below 3 points the last
-            valid approximation is returned and `M` may exceed the budget.
+        A 2D NumPy array of shape `(M, 2)` containing the `x`, `y` coordinates
+            of the approximated polygon's points. If `polygon` already has at
+            most `max(floor(N * (1 - percentage)), 3)` points, including inputs
+            with fewer than 3 points, returns the input array itself. Otherwise,
+            returns a new array with `M` at most that budget if simplification
+            reaches the target. Discrete `epsilon_step` increments can yield
+            noticeably fewer points than the budget. If a step would leave fewer
+            than 3 points, returns the last valid approximation, which may exceed
+            the budget, or the input array if no valid approximation was found.
 
     Raises:
         ValueError: If `percentage` is outside the range `[0, 1)`.
@@ -244,8 +246,9 @@ def merge_multi_segment(
 
     Returns:
         A single NumPy array of shape ``(M, 2)`` representing the unified polygon.
-        If ``segments`` is empty, returns an empty array of shape ``(0, 2)``. If
-        ``segments`` contains only one polygon, returns that polygon unchanged.
+        Empty segments are ignored. If no segment has vertices, returns a new
+        float32 array of shape ``(0, 2)``. If exactly one segment has vertices,
+        returns that segment unchanged.
 
     Raises:
         ValueError: If any segment does not have 2D shape with 2 coordinates per vertex.

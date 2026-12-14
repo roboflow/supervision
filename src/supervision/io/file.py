@@ -2,10 +2,10 @@ import json
 import os
 import tempfile
 import urllib.parse
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from shutil import copyfileobj
-from typing import Any
+from typing import Any, TextIO, cast
 
 import numpy as np
 import requests
@@ -114,8 +114,125 @@ class NumpyJsonEncoder(json.JSONEncoder):
         return super().default(obj)
 
 
+#: Largest magnitude that ``float()`` rounds to zero: half the smallest subnormal
+#: ``float``. It is itself zero unless ``np.longdouble`` is wider than ``float``.
+with np.errstate(under="ignore"):
+    # A caller may have set NumPy to raise on underflow before importing.
+    _FLOAT_ROUNDS_TO_ZERO = np.longdouble(np.nextafter(0.0, 1.0)) / 2
+
+#: NumPy dtype kinds of arrays written as plain YAML lists: fixed- and variable-width
+#: strings, booleans, signed and unsigned integers, real floats, and objects, whose
+#: items are represented one by one. Other arrays, such as datetimes, complex numbers
+#: or bytes, keep the tag that PyYAML writes for them, which preserves their dtype.
+_PLAIN_YAML_ARRAY_KINDS = "UTbiufO"
+
+
+def _fits_float(value: np.generic) -> bool:
+    """Return whether a NumPy float keeps its magnitude as a Python ``float``.
+
+    A wider ``np.longdouble`` can hold finite values beyond the ``float`` range,
+    which ``float()`` would turn into infinity, and nonzero values so small that
+    ``float()`` would turn them into zero. The range is checked before any
+    conversion, so the result does not depend on how NumPy reports the overflow.
+
+    Args:
+        value: NumPy floating-point scalar.
+
+    Returns:
+        ``True`` for zero, ``NaN``, infinities and values that convert to a nonzero
+        finite ``float``, ``False`` for finite values beyond the ``float`` range
+        and nonzero values that round to zero.
+
+    Example:
+        ```pycon
+        >>> _fits_float(np.float32(0.5))
+        True
+        >>> _fits_float(np.longdouble("inf"))
+        True
+        >>> _fits_float(np.float64(5e-324))
+        True
+
+        ```
+    """
+    if not np.isfinite(value) or value == 0:
+        return True
+    magnitude = np.abs(value)
+    return bool(
+        _FLOAT_ROUNDS_TO_ZERO < magnitude and magnitude <= np.finfo(np.float64).max
+    )
+
+
+def _holds_itself(array: np.ndarray) -> bool:
+    """Return whether an object array holds itself, directly or through object arrays.
+
+    PyYAML recognises an object it has already written by its identity and writes an
+    alias to it. Each array written as a plain list becomes a new list, so a cycle of
+    object arrays written as lists would never end; such an array keeps its tag,
+    which PyYAML can alias.
+
+    Args:
+        array: NumPy array to inspect.
+
+    Returns:
+        ``True`` when the object-array items of ``array``, followed through nested
+        object arrays, lead back to ``array`` itself.
+
+    Example:
+        ```pycon
+        >>> array = np.empty(1, dtype=object)
+        >>> array[0] = array
+        >>> _holds_itself(array)
+        True
+        >>> _holds_itself(np.array([np.array([1, 2]), "cat"], dtype=object))
+        False
+
+        ```
+    """
+    if array.dtype.kind != "O":
+        return False
+    pending = [array]
+    visited = {id(array)}
+    while pending:
+        # `flat` yields the items themselves; iterating a multi-dimensional array
+        # would yield its rows, which are object arrays too.
+        for item in pending.pop().flat:
+            if not isinstance(item, np.ndarray) or item.dtype.kind != "O":
+                continue
+            if item is array:
+                return True
+            if id(item) not in visited:
+                visited.add(id(item))
+                pending.append(item)
+    return False
+
+
+def _keeps_key_tag(key: Any) -> bool:
+    """Return whether a mapping key keeps the tag PyYAML writes for it.
+
+    A tuple key must load back hashable. A NumPy ``NaN`` written as a plain ``.nan``
+    would load as the one ``float`` a loader returns for every ``.nan``, so distinct
+    ``NaN`` keys would load as a single key.
+
+    Args:
+        key: Mapping key to inspect.
+
+    Returns:
+        ``True`` for a tuple and for a NumPy floating-point ``NaN``.
+
+    Example:
+        ```pycon
+        >>> _keeps_key_tag(np.float32("nan")), _keeps_key_tag(float("nan"))
+        (True, False)
+
+        ```
+    """
+    return isinstance(key, tuple) or (
+        isinstance(key, np.floating) and bool(np.isnan(key))
+    )
+
+
 class _NumpyYamlDumper(yaml.Dumper):
-    """YAML dumper that writes common NumPy values as plain YAML values.
+    """YAML dumper that writes common NumPy values and tuples as plain YAML values.
 
     NumPy strings, booleans, integers and real floating-point numbers, and arrays of
     them, are written as plain YAML values. PyYAML picks a representer by exact type,
@@ -123,8 +240,22 @@ class _NumpyYamlDumper(yaml.Dumper):
     ``int`` or ``float`` it stands for: it becomes a
     ``!!python/object/apply:numpy...`` tag, which ``yaml.safe_load`` refuses to read.
 
-    Other NumPy values, such as complex numbers, may still be written with
-    Python-specific tags, which safe loaders reject.
+    A ``tuple`` value, including an instance of a ``tuple`` subclass such as a
+    ``NamedTuple``, is written as a plain YAML sequence instead of a
+    ``!!python/tuple`` tag, which ``yaml.safe_load`` also refuses to read. A safe
+    loader reads it back as a ``list``. Tuple mapping keys retain PyYAML's
+    Python-specific representation and may require a full or unsafe loader. NumPy
+    ``NaN`` mapping keys keep their tags too, which only an unsafe loader reads: as
+    plain ``.nan``, distinct ``NaN`` keys would load back as one key. A tuple or an
+    object array reached more than once is written once and then as an alias.
+
+    Other NumPy values, such as complex numbers, datetimes or bytes, and arrays of
+    them, are written with the Python-specific tags that PyYAML gives them, which keep
+    their dtype but which safe loaders reject. So are masked arrays and empty arrays
+    with more than one dimension, whose mask or shape a plain list cannot hold, and
+    object arrays that hold themselves, directly or through other object arrays. So
+    is a finite ``np.longdouble`` too large for a ``float``, or a nonzero one too
+    small for it, which a plain value would turn into infinity or zero.
 
     Example:
         ```pycon
@@ -139,11 +270,43 @@ class _NumpyYamlDumper(yaml.Dumper):
         ```
     """
 
+    _representing_tagged = False
+
     def represent_data(self, data: Any) -> yaml.Node:
-        """Represent the supported NumPy values as their plain Python equivalents."""
-        if isinstance(data, np.ndarray):
+        """Represent tuples and supported NumPy values as plain Python values."""
+        if self._representing_tagged:
+            return super().represent_data(data)
+        if isinstance(data, (tuple, np.ndarray)):
+            plain_key = ("plain", id(data))
+            aliases = cast(Mapping[object, yaml.Node], self.represented_objects)
+            if plain_key in aliases:
+                # Written before as a plain sequence: the checks below would choose
+                # the same again, so the alias is written without repeating them.
+                self.alias_key = plain_key
+                return aliases[plain_key]
+        if isinstance(data, tuple):
+            return self._represent_plain_sequence(data)
+        # A plain list cannot hold a mask, the shape of an empty array with more
+        # than one dimension or a cycle of object arrays, so those arrays keep the
+        # tag PyYAML writes for them.
+        if (
+            isinstance(data, np.ndarray)
+            and data.dtype.kind in _PLAIN_YAML_ARRAY_KINDS
+            and not isinstance(data, np.ma.MaskedArray)
+            and not (data.size == 0 and data.ndim > 1)
+            and not _holds_itself(data)
+        ):
+            if data.dtype.kind == "O" and data.ndim > 0:
+                # Each visit would write a new list in full, so object arrays that
+                # nest one array twice would grow the file exponentially.
+                return self._represent_plain_sequence(data)
+            # A zero-dimensional `np.longdouble` array gives back a NumPy scalar, so
+            # the scalar conversion below still has to run on the result.
             data = data.tolist()
-        elif isinstance(data, np.generic):
+            if isinstance(data, tuple):
+                # A scalar object array can hide a tuple and its existing alias.
+                return self.represent_data(data)
+        if isinstance(data, np.generic):
             # The dtype kind, not the class, decides: `np.timedelta64` subclasses
             # `np.signedinteger`, and `tolist()` hands `np.longdouble` back unchanged.
             kind = data.dtype.kind
@@ -153,9 +316,117 @@ class _NumpyYamlDumper(yaml.Dumper):
                 data = bool(data)
             elif kind in "iu":
                 data = int(data)
-            elif kind == "f":
+            elif kind == "f" and _fits_float(data):
                 data = float(data)
+        if isinstance(data, (np.ndarray, np.generic)):
+            return self._represent_tagged_data(data)
         return super().represent_data(data)
+
+    def _represent_plain_sequence(
+        self, data: tuple[Any, ...] | np.ndarray
+    ) -> yaml.Node:
+        """Write a tuple or object array as a plain sequence, aliased on later visits.
+
+        PyYAML writes an alias for an object it has written before, found by its
+        identity. Each visit of an object array would write a new list with a new
+        identity, so the node is recorded under the identity of ``data`` instead,
+        where :meth:`~supervision.io.file._NumpyYamlDumper.represent_data` finds it.
+
+        Args:
+            data: Tuple, or object array with at least one dimension.
+
+        Returns:
+            The sequence node.
+
+        Example:
+            ```pycon
+            >>> shared = np.array([1, "cat"], dtype=object)
+            >>> text = yaml.dump(
+            ...     [shared, shared], Dumper=_NumpyYamlDumper, default_flow_style=None
+            ... )
+            >>> print(text, end="")
+            - &id001 [1, cat]
+            - *id001
+
+            ```
+        """
+        # Keep the plain sequence node separate from PyYAML's native ID for
+        # a tagged tuple key or NumPy reconstruction tuple.
+        alias_key = None if self.ignore_aliases(data) else ("plain", id(data))
+        self.alias_key = alias_key
+        if alias_key is not None:
+            self.object_keeper.append(data)
+        items = data.tolist() if isinstance(data, np.ndarray) else data
+        return self.represent_sequence("tag:yaml.org,2002:seq", items)
+
+    def _represent_tagged_data(self, data: Any) -> yaml.Node:
+        """Preserve PyYAML's native tags and aliases throughout reconstruction.
+
+        Args:
+            data: Object to represent using PyYAML's native rules.
+
+        Returns:
+            YAML node produced by PyYAML's native representer.
+
+        Example:
+            ```pycon
+            >>> text = yaml.dump({("cat",): ("dog",)}, Dumper=_NumpyYamlDumper)
+            >>> text.count("!!python/tuple")
+            1
+            >>> yaml.full_load(text)
+            {('cat',): ['dog']}
+
+            ```
+        """
+        self._representing_tagged = True
+        try:
+            return super().represent_data(data)
+        finally:
+            self._representing_tagged = False
+
+    def represent_mapping(
+        self, tag: str, mapping: Any, flow_style: bool | None = None
+    ) -> yaml.MappingNode:
+        """Tag tuple and NumPy ``NaN`` keys, and preserve aliases across mappings.
+
+        See :func:`~supervision.io.file._keeps_key_tag` for the keys that keep their
+        tag.
+        """
+        if (
+            self._representing_tagged
+            or not hasattr(mapping, "items")
+            or not any(_keeps_key_tag(key) for key in mapping)
+        ):
+            return super().represent_mapping(tag, mapping, flow_style)
+
+        node = yaml.MappingNode(tag, [], flow_style=flow_style)
+        if self.alias_key is not None:
+            self.represented_objects[self.alias_key] = node
+        pairs = list(mapping.items())
+        if self.sort_keys:
+            try:
+                pairs.sort()
+            except TypeError:
+                pass
+        best_style = True
+        for key, value in pairs:
+            if _keeps_key_tag(key):
+                node_key = self._represent_tagged_data(key)
+            else:
+                node_key = self.represent_data(key)
+            node_value = self.represent_data(value)
+            if not (isinstance(node_key, yaml.ScalarNode) and not node_key.style):
+                best_style = False
+            if not (isinstance(node_value, yaml.ScalarNode) and not node_value.style):
+                best_style = False
+            node.value.append((node_key, node_value))
+        if flow_style is None:
+            node.flow_style = (
+                self.default_flow_style
+                if self.default_flow_style is not None
+                else best_style
+            )
+        return node
 
 
 def list_files_with_extensions(
@@ -257,13 +528,62 @@ def read_txt_file(file_path: str | Path, skip_empty: bool = False) -> list[str]:
 
         ```
     """
-    with open(str(file_path), encoding="utf-8-sig") as file:
-        if skip_empty:
-            lines = [line.rstrip("\n") for line in file if line.strip()]
-        else:
-            lines = [line.rstrip("\n") for line in file]
+    with _open_txt_file(file_path) as file:
+        return _read_txt_lines(file, skip_empty=skip_empty)
 
-    return lines
+
+def _open_txt_file(file_path: str | Path) -> TextIO:
+    """Open a text file for reading as UTF-8, ignoring a leading byte order mark.
+
+    The decoding matches :func:`~supervision.io.file.read_txt_file`. Callers that also
+    need the open handle, for example to identify the file they read with
+    :func:`os.fstat`, pair it with :func:`~supervision.io.file._read_txt_lines`.
+
+    Args:
+        file_path: Path to the text file.
+
+    Returns:
+        The open text handle, which the caller owns and must close, for example by
+        using it in a ``with`` statement.
+
+    Example:
+        ```pycon
+        >>> with tempfile.TemporaryDirectory() as directory:
+        ...     path = Path(directory) / "labels.txt"
+        ...     _ = path.write_text("0 0.5 0.5", encoding="utf-8-sig")
+        ...     with _open_txt_file(path) as file:
+        ...         text = file.read()
+        >>> text
+        '0 0.5 0.5'
+
+        ```
+    """
+    return open(str(file_path), encoding="utf-8-sig")
+
+
+def _read_txt_lines(file: TextIO, skip_empty: bool = False) -> list[str]:
+    r"""Read the lines of an open text file without their newline characters.
+
+    Args:
+        file: Text file opened with :func:`~supervision.io.file._open_txt_file`.
+        skip_empty: If True, skip lines that are empty or contain only whitespace.
+
+    Returns:
+        The remaining lines of `file`.
+
+    Example:
+        ```pycon
+        >>> import io
+        >>> _read_txt_lines(io.StringIO("a\n\n  \n b\n"), skip_empty=True)
+        ['a', ' b']
+        >>> _read_txt_lines(io.StringIO("a\n\n b"))
+        ['a', '', ' b']
+
+        ```
+    """
+    if skip_empty:
+        return [line.rstrip("\n") for line in file if line.strip()]
+    return [line.rstrip("\n") for line in file]
 
 
 def save_text_file(lines: list[str], file_path: str | Path) -> None:
@@ -348,8 +668,18 @@ def save_yaml_file(data: dict[str, Any], file_path: str | Path) -> None:
     NumPy strings, booleans, integers and real floating-point numbers, and arrays of
     them, are written as plain YAML values that
     :func:`~supervision.io.file.read_yaml_file` and other safe YAML loaders can
-    read. Other NumPy values, such as complex numbers, may still be written with
-    Python-specific tags, which safe loaders reject.
+    read. A ``tuple`` value, including an instance of a ``tuple`` subclass such as a
+    ``NamedTuple``, is written as a plain YAML sequence and loads back as a ``list``.
+    Tuple mapping keys retain Python-specific tags and may require a full or unsafe
+    YAML loader, depending on their contents. NumPy ``NaN`` mapping keys, such as
+    ``np.float32("nan")``, keep their tags too, which only an unsafe YAML loader
+    reads: as plain ``.nan``, distinct ``NaN`` keys would load back as one key.
+    Other NumPy values, such as complex numbers, may still be written with
+    Python-specific tags, which safe loaders reject. So are masked arrays, empty
+    arrays with more than one dimension and object arrays that hold themselves,
+    directly or through other object arrays. So is a finite ``np.longdouble`` too
+    large for a ``float``, or a nonzero one too small for it, which a plain value
+    would turn into infinity or zero.
 
     Args:
         data: dict with unique keys and value as pair.

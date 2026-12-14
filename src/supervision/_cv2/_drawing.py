@@ -1331,39 +1331,6 @@ def _thick_polyline_mask_fixed_point(
         caps = _CAP_END
 
 
-def _rectangle_mask(
-    image: _ImageArray, first: _Point, second: _Point, thickness: int
-) -> npt.NDArray[np.bool_]:
-    """Rasterize an OpenCV rectangle, filled or stroked, into a boolean mask."""
-    height, width = image.shape[:2]
-    (left, top), (right, bottom) = first, second
-    mask = np.zeros((height, width), dtype=bool)
-
-    def fill(x1: int, y1: int, x2: int, y2: int) -> None:
-        """Set an inclusive box, clipped to the image."""
-        x1, y1 = max(x1, 0), max(y1, 0)
-        x2, y2 = min(x2, width - 1), min(y2, height - 1)
-        if x1 <= x2 and y1 <= y2:
-            mask[y1 : y2 + 1, x1 : x2 + 1] = True
-
-    if thickness < 0:
-        fill(left, top, right, bottom)
-        return mask
-
-    # OpenCV centers each edge's band on the edge and rounds the four joints
-    # with a filled disc, so a thick border spreads outside the rectangle as
-    # well as inside. Pillow's `width=` only ever grows inward.
-    radius = 0 if thickness <= 1 else (thickness + 1) // 2
-    fill(left, top - radius, right, top + radius)
-    fill(left, bottom - radius, right, bottom + radius)
-    fill(left - radius, top, left + radius, bottom)
-    fill(right - radius, top, right + radius, bottom)
-    if radius:
-        for corner in ((left, top), (right, top), (left, bottom), (right, bottom)):
-            _paint_disc(mask, corner, radius)
-    return mask
-
-
 def _paint_disc_into_image(
     image: _ImageArray, center: _Point, radius: int, color_value: Any
 ) -> None:

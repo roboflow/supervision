@@ -15,6 +15,8 @@ wget -O RGB.byte.tif https://raw.githubusercontent.com/rasterio/rasterio/main/te
 
 `InferenceSlicer` can read an open `rasterio` dataset window-by-window. This keeps large GeoTIFFs out of memory while passing each tile to the callback as an `(H, W, C)` NumPy array.
 
+<!--phmdoctest-skip-->
+
 ```python
 import numpy as np
 import rasterio

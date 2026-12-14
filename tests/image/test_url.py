@@ -1,6 +1,9 @@
+"""Tests for decoding and caching images loaded from URLs."""
+
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
@@ -8,8 +11,31 @@ import pytest
 import requests
 
 from supervision import _cv2 as cv2
-from supervision._cv2._image import _imdecode
-from supervision.image.url import load_image_from_url
+from supervision._cv2._image import _encode_png_16bit_color, _imdecode
+from supervision.image.url import _decode_image_from_bytes, load_image_from_url
+
+if TYPE_CHECKING:
+    import numpy.typing as npt
+    from typing_extensions import assert_type
+
+    def _check_load_image_from_url_overloads() -> None:
+        """Pin the return type of both overloads of
+        :func:`~supervision.image.url.load_image_from_url`."""
+        assert_type(load_image_from_url("url"), npt.NDArray[np.uint8])
+        assert_type(load_image_from_url("url", cv2.IMREAD_UNCHANGED), npt.NDArray[Any])
+
+
+def test_decode_unchanged_16bit_png_keeps_depth() -> None:
+    """Unchanged decoding preserves 16-bit color samples and their layout."""
+    # Unequal sides and distinct samples expose any flip, transpose or byte swap.
+    pixels = np.arange(18, dtype=np.uint16).reshape(2, 3, 3) * 1021 + 129
+    data = _encode_png_16bit_color(pixels[..., ::-1])  # PNG stores RGB.
+
+    result = _decode_image_from_bytes(data, cv2.IMREAD_UNCHANGED)
+
+    assert result.dtype == np.uint16
+    assert result.shape == (2, 3, 3)
+    np.testing.assert_array_equal(result, pixels)
 
 
 class TestLoadImageFromUrl:

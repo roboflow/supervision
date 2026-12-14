@@ -173,15 +173,24 @@ def match_detections(
 ) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64], npt.NDArray[np.int64]]:
     """Match detections from two sources into one-to-one pairs.
 
-    The assignment is greedy and highest-IoU-first, identical to the matcher
-    used by the metrics modules: each detection from ``detections_a`` can match
-    at most one detection from ``detections_b``, and vice versa. It does not
-    compute a globally optimal assignment. Pairs below ``iou_threshold`` are
+    The assignment is greedy and highest-IoU-first, using the pairing rule of
+    :class:`~supervision.metrics.precision.Precision`,
+    :class:`~supervision.metrics.recall.Recall` and
+    :class:`~supervision.metrics.f1_score.F1Score`. Each detection from
+    ``detections_a`` can match at most one detection from ``detections_b``, and
+    vice versa. The greedy assignment can differ from a globally optimal one.
+    Ignored-target handling and confidence-ranked detection limits can change
+    which pairs metrics count.
+    :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision` and
+    :class:`~supervision.metrics.mean_average_recall.MeanAverageRecall` match
+    predictions in confidence order, with the latter evaluating the top 1, 10
+    and 100 predictions per image and class.
+
+    Pairs below ``iou_threshold`` are
     never matched, nor are pairs that do not overlap (IoU of 0), so
     any overlapping pair meets the IoU requirement at ``iou_threshold=0``.
     By default a pair also requires equal ``class_id``
-    values. ``confidence`` is ignored; callers that want metric-style score
-    ordering should sort their detections first.
+    values. ``confidence`` is ignored. Input order only breaks exact IoU ties.
 
     Args:
         detections_a (Detections): First set of detections.

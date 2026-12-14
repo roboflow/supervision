@@ -118,6 +118,37 @@ class TestFallbackThickLine:
 
     @requires_cv2
     @pytest.mark.parametrize(
+        ("points", "thickness", "is_closed"),
+        [
+            pytest.param(
+                [[18, 22], [42, 41], [27, 39]],
+                5,
+                False,
+                id="open-window-clipped-at-far-edge",
+            ),
+            pytest.param(
+                [[17, 20], [31, 45], [29, 40]],
+                7,
+                True,
+                id="closed-window-clipped-at-far-edge",
+            ),
+        ],
+    )
+    def test_polylines_clipped_window_matches_opencv(
+        self, points: list[list[int]], thickness: int, is_closed: bool
+    ) -> None:
+        """Match OpenCV where thick polylines extend beyond the far canvas edge."""
+        polygon = [np.array(points, dtype=np.int32)]
+        actual = np.zeros((40, 40), dtype=np.uint8)
+        expected = np.zeros_like(actual)
+
+        _polylines(actual, polygon, is_closed, 1, thickness=thickness)
+        cv2.polylines(expected, polygon, is_closed, 1, thickness=thickness)
+
+        np.testing.assert_array_equal(actual, expected)
+
+    @requires_cv2
+    @pytest.mark.parametrize(
         ("points", "is_closed"),
         [
             pytest.param([[12, 12]], True, id="closed-single-point"),

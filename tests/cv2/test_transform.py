@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import importlib
+import math
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
+from supervision._cv2 import _transform
 from supervision._cv2._transform import (
     _blur,
     _get_perspective_transform,
@@ -185,16 +188,29 @@ class TestFallbackBlurUint8:
         ksize: tuple[int, int],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Horizontal strip blurring matches full-frame blur bit-for-bit."""
-        from supervision._cv2 import _transform
-
+        """Multiple blur strips match a single full-frame pass bit-for-bit."""
         rng = np.random.default_rng(20261120)
         source = rng.integers(0, 256, size=shape, dtype=np.uint8)
+        original_window_sums = _transform._window_sums
+        axes: list[int] = []
+
+        def record_window_sums(
+            values: npt.NDArray[np.integer[Any]], size: int, axis: int
+        ) -> npt.NDArray[np.integer[Any]]:
+            """Record each blur pass axis while preserving its result."""
+            axes.append(axis)
+            return original_window_sums(values, size, axis=axis)
+
+        monkeypatch.setattr(_transform, "_window_sums", record_window_sums)
 
         striped = _blur(source, ksize)
+        strip_passes = axes.count(1)
+        axes.clear()
         monkeypatch.setattr(_transform, "_BLUR_STRIP_ROWS", shape[0] + 1)
         unstriped = _blur(source, ksize)
 
+        assert strip_passes == math.ceil(shape[0] / 128)
+        assert axes.count(1) == 1
         np.testing.assert_array_equal(striped, unstriped)
 
 

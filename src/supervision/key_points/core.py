@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -15,6 +15,7 @@ from supervision.config import (
     KEYPOINT_COVARIANCE_DATA_FIELD,
 )
 from supervision.detection._data import (
+    as_array_unless_ragged,
     get_data_item,
     is_data_equal,
     merge_data,
@@ -64,6 +65,34 @@ Index1D = (
 Index2D = tuple[Index1D, Index1D]
 _RowIndexInput = int | _AnyInteger | npt.NDArray[np.generic] | list[Any] | slice
 _NormalizedRowIndex = npt.NDArray[np.generic] | list[Any] | slice
+_SelectionValue = TypeVar("_SelectionValue")
+
+
+def _own_selected_array(value: _SelectionValue) -> _SelectionValue:
+    """Copy views and forwarded scalar arrays, retaining fresh array allocations.
+
+    Args:
+        value: A selected array, or any other field value, which is returned as is.
+
+    Returns:
+        An array that owns its data, or `value` when it is not an array or already
+        owns its data.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> source = np.arange(4)
+        >>> bool(np.shares_memory(_own_selected_array(source[1:]), source))
+        False
+        >>> fresh = source[[0, 1]]
+        >>> _own_selected_array(fresh) is fresh
+        True
+
+        ```
+    """
+    if isinstance(value, np.ndarray) and (value.ndim == 0 or not value.flags.owndata):
+        return cast(_SelectionValue, value.copy())
+    return value
 
 
 def _optional_array_equal(
@@ -277,14 +306,14 @@ class KeyPoints:
         DETECTION_MODEL_ID = "PekingU/rtdetr_r50vd_coco_o365"
 
         detection_processor = AutoProcessor.from_pretrained(DETECTION_MODEL_ID, use_fast=True)
-        detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID, device_map=DEVICE)
+        detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID, device_map=device)
 
-        inputs = detection_processor(images=frame, return_tensors="pt").to(DEVICE)
+        inputs = detection_processor(images=image, return_tensors="pt").to(device)
 
         with torch.no_grad():
             outputs = detection_model(**inputs)
 
-        target_size = torch.tensor([(frame.height, frame.width)])
+        target_size = torch.tensor([(image.height, image.width)])
         results = detection_processor.post_process_object_detection(
             outputs, target_sizes=target_size, threshold=0.3)
 
@@ -295,9 +324,9 @@ class KeyPoints:
 
         pose_estimation_processor = AutoProcessor.from_pretrained(POSE_ESTIMATION_MODEL_ID)
         pose_estimation_model = VitPoseForPoseEstimation.from_pretrained(
-            POSE_ESTIMATION_MODEL_ID, device_map=DEVICE)
+            POSE_ESTIMATION_MODEL_ID, device_map=device)
 
-        inputs = pose_estimation_processor(frame, boxes=[boxes], return_tensors="pt").to(DEVICE)
+        inputs = pose_estimation_processor(image, boxes=[boxes], return_tensors="pt").to(device)
 
         with torch.no_grad():
             outputs = pose_estimation_model(**inputs)
@@ -721,8 +750,8 @@ class KeyPoints:
         )
 
         # Only pose models populate `visibility` with a real score. Hand and face
-        # landmarks always declare the field but leave it unset, so the legacy
-        # proto2 branches below opt out of reading it.
+        # landmarks always declare the field but leave it unset, so the hand and
+        # face branches below opt out of reading it.
         read_landmark_visibility = True
 
         # Handedness lives beside the landmarks on the original result object, so it
@@ -738,8 +767,10 @@ class KeyPoints:
                 ]
         elif getattr(mediapipe_results, "face_landmarks", None) is not None:
             results = mediapipe_results.face_landmarks
+            read_landmark_visibility = False
         elif getattr(mediapipe_results, "hand_landmarks", None) is not None:
             results = mediapipe_results.hand_landmarks
+            read_landmark_visibility = False
             handedness_pairs = _tasks_api_handedness(mediapipe_results)
         elif getattr(mediapipe_results, "multi_face_landmarks", None) is not None:
             results = [
@@ -780,10 +811,11 @@ class KeyPoints:
                 ]
                 prediction_xy.append(keypoint_xy)
 
-                # The Tasks API leaves `visibility` as None when unset and the
-                # legacy proto2 solutions default it to 0.0. Neither is a real
-                # score for hand and face models, so those keypoints are reported
-                # as fully visible instead of as fabricated zero confidence.
+                # The Tasks API from MediaPipe 0.10.32 leaves `visibility` as None
+                # when unset, while earlier Tasks API releases and the legacy
+                # proto2 solutions default it to 0.0. Neither is a real score for
+                # hand and face models, so those keypoints are reported as fully
+                # visible instead of as fabricated zero confidence.
                 visibility = getattr(landmark, "visibility", None)
                 if visibility is None or not read_landmark_visibility:
                     visibility = 1.0
@@ -1042,12 +1074,12 @@ class KeyPoints:
             detection_processor = AutoProcessor.from_pretrained(DETECTION_MODEL_ID, use_fast=True)
             detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID, device_map=device)
 
-            inputs = detection_processor(images=frame, return_tensors="pt").to(device)
+            inputs = detection_processor(images=image, return_tensors="pt").to(device)
 
             with torch.no_grad():
                 outputs = detection_model(**inputs)
 
-            target_size = torch.tensor([(frame.height, frame.width)])
+            target_size = torch.tensor([(image.height, image.width)])
             results = detection_processor.post_process_object_detection(
                 outputs, target_sizes=target_size, threshold=0.3)
 
@@ -1060,7 +1092,7 @@ class KeyPoints:
             pose_estimation_model = VitPoseForPoseEstimation.from_pretrained(
                 POSE_ESTIMATION_MODEL_ID, device_map=device)
 
-            inputs = pose_estimation_processor(frame, boxes=[boxes], return_tensors="pt").to(device)
+            inputs = pose_estimation_processor(image, boxes=[boxes], return_tensors="pt").to(device)
 
             with torch.no_grad():
                 outputs = pose_estimation_model(**inputs)
@@ -1230,7 +1262,9 @@ class KeyPoints:
             detection_confidence=detection_confidence_selected,
             visible=visible_selected,
             class_id=class_id_selected,
-            data=data_selected,
+            data={
+                key: _own_selected_array(value) for key, value in data_selected.items()
+            },
         )
 
     def get_data(self, key: str) -> _DetectionDataValueType | None:
@@ -1264,7 +1298,9 @@ class KeyPoints:
         """Get a subset of the KeyPoints object.
 
         Supports detection-level (skeleton) filtering, keypoint-level (anchor)
-        filtering, and combined tuple indexing.
+        filtering, and combined tuple indexing. Returned arrays, including
+        array-valued data fields, are copies; objects nested inside them or inside
+        list-valued data fields stay shared with the original.
 
         Args:
             index: Index, indices, slice, or boolean mask selecting key points.
@@ -1407,12 +1443,14 @@ class KeyPoints:
             )
 
         return KeyPoints(
-            xy=xy_selected,
-            keypoint_confidence=keypoint_confidence_selected,
-            detection_confidence=detection_confidence_selected,
-            visible=visible_selected,
-            class_id=class_id_selected,
-            data=data_selected,
+            xy=_own_selected_array(xy_selected),
+            keypoint_confidence=_own_selected_array(keypoint_confidence_selected),
+            detection_confidence=_own_selected_array(detection_confidence_selected),
+            visible=_own_selected_array(visible_selected),
+            class_id=_own_selected_array(class_id_selected),
+            data={
+                key: _own_selected_array(value) for key, value in data_selected.items()
+            },
         )
 
     def __getitem__(
@@ -1423,6 +1461,9 @@ class KeyPoints:
 
         Supports detection-level (skeleton) filtering, keypoint-level (anchor)
         filtering, combined tuple indexing, and data field access by string key.
+        Subsets own their arrays, including array-valued data fields, but
+        objects nested inside them or inside list-valued data fields stay shared
+        with the original. A string key returns the stored data value directly.
         For a result from :meth:`~supervision.key_points.core.KeyPoints.empty`,
         anchor selection such as `key_points[:, [0, 1]]` returns an empty result
         when the skeleton selector is valid. Out-of-range skeleton indexes, such
@@ -1505,7 +1546,10 @@ class KeyPoints:
                 NumPy array containing data shared across objects. Scalar arrays are
                 preserved by object selection but are not supported by
                 :meth:`~supervision.key_points.core.KeyPoints.merge`. Keypoint-aligned
-                data fields require object and keypoint dimensions.
+                data fields require object and keypoint dimensions. A list is stored
+                as an array, unless NumPy cannot build one array from it, as with
+                entries of different lengths; such a list is stored as given, as the
+                constructor stores it.
 
         Examples:
             ```python
@@ -1514,7 +1558,7 @@ class KeyPoints:
             from ultralytics import YOLO
 
             image = cv2.imread("<SOURCE_IMAGE_PATH>")
-            model = YOLO('yolov8s.pt')
+            model = YOLO('yolov8s-pose.pt')
 
             result = model(image)[0]
             key_points = sv.KeyPoints.from_ultralytics(result)
@@ -1550,7 +1594,8 @@ class KeyPoints:
             raise TypeError("Value must be a np.ndarray or a list")
 
         if isinstance(value, list):
-            value = np.array(value)
+            # Keep a list of entries with different shapes, as the constructor does.
+            value = as_array_unless_ragged(value)
 
         _validate_data({key: value}, len(self))
         self.data[key] = value
@@ -1718,7 +1763,9 @@ class KeyPoints:
             data=data,
         )
 
-    def _usable_mask(self) -> npt.NDArray[np.bool_]:
+    def _usable_mask(
+        self, indices: npt.NDArray[np.intp] | None = None
+    ) -> npt.NDArray[np.bool_]:
         """Return the ``(n, m)`` mask of key points whose x/y position can be used.
 
         A key point is usable when its x/y coordinates are finite, are not exactly
@@ -1728,12 +1775,19 @@ class KeyPoints:
         ignored. :meth:`~supervision.key_points.core.KeyPoints.with_nms`,
         :meth:`~supervision.key_points.core.KeyPoints.as_detections` and
         :func:`~supervision.key_points.angles.joint_angles` share this rule.
+
+        When ``indices`` is provided, check only the selected key points.
         """
         xy = self.xy[..., :2]
+        visible = self.visible
+        if indices is not None:
+            xy = xy[:, indices, :]
+            if visible is not None:
+                visible = visible[:, indices]
         not_missing = ~np.all(xy == 0, axis=-1)
         usable: npt.NDArray[np.bool_] = not_missing & np.isfinite(xy).all(axis=-1)
-        if self.visible is not None:
-            usable &= self.visible.astype(bool)
+        if visible is not None:
+            usable &= visible.astype(bool)
         return usable
 
     def with_nms(
@@ -1933,10 +1987,9 @@ class KeyPoints:
             return detections.select(np.zeros(count, dtype=bool))
 
         xy = self.xy[..., :2]
-        valid = self._usable_mask()  # (N, M)
+        valid = self._usable_mask(indices)  # (N, M)
         if indices is not None:
             xy = xy[:, indices, :]
-            valid = valid[:, indices]
         has_valid = cast(npt.NDArray[np.bool_], valid.any(axis=1))  # (N,)
 
         x, y = xy[:, :, 0], xy[:, :, 1]

@@ -89,7 +89,8 @@ class DepthAnnotator:
                 clip.
             opacity: Opacity of the colours over the scene, from 0 to 1. Values
                 outside are clamped: `<= 0` draws nothing and `>= 1` fully replaces
-                the pixels that have depth.
+                the pixels that have depth. On a Pillow scene with alpha, only
+                pixels whose colour changes are made opaque.
             scale: `"inverse"` (default) colours disparity, or inverse depth for a
                 metric map, which spends colour on near detail the way stereo
                 measures it. `"metric"` colours metres; it needs a `depth_m` map or a
@@ -117,7 +118,8 @@ class DepthAnnotator:
 
         Args:
             scene: The image to draw on, a 3-channel `uint8` `numpy.ndarray` (BGR) or
-                a `PIL.Image.Image`. It is drawn on in place.
+                a `PIL.Image.Image` such as `RGB` or `RGBA`. Convert grayscale Pillow
+                scenes with `.convert("RGB")` first. The scene is drawn on in place.
             depth_map: The depth map to colour.
 
         Returns:
@@ -187,7 +189,8 @@ class NormalMapAnnotator:
     Each vector is normalized before its x, y and z components are encoded as red,
     green and blue. A component of -1 maps to 0, 0 to 128 and 1 to 255. Zero-length
     and nonfinite vectors are left unpainted, as are vectors with a masked component
-    in a `numpy.ma.MaskedArray`, which count as NaN holes.
+    in a `numpy.ma.MaskedArray`, which count as NaN holes. Components must be
+    representable as finite `float64` values to be painted.
 
     Examples:
         ```pycon
@@ -207,7 +210,8 @@ class NormalMapAnnotator:
         Args:
             opacity: Opacity of the colours over the scene, from 0 to 1. Values
                 outside are clamped: `<= 0` draws nothing and `>= 1` fully replaces
-                pixels with valid normals.
+                pixels with valid normals. On a Pillow scene with alpha, only
+                pixels whose colour changes are made opaque.
         """
         self.opacity = opacity
 
@@ -220,7 +224,8 @@ class NormalMapAnnotator:
 
         Args:
             scene: The image to draw on, a 3-channel `uint8` `numpy.ndarray` (BGR) or
-                a `PIL.Image.Image`. It is drawn on in place.
+                a `PIL.Image.Image` such as `RGB` or `RGBA`. Convert grayscale Pillow
+                scenes with `.convert("RGB")` first. The scene is drawn on in place.
             normal_map: A real numeric array shaped `(height, width, 3)` holding
                 x, y and z normal components. Vectors are normalized per pixel. In a
                 `numpy.ma.MaskedArray`, a masked component counts as NaN, so its
@@ -249,7 +254,8 @@ class GradientMapAnnotator:
     is not constant, as on a mostly flat map with a few edges, it spans the valid
     minimum to maximum instead. A fixed range keeps colours stable across frames.
     Nonfinite pixels are left unpainted, as are masked entries of a
-    `numpy.ma.MaskedArray`, which count as NaN holes.
+    `numpy.ma.MaskedArray`, which count as NaN holes. Scalar magnitudes and derivative
+    components must be representable as finite `float64` values to be painted.
 
     Examples:
         ```pycon
@@ -285,7 +291,8 @@ class GradientMapAnnotator:
                 pixel takes the colormap's low-end colour.
             opacity: Opacity of the colours over the scene, from 0 to 1. Values
                 outside are clamped: `<= 0` draws nothing and `>= 1` fully replaces
-                pixels covered by the map.
+                pixels covered by the map. On a Pillow scene with alpha, only
+                pixels whose colour changes are made opaque.
 
         Raises:
             ValueError: If `colormap` or `display_range` is invalid.
@@ -303,13 +310,15 @@ class GradientMapAnnotator:
 
         Args:
             scene: The image to draw on, a 3-channel `uint8` `numpy.ndarray` (BGR) or
-                a `PIL.Image.Image`. It is drawn on in place.
+                a `PIL.Image.Image` such as `RGB` or `RGBA`. Convert grayscale Pillow
+                scenes with `.convert("RGB")` first. The scene is drawn on in place.
             gradient_map: A real numeric array shaped `(height, width)` with
                 nonnegative scalar magnitudes, or `(height, width, 2)` with x and y
                 derivative components. Component arrays are visualized by their
-                Euclidean magnitude. In a `numpy.ma.MaskedArray`, a masked entry
-                counts as NaN, so its pixel is left unpainted and ignored by
-                `"auto"`.
+                Euclidean magnitude. A pixel whose magnitude overflows `float64` is
+                left unpainted, whatever `display_range` is. In a
+                `numpy.ma.MaskedArray`, a masked entry counts as NaN, so its pixel is
+                left unpainted and ignored by `"auto"`.
 
         Returns:
             The annotated image, matching the type of `scene` (`numpy.ndarray` or

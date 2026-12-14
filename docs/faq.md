@@ -59,6 +59,8 @@ Yes. Supervision is free and open source under the MIT license.
 
 Supervision does not support live camera capture. Manage the capture device yourself with `cv2.VideoCapture`, which works regardless of which OpenCV wheel (`opencv-python` or `opencv-python-headless`) is installed, and pass individual frames to supervision annotators:
 
+<!--phmdoctest-skip-->
+
 ```python
 import cv2  # requires: pip install opencv-python (or opencv-python-headless)
 import supervision as sv

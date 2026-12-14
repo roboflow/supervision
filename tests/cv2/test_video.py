@@ -22,7 +22,7 @@ from supervision._cv2._video import (
     _VideoCapture,
     _VideoWriter,
 )
-from supervision.video.info import _video_timing
+from supervision.video.info import VideoInfo, _video_timing
 from tests.helpers import (
     run_python_source,
     run_without_opencv,
@@ -132,9 +132,6 @@ def test_public_video_reader_handles_audio_before_video(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefetch: int
 ) -> None:
     """Read an audio-first file through the public APIs using the fallback backend."""
-    from supervision.video.frames import get_video_frames_generator
-    from supervision.video.info import VideoInfo
-
     source_path = tmp_path / "audio_first.mp4"
     _write_video_with_audio(source_path, audio_first=True)
     monkeypatch.setattr(_cv2, "VideoCapture", _VideoCapture)

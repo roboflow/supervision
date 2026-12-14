@@ -95,6 +95,10 @@ def get_bbox_size_category(xyxy: npt.NDArray[np.number]) -> npt.NDArray[np.int_]
         The size category of each bounding box, matching
         the enum values of ObjectSizeCategory. Shaped (N,).
 
+    Raises:
+        TypeError: If `xyxy` holds complex numbers.
+        ValueError: If `xyxy` is not shaped (N, 4).
+
     Example:
         ```pycon
         >>> import numpy as np
@@ -110,6 +114,7 @@ def get_bbox_size_category(xyxy: npt.NDArray[np.number]) -> npt.NDArray[np.int_]
 
         ```
     """
+    _check_real_coordinates(xyxy)
     if np.issubdtype(xyxy.dtype, np.floating) and xyxy.dtype.itemsize > 8:
         # Preserve extended precision before subtracting large coordinates.
         if len(xyxy.shape) != 2 or xyxy.shape[1] != 4:
@@ -213,6 +218,10 @@ def get_obb_size_category(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.in
         The size category of each bounding box, matching
         the enum values of ObjectSizeCategory. Shaped (N,).
 
+    Raises:
+        TypeError: If `xyxyxyxy` has a complex dtype.
+        ValueError: If `xyxyxyxy` is not shaped (N, 4, 2).
+
     Example:
         ```pycon
         >>> import numpy as np
@@ -227,6 +236,7 @@ def get_obb_size_category(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.in
 
         ```
     """
+    _check_real_coordinates(xyxyxyxy)
     if len(xyxyxyxy.shape) != 3 or xyxyxyxy.shape[1] != 4 or xyxyxyxy.shape[2] != 2:
         raise ValueError("Oriented bounding boxes must be shaped (N, 4, 2)")
 
@@ -259,8 +269,39 @@ def get_obb_size_category(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.in
     return result
 
 
+def _check_real_coordinates(coordinates: npt.NDArray[np.number]) -> None:
+    """Reject complex coordinates, whose imaginary part an area would drop or fold in.
+
+    Casting to float discards the imaginary part with only a `ComplexWarning`, and the
+    shoelace formula's absolute value takes the complex modulus, so either way a complex
+    box would be sized silently by a value it does not hold.
+
+    Args:
+        coordinates: Box corners, such as ``xyxy`` shaped ``(N, 4)`` or oriented box
+            corners shaped ``(N, 4, 2)``. Only the dtype is checked.
+
+    Raises:
+        TypeError: If `coordinates` has a complex dtype.
+
+    Example:
+        ```pycon
+        >>> _check_real_coordinates(np.array([[0, 0, 10, 10]]))
+        >>> _check_real_coordinates(np.array([[0, 0, 10 + 1000j, 10 + 1000j]]))
+        Traceback (most recent call last):
+        ...
+        TypeError: Box coordinates must be real-valued, got dtype complex128
+
+        ```
+    """
+    if np.iscomplexobj(coordinates):
+        raise TypeError(
+            f"Box coordinates must be real-valued, got dtype {coordinates.dtype}"
+        )
+
+
 def _bbox_areas(xyxy: npt.NDArray[np.number]) -> npt.NDArray[np.float64]:
     """Pixel areas of axis-aligned boxes shaped ``(N, 4)``."""
+    _check_real_coordinates(xyxy)
     if len(xyxy.shape) != 2 or xyxy.shape[1] != 4:
         raise ValueError("Bounding boxes must be shaped (N, 4)")
     if np.issubdtype(xyxy.dtype, np.integer):
@@ -288,6 +329,7 @@ def _mask_areas(mask: npt.NDArray[np.bool_] | CompactMask) -> npt.NDArray[np.flo
 
 def _obb_areas(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.float64]:
     """Pixel areas of oriented boxes shaped ``(N, 4, 2)``."""
+    _check_real_coordinates(xyxyxyxy)
     if len(xyxyxyxy.shape) != 3 or xyxyxyxy.shape[1] != 4 or xyxyxyxy.shape[2] != 2:
         raise ValueError("Oriented bounding boxes must be shaped (N, 4, 2)")
     if np.issubdtype(xyxyxyxy.dtype, np.integer):
@@ -328,6 +370,7 @@ def get_detection_areas(
         Per-detection pixel areas shaped ``(N,)``.
 
     Raises:
+        TypeError: If the box or oriented box coordinates used have a complex dtype.
         ValueError: If area metadata is malformed.
         ValueError: If the content required by ``metric_target`` is missing.
     """
@@ -377,6 +420,7 @@ def get_detection_size_category(
         the enum values of ObjectSizeCategory. Shaped (N,).
 
     Raises:
+        TypeError: If the box or oriented box coordinates used have a complex dtype.
         ValueError: If area metadata is not one-dimensional.
         ValueError: If area metadata is not aligned with the detections.
 

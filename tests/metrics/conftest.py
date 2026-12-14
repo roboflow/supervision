@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from supervision.detection.core import Detections
+from tests.helpers import create_yolo_dataset
 
 
 @pytest.fixture
@@ -160,8 +161,6 @@ def _yolo_dataset_factory(
     Returns:
         dict with dataset paths and metadata
     """
-    from tests.helpers import create_yolo_dataset
-
     if classes is None:
         classes = ["dog", "cat", "person"]
 

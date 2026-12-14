@@ -150,7 +150,9 @@ class TestDetectionsOverlapThresholds:
 class TestDetectionsSoftNmsThresholds:
     """Pin Gaussian score decay followed by score filtering."""
 
-    @pytest.mark.parametrize("score_threshold", [0.0, 0.5, 1.0])
+    # 0.75 and 0.875 equal the two input scores, so a kept row needs a score
+    # strictly above the cutoff.
+    @pytest.mark.parametrize("score_threshold", [0.0, 0.5, 0.75, 0.875, 1.0])
     @pytest.mark.parametrize(("geometry", "second_span", "iou"), _GEOMETRY_PAIRS)
     def test_score_cutoff_filters_after_overlap_decay(
         self,

@@ -47,6 +47,8 @@ pip install roboflow inference "supervision[metrics]"
 
 Here's how you can download a dataset:
 
+<!--phmdoctest-skip-->
+
 ```python
 from roboflow import Roboflow
 
@@ -60,6 +62,8 @@ If your dataset is from Universe, go to `Dataset` > `Download Dataset` > select 
 If labeling your own data, go to the [dashboard](https://app.roboflow.com/) and check this [guide](https://docs.roboflow.com/api-reference/workspace-and-project-ids) to find your workspace and project IDs.
 
 In this guide, we shall use a small [Corgi v2](https://universe.roboflow.com/model-examples/segmented-animals-basic) dataset. It is well-labeled and comes with a test set.
+
+<!--phmdoctest-skip-->
 
 ```python
 from roboflow import Roboflow
@@ -234,6 +238,7 @@ We need to remap them to match the dataset classes. Here's how to do it:
 
 ```python
 import numpy as np
+import supervision as sv
 
 
 def remap_classes(
@@ -362,6 +367,8 @@ Let's also remove the predictions that are not in the dataset classes.
 
 The first step in evaluating your model’s performance is to visualize its predictions. This gives an intuitive sense of how well your model is detecting objects and where it might be failing.
 
+<!--phmdoctest-skip-->
+
 ```python
 import supervision as sv
 from PIL import Image
@@ -403,14 +410,36 @@ Here, predictions in purple are targets (ground truth), and predictions in teal 
 
 ## Visual Benchmarking
 
-To inspect where a model succeeds and fails, pass `save_directory_path` to `sv.ConfusionMatrix.benchmark(...)`. For every dataset image it writes a 2x2 result grid — `Ground Truth`, `True Positives`, `False Positives`, and `False Negatives` panels — directly into that directory, reusing the original image filenames. This makes it easy to skim through per-image outcomes alongside the aggregate confusion matrix.
+To inspect where a model succeeds and fails, pass `save_directory_path` to `sv.ConfusionMatrix.benchmark(...)`. For every dataset image it writes a 2×2 grid with `Ground Truth`, `True Positives`, `False Positives`, and `False Negatives` panels directly into that directory.
+
+Grids keep the original filenames. An extensionless name such as `frame` gets `.jpg`. If the dataset also contains `frame.jpg`, the extensionless image uses `frame.1.jpg`, `frame.2.jpg`, and so on until the name is free in the dataset. A grid that already exists in the output directory is overwritten with a `UserWarning`. Give images in different folders distinct filenames to keep every grid, since `a/frame.jpg` and `b/frame.jpg` both write `frame.jpg`.
+
+The callback below uses the RF-DETR model and class mappings from the preceding example.
+
+<!--phmdoctest-skip-->
 
 ```python
+import numpy as np
 import supervision as sv
+
+
+def callback(image: np.ndarray) -> sv.Detections:
+    """Predict instances and remap them to the dataset's classes."""
+    predictions = model.predict(image[:, :, ::-1], threshold=0.0)
+    remap_classes(
+        detections=predictions,
+        class_ids_from_to={18: 0},
+        class_names_from_to={"dog": "Corgi"},
+    )
+    return predictions[np.isin(predictions.class_id, np.arange(len(test_set.classes)))]
+
+
+from supervision.metrics import MetricTarget
 
 confusion_matrix = sv.ConfusionMatrix.benchmark(
     dataset=test_set,
     callback=callback,
+    metric_target=MetricTarget.MASKS,
     save_directory_path="./results",
 )
 ```
@@ -435,6 +464,8 @@ Set `metric_target` to the geometry that both your predictions and targets carry
 - Instance masks: `MetricTarget.MASKS`. Non-empty detections without masks raise `ValueError`.
 - Oriented boxes: `MetricTarget.ORIENTED_BOUNDING_BOXES`, with `data["xyxyxyxy"]` on both sides. Load YOLO labels with `is_obb=True`.
 
+<!--phmdoctest-skip-->
+
 ```python
 from supervision.metrics import MeanAveragePrecision, MetricTarget
 
@@ -443,6 +474,8 @@ map_result = map_metric.update(predictions_list, targets_list).compute()
 ```
 
 Try printing the result to see it at a glance:
+
+<!--phmdoctest-skip-->
 
 ```python
 print(map_result)
@@ -461,6 +494,8 @@ A value of `-1.000` means that no ground-truth object fell in that size bucket.
 
 You can also plot the results:
 
+<!--phmdoctest-skip-->
+
 ```python
 map_result.plot()
 ```
@@ -475,6 +510,8 @@ The [F1 Score](https://supervision.roboflow.com/latest/metrics/f1_score/) is ano
 
 Here's how you can compute the F1 score:
 
+<!--phmdoctest-skip-->
+
 ```python
 from supervision.metrics import F1Score, MetricTarget
 
@@ -483,6 +520,8 @@ f1_result = f1_metric.update(predictions_list, targets_list).compute()
 ```
 
 As with mAP, you can also print the result:
+
+<!--phmdoctest-skip-->
 
 ```python
 print(f1_result)
@@ -505,6 +544,8 @@ Large objects: ...
 ```
 
 Similarly, you can plot the results:
+
+<!--phmdoctest-skip-->
 
 ```python
 f1_result.plot()
@@ -548,7 +589,7 @@ Yes. Convert model outputs to `Detections` with masks and use `MeanAveragePrecis
 
 ### What is a ConfusionMatrix and how do I use it?
 
-`sv.ConfusionMatrix` visualizes true positives, false positives, and false negatives per class. Create one with `sv.ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes, conf_threshold=0.5, iou_threshold=0.5)`, then call `confusion_matrix.plot()` to render a heatmap. If you want per-image validation visualizations saved to disk, pass `save_directory_path="./results"` to `sv.ConfusionMatrix.benchmark(...)`; it will write 2x2 result grids directly into that directory using the original image filenames, with `Ground Truth`, `True Positives`, `False Positives`, and `False Negatives` panels.
+`sv.ConfusionMatrix` visualizes true positives, false positives, and false negatives per class. Create one with `sv.ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes, conf_threshold=0.5, iou_threshold=0.5)`, then call `confusion_matrix.plot()` to render a heatmap. To save a 2×2 grid for each image, pass `save_directory_path="./results"` to `sv.ConfusionMatrix.benchmark(...)`. See [Visual Benchmarking](#visual-benchmarking) for grid panels and filename handling.
 
 ## Author
 

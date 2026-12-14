@@ -25,13 +25,21 @@ logger = _get_logger(__name__)
 
 
 class VideoSink:
-    """Context manager that saves video frames to a file using OpenCV.
+    """Save video frames to a file through a context manager.
+
+    Uses OpenCV's `VideoWriter` when OpenCV is installed and a PyAV writer otherwise.
 
     Attributes:
         target_path: The path to the output file where the video will be saved.
         video_info: Information about the video resolution, fps,
             and total frame count.
-        codec: FOURCC code for video format
+
+    Args:
+        target_path: Path of the output file.
+        video_info: Resolution and frame rate of the output.
+        codec: Four-character FOURCC code of the output codec, `"mp4v"` by default.
+            If FOURCC conversion raises `TypeError`, the sink logs a warning and
+            uses `"mp4v"`.
 
     Example:
         ```python

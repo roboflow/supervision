@@ -1,5 +1,6 @@
 """Tests for DetectionsSmoother bounding-box and confidence smoothing."""
 
+import sys
 import warnings
 from collections.abc import Callable
 
@@ -12,6 +13,14 @@ from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.smoother import DetectionsSmoother
 from supervision.utils.internal import SupervisionWarnings
+
+
+class _IntegerWithDifferentConversion(int):
+    """Represent an integer whose int conversion differs from its index value."""
+
+    def __int__(self) -> int:
+        """Return a value different from the integer's underlying index."""
+        return 0
 
 
 def _track(x: float, confidence: float, tracker_id: int = 7) -> Detections:
@@ -213,6 +222,21 @@ class TestDetectionsSmoother:
 
         assert len(result) == 1
         assert_allclose(result.xyxy, [[0, 0, 10, 10]])
+
+    def test_get_smoothed_detections_raises_on_conflicting_metadata(self) -> None:
+        """The default query raises when cached tracks have different frame indices."""
+        smoother = DetectionsSmoother(length=3)
+        first = _track(0, 0.5, tracker_id=1)
+        second = _track(10, 0.5, tracker_id=2)
+        first.metadata = {"frame_index": 0}
+        second.metadata = {"frame_index": 1}
+        smoother.update_with_detections(first)
+        smoother.update_with_detections(second)
+
+        with pytest.raises(
+            ValueError, match=r"^Conflicting metadata for key: 'frame_index'\.$"
+        ):
+            smoother.get_smoothed_detections()
 
     @pytest.mark.parametrize("both_have_masks", [False, True])
     def test_get_smoothed_detections_combines_cached_tracks_with_optional_masks(
@@ -577,6 +601,91 @@ class TestDetectionsSmoother:
         result = smoother.update_with_detections(_track(100, 0.9))
 
         assert_allclose(result.xyxy, [[50, 0, 60, 10]])
+
+    @pytest.mark.parametrize(
+        "invalid_length",
+        [
+            pytest.param(0, id="zero"),
+            pytest.param(-1, id="negative"),
+            pytest.param(sys.maxsize + 1, id="exceeds-deque-limit"),
+            pytest.param(True, id="bool"),
+            pytest.param(2.5, id="float"),
+        ],
+    )
+    def test_invalid_length_raises_value_error(self, invalid_length: object) -> None:
+        """Reject non-integer and out-of-range lengths at construction."""
+        with pytest.raises(ValueError, match="length must be a positive integer"):
+            DetectionsSmoother(length=invalid_length)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "length",
+        [
+            pytest.param(np.int64(2), id="numpy-integer"),
+            pytest.param(_IntegerWithDifferentConversion(2), id="int-subclass"),
+        ],
+    )
+    def test_integer_length_is_accepted(self, length: int) -> None:
+        """A positive integer retains its index value as the history length."""
+        smoother = DetectionsSmoother(length=length)
+
+        result = smoother.update_with_detections(_track(0, 0.5))
+
+        assert len(result) == 1
+        assert smoother.tracks[7].maxlen == 2
+
+    def test_get_smoothed_detections_drops_class_id_when_tracks_disagree(
+        self,
+    ) -> None:
+        """Drop class_id when cached tracks disagree, keeping get_track intact."""
+        smoother = DetectionsSmoother(length=3)
+        classified = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([2]),
+            tracker_id=np.array([1]),
+        )
+        unclassified = Detections(
+            xyxy=np.array([[20, 0, 30, 10]], dtype=np.float32),
+            tracker_id=np.array([2]),
+        )
+        smoother.update_with_detections(classified)
+        smoother.update_with_detections(unclassified)
+
+        result = smoother.get_smoothed_detections()
+
+        assert result.tracker_id is not None
+        assert np.sort(result.tracker_id).tolist() == [1, 2]
+        assert result.class_id is None
+        first_track = smoother.get_track(1)
+        assert first_track is not None
+        assert first_track.class_id is not None
+        assert first_track.class_id.tolist() == [2]
+
+    def test_get_smoothed_detections_keeps_only_shared_data_keys(self) -> None:
+        """Drop unshared data keys on merge, keeping each track's copy intact."""
+        smoother = DetectionsSmoother(length=3)
+        first = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            tracker_id=np.array([1]),
+            data={"shared": np.array([10]), "extra": np.array(["only-first"])},
+        )
+        second = Detections(
+            xyxy=np.array([[20, 0, 30, 10]], dtype=np.float32),
+            tracker_id=np.array([2]),
+            data={"shared": np.array([20])},
+        )
+        smoother.update_with_detections(first)
+        smoother.update_with_detections(second)
+
+        result = smoother.get_smoothed_detections()
+
+        assert result.tracker_id is not None
+        order = np.argsort(result.tracker_id)
+        assert result.tracker_id[order].tolist() == [1, 2]
+        assert set(result.data) == {"shared"}
+        assert result.data["shared"][order].tolist() == [10, 20]
+        first_track = smoother.get_track(1)
+        assert first_track is not None
+        assert "extra" in first_track.data
 
 
 class TestDetectionsSmootherOrientedBoxes:
@@ -1030,8 +1139,6 @@ class TestDetectionsSmootherUnconfirmedTracks:
 
     def test_get_track_copies_compact_mask_independently(self) -> None:
         """Mutating a CompactMask returned by get_track leaves history intact."""
-        from supervision.detection.shapes.compact_mask import CompactMask
-
         smoother = DetectionsSmoother(length=3)
         dense = np.zeros((1, 16, 16), dtype=bool)
         dense[0, 2:6, 3:7] = True

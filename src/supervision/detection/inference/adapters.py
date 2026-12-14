@@ -2,7 +2,7 @@ import base64
 import binascii
 import io
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Literal, cast, overload
 
 import numpy as np
@@ -25,6 +25,28 @@ from supervision.detection.shapes.converters import (
 from supervision.utils.internal import _to_numpy
 
 logger = logging.getLogger(__name__)
+
+
+class _BoundedPrediction(dict):  # type: ignore[type-arg]
+    """Prediction that carries exact `[x_min, y_min, x_max, y_max]` bounds.
+
+    Only the library builds it, so no key of a caller's prediction can set a box.
+
+    Example:
+        ```pycon
+        >>> row = _BoundedPrediction({"class": "a"}, [1.0, 2.0, 3.0, 4.0])
+        >>> row["class"], row.bounds
+        ('a', [1.0, 2.0, 3.0, 4.0])
+
+        ```
+    """
+
+    def __init__(
+        self, prediction: Mapping[str, Any], bounds: npt.NDArray[Any] | Sequence[float]
+    ) -> None:
+        """Copy `prediction` and remember its bounds."""
+        super().__init__(prediction)
+        self.bounds = bounds
 
 
 def _full_image_xyxy(
@@ -175,7 +197,8 @@ def _resolve_rle_mask(
         size-mismatched grids. For compact output within the ceiling, returns
         ``(compact_mask, None)`` after resizing or ``(None, rle_data)`` to defer
         a size-matched grid to the post-loop batch call. Returns
-        ``(None, None)`` on decode failure so the caller can skip the mask.
+        ``(None, None)`` on decode failure, fractional counts included, so the
+        caller can skip the mask.
     """
     try:
         h, w = rle_data["size"]
@@ -206,11 +229,89 @@ def _resolve_rle_mask(
         return None, None
 
 
-def _all_present_or_none(
-    values: list[Any],
-    label: str,
-    dtype: npt.DTypeLike,
-) -> npt.NDArray[Any] | None:
+def _polygon_vertices(prediction: dict[str, Any]) -> npt.NDArray[np.float64] | None:
+    """Read finite vertices, returning None when rounded pixels exceed int32.
+
+    Example:
+        ```pycon
+        >>> _polygon_vertices({"points": [{"x": 10**400, "y": 2}]}) is None
+        True
+
+        ```
+    """
+    coordinates = [[point["x"], point["y"]] for point in prediction["points"]]
+    try:
+        vertices = np.array(coordinates, dtype=np.float64)
+    except OverflowError:
+        # Oversized integers are finite but outside the pixel range. Still check
+        # the remaining coordinates so an overflow cannot hide NaN or infinity.
+        others = [v for pair in coordinates for v in pair if not isinstance(v, int)]
+        if np.isfinite(np.asarray(others, dtype=np.float64)).all():
+            return None
+    else:
+        if np.isfinite(vertices).all():
+            rounded = np.round(vertices)
+            int32 = np.iinfo(np.int32)
+            if np.any((rounded < int32.min) | (rounded > int32.max)):
+                return None
+            return vertices
+    raise ValueError(
+        f"Polygon prediction of class {prediction['class']!r} has a "
+        "vertex that is not a finite number."
+    )
+
+
+def _image_height_width(roboflow_result: dict[str, Any]) -> tuple[int, int]:
+    """Return the response image `(height, width)`; only mask decoding needs it.
+
+    Example:
+        ```pycon
+        >>> _image_height_width({"image": {"width": 640, "height": 480}})
+        (480, 640)
+
+        ```
+    """
+    image = roboflow_result["image"]
+    return int(image["height"]), int(image["width"])
+
+
+def _prediction_xyxy(prediction: Mapping[str, Any]) -> list[Any]:
+    """Return the `[x_min, y_min, x_max, y_max]` box of one prediction.
+
+    The box comes from the prediction's centre `x` and `y` and its `width` and
+    `height`, unless the library attached exact bounds, which no centre box can
+    always represent in floating point.
+
+    Example:
+        ```pycon
+        >>> _prediction_xyxy({"x": 40, "y": 30, "width": 12, "height": 20})
+        [34.0, 20.0, 46.0, 40.0]
+        >>> _prediction_xyxy(_BoundedPrediction({}, [-1e308, 0.0, 1e308, 1.0]))
+        [-1e+308, 0.0, 1e+308, 1.0]
+
+        ```
+    """
+    if isinstance(prediction, _BoundedPrediction):
+        return list(prediction.bounds)
+    x = prediction["x"]
+    y = prediction["y"]
+    width = prediction["width"]
+    height = prediction["height"]
+    x_min = x - width / 2
+    y_min = y - height / 2
+    return [x_min, y_min, x_min + width, y_min + height]
+
+
+def _log_partial_values(values: Sequence[Any], label: str) -> int:
+    """Log when only some predictions carry `label`, and return how many lack it.
+
+    Example:
+        ```pycon
+        >>> _log_partial_values([3, 4], "tracker_id"), _log_partial_values([], "mask")
+        (0, 0)
+
+        ```
+    """
     # Identity check (`v is None`) is required when values may contain numpy arrays:
     # `None in values` triggers element-wise comparison and raises ValueError.
     missing = sum(v is None for v in values)
@@ -218,6 +319,27 @@ def _all_present_or_none(
         logger.warning(
             "Partial %s in batch; dropping all to preserve alignment with xyxy.", label
         )
+    return missing
+
+
+def _all_present_or_none(
+    values: list[Any],
+    label: str,
+    dtype: npt.DTypeLike,
+) -> npt.NDArray[Any] | None:
+    """Return `values` as one array, or `None` when any is missing, logging a partial
+    batch.
+
+    Example:
+        ```pycon
+        >>> _all_present_or_none([3, 4], "tracker_id", dtype=np.int64).tolist()
+        [3, 4]
+        >>> _all_present_or_none([], "tracker_id", dtype=np.int64) is None
+        True
+
+        ```
+    """
+    missing = _log_partial_values(values, label)
     if not values or missing > 0:
         return None
     return np.array(values, dtype=dtype)
@@ -297,7 +419,7 @@ def _decode_compact_masks(
                 ) as per_exc:
                     logger.warning(
                         "Compact RLE decode failed for prediction at index %d; "
-                        "dropping that mask. Reason: %s",
+                        "falling back to box-only detection. Reason: %s",
                         xyxy_idx,
                         per_exc,
                     )
@@ -393,9 +515,10 @@ def process_roboflow_result(
         when no predictions include mask data, or when only a subset do
         (mixed-modality batch) — in that case all masks are dropped to preserve
         alignment with ``xyxy``. Note: a single malformed polygon prediction
-        (fewer than 3 points) in an otherwise fully-segmented batch causes all
-        masks to be dropped from the result; the detection itself is kept as a
-        box-only entry with a ``logger.warning``. When ``compact_masks=True``
+        (fewer than 3 points, or a vertex outside the ``int32`` range) in an
+        otherwise fully-segmented batch causes all masks to be dropped from the
+        result; the detection itself is kept as a box-only entry with a
+        ``logger.warning``. When ``compact_masks=True``
         and masks are
         present, ``masks`` is a
         :class:`~supervision.detection.shapes.compact_mask.CompactMask`; otherwise it
@@ -440,41 +563,28 @@ def process_roboflow_result(
     _polygon_compact_map: dict[int, CompactMask] = {}  # xyxy_idx → CompactMask
     tracker_ids: list[int | None] = []
 
-    image_width = int(roboflow_result["image"]["width"])
-    image_height = int(roboflow_result["image"]["height"])
-
     for prediction in roboflow_result["predictions"]:
-        x = prediction["x"]
-        y = prediction["y"]
-        width = prediction["width"]
-        height = prediction["height"]
-        x_min = x - width / 2
-        y_min = y - height / 2
-        x_max = x_min + width
-        y_max = y_min + height
+        x_min, y_min, x_max, y_max = _prediction_xyxy(prediction)
 
         rle_data = _valid_rle_payload(prediction)
         mask: npt.NDArray[np.bool_] | None = None
         compact_mask: CompactMask | None = None
         if rle_data is not None:
+            image_height, image_width = _image_height_width(roboflow_result)
             _resolved_mask, _pending = _resolve_rle_mask(
                 rle_data, image_height, image_width, compact_masks
             )
-            if _resolved_mask is None and _pending is None:
-                # Decode failed; treat as no-mask prediction.
-                rle_data = None
-            elif isinstance(_resolved_mask, CompactMask):
+            # A selected RLE takes precedence over points even if decoding fails.
+            if isinstance(_resolved_mask, CompactMask):
                 compact_mask = _resolved_mask
-            elif _pending is None:
+            elif _resolved_mask is not None:
                 mask = _resolved_mask
-                if compact_masks and mask is not None:
+                if compact_masks:
                     compact_mask = CompactMask.from_dense(
                         masks=mask[np.newaxis, ...],
                         xyxy=_full_image_xyxy(1, image_height, image_width),
                         image_shape=(image_height, image_width),
                     )
-            # else: _pending set → deferred to batch; mask and compact_mask stay None
-        if rle_data is not None:
             xyxy_idx = len(xyxy)
             xyxy.append([x_min, y_min, x_max, y_max])
             class_id.append(prediction["class_id"])
@@ -484,18 +594,18 @@ def process_roboflow_result(
                 if compact_mask is not None:
                     # The mask is already on the target image grid.
                     _polygon_compact_map[xyxy_idx] = compact_mask
-                else:
+                elif _pending is not None:
                     # Main COCO-RLE path: (h, w) == image size; defer to batch.
                     # Pass the detector bbox so _rle_split_cols only walks
                     # crop columns, not the full image width.
                     _coco_rle_pending.append(
                         (
                             xyxy_idx,
-                            rle_data,
+                            _pending,
                             [x_min, y_min, x_max, y_max],
                         )
                     )
-            elif mask is not None:
+            else:
                 masks.append(mask)
             tracker_ids.append(prediction.get("tracker_id"))
         elif "points" not in prediction:
@@ -506,16 +616,16 @@ def process_roboflow_result(
             masks.append(None)
             tracker_ids.append(prediction.get("tracker_id"))
         elif len(prediction["points"]) >= 3:
-            vertices = np.array(
-                [[point["x"], point["y"]] for point in prediction["points"]],
-                dtype=np.float64,
-            )
-            if not np.isfinite(vertices).all():
-                raise ValueError(
-                    f"Polygon prediction of class {prediction['class']!r} has a "
-                    "vertex that is not a finite number."
+            image_height, image_width = _image_height_width(roboflow_result)
+            vertices = _polygon_vertices(prediction)
+            if vertices is None:
+                # Both mask paths cast the rounded vertices to int32, which would
+                # wrap or saturate this vertex and draw a different polygon.
+                logger.warning(
+                    "Invalid polygon prediction with a vertex outside the int32 "
+                    "range; falling back to box-only detection."
                 )
-            if compact_masks:
+            elif compact_masks:
                 # Encodes the object's rounded vertex extent, not the frame.
                 compact_mask = _polygon_to_compact_mask(
                     vertices=vertices, resolution_wh=(image_width, image_height)
@@ -565,16 +675,17 @@ def process_roboflow_result(
         np.array(class_name) if len(class_name) > 0 else np.empty(0, dtype=str)
     )
     masks_arr: npt.NDArray[np.bool_] | CompactMask | None
-    if compact_masks:
+    if not compact_masks:
+        masks_arr = _all_present_or_none(masks, "mask", dtype=bool)
+    elif _coco_rle_pending or _polygon_compact_map:
         masks_arr = _decode_compact_masks(
             _coco_rle_pending,
             _polygon_compact_map,
-            image_height,
-            image_width,
+            *_image_height_width(roboflow_result),
             len(xyxy),
         )
     else:
-        masks_arr = _all_present_or_none(masks, "mask", dtype=bool)
+        masks_arr = None
     tracker_id_arr: npt.NDArray[np.integer] | None = _all_present_or_none(
         tracker_ids, "tracker_id", dtype=np.int64
     )
@@ -703,6 +814,7 @@ def decode_semantic_label_map(
             with Image.open(io.BytesIO(png_bytes)) as image:
                 if image.format != "PNG":
                     raise ValueError(f"{field} must be a PNG image.")
+                image.load()
                 array = np.asarray(image)
                 if accept_one_bit:
                     # The PNG header (IHDR) stores bit depth and color type here.
@@ -716,7 +828,7 @@ def decode_semantic_label_map(
                             array = array.astype(np.uint8)
                         elif bit_depth in (2, 4):
                             array = array >> (8 - bit_depth)
-        except OSError as error:
+        except (OSError, SyntaxError) as error:
             raise ValueError(f"{field} is not a decodable PNG.") from error
     else:
         array = _to_numpy(payload)

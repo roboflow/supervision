@@ -1,4 +1,6 @@
+import tracemalloc
 from collections.abc import Callable
+from importlib import import_module
 from typing import Any
 
 import numpy as np
@@ -199,6 +201,13 @@ class TestEdgeAnnotator:
                 [(1, 2), (2, 3)],
                 id="all-non-finite-multi-detection",
             ),
+            pytest.param(
+                _float32_key_points(
+                    [[[10.0 + 4 * i, 10.0 + 4 * i] for i in range(17)]]
+                ),
+                [],
+                id="empty-edges-skip-skeleton-lookup",
+            ),
         ],
     )
     def test_edge_without_drawable_endpoints_leaves_scene_unchanged(
@@ -207,7 +216,7 @@ class TestEdgeAnnotator:
         key_points: sv.KeyPoints,
         edges: list[tuple[int, int]],
     ) -> None:
-        """Edges with hidden or non-finite endpoints are skipped without raising."""
+        """Hidden or non-finite endpoints, or no edges at all, draw nothing."""
         annotator = sv.EdgeAnnotator(edges=edges)
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert np.array_equal(result, scene)
@@ -341,6 +350,80 @@ class TestVertexEllipseAnnotator:
         """Invalid constructor parameters raise ValueError."""
         with pytest.raises(ValueError, match=match):
             sv.VertexEllipseAnnotator(**kwargs)
+
+    @pytest.mark.parametrize(
+        "center",
+        [
+            pytest.param((15, 15), id="inside"),
+            # Not (0, 0): key points there are missing and draw nothing.
+            pytest.param((1, 1), id="clipped-at-corner"),
+            pytest.param((29, 12), id="clipped-at-edge"),
+            pytest.param((-40, 15), id="off-frame"),
+        ],
+    )
+    def test_la_coverage_matches_painted_ellipse(self, center: tuple[int, int]) -> None:
+        """Black paint on a transparent La scene gets the alpha white paint gets as
+        luminance on a black L scene, also where the frame edge clips the ellipse."""
+        key_points = _wide_covariance_point(*center)
+        painted = sv.VertexEllipseAnnotator(
+            sigma=2.0, color=sv.Color.WHITE, opacity=1.0
+        ).annotate(Image.new("L", (30, 30), 0), key_points)
+        annotator = sv.VertexEllipseAnnotator(
+            sigma=2.0, color=sv.Color.BLACK, opacity=1.0
+        )
+
+        result = annotator.annotate(Image.new("La", (30, 30), (0, 0)), key_points)
+
+        np.testing.assert_array_equal(np.asarray(result)[..., 1], np.asarray(painted))
+
+    def test_each_ellipse_on_la_scene_allocates_less_than_frame(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each ellipse on an La scene allocates far less than a byte per pixel."""
+        height, width = 600, 800
+        scene = Image.new("La", (width, height), (0, 0))
+        key_points = sv.KeyPoints(
+            xy=np.array([[[100.0, 100.0], [400.0, 300.0], [700.0, 500.0]]]),
+            data={"covariance": np.tile(np.diag([25.0, 16.0]), (1, 3, 1, 1))},
+        )
+        growth: list[int] = []
+        draw_ellipse = _cv2.ellipse
+        interval_start = 0
+
+        def traced_ellipse(*args: Any, **kwargs: Any) -> Any:
+            """Record the traced peak since the previous draw, then inside this draw,
+            each against the memory in use when its interval began."""
+            nonlocal interval_start
+            growth.append(tracemalloc.get_traced_memory()[1] - interval_start)
+            tracemalloc.reset_peak()
+            draw_start = tracemalloc.get_traced_memory()[0]
+            drawn = draw_ellipse(*args, **kwargs)
+            growth.append(tracemalloc.get_traced_memory()[1] - draw_start)
+            tracemalloc.reset_peak()
+            interval_start = tracemalloc.get_traced_memory()[0]
+            return drawn
+
+        monkeypatch.setattr(_cv2, "ellipse", traced_ellipse)
+        tracemalloc.start()
+        try:
+            sv.VertexEllipseAnnotator().annotate(scene, key_points)
+        finally:
+            tracemalloc.stop()
+
+        # The first interval holds the overlay and layer, allocated once per call.
+        assert len(growth) > 1
+        assert max(growth[1:]) < height * width
+
+
+def _wide_covariance_point(x: int, y: int) -> sv.KeyPoints:
+    """One key point at `(x, y)` whose 2-sigma ellipse is 28 px wide and 16 px tall.
+
+    The anti-aliased ends of its major axis reach one pixel past the axis length.
+    """
+    return sv.KeyPoints(
+        xy=np.array([[[x, y]]], dtype=np.float32),
+        data={"covariance": np.array([[[[49.0, 0.0], [0.0, 16.0]]]])},
+    )
 
 
 _COVARIANCE_ANNOTATOR_CLASSES = [
@@ -662,6 +745,48 @@ class TestVertexEllipseHaloAnnotator:
 
 
 class TestVertexLabelAnnotator:
+    def test_label_with_line_break_draws_two_lines(self) -> None:
+        """A label with a newline draws its second line below the first."""
+        scene = np.zeros((140, 120, 3), dtype=np.uint8)
+        key_points = sv.KeyPoints(xy=np.array([[[60.0, 40.0]]], dtype=np.float32))
+        annotator = sv.VertexLabelAnnotator(
+            color=sv.Color.RED, text_color=sv.Color.WHITE, text_scale=1.0
+        )
+
+        result = annotator.annotate(
+            scene=scene.copy(), key_points=key_points, labels=["a\nb"]
+        )
+
+        ink_rows = np.flatnonzero(np.all(result == 255, axis=2).any(axis=1))
+        assert np.count_nonzero(np.diff(ink_rows) > 1) == 1
+
+    @pytest.mark.parametrize(
+        ("text", "padding"),
+        [
+            pytest.param("a\nb", 10, id="ascender"),
+            pytest.param("a\ng", 0, id="descender"),
+        ],
+    )
+    def test_label_box_encloses_every_line(self, text: str, padding: int) -> None:
+        """The box of a label with a newline reaches below its last line."""
+        scene = np.zeros((140, 120, 3), dtype=np.uint8)
+        key_points = sv.KeyPoints(xy=np.array([[[60.0, 40.0]]], dtype=np.float32))
+        annotator = sv.VertexLabelAnnotator(
+            color=sv.Color.RED,
+            text_color=sv.Color.WHITE,
+            text_scale=1.0,
+            text_padding=padding,
+        )
+
+        result = annotator.annotate(
+            scene=scene.copy(), key_points=key_points, labels=[text]
+        )
+
+        ink_rows = np.flatnonzero(np.all(result == 255, axis=2).any(axis=1))
+        box_rows = np.flatnonzero(np.all(result == (0, 0, 255), axis=2).any(axis=1))
+        assert box_rows.min() < ink_rows.min()
+        assert box_rows.max() >= ink_rows.max()
+
     def test_smart_position_draws_overlapping_labels(self) -> None:
         """Label padding preserves integer coordinates accepted by the renderer."""
         scene = np.zeros((120, 120, 3), dtype=np.uint8)
@@ -671,6 +796,50 @@ class TestVertexLabelAnnotator:
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
 
         assert np.any(result != scene)
+
+    def test_smart_position_leaves_off_frame_label_hidden(self) -> None:
+        """An off-frame label stays invisible while two visible labels separate."""
+        scene = np.zeros((150, 300, 3), dtype=np.uint8)
+        points = _float32_key_points([[[100, 70], [101, 70], [-200, 70]]])
+        annotator = sv.VertexLabelAnnotator(smart_position=True)
+        visible = sv.KeyPoints(xy=points.xy[:, :2])
+        expected = annotator.annotate(scene.copy(), visible)
+
+        result = annotator.annotate(scene.copy(), points)
+
+        np.testing.assert_array_equal(result, expected)
+
+    def test_smart_position_keeps_every_label_visible(self) -> None:
+        """Spreading overlapping labels leaves every label visible in the frame."""
+        scene = np.zeros((300, 300, 3), dtype=np.uint8)
+        key_points = sv.KeyPoints(
+            xy=np.array(
+                [
+                    [
+                        [250.0, 150.0],
+                        [252.0, 150.0],
+                        [254.0, 150.0],
+                        [256.0, 150.0],
+                        [258.0, 150.0],
+                    ]
+                ],
+                dtype=np.float32,
+            )
+        )
+        palette = sv.ColorPalette.from_hex(
+            ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff"]
+        )
+        annotator = sv.VertexLabelAnnotator(
+            color=palette,
+            text_color=palette,
+            color_lookup=sv.ColorLookup.KEYPOINT,
+            smart_position=True,
+        )
+
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        for color in palette.colors:
+            assert np.all(result == color.as_bgr(), axis=-1).sum() > 0, color
 
     @pytest.mark.parametrize(
         "key_points",
@@ -682,12 +851,16 @@ class TestVertexLabelAnnotator:
                 _float32_key_points(np.full((2, 3, 2), np.nan)),
                 id="all-non-finite-multi-detection",
             ),
+            pytest.param(
+                _float32_key_points([[[0.0, 0.0]]], visible=[[True]]),
+                id="zero-coordinate-sentinel-with-visible-set",
+            ),
         ],
     )
-    def test_non_finite_vertex_is_skipped(
+    def test_vertex_without_drawable_point_is_skipped(
         self, scene: np.ndarray, key_points: sv.KeyPoints
     ) -> None:
-        """Labels anchored to non-finite keypoints are skipped without raising."""
+        """Labels anchored to non-finite or `[0, 0]` keypoints are not drawn."""
         annotator = sv.VertexLabelAnnotator()
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert np.array_equal(result, scene)
@@ -699,9 +872,8 @@ class TestVertexLabelAnnotator:
                 _float32_key_points([[[np.nan, np.nan], [50.0, 50.0]]]),
                 id="finite-neighbour-of-non-finite",
             ),
-            # With `visible` set, the zero-coordinate sentinel branch never runs (it
-            # is an `elif` on `visible is None`), so this pins that the finiteness
-            # check still applies on its own and is not bypassed alongside it.
+            # Pins that the finiteness and `visible` checks apply together: a
+            # visible finite neighbour of a non-finite point is still labelled.
             pytest.param(
                 _float32_key_points(
                     [[[np.nan, np.nan], [50.0, 50.0]]], visible=[[True, True]]
@@ -721,6 +893,44 @@ class TestVertexLabelAnnotator:
         annotator = sv.VertexLabelAnnotator()
         result = annotator.annotate(scene=scene.copy(), key_points=key_points)
         assert not np.array_equal(result, scene)
+
+    @pytest.mark.parametrize(
+        "visible",
+        [
+            pytest.param([[True, True]], id="visible-true"),
+            pytest.param(None, id="visible-none"),
+        ],
+    )
+    def test_origin_vertex_label_skipped(
+        self, scene: np.ndarray, visible: list[list[bool]] | None
+    ) -> None:
+        """A label is drawn for the point at (50, 50) but not for the one at [0, 0]."""
+        key_points = _float32_key_points([[[0.0, 0.0], [50.0, 50.0]]], visible=visible)
+        annotator = sv.VertexLabelAnnotator()
+
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        assert not result[:20, :20].any()
+        assert result[40:60, 40:60].any()
+
+    @pytest.mark.parametrize(
+        ("visible", "drawn"),
+        [
+            pytest.param([[True]], True, id="visible"),
+            pytest.param([[False]], False, id="hidden"),
+            pytest.param(None, False, id="no-visibility"),
+        ],
+    )
+    def test_near_origin_label_follows_visibility(
+        self, scene: np.ndarray, visible: list[list[bool]] | None, drawn: bool
+    ) -> None:
+        """Visibility controls near-origin labels while preserving the default."""
+        key_points = _float32_key_points([[[1e-9, 0.0]]], visible=visible)
+        annotator = sv.VertexLabelAnnotator()
+
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        assert bool(result[:20, :20].any()) is drawn
 
     @pytest.mark.parametrize(
         ("labels", "points_count", "class_id", "expected"),
@@ -1240,21 +1450,116 @@ class TestJointAngleAnnotator:
             atol=0.05,
         )
 
-    def test_label_text_carries_degree_sign(
-        self, scene: np.ndarray, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The label reads like 90° and never a bare number that could mean radians."""
-        drawn: list[str] = []
-
-        def record_text(**kwargs: Any) -> None:
-            drawn.append(kwargs["text"])
-
-        monkeypatch.setattr("supervision.key_points.annotators.draw_text", record_text)
+    def test_renders_degree_label_supported_by_backend(self, scene: np.ndarray) -> None:
+        """Draw a bare number with legacy OpenCV and a degree sign where supported."""
+        key_points = _right_angle()
         annotator = sv.JointAngleAnnotator(angles=[JOINT])
+        arc_only = sv.JointAngleAnnotator(angles=[JOINT], show_value=False)
+        arc = arc_only.annotate(scene=scene.copy(), key_points=key_points)
+        expected = arc.copy()
+        legacy_opencv = (
+            _cv2._IS_CV2_AVAILABLE and import_module("cv2").getVersionMajor() < 5
+        )
+        text = "90" if legacy_opencv else "90\N{DEGREE SIGN}"
+        annotator._draw_value(
+            expected,
+            text=text,
+            color=sv.Color.ROBOFLOW,
+            text_color=sv.Color.WHITE,
+            joint_xy=np.array([50.0, 50.0]),
+            bisector=_RIGHT_ANGLE_BISECTOR,
+        )
 
-        annotator.annotate(scene=scene.copy(), key_points=_right_angle())
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
 
-        assert drawn == ["90\N{DEGREE SIGN}"]
+        assert np.any(result != arc)
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.filterwarnings("error")
+    @pytest.mark.parametrize("show_value", [False, True])
+    @pytest.mark.parametrize(
+        "off_canvas",
+        [
+            pytest.param(
+                [[1e308, 1.0], [-1e308, 1.0], [-1e308, 2.0]], id="beyond-int32"
+            ),
+            # The label's background used to raise in OpenCV's `rectangle`.
+            pytest.param(
+                [[1e12, 50.0], [2147483647.0, 50.0], [2147483647.0, 100.0]],
+                id="int32-max-rays-right",
+            ),
+            # The arc used to wrap round onto the scene as a full-width stripe.
+            pytest.param(
+                [[2147483000.0, 50.0], [2147483647.0, 50.0], [2147483647.0, 100.0]],
+                id="int32-max-rays-left",
+            ),
+            pytest.param(
+                [[-1e12, 50.0], [-2147483648.0, 50.0], [-2147483648.0, 100.0]],
+                id="int32-min",
+            ),
+        ],
+    )
+    def test_extreme_off_canvas_joint_leaves_other_joints_drawable(
+        self, scene: np.ndarray, off_canvas: list[list[float]], show_value: bool
+    ) -> None:
+        """A joint far off the canvas paints nothing; the on-canvas joint is intact."""
+        annotator = sv.JointAngleAnnotator(angles=[JOINT], show_value=show_value)
+        on_canvas = _right_angle()
+        key_points = sv.KeyPoints(
+            xy=np.concatenate((on_canvas.xy, np.array([off_canvas])))
+        )
+        expected = annotator.annotate(scene=scene.copy(), key_points=on_canvas)
+
+        result = annotator.annotate(scene=scene.copy(), key_points=key_points)
+
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize(
+        "joint_y",
+        [
+            # OpenCV's and Pillow's text metrics put the band where only the glyph
+            # stroke reaches the scene at different heights.
+            pytest.param(-160.0, id="opencv-stroke-band"),
+            pytest.param(-290.0, id="pillow-stroke-band"),
+        ],
+    )
+    def test_off_scene_joint_keeps_label_stroke_reaching_scene(
+        self, monkeypatch: pytest.MonkeyPatch, joint_y: float
+    ) -> None:
+        """A joint above the scene whose thick label stroke alone reaches the scene
+        draws as it does without off-scene culling."""
+        annotator = sv.JointAngleAnnotator(
+            angles=[JOINT], text_thickness=100, text_padding=0
+        )
+        # A right angle opening downwards, so its label hangs below the joint.
+        key_points = sv.KeyPoints(
+            xy=np.array(
+                [[[300.0, joint_y + 100.0], [200.0, joint_y], [100.0, joint_y + 100.0]]]
+            )
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(sv.JointAngleAnnotator, "_reaches_scene", lambda *_: True)
+            expected = annotator.annotate(
+                np.zeros((300, 400, 3), dtype=np.uint8), key_points
+            )
+
+        result = annotator.annotate(np.zeros((300, 400, 3), dtype=np.uint8), key_points)
+
+        np.testing.assert_array_equal(result, expected)
+
+    def test_accepts_mixed_numpy_integer_joint_indices(self, scene: np.ndarray) -> None:
+        """Joint indices of different NumPy integer types still draw."""
+        key_points = sv.KeyPoints(
+            xy=np.array([[[20, 10], [20, 30], [40, 30], [40, 45]]], dtype=np.float32)
+        )
+        angles = [
+            JointAngle(name="a", start=0, joint=np.uint64(1), end=2),
+            JointAngle(name="b", start=1, joint=np.int64(2), end=3),
+        ]
+
+        result = sv.JointAngleAnnotator(angles).annotate(scene.copy(), key_points)
+
+        assert not np.array_equal(result, scene)
 
     def test_folded_joint_draws_no_arc(self, scene: np.ndarray) -> None:
         """A joint narrower than one degree draws no arc."""

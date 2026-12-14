@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from typing import Literal
 
 import numpy as np
 import pytest
@@ -35,6 +36,10 @@ def _rotated_rect(
     )
     rotated: np.ndarray = (corners @ rot.T + [cx, cy]).astype(np.float32)
     return rotated
+
+
+#: One zero-area box, passed as both operands to take the self-comparison branch.
+_ZERO_AREA_BOX = np.array([[[5, 5], [5, 5], [5, 5], [5, 5]]], dtype=np.float32)
 
 
 def _rotated_rect_shifted_along_axis(
@@ -346,8 +351,8 @@ class TestOrientedBoxIouBatch:
         """An overlap metric other than IOU or IOS raises ValueError."""
         boxes = _rotated_rect(50, 50, 20, 20, 0)[None]
 
-        with pytest.raises(ValueError, match="is not supported"):
-            oriented_box_iou_batch(boxes, boxes, "invalid")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="Invalid value"):
+            oriented_box_iou_batch(boxes, boxes, "invalid")
 
     @pytest.mark.parametrize(
         ("boxes_a", "boxes_b"),
@@ -375,13 +380,14 @@ class TestOrientedBoxIouBatch:
                 np.array([[[0, 0], [2, 0], [2, 2], [0, 2]]], dtype=np.float32),
                 id="collinear-box-vs-normal",
             ),
-            # Self-comparison of zero-area box returns 0.0, not 1.0: diverges from
-            # `box_iou_batch`, which returns 1.0 for degenerate AABB self-comparison.
+            # Self-comparison of a zero-area box returns 0.0, as `box_iou_batch` does
+            # for a degenerate AABB: the union is zero.
             pytest.param(
                 np.array([[[5, 5], [5, 5], [5, 5], [5, 5]]], dtype=np.float32),
                 np.array([[[5, 5], [5, 5], [5, 5], [5, 5]]], dtype=np.float32),
                 id="self-comparison-zero-area",
             ),
+            pytest.param(_ZERO_AREA_BOX, _ZERO_AREA_BOX, id="same-object-zero-area"),
         ],
     )
     def test_scores_zero_without_body_overlap(
@@ -482,6 +488,23 @@ class TestOrientedBoxIouBatch:
         iou = oriented_box_iou_batch(boxes_true, boxes_true.copy())
 
         assert iou[0, 0] == pytest.approx(1.0, abs=1e-3)
+
+    @pytest.mark.parametrize("byte_order", ["=", "S"])
+    @pytest.mark.parametrize("copy_detection", [False, True])
+    def test_wide_float16_identical_boxes_score_one(
+        self, copy_detection: bool, byte_order: Literal["=", "S"]
+    ) -> None:
+        """Identical float16 boxes fully overlap even if their span exceeds 65504."""
+        dtype = np.dtype(np.float16).newbyteorder(byte_order)
+        boxes = np.array(
+            [[[-60000, -60000], [60000, -60000], [60000, 60000], [-60000, 60000]]],
+            dtype=dtype,
+        )
+        detection = boxes.copy() if copy_detection else boxes
+
+        iou = oriented_box_iou_batch(boxes, detection)
+
+        np.testing.assert_array_equal(iou, [[1.0]])
 
 
 class TestOrientedBoxNonMaxSuppression:

@@ -170,6 +170,11 @@ if _IS_CV2_AVAILABLE:
 
     BACKEND_NAME = "opencv"
 
+    #: Older native Hershey fonts render the degree sign as question marks.
+    _HERSHEY_SUPPORTS_DEGREE_SIGN = (
+        int(getattr(cv2, "__version__", "0").partition(".")[0]) >= 5
+    )
+
     #: Whether the installed OpenCV can abort the interpreter when it lays out text at
     #: a negative scale, as OpenCV 5.0 does for some strings in every Hershey font.
     _NEGATIVE_TEXT_SCALE_ABORTS = (
@@ -189,8 +194,9 @@ if _IS_CV2_AVAILABLE:
             ValueError: If the scale is negative with OpenCV 5.0.
 
         Example:
-            ```python
-            _reject_aborting_text_scale(1.0)
+            ```pycon
+            >>> _reject_aborting_text_scale(1.0)
+
             ```
         """
         if _NEGATIVE_TEXT_SCALE_ABORTS and font_scale < 0:
@@ -216,8 +222,11 @@ if _IS_CV2_AVAILABLE:
             ValueError: If the scale is negative with OpenCV 5.0.
 
         Example:
-            ```python
-            size, baseline = getTextSize("Hello", FONT_HERSHEY_SIMPLEX, 1.0, 1)
+            ```pycon
+            >>> size, baseline = getTextSize("Hello", FONT_HERSHEY_SIMPLEX, 1.0, 1)
+            >>> size[0] > 0
+            True
+
             ```
         """
         _reject_aborting_text_scale(fontScale)
@@ -254,8 +263,14 @@ if _IS_CV2_AVAILABLE:
             ValueError: If the scale is negative with OpenCV 5.0.
 
         Example:
-            ```python
-            putText(image, "Hello", (0, 20), FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 0))
+            ```pycon
+            >>> image = np.zeros((40, 100, 3), dtype=np.uint8)
+            >>> result = putText(
+            ...     image, "Hello", (0, 20), FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255)
+            ... )
+            >>> bool(image.any())
+            True
+
             ```
         """
         _reject_aborting_text_scale(fontScale)
@@ -324,6 +339,7 @@ if _IS_CV2_AVAILABLE:
         return True
 else:
     BACKEND_NAME = "fallback"
+    _HERSHEY_SUPPORTS_DEGREE_SIGN = True
 
     warnings.warn(
         "OpenCV (`opencv-python`) is not installed; supervision is using its "

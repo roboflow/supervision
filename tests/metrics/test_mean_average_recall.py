@@ -6,6 +6,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from supervision import DetectionDataset
 from supervision.config import (
     AREA_DATA_FIELD,
     ISCROWD_DATA_FIELD,
@@ -45,19 +46,30 @@ class TestMeanAverageRecallResultParity:
             result.small_objects.recall_per_class, np.ones((3, 1, 10))
         )
 
-    def test_oriented_target_with_area_and_no_corners_is_miss(self) -> None:
-        """An area-only oriented target yields zero recall."""
-        boxes = np.array([[0, 0, 10, 10]], dtype=np.float32)
-        class_id = np.array([0])
-        corners = np.array([[[0, 0], [10, 0], [10, 10], [0, 10]]], dtype=np.float32)
+    @pytest.mark.parametrize("num_targets", [1, 2])
+    def test_oriented_target_with_area_and_no_corners_is_miss(
+        self, num_targets: int
+    ) -> None:
+        """Area-only oriented targets yield zero recall."""
+        boxes = np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32)
+        class_id = np.zeros(num_targets, dtype=int)
+        corners = np.array(
+            [
+                [[0, 0], [10, 0], [10, 10], [0, 10]],
+                [[20, 20], [30, 20], [30, 30], [20, 30]],
+            ],
+            dtype=np.float32,
+        )
         predictions = Detections(
-            xyxy=boxes,
+            xyxy=boxes[:num_targets],
             class_id=class_id,
-            confidence=np.array([0.9]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            confidence=np.array([0.9, 0.8])[:num_targets],
+            data={ORIENTED_BOX_COORDINATES: corners[:num_targets]},
         )
         targets = Detections(
-            xyxy=boxes, class_id=class_id, data={AREA_DATA_FIELD: np.array([100.0])}
+            xyxy=boxes[:num_targets],
+            class_id=class_id,
+            data={AREA_DATA_FIELD: np.full(num_targets, 100.0)},
         )
 
         result = (
@@ -859,6 +871,25 @@ def test_results_without_targets_match_coco_sentinel(targets: Detections) -> Non
     )
 
 
+def test_empty_prediction_without_class_id_misses_targets() -> None:
+    """An empty prediction without `class_id` counts its image's target as missed."""
+    box = np.array([[0, 0, 10, 10]], dtype=np.float32)
+    predictions = [
+        Detections(xyxy=box, class_id=np.array([0]), confidence=np.array([0.9])),
+        Detections(xyxy=np.empty((0, 4))),
+    ]
+    targets = [
+        Detections(xyxy=box, class_id=np.array([0])),
+        Detections(xyxy=box, class_id=np.array([0])),
+    ]
+
+    result = MeanAverageRecall().update(predictions, targets).compute()
+
+    reference = evaluate_detections(predictions, targets)
+    np.testing.assert_allclose(result.recall_scores, reference.stats[6:9])
+    assert result.mAR_at_100 == pytest.approx(0.5)
+
+
 def test_medium_bucket_scores_target_matched_small_prediction() -> None:
     """Medium-object mAR keeps valid matches even if the prediction is small."""
     predictions = Detections(
@@ -1090,8 +1121,6 @@ def test_dataset_split_integration(yolo_dataset_two_classes: dict[str, Any]) -> 
     - Predictions with different confidence levels
     - mAR @ K correctly limits detections per class in each image
     """
-    from supervision import DetectionDataset
-
     dataset_info = yolo_dataset_two_classes
     rng = np.random.default_rng(42)  # Match fixture seed for offset generation
 

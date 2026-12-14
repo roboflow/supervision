@@ -13,6 +13,7 @@ from _pytest.mark.structures import ParameterSet
 
 from supervision.detection.overlap.iou import box_iou_batch
 from supervision.detection.shapes.boxes import (
+    _shrink_exactly,
     clip_boxes,
     move_boxes,
     pad_boxes,
@@ -122,6 +123,10 @@ _FLOAT_NONFINITE = list(product(_FLOAT_DTYPES, _NONFINITE))
 _PAD_CAST_FAILURES = list(product(("float32", "float64"), ("max",)))
 #: Float64 IoU probes whose spans overflow or whose area underflows.
 _IOU_FLOAT64_EXTREMES = list(product(("float64",), ("max", "tiny")))
+#: Largest finite float64, whose full spans overflow.
+_FLOAT64_MAX = float(np.finfo(np.float64).max)
+#: Largest float64 below 1, where `1 - factor` is one float step.
+_BELOW_ONE = float(np.nextafter(1.0, 0.0))
 
 
 def _padding(value: int | float, label: str) -> tuple[int, int]:
@@ -200,6 +205,25 @@ class TestPadBoxes:
 
         with pytest.raises(TypeError, match="ufunc 'subtract' output"):
             _call(pad_boxes, boxes, *padding)
+
+    def test_raises_beyond_float64_range(self) -> None:
+        """Padding integer coordinates beyond float64 range raises OverflowError."""
+        boxes = np.array([[10, 20, 30, 40]])
+
+        with pytest.raises(OverflowError):
+            pad_boxes(boxes, 10**400)
+
+    def test_cuts_off_halfway_above_largest_float64(self) -> None:
+        """The last integer that rounds to a finite float64 pads; the next raises."""
+        boxes = np.array([[0, 0, 0, 0]])
+        cutoff = 2**1024 - 2**970
+        largest = np.finfo(np.float64).max
+
+        result = pad_boxes(boxes, cutoff - 1)
+
+        np.testing.assert_array_equal(result, [[-largest, -largest, largest, largest]])
+        with pytest.raises(OverflowError):
+            pad_boxes(boxes, cutoff)
 
 
 def _move_offset(dtype: str, label: str) -> npt.NDArray[np.integer]:
@@ -320,9 +344,7 @@ def _scale_expected(
 class TestScaleBoxes:
     """Cover NumPy arrays of integers and floats, as required by the API."""
 
-    @pytest.mark.parametrize(
-        ("dtype", "label"), _matrix(set(_FLOAT_NONFINITE) | {("float64", "max")})
-    )
+    @pytest.mark.parametrize(("dtype", "label"), _matrix(set(_FLOAT_NONFINITE)))
     def test_scales_in_documented_dtype(self, dtype: str, label: str) -> None:
         """Scale exact corners around their midpoint before rounding the result."""
         coords, factor = _scale_inputs(_value(dtype, label), dtype, label)
@@ -342,6 +364,72 @@ class TestScaleBoxes:
         np.testing.assert_array_equal(np.signbit(result), np.signbit(expected))
 
     @pytest.mark.parametrize(
+        ("coords", "factor"),
+        [
+            pytest.param(
+                [-0.9 * _FLOAT64_MAX, 0, 0.9 * _FLOAT64_MAX, 1],
+                2.0**-60,
+                id="factor-below-epsilon",
+            ),
+            pytest.param(
+                [-0.9 * _FLOAT64_MAX, 0, 0.9 * _FLOAT64_MAX, 1],
+                1e-300,
+                id="factor-near-underflow",
+            ),
+            pytest.param(
+                [-3 * 2.0**969, 0, _FLOAT64_MAX, 1],
+                _BELOW_ONE,
+                id="factor-below-one-with-small-lower-corner",
+            ),
+            pytest.param(
+                [-_FLOAT64_MAX, 0, 3 * 2.0**969, 1],
+                -_BELOW_ONE,
+                id="factor-above-minus-one-with-small-upper-corner",
+            ),
+            pytest.param(
+                [-0.3 * _FLOAT64_MAX, 0, 0.9 * _FLOAT64_MAX, 1],
+                0.5,
+                id="half-factor-with-corner-near-zero",
+            ),
+            pytest.param([-1e300, 0, 1e300, 1], 1e-300, id="finite-span-control"),
+        ],
+    )
+    def test_shrinks_overflowing_float64_span_to_exact_corners(
+        self, coords: list[float], factor: float
+    ) -> None:
+        """A factor below 1 in magnitude rounds each corner of a float64 span once."""
+        boxes = np.array([coords], dtype=np.float64)
+        expected = _scale_expected(coords, factor, "float64", label="finite")
+
+        result = _call(scale_boxes, boxes, factor)
+
+        np.testing.assert_array_equal(result, expected)
+
+    def test_exact_shrink_preserves_factor_below_float64_range(self) -> None:
+        """A tiny exact factor still produces representable float64 corners."""
+        extent = np.array([2.0**1023])
+        factor = Fraction(1, 2**1100)
+
+        lower, upper = _shrink_exactly(-extent, extent, factor)
+
+        np.testing.assert_array_equal(lower, [-(2.0**-77)])
+        np.testing.assert_array_equal(upper, [2.0**-77])
+
+    @pytest.mark.skipif(
+        np.finfo(np.longdouble).minexp >= np.finfo(np.float64).minexp,
+        reason="longdouble has no wider exponent range than float64",
+    )
+    def test_longdouble_factor_preserves_nonzero_width(self) -> None:
+        """A longdouble factor below float64 range scales an overflowing span."""
+        extent = 2.0**1023
+        boxes = np.array([[-extent, 0, extent, 0]])
+        factor = np.ldexp(np.longdouble(1), -1100)
+
+        result = scale_boxes(boxes, factor)
+
+        np.testing.assert_array_equal(result, [[-(2.0**-77), 0, 2.0**-77, 0]])
+
+    @pytest.mark.parametrize(
         ("dtype", "label"), _pending_matrix("scale_boxes", _FLOAT_NONFINITE)
     )
     def test_propagates_nonfinite_corners(self, dtype: str, label: str) -> None:
@@ -355,23 +443,6 @@ class TestScaleBoxes:
         }
         lower, upper = x_corners[label]
         expected = np.array([[lower, -1, upper, 5]], dtype=dtype)
-
-        result = _call(scale_boxes, boxes, factor)
-
-        assert result.dtype == expected.dtype
-        assert result.shape == expected.shape
-        np.testing.assert_array_equal(result, expected)
-
-    @pytest.mark.parametrize(
-        ("dtype", "label"), _pending_matrix("scale_boxes", [("float64", "max")])
-    )
-    def test_rounds_float64_corners_inward(self, dtype: str, label: str) -> None:
-        """Pin current one-ULP inward rounding for a wide float64 box."""
-        value = _value(dtype, label)
-        coords, factor = _scale_inputs(value, dtype, label)
-        boxes = np.array([coords], dtype=dtype)
-        upper = np.nextafter(value / 2, 0)
-        expected = np.array([[-upper, 1, upper, 3]], dtype=dtype)
 
         result = _call(scale_boxes, boxes, factor)
 

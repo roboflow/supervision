@@ -28,3 +28,9 @@ status: new
 </div>
 
 :::supervision.image.conversion.images_to_cv2
+
+<div class="md-typeset">
+    <h2><a href="#supervision.image.conversion.mark_annotation_coverage">mark_annotation_coverage</a></h2>
+</div>
+
+:::supervision.image.conversion.mark_annotation_coverage

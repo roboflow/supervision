@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
+from threading import Lock
 
 import numpy as np
 import numpy.typing as npt
@@ -14,6 +15,7 @@ from supervision import (
     DetectionDataset,
     Detections,
     KeyPointsDataset,
+    _cv2,
 )
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.utils.internal import SupervisionWarnings
@@ -683,8 +685,8 @@ class TestDetectionDatasetAdd:
             np.array(["person", "dog"]),
         )
 
-    def test_add_without_class_id_stores_no_class_name(self) -> None:
-        """An annotation without class ids is stored with its boxes but no names."""
+    def test_add_without_class_id_generates_no_class_name(self) -> None:
+        """Add() derives no class names for an annotation without class ids."""
         dataset = DetectionDataset.empty(classes=["dog", "person"])
 
         dataset.add("img1.png", _create_detections(xyxy=[[0, 0, 10, 10]]))
@@ -713,6 +715,18 @@ class TestDetectionDatasetAdd:
         annotation.xyxy[0, 0] = 5
 
         assert dataset.annotations["img1.png"].xyxy[0, 0] == 0
+
+    def test_add_raises_for_uncopyable_metadata(self) -> None:
+        """Uncopyable annotation metadata raises and leaves the dataset empty."""
+        dataset = DetectionDataset.empty(classes=["a"])
+        annotation = _create_detections(xyxy=[[0, 0, 1, 1]], class_id=[0])
+        annotation.metadata["lock"] = Lock()
+
+        with pytest.raises(TypeError):
+            dataset.add("img1.png", annotation)
+
+        assert len(dataset) == 0
+        assert dataset.annotations == {}
 
     def test_add_rejects_duplicate_image_path(self) -> None:
         """An image path already in the dataset raises and leaves it unchanged."""
@@ -979,8 +993,50 @@ class TestDatasetEqualityContracts:
         assert dataset != build(changed_images)
 
 
-class TestDetectionDatasetExportCollisions:
-    """Regression tests for the basename-collision guard on export (DAT-04)."""
+class TestDetectionDatasetExportValidation:
+    """Detection exports reject invalid annotations and colliding paths up front."""
+
+    @pytest.mark.parametrize(
+        ("export_method", "annotation_name", "match"),
+        [
+            pytest.param(
+                "as_labelme",
+                "",
+                "class_id is required for LabelMe export",
+                id="labelme",
+            ),
+            pytest.param(
+                "as_coco",
+                "annotations.json",
+                "must include class_id for COCO",
+                id="coco",
+            ),
+        ],
+    )
+    def test_rejects_missing_class_id_before_writing(
+        self, tmp_path: Path, export_method: str, annotation_name: str, match: str
+    ) -> None:
+        """A missing class ID on a later image leaves no images or annotations."""
+        valid_source = tmp_path / "a_valid.jpg"
+        invalid_source = tmp_path / "b_invalid.jpg"
+        for path in (valid_source, invalid_source):
+            Image.fromarray(_create_image(0)).save(path)
+        dataset = DetectionDataset(
+            classes=["cat"],
+            images=[str(valid_source), str(invalid_source)],
+            annotations={
+                str(valid_source): _create_detections(
+                    xyxy=[[0, 0, 2, 2]], class_id=[0]
+                ),
+                str(invalid_source): _create_detections(xyxy=[[0, 0, 2, 2]]),
+            },
+        )
+        output = tmp_path / "export"
+
+        with pytest.raises(ValueError, match=match):
+            getattr(dataset, export_method)(str(output), str(output / annotation_name))
+
+        assert not output.exists() or not any(output.iterdir())
 
     @pytest.mark.parametrize(
         ("export_method", "image_paths", "output_directories", "match"),
@@ -1043,10 +1099,17 @@ class TestDetectionDatasetExportCollisions:
         with pytest.raises(ValueError, match=match):
             getattr(dataset, export_method)(**export_arguments)
 
-    def test_as_pascal_voc_rejects_annotation_collisions_before_writing(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("export_method", "match"),
+        [
+            ("as_pascal_voc", "both map to Pascal VOC annotation file"),
+            ("as_labelme", "both map to LabelMe annotation file"),
+        ],
+    )
+    def test_rejects_annotation_collisions_before_writing(
+        self, tmp_path: Path, export_method: str, match: str
     ) -> None:
-        """Pascal VOC export preflights annotation collisions before copying images."""
+        """Annotation name collisions raise before any image is copied."""
         source_root = tmp_path / "source"
         source_a = source_root / "dir_a"
         source_b = source_root / "dir_b"
@@ -1073,8 +1136,8 @@ class TestDetectionDatasetExportCollisions:
         images_directory = tmp_path / "images"
         annotations_directory = tmp_path / "annotations"
 
-        with pytest.raises(ValueError, match="both map to Pascal VOC annotation file"):
-            dataset.as_pascal_voc(
+        with pytest.raises(ValueError, match=match):
+            getattr(dataset, export_method)(
                 images_directory_path=str(images_directory),
                 annotations_directory_path=str(annotations_directory),
             )
@@ -1305,8 +1368,6 @@ class TestClassificationDatasetExportCollisions:
 
     def test_allows_same_basename_in_different_classes(self, tmp_path: Path) -> None:
         """Distinct class directories preserve both images with a shared basename."""
-        from supervision import _cv2
-
         paths = ["first/image.png", "second/image.png"]
         images = {
             p: np.full((4, 4, 3), i * 255, dtype=np.uint8) for i, p in enumerate(paths)
@@ -1324,6 +1385,87 @@ class TestClassificationDatasetExportCollisions:
         for class_name, path in zip(dataset.classes, paths):
             saved = _cv2.imread(str(tmp_path / class_name / "image.png"))
             np.testing.assert_array_equal(saved, images[path])
+
+    @pytest.mark.parametrize(
+        "class_name",
+        [
+            pytest.param("../escaped", id="parent-directory"),
+            pytest.param(r"..\escaped", id="windows-parent-directory"),
+            pytest.param("<absolute>", id="absolute-path"),
+            pytest.param(r"C:\escaped", id="windows-drive-path"),
+        ],
+    )
+    def test_rejects_class_names_that_escape_output_root(
+        self, tmp_path: Path, class_name: str
+    ) -> None:
+        """Reject path-like class names before creating any export files."""
+        if class_name == "<absolute>":
+            class_name = str(tmp_path / "absolute-class")
+        source = tmp_path / "source.png"
+        source.write_bytes(b"source image")
+        output = tmp_path / "export"
+        dataset = ClassificationDataset(
+            classes=[class_name],
+            images=[str(source)],
+            annotations={str(source): Classifications(class_id=np.array([0]))},
+        )
+
+        with pytest.raises(ValueError, match=r"Class names|Classification output"):
+            dataset.as_folder_structure(str(output))
+
+        assert not output.exists()
+        assert not (tmp_path / "escaped" / source.name).exists()
+        assert not (tmp_path / "absolute-class" / source.name).exists()
+
+    @pytest.mark.parametrize("target_is_directory", [False, True])
+    def test_rejects_symlink_outside_output_root(
+        self, tmp_path: Path, target_is_directory: bool
+    ) -> None:
+        """Reject class or image symlinks without overwriting their outside targets."""
+        source = tmp_path / "source.png"
+        source.write_bytes(b"source image")
+        output = tmp_path / "export"
+        output.mkdir()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        outside_image = outside / source.name
+        outside_image.write_bytes(b"keep existing image")
+        symlink = output / "cat"
+        if not target_is_directory:
+            symlink = symlink / source.name
+        symlink.parent.mkdir(parents=True, exist_ok=True)
+        target = outside if target_is_directory else outside_image
+        try:
+            symlink.symlink_to(target, target_is_directory=target_is_directory)
+        except (NotImplementedError, OSError) as error:
+            pytest.skip(f"symlinks are unavailable: {error}")
+        dataset = ClassificationDataset(
+            classes=["cat"],
+            images=[str(source)],
+            annotations={str(source): Classifications(class_id=np.array([0]))},
+        )
+
+        with pytest.raises(ValueError, match="output path"):
+            dataset.as_folder_structure(str(output))
+
+        assert outside_image.read_bytes() == b"keep existing image"
+        assert symlink.is_symlink()
+
+    def test_allows_space_and_unicode_class_names(self, tmp_path: Path) -> None:
+        """Preserve ordinary class labels that contain spaces or Unicode."""
+        source = tmp_path / "source.png"
+        source.write_bytes(b"source image")
+        output = tmp_path / "export"
+        dataset = ClassificationDataset(
+            classes=["red fox", "猫"],
+            images=[str(source)],
+            annotations={str(source): Classifications(class_id=np.array([0]))},
+        )
+
+        dataset.as_folder_structure(str(output))
+
+        assert (output / "red fox" / source.name).read_bytes() == b"source image"
+        assert (output / "猫").is_dir()
 
 
 class TestClassificationDatasetImageWrites:
@@ -1346,8 +1488,6 @@ class TestClassificationDatasetImageWrites:
 
     def test_writes_in_memory_pixels(self, tmp_path: Path) -> None:
         """A successful export keeps the image in its class directory unchanged."""
-        from supervision import _cv2
-
         image = np.full((4, 4, 3), 127, dtype=np.uint8)
         dataset = ClassificationDataset(
             classes=["cat"],
@@ -1366,8 +1506,6 @@ class TestClassificationDatasetFolderRoundTrip:
 
     def _make_folder_tree(self, root: Path) -> None:
         """Write a tiny 2-class folder structure under root."""
-        from supervision import _cv2
-
         for cls_name, colour in [("cats", 0), ("dogs", 128)]:
             cls_dir = root / cls_name
             cls_dir.mkdir(parents=True)

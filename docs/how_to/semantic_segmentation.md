@@ -18,6 +18,8 @@ For a side-by-side comparison of several models on one image, see the [semantic 
 
 Open the image, then load the model's result.
 
+<!--phmdoctest-skip-->
+
 ```python
 import supervision as sv
 from PIL import Image
@@ -94,6 +96,8 @@ By default every pixel of a retained class shares one detection, even when the c
 
 Call [from_semantic_segmentation][supervision.detection.core.Detections.from_semantic_segmentation] directly with `split_components=True` to get one detection per 8-connected patch. Each patch keeps its class name and gets its own mask, tight box, area and, when a confidence map is present, mean `confidence`. Pixels that touch only at a corner belong to the same patch.
 
+<!--phmdoctest-share-names-->
+
 ```python
 import numpy as np
 import supervision as sv
@@ -124,6 +128,8 @@ Keep the default when you want per-class coverage, such as the share of the imag
 
 Two limits follow from how semantic maps work. Objects of the same class that touch stay one patch, because the model never separated them. And there is no minimum patch size, so a stray pixel of noise becomes its own detection. Drop small patches by filtering on `area`:
 
+<!--phmdoctest-skip-->
+
 ```python
 patches = patches[patches.area >= 2]
 ```
@@ -135,6 +141,8 @@ Each patch of a dense result holds its own full-image boolean mask, allocated be
 [from_semantic_segmentation][supervision.detection.core.Detections.from_semantic_segmentation] leaves out class id `0` by default, because models served by Roboflow Inference use it for background. [from_inference][supervision.detection.core.Detections.from_inference] uses the same default.
 
 The following examples use `label_map` and `names` from the **Class map** tab above.
+
+<!--phmdoctest-share-names-->
 
 ```python
 # keep every class, for a model whose id 0 is a real class such as `wall`
@@ -154,17 +162,33 @@ detections = sv.Detections.from_semantic_segmentation(
 
 When the result carries a per-pixel `confidence_mask`, as an Inference result does, each detection's `confidence` is the mean of that map over its mask pixels, divided by 255. This covers the whole class by default and one patch with `split_components=True`. Without a confidence map, `confidence` is `None`.
 
-Pass a map of your own as `confidence_mask`, an 8-bit array or PNG with the same shape as the class map, to override the one in the result.
+Pass a map of your own as `confidence_mask` to override the one in the result: an 8-bit array with the same shape as the class map, or that map as a raw base64-encoded PNG string without a data-URI prefix. A file path raises `ValueError`. This standalone example builds a small class map of its own, with the default background filtering, and leaves your `label_map`, `names` and `detections` unchanged.
 
 ```python
-if detections.confidence is not None:
-    for name, confidence in zip(detections["class_name"], detections.confidence):
-        print(f"{name}: {confidence:.2f}")
+import numpy as np
+import supervision as sv
+
+demo_label_map = np.array([[0, 1, 1], [2, 2, 1]], dtype=np.uint8)
+demo_names = {0: "background", 1: "road", 2: "sky"}
+demo_confidence_mask = np.full(demo_label_map.shape, 204, dtype=np.uint8)
+
+confident_detections = sv.Detections.from_semantic_segmentation(
+    demo_label_map, class_map=demo_names, confidence_mask=demo_confidence_mask
+)
+assert np.allclose(confident_detections.confidence, 204 / 255)
+
+if confident_detections.confidence is not None:
+    for class_name, confidence in zip(
+        confident_detections["class_name"], confident_detections.confidence
+    ):
+        print(f"{class_name}: {confidence:.2f}")
 ```
 
 ## Annotate the Result
 
 Each detection is an ordinary row of `sv.Detections`, so the usual annotators apply. A class often wraps around other classes, so put its label at the centre of mass of its mask rather than at a corner of its box.
+
+<!--phmdoctest-skip-->
 
 ```python
 mask_annotator = sv.MaskAnnotator(opacity=0.6)
@@ -178,6 +202,8 @@ Annotators pick a colour from the class id. Two models that number the same clas
 
 `detections.area` gives the pixel count of each mask. That count covers the whole class by default and one patch with `split_components=True`.
 
+<!--phmdoctest-skip-->
+
 ```python
 coverage = detections.area / (image.shape[0] * image.shape[1])
 ```
@@ -185,6 +211,8 @@ coverage = detections.area / (image.shape[0] * image.shape[1])
 ### Paint the Raw Class Map
 
 When you only need the colours, skip `Detections` and paint the `(H, W)` class map directly with [LabelMapAnnotator][supervision.annotators.label_map.LabelMapAnnotator]. It builds no mask per class and uses only a few temporary arrays the size of the image, however many classes there are. It colours class `i` with palette colour `i`, as `MaskAnnotator` does. Class id `0` stays unpainted by default, so the scene shows through the background. This example uses `label_map` from the **Class map** tab above, which must have the scene's height and width.
+
+<!--phmdoctest-skip-->
 
 ```python
 label_map_annotator = sv.LabelMapAnnotator(opacity=0.6)
