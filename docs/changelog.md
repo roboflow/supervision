@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.Detections.with_nms` can process large batches of axis-aligned boxes in blocks to reduce temporary memory during suppression. ([#3287](https://github.com/roboflow/supervision/pull/3287))
+
 - **Masks and key points**: `sv.CompactMask.from_crops` builds masks from per-object boolean arrays and their positions. Pass `cache_crops=True` to reuse the pixels across repeated crop reads. ([#3284](https://github.com/roboflow/supervision/pull/3284))
 
 - **Masks and key points**: `sv.CompactMask.repack()` can tighten crops with few runs directly from those runs, avoiding a decoded pixel buffer. It raises `OverflowError` if tightening moves a crop origin outside the int32 range. ([#3283](https://github.com/roboflow/supervision/pull/3283))
