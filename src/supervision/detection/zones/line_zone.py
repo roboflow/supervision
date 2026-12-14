@@ -113,37 +113,41 @@ class LineZone:
             different class names.
 
     Example:
+        For a horizontal line drawn from left to right, a confirmed upward
+        crossing counts as "in". Reversing the endpoints swaps the
+        directions. If the tracker assigns a new ID
+        above the line, the two observations no longer form a crossing.
+
         ```pycon
         >>> import numpy as np
         >>> import supervision as sv
-        >>> def frames_generator():
-        ...     yield np.zeros((1080, 1920, 3), dtype=np.uint8)
-        ...
-        >>> start = sv.Point(x=0, y=100)
-        >>> end = sv.Point(x=200, y=100)
-        >>> line_zone = sv.LineZone(start=start, end=end)
-        >>> for frame in frames_generator():
-        ...     detections = sv.Detections(
-        ...         xyxy=np.array([[10, 110, 20, 150]]),
-        ...         tracker_id=np.array([1])
-        ...     )
-        ...     crossed_in, crossed_out = line_zone.trigger(
-        ...         detections
-        ...     )
-        ...
-        >>> line_zone.in_count, line_zone.out_count
+        >>> start, end = sv.Point(0, 100), sv.Point(200, 100)
+        >>> below = sv.Detections(
+        ...     xyxy=np.array([[10, 110, 20, 150]]), tracker_id=np.array([1])
+        ... )
+        >>> above = sv.Detections(
+        ...     xyxy=np.array([[10, 50, 20, 90]]), tracker_id=np.array([1])
+        ... )
+        >>> line = sv.LineZone(start=start, end=end)
+        >>> _ = line.trigger(below)
+        >>> line.in_count, line.out_count
         (0, 0)
-        >>> for frame in frames_generator():
-        ...     detections = sv.Detections(
-        ...         xyxy=np.array([[10, 50, 20, 90]]),
-        ...         tracker_id=np.array([1])
-        ...     )
-        ...     crossed_in, crossed_out = line_zone.trigger(
-        ...         detections
-        ...     )
-        ...
-        >>> line_zone.in_count, line_zone.out_count
+        >>> crossed_in, crossed_out = line.trigger(above)
+        >>> above.tracker_id[crossed_in].tolist()
+        [1]
+        >>> line.in_count, line.out_count
         (1, 0)
+        >>> reversed_line = sv.LineZone(start=end, end=start)
+        >>> _ = reversed_line.trigger(below)
+        >>> _ = reversed_line.trigger(above)
+        >>> reversed_line.in_count, reversed_line.out_count
+        (0, 1)
+        >>> new_track = sv.Detections(xyxy=above.xyxy, tracker_id=np.array([2]))
+        >>> fresh_line = sv.LineZone(start=start, end=end)
+        >>> _ = fresh_line.trigger(below)
+        >>> _ = fresh_line.trigger(new_track)
+        >>> fresh_line.in_count, fresh_line.out_count
+        (0, 0)
 
         ```
     """
