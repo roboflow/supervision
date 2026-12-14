@@ -1096,7 +1096,8 @@ class MaskAnnotator(BaseAnnotator):
         x1, y1, x2, y2 = roi
         scene_roi = scene[y1:y2, x1:x2]
         is_bgra = _is_bgra(scene)
-        colored_mask = (
+        # The BGRA composite reads only the colors of masked pixels.
+        colored_mask: npt.NDArray[np.uint8] = (
             np.zeros((*scene_roi.shape[:2], 3), dtype=np.uint8)
             if is_bgra
             else np.array(scene_roi, copy=True, dtype=np.uint8)

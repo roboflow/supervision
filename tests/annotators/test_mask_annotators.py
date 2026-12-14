@@ -3,7 +3,7 @@
 import tracemalloc
 from collections.abc import Callable
 from functools import partial
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -1145,6 +1145,94 @@ class TestBgraMaskAnnotators:
         darkened = np.any(result[:35, 10:100, :3] != 255, axis=2)
         assert np.any(darkened)
         assert not np.any(darkened & (result[:35, 10:100, 3] == 0))
+
+
+class TestBgraMaskAnnotatorBands:
+    """Verify how `MaskAnnotator` composites masks on BGRA scenes."""
+
+    @pytest.mark.parametrize("compact", [False, True])
+    @pytest.mark.parametrize("opacity", [0.0, 0.3, 1.0])
+    def test_matches_compositing_the_whole_scene(
+        self, compact: bool, opacity: float
+    ) -> None:
+        """Overlapping masks with holes get the pixels of one whole composite."""
+        rng = np.random.default_rng(0)
+        scene = rng.integers(0, 256, (70, 50, 4), dtype=np.uint8)
+        scene[:, ::4, 3] = 0
+        masks = np.zeros((3, 70, 50), dtype=bool)
+        masks[0, :60] = True
+        masks[0, 10:20, 10:20] = False
+        masks[1, 25:40, :30] = True
+        masks[1, 31:34, 5:8] = False
+        masks[2, 31:34, 45:] = True
+        boxes = np.array([[0, 0, 49, 59], [0, 25, 29, 39], [45, 31, 49, 33]], float)
+        layer = np.zeros((70, 50, 3), dtype=np.uint8)
+        colors = [Color.RED, Color.GREEN, Color.BLUE]
+        for mask, color in zip(masks, colors):
+            layer[mask] = color.as_bgr()
+        covered = masks.any(axis=0)
+        alpha = _opacity_alpha(covered.shape, opacity, where=covered)
+        expected = _composite_over_bgra(scene, layer, alpha)
+        detections = Detections(
+            xyxy=boxes,
+            mask=CompactMask.from_dense(masks, boxes, (70, 50)) if compact else masks,
+            class_id=np.arange(3),
+        )
+
+        result = MaskAnnotator(color=ColorPalette(colors), opacity=opacity).annotate(
+            scene, detections
+        )
+
+        assert result is scene
+        np.testing.assert_array_equal(result, expected)
+
+    def test_paints_colors_only_and_composites_in_bands(self) -> None:
+        """The painted layer has no alpha and no composite is taller than a band."""
+        scene = np.zeros((100, 60, 4), dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 59, 99]], dtype=np.float32),
+            mask=np.ones((1, 100, 60), dtype=bool),
+            class_id=np.array([0]),
+        )
+
+        with (
+            patch(
+                "supervision.annotators.core._paint_masks_by_area",
+                wraps=core._paint_masks_by_area,
+            ) as paint,
+            patch(
+                "supervision.image.ops._composite_over_bgra", wraps=_composite_over_bgra
+            ) as composite,
+        ):
+            MaskAnnotator().annotate(scene, detections)
+
+        assert paint.call_args.args[0].shape == (100, 60, 3)
+        heights = [call.args[0].shape[0] for call in composite.call_args_list]
+        assert heights == [32, 32, 32, 4]
+
+    @pytest.mark.parametrize(
+        ("size", "uses_bands"),
+        [pytest.param(2, True, id="sparse"), pytest.param(6, False, id="dense")],
+    )
+    def test_signed_scene_is_composited_whole_when_dense(
+        self, size: int, uses_bands: bool
+    ) -> None:
+        """An int8 scene keeps its other pixels only where the mask is sparse."""
+        scene = np.full((8, 8, 4), (-7, -7, -7, 120), dtype=np.int8)
+        mask = np.zeros((1, 8, 8), dtype=bool)
+        mask[0, :size, :size] = True
+        # The far corner stretches the painted region over the whole scene.
+        mask[0, 7, 7] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, 7, 7]], dtype=np.float32),
+            mask=mask,
+            class_id=np.array([0]),
+        )
+
+        MaskAnnotator().annotate(cast(Any, scene), detections)
+
+        # The whole composite converts through uint8, which drops the sign.
+        assert scene[7, 0].tolist() == [-7 if uses_bands else 7] * 3 + [120]
 
 
 class TestBgraMaskAnnotatorsParity:

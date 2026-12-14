@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `sv.MaskAnnotator` on BGRA scenes paints its masks on a layer without alpha and, on 8-bit scenes, composites them up to 32 rows at a time. Output is identical. With two masks that each cover most of a 4K BGRA frame, a call takes about 187 ms instead of 491 ms and peak memory falls from about 461 MiB to 37 MiB; with 10 masks of 160×320 pixels spread over it, about 48 ms instead of 73 ms and 29 MiB instead of 72 MiB.
+
 - **Masks and key points**: `sv.CompactMask.from_crops` builds masks from per-object boolean arrays and their positions. Pass `cache_crops=True` to reuse the pixels across repeated crop reads. ([#3284](https://github.com/roboflow/supervision/pull/3284))
 
 - **Masks and key points**: `sv.CompactMask.repack()` can tighten crops with few runs directly from those runs, avoiding a decoded pixel buffer. It raises `OverflowError` if tightening moves a crop origin outside the int32 range. ([#3283](https://github.com/roboflow/supervision/pull/3283))

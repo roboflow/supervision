@@ -205,12 +205,13 @@ def _composite_masked_over_bgra(
 ) -> None:
     """Composite `overlay` over a BGRA scene in place where `mask` is set.
 
-    The composite leaves pixels with zero alpha unchanged, so when `mask` covers
-    less than :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of the
-    scene only its pixels are composited, which keeps the float temporaries to the
-    mask's size. Otherwise, or when
+    The composite leaves pixels with zero alpha unchanged, so the masked pixels are
+    composited in bands, see
+    :func:`~supervision.image.ops._composite_bands_over_bgra`. The whole scene is
+    composited instead when
     :func:`~supervision.image.ops._composites_pixel_by_pixel` rejects the scene or
-    opacity, the whole scene is composited.
+    opacity, when the scene is read-only, or when it is not `uint8` and `mask` covers
+    at least :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of it.
 
     Args:
         scene: BGRA region of shape `(H, W, 4)`, modified in place.
