@@ -1452,3 +1452,17 @@ class TestCompositeBandsOverBgra:
         _composite_bands_over_bgra(scene, overlay, mask, alpha)
 
         np.testing.assert_array_equal(memory, expected_memory)
+
+    def test_float64_alpha_rounds_like_the_whole_scene(self) -> None:
+        """OpenCV rounds a lone pixel's float64 ties unlike those in larger arrays."""
+        scene = np.full((70, 20, 4), (30, 40, 1, 6), dtype=np.uint8)
+        overlay = np.zeros((70, 20, 3), dtype=np.uint8)
+        mask = np.zeros((70, 20), dtype=bool)
+        mask[[2, 60], [3, 15]] = True
+        alpha = np.full((1, 1, 1), 0.5, dtype=np.float64)
+        expected = scene.copy()
+        expected[mask] = _composite_over_bgra(scene, overlay, alpha)[mask]
+
+        _composite_bands_over_bgra(scene, overlay, mask, alpha)
+
+        np.testing.assert_array_equal(scene, expected)
