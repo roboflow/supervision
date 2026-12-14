@@ -183,10 +183,11 @@ class TestBgraLabelText:
             pytest.param((30, 40), id="inside"),
             pytest.param((-12, 8), id="top-left-edge"),
             pytest.param((100, 82), id="bottom-right-edge"),
-            pytest.param((300, 40), id="outside"),
+            pytest.param((300, 40), id="outside-right"),
+            pytest.param((30, 300), id="outside-below"),
         ],
     )
-    @pytest.mark.parametrize("offset", [(0, 0), (7, 5)])
+    @pytest.mark.parametrize("offset", [(0, 0), (40, 20)])
     @pytest.mark.parametrize(("scale", "thickness"), [(0.3, 1), (1.2, 4)])
     def test_bounded_text_matches_whole_image(
         self,
@@ -210,6 +211,49 @@ class TestBgraLabelText:
         annotator._draw_text_line(line, origin, Color.RED, image, offset, extent)
 
         np.testing.assert_array_equal(image, expected)
+
+    def test_text_inside_the_image_is_drawn(self) -> None:
+        """Text with a known extent leaves its color on the image."""
+        image = np.zeros((80, 120, 4), dtype=np.uint8)
+
+        LabelAnnotator()._draw_text_line(
+            "label", (30, 40), Color.RED, image, (0, 0), ((30, 70), (25, 40), 10)
+        )
+
+        assert (image[25:41, 30:70] == (0, 0, 255, 255)).all(axis=-1).any()
+
+    @pytest.mark.parametrize(
+        ("text", "scale"),
+        [
+            pytest.param("i" + "\u0301" * 8, 1.0, id="stacked-marks"),
+            pytest.param(
+                "label",
+                -1.2,
+                id="mirrored",
+                marks=pytest.mark.skipif(
+                    getattr(cv2, "_NEGATIVE_TEXT_SCALE_ABORTS", False),
+                    reason="OpenCV 5.0 rejects negative text scales",
+                ),
+            ),
+        ],
+    )
+    def test_text_beyond_its_reported_size_is_not_bounded(
+        self, text: str, scale: float
+    ) -> None:
+        """Text OpenCV may draw outside its reported size gets no extent."""
+        scene = np.zeros((200, 200, 4), dtype=np.uint8)
+        detections = _create_detections(xyxy=[[90, 120, 140, 150]], class_id=[0])
+        annotator = LabelAnnotator(text_scale=scale)
+        extents = []
+
+        def record(*args: Any, extent: Any) -> None:
+            extents.append(extent)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(annotator, "_draw_text_line", record)
+            annotator.annotate(scene=scene, detections=detections, labels=[text])
+
+        assert extents == [None]
 
     def test_text_does_not_allocate_the_frame(self) -> None:
         """A short label on a large BGRA scene needs no buffer of the scene's size."""

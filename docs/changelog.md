@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.LabelAnnotator` on BGRA scenes composites each text line in a buffer of the text's size instead of the scene's. Output is identical; BGR, gray and Pillow scenes, mirrored text and non-ASCII text are drawn as before. With 10 labels on a 4K BGRA frame, a call takes about 0.4 ms instead of 2.9 ms and no longer allocates about 8 MiB.
+- **Annotators**: `sv.LabelAnnotator` on BGRA scenes composites each text line in a buffer of the text's size instead of the scene's. Output is identical; BGR and gray scenes, mirrored text and non-ASCII text are drawn as before. With 10 short labels on a 4K BGRA frame, a call takes about 0.4 ms instead of 2.9 ms and no longer allocates about 8 MiB.
 
 - **Detections**: New `Detections.complement(resolution_wh)` returns one detection whose mask is every pixel the others do not cover, so you can apply `sv.MaskAnnotator` to the background of a frame, for example to dim or tint everything outside your objects. ([#3257](https://github.com/roboflow/supervision/pull/3257))
 
