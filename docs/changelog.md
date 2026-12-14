@@ -1,6 +1,6 @@
 ---
 description: Unreleased changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-12
+date_modified: 2026-12-14
 ---
 
 # Changelog
@@ -55,8 +55,6 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Annotators**: `sv.BlurAnnotator` and `sv.PixelateAnnotator` take `use_mask=True` to filter the pixels inside `detections.mask` instead of the box, using only pixels inside the mask, so you can blur or pixelate the background by passing `detections.complement(resolution_wh)`. `kernel_size` or `pixel_size` is required with it. ([#3295](https://github.com/roboflow/supervision/pull/3295))
 
-- **Datasets and metrics**: `sv.KeyPointsDataset.from_yolo` warns when different images load keypoints from the same nonempty label file if the loader can identify and confirm the shared file. A shared label may go unreported if the label file status is unavailable or the filesystem reports inode `0`. Both images and their keypoints are still loaded. ([#3213](https://github.com/roboflow/supervision/pull/3213))
-
 - **Video and utilities**: Without OpenCV, boolean images are now saved as 0 and 255 instead of 0 and 1, matching OpenCV 5.1. This affects boolean arrays written through `sv.ImageSink`, or in-memory images exported with `sv.ClassificationDataset.as_folder_structure`; pass `array.astype(np.uint8)` to keep 0 and 1. ([#3207](https://github.com/roboflow/supervision/pull/3207))
 
 - **Video and utilities**: On macOS arm64 with OpenCV 5.1, bilinear `uint8` resize without OpenCV does not always match `cv2.resize`. Exact halving (`fx=fy=0.5`) of some images with an odd width or height can differ widely, by more than 100 levels on some noisy images; `sv.PixelateAnnotator(pixel_size=2)` reaches this case. Halving even-sized grayscale, BGR and BGRA images matches, and other resizes we measured differ by only a few levels. ([#3207](https://github.com/roboflow/supervision/pull/3207))
@@ -67,27 +65,9 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Masks and key points**: `calculate_masks_centroids` computes `CompactMask` centroids directly from foreground run endpoints, avoiding dense crops and per-column expansion of long runs. ([#3201](https://github.com/roboflow/supervision/pull/3201), [#3282](https://github.com/roboflow/supervision/pull/3282))
 
-- **Annotators**: Fix pixel selection and bounds checks in `DepthMap.value_at` at scaled boundaries. ([#3290](https://github.com/roboflow/supervision/pull/3290))
-
-- **Datasets and metrics**: Before copying, image exports from `sv.DetectionDataset` and `sv.KeyPointsDataset` reject links that would overwrite another source image or send two images to the same file. The check does not protect against concurrent destination changes. Use a fresh directory if a destination is a dangling link or its file identity cannot be verified. ([#3292](https://github.com/roboflow/supervision/pull/3292))
-
-- **Datasets and metrics**: `sv.DetectionDataset.from_coco` rejects duplicate image or category IDs instead of assigning annotations to the wrong images or classes. `sv.get_coco_class_index_mapping` also rejects duplicate category IDs. Different IDs can still share a name. ([#3265](https://github.com/roboflow/supervision/pull/3265))
-
-- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing if a file-backed export would overwrite another source image or if an existing destination lacks an inode ID and resolves to a different path from its source. ([#3264](https://github.com/roboflow/supervision/pull/3264))
-
-- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing images if it detects colliding class directories. This prevents labels such as `A` and `a` from merging on case-insensitive filesystems, even when the image names differ. Exact duplicates in `classes`, such as `["cat", "cat"]`, now raise the same error on every filesystem instead of producing one folder. ([#3293](https://github.com/roboflow/supervision/pull/3293))
-
 - **Detections**: `sv.polygon_to_mask`, `sv.Detections.from_inference` and `sv.Detections.from_sam3` now clip polygon coordinates to the signed 32-bit range. Previously a coordinate beyond it could give a wrong mask, or raise `OverflowError` in `from_sam3`. Non-finite vertices in `sv.polygon_to_mask` are deprecated in `0.34.0` and will raise `ValueError` in `0.37.0`. ([#3228](https://github.com/roboflow/supervision/pull/3228))
 
 - **Detections**: Starting in `0.34.0`, `CompactMask` warns when a boolean row mask of the wrong length still selects rows, and will raise `IndexError` in `0.37.0`. Indexing `Detections` or `CompactMask` with a Python boolean, or `KeyPoints` rows with a boolean scalar or zero-dimensional boolean array, is deprecated in `0.34.0` and will raise `TypeError` in `0.37.0`. Use integer row indices or a one-dimensional mask with one boolean per row. ([#3221](https://github.com/roboflow/supervision/pull/3221))
-
-- **Datasets and metrics**: When the annotation directory can be listed, `sv.DetectionDataset.from_pascal_voc` matches a unique XML file across case and Unicode normalization differences. Without listing permission it only tries `<stem>.xml` directly. In either case, images with the same normalized stem stay unlabelled if no XML is found for the group. If a match exists but the group contains multiple images or XML files, each image needs a distinct exact `<stem>.xml` match or the loader raises `ValueError`. ([#3256](https://github.com/roboflow/supervision/pull/3256))
-
-- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` rejects dangling links and duplicate resolved destinations for file-backed and in-memory images. With inode IDs, it also detects shared files through hard links. On filesystems without inode IDs, file-backed exports from `sv.ClassificationDataset`, `sv.DetectionDataset` and `sv.KeyPointsDataset` accept an existing destination only when it matches the resolved source path exactly, including case. In-memory exports cannot reuse two destinations on the same device without inode IDs. ([#3298](https://github.com/roboflow/supervision/pull/3298))
-
-- **Datasets and metrics**: `sv.DetectionDataset.from_pascal_voc` raises `ValueError` if a matching `.xml` entry in a directory listing is not a regular file. It also rejects symlinks that give images with the same normalized stem a shared annotation file. Without inode IDs, it detects shared targets only when the symlinks resolve to the same path. ([#3298](https://github.com/roboflow/supervision/pull/3298))
-
-- **Annotators**: `sv.DepthMap.value_at` again accepts zero-dimensional NumPy arrays as coordinates, including object arrays holding NumPy integers or floats, when `resolution_wh` is set. ([#3298](https://github.com/roboflow/supervision/pull/3298))
 
 ## Releases
 
@@ -98,6 +78,7 @@ Each release links to its GitHub release page.
     - <a id="0331-dec-9-2026"></a>[0.33.1](https://github.com/roboflow/supervision/releases/tag/0.33.1) · *Dec 9, 2026* · **Oriented boxes, La scenes and safer video writing**
     - <a id="0332-dec-10-2026"></a>[0.33.2](https://github.com/roboflow/supervision/releases/tag/0.33.2) · *Dec 10, 2026* · **Safer classification export, JSON-ready line counts and annotator fixes**
     - <a id="0333-dec-12-2026"></a>[0.33.3](https://github.com/roboflow/supervision/releases/tag/0.33.3) · *Dec 12, 2026* · **Labels that stay in frame, exact edge distances and safer JSON, YAML and dataset writing**
+    - <a id="0334-dec-14-2026"></a>[0.33.4](https://github.com/roboflow/supervision/releases/tag/0.33.4) · *Dec 14, 2026* · **Safer dataset exports, Pascal VOC labels across filename case and exact depth lookups**
 - <a id="0320-nov-18-2026"></a>[0.32.0](https://github.com/roboflow/supervision/releases/tag/0.32.0) · *Nov 18, 2026* · **Zone counting, dwell time and semantic segmentation**
     - **Removals and deprecations**: APIs deprecated in `0.29.0` are removed, and new deprecations are scheduled for removal in `0.35.0`.
     - <a id="0321-nov-24-2026"></a>[0.32.1](https://github.com/roboflow/supervision/releases/tag/0.32.1) · *Nov 24, 2026* · **BGRA scenes and metric fixes**
