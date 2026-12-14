@@ -114,9 +114,11 @@ class LineZone:
 
     Example:
         For a horizontal line drawn from left to right, a confirmed upward
-        crossing counts as "in". Reversing the endpoints swaps the
-        directions. If the tracker assigns a new ID
-        above the line, the two observations no longer form a crossing.
+        crossing counts as "in". Reversing the endpoints swaps the directions
+        for crossings that end clear of the line. An anchor exactly on the line
+        counts as being on one fixed side, so a crossing can count in only one
+        orientation. If the tracker assigns a new ID above the line, the two
+        observations no longer form a crossing.
 
         ```pycon
         >>> import numpy as np

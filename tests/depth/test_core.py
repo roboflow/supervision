@@ -1125,12 +1125,20 @@ class TestDepthMapValueAt:
 
         assert value == expected
 
-    def test_pixel_centre_matches_nearest_resize(self) -> None:
+    @pytest.mark.parametrize(
+        ("x", "y"),
+        [
+            pytest.param(24.5, 0.5, id="python-floats"),
+            pytest.param(np.array(24.5), 0.5, id="zero-dimensional-x"),
+            pytest.param(24.5, np.array(0.5), id="zero-dimensional-y"),
+        ],
+    )
+    def test_pixel_centre_matches_nearest_resize(self, x: float, y: float) -> None:
         """A target pixel centred on a source boundary samples the next pixel."""
         depth_map = sv.DepthMap(np.array([[1.0, 2.0]], np.float32), kind="depth_m")
         expected = depth_map.resize((49, 1)).values[0, 24]
 
-        value = depth_map.value_at(24.5, 0.5, resolution_wh=(49, 1))
+        value = depth_map.value_at(x, y, resolution_wh=(49, 1))
 
         assert value == expected
 
@@ -1139,6 +1147,7 @@ class TestDepthMapValueAt:
         [
             pytest.param(np.float64(2**53), 3.0, id="numpy-float-inside"),
             pytest.param(2**53 + 1, None, id="exact-right-edge"),
+            pytest.param(np.array(2**53 + 1), None, id="zero-dimensional-right-edge"),
         ],
     )
     def test_reads_value_near_large_resolution_edge(

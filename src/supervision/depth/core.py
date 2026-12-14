@@ -1113,13 +1113,14 @@ class DepthMap:
         if (target_width, target_height) == (width, height):
             column_index, row_index = int(x), int(y)
         else:
+            # Unwrap NumPy coordinates without rounding large integers to floats.
+            if isinstance(x, (np.generic, np.ndarray)) and x.ndim == 0:
+                x = x.item()
+            if isinstance(y, (np.generic, np.ndarray)) and y.ndim == 0:
+                y = y.item()
             # Rounding either the scale or the product can cross a pixel boundary.
-            x_num, x_den = (
-                int(x) if isinstance(x, np.integer) else x
-            ).as_integer_ratio()
-            y_num, y_den = (
-                int(y) if isinstance(y, np.integer) else y
-            ).as_integer_ratio()
+            x_num, x_den = x.as_integer_ratio()
+            y_num, y_den = y.as_integer_ratio()
             column_index = x_num * width // (x_den * target_width)
             row_index = y_num * height // (y_den * target_height)
         # A mixed NumPy comparison can round an integer resolution edge.

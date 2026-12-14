@@ -56,6 +56,7 @@ from supervision.dataset.formats.yolo_pose import (
     save_yolo_pose_annotations,
 )
 from supervision.dataset.utils import (
+    _check_image_destinations,
     _validate_flip_idx,
     build_class_index_mapping,
     check_no_basename_collisions,
@@ -925,7 +926,12 @@ class DetectionDataset(BaseDataset):
                 the loaded images and annotations.
 
         Raises:
-            ValueError: If matching an XML file to an image is ambiguous.
+            ValueError: If a matching XML entry in the directory listing is
+                not a regular file or the match is ambiguous. XML symlinks
+                that resolve to one file are ambiguous within a normalized
+                stem group. If listing is denied and inode IDs are unavailable,
+                the loader cannot distinguish two exact ``<stem>.xml`` matches
+                in that group and rejects them.
 
         Examples:
             ```python
@@ -2515,7 +2521,8 @@ class ClassificationDataset(BaseDataset):
 
         Raises:
             ValueError: If two class-relative output paths match ignoring case,
-                a file-backed export would overwrite another source image,
+                two copies would share a destination file, a file-backed
+                export would overwrite another source image,
                 or an existing destination has no inode ID and resolves to a
                 different path from its source.
             ValueError: If a class name is not a single path component or an output
@@ -2569,31 +2576,8 @@ class ClassificationDataset(BaseDataset):
             key=lambda path: output_paths[path],
             output_kind="classification image",
         )
-        # Distinct destinations can still overwrite a source before it is copied.
-        # Compare file identities so hard links and symlinks count as aliases.
         if not self._images_in_memory and resolved_root.exists():
-            sources = set()
-            for image_path in self.image_paths:
-                source = os.stat(image_path)
-                sources.add((source.st_dev, source.st_ino))
-            for image_path, target in resolved_outputs.items():
-                try:
-                    existing = target.stat()
-                except FileNotFoundError:
-                    continue
-                # Without an inode, only an exact in-place copy is known to be safe.
-                if not existing.st_ino:
-                    if target == Path(image_path).resolve():
-                        continue
-                elif (
-                    existing.st_dev,
-                    existing.st_ino,
-                ) not in sources or target.samefile(image_path):
-                    continue
-                raise ValueError(
-                    "Export would overwrite another source image or cannot "
-                    f"verify its identity: {target}."
-                )
+            _check_image_destinations(self.image_paths, resolved_outputs.__getitem__)
 
         os.makedirs(root_directory_path, exist_ok=True)
 

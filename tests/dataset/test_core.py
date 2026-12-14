@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock
 
 import numpy as np
@@ -1462,6 +1463,23 @@ class TestClassificationDatasetSplit:
 # ---------------------------------------------------------------------------
 
 
+def _can_create_hard_link() -> bool:
+    """Check whether the temporary filesystem allows hard links."""
+    with TemporaryDirectory() as directory:
+        target = Path(directory) / "target"
+        target.touch()
+        try:
+            (target.parent / "link").hardlink_to(target)
+        except OSError:
+            return False
+        return True
+
+
+_requires_hard_links = pytest.mark.skipif(
+    not _can_create_hard_link(), reason="Hard links unavailable"
+)
+
+
 def _hide_inode(monkeypatch: pytest.MonkeyPatch) -> None:
     """Simulate a filesystem that cannot identify files by inode."""
     stat = Path.stat
@@ -1615,6 +1633,7 @@ class TestClassificationDatasetExportCollisions:
         assert not (tmp_path / "fresh").exists()
         assert second.read_bytes() == b"second"
 
+    @_requires_hard_links
     @pytest.mark.parametrize("zero_inode", [False, True])
     def test_rejects_destination_linked_to_another_source(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zero_inode: bool
@@ -1641,6 +1660,50 @@ class TestClassificationDatasetExportCollisions:
 
         assert second.read_bytes() == b"second"
         assert not (output / second.name).exists()
+
+    @_requires_hard_links
+    def test_rejects_linked_destinations_across_classes(
+        self, tmp_path: Path, letters: ClassificationDataset
+    ) -> None:
+        """Two unrelated copies must not overwrite one shared destination file."""
+        letters.classes = ["cats", "dogs"]
+        target = tmp_path / "existing.png"
+        target.write_bytes(b"previous")
+        cats, dogs = tmp_path / "cats", tmp_path / "dogs"
+        cats.mkdir()
+        dogs.mkdir()
+        (cats / "upper.png").hardlink_to(target)
+        (dogs / "lower.png").hardlink_to(target)
+
+        with pytest.raises(ValueError, match="same destination"):
+            letters.as_folder_structure(str(tmp_path))
+
+        assert target.read_bytes() == b"previous"
+
+    def test_rejects_case_distinct_destination_without_inode(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Case-folding path equality cannot prove an exact in-place export."""
+        source = tmp_path / "cats" / "frame.png"
+        target = tmp_path / "CATS" / "frame.png"
+        source.parent.mkdir()
+        source.write_bytes(b"source")
+        target.parent.mkdir(exist_ok=True)
+        target.touch()
+        dataset = ClassificationDataset(
+            classes=["CATS"],
+            images=[str(source)],
+            annotations={str(source): Classifications(class_id=np.array([0]))},
+        )
+        _hide_inode(monkeypatch)
+        # Model a case-sensitive directory with Windows path equality.
+        monkeypatch.setattr(Path, "resolve", Path.absolute)
+        monkeypatch.setattr(
+            Path, "__eq__", lambda a, b: str(a).casefold() == str(b).casefold()
+        )
+
+        with pytest.raises(ValueError, match="source image"):
+            dataset.as_folder_structure(str(tmp_path))
 
     @pytest.mark.parametrize("second_name", ["image.png", "IMAGE.png"])
     @pytest.mark.parametrize("with_confidence", [False, True])

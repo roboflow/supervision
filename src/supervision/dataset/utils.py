@@ -699,12 +699,14 @@ def check_no_basename_collisions(
         seen[case_key] = (output_name, image_path)
 
 
-def _check_image_destinations(image_paths: list[str], directory: Path) -> None:
-    """Check existing image destinations before copying into a directory.
+def _check_image_destinations(
+    image_paths: list[str], destination: Callable[[str], Path]
+) -> None:
+    """Check all existing image destinations before copying any files.
 
     Args:
-        image_paths: Source files to copy by basename.
-        directory: Resolved output directory.
+        image_paths: Source files to copy.
+        destination: Map each source path to its output path.
 
     Raises:
         ValueError: If a destination link points to a missing file or through
@@ -725,16 +727,15 @@ def _check_image_destinations(image_paths: list[str], directory: Path) -> None:
         ...     output = Path(tmp, "out")
         ...     output.mkdir()
         ...     (output / first.name).hardlink_to(second)
-        ...     _check_image_destinations([str(first), str(second)], output)
+        ...     _check_image_destinations(
+        ...         [str(first), str(second)], lambda path: output / Path(path).name
+        ...     )
         Traceback (most recent call last):
         ...
         ValueError: Export would overwrite another source image: ...
 
         ```
     """
-    if not directory.exists():
-        return
-
     sources = {}
     for image_path in image_paths:
         source = Path(image_path).stat()
@@ -743,7 +744,7 @@ def _check_image_destinations(image_paths: list[str], directory: Path) -> None:
 
     destinations = set()
     for image_path, source_id in sources.items():
-        target = directory / Path(image_path).name
+        target = destination(image_path)
         try:
             existing = target.stat()
         except OSError as error:
@@ -763,9 +764,13 @@ def _check_image_destinations(image_paths: list[str], directory: Path) -> None:
 
         identity = (existing.st_dev, existing.st_ino)
         if not existing.st_ino:
-            if target.resolve() == Path(image_path).resolve():
+            # Windows path equality folds case even in case-sensitive directories.
+            if target.resolve().parts == Path(image_path).resolve().parts:
                 continue
-            raise ValueError(f"Cannot verify destination of source image: {target}.")
+            raise ValueError(
+                "Cannot verify whether export would overwrite another source image: "
+                f"{target}."
+            )
         if identity == source_id:
             # A copy onto its own source is a no-op, even via a hard link.
             continue
@@ -813,7 +818,12 @@ def save_dataset_images(
         output_kind="image",
     )
     directory = Path(images_directory_path)
-    _check_image_destinations(dataset.image_paths, directory.resolve())
+    resolved_directory = directory.resolve()
+    if resolved_directory.exists():
+        _check_image_destinations(
+            image_paths=dataset.image_paths,
+            destination=lambda path: resolved_directory / Path(path).name,
+        )
     directory.mkdir(parents=True, exist_ok=True)
     for image_path in tqdm(
         dataset.image_paths,
