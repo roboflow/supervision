@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import numpy.typing as npt
@@ -660,6 +661,33 @@ def _make_rectangle_detections(kind: str, rectangles: list[list[int]]) -> Detect
     return detections
 
 
+class TestMergeBoxRows:
+    """Check exceptional groups passed directly to the row assembler."""
+
+    def test_missing_confidence(self) -> None:
+        """Reject a multi-member group without scores."""
+        detections = Detections(
+            xyxy=np.array([[0.0, 0.0, 2.0, 2.0], [1.0, 0.0, 3.0, 2.0]])
+        )
+
+        with pytest.raises(ValueError, match="confidence must be given"):
+            core._merge_box_rows(detections, [[0, 1]])
+
+    def test_zero_area_keeps_winner_score(self) -> None:
+        """Preserve the winning confidence and precision when weights sum to zero."""
+        scores = np.array([0.9123456789, 0.7])
+        detections = Detections(
+            xyxy=np.array([[0.0, 0.0, 0.0, 2.0], [1.0, 0.0, 1.0, 2.0]]),
+            confidence=scores,
+        )
+
+        result = core._merge_box_rows(detections, [[0, 1]])
+
+        assert result.confidence is not None
+        assert result.confidence.dtype == scores.dtype
+        np.testing.assert_array_equal(result.confidence, scores[:1])
+
+
 class TestDetectionsWithNMM:
     """NMM-specific behaviour tests for `Detections.with_nmm`."""
 
@@ -695,6 +723,79 @@ class TestDetectionsWithNMM:
         result = detections.with_nmm()
 
         np.testing.assert_array_equal(result.xyxy, boxes)
+
+    @pytest.mark.parametrize(
+        ("has_mask", "row_calls"),
+        [pytest.param(False, 1, id="boxes"), pytest.param(True, 0, id="masks")],
+    )
+    def test_row_assembly_dispatch(self, has_mask: bool, row_calls: int) -> None:
+        """Use the row assembler only for eligible box groups."""
+        masks = np.ones((2, 4, 4), dtype=bool) if has_mask else None
+        detections = Detections(
+            xyxy=np.array([[0.0, 0.0, 3.0, 3.0], [0.0, 0.0, 3.0, 3.0]]),
+            confidence=np.array([0.9, 0.8]),
+            mask=masks,
+        )
+
+        with patch.object(core, "_merge_box_rows", wraps=core._merge_box_rows) as rows:
+            result = detections.with_nmm(class_agnostic=True)
+
+        assert rows.call_count == row_calls
+        assert len(result) == 1
+        assert (result.mask is not None) == has_mask
+
+    @pytest.mark.parametrize(
+        "offset",
+        [pytest.param(1, id="one-group"), pytest.param(50, id="separate-groups")],
+    )
+    def test_metadata_conflicts(self, offset: int) -> None:
+        """Preserve scalar NaN conflicts within and across groups."""
+        boxes = np.array([[0.0, 0.0, 10.0, 10.0], [offset, 0.0, offset + 10.0, 10.0]])
+        detections = Detections(
+            xyxy=boxes,
+            confidence=np.array([0.9, 0.8]),
+            metadata={"frame": float("nan")},
+        )
+
+        with pytest.raises(ValueError, match="Conflicting metadata for key: 'frame'"):
+            detections.with_nmm(class_agnostic=True)
+
+    @pytest.mark.parametrize(
+        "count", [pytest.param(2, id="merged-only"), pytest.param(3, id="mixed")]
+    )
+    def test_merge_winner_fields_and_precision(self, count: int) -> None:
+        """Preserve score promotion, row ownership, labels and embeddings."""
+        boxes = np.array(
+            [[0, 0, 10, 10], [0, 0, 12, 10], [20, 20, 30, 30]], dtype=np.float64
+        )
+        scores = np.array([0.6, 0.9, 0.3278912345678])
+        vectors = np.arange(6).reshape(3, 2)
+        detections = Detections(
+            xyxy=boxes[:count],
+            confidence=scores[:count],
+            class_id=np.arange(count),
+            tracker_id=np.arange(count) + 20,
+            data={"name": ["a", "b", "c"][:count], "vec": vectors[:count]},
+            metadata={"frame": 7},
+        )
+        expected_scores = np.array(
+            [np.float32((100 * 0.6 + 120 * 0.9) / 220), scores[2]][: count - 1],
+            dtype=np.float32 if count == 2 else np.float64,
+        )
+
+        actual = detections.with_nmm(class_agnostic=True)
+
+        assert actual.confidence is not None
+        assert actual.confidence.dtype == expected_scores.dtype
+        np.testing.assert_array_equal(actual.confidence, expected_scores)
+        np.testing.assert_array_equal(actual.xyxy, boxes[1:count])
+        np.testing.assert_array_equal(actual.tracker_id, np.arange(1, count) + 20)
+        np.testing.assert_array_equal(actual.class_id, np.arange(1, count))
+        assert actual.metadata == {"frame": 7}
+        assert actual.data["name"] == ["b", "c"][: count - 1]
+        np.testing.assert_array_equal(actual.data["vec"], vectors[1:count])
+        assert not np.shares_memory(actual.xyxy, boxes)
+        assert not np.shares_memory(actual.data["vec"], vectors)
 
     @pytest.mark.parametrize(
         "origin",
