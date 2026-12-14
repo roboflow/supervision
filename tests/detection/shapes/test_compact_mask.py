@@ -12,6 +12,7 @@ from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import (
     CompactMask,
     _coco_rle_counts_to_array,
+    _foreground_column_spans,
     _nearest_source_index,
     _resize_crop,
     _rle_area,
@@ -69,6 +70,28 @@ class TestRleHelpers:
     shapes (all-False, all-True, diagonal, L-shape, checkerboard, single-pixel, and
     empty), and that _rle_area matches np.sum on the original boolean array.
     """
+
+    @pytest.mark.parametrize(
+        ("options", "stop", "span"),
+        [
+            pytest.param({}, 12, 3, id="unbounded"),
+            pytest.param({"crop_width": 2}, 10, 2, id="clipped"),
+        ],
+    )
+    def test_foreground_column_spans(
+        self, options: dict[str, int], stop: int, span: int
+    ) -> None:
+        """Only an explicit crop width clips a run crossing the right edge."""
+        counts = np.array([3, 9], dtype=np.int32)
+
+        starts, stops, columns, spans = _foreground_column_spans(
+            rle=counts, crop_height=5, **options
+        )
+
+        np.testing.assert_array_equal(starts, [3])
+        np.testing.assert_array_equal(stops, [stop])
+        np.testing.assert_array_equal(columns, [0])
+        np.testing.assert_array_equal(spans, [span])
 
     @pytest.mark.parametrize(
         ("mask_2d", "description"),
