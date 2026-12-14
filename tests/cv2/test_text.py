@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 
-from supervision._cv2._text import _get_text_size, _put_text
+from supervision._cv2 import _text
+from supervision._cv2._text import _get_text_size, _label_frame, _put_text
 from supervision._cv2.constants import (
     _FONT_HERSHEY_COMPLEX,
     _FONT_HERSHEY_COMPLEX_SMALL,
@@ -45,6 +48,26 @@ LINE_BREAKS = [
 ]
 
 
+class _UnhashableThickness(int):
+    """Forbid hashing a value accepted by the uncached text path."""
+
+    def __hash__(self) -> int:
+        """Raise if code tries to use this value as a key."""
+        raise TypeError("not hashable")
+
+
+class _ClassEqualityMeta(type):
+    """Disallow equality checks between classes."""
+
+    def __eq__(self, other: object) -> bool:
+        """Fail if the cache guard compares classes by value."""
+        raise RuntimeError("unexpected type comparison")
+
+
+class _UncomparableLabel(str, metaclass=_ClassEqualityMeta):
+    """A string whose class does not support equality."""
+
+
 def _draw(text: str, org: tuple[int, int] = (10, 40)) -> np.ndarray:
     """Draw text in white on a black scene with the fallback and return the scene."""
     image = np.zeros((140, 120, 3), dtype=np.uint8)
@@ -54,6 +77,35 @@ def _draw(text: str, org: tuple[int, int] = (10, 40)) -> np.ndarray:
 
 class TestGetTextSize:
     """Text-metric contract of the Pillow fallback getTextSize."""
+
+    def test_reuses_measurement_within_frame(self) -> None:
+        """Return the same measured size for repeated text in a frame."""
+        expected = _get_text_size("person", 0, 0.8, 1)
+
+        with _label_frame():
+            first = _get_text_size("person", 0, 0.8, 1)
+            second = _get_text_size("person", 0, 0.8, 1)
+
+        assert first is second
+        assert first == expected
+
+    @pytest.mark.parametrize(
+        ("text", "thickness"),
+        [
+            pytest.param("person", _UnhashableThickness(1), id="unhashable-thickness"),
+            pytest.param(_UncomparableLabel("cat"), 1, id="string-subclass"),
+        ],
+    )
+    def test_measures_exotic_arguments_like_plain_ones(
+        self, text: str, thickness: int
+    ) -> None:
+        """Measure values the cache guard must neither hash nor compare by type."""
+        expected = _get_text_size(str(text), 0, 0.8, 1)
+
+        with _label_frame():
+            actual = _get_text_size(text, 0, 0.8, thickness)
+
+        assert actual == expected
 
     @pytest.mark.parametrize("font_face", FONT_FACES)
     @pytest.mark.parametrize("italic", [False, True])
@@ -437,3 +489,35 @@ with matplotlib.rc_context({"font.weight": "bold"}):
         )
 
         assert completed.returncode == 0, completed.stderr
+
+
+def test_repeated_text_respects_clip_color_and_frame_lifetime() -> None:
+    """Reuse a line within one call and render it again in the next frame."""
+    original = np.zeros((80, 120, 3), dtype=np.uint8)
+    expected = original.copy()
+    actual = original.copy()
+    points = [((-4, 30), (255, 0, 0)), ((85, 73), (0, 150, 30))]
+    for point, color in points:
+        _put_text(expected, "person", point, 0, 0.8, color)
+
+    with patch.object(_text, "_render_line", wraps=_text._render_line) as render:
+        with _label_frame():
+            for point, color in points:
+                _put_text(actual, "person", point, 0, 0.8, color)
+        with _label_frame():
+            _put_text(original, "person", points[0][0], 0, 0.8, points[0][1])
+
+    assert render.call_count == 2
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_put_line_skips_empty_glyphs() -> None:
+    """Leave the image unchanged for a line with no drawable pixels."""
+    image = np.zeros((40, 100, 3), dtype=np.uint8)
+    font = _text._load_font(0, 1.0)
+
+    with patch.object(_text, "_paint") as paint:
+        _text._put_line(image, " ", 10, 25, font, 0, (255, 255, 255))
+
+    paint.assert_not_called()
+    assert not image.any()

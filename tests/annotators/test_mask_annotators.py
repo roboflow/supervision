@@ -1,6 +1,5 @@
 """Tests for mask and polygon annotators, including BGRA/single-channel paths."""
 
-import tracemalloc
 from collections.abc import Callable
 from functools import partial
 from typing import Any, NoReturn
@@ -11,7 +10,9 @@ import numpy.typing as npt
 import pytest
 from PIL import Image
 
+import supervision._cv2._image as image_module
 from supervision import _cv2 as cv2
+from supervision.annotators import core
 from supervision.annotators.base import BaseAnnotator
 from supervision.annotators.core import (
     BackgroundOverlayAnnotator,
@@ -30,6 +31,7 @@ from supervision.annotators.core import (
     PolygonAnnotator,
     RoundBoxAnnotator,
     TriangleAnnotator,
+    _blend_sparse_masks,
     _paint_masks_by_area,
 )
 from supervision.annotators.utils import ColorLookup
@@ -38,7 +40,11 @@ from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.draw.color import Color, ColorPalette
 from supervision.image.ops import _composite_over_bgra, _opacity_alpha
-from tests.helpers import _create_detections, assert_image_mostly_same
+from tests.helpers import (
+    _create_detections,
+    assert_image_mostly_same,
+    peak_traced_bytes,
+)
 
 
 @pytest.mark.parametrize(
@@ -99,8 +105,64 @@ def _bgra_scene(kind: str) -> npt.NDArray[np.uint8]:
     return frame
 
 
+def _corner_masks() -> npt.NDArray[np.bool_]:
+    """Return two 200x300 masks filling 3x3 squares in opposite corners."""
+    masks = np.zeros((2, 200, 300), dtype=bool)
+    masks[0, :3, :3] = masks[1, -3:, -3:] = True
+    return masks
+
+
+def _expected_bgra(
+    scene: npt.NDArray[np.uint8],
+    overlay: npt.NDArray[np.uint8],
+    union: npt.NDArray[np.bool_],
+    opacity: float,
+) -> npt.NDArray[np.uint8]:
+    """Composite `overlay` over BGRA `scene` at `opacity` where `union` is set."""
+    alpha = _opacity_alpha(union.shape, opacity, where=union)
+    return _composite_over_bgra(scene, overlay, alpha)
+
+
+def _corner_pixel_frame() -> tuple[npt.NDArray[np.uint8], Detections]:
+    """Return a gray BGRA frame and two detections marking its opposite corners."""
+    frame = np.full((40, 40, 4), 200, dtype=np.uint8)
+    masks = np.zeros((2, 40, 40), dtype=bool)
+    masks[0, 0, 0] = True
+    masks[1, 39, 39] = True
+    detections = Detections(
+        xyxy=np.array([[0, 0, 0, 0], [39, 39, 39, 39]], dtype=float),
+        mask=masks,
+        class_id=np.array([0, 0]),
+    )
+    return frame, detections
+
+
 class TestMaskAnnotator:
     """Tests for MaskAnnotator class."""
+
+    @pytest.mark.parametrize(
+        "compact", [pytest.param(False, id="dense"), pytest.param(True, id="compact")]
+    )
+    def test_strided_bgr_paint(self, compact: bool) -> None:
+        """Draw a crop with holes while preserving the original row stride."""
+        scene = np.arange(54 * 86 * 3, dtype=np.uint8).reshape(54, 86, 3)
+        mask = np.zeros((54, 43), dtype=bool)
+        mask[3:42, 7:41] = True
+        mask[10:30, 13:31] = False
+        detections = Detections(
+            xyxy=np.array([[7, 3, 40, 41]]), mask=mask[None], class_id=np.array([0])
+        )
+        if compact:
+            detections = detections.to_compact_masks()
+        color = Color(r=123, g=230, b=255)
+        expected = scene.copy()
+        expected[:, ::2][mask] = color.as_bgr()
+        view = scene[:, ::2]
+
+        result = MaskAnnotator(color=color, opacity=1.0).annotate(view, detections)
+
+        assert result is view
+        np.testing.assert_array_equal(scene, expected)
 
     def test_annotate_with_single_mask(
         self, test_image: np.ndarray, test_mask: np.ndarray
@@ -114,6 +176,101 @@ class TestMaskAnnotator:
         )
         result = annotator.annotate(scene=test_image.copy(), detections=detections)
         assert_image_mostly_same(test_image, result, similarity_threshold=0.6)
+
+    @pytest.mark.parametrize("compact", [False, True])
+    @pytest.mark.parametrize("opacity", [0.0, 0.48, 0.5, 1.0])
+    def test_sparse_overlays_use_original_pixels(
+        self, compact: bool, opacity: float
+    ) -> None:
+        """Blend the top color once through a strided view with holes."""
+        height, width = 224, 371
+        data = np.random.default_rng(42).integers(
+            0, 256, size=(height, width * 2, 3), dtype=np.uint8
+        )
+        scene = data[:, ::2]
+        expected = data.copy()
+        painted = scene.copy()
+        masks = np.zeros((4, height, width), dtype=bool)
+        masks[0, :32, :38] = True
+        masks[1, -32:, -38:] = True
+        # The largest box has less foreground than mask 0, so it paints last.
+        masks[2, 3:39, 19:58] = True
+        masks[2, 5:36, 21:56] = False
+        boxes = np.array(
+            [[0, 0, 37, 31], [333, 192, 370, 223], [19, 3, 57, 38], [0, 0, 0, 0]]
+        )
+        detections = Detections(
+            xyxy=boxes,
+            mask=CompactMask.from_dense(masks, boxes, (height, width))
+            if compact
+            else masks,
+        )
+        palette = ColorPalette(colors=[Color.RED, Color.BLUE, Color.GREEN])
+        lookup = np.array([1, 0, 2, 1])
+        for i in [0, 1, 2]:
+            painted[masks[i]] = palette.by_idx(lookup[i]).as_bgr()
+        expected[:, ::2] = image_module._add_weighted(
+            painted, opacity, scene, 1 - opacity, 0
+        )
+
+        applied = _blend_sparse_masks(scene, detections, palette, lookup, opacity)
+
+        assert applied
+        np.testing.assert_array_equal(data, expected)
+
+    @pytest.mark.parametrize("compact", [False, True])
+    def test_sparse_annotation_preserves_backend_rounding(self, compact: bool) -> None:
+        """Use the active backend's rounding across the original mask union."""
+        image = np.random.default_rng(5).integers(0, 256, (221, 370, 3), dtype=np.uint8)
+        masks = np.zeros((2, 221, 370), dtype=bool)
+        masks[0, :12, :18] = True
+        masks[1, -19:, -9:] = True
+        boxes = np.array([[0, 0, 17, 11], [361, 202, 369, 220]])
+        detections = Detections(
+            xyxy=boxes,
+            mask=CompactMask.from_dense(masks, boxes, (221, 370)) if compact else masks,
+        )
+        painted = image.copy()
+        painted[masks.any(axis=0)] = Color.BLUE.as_bgr()
+        expected = cv2.addWeighted(painted, 0.3, image, 0.7, 0)
+        annotator = MaskAnnotator(
+            color=Color.BLUE, opacity=0.3, color_lookup=ColorLookup.INDEX
+        )
+
+        with patch.object(cv2, "addWeighted", wraps=cv2.addWeighted) as blend:
+            result = annotator.annotate(image, detections)
+
+        np.testing.assert_array_equal(result, expected)
+        assert blend.call_count == int(cv2._IS_CV2_AVAILABLE)
+
+    @pytest.mark.parametrize(
+        ("masks", "xyxy"),
+        [
+            pytest.param(
+                np.ma.array(_corner_masks()),
+                [[0, 0, 2, 2], [297, 197, 299, 199]],
+                id="custom-mask-array",
+            ),
+            pytest.param(
+                np.ones((2, 200, 300), dtype=bool),
+                [[0, 0, 299, 199]] * 2,
+                id="crowded-crops",
+            ),
+        ],
+    )
+    def test_masks_unfit_for_sparse_blend_leave_scene_to_general_path(
+        self, masks: npt.NDArray[np.bool_], xyxy: list[list[int]]
+    ) -> None:
+        """Array subclasses and crops filling the frame are left to the region path."""
+        scene = np.zeros((200, 300, 3), dtype=np.uint8)
+        detections = Detections(xyxy=np.array(xyxy), mask=masks)
+
+        applied = _blend_sparse_masks(
+            scene, detections, Color.RED, ColorLookup.INDEX, 1.0
+        )
+
+        assert not applied
+        np.testing.assert_array_equal(scene, 0)
 
     def test_annotate_uint8_mask_matches_bool_mask(
         self, test_image: np.ndarray, test_mask: np.ndarray
@@ -407,9 +564,8 @@ class TestMaskAnnotator:
         union = masks[0] | masks[1]
         overlay = np.zeros((62, 80, 3), dtype=np.uint8)
         overlay[union] = Color.RED.as_bgr()
-        alpha = _opacity_alpha(union.shape, opacity, where=union)
         expected = _bgra_scene(kind)
-        expected[:] = _composite_over_bgra(expected, overlay, alpha)
+        expected[:] = _expected_bgra(expected, overlay, union, opacity)
         scene = _bgra_scene(kind)
 
         # when
@@ -439,8 +595,7 @@ class TestMaskAnnotator:
         for index in np.argsort(-masks.sum(axis=(1, 2)), kind="stable"):
             overlay[masks[index]] = ColorPalette.DEFAULT.by_idx(index).as_bgr()
         union = masks[0] | masks[1] | masks[2]
-        alpha = _opacity_alpha(union.shape, 0.5, where=union)
-        expected = _composite_over_bgra(scene.copy(), overlay, alpha)
+        expected = _expected_bgra(scene, overlay, union, 0.5)
         stored: npt.NDArray[np.bool_] | CompactMask = masks
         if compact:
             stored = CompactMask.from_dense(masks, boxes.astype(float), (90, 160))
@@ -485,8 +640,9 @@ class TestMaskAnnotator:
             xyxy=np.array([[0.0, 0.0, 9.0, 9.0]]), mask=clipped, class_id=np.array([0])
         )
         scene = np.full((5, 5, 4), 100, dtype=np.uint8)
-        alpha = _opacity_alpha((5, 5), opacity, where=np.zeros((5, 5), dtype=bool))
-        expected = _composite_over_bgra(scene, np.zeros((5, 5, 3), np.uint8), alpha)
+        expected = _expected_bgra(
+            scene, np.zeros((5, 5, 3), np.uint8), np.zeros((5, 5), dtype=bool), opacity
+        )
         target = scene.copy()
         target.flags.writeable = writable
         annotator = MaskAnnotator(opacity=opacity)
@@ -527,15 +683,7 @@ class TestMaskAnnotator:
     def test_bgra_annotates_caller_view_in_place(self) -> None:
         """A flipped view of the caller's frame is returned and written through."""
         # given
-        frame = np.full((40, 40, 4), 200, dtype=np.uint8)
-        masks = np.zeros((2, 40, 40), dtype=bool)
-        masks[0, 0, 0] = True
-        masks[1, 39, 39] = True
-        detections = Detections(
-            xyxy=np.array([[0, 0, 0, 0], [39, 39, 39, 39]], dtype=float),
-            mask=masks,
-            class_id=np.array([0, 0]),
-        )
+        frame, detections = _corner_pixel_frame()
         view = frame[:, ::-1]
 
         # when
@@ -549,15 +697,7 @@ class TestMaskAnnotator:
     def test_bgra_read_only_view_raises_unchanged(self) -> None:
         """A read-only BGRA view raises and keeps its bytes."""
         # given
-        frame = np.full((40, 40, 4), 200, dtype=np.uint8)
-        masks = np.zeros((2, 40, 40), dtype=bool)
-        masks[0, 0, 0] = True
-        masks[1, 39, 39] = True
-        detections = Detections(
-            xyxy=np.array([[0, 0, 0, 0], [39, 39, 39, 39]], dtype=float),
-            mask=masks,
-            class_id=np.array([0, 0]),
-        )
+        frame, detections = _corner_pixel_frame()
         view = frame[:, ::-1]
         view.flags.writeable = False
 
@@ -581,18 +721,12 @@ class TestMaskAnnotator:
         annotator = MaskAnnotator()
 
         # when
-        if tracemalloc.is_tracing():
-            pytest.skip("tracemalloc is already tracing; its peak is the caller's")
-        tracemalloc.start()
-        before, _ = tracemalloc.get_traced_memory()
-        annotator.annotate(scene, detections)
-        _, peak = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
+        _, peak = peak_traced_bytes(lambda: annotator.annotate(scene, detections))
 
         # then
         # the BGRA copy of the region and its mask union take about 10 MiB; the
         # float temporaries of compositing the whole region took about 85 MiB more
-        assert peak - before < 20 * 2**20
+        assert peak < 20 * 2**20
 
 
 class TestPolygonAnnotator:
@@ -1259,6 +1393,37 @@ class TestBgraMaskAnnotatorsParity:
 
 class TestPaintMasksByArea:
     """Tests for the _paint_masks_by_area helper function."""
+
+    @pytest.mark.parametrize(
+        ("shape", "channel_copies"),
+        [
+            pytest.param((15, 17), 0, id="255-pixels"),
+            pytest.param((16, 16), 3, id="256-pixels"),
+        ],
+    )
+    def test_bgr_crop_threshold(
+        self, shape: tuple[int, int], channel_copies: int
+    ) -> None:
+        """Switch to per-channel copies at the crop threshold, including holes."""
+        height, width = shape
+        canvas = np.zeros((*shape, 3), dtype=np.uint8)
+        mask = np.ones(shape, dtype=bool)
+        mask[1:-1, 1:-1] = False
+        detections = Detections(
+            xyxy=np.array([[0, 0, width - 1, height - 1]]), mask=mask[None]
+        )
+        expected = canvas.copy()
+        expected[mask] = Color.RED.as_bgr()
+
+        with (
+            patch.object(core, "_paint_crop", wraps=core._paint_crop) as paint,
+            patch.object(np, "copyto", wraps=np.copyto) as copyto,
+        ):
+            _paint_masks_by_area(canvas, detections, Color.RED, ColorLookup.INDEX)
+
+        paint.assert_called_once()
+        assert copyto.call_count == channel_copies
+        np.testing.assert_array_equal(canvas, expected)
 
     def test_paint_masks_by_area_is_noop_without_masks(self) -> None:
         """_paint_masks_by_area is a no-op when detections carry no mask."""

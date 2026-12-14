@@ -1126,23 +1126,31 @@ def test_build_coco_class_index_mapping(
         assert result == expected_result
 
 
-@pytest.mark.parametrize("duplicate", ["image", "category"])
-def test_from_coco_rejects_ambiguous_ids(tmp_path: Path, duplicate: str) -> None:
+@pytest.mark.parametrize(
+    ("image_ids", "category_ids", "message"),
+    [
+        pytest.param((0, 0), (3, 7), "duplicate image ID 0", id="duplicate-image-id"),
+        pytest.param(
+            (0, 1), (3, 3), "duplicate category ID 3", id="duplicate-category-id"
+        ),
+    ],
+)
+def test_from_coco_rejects_ambiguous_ids(
+    tmp_path: Path,
+    image_ids: tuple[int, int],
+    category_ids: tuple[int, int],
+    message: str,
+) -> None:
     """Reject repeated IDs in image definitions or category definitions."""
     annotations_path = tmp_path / "annotations.json"
     data = {
         "images": [
-            {"id": 0, "file_name": "train.jpg", "width": 40, "height": 40},
-            {
-                "id": 0 if duplicate == "image" else 1,
-                "file_name": "valid.jpg",
-                "width": 40,
-                "height": 40,
-            },
+            {"id": image_ids[0], "file_name": "train.jpg", "width": 40, "height": 40},
+            {"id": image_ids[1], "file_name": "valid.jpg", "width": 40, "height": 40},
         ],
         "categories": [
-            {"id": 3, "name": "shark"},
-            {"id": 3 if duplicate == "category" else 7, "name": "seal"},
+            {"id": category_ids[0], "name": "shark"},
+            {"id": category_ids[1], "name": "seal"},
         ],
         "annotations": [
             {"id": 1, "image_id": 0, "category_id": 3, "bbox": [1, 2, 3, 4]}
@@ -1150,9 +1158,6 @@ def test_from_coco_rejects_ambiguous_ids(tmp_path: Path, duplicate: str) -> None
     }
     annotations_path.write_text(json.dumps(data), encoding="utf-8")
 
-    message = (
-        "duplicate image ID 0" if duplicate == "image" else "duplicate category ID 3"
-    )
     with pytest.raises(ValueError, match=message):
         DetectionDataset.from_coco(str(tmp_path), str(annotations_path))
 

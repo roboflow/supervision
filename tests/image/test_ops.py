@@ -17,6 +17,7 @@ from supervision import _cv2 as cv2
 from supervision._cv2._image import _resize
 from supervision.draw.color import Color
 from supervision.image.ops import (
+    _blend_colors_inside_mask,
     _clip_xyxy_to_size,
     _color_for_canvas,
     _composite_bands_over_bgra,
@@ -180,6 +181,47 @@ def test_true_bounds_slices_non_zero_pixels(
 def test_true_bounds_is_none_without_non_zero_pixels() -> None:
     """An empty mask has no box."""
     assert _true_bounds(np.zeros((4, 6), dtype=bool)) is None
+
+
+@pytest.mark.parametrize("opacity", [0.5, 1.0])
+@pytest.mark.parametrize(
+    "where",
+    [
+        pytest.param(np.ones((4, 6), dtype=bool), id="full-mask"),
+        pytest.param(np.indices((4, 6)).sum(axis=0) % 2 == 0, id="partial-mask"),
+        pytest.param(np.zeros((4, 6), dtype=bool), id="empty-mask"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("backing_shape", "layout"),
+    [
+        pytest.param((4, 6, 3), lambda array: array, id="contiguous"),
+        pytest.param((4, 6, 3), lambda array: array[::-1], id="flipped"),
+        pytest.param((4, 12, 3), lambda array: array[:, ::2], id="strided"),
+    ],
+)
+def test_blend_colors_inside_mask_writes_masked_pixels_through_scene_layout(
+    backing_shape: tuple[int, int, int],
+    layout: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]],
+    where: npt.NDArray[np.bool_],
+    opacity: float,
+) -> None:
+    """Only the masked pixels of the scene view change, and they change in its array."""
+    # Even values make the half-opacity blend exact, so it needs no rounding rule.
+    backing_values = (np.arange(np.prod(backing_shape)) % 100) * 2
+    backing = backing_values.astype(np.uint8).reshape(backing_shape)
+    scene = layout(backing)
+    color_values = (np.arange(scene.size) * 7 % 100) * 2
+    colors = color_values.astype(np.uint8).reshape(scene.shape)
+    blended = colors if opacity >= 1 else (scene // 2 + colors // 2)
+    expected_scene = np.where(where[..., np.newaxis], blended, scene).astype(np.uint8)
+    expected_backing = backing.copy()
+    layout(expected_backing)[...] = expected_scene
+
+    _blend_colors_inside_mask(scene, where, colors, opacity)
+
+    assert np.array_equal(scene, expected_scene)
+    assert np.array_equal(backing, expected_backing)
 
 
 def test_uint16_to_uint8_keeps_high_byte_across_full_range() -> None:

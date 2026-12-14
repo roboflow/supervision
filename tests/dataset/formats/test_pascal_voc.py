@@ -1,6 +1,6 @@
+import re
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
-from os import stat_result
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree.ElementTree import Element
@@ -495,6 +495,18 @@ class TestPascalVocAnnotationMatching:
 
         assert [len(d) for d in dataset.annotations.values()] == [0, 0]
 
+    @pytest.mark.parametrize("name", ["frame.xml", "FRAME.Xml"])
+    def test_matching_xml_directory_is_rejected(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        """A listed XML directory must not turn a labelled image into background."""
+        Image.new("RGB", (20, 20)).save(tmp_path / "frame.jpg")
+        entry = tmp_path / name
+        entry.mkdir()
+
+        with pytest.raises(ValueError, match=re.escape(str(entry))):
+            DetectionDataset.from_pascal_voc(str(tmp_path), str(tmp_path))
+
     def test_exact_match_without_directory_listing(self, tmp_path: Path) -> None:
         """Known annotations remain readable in a search-only directory."""
         labels = tmp_path / "labels"
@@ -530,11 +542,16 @@ class TestPascalVocAnnotationMatching:
         with pytest.raises(ValueError, match=r"(?i)Ambiguous Pascal VOC.*frame\.xml"):
             DetectionDataset.from_pascal_voc(str(tmp_path), str(tmp_path))
 
-    def test_exact_matches_take_precedence(self, tmp_path: Path) -> None:
-        """Distinct image and XML names can differ only in case."""
+    @pytest.fixture
+    def frame_sample(self, tmp_path: Path) -> None:
+        """Write `frame.png` and `frame.xml`; skip on case-insensitive filenames."""
         _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
         if (tmp_path / "FRAME.xml").exists():
             pytest.skip("Requires case-sensitive filenames")
+
+    @pytest.mark.usefixtures("frame_sample", "inodes_hidden")
+    def test_distinct_case_variants_keep_own_annotations(self, tmp_path: Path) -> None:
+        """Names differing only in case match exactly, with or without file IDs."""
         _write_voc_sample(tmp_path, tmp_path, "FRAME", ["dog"])
 
         classes, _, labels = load_pascal_voc_annotations(str(tmp_path), str(tmp_path))
@@ -543,35 +560,65 @@ class TestPascalVocAnnotationMatching:
         assert _class_ids(labels[str(tmp_path / "frame.png")]) == [0]
         assert _class_ids(labels[str(tmp_path / "FRAME.png")]) == [1]
 
+    @pytest.mark.usefixtures("hide_inodes")
     def test_distinct_files_without_inodes(self, tmp_path: Path) -> None:
         """An unavailable file ID is not evidence that two XML files are aliases."""
+        # List both spellings even on hosts that store only one case variant.
+        other = tmp_path / "other"
+        other.mkdir()
         _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
-        if (tmp_path / "FRAME.xml").exists():
-            pytest.skip("Requires case-sensitive filenames")
-        _write_voc_sample(tmp_path, tmp_path, "FRAME", ["dog"])
-        original_stat = Path.stat
+        _write_voc_sample(other, other, "FRAME", ["dog"])
+        Image.new("RGB", (20, 20)).save(tmp_path / "FRAME.jpg")
+        entries = [tmp_path / "frame.xml", other / "FRAME.xml"]
 
-        def stat_without_inode(
-            path: Path, *, follow_symlinks: bool = True
-        ) -> stat_result:
-            """Simulate a filesystem without usable inode numbers."""
-            result = original_stat(path, follow_symlinks=follow_symlinks)
-            return stat_result((result.st_mode, 0, *result[2:]))
-
-        with patch.object(Path, "stat", stat_without_inode):
+        with patch.object(Path, "iterdir", autospec=True, return_value=entries):
             classes, _, labels = load_pascal_voc_annotations(
                 str(tmp_path), str(tmp_path)
             )
 
         assert classes == ["cat", "dog"]
         assert _class_ids(labels[str(tmp_path / "frame.png")]) == [0]
-        assert _class_ids(labels[str(tmp_path / "FRAME.png")]) == [1]
+        assert _class_ids(labels[str(tmp_path / "FRAME.jpg")]) == [1]
 
+    @pytest.mark.usefixtures("hide_inodes")
+    @pytest.mark.parametrize(
+        ("listing_error", "targets"),
+        [
+            pytest.param(None, ("shared.xml", "shared.xml"), id="same-target"),
+            pytest.param(
+                PermissionError, ("first.xml", "second.xml"), id="listing-denied"
+            ),
+        ],
+    )
+    def test_ambiguous_files_without_inodes_are_rejected(
+        self,
+        tmp_path: Path,
+        listing_error: type[PermissionError] | None,
+        targets: tuple[str, str],
+    ) -> None:
+        """Without file IDs, exact matches need distinct targets and a listing."""
+        _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
+        Image.new("RGB", (20, 20)).save(tmp_path / "FRAME.jpg")
+        entries = [tmp_path / "frame.xml", tmp_path / "FRAME.xml"]
+        entries[1].write_text("<annotation/>")
+        resolved = [tmp_path / name for name in targets]
+
+        with (
+            patch.object(
+                Path,
+                "iterdir",
+                autospec=True,
+                return_value=entries,
+                side_effect=listing_error,
+            ),
+            patch.object(Path, "resolve", autospec=True, side_effect=resolved),
+            pytest.raises(ValueError, match="no unique match"),
+        ):
+            DetectionDataset.from_pascal_voc(str(tmp_path), str(tmp_path))
+
+    @pytest.mark.usefixtures("frame_sample")
     def test_multiple_xml_candidates_are_rejected(self, tmp_path: Path) -> None:
         """Two inexact XML matches must not be resolved by directory order."""
-        _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
-        if (tmp_path / "FRAME.xml").exists():
-            pytest.skip("Requires case-sensitive filenames")
         (tmp_path / "frame.png").rename(tmp_path / "Frame.png")
         (tmp_path / "FRAME.xml").write_text("<annotation/>")
 

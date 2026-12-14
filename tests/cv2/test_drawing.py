@@ -21,6 +21,8 @@ from supervision._cv2._drawing import (
     _line,
     _polylines,
     _rectangle,
+    _thick_edges,
+    _thick_polyline_mask,
 )
 
 cv2: Any
@@ -77,6 +79,43 @@ class TestFallbackThickLine:
         assert result is image
         np.testing.assert_array_equal(image, expected)
 
+    def test_masked_frame_exposes_only_the_stroke(self) -> None:
+        """Preserve masked-array assignment semantics on large outlines."""
+        image = np.ma.array(np.zeros((300, 500, 3), dtype=np.uint8), mask=True)
+        points = [np.array([[5, 5], [494, 5], [494, 294], [5, 294]])]
+
+        _polylines(image, points, True, (2, 147, 255), thickness=3)
+
+        assert not np.asarray(image.mask)[5, 5].any()
+        assert np.asarray(image.mask)[150, 250].all()
+        np.testing.assert_array_equal(image[5, 5], [2, 147, 255])
+
+    @pytest.mark.parametrize("closed", [True, False])
+    @pytest.mark.parametrize("thickness", [2, 5])
+    def test_large_outline_preserves_joints_and_empty_contours(
+        self, closed: bool, thickness: int
+    ) -> None:
+        """Match a shared raster with empty, repeated and single-point contours."""
+        vertices = [(0, 2), (481, 4), (481, 4), (499, 293), (0, 299)]
+        single = [(260, 145)]
+        paths = [np.empty((0, 2), dtype=np.int32), np.array(vertices), np.array(single)]
+        mask = np.zeros((300, 500), dtype=bool)
+        _thick_polyline_mask(mask, vertices, closed, thickness)
+        _thick_polyline_mask(mask, single, closed, thickness)
+        image = np.full((300, 500, 3), 9, dtype=np.uint8)
+        expected = image.copy()
+        expected[mask] = (2, 147, 255)
+
+        result = _polylines(image, paths, closed, (2, 147, 291), thickness)
+
+        assert result is image
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize("closed", [False, True])
+    def test_empty_contour_has_no_edges(self, closed: bool) -> None:
+        """An empty contour contributes no segments alongside nonempty ones."""
+        assert list(_thick_edges([], closed)) == []
+
     @requires_cv2
     @pytest.mark.parametrize(
         ("pt1", "pt2", "thickness"),
@@ -105,10 +144,15 @@ class TestFallbackThickLine:
     @requires_cv2
     @pytest.mark.parametrize("is_closed", [True, False])
     @pytest.mark.parametrize("thickness", [2, 3, 7])
-    def test_polylines_matches_opencv(self, is_closed: bool, thickness: int) -> None:
+    @pytest.mark.parametrize("scale", [1, 16])
+    def test_polylines_matches_opencv(
+        self, is_closed: bool, thickness: int, scale: int
+    ) -> None:
         """Join segments and cap open ends exactly as OpenCV's `PolyLine`."""
-        points = [np.array([[4, 5], [30, 8], [26, 33], [9, 24]], dtype=np.int32)]
-        actual = np.zeros((40, 40, 3), dtype=np.uint8)
+        points = [
+            np.array([[4, 5], [30, 8], [26, 33], [9, 24]], dtype=np.int32) * scale
+        ]
+        actual = np.zeros((40 * scale, 40 * scale, 3), dtype=np.uint8)
         expected = np.zeros_like(actual)
 
         _polylines(actual, points, is_closed, (1, 2, 3), thickness=thickness)
