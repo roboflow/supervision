@@ -15,6 +15,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 ## Unreleased
 
+- **Masks and key points**: `calculate_masks_centroids` computes `CompactMask` centroids from RLE intervals without decoding dense crops, reducing temporary memory for sparse masks. ([#3201](https://github.com/roboflow/supervision/pull/3201))
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 - **Annotators**: Fix pixel selection and bounds checks in `DepthMap.value_at` at scaled boundaries. ([#3290](https://github.com/roboflow/supervision/pull/3290))
