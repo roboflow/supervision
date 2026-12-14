@@ -297,6 +297,98 @@ class TestFromDenseToDense:
         np.testing.assert_array_equal(cm.to_dense(), masks)
 
 
+class TestFromCrops:
+    """Check crop placement, optional pixel reuse and input validation."""
+
+    @pytest.mark.parametrize("cache_crops", [False, True])
+    def test_from_crops(self, cache_crops: bool) -> None:
+        """Preserve overlap, input order, padding and non-contiguous crops."""
+        padded = np.array([[0, 0, 0], [0, 1, 1], [0, 0, 1]], dtype=bool)
+        crops = [padded[:, ::-1], np.ones((2, 4), dtype=bool)]
+        offsets = np.array([[1, 2], [0, 3]])
+        expected = np.zeros((2, 5, 4), dtype=bool)
+        expected[0, 2:, 1:] = crops[0]
+        expected[1, 3:] = crops[1]
+
+        masks = CompactMask.from_crops(
+            crops=crops, offsets=offsets, image_shape=(5, 4), cache_crops=cache_crops
+        )
+
+        np.testing.assert_array_equal(masks.to_dense(), expected)
+        np.testing.assert_array_equal(masks.offsets, offsets)
+        np.testing.assert_array_equal(masks.crop(0), crops[0])
+        np.testing.assert_array_equal(masks.crop(-1), crops[1])
+        np.testing.assert_array_equal(masks.area, [3, 8])
+        assert (masks._cached_crops is not None) == cache_crops
+
+    def test_cached_crop_owns_pixels(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Changing inputs or a returned crop cannot alter later reads."""
+        pixels = np.eye(3, dtype=bool)
+        offsets = np.array([[1, 1]], dtype=np.int32)
+        masks = CompactMask.from_crops([pixels], offsets, (4, 4), cache_crops=True)
+        pixels[:] = False
+        offsets[:] = 0
+        monkeypatch.setattr(
+            "supervision.detection.shapes.compact_mask._rle_counts_to_mask",
+            lambda *_: pytest.fail("decoded a cached crop"),
+        )
+        masks.crop(0)[:] = False
+
+        actual = masks.crop(0)
+
+        np.testing.assert_array_equal(actual, np.eye(3, dtype=bool))
+        np.testing.assert_array_equal(masks.offsets, [[1, 1]])
+
+    def test_noncanonical_bool_bytes(self) -> None:
+        """Adjacent nonzero bytes represent one continuous foreground run."""
+        pixels = np.array([[1, 255, 0]], dtype=np.uint8).view(bool)
+
+        masks = CompactMask.from_crops(
+            crops=[pixels],
+            offsets=np.array([[0, 0]]),
+            image_shape=(1, 3),
+            cache_crops=True,
+        )
+
+        np.testing.assert_array_equal(masks.area, [2])
+        np.testing.assert_array_equal(masks.to_dense()[0], masks.crop(0))
+
+    def test_from_crops_empty_batch(self) -> None:
+        """Preserve the image grid without any masks."""
+        offsets = np.empty((0, 2), dtype=np.int32)
+
+        masks = CompactMask.from_crops([], offsets, (3, 4))
+
+        assert masks.shape == (0, 3, 4)
+
+    @pytest.mark.parametrize(
+        ("pixels", "offsets"),
+        [
+            pytest.param(
+                np.eye(2, dtype=bool),
+                np.array([[0, 0]], dtype="timedelta64[D]"),
+                id="timedelta",
+            ),
+            pytest.param(np.ones((2, 2)), np.array([[0, 0]]), id="numeric"),
+            pytest.param(np.ones(3, bool), np.array([[0, 0]]), id="vector"),
+            pytest.param(np.ones((0, 3), bool), np.array([[0, 0]]), id="zero-height"),
+            pytest.param(np.eye(2, dtype=bool), np.array([0, 0]), id="missing-axis"),
+            pytest.param(np.eye(2, dtype=bool), np.array([[0.5, 0]]), id="fraction"),
+            pytest.param(np.eye(2, dtype=bool), np.array([[0, -1]]), id="negative"),
+            pytest.param(np.eye(2, dtype=bool), np.array([[0, 3]]), id="bottom"),
+            pytest.param(
+                np.eye(2, dtype=bool),
+                np.array([[2**64 - 1, 0]], dtype=np.uint64),
+                id="unsigned-overflow",
+            ),
+        ],
+    )
+    def test_from_crops_invalid(self, pixels: np.ndarray, offsets: np.ndarray) -> None:
+        """Reject invalid inputs before narrowing coordinates to int32."""
+        with pytest.raises(ValueError, match=r"[Cc]rop|offsets"):
+            CompactMask.from_crops([pixels], offsets, (4, 4))
+
+
 class TestFromCocoRle:
     """Tests for CompactMask.from_coco_rle."""
 
