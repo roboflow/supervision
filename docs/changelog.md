@@ -17,6 +17,12 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.Detections.with_nms` can process large batches of axis-aligned boxes in blocks to reduce temporary memory during suppression. ([#3287](https://github.com/roboflow/supervision/pull/3287))
+
+- **Masks and key points**: `sv.CompactMask.from_crops` builds masks from per-object boolean arrays and their positions. Pass `cache_crops=True` to reuse the pixels across repeated crop reads. ([#3284](https://github.com/roboflow/supervision/pull/3284))
+
+- **Masks and key points**: `sv.CompactMask.repack()` can tighten crops with few runs directly from those runs, avoiding a decoded pixel buffer. It raises `OverflowError` if tightening moves a crop origin outside the int32 range. ([#3283](https://github.com/roboflow/supervision/pull/3283))
+
 - **Video and utilities**: `sv.letterbox_image` and `sv.resize_image` can sample exact integer reductions of 8-bit images directly on the NumPy backend. Padding with identical byte values can use a scalar fill. ([#3281](https://github.com/roboflow/supervision/pull/3281))
 
 - **Annotators**: `sv.LabelAnnotator` can reuse measurements and small monochrome masks for repeated labels within a frame on the Pillow fallback. ([#3280](https://github.com/roboflow/supervision/pull/3280))
