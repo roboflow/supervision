@@ -5,6 +5,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Any, Literal, cast, overload
 
 import numpy as np
@@ -3712,6 +3713,33 @@ class Detections:
             self, class_agnostic, threshold, overlap_metric
         )
 
+        if (
+            type(self) is Detections
+            and self.mask is None
+            and type(self.metadata) is dict
+            and type(self.data) is dict
+            and ORIENTED_BOX_COORDINATES not in self.data
+            and NATIVE_OBB_DATA_FIELD not in self.data
+            and type(self.xyxy) is np.ndarray
+            and type(self.confidence) is np.ndarray
+            and self.xyxy.dtype in (np.float32, np.float64)
+            and self.confidence.dtype in (np.float32, np.float64)
+            and all(
+                type(a) is np.ndarray and a.dtype.isnative
+                for a in (self.class_id, self.tracker_id)
+                if a is not None
+            )
+            and all(
+                type(a) is list
+                or (type(a) is np.ndarray and a.ndim > 0 and a.dtype.isnative)
+                for a in self.data.values()
+            )
+            and np.isfinite(self.confidence).all()
+            and np.isfinite(self.xyxy).all()
+            and merge_groups
+        ):
+            return _merge_box_rows(self, merge_groups)
+
         result: list[Detections] = []
         for merge_group in merge_groups:
             group = [self.select(i) for i in merge_group]
@@ -4627,12 +4655,84 @@ def _merge_obb_corners(
     return cast(npt.NDArray[np.floating], merged.astype(output_dtype))
 
 
+def _merge_box_rows(detections: Detections, groups: list[list[int]]) -> Detections:
+    """Assemble ordinary floating-point box groups with one winner selection.
+
+    The greedy box kernel puts the highest-scoring member first, including ties.
+    Preserve the original confidence rounding for area-weighted groups.
+
+    Args:
+        detections: Axis-aligned boxes with finite scores and coordinates.
+        groups: Non-empty lists of member indices in greedy order.
+
+    Returns:
+        One row per group with the winner's data and the union of its boxes.
+
+    Raises:
+        ValueError: If a multi-member group has no confidence scores.
+
+    Example:
+        ```pycon
+        >>> boxes = np.array([[0., 0., 8., 8.], [1., 0., 9., 8.]])
+        >>> batch = Detections(xyxy=boxes, confidence=np.array([0.9, 0.7]))
+        >>> _merge_box_rows(batch, [[0, 1]]).xyxy.tolist()
+        [[0.0, 0.0, 9.0, 8.0]]
+
+        ```
+    """
+    winners = np.fromiter((group[0] for group in groups), dtype=np.intp)
+    result = detections.select(winners)
+    # Match the key iteration order of merge_data.
+    if len(result.data) > 1:
+        result.data = {key: result.data[key] for key in set(result.data.keys())}
+    if result.metadata:
+        # Repeated values need not compare equal (for example, scalar NaN).
+        # Preserve both levels of validation, within and between groups.
+        result.metadata = merge_metadata(
+            [
+                merge_metadata([result.metadata] * len(group))
+                if len(group) > 1
+                else result.metadata
+                for group in groups
+            ]
+        )
+    merged = np.fromiter((i for i, g in enumerate(groups) if len(g) > 1), dtype=np.intp)
+    if not len(merged):
+        return result
+    sizes = np.fromiter((len(groups[i]) for i in merged), dtype=np.intp)
+    indices = np.fromiter(chain.from_iterable(groups[i] for i in merged), dtype=np.intp)
+    ends = np.cumsum(sizes)
+    starts = ends - sizes
+    boxes = detections.xyxy[indices]
+    result.xyxy[merged, :2] = np.minimum.reduceat(boxes[:, :2], starts, axis=0)
+    result.xyxy[merged, 2:] = np.maximum.reduceat(boxes[:, 2:], starts, axis=0)
+    if detections.confidence is None or result.confidence is None:
+        raise ValueError("Detections confidence must be given for NMM to be executed.")
+    scores = detections.confidence[indices].astype(np.float64, copy=False)
+    corners = boxes.astype(np.float64, copy=False)
+    areas = (corners[:, 2] - corners[:, 0]) * (corners[:, 3] - corners[:, 1])
+    all_weighted = len(merged) == len(groups)
+    for pos, start, end in zip(merged, starts, ends):
+        weights = areas[start:end]
+        total = float(weights.sum())
+        if total > 0:
+            result.confidence[pos] = np.float32(
+                np.dot(weights, scores[start:end]) / total
+            )
+        else:
+            all_weighted = False
+    if all_weighted:
+        result.confidence = result.confidence.astype(np.float32, copy=False)
+    return result
+
+
 def _merge_detection_group(detections: list[Detections]) -> Detections:
     """Merge a group of single-object Detections into one merged detection.
 
-    Used internally by :meth:`~supervision.detection.core.Detections.with_nmm`
-    to combine each merge group into a single output detection. The
-    highest-confidence detection is the
+    :meth:`~supervision.detection.core.Detections.with_nmm` uses this fallback
+    for groups that cannot be assembled by
+    :func:`~supervision.detection.core._merge_box_rows`.
+    The highest-confidence detection is the
     "winner" whose class_id, tracker_id, and data fields are preserved. Native
     OBB groups retain that exact observed winner, including its front and
     confidence. Ordinary groups union their boxes and area-weight confidence.

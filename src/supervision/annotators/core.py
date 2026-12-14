@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw, ImageFont, features
 from scipy.interpolate import splev, splprep
 
 from supervision import _cv2 as cv2
+from supervision._cv2._text import _label_frame
 from supervision.annotators.base import BaseAnnotator
 from supervision.annotators.utils import (
     _DETECTION_COLOR_HELPER_DEPRECATION,
@@ -652,6 +653,37 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
     return color.as_rgb()
 
 
+def _paint_crop(
+    canvas: npt.NDArray[np.uint8],
+    mask: npt.NDArray[np.bool_],
+    color: tuple[int, ...],
+) -> None:
+    """Paint the foreground of a crop in place.
+
+    For three-channel crops of at least 256 pixels, copy each channel through
+    the mask to avoid allocating coordinate arrays. Other crops use indexing.
+
+    Args:
+        canvas: Image view to update in place.
+        mask: Boolean foreground inside the view.
+        color: Channel values in canvas order.
+
+    Example:
+        ```pycon
+        >>> image = np.zeros((1, 2, 3), dtype=np.uint8)
+        >>> _paint_crop(image, np.array([[True, False]]), (10, 20, 30))
+        >>> image.tolist()
+        [[[10, 20, 30], [0, 0, 0]]]
+
+        ```
+    """
+    if canvas.ndim == 3 and canvas.shape[2] == 3 and mask.size >= 256:
+        for channel, value in enumerate(np.asarray(color, dtype=canvas.dtype)):
+            np.copyto(canvas[..., channel], value, where=mask)
+    else:
+        canvas[mask] = color
+
+
 #: Most masks :class:`~supervision.annotators.core.HaloAnnotator` draws region by
 #: region; with more, it blurs the whole frame. The cap also bounds the Python
 #: loops in :func:`~supervision.annotators.core._halo_regions`.
@@ -871,7 +903,7 @@ def _paint_masks_by_area(
     Smaller masks are drawn on top of larger ones.
     :class:`~supervision.detection.shapes.compact_mask.CompactMask` detections are
     painted into their bounding-box crop only, avoiding a full `(H, W)` allocation per
-    mask; dense masks fall back to full-frame boolean indexing.
+    mask. Dense masks use their actual foreground bounds.
 
     Args:
         canvas: Image array painted in place: BGR of shape ``(H, W, 3)``, or
@@ -939,7 +971,7 @@ def _paint_masks_by_area(
                 canvas_y1 : canvas_y1 + paint_h,
                 canvas_x1 : canvas_x1 + paint_w,
             ]
-            canvas_slice[crop_slice] = pixel_value
+            _paint_crop(canvas_slice, crop_slice, pixel_value)
             if union is not None:
                 union[
                     canvas_y1 : canvas_y1 + paint_h,
@@ -960,7 +992,7 @@ def _paint_masks_by_area(
                 continue
             mx1, my1, mx2, my2 = bounds
             crop = mask[my1:my2, mx1:mx2]
-            canvas[my1:my2, mx1:mx2][crop] = pixel_value
+            _paint_crop(canvas[my1:my2, mx1:mx2], crop, pixel_value)
             if union is not None:
                 union[my1:my2, mx1:mx2] |= crop
     return union
@@ -2223,6 +2255,7 @@ class LabelAnnotator(_BaseLabelAnnotator):
         )
 
     @_ensure_cv2_image_for_numpy_writes
+    @_label_frame()
     def annotate(
         self,
         scene: ImageType,

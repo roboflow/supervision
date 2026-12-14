@@ -6,6 +6,7 @@ import numpy.typing as npt
 from supervision import _cv2 as cv2
 from supervision._cv2._components import _contains_holes
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.image.ops import _true_bounds
 
 
 def count_mask_pixels(masks: npt.NDArray[np.bool_]) -> npt.NDArray[np.int64]:
@@ -233,26 +234,36 @@ def calculate_masks_centroids(
 
         return cast(npt.NDArray[np.int_], centroids.astype(int))
 
-    _num_masks, height, width = masks.shape
-    total_pixels: npt.NDArray[np.int64] = count_mask_pixels(masks)
+    # Use the underlying pixels for ndarray subclasses such as masked arrays.
+    masks = np.asarray(masks)
+    n, height, width = masks.shape
+    if not n or not height or not width:
+        return np.zeros((n, 2), dtype=int)
+    # Boolean counts can be accumulated as integers. Keep fractional weights
+    # when callers supply numeric masks.
+    dtype = np.int64 if masks.dtype == np.bool_ else np.float64
+    if height * width <= 96 * 96:
+        # A single reduction per axis costs less than finding a crop per small mask.
+        counts = np.maximum(count_mask_pixels(masks), 1)
+        xs = masks.sum(axis=1, dtype=dtype) @ (np.arange(width) + 0.5)
+        ys = masks.sum(axis=2, dtype=dtype) @ (np.arange(height) + 0.5)
+        return np.column_stack((xs / counts, ys / counts)).astype(int)
 
-    # offset for 1-based indexing
-    vertical_indices, horizontal_indices = np.indices((height, width)) + 0.5
-    # avoid division by zero for empty masks
-    total_pixels[total_pixels == 0] = 1
-
-    def sum_over_mask(
-        indices: npt.NDArray[np.floating], axis: tuple[list[int], list[int]]
-    ) -> npt.NDArray[np.floating]:
-        return cast(npt.NDArray[np.floating], np.tensordot(masks, indices, axes=axis))
-
-    aggregation_axis: tuple[list[int], list[int]] = ([1, 2], [0, 1])
-    centroid_x = sum_over_mask(horizontal_indices, aggregation_axis) / total_pixels
-    centroid_y = sum_over_mask(vertical_indices, aggregation_axis) / total_pixels
-
-    return cast(
-        npt.NDArray[np.int_], np.column_stack((centroid_x, centroid_y)).astype(int)
-    )
+    centers = np.zeros((n, 2), dtype=np.float64)
+    for i, mask in enumerate(masks):
+        bounds = _true_bounds(mask)
+        if bounds is None:
+            continue
+        x, y, right, bottom = bounds
+        crop = mask[y:bottom, x:right]
+        total = int(np.count_nonzero(crop))
+        # The x moment only needs column totals and the y moment only row totals.
+        # Use the original pixel centers so an offset crop keeps frame coordinates.
+        columns = crop.sum(axis=0, dtype=dtype)
+        rows = crop.sum(axis=1, dtype=dtype)
+        centers[i, 0] = (columns @ (np.arange(len(columns)) + (x + 0.5))) / total
+        centers[i, 1] = (rows @ (np.arange(len(rows)) + (y + 0.5))) / total
+    return centers.astype(int)
 
 
 def contains_holes(mask: npt.NDArray[np.bool_]) -> bool:

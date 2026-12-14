@@ -46,6 +46,8 @@ Measured on an Apple M4 Max. Every executed benchmark check matched the dense pa
 | `with_offset`                  | 31.67 ms  | **0.02 ms**  | **1,623×** |
 | `sv.calculate_masks_centroids` | 335.90 ms | **33.39 ms** | **10×**    |
 
+The centroid measurements on this page predate the use of row and column sums for dense masks. The dense path now avoids frame-sized coordinate grids.
+
 Across the 54-scenario synthetic matrix (100–400 objects, 1080p to 8192×8192, 5–50% fill, 8–600 vertex outlines), stored mask buffers are **228× to 63,726× smaller** (theoretical buffer bytes). Every operation above is faster in every scenario where the dense baseline ran (dense IoU and NMS are skipped above 1 GB). At 8192×8192 with 200 objects, dense masks need **13.4 GB** and compact masks **211 KB**, `.area` is up to 4,332× faster, filtering up to 13,137× and merging up to 112,345× faster. In the 54 scenarios the worst case is still 8× for `.area`, 5× for filtering, 49× for merging and 15× for IoU and NMS.
 
 ### Real models, real frames
