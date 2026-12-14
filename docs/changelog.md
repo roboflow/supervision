@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.HeatMapAnnotator` on BGRA scenes composites 32 rows at a time, and only the heated pixels where they are sparse, instead of the whole region around all heat. Output is identical for plain arrays, and other scenes are unchanged. With 10 heated spots spread over a 4K BGRA frame, a call takes about 32 ms instead of 197 ms and peak memory falls from about 359 MiB to 71 MiB; with the whole frame heated it takes about 255 ms instead of 459 ms.
+- **Annotators**: `sv.HeatMapAnnotator` on BGRA scenes composites 32 rows at a time, and only the heated pixels where they are sparse, instead of the whole region around all heat. Output is identical. With 10 heated spots spread over a 4K BGRA frame, a call takes about 28 ms instead of 193 ms and peak memory falls from about 359 MiB to 71 MiB; with the whole frame heated it takes about 183 ms instead of 470 ms.
 
 - **Detections**: New `Detections.complement(resolution_wh)` returns one detection whose mask is every pixel the others do not cover, so you can apply `sv.MaskAnnotator` to the background of a frame, for example to dim or tint everything outside your objects. ([#3257](https://github.com/roboflow/supervision/pull/3257))
 
