@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tracemalloc
 from collections.abc import Callable
 from functools import partial
 from inspect import unwrap
@@ -1452,6 +1453,33 @@ class TestCompositeBandsOverBgra:
         _composite_bands_over_bgra(scene, overlay, mask, alpha)
 
         np.testing.assert_array_equal(memory, expected_memory)
+
+    def test_dense_single_pass_does_not_index_every_pixel(self) -> None:
+        """A fully covered float64 composite allocates no coordinate arrays."""
+        scene = np.full((300, 400, 4), 200, dtype=np.uint8)
+        overlay = np.zeros((300, 400, 3), dtype=np.uint8)
+        mask = np.ones((300, 400), dtype=bool)
+        alpha = np.full((1, 1, 1), 0.5, dtype=np.float64)
+
+        def composite_once() -> None:
+            pixels, colors = scene[mask][:, None], overlay[mask][:, None]
+            scene[mask] = _composite_over_bgra(pixels, colors, alpha)[:, 0]
+
+        peaks = []
+        for composite in (
+            composite_once,
+            partial(_composite_bands_over_bgra, scene, overlay, mask, alpha),
+        ):
+            composite()
+            tracemalloc.start()
+            try:
+                composite()
+                peaks.append(tracemalloc.get_traced_memory()[1])
+            finally:
+                tracemalloc.stop()
+
+        # Coordinates would take 16 bytes per pixel.
+        assert peaks[1] < peaks[0] + 8 * mask.size
 
     def test_float64_alpha_rounds_like_the_whole_scene(self) -> None:
         """OpenCV rounds a lone pixel's float64 ties unlike those in larger arrays."""
