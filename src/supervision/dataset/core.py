@@ -225,8 +225,15 @@ def _in_memory_images_equal(
     Returns:
         `True` if both hold the same paths with equal pixels, `False` otherwise.
     """
-    return images_a.keys() == images_b.keys() and all(
-        np.array_equal(image, images_b[path]) for path, image in images_a.items()
+    # Equal when both hold the same image paths and every path's pixels match.
+    return (
+        # The same set of paths, so each lookup in `images_b` below finds a pair.
+        images_a.keys() == images_b.keys()
+        # Pixels compared one pair at a time, so images of different shapes in
+        # one dataset do not need to stack into a single array.
+        and all(
+            np.array_equal(image, images_b[path]) for path, image in images_a.items()
+        )
     )
 
 
@@ -290,8 +297,13 @@ def _prepare_yolo_export(
         ids = annotation.class_id
         if ids is None:
             continue
-        if not np.issubdtype(ids.dtype, np.integer) or np.any(
-            (ids < 0) | (ids >= len(source_ids))
+        # Reject class ids with no matching entry in the source id list, which the
+        # export translates them through.
+        if (
+            # Whole-number ids only, because each one is a position in that list.
+            not np.issubdtype(ids.dtype, np.integer)
+            # A negative id or one past the end of the list has no source id.
+            or np.any((ids < 0) | (ids >= len(source_ids)))
         ):
             raise ValueError(f"Invalid class ids for YOLO export in '{image_path}'.")
     export_dataset = copy(dataset)
@@ -1179,7 +1191,10 @@ class DetectionDataset(BaseDataset):
         elif data_yaml_path is not None:
             export_dataset = copy(self)
             export_dataset._yolo_normalized_export = True
+        # Warn when OBB export is combined with polygon-shaping options, which it
+        # ignores because OBB annotations write corner coordinates directly.
         if is_obb and (
+            # Any polygon filtering or simplification option moved off its default.
             min_image_area_percentage != 0.0
             or max_image_area_percentage != 1.0
             or approximation_percentage != 0.0
@@ -1963,12 +1978,19 @@ class KeyPointsDataset(BaseDataset):
         """
         if not isinstance(other, KeyPointsDataset):
             return False
+        # Equal only when the label set, the keypoint layout and every image's key
+        # points all match; image pixels are never compared.
         return (
+            # The same classes and the same images in the same order.
             self.classes == other.classes
             and self.image_paths == other.image_paths
+            # The same skeleton layout: points per skeleton, values per point and
+            # the left-right swap table.
             and self.keypoint_count == other.keypoint_count
             and self.value_dim == other.value_dim
             and self.flip_idx == other.flip_idx
+            # Last because it compares the arrays of every image one by one, while
+            # the checks above are cheap.
             and self.annotations == other.annotations
         )
 
@@ -2537,10 +2559,16 @@ class ClassificationDataset(BaseDataset):
         resolved_root = root_directory.resolve()
         class_directories = []
         for class_name in self.classes:
+            # Reject a class name that is not exactly one directory name, because it
+            # becomes a folder directly under the output root.
             if (
+                # Empty, or a dot name that points at the root or its parent.
                 not class_name
                 or class_name in {".", ".."}
+                # A path separator on this platform.
                 or Path(class_name).name != class_name
+                # A Windows separator or drive prefix, which a POSIX run would
+                # otherwise accept as part of one name.
                 or PureWindowsPath(class_name).name != class_name
             ):
                 raise ValueError(
@@ -2614,10 +2642,14 @@ class ClassificationDataset(BaseDataset):
             # Compare exact components: Windows path equality folds case even
             # when the directory supports distinct names such as A and a.
             classes = set(self.classes)
+            # Class directories that exist under their own exact name.
             names = {
                 entry.name
                 for entry in root_directory.iterdir()
+                # An entry named like a class, checked first as it is cheap.
                 if entry.name in classes
+                # Not a link or case alias of another directory, which would
+                # otherwise count one real folder for two classes.
                 and entry.resolve().parts == (resolved_root / entry.name).parts
             }
             if len(names) != len(self.classes):

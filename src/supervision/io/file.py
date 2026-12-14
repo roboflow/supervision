@@ -226,7 +226,11 @@ def _keeps_key_tag(key: Any) -> bool:
 
         ```
     """
+    # A tuple key keeps its tag so it loads back hashable; a NumPy NaN key keeps it
+    # so distinct NaN keys do not collapse into one.
     return isinstance(key, tuple) or (
+        # A NumPy floating-point NaN. The type check comes first, so `np.isnan` only
+        # sees NumPy floats.
         isinstance(key, np.floating) and bool(np.isnan(key))
     )
 
@@ -289,11 +293,20 @@ class _NumpyYamlDumper(yaml.Dumper):
         # A plain list cannot hold a mask, the shape of an empty array with more
         # than one dimension or a cycle of object arrays, so those arrays keep the
         # tag PyYAML writes for them.
+        # Whether the array is written as a plain list: only arrays with a plain YAML
+        # form and nothing a list would lose.
         if (
+            # A NumPy array whose dtype kind has a plain YAML form; other kinds keep
+            # their tag, which preserves the dtype.
             isinstance(data, np.ndarray)
             and data.dtype.kind in _PLAIN_YAML_ARRAY_KINDS
+            # A masked array keeps its tag because a plain list cannot hold the mask.
             and not isinstance(data, np.ma.MaskedArray)
+            # An empty array with more than one dimension keeps its tag because a
+            # plain list cannot hold its shape.
             and not (data.size == 0 and data.ndim > 1)
+            # An object array that holds itself keeps its tag, because as lists the
+            # cycle would never end. This walks the nested arrays, so it runs last.
             and not _holds_itself(data)
         ):
             if data.dtype.kind == "O" and data.ndim > 0:
@@ -392,9 +405,13 @@ class _NumpyYamlDumper(yaml.Dumper):
         See :func:`~supervision.io.file._keeps_key_tag` for the keys that keep their
         tag.
         """
+        # Use PyYAML's own mapping representation unless some key must keep its tag.
         if (
+            # Tagged data is represented natively end to end, with no key handling.
             self._representing_tagged
+            # Not a mapping with `items()`, which the pairs below are read from.
             or not hasattr(mapping, "items")
+            # No key needs its tag kept. This scans every key, so it runs last.
             or not any(_keeps_key_tag(key) for key in mapping)
         ):
             return super().represent_mapping(tag, mapping, flow_style)

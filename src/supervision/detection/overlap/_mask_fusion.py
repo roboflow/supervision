@@ -466,9 +466,16 @@ def _fuse_single_class_masks(
     smallest_coordinate = np.min(coordinates, where=coordinates > 0, initial=np.inf)
     # The offset sum can overflow or lose a weight before multiplication.
     # Use the same conservative range guard as axis-aligned box fusion.
+    # When true, the fused boxes are computed with exact fractions at the end
+    # instead of the running float offsets.
     exact_boxes = bool(
+        # Coordinates so large that summing every offset could overflow.
         np.max(coordinates) > limits.max / (2 * count)
+        # A nonzero coordinate at or near the subnormal range of float64.
         or smallest_coordinate <= 2 * limits.tiny
+        # Confidence weights: a score near the subnormal range, relative to the
+        # largest, or one that underflowed to zero when its source factor
+        # applied, would drop out of the weighted mean.
         or (
             not uniform
             and (
@@ -476,6 +483,7 @@ def _fuse_single_class_masks(
                 or weight_underflowed
             )
         )
+        # Uniform weights: only a near-subnormal source factor can underflow.
         or (
             uniform
             and source_factors is not None
@@ -681,7 +689,10 @@ def _mask_weighted_fusion_clusters(
             f"box_weights must be 'confidence' or 'uniform', got {box_weights!r}."
         )
     count = len(boxes)
+    # Reject masks that are not one `(H, W)` mask per box.
     if len(masks) != count or (
+        # A dense array must be `(n, H, W)`. A `CompactMask` is skipped because it has
+        # no `ndim`, so `np.ndim` would decode every mask into a dense array.
         not isinstance(masks, CompactMask) and np.ndim(masks) != 3
     ):
         raise ValueError(

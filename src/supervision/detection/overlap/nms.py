@@ -112,6 +112,10 @@ _KEEP_INDICES_NOTE = (
 
 _CLASSLESS_ARRAY_NOTE = "For five-column predictions, pass class_agnostic=True."
 
+#: Largest absolute float64 coordinate for which the sum of two box areas stays
+#: finite: two areas are bounded by eight times the largest coordinate squared.
+_MAX_AREA_SUM_COORDINATE = np.sqrt(np.finfo(np.float64).max / 8)
+
 
 def _array_kernel_deprecation(replacement: str, note: str = "") -> str:
     """Build the warning template of a deprecated array-level kernel.
@@ -479,16 +483,29 @@ def _box_non_max_suppression_from_arrays(
     block_size = 64
     # Skipping comparisons must not hide a floating-point exception for a
     # discarded pair. Large coordinates can overflow even the sum of two areas.
+    # Take the blocked path, which drops suppressed rows before comparing them, only
+    # when that cannot hide a floating-point error; every other input compares all
+    # pairs through the dense or the block loop below.
     if (
+        # Exact NumPy arrays; subclasses such as masked arrays keep the original
+        # dispatch below.
         type(sorted_boxes) is np.ndarray
         and type(sorted_categories) is np.ndarray
+        # More rows than one block; up to one block the dense overlap matrix is used.
         and rows > block_size
+        # Underflow is ignored, so skipping a pair cannot hide an underflow error
+        # that the full comparison would raise.
         and np.geterr()["under"] == "ignore"
+        # Signed, unsigned or float coordinates; any other dtype takes the loops
+        # below.
         and sorted_boxes.dtype.kind in "iuf"
+        # The sum of two box areas stays finite in float64. Integer and narrower
+        # float coordinates are always far below the overflow range, so only
+        # float64 coordinates need the size check.
         and (
             sorted_boxes.dtype.kind != "f"
             or sorted_boxes.itemsize < 8
-            or np.all(np.abs(sorted_boxes) <= np.sqrt(np.finfo(np.float64).max / 8))
+            or np.all(np.abs(sorted_boxes) <= _MAX_AREA_SUM_COORDINATE)
         )
     ):
         keep = _suppress_box_blocks(
@@ -1002,14 +1019,18 @@ def _group_overlapping_box_arrays(
     max_rows = 32 if np.geterr()["under"] == "ignore" else 1
     # A speculative self-comparison can overflow even when all distinct pairs
     # fit. Two box areas are bounded by eight times the largest coordinate squared.
+    # Compare one winner at a time, with no speculative batch, when the coordinates
+    # are large enough for that overflow.
     if (
+        # More than two boxes; with two the block is already a single row, so
+        # batching changes nothing.
         len(order) > 2
+        # Float or complex coordinates at least 8 bytes wide; narrower floats and
+        # integers are far below the overflow range.
         and boxes.dtype.kind in ("f", "c")
         and boxes.itemsize >= 8
         # Match the real coordinates used by box_iou_batch after its float64 cast.
-        and np.any(
-            np.abs(np.asarray(boxes).real) > np.sqrt(np.finfo(np.float64).max / 8)
-        )
+        and np.any(np.abs(np.asarray(boxes).real) > _MAX_AREA_SUM_COORDINATE)
     ):
         max_rows = 1
     # Try one winner before batching a large set of possible duplicates.

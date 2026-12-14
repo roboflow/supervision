@@ -356,6 +356,7 @@ def detections_to_tensor(
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
         obb = detections.data.get(ORIENTED_BOX_COORDINATES)
         if obb is None:
+            # Rows without corners cannot be scored; an empty input has none to miss.
             if len(detections) > 0:
                 raise ValueError(
                     "ORIENTED_BOUNDING_BOXES requested, but "
@@ -367,6 +368,8 @@ def detections_to_tensor(
             # Normalize (N, 4, 2) → (N, 8) as produced by from_ultralytics.
             if obb_arr.ndim == 3 and obb_arr.shape[1:] == (4, 2):
                 obb_arr = obb_arr.reshape(-1, 8)
+            # The corners are not eight coordinates per detection, so the rows
+            # cannot be matched to the detections.
             if obb_arr.size != len(detections) * 8:
                 raise ValueError(
                     f"Expected {ORIENTED_BOX_COORDINATES} to contain "
@@ -407,6 +410,9 @@ def _validate_input_tensors(
             f"targets ({len(targets)}) must be equal."
         )
     if len(predictions) > 0:
+        # Reject a first prediction or first target entry that is not an array. Only
+        # the first entries are checked, and the column checks below read `shape`
+        # from them.
         if not isinstance(predictions[0], np.ndarray) or not isinstance(
             targets[0], np.ndarray
         ):
@@ -904,9 +910,15 @@ class ConfusionMatrix:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, ConfusionMatrix):
             return NotImplemented
+        # Equal when the matrix, the classes and both thresholds agree. `metric_target`
+        # is left out on purpose, as the class docstring says.
         return (
+            # `np.array_equal` gives one bool for the whole matrix, where `==` would
+            # give an array.
             np.array_equal(self.matrix, other.matrix)
+            # The same counts under other class names mean something else.
             and self.classes == other.classes
+            # Counts taken at other thresholds are a different result.
             and self.conf_threshold == other.conf_threshold
             and self.iou_threshold == other.iou_threshold
         )
@@ -1403,6 +1415,8 @@ class ConfusionMatrix:
 
                 if Path(image_filename).suffix == "":
                     # Reserve original filenames even when the JPEG comes later.
+                    # Built on the first image without an extension, so a run whose
+                    # images all have one never reads the dataset's paths.
                     if original_names is None:
                         original_names = {Path(p).name for p in dataset.image_paths}
                     stem = image_filename

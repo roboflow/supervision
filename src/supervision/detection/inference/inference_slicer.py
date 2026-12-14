@@ -60,8 +60,13 @@ def _is_windowed_raster(image: object) -> TypeGuard[WindowedRasterDataset]:
     Avoids importing rasterio so it remains an optional dependency. numpy arrays and PIL
     images do not expose this combination of attributes.
     """
+    # Decide whether the image is a windowed raster dataset instead of an in-memory
+    # image, which takes the whole-array crop path.
     return (
+        # The windowed `read` that fetches one tile without loading the whole image.
         callable(getattr(image, "read", None))
+        # Georeferencing and pixel size: a PIL image has a width and height but no
+        # CRS, and a NumPy array has none of them.
         and hasattr(image, "crs")
         and hasattr(image, "width")
         and hasattr(image, "height")
@@ -72,11 +77,14 @@ def _differing_class_names(first: object, second: object) -> list[str]:
     """List classes whose frozen heading differs or appears in only one map."""
     if not isinstance(first, dict) or not isinstance(second, dict):
         return []
+    # Keep each class named in either map unless both maps hold the same heading.
     return sorted(
         str(name)
         for name in first.keys() | second.keys()
+        # The class appears in only one map: a heading added or removed.
         if name not in first
         or name not in second
+        # Both maps name it, so indexing is safe; keep it when the headings differ.
         or not metadata_values_equal(first[name], second[name])
     )
 
@@ -500,17 +508,7 @@ class InferenceSlicer:
                 if obb_detected or any(len(det) > 0 for det in batch_results):
                     break
             if obb_detected and self.thread_workers > 1:
-                with self._obb_thread_workers_lock:
-                    if not self._obb_thread_workers_warned:
-                        self._obb_thread_workers_warned = True
-                        warnings.warn(
-                            "InferenceSlicer detected oriented bounding boxes while "
-                            "`thread_workers > 1`. Remaining batches will be processed "
-                            "sequentially because many OBB inference backends are not "
-                            "thread-safe and can crash when shared across threads.",
-                            category=SupervisionWarnings,
-                            stacklevel=2,
-                        )
+                self._warn_obb_thread_workers("batches")
             if self.thread_workers == 1 or obb_detected:
                 for offset_batch in remaining_batches:
                     detections_list.extend(
@@ -555,17 +553,7 @@ class InferenceSlicer:
 
         if should_run_sequentially:
             if self.thread_workers > 1 and obb_detected:
-                with self._obb_thread_workers_lock:
-                    if not self._obb_thread_workers_warned:
-                        self._obb_thread_workers_warned = True
-                        warnings.warn(
-                            "InferenceSlicer detected oriented bounding boxes while "
-                            "`thread_workers > 1`. Remaining slices will be processed "
-                            "sequentially because many OBB inference backends are not "
-                            "thread-safe and can crash when shared across threads.",
-                            category=SupervisionWarnings,
-                            stacklevel=2,
-                        )
+                self._warn_obb_thread_workers("slices")
             for offset in remaining_offsets:
                 detections_list.append(self._run_callback(image, offset))
         else:
@@ -657,9 +645,15 @@ class InferenceSlicer:
             for d in detections_list:
                 d.tracker_id = None
 
+        # When every slice is an empty native OBB result, keep them as the metadata
+        # slices so their native marker and class headings reach the merged result.
         if (
+            # Every slice is empty, and there is at least one, so the `all` below is
+            # not vacuously true on an empty list.
             not metadata_slices
             and detections_list
+            # Each empty slice is a native OBB negative, whose metadata the merge
+            # still needs.
             and all(
                 d.metadata.get(NATIVE_OBB_DATA_FIELD) is True for d in detections_list
             )
@@ -764,6 +758,64 @@ class InferenceSlicer:
         )
         return merged
 
+    def _warn_obb_thread_workers(self, unit: str) -> None:
+        """Warn once per slicer that oriented boxes force sequential processing.
+
+        Args:
+            unit: What the remaining work is split into, `"slices"` or `"batches"`.
+        """
+        with self._obb_thread_workers_lock:
+            # Warn once per slicer; the flag is read and set under the lock so
+            # threads reaching this point together cannot warn twice.
+            if not self._obb_thread_workers_warned:
+                self._obb_thread_workers_warned = True
+                warnings.warn(
+                    "InferenceSlicer detected oriented bounding boxes while "
+                    f"`thread_workers > 1`. Remaining {unit} will be processed "
+                    "sequentially because many OBB inference backends are not "
+                    "thread-safe and can crash when shared across threads.",
+                    category=SupervisionWarnings,
+                    # Point at the caller of `InferenceSlicer.__call__`.
+                    stacklevel=3,
+                )
+
+    def _warn_if_out_of_slice(
+        self, detections: Detections, offset: npt.NDArray[Any]
+    ) -> None:
+        """Warn once per slicer when a callback returns boxes outside its slice.
+
+        Callers skip this call when the warning was already emitted or the slice has
+        no detections, so the lock is taken only while a warning is still possible.
+
+        Args:
+            detections: Callback output in slice coordinates.
+            offset: Slice coordinates `(x_min, y_min, x_max, y_max)`.
+        """
+        with self._out_of_slice_bounds_lock:
+            # Re-check under the lock to ensure correctness with multiple threads.
+            if self._out_of_slice_bounds_warned or len(detections) == 0:
+                return
+            slice_width = offset[2] - offset[0]
+            slice_height = offset[3] - offset[1]
+            x_exceeds = np.any(detections.xyxy[:, [0, 2]] > slice_width)
+            y_exceeds = np.any(detections.xyxy[:, [1, 3]] > slice_height)
+            x_negative = np.any(detections.xyxy[:, [0, 2]] < 0)
+            y_negative = np.any(detections.xyxy[:, [1, 3]] < 0)
+            # Some coordinate lies past the slice's width or height or below zero:
+            # warn once that the callback may not use the slice.
+            if x_exceeds or y_exceeds or x_negative or y_negative:
+                self._out_of_slice_bounds_warned = True
+                warnings.warn(
+                    "Detections returned by the callback have coordinates outside "
+                    "the slice bounds. This may be caused by the callback running "
+                    "inference on the full image instead of the provided image "
+                    "slice. Ensure your callback uses the input slice for "
+                    "inference, not the original full-resolution image.",
+                    category=SupervisionWarnings,
+                    # Point at the caller of the callback runner, as before.
+                    stacklevel=3,
+                )
+
     def _run_callback(
         self, image: ImageType | WindowedRasterDataset, offset: npt.NDArray[Any]
     ) -> Detections:
@@ -794,9 +846,13 @@ class InferenceSlicer:
 
         detections = self.callback(image_slice)
 
+        # Compact a dense mask the callback returned, when compact output is requested.
         if (
+            # The flag gates the whole conversion; without it the callback's masks
+            # pass through as returned.
             self.compact_masks
-            and detections.mask is not None
+            # The callback returned a dense NumPy mask; a `CompactMask` is already
+            # compact and a missing mask has nothing to convert.
             and isinstance(detections.mask, np.ndarray)
         ):
             slice_w, slice_h = get_image_resolution_wh(image_slice)
@@ -815,26 +871,7 @@ class InferenceSlicer:
         )
 
         if needs_warning_check:
-            with self._out_of_slice_bounds_lock:
-                # Re-check under the lock to ensure correctness with multiple threads.
-                if not self._out_of_slice_bounds_warned and len(detections) > 0:
-                    slice_width = offset[2] - offset[0]
-                    slice_height = offset[3] - offset[1]
-                    x_exceeds = np.any(detections.xyxy[:, [0, 2]] > slice_width)
-                    y_exceeds = np.any(detections.xyxy[:, [1, 3]] > slice_height)
-                    x_negative = np.any(detections.xyxy[:, [0, 2]] < 0)
-                    y_negative = np.any(detections.xyxy[:, [1, 3]] < 0)
-                    if x_exceeds or y_exceeds or x_negative or y_negative:
-                        self._out_of_slice_bounds_warned = True
-                        msg = (
-                            "Detections returned by the callback have coordinates "
-                            "outside the slice bounds. This may be caused by the "
-                            "callback running inference on the full image instead of "
-                            "the provided image slice. Ensure your callback uses the "
-                            "input slice for inference, not the original "
-                            "full-resolution image."
-                        )
-                        warnings.warn(msg, category=SupervisionWarnings, stacklevel=2)
+            self._warn_if_out_of_slice(detections, offset)
         detections = move_detections(
             detections=detections,
             offset=offset[:2],
@@ -890,7 +927,7 @@ class InferenceSlicer:
             for index, (det, image_slice) in enumerate(
                 zip(detections_in_slices, slices)
             ):
-                if det.mask is not None and isinstance(det.mask, np.ndarray):
+                if isinstance(det.mask, np.ndarray):
                     slice_w, slice_h = get_image_resolution_wh(image_slice)
                     compact_mask = CompactMask._from_dense_tight(
                         det.mask,
@@ -904,26 +941,7 @@ class InferenceSlicer:
             for det, offset in zip(detections_in_slices, offsets):
                 if self._out_of_slice_bounds_warned or len(det) == 0:
                     continue
-                with self._out_of_slice_bounds_lock:
-                    if not self._out_of_slice_bounds_warned and len(det) > 0:
-                        slice_width = offset[2] - offset[0]
-                        slice_height = offset[3] - offset[1]
-                        x_exceeds = np.any(det.xyxy[:, [0, 2]] > slice_width)
-                        y_exceeds = np.any(det.xyxy[:, [1, 3]] > slice_height)
-                        x_negative = np.any(det.xyxy[:, [0, 2]] < 0)
-                        y_negative = np.any(det.xyxy[:, [1, 3]] < 0)
-                        if x_exceeds or y_exceeds or x_negative or y_negative:
-                            self._out_of_slice_bounds_warned = True
-                            warnings.warn(
-                                "Detections returned by the callback have coordinates "
-                                "outside the slice bounds. This may be caused by the "
-                                "callback running inference on the full image instead "
-                                "of the provided image slice. Ensure your callback "
-                                "uses the input slice for inference, not the original "
-                                "full-resolution image.",
-                                category=SupervisionWarnings,
-                                stacklevel=2,
-                            )
+                self._warn_if_out_of_slice(det, offset)
 
         return [
             move_detections(

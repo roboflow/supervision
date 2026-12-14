@@ -133,12 +133,17 @@ def test_annotator_code_examples_have_no_tuple_assignment() -> None:
             continue
 
         for node in ast.walk(tree):
+            # Catch the paren-comma typo `annotated_frame = (call(),)`, which assigns a
+            # tuple instead of the annotated frame.
             if (
+                # An assignment statement, so `targets` and `value` exist below.
                 isinstance(node, ast.Assign)
+                # Some target is the plain name `annotated_frame`.
                 and any(
                     isinstance(t, ast.Name) and t.id == "annotated_frame"
                     for t in node.targets
                 )
+                # The assigned value is a tuple literal.
                 and isinstance(node.value, ast.Tuple)
             ):
                 pytest.fail(

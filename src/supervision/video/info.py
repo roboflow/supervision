@@ -78,9 +78,15 @@ def _video_timing(video_path: str) -> tuple[float, int] | None:
     except (av.FFmpegError, OSError) as exc:
         logger.warning("Could not measure video timing for %s: %s", video_path, exc)
         return None
+    # Give up unless every frame has a timestamp and there are enough of them to
+    # measure a span.
     if (
+        # Some frames have no timestamp, so the span would not match the count.
         timestamp_count != count
+        # One timestamp or none leaves no span to divide by.
         or timestamp_count < 2
+        # Both are set whenever a timestamp was seen, so these never hold once the
+        # counts pass; they leave both non-None for the subtraction below.
         or first_time is None
         or last_time is None
     ):
@@ -160,9 +166,13 @@ class VideoInfo:
             measured_fps = _measure_fps(video)
             if measured_fps is not None and measured_fps * 2 < fps:
                 timing = _video_timing(video_path)
+                # Decoded timestamps give both the real rate and the frame count.
                 if timing is not None:
                     fps, total_frames = timing
                 else:
+                    # No usable timestamps: rescale a positive count from the reported
+                    # rate to the measured one; zero or negative counts are unusable
+                    # and stay as reported.
                     if total_frames > 0:
                         total_frames = round(total_frames * measured_fps / fps)
                     fps = measured_fps
@@ -186,9 +196,15 @@ class VideoInfo:
                 timing = None
             # A crafted file can space its packets 1 ms apart; such a rate is no
             # more plausible here than in the metadata check above.
+            # Use the packet timestamps only when they disagree with the metadata and
+            # give a plausible rate.
             if (
+                # The packet count could be measured.
                 timing is not None
+                # A packet count that differs from the metadata means the metadata
+                # rate was estimated.
                 and timing[1] != total_frames
+                # The measured rate itself must be plausible.
                 and timing[0] <= _MAX_PLAUSIBLE_FPS
             ):
                 fps, total_frames = timing

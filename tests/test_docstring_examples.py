@@ -149,6 +149,8 @@ def _resolves(names: list[str], modules: AbstractSet[str]) -> bool:
         if not hasattr(target, name):
             return name in getattr(target, "__dataclass_fields__", {})
         target = getattr(target, name)
+        # The step landed on a submodule that the example does not import, although
+        # this process may have loaded it for other reasons.
         if (
             inspect.ismodule(target)
             and target.__name__ == submodule

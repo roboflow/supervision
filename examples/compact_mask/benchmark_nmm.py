@@ -112,8 +112,12 @@ def measure(
         _, peak = tracemalloc.get_traced_memory()
         tracemalloc.stop()
         peaks.append(peak)
+    # Fail unless NMM returned the expected number of groups, with masks of the same
+    # type as the input.
     if (
+        # The output masks are of the input's mask type.
         not isinstance(result.mask, type(detections.mask))
+        # One output detection per duplicate group.
         or len(result) != expected_output_count
     ):
         raise RuntimeError(

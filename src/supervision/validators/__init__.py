@@ -77,31 +77,33 @@ def _validate_mask(mask: Any, n: int) -> None:
         )
 
 
-def _validate_class_id(class_id: Any, n: int) -> None:
-    expected_shape = f"({n},)"
-    actual_shape = str(getattr(class_id, "shape", None))
-    is_valid = class_id is None or (
-        isinstance(class_id, np.ndarray) and class_id.shape == (n,)
+def _validate_detection_vector(name: str, value: Any, n: int) -> None:
+    """Validate an optional per-detection field: 1D array with shape ``(n,)``."""
+    # The field is optional; when given it must be a 1D array with one entry per
+    # detection.
+    is_valid = (
+        # Omitted, which is allowed.
+        value is None
+        # An actual NumPy array, checked first so `.shape` is only read from an
+        # array, and shaped one entry per detection.
+        or (isinstance(value, np.ndarray) and value.shape == (n,))
     )
     if not is_valid:
+        actual_shape = str(getattr(value, "shape", None))
         raise ValueError(
-            f"class_id must be a 1D np.ndarray with shape {expected_shape}, but got "
+            f"{name} must be a 1D np.ndarray with shape ({n},), but got "
             f"shape {actual_shape}"
         )
+
+
+def _validate_class_id(class_id: Any, n: int) -> None:
+    """Validate detection class ids: 1D ``np.ndarray`` with shape ``(n,)``."""
+    _validate_detection_vector("class_id", class_id, n)
 
 
 def _validate_confidence(confidence: Any, n: int) -> None:
     """Validate detection-level confidence: 1D ``np.ndarray`` with shape ``(n,)``."""
-    expected_shape = f"({n},)"
-    actual_shape = str(getattr(confidence, "shape", None))
-    is_valid = confidence is None or (
-        isinstance(confidence, np.ndarray) and confidence.shape == (n,)
-    )
-    if not is_valid:
-        raise ValueError(
-            f"confidence must be a 1D np.ndarray with shape {expected_shape}, but got "
-            f"shape {actual_shape}"
-        )
+    _validate_detection_vector("confidence", confidence, n)
 
 
 def _validate_keypoint_confidence(confidence: Any, n: int, m: int) -> None:
@@ -127,16 +129,8 @@ def _validate_keypoint_confidence(confidence: Any, n: int, m: int) -> None:
 
 
 def _validate_tracker_id(tracker_id: Any, n: int) -> None:
-    expected_shape = f"({n},)"
-    actual_shape = str(getattr(tracker_id, "shape", None))
-    is_valid = tracker_id is None or (
-        isinstance(tracker_id, np.ndarray) and tracker_id.shape == (n,)
-    )
-    if not is_valid:
-        raise ValueError(
-            f"tracker_id must be a 1D np.ndarray with shape {expected_shape}, but got "
-            f"shape {actual_shape}"
-        )
+    """Validate detection tracker ids: 1D ``np.ndarray`` with shape ``(n,)``."""
+    _validate_detection_vector("tracker_id", tracker_id, n)
 
 
 def _validate_data(data: dict[str, Any], n: int) -> None:

@@ -129,7 +129,11 @@ def detection_iou(
             overlap_metric=overlap_metric,
         )
 
+    # Oriented-box IoU only when both operands carry oriented boxes; otherwise the
+    # axis-aligned box IoU below runs.
     if (
+        # Corners on both sides, because the pairwise IoU needs both; one operand
+        # with oriented boxes is not enough.
         ORIENTED_BOX_COORDINATES in detections_a.data
         and ORIENTED_BOX_COORDINATES in detections_b.data
     ):

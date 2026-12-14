@@ -177,6 +177,7 @@ def _detections_to_union_mask(
                 offset_x, offset_y = (int(value) for value in offset)
                 x_start = max(0, -offset_x)
                 x_stop = min(crop_w, width - offset_x)
+                # Crop lies fully left, right, below or above the canvas: skip it.
                 if x_stop <= x_start or offset_y >= height or offset_y + crop_h <= 0:
                     continue
                 columns = _rle_split_cols(rle, crop_h, crop_w, x_start, x_stop - 1)
@@ -184,6 +185,8 @@ def _detections_to_union_mask(
                     y = offset_y
                     for index, length in enumerate(runs):
                         end = y + length
+                        # Foreground run (runs alternate, background first) that
+                        # overlaps the canvas rows; paint only its visible part.
                         if index % 2 and end > 0 and y < height:
                             canvas[max(y, 0) : min(end, height), x] = True
                         y = end

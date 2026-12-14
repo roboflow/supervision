@@ -349,6 +349,9 @@ def _draw_into_region(
     evaluated when the region is used.
     """
     needs_copy = isinstance(scene, np.ndarray) and _needs_contiguous_copy(scene)
+    # Draw on the whole scene as is when no copy is needed and the region cannot be
+    # used: either `crop` was not asked for, or the scene is not a 2D or 3D image
+    # that can be sliced into a region.
     if not needs_copy and (not crop or np.ndim(scene) not in (2, 3)):
         draw(scene, (0, 0))
         return
@@ -408,11 +411,18 @@ def _needs_contiguous_copy(scene: npt.NDArray[Any]) -> bool:
     plain copy written back would drop the subclass state or fail. Arrays that aren't 2D
     or 3D images also keep the direct call.
     """
+    # True only for a writable 2D or 3D NumPy image that OpenCV cannot draw into as is.
     return (
+        # Only OpenCV rejects these layouts; the NumPy backend draws into any view.
         cv2._IS_CV2_AVAILABLE
+        # A plain ndarray: a copy written back would drop the state of a subclass
+        # such as a masked array.
         and type(scene) is np.ndarray
+        # Arrays that are not 2D or 3D images keep the direct call.
         and scene.ndim in (2, 3)
+        # A copy written back into a read-only view would fail.
         and scene.flags.writeable
+        # The layout itself: column steps, flips, channel subsets and transposes.
         and not _opencv_can_draw_into(scene)
     )
 

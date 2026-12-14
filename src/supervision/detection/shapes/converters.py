@@ -78,9 +78,15 @@ def _finite_vertices_to_int32(
         return None
     # Python integers beyond the uint64 range stay objects, so clip them exactly.
     values = vertices.ravel().tolist()
+    # Give up (return None) unless every vertex is a finite real number, so the
+    # caller keeps its legacy handling of other values.
     if not all(
+        # A real number that is not a boolean, which would pass as 0 or 1.
         isinstance(value, numbers.Real)
         and not isinstance(value, (bool, np.bool_))
+        # Finite: an integer is always finite and is tested first, because
+        # `math.isfinite` raises OverflowError on integers beyond float range;
+        # any other real must pass the finite check, which rejects NaN and infinity.
         and (isinstance(value, numbers.Integral) or math.isfinite(value))
         for value in values
     ):
@@ -627,10 +633,14 @@ def _contour_search_box(
     # Set pixels on all four edges make the box the whole frame; checking the
     # edges is far cheaper than the full bounds scan.
     if (
+        # Non-empty in both dimensions, so the edge slices below exist; the size
+        # check above already implies this.
         height
         and width
+        # Set pixels touch the top and bottom rows.
         and mask[0].any()
         and mask[-1].any()
+        # Set pixels touch the left and right columns.
         and mask[:, 0].any()
         and mask[:, -1].any()
     ):

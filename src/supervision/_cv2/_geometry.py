@@ -179,11 +179,19 @@ def _cleanup_approximation(
         offset = point - start_point
         distance = abs(float(offset[0] * segment[1] - offset[1] * segment[0]))
         inner_product = float(np.dot(offset, end_point - point))
+        # Whether the middle `point` can be dropped: it is nearly collinear with its
+        # neighbours `start_point` and `end_point`, as in OpenCV's final cleanup.
         removable = (
+            # Close to the line through the neighbours. Both sides are scaled by the
+            # squared segment length, so no division or square root is needed.
             distance * distance
             <= 0.5 * epsilon_squared * float(np.dot(segment, segment))
+            # The neighbours differ in both x and y, so the middle point of a
+            # horizontal or vertical stretch is kept.
             and segment[0] != 0
             and segment[1] != 0
+            # The two steps differ in direction by at most a right angle, so a spike
+            # that doubles back along the line is kept.
             and inner_product >= 0
         )
         if removable:
@@ -271,8 +279,12 @@ def _intersect_convex_convex(
     if len(subject) < 3 or len(clip) < 3:
         return 0.0, np.empty((0, 1, 2), dtype=np.float32)
 
+    # With nesting disabled, a polygon wholly inside the other has no intersection.
     # Boundary contact is an intersection even when strict nesting is disabled.
     if not handleNested and (
+        # Either polygon lies strictly inside the other, with no vertex or edge on
+        # the other's boundary; the helper is run in both directions because
+        # containment is not symmetric.
         _strictly_inside_convex(subject, clip) or _strictly_inside_convex(clip, subject)
     ):
         dtype = np.asarray(p1).dtype

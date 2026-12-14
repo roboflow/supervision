@@ -520,8 +520,12 @@ def _validated_export_fields(
             f"but 'kpt_shape' declares {keypoint_count}."
         )
     skeleton_count = len(key_points)
+    # A `visible` array, when present, must hold one entry per keypoint of every
+    # skeleton so it lines up with `xy`.
     if key_points.visible is not None and (
+        # Not an array at all, so `.shape` below is never read from another type.
         not isinstance(key_points.visible, np.ndarray)
+        # An array of another shape, which does not line up with `xy`.
         or key_points.visible.shape != (skeleton_count, keypoint_count)
     ):
         raise ValueError(
@@ -530,7 +534,11 @@ def _validated_export_fields(
         )
     if class_id.shape != (skeleton_count,) or class_id.dtype.kind not in "iu":
         raise ValueError("KeyPoints must carry one integer class_id per skeleton.")
+    # Reject class ids outside `0..class_count - 1`; the upper bound applies only
+    # when the caller knows the dataset's class count.
     if np.any(class_id < 0) or (
+        # The per-image writer passes no class count, so there is no upper bound
+        # to check; the dataset preflight passes one.
         class_count is not None and np.any(class_id >= class_count)
     ):
         raise ValueError("KeyPoints carry a class_id outside the allowed range.")

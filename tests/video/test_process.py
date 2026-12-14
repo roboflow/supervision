@@ -282,6 +282,8 @@ class TestProcessVideoReaderCancellation:
 
         if failure in {"callback", "interrupt"}:
             assert exc_info.value is callback_error
+            # Some log record reports the reader thread's cleanup failure and carries
+            # `cleanup_error` as its exception, so the secondary error is not lost.
             assert any(
                 record.getMessage()
                 == "Reader thread failed while handling a processing error."
@@ -357,6 +359,8 @@ class TestProcessVideoReaderCancellation:
         assert exc_info.value.__cause__ is expected_cause
         assert source_released.is_set()
         if decode_fails:
+            # Some log record reports the failed capture release after the decoding
+            # error and carries `cleanup_error` as its exception.
             assert any(
                 record.getMessage()
                 == "Failed to release video capture after a decoding error."
@@ -459,6 +463,8 @@ class TestProcessVideoReaderCancellation:
         if failure == "none":
             assert not caplog.records
         else:
+            # Some log record reports the failed writer release while an error was
+            # being handled and carries `cleanup_error` as its exception.
             assert any(
                 record.getMessage()
                 == "Failed to release video writer while handling an error."

@@ -90,6 +90,9 @@ def _own_selected_array(value: _SelectionValue) -> _SelectionValue:
 
         ```
     """
+    # Copy only an array that still shares memory with the source: a view, or a
+    # zero-dimensional array, which selection forwards as the source's own object even
+    # though it owns its data. A fresh array and any non-array value pass through.
     if isinstance(value, np.ndarray) and (value.ndim == 0 or not value.flags.owndata):
         return cast(_SelectionValue, value.copy())
     return value
@@ -829,12 +832,18 @@ class KeyPoints:
         # rather than filled with a guessed value for the offending hand.
         class_id: npt.NDArray[np.int_] | None = None
         data: _DetectionDataType = {}
+        # Handedness is usable only when it was read for this result and every label
+        # is one of the two MediaPipe emits, so each hand has a class id to map to.
         labels_are_known = handedness_pairs is not None and all(
             label in _HAND_CLASS_ID_BY_LABEL for label, _ in handedness_pairs
         )
+        # Fill `class_id` and the handedness score only when handedness covers every
+        # detected hand with a recognised label.
         if (
+            # Handedness was read, and every label has a class id to map to.
             handedness_pairs is not None
             and labels_are_known
+            # One pair per detected hand, so `class_id` stays aligned with `xy`.
             and len(handedness_pairs) == len(results)
         ):
             class_id = np.array(
@@ -1138,6 +1147,8 @@ class KeyPoints:
                 default=0,
             )
             if num_keypoints is not None:
+                # A requested joint count below the highest joint label would drop
+                # joints that were detected.
                 if keypoint_count > num_keypoints:
                     raise ValueError("num_keypoints must include all retained joints.")
                 keypoint_count = num_keypoints
@@ -1227,7 +1238,10 @@ class KeyPoints:
         for row in range(n):
             row_indices = np.flatnonzero(mask[row])
             xy_selected[row] = self.xy[row, row_indices]
+            # Copy this row's keypoint confidences only when the source carries them.
             if (
+                # The buffer was allocated above only for a source with confidences,
+                # and the row read below needs the source array itself.
                 keypoint_confidence_selected is not None
                 and self.keypoint_confidence is not None
             ):
@@ -1250,7 +1264,12 @@ class KeyPoints:
         columns = np.nonzero(mask)[1].reshape(n, k)
         rows = np.arange(n)[:, np.newaxis]
         for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
+            # Per-joint covariance (one 2x2 matrix per keypoint) is indexed along both
+            # axes below; any other value under this key is treated as per-object
+            # metadata and keeps the row selection already applied above.
             if key == KEYPOINT_COVARIANCE_DATA_FIELD and not (
+                # Judged by shape against the source's (objects, keypoints) counts,
+                # because the field name alone cannot tell the two apart.
                 _is_joint_aligned_covariance(self.data[key], self.xy.shape[:2])
             ):
                 continue
@@ -1339,7 +1358,10 @@ class KeyPoints:
 
         i, j = index
         # Recorded before `i` is normalized into an integer array below.
+        # True when the row selector is a single boolean, the deprecated form that
+        # triggers the warning once the selection has validated.
         is_bool_scalar_row = isinstance(i, (bool, np.bool_)) or (
+            # A zero-dimensional boolean array is the array form of the same scalar.
             isinstance(i, np.ndarray) and i.ndim == 0 and i.dtype == bool
         )
 
@@ -1377,11 +1399,11 @@ class KeyPoints:
 
         raw_i = i
 
+        # Select the outer product of the chosen rows and keypoints with `np.ix_`,
+        # instead of letting NumPy pair the two index lists element by element.
         if (
-            isinstance(i, (list, np.ndarray))
-            and isinstance(j, (list, np.ndarray))
-            and not np.isscalar(i)
-            and not np.isscalar(j)
+            # Both selectors are lists or arrays, the sequences `np.ix_` combines.
+            isinstance(i, (list, np.ndarray)) and isinstance(j, (list, np.ndarray))
         ):
             i_ix, j_ix = np.ix_(cast(Any, i), cast(Any, j))
             i = cast(Any, i_ix)
@@ -1416,24 +1438,36 @@ class KeyPoints:
             if visible_selected is not None:
                 visible_selected = visible_selected.reshape(1, 1)
         elif xy_selected.ndim == 2:
+            # A scalar row selector selects one object, so put back a size-1 axis in
+            # front.
             if np.isscalar(index[0]) or (
+                # A zero-dimensional array selects like a scalar, though `np.isscalar`
+                # does not count it.
                 isinstance(index[0], np.ndarray) and index[0].ndim == 0
             ):
                 xy_selected = xy_selected[np.newaxis, ...]
+                # The optional confidences take the same size-1 axis as `xy`.
                 if keypoint_confidence_selected is not None:
                     keypoint_confidence_selected = keypoint_confidence_selected[
                         np.newaxis, ...
                     ]
+                # The optional visibility flags take the same size-1 axis as `xy`.
                 if visible_selected is not None:
                     visible_selected = visible_selected[np.newaxis, ...]
+            # A scalar keypoint selector selects one keypoint, so put back a size-1
+            # keypoint axis.
             elif np.isscalar(index[1]) or (
+                # A zero-dimensional array selects like a scalar, though `np.isscalar`
+                # does not count it.
                 isinstance(index[1], np.ndarray) and index[1].ndim == 0
             ):
                 xy_selected = xy_selected[:, np.newaxis, :]
+                # The optional confidences take the same size-1 axis as `xy`.
                 if keypoint_confidence_selected is not None:
                     keypoint_confidence_selected = keypoint_confidence_selected[
                         :, np.newaxis
                     ]
+                # The optional visibility flags take the same size-1 axis as `xy`.
                 if visible_selected is not None:
                     visible_selected = visible_selected[:, np.newaxis]
 
@@ -1441,7 +1475,12 @@ class KeyPoints:
         # fix-ups above only restore size-1 axes a scalar index dropped, so
         # reshaping to the leading axes of `xy` restores them here as well.
         for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
+            # Per-joint covariance (one 2x2 matrix per keypoint) is indexed along both
+            # axes below; any other value under this key is treated as per-object
+            # metadata and keeps the row selection already applied above.
             if key == KEYPOINT_COVARIANCE_DATA_FIELD and not (
+                # Judged by shape against the source's (objects, keypoints) counts,
+                # because the field name alone cannot tell the two apart.
                 _is_joint_aligned_covariance(self.data[key], self.xy.shape[:2])
             ):
                 continue

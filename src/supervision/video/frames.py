@@ -65,6 +65,8 @@ def _validate_and_setup_video(
         # It is read only when needed: the PyAV fallback decodes the whole video a
         # second time when the container metadata lacks a count.
         start = max(start, 0)
+        # The count is needed to check an `end`, or to decide whether `set()` can be
+        # trusted for a positive `start`; iterative seeking never looks at it.
         needs_frame_count = end is not None or (start > 0 and not iterative_seek)
         total_frames = (
             int(video.get(cv2.CAP_PROP_FRAME_COUNT)) if needs_frame_count else 0

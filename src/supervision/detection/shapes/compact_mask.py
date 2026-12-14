@@ -699,6 +699,8 @@ def _rle_split_cols(
             if col >= x_start:
                 local_col = col - x_start
                 if len(per_col[local_col]) == 0:
+                    # First chunk of this column is foreground: runs start with a
+                    # background count, so record an empty one first.
                     if is_true:
                         per_col[local_col].append(0)  # leading False count = 0
                 # Check if last run has same parity (True/False) as current chunk.
@@ -707,6 +709,8 @@ def _rle_split_cols(
                     per_col[local_col][-1] += take
                     remaining -= take
                     row += take
+                    # Chunk filled the column to its last row: continue at the top
+                    # of the next column.
                     if row >= crop_h:
                         row = 0
                         col += 1
@@ -876,7 +880,11 @@ def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
             # and raises on others; this makes overflow detection deterministic.
             counts_arr64 = np.asarray(counts, dtype=np.int64)
             int32_info = np.iinfo(np.int32)
+            # Reject counts that do not fit int32. An empty array skips the check,
+            # since `.max()` and `.min()` need an element; the empty-counts error
+            # below reports it.
             if counts_arr64.size and (
+                # Some count lies above the int32 maximum or below its minimum.
                 counts_arr64.max() > int32_info.max
                 or counts_arr64.min() < int32_info.min
             ):
@@ -1129,9 +1137,15 @@ def _resize_crop(
 def _validate_rle_image_shape(shape: Sequence[int]) -> tuple[int, int]:
     """Validate dimensions before allocating RLE resize tables."""
     try:
+        # Valid when the shape has exactly two dimensions (height, width), each a
+        # positive integer within the allocation cap.
         valid = len(shape) == 2 and all(
+            # A real integer: `bool` is an `int` subclass, so `True` would otherwise
+            # pass as a dimension of 1.
             isinstance(value, (int, np.integer))
             and not isinstance(value, (bool, np.bool_))
+            # Positive and capped, so resize tables cannot be over-allocated. It
+            # relies on the type checks above, so a non-number never reaches it.
             and 0 < value <= _MAX_IMAGE_DIMENSION
             for value in shape
         )
@@ -1212,6 +1226,8 @@ def _crop_coco_rle_counts(
     x1c = max(0, min(x1i, img_w - 1))
     y1c = max(0, min(y1i, img_h - 1))
 
+    # Box covers no pixel of the image: inverted (max before min), ending before
+    # the origin, or starting past the right or bottom edge. Return the empty crop.
     if x2i < x1i or y2i < y1i or x2i < 0 or y2i < 0 or x1i >= img_w or y1i >= img_h:
         return np.array([1], dtype=np.int32), (1, 1), (x1c, y1c)
 
@@ -1414,6 +1430,7 @@ class CompactMask:
             # Check bounds in Python integers before narrowing unsigned offsets.
             x, y = map(int, origins[i])
             h, w = pixels.shape
+            # Crop starts before the image origin or ends past its width or height.
             if x < 0 or y < 0 or x + w > width or y + h > height:
                 raise ValueError(f"Crop {i} must fit inside the image.")
             # A bool view can use different nonzero bytes for adjacent True
@@ -1488,11 +1505,15 @@ class CompactMask:
             crop: npt.NDArray[np.bool_]
 
             # supervision xyxy uses inclusive max coords, so slicing must add +1.
+            # Box covers no pixel of the image, so store an empty 1x1 crop.
             if (
+                # Inverted box: max before min leaves no pixels between them.
                 x2i < x1i
                 or y2i < y1i
+                # Box ends before the image origin, wholly left of or above it.
                 or x2i < 0
                 or y2i < 0
+                # Box starts at or past the right or bottom edge.
                 or x1i >= img_w
                 or y1i >= img_h
             ):
@@ -1728,11 +1749,16 @@ class CompactMask:
         for index, runs in enumerate(self._rles):
             crop_h, crop_w = map(int, self._crop_shapes[index])
             x, y = map(int, self._offsets[index])
+            # Reject a stored crop that is empty or not wholly on the canvas, since
+            # the full-canvas run encoding below needs every crop pixel to land on it.
             if (
+                # Empty crop, with no pixels.
                 crop_h <= 0
                 or crop_w <= 0
+                # Origin before the canvas top or left edge.
                 or x < 0
                 or y < 0
+                # Far edge past the canvas right or bottom edge.
                 or x + crop_w > width
                 or y + crop_h > height
             ):
@@ -2065,13 +2091,22 @@ class CompactMask:
             ```
         """
         # Only integer axes can use the shortcut; NumPy validates all other forms.
+        # The shortcut is the per-mask area: a plain `axis=(1, 2)` sum with no other
+        # reduction argument.
         if (
+            # An actual tuple, so a NumPy scalar or array axis never reaches the `==`
+            # below, which would broadcast and fail on its truth value.
             isinstance(axis, tuple)
+            # Integer axes only: `(1.0, 2.0)` and `(True, 2)` compare equal to
+            # `(1, 2)`, but NumPy rejects them, so they must reach the dense path.
             and all(
+                # Any integer type except `bool`, which is an `int` subclass.
                 isinstance(value, (int, np.integer)) and not isinstance(value, bool)
                 for value in axis
             )
+            # Sums over rows and columns, the reduction that `area` computes.
             and axis == (1, 2)
+            # No `dtype`, `out` or other keyword, which `area` cannot honour.
             and dtype is None
             and out is None
             and not kwargs
@@ -2179,10 +2214,16 @@ class CompactMask:
             )
 
         # Reject nested selectors before boolean conversion can discard dimensions.
+        # An array with several dimensions, or a list holding sequences, is nested.
         if (isinstance(index, np.ndarray) and index.ndim > 1) or (
+            # A list whose items are themselves sequences (list-of-lists style);
+            # only lists are scanned for nested items.
             isinstance(index, list)
             and any(
+                # A plain sequence item.
                 isinstance(item, (list, tuple, range))
+                # Or an array item with at least one dimension; a 0-d array is a
+                # scalar, not a nested selector.
                 or (isinstance(item, np.ndarray) and item.ndim > 0)
                 for item in index
             )

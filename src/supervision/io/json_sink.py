@@ -219,6 +219,8 @@ class JSONSink:
         """
         # `.item()` returns the NumPy scalar itself for types with no Python
         # equivalent, such as `np.longdouble`, which would loop in the hook.
+        # Return the Python value of a NumPy scalar, unless it has none. Only NumPy
+        # scalars reach `.item()`, and its result is kept for the return.
         if isinstance(value, np.generic) and not isinstance(
             item := value.item(), np.generic
         ):
@@ -268,7 +270,11 @@ class JSONSink:
             return value
         if isinstance(value, np.ndarray):
             # Array subclasses may opt out of ufuncs but still support tolist().
+            # Return the array itself when it cannot hold a non-finite value.
             if value.dtype.kind in "biu" or (
+                # Booleans and integers are always finite. Floats are finite only if
+                # a scan of every value says so; `np.asarray` hands that scan a plain
+                # array, since a subclass may opt out of ufuncs.
                 value.dtype.kind == "f" and np.isfinite(np.asarray(value)).all()
             ):
                 return value
@@ -292,11 +298,17 @@ class JSONSink:
             new_item = JSONSink._replace_non_finite(item, snapshots)
             # JSON renders numeric, boolean and null keys as strings; a newly
             # supported NumPy key must not silently duplicate an existing name.
+            # Check a NumPy scalar key that now renders as a different JSON string.
             if isinstance(key, np.generic) and (
+                # After conversion the key is a null, number or boolean, which JSON
+                # writes as the string `null`, `1`, `true` and so on, and such a
+                # string may already be another key of this dict.
                 new_key is None or isinstance(new_key, (int, float, bool))
             ):
                 if json.dumps(new_key) in value:
                     raise ValueError("Normalized dictionary keys have a collision.")
+            # The first entry whose key or value changed starts the copy; until then
+            # `replaced` stays None and an unchanged dict is returned as it is.
             if replaced is None and (new_key is not key or new_item is not item):
                 # First change: copy the entries already visited, unchanged.
                 replaced = dict(itertools.islice(value.items(), index))
@@ -443,6 +455,8 @@ class JSONSink:
         """
         # `.item()` returns the NumPy scalar itself for types with no Python
         # equivalent, such as `np.longdouble`, which `json.dump` still rejects.
+        # Replace a NumPy scalar key with its Python value, unless it has none. Only
+        # NumPy scalars reach `.item()`, and its result is kept as the new key.
         if isinstance(key, np.generic) and not isinstance(
             item := key.item(), np.generic
         ):

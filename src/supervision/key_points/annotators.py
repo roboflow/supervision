@@ -322,7 +322,10 @@ class VertexAnnotator(BaseKeyPointAnnotator):
             for point_index, (x, y) in enumerate(xy[:, :2]):
                 if np.allclose((x, y), 0) or not _has_finite_coordinates((x, y)):
                     continue
+                # Skip a keypoint the caller marked as not visible.
                 if (
+                    # Without a `visible` array every keypoint counts as visible, and
+                    # the lookup below needs the array to exist.
                     key_points.visible is not None
                     and not key_points.visible[detection_index, point_index]
                 ):
@@ -520,16 +523,23 @@ class EdgeAnnotator(BaseKeyPointAnnotator):
                 xy_b = xy[idx_b, :2]
                 if np.allclose(xy_a, 0) or np.allclose(xy_b, 0):
                     continue
+                # Skip an edge with an undetected endpoint (NaN or infinite
+                # coordinates), because the `int()` conversions below would raise.
                 if not _has_finite_coordinates(xy_a) or not _has_finite_coordinates(
                     xy_b
                 ):
                     continue
-                if key_points.visible is not None:
-                    if (
+                # Skip an edge unless both of its endpoints are visible.
+                if (
+                    # Without a `visible` array every key point counts as visible.
+                    key_points.visible is not None
+                    # Either endpoint marked hidden hides the whole edge.
+                    and (
                         not key_points.visible[detection_index, idx_a]
                         or not key_points.visible[detection_index, idx_b]
-                    ):
-                        continue
+                    )
+                ):
+                    continue
 
                 color = _resolve_keypoint_color(
                     color=self.color,
@@ -639,7 +649,10 @@ class _BaseVertexEllipseAnnotator(BaseKeyPointAnnotator):
             for point_index, (x, y) in enumerate(xy[:, :2]):
                 if np.allclose((x, y), 0) or not _has_finite_coordinates((x, y)):
                     continue
+                # Skip a keypoint the caller marked as not visible.
                 if (
+                    # Without a `visible` array every keypoint counts as visible, and
+                    # the lookup below needs the array to exist.
                     key_points.visible is not None
                     and not key_points.visible[detection_index, point_index]
                 ):
@@ -1862,7 +1875,11 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
         # One pixel for the anti-aliased edge and one for truncating the float
         # position to whole pixels, so no pixel the backend would paint is lost.
         reach = self.radius + self.thickness + 2.0
+        # A joint near enough to the scene paints it with its arc, so only joints
+        # outside that margin need the costlier label-box check below.
         if (
+            # The joint lies within `reach` of the scene on both axes, so the arc
+            # around it can touch a scene pixel.
             -reach <= joint_xy[0] <= width - 1 + reach
             and -reach <= joint_xy[1] <= height - 1 + reach
         ):
@@ -1874,6 +1891,8 @@ class JointAngleAnnotator(BaseKeyPointAnnotator):
         if region is None:
             return False
         x_min, y_min, x_max, y_max = region
+        # The label box overlaps the scene when it is not wholly past any of its four
+        # edges.
         return x_min < width and y_min < height and x_max > 0 and y_max > 0
 
     def _label_region(

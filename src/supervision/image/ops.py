@@ -177,7 +177,10 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
     if type(scene) is not np.ndarray:
         return False
     # Exact scalar types only: a subclass may compare or convert differently.
+    # Reject an opacity that is neither a built-in number nor a NumPy scalar.
     if type(opacity) not in (int, float) and not (
+        # A NumPy integer or float scalar. The `__module__` check rules out
+        # subclasses defined elsewhere, which `isinstance` alone would accept.
         isinstance(opacity, (np.integer, np.floating))
         and type(opacity).__module__ == "numpy"
     ):
@@ -191,8 +194,13 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
     # Pixels stay apart when channels are bytes, a pixel fits between columns
     # and a row fits between rows.
     return (
+        # One byte between channels, so a pixel's four bytes stay together.
         channels == 1
+        # A pixel (4 bytes) fits between neighboring columns; with one column
+        # there is no column step to check.
         and (width == 1 or cols >= 4)
+        # A row fits between neighboring rows; with one row there is no row step
+        # to check.
         and (height == 1 or rows >= row_bytes)
     )
 
@@ -231,10 +239,18 @@ def _composite_masked_over_bgra(
         ```
     """
     covered = np.count_nonzero(mask)
+    # Composite the whole scene, or only the masked pixels when that is safe and
+    # cheaper.
     # A read-only scene keeps raising on the whole-scene write below.
     if (
+        # The mask covers a large share of the scene, where indexing its pixels is
+        # no faster than compositing everything.
         covered >= _MASKED_COMPOSITE_COVERAGE * mask.size
+        # The scene or opacity is not one where unmasked pixels are known to stay
+        # unchanged, so the whole scene is composited.
         or not _composites_pixel_by_pixel(scene, opacity)
+        # An empty mask on a read-only scene: the masked path would write nothing
+        # and not raise, unlike the whole-scene write.
         or (covered == 0 and not scene.flags.writeable)
     ):
         alpha = _opacity_alpha(scene.shape[:2], opacity, where=mask)
@@ -486,6 +502,7 @@ def _keep_single_channel_axis(
 
 def _is_single_channel(image: npt.NDArray[Any]) -> bool:
     """Return whether ``image`` is grayscale, shaped ``(H, W)`` or ``(H, W, 1)``."""
+    # A grayscale image is either a plain 2D array or a 3D one with one channel.
     return image.ndim == 2 or (image.ndim == 3 and image.shape[2] == 1)
 
 
@@ -503,9 +520,14 @@ def _resize_linear(
         npt.NDArray[Any], cv2.resize(image, size_wh, interpolation=cv2.INTER_LINEAR)
     )
     is_bgra = image.dtype == np.uint8 and _is_bgra(image)
+    # Keep the plain resize unless alpha-weighted interpolation can change the result.
     if (
+        # Only uint8 BGRA images have an alpha channel to weight the colors by.
         not is_bgra
+        # An identity resize, which keeps the plain result exactly.
         or size_wh == (image.shape[1], image.shape[0])
+        # Uniform alpha, where the plain result is already exact. These two scans of
+        # the alpha plane run last, after the cheap checks.
         or image[..., 3].min() == image[..., 3].max()
     ):
         # Identity and uniform-alpha resizes preserve the plain result exactly.
@@ -553,9 +575,14 @@ def _scaled_image_dimension(size: int, scale_factor: float) -> int:
     # when the multiplication rounded: an exact product such as 2 * (1 - 2**-53)
     # is genuinely fractional. Preserve multiplication and truncation for other
     # NumPy scalar precisions.
+    # Nudge the product up one step only when the float multiplication rounded.
     if (
+        # A binary64 product; other NumPy scalar precisions keep plain truncation.
         isinstance(scaled, float)
+        # A fractional product; a whole one needs no recovery.
         and not scaled.is_integer()
+        # The exact product differs from the float one, so the multiplication
+        # rounded. This exact arithmetic is the costliest check, so it runs last.
         and Fraction(size) * Fraction(float(scale_factor)) != Fraction(scaled)
     ):
         scaled = math.nextafter(scaled, math.inf)
