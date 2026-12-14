@@ -736,75 +736,68 @@ def test_polygon_prediction_compact_masks_match_dense_masks() -> None:
     np.testing.assert_array_equal(compact.to_dense(), dense)
 
 
+def _rectangle_points(right: float) -> list[dict[str, float]]:
+    """Return sub-pixel rectangle vertices whose right edge sits at `right`."""
+    return [
+        {"x": 2.6, "y": 2.6},
+        {"x": right, "y": 2.6},
+        {"x": right, "y": 7.6},
+        {"x": 2.6, "y": 7.6},
+    ]
+
+
+def _triangle_points(right: float) -> list[dict[str, float]]:
+    """Return sub-pixel triangle vertices whose right edge sits at `right`."""
+    return [{"x": 2.6, "y": 2.6}, {"x": right, "y": 2.6}, {"x": right, "y": 7.6}]
+
+
 @pytest.mark.parametrize("compact_masks", [False, True])
 @pytest.mark.parametrize(
-    ("right", "stop"),
+    ("points", "filled"),
     [
-        pytest.param(7.6, 9, id="ordinary"),
-        pytest.param(1e10, 12, id="huge-float"),
-        pytest.param(2**40, 12, id="huge-integer"),
+        pytest.param(
+            _rectangle_points(7.6), [(slice(3, 9), slice(3, 9))], id="ordinary"
+        ),
+        pytest.param(
+            _rectangle_points(1e10), [(slice(3, 9), slice(3, 12))], id="huge-float"
+        ),
+        pytest.param(
+            _rectangle_points(2**40), [(slice(3, 9), slice(3, 12))], id="huge-integer"
+        ),
+        pytest.param(
+            _triangle_points(1e10),
+            [(3, slice(3, None)), (4, slice(8, None))],
+            id="huge-float-triangle",
+        ),
+        pytest.param(
+            _triangle_points(2**40),
+            [(3, slice(3, None)), (4, slice(8, None))],
+            id="huge-integer-triangle",
+        ),
     ],
 )
 def test_polygon_prediction_rounds_and_clips_vertices(
-    compact_masks: bool, right: float, stop: int
+    compact_masks: bool,
+    points: list[dict[str, float]],
+    filled: list[tuple[int | slice, slice]],
 ) -> None:
     """Round sub-pixel vertices and rasterize oversized coordinates through the edge."""
     roboflow_result = _result(
-        _pred(
-            yx=(5.1, 5.1),
-            size=(5.0, 5.0),
-            points=[
-                {"x": 2.6, "y": 2.6},
-                {"x": right, "y": 2.6},
-                {"x": right, "y": 7.6},
-                {"x": 2.6, "y": 7.6},
-            ],
-        ),
-        img_w=12,
-        img_h=12,
+        _pred(yx=(5.1, 5.1), size=(5.0, 5.0), points=points), img_w=12, img_h=12
     )
     expected_mask = np.zeros((1, 12, 12), dtype=bool)
-    expected_mask[0, 3:9, 3:stop] = True
+    for rows, columns in filled:
+        expected_mask[0, rows, columns] = True
 
     with np.errstate(invalid="raise"):
-        _, _, _, masks, _, _ = process_roboflow_result(
+        xyxy, _, _, masks, _, _ = process_roboflow_result(
             roboflow_result, compact_masks=compact_masks
         )
-
-    assert isinstance(masks, CompactMask if compact_masks else np.ndarray)
-    dense_masks = masks.to_dense() if isinstance(masks, CompactMask) else masks
-    np.testing.assert_array_equal(dense_masks, expected_mask)
-
-
-@pytest.mark.parametrize("compact_masks", [False, True])
-@pytest.mark.parametrize("right", [1e10, 2**40])
-def test_polygon_prediction_with_oversized_triangle_keeps_mask(
-    compact_masks: bool, right: float
-) -> None:
-    """Rasterize an oversized triangle after clipping its vertices."""
-    roboflow_result = _result(
-        _pred(
-            points=[
-                {"x": 2.6, "y": 2.6},
-                {"x": right, "y": 2.6},
-                {"x": right, "y": 7.6},
-            ]
-        ),
-        img_w=12,
-        img_h=12,
-    )
-
-    xyxy, _, _, masks, _, _ = process_roboflow_result(
-        roboflow_result, compact_masks=compact_masks
-    )
 
     assert len(xyxy) == 1
     assert isinstance(masks, CompactMask if compact_masks else np.ndarray)
     dense_masks = masks.to_dense() if isinstance(masks, CompactMask) else masks
-    expected = np.zeros((1, 12, 12), dtype=bool)
-    expected[0, 3, 3:] = True
-    expected[0, 4, 8:] = True
-    np.testing.assert_array_equal(dense_masks, expected)
+    np.testing.assert_array_equal(dense_masks, expected_mask)
 
 
 @pytest.mark.parametrize("vertex", [float("nan"), float("inf")])

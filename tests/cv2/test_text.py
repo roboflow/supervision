@@ -48,6 +48,26 @@ LINE_BREAKS = [
 ]
 
 
+class _UnhashableThickness(int):
+    """Forbid hashing a value accepted by the uncached text path."""
+
+    def __hash__(self) -> int:
+        """Raise if code tries to use this value as a key."""
+        raise TypeError("not hashable")
+
+
+class _ClassEqualityMeta(type):
+    """Disallow equality checks between classes."""
+
+    def __eq__(self, other: object) -> bool:
+        """Fail if the cache guard compares classes by value."""
+        raise RuntimeError("unexpected type comparison")
+
+
+class _UncomparableLabel(str, metaclass=_ClassEqualityMeta):
+    """A string whose class does not support equality."""
+
+
 def _draw(text: str, org: tuple[int, int] = (10, 40)) -> np.ndarray:
     """Draw text in white on a black scene with the fallback and return the scene."""
     image = np.zeros((140, 120, 3), dtype=np.uint8)
@@ -69,40 +89,21 @@ class TestGetTextSize:
         assert first is second
         assert first == expected
 
-    def test_unhashable_thickness(self) -> None:
-        """Keep unhashable integer subclasses out of the measurement cache."""
-
-        class Thickness(int):
-            """Forbid hashing a value accepted by the uncached text path."""
-
-            def __hash__(self) -> int:
-                """Raise if code tries to use this value as a key."""
-                raise TypeError("not hashable")
-
-        expected = _get_text_size("person", 0, 0.8, 1)
-
-        with _label_frame():
-            actual = _get_text_size("person", 0, 0.8, Thickness(1))
-
-        assert actual == expected
-
-    def test_measures_string_subclass_without_type_comparison(self) -> None:
-        """Measure custom strings without invoking their metaclass equality."""
-
-        class Meta(type):
-            """Disallow equality checks between classes."""
-
-            def __eq__(self, other: object) -> bool:
-                """Fail if the cache guard compares classes by value."""
-                raise RuntimeError("unexpected type comparison")
-
-        class Label(str, metaclass=Meta):
-            """A string whose class does not support equality."""
-
-        expected = _get_text_size("cat", 0, 0.8, 1)
+    @pytest.mark.parametrize(
+        ("text", "thickness"),
+        [
+            pytest.param("person", _UnhashableThickness(1), id="unhashable-thickness"),
+            pytest.param(_UncomparableLabel("cat"), 1, id="string-subclass"),
+        ],
+    )
+    def test_measures_exotic_arguments_like_plain_ones(
+        self, text: str, thickness: int
+    ) -> None:
+        """Measure values the cache guard must neither hash nor compare by type."""
+        expected = _get_text_size(str(text), 0, 0.8, 1)
 
         with _label_frame():
-            actual = _get_text_size(Label("cat"), 0, 0.8, 1)
+            actual = _get_text_size(text, 0, 0.8, thickness)
 
         assert actual == expected
 

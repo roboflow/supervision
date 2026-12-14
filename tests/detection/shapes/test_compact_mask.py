@@ -1,6 +1,6 @@
 """Unit tests for CompactMask and its private RLE helpers."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any
 
@@ -43,6 +43,26 @@ def _make_cm(masks: np.ndarray, image_shape: tuple[int, int]) -> CompactMask:
     img_h, img_w = image_shape
     xyxy = np.tile(np.array([0, 0, img_w, img_h], dtype=np.float32), (num_masks, 1))
     return CompactMask.from_dense(masks, xyxy, image_shape=image_shape)
+
+
+def _single_rle_mask(
+    counts: Sequence[int] | np.ndarray,
+    crop_shape: tuple[int, int],
+    offset: tuple[int, int] = (0, 0),
+    image_shape: tuple[int, int] | None = None,
+) -> CompactMask:
+    """Build a one-mask `CompactMask` straight from its run lengths."""
+    return CompactMask(
+        rles=[np.asanyarray(counts, dtype=np.int32)],
+        crop_shapes=np.array([crop_shape], dtype=np.int32),
+        offsets=np.array([offset], dtype=np.int32),
+        image_shape=crop_shape if image_shape is None else image_shape,
+    )
+
+
+def _repacked_offsets(masks: CompactMask) -> np.ndarray:
+    """Return the offsets of the repacked masks."""
+    return masks.repack().offsets
 
 
 def _diagonal_block_masks() -> np.ndarray:
@@ -1292,12 +1312,7 @@ class TestEdgeCases:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Repack sparse runs canonically without decoding a crop."""
-        masks = CompactMask(
-            rles=[np.array(counts, dtype=np.int32)],
-            crop_shapes=np.array([[5, 4]], dtype=np.int32),
-            offsets=np.array([[2, 3]], dtype=np.int32),
-            image_shape=(8, 6),
-        )
+        masks = _single_rle_mask(counts, (5, 4), offset=(2, 3), image_shape=(8, 6))
         monkeypatch.setattr(CompactMask, "crop", lambda *_: pytest.fail("decoded crop"))
 
         result = masks.repack()
@@ -1307,40 +1322,10 @@ class TestEdgeCases:
         np.testing.assert_array_equal(result._rles[0], expected)
         np.testing.assert_array_equal(masks.offsets, [[2, 3]])
 
-    def test_repack_array_subclass(self) -> None:
-        """Read the underlying run lengths of a masked array."""
-        masks = CompactMask(
-            rles=[np.ma.array([1, 1], dtype=np.int32, mask=False)],
-            crop_shapes=np.array([[1, 2]], dtype=np.int32),
-            offsets=np.zeros((1, 2), dtype=np.int32),
-            image_shape=(1, 2),
-        )
-
-        result = masks.repack()
-
-        np.testing.assert_array_equal(result.offsets, [[1, 0]])
-
-    def test_repack_negative_run(self) -> None:
-        """Reject a negative run length before accumulating positions."""
-        masks = CompactMask(
-            rles=[np.array([2, -1, 3], dtype=np.int32)],
-            crop_shapes=np.array([[2, 2]], dtype=np.int32),
-            offsets=np.zeros((1, 2), dtype=np.int32),
-            image_shape=(2, 2),
-        )
-
-        with pytest.raises(ValueError, match="non-negative"):
-            masks.repack()
-
     def test_repack_empty_fragmented_runs(self) -> None:
         """Zero-length foreground runs keep the empty mask at its original origin."""
         counts = np.tile(np.array([1, 0], dtype=np.int32), 64)
-        masks = CompactMask(
-            rles=[counts],
-            crop_shapes=np.array([[8, 8]], dtype=np.int32),
-            offsets=np.array([[2, 3]], dtype=np.int32),
-            image_shape=(11, 10),
-        )
+        masks = _single_rle_mask(counts, (8, 8), offset=(2, 3), image_shape=(11, 10))
 
         result = masks.repack()
 
@@ -1350,10 +1335,10 @@ class TestEdgeCases:
 
     def test_repack_offset_overflow(self) -> None:
         """Reject a new crop origin that would wrap to a negative offset."""
-        masks = CompactMask(
-            rles=[np.array([1, 1], dtype=np.int32)],
-            crop_shapes=np.array([[1, 2]], dtype=np.int32),
-            offsets=np.array([[_INT32_LIMIT, 0]], dtype=np.int32),
+        masks = _single_rle_mask(
+            [1, 1],
+            (1, 2),
+            offset=(int(_INT32_LIMIT), 0),
             image_shape=(1, int(_INT32_LIMIT) + 2),
         )
 
@@ -1491,42 +1476,12 @@ class TestCalculateMasksCentroidsCompact:
     )
     def test_centroid_run_boundaries(self, counts: list[int]) -> None:
         """Compute the same pixel centers as a decoded crop at a nonzero offset."""
-        masks = CompactMask(
-            rles=[np.array(counts, dtype=np.int32)],
-            crop_shapes=np.array([[3, 5]], dtype=np.int32),
-            offsets=np.array([[3, 2]], dtype=np.int32),
-            image_shape=(5, 8),
-        )
+        masks = _single_rle_mask(counts, (3, 5), offset=(3, 2), image_shape=(5, 8))
         expected = calculate_masks_centroids(masks.to_dense())
 
         actual = calculate_masks_centroids(masks)
 
         np.testing.assert_array_equal(actual, expected)
-
-    def test_centroid_array_subclass(self) -> None:
-        """Read the underlying run lengths of a masked array."""
-        masks = CompactMask(
-            rles=[np.ma.array([1, 1], dtype=np.int32, mask=False)],
-            crop_shapes=np.array([[1, 2]], dtype=np.int32),
-            offsets=np.zeros((1, 2), dtype=np.int32),
-            image_shape=(1, 2),
-        )
-
-        result = calculate_masks_centroids(masks)
-
-        np.testing.assert_array_equal(result, [[1, 0]])
-
-    def test_centroid_negative_run(self) -> None:
-        """Reject a negative run length before accumulating positions."""
-        masks = CompactMask(
-            rles=[np.array([2, -1, 3], dtype=np.int32)],
-            crop_shapes=np.array([[2, 2]], dtype=np.int32),
-            offsets=np.zeros((1, 2), dtype=np.int32),
-            image_shape=(2, 2),
-        )
-
-        with pytest.raises(ValueError, match="non-negative"):
-            calculate_masks_centroids(masks)
 
     @pytest.mark.parametrize(
         "shape",
@@ -1537,12 +1492,7 @@ class TestCalculateMasksCentroidsCompact:
     )
     def test_centroid_zero_extent(self, shape: tuple[int, int]) -> None:
         """A crop with no pixels has a zero center regardless of its offset."""
-        masks = CompactMask(
-            rles=[np.array([0], dtype=np.int32)],
-            crop_shapes=np.array([shape], dtype=np.int32),
-            offsets=np.array([[2, 1]], dtype=np.int32),
-            image_shape=(5, 5),
-        )
+        masks = _single_rle_mask([0], shape, offset=(2, 1), image_shape=(5, 5))
 
         result = calculate_masks_centroids(masks)
 
@@ -1561,16 +1511,8 @@ class TestCalculateMasksCentroidsCompact:
     def test_centroid_wide_crop(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Test :func:`~supervision.detection.shapes.masks._rle_centroid` past int64."""
         monkeypatch.setattr(CompactMask, "crop", lambda *_: pytest.fail("decoded crop"))
-        masks = CompactMask(
-            rles=[
-                np.array(
-                    [0, 2_000_000_000, 0, 2_000_000_000, 0, 2_000_000_000],
-                    dtype=np.int32,
-                )
-            ],
-            crop_shapes=np.array([[3, 2_000_000_000]], dtype=np.int32),
-            offsets=np.zeros((1, 2), dtype=np.int32),
-            image_shape=(3, 2_000_000_000),
+        masks = _single_rle_mask(
+            [0, 2_000_000_000, 0, 2_000_000_000, 0, 2_000_000_000], (3, 2_000_000_000)
         )
 
         actual = calculate_masks_centroids(masks)
@@ -1617,16 +1559,53 @@ class TestCalculateMasksCentroidsCompact:
     ) -> None:
         """Compute huge solid-crop centers without dense allocation or offset loss."""
         height, width = crop_shape
-        cm = CompactMask(
-            [np.array([0, height * width], dtype=np.int32)],
-            np.array([crop_shape], dtype=np.int32),
-            np.array([offset], dtype=np.int32),
-            (offset[1] + height, offset[0] + width),
+        cm = _single_rle_mask(
+            [0, height * width],
+            crop_shape,
+            offset=offset,
+            image_shape=(offset[1] + height, offset[0] + width),
         )
 
         result = calculate_masks_centroids(cm)
 
         np.testing.assert_array_equal(result, [expected])
+
+
+class TestRunLengthOperations:
+    """Operations that read raw run lengths shared by `repack` and centroids."""
+
+    @pytest.mark.parametrize(
+        "operation",
+        [
+            pytest.param(_repacked_offsets, id="repack"),
+            pytest.param(calculate_masks_centroids, id="centroids"),
+        ],
+    )
+    def test_array_subclass(
+        self, operation: Callable[[CompactMask], np.ndarray]
+    ) -> None:
+        """Read the underlying run lengths of a masked array."""
+        masks = _single_rle_mask(
+            np.ma.array([1, 1], dtype=np.int32, mask=False), (1, 2)
+        )
+
+        result = operation(masks)
+
+        np.testing.assert_array_equal(result, [[1, 0]])
+
+    @pytest.mark.parametrize(
+        "operation",
+        [
+            pytest.param(_repacked_offsets, id="repack"),
+            pytest.param(calculate_masks_centroids, id="centroids"),
+        ],
+    )
+    def test_negative_run(self, operation: Callable[[CompactMask], np.ndarray]) -> None:
+        """Reject a negative run length before accumulating positions."""
+        masks = _single_rle_mask([2, -1, 3], (2, 2))
+
+        with pytest.raises(ValueError, match="non-negative"):
+            operation(masks)
 
 
 @pytest.mark.parametrize(

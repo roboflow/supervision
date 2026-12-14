@@ -493,6 +493,32 @@ class _RecordedLookup(np.ndarray):
         return super().__getitem__(key)
 
 
+def _two_area_detections(class_id: npt.NDArray[np.int_]) -> Detections:
+    """Return two masks of unequal area, the larger one second, with `class_id`."""
+    mask = np.zeros((2, 60, 200), dtype=bool)
+    mask[0, 5:10, 5:10] = True
+    mask[1, 5:15, 150:160] = True
+    return Detections(
+        xyxy=np.array([[5, 5, 9, 9], [150, 5, 159, 14]], dtype=float),
+        mask=mask,
+        class_id=class_id,
+    )
+
+
+def _blurred_shapes(detections: Detections) -> list[tuple[int, ...]]:
+    """Return the height and width of every region halo blurring covers on a scene."""
+    with patch.object(
+        HaloAnnotator,
+        "_blur_masks",
+        autospec=True,
+        side_effect=HaloAnnotator._blur_masks,
+    ) as blur:
+        HaloAnnotator(kernel_size=5).annotate(
+            np.zeros((100, 400, 3), dtype=np.uint8), detections
+        )
+    return [call.args[1].shape[:2] for call in blur.call_args_list]
+
+
 class TestHaloAnnotator:
     """Tests for HaloAnnotator class."""
 
@@ -627,19 +653,11 @@ class TestHaloAnnotator:
             mask=mask,
             class_id=np.zeros(len(boxes), dtype=int),
         )
-        annotator = HaloAnnotator(kernel_size=5)
 
         # when
-        with patch.object(
-            HaloAnnotator,
-            "_blur_masks",
-            autospec=True,
-            side_effect=HaloAnnotator._blur_masks,
-        ) as blur:
-            annotator.annotate(np.zeros((100, 400, 3), dtype=np.uint8), detections)
+        shapes = _blurred_shapes(detections)
 
         # then
-        shapes = [call.args[1].shape[:2] for call in blur.call_args_list]
         assert shapes
         assert ((100, 400) in shapes) == whole_frame
         assert len(shapes) == 1 or not whole_frame
@@ -657,18 +675,9 @@ class TestHaloAnnotator:
         )
 
         # when
-        with patch.object(
-            HaloAnnotator,
-            "_blur_masks",
-            autospec=True,
-            side_effect=HaloAnnotator._blur_masks,
-        ) as blur:
-            HaloAnnotator(kernel_size=5).annotate(
-                np.zeros((100, 400, 3), dtype=np.uint8), detections
-            )
+        shapes = _blurred_shapes(detections)
 
         # then
-        shapes = [call.args[1].shape[:2] for call in blur.call_args_list]
         assert shapes == [(100, 400)]
 
     @pytest.mark.parametrize(
@@ -721,14 +730,7 @@ class TestHaloAnnotator:
     def test_colors_are_looked_up_in_area_order(self, custom: str) -> None:
         """A custom palette or color is asked once per mask, largest mask first."""
         # given
-        mask = np.zeros((2, 60, 200), dtype=bool)
-        mask[0, 5:10, 5:10] = True
-        mask[1, 5:15, 150:160] = True
-        detections = Detections(
-            xyxy=np.array([[5, 5, 9, 9], [150, 5, 159, 14]], dtype=float),
-            mask=mask,
-            class_id=np.array([3, 7]),
-        )
+        detections = _two_area_detections(np.array([3, 7]))
         calls = _ColorCalls()
         annotator = HaloAnnotator(color=calls.color(custom), kernel_size=5)
 
@@ -744,13 +746,8 @@ class TestHaloAnnotator:
         # given
         reads: list[int] = []
         lookup = _RecordedLookup(np.array([3, 7]), reads)
-        mask = np.zeros((2, 60, 200), dtype=bool)
-        mask[0, 5:10, 5:10] = True
-        mask[1, 5:15, 150:160] = True
-        detections = Detections(
-            xyxy=np.array([[5, 5, 9, 9], [150, 5, 159, 14]], dtype=float),
-            mask=mask,
-            class_id=lookup if source == "class_id" else np.array([3, 7]),
+        detections = _two_area_detections(
+            lookup if source == "class_id" else np.array([3, 7])
         )
         custom_lookup = lookup if source == "custom_color_lookup" else None
         annotator = HaloAnnotator(kernel_size=5)

@@ -12,11 +12,12 @@ import io
 import os
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+import tracemalloc
+from collections.abc import Callable, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 import pytest
@@ -26,6 +27,8 @@ from PIL import Image
 from supervision import _cv2 as cv2
 from supervision.detection.core import Detections
 from supervision.key_points.core import KeyPoints
+
+_T = TypeVar("_T")
 
 _reference_cv2: ModuleType | None
 try:
@@ -71,6 +74,23 @@ def run_python_source(
         env=environment,
         timeout=timeout,
     )
+
+
+def peak_traced_bytes(function: Callable[[], _T]) -> tuple[_T, int]:
+    """Run a call and return its result with the peak memory it allocated, in bytes."""
+    # A tracing session started outside the test, e.g. `-X tracemalloc`, is kept.
+    was_tracing = tracemalloc.is_tracing()
+    if not was_tracing:
+        tracemalloc.start()
+    baseline, _ = tracemalloc.get_traced_memory()
+    tracemalloc.reset_peak()
+    try:
+        result = function()
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        if not was_tracing:
+            tracemalloc.stop()
+    return result, peak - baseline
 
 
 def run_without_opencv(

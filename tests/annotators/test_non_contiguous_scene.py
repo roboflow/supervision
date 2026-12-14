@@ -1,4 +1,3 @@
-import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -13,6 +12,7 @@ import supervision as sv
 from supervision import _cv2 as cv2
 from supervision.annotators.base import BaseAnnotator
 from supervision.image.conversion import _opencv_can_draw_into
+from tests.helpers import peak_traced_bytes
 
 LAYOUTS = [
     pytest.param(3, lambda image: image[:, ::2], id="column-step"),
@@ -187,16 +187,6 @@ VIEW_LAYOUTS = [
 ]
 
 
-def _peak_bytes(annotate: Callable[[], object]) -> int:
-    """Return the peak traced allocation, in bytes, while `annotate` runs."""
-    tracemalloc.start()
-    try:
-        annotate()
-        return tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
-
-
 class TestAnnotateViewWithoutFrameCopy:
     @pytest.mark.parametrize(("channels", "layout"), VIEW_LAYOUTS)
     def test_icon_on_view_costs_no_more_memory_than_contiguous_image(
@@ -216,7 +206,7 @@ class TestAnnotateViewWithoutFrameCopy:
         contiguous = np.ascontiguousarray(view)
         detections = _detections_for(view)
         annotator = sv.IconAnnotator(icon_resolution_wh=(16, 16))
-        contiguous_peak = _peak_bytes(
+        _, contiguous_peak = peak_traced_bytes(
             lambda: annotator.annotate(contiguous, detections, icon_path=str(icon_path))
         )
 
@@ -225,7 +215,7 @@ class TestAnnotateViewWithoutFrameCopy:
         )
 
         # when
-        view_peak = _peak_bytes(
+        _, view_peak = peak_traced_bytes(
             lambda: annotator.annotate(view, detections, icon_path=str(icon_path))
         )
 
@@ -250,12 +240,12 @@ class TestAnnotateViewWithoutFrameCopy:
         contiguous = np.ascontiguousarray(view)
         detections = _detections_for(view)
         annotator = make_annotator()
-        contiguous_peak = _peak_bytes(
+        _, contiguous_peak = peak_traced_bytes(
             lambda: annotator.annotate(contiguous, detections)
         )
 
         # when
-        view_peak = _peak_bytes(lambda: annotator.annotate(view, detections))
+        _, view_peak = peak_traced_bytes(lambda: annotator.annotate(view, detections))
 
         # then
         # OpenCV copies a non-contiguous input once when the background overlay blends
@@ -373,7 +363,7 @@ class TestAnnotateTouchedRegion:
         annotator = sv.DotAnnotator(radius=150)
 
         # when
-        peak = _peak_bytes(lambda: annotator.annotate(view, detections))
+        _, peak = peak_traced_bytes(lambda: annotator.annotate(view, detections))
 
         # then
         # Copying each region and keeping its original would take about 3 frames.
@@ -424,12 +414,12 @@ class TestAnnotateTouchedRegion:
         contiguous = np.ascontiguousarray(view)
         expected = contiguous.copy()
         _annotate(annotator, expected, detections)
-        contiguous_peak = _peak_bytes(
+        _, contiguous_peak = peak_traced_bytes(
             lambda: _annotate(annotator, contiguous, detections)
         )
 
         # when
-        peak = _peak_bytes(lambda: _annotate(annotator, view, detections))
+        _, peak = peak_traced_bytes(lambda: _annotate(annotator, view, detections))
 
         # then
         # A copy of the frame would add `view.nbytes`. The regions, and the originals
