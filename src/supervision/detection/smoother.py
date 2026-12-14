@@ -1,3 +1,4 @@
+import sys
 import warnings
 from collections import defaultdict, deque
 from copy import deepcopy
@@ -115,14 +116,16 @@ class DetectionsSmoother:
     """
 
     def __init__(self, length: int = 5) -> None:
-        """
+        """Set the number of frames kept in each track's history.
+
         Args:
             length: The maximum number of frames to consider for smoothing
                 detections. Each update counts as one frame, including frames
-                without tracker IDs. Must be an integer at least 1. Defaults to 5.
+                without tracker IDs. Defaults to 5.
 
         Raises:
-            ValueError: If `length` is not an integer at least 1.
+            ValueError: If `length` is not an integer between 1 and
+                `sys.maxsize`, inclusive.
         """
         if isinstance(length, bool) or not isinstance(length, (int, np.integer)):
             raise ValueError(
@@ -132,6 +135,10 @@ class DetectionsSmoother:
         if window_length < 1:
             raise ValueError(
                 f"length must be a positive integer at least 1, got {length!r}."
+            )
+        if window_length > sys.maxsize:
+            raise ValueError(
+                f"length must be a positive integer at most {sys.maxsize}."
             )
         self.tracks: defaultdict[int, deque[Detections | None]] = defaultdict(
             lambda: deque(maxlen=window_length)

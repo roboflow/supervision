@@ -540,19 +540,28 @@ class TestGeminiMasksForBoxesOutsideImage:
         assert not detections.mask.any()
 
     @pytest.mark.parametrize(
-        ("box_2d", "probabilities", "expected_columns"),
+        ("box_2d", "probabilities", "expected_columns", "background_columns"),
         [
             pytest.param(
                 [0, 500, 1000, 1500],
                 np.array([[255, 255, 0, 0]], dtype=np.uint8),
                 (500, 1000),
+                (0, 500),
                 id="overshoot-right-keeps-left-columns",
             ),
             pytest.param(
                 [0, -500, 1000, 500],
                 np.array([[0, 0, 255, 255]], dtype=np.uint8),
                 (10, 500),
+                (500, 1000),
                 id="overshoot-left-keeps-right-columns",
+            ),
+            pytest.param(
+                [0, 500, 1000, 1500],
+                np.array([[255, 0, 0, 0]], dtype=np.uint8),
+                (500, 740),
+                (760, 1000),
+                id="overshoot-right-keeps-transition-in-visible-part",
             ),
         ],
     )
@@ -561,6 +570,7 @@ class TestGeminiMasksForBoxesOutsideImage:
         box_2d: list[int],
         probabilities: np.ndarray,
         expected_columns: tuple[int, int],
+        background_columns: tuple[int, int],
     ) -> None:
         """The visible part is the matching slice of the PNG, not a squashed copy."""
         result = self._response((box_2d, probabilities))
@@ -571,6 +581,7 @@ class TestGeminiMasksForBoxesOutsideImage:
 
         assert isinstance(detections.mask, np.ndarray)
         assert detections.mask[0, :, slice(*expected_columns)].all()
+        assert not detections.mask[0, :, slice(*background_columns)].any()
 
     def test_out_of_range_box_does_not_drop_other_detections(self) -> None:
         """Items with in-range boxes keep their masks next to an out-of-range one."""
@@ -695,6 +706,24 @@ def test_from_vlm_google_gemini_3_6_parses_polygon_segmentation() -> None:
     assert detections.mask[0, 40, 50]
     assert not detections.mask[0, 19, 50]
     assert not detections.mask[0, 40, 19]
+
+
+@pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_3_6, VLM.GOOGLE_GEMINI_3_7])
+def test_from_vlm_google_gemini_structured_rounds_sub_pixel_polygon_vertices(
+    vlm: VLM,
+) -> None:
+    """Polygon vertices scaled between whole pixels round to the nearest pixel."""
+    result = (
+        '{"boxes": [{"box_2d": [260, 240, 740, 760], '
+        '"mask": [[240, 260], [760, 260], [760, 740], [240, 740]], '
+        '"label": "square"}]}'
+    )
+    expected_mask = np.zeros((1, 10, 10), dtype=bool)
+    expected_mask[0, 3:8, 2:9] = True
+
+    detections = Detections.from_vlm(vlm=vlm, result=result, resolution_wh=(10, 10))
+
+    np.testing.assert_array_equal(detections.mask, expected_mask)
 
 
 def test_from_vlm_google_gemini_3_6_class_filter_can_remove_all_items() -> None:

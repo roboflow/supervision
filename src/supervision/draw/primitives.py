@@ -33,7 +33,6 @@ from supervision.image.conversion import (
     _annotation_coverage_for_copy,
     _draw_into_region,
     _draw_into_scene,
-    _gray_plane,
     _mark_annotation_coverage,
     _needs_contiguous_copy,
     _opencv_can_draw_into,
@@ -474,7 +473,7 @@ def _draw_shapes(
             destination = scene[y_min:y_max, x_min:x_max]
             original = destination.copy()
             patch = original.copy()
-            coverage = _annotation_coverage_for(_gray_plane(destination))
+            coverage = _annotation_coverage_for(destination)
             old_coverage = coverage.copy() if coverage is not None else None
             with _annotation_coverage_for_copy(destination, patch):
                 draw(patch, (x_min, y_min))
@@ -943,6 +942,92 @@ def _text_placement(
     return text_rect, text_origin
 
 
+def _text_layout(
+    text: str,
+    text_anchor: Point,
+    text_font: int,
+    text_scale: float,
+    text_thickness: int,
+    text_padding: int,
+) -> tuple[Rect, tuple[int, int], tuple[int, int], int]:
+    """Lay out text centered on its anchor, measured by the active backend.
+
+    It is the layout :func:`~supervision.draw.primitives.draw_text` draws, so code that
+    bounds that paint with :func:`~supervision.draw.primitives._text_region` works on
+    the same boxes.
+
+    Args:
+        text: Text to lay out, with newlines separating lines.
+        text_anchor: Point the text box is centered on.
+        text_font: OpenCV font face.
+        text_scale: Font scale.
+        text_thickness: Stroke thickness.
+        text_padding: Padding between the text and its background box.
+
+    Returns:
+        The padded background box, the glyph origin of the first line, the one-line
+            text size and the baseline reported by the backend's ``getTextSize``.
+
+    Example:
+        ```pycon
+        >>> rect, origin, size, baseline = _text_layout(
+        ...     "A", Point(50, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 1, 2
+        ... )
+        >>> rect.x < origin[0] < 50 < origin[1] < rect.y + rect.height
+        True
+
+        ```
+    """
+    text_size, text_baseline = cv2.getTextSize(
+        text=text,
+        fontFace=text_font,
+        fontScale=text_scale,
+        thickness=text_thickness,
+    )
+    # Multiline baseline includes both line advances and the last line's descent.
+    extra_height = _extra_lines_height(text, text_font, text_scale, text_thickness)
+    text_rect, text_origin = _text_placement(
+        text_anchor, (text_size[0], text_size[1] + extra_height), text_padding
+    )
+    text_origin = (text_origin[0], text_origin[1] - extra_height)
+    return text_rect, text_origin, text_size, text_baseline
+
+
+def _extra_lines_height(
+    text: str, text_font: int, text_scale: float, text_thickness: int
+) -> int:
+    """Return the extra background height needed for multiline text.
+
+    `cv2.getTextSize` reports one line's height for text with line breaks and adds
+    the extra lines to the baseline. For multiple lines, include the final line's
+    descent as well. It is `0` for text without a second line.
+
+    Args:
+        text: Text to measure, with newlines separating lines.
+        text_font: OpenCV font face.
+        text_scale: Font scale.
+        text_thickness: Stroke thickness.
+
+    Returns:
+        For multiline text, the distance from the first baseline to the bottom of the
+            text; otherwise, `0`.
+
+    Example:
+        ```pycon
+        >>> _extra_lines_height("A", cv2.FONT_HERSHEY_SIMPLEX, 1.0, 1)
+        0
+        >>> _extra_lines_height("A\\nB", cv2.FONT_HERSHEY_SIMPLEX, 1.0, 1) > 0
+        True
+
+        ```
+    """
+    if "\n" not in text:
+        return 0
+    baseline = cv2.getTextSize(text, text_font, text_scale, text_thickness)[1]
+    one_line_baseline = cv2.getTextSize("A", text_font, text_scale, text_thickness)[1]
+    return int(baseline) if baseline > one_line_baseline else 0
+
+
 def _mirrored_text_bounds(
     text: str,
     text_origin: tuple[int, int],
@@ -1096,7 +1181,8 @@ def draw_text(
         scene: A numpy ndarray representing the image, typically of shape
             (H, W, 3) for a color BGR image or (H, W) for grayscale,
             with dtype uint8.
-        text: The text to be drawn.
+        text: The text to be drawn. Newlines separate lines; leading newlines and
+            one trailing newline add no line on the multiline backends.
         text_anchor: The anchor point for the text, represented as a
             Point object with x and y attributes.
         text_color: The color of the text. Defaults to black.
@@ -1135,14 +1221,14 @@ def draw_text(
 
         ```
     """
-    text_size, text_baseline = cv2.getTextSize(
+    text_rect, text_origin, text_size, text_baseline = _text_layout(
         text=text,
-        fontFace=text_font,
-        fontScale=text_scale,
-        thickness=text_thickness,
+        text_anchor=text_anchor,
+        text_font=text_font,
+        text_scale=text_scale,
+        text_thickness=text_thickness,
+        text_padding=text_padding,
     )
-
-    text_rect, text_origin = _text_placement(text_anchor, text_size, text_padding)
 
     def put_glyphs(
         destination: _UInt8Image, origin: tuple[int, int], color: tuple[int, ...]
@@ -1183,7 +1269,11 @@ def draw_text(
         return scene
 
     def draw_on_scene(destination: _UInt8Image, offset: tuple[int, int]) -> None:
-        """Draw the background and glyphs, with `destination` starting at `offset`."""
+        """Draw the background and glyphs, with `destination` starting at `offset`.
+
+        The glyphs are also drawn on the active annotation coverage, as
+        :func:`~supervision.draw.primitives._draw_antialiased` does for its shapes.
+        """
         x_offset, y_offset = offset
         if background_color is not None:
             draw_filled_rectangle(
@@ -1196,11 +1286,13 @@ def draw_text(
                 ),
                 background_color,
             )
-        put_glyphs(
-            destination,
-            (text_origin[0] - x_offset, text_origin[1] - y_offset),
-            text_color.as_bgr(),
-        )
+        origin = (text_origin[0] - x_offset, text_origin[1] - y_offset)
+        put_glyphs(destination, origin, text_color.as_bgr())
+        # Glyphs of the scene's own luminance change no pixel, so on an `La`
+        # scene only their recorded coverage makes them visible.
+        coverage = _annotation_coverage_for(destination)
+        if coverage is not None:
+            put_glyphs(coverage, origin, (255,))
 
     # Negative scales mirror the glyphs around the origin, and OpenCV 5.1 draws
     # non-ASCII text, such as stacked combining marks, beyond its reported size, so
@@ -1408,12 +1500,11 @@ def draw_image(
 
     # Perform blending
     scene_roi = scene[rect_y : rect_y + rect_height, rect_x : rect_x + rect_width]
-    roi_plane = _gray_plane(scene_roi)
-    coverage = _annotation_coverage_for(roi_plane)
+    coverage = _annotation_coverage_for(scene_roi)
     if coverage is not None:
-        overlay_gray = _match_overlay_to_scene_channels(image_np[:, :, :3], roi_plane)
+        overlay_gray = _match_overlay_to_scene_channels(image_np[:, :, :3], scene_roi)
         _mark_annotation_coverage(
-            coverage, overlay_gray == roi_plane, alpha_scaled / 255
+            coverage, overlay_gray == scene_roi, alpha_scaled / 255
         )
     blended_roi = _blend_overlay(
         scene_roi, image_np, alpha_scaled, rect_width, rect_height

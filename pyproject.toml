@@ -4,7 +4,7 @@ requires = [ "setuptools>=61" ]
 
 [project]
 name = "supervision"
-version = "0.33.2"
+version = "0.33.3"
 description = "Model-agnostic computer vision toolkit: load detections, annotate, filter, count, evaluate, manage data"
 readme = "README.md"
 keywords = [
@@ -131,8 +131,8 @@ mediapipe-reference = [
 ]
 # The OpenCV range the `supervision._cv2` fallbacks are compared against in CI. Widen the
 # cap in a PR that also adapts the fallbacks to the new release.
-opencv-python = [ "opencv-python>=5,<5.1" ]
-opencv-python-headless = [ "opencv-python-headless>=5,<5.1" ]
+opencv-python = [ "opencv-python>=5.1,<5.2" ]
+opencv-python-headless = [ "opencv-python-headless>=5.1,<5.2" ]
 torch = [ "torch>=2" ]
 
 [tool.setuptools]
