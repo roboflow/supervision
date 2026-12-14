@@ -454,7 +454,7 @@ At FHD-200-50%-v600, dense centroids takes 335.90 ms; compact takes 33.39 ms —
 
 | Factor                                    | Reduction           |
 | ----------------------------------------- | ------------------- |
-| Crop area vs full frame (per mask)        | fill-dependent      |
+| Runs vs full frame area (per mask)        | shape-dependent     |
 | No global `np.indices((H, W))` allocation | saves large float64 |
 | **Measured range**                        | **5.8x – 2 558x**   |
 

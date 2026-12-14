@@ -548,6 +548,78 @@ Annotators accept detections and apply box or mask visualizations to the detecti
 
         </div>
 
+## Annotating negative space
+
+To act on everything *outside* your detections, annotate their complement. [`Detections.complement`](core.md#supervision.detection.core.Detections.complement) returns a single detection whose mask is every pixel the others do not cover, so you can pass it to [`MaskAnnotator`](#supervision.annotators.core.MaskAnnotator) like any other detection.
+
+<!--phmdoctest-share-names-->
+
+```python
+import numpy as np
+import supervision as sv
+
+image = np.full((480, 640, 3), 128, dtype=np.uint8)
+detections = sv.Detections(
+    xyxy=np.array([[100, 100, 300, 300]]),
+    class_id=np.array([0]),
+)
+height, width = image.shape[:2]
+outside = detections.complement(resolution_wh=(width, height))
+```
+
+Dim the background:
+
+```python
+dimmed = sv.MaskAnnotator(color=sv.Color.BLACK, opacity=0.6).annotate(
+    scene=image.copy(),
+    detections=outside,
+)
+```
+
+Tint the background red:
+
+```python
+tinted = sv.MaskAnnotator(color=sv.Color.RED, opacity=0.3).annotate(
+    scene=image.copy(),
+    detections=outside,
+)
+```
+
+Dim the background and outline the objects. The complement goes to the mask annotator, and the original detections go to the box annotator:
+
+```python
+annotated = sv.MaskAnnotator(color=sv.Color.BLACK, opacity=0.6).annotate(
+    scene=image.copy(),
+    detections=outside,
+)
+annotated = sv.BoxAnnotator().annotate(scene=annotated, detections=detections)
+```
+
+On video, build the complement again for every frame:
+
+<!--phmdoctest-skip-->
+
+```python
+import supervision as sv
+from ultralytics import YOLO
+
+model = YOLO("yolov8n-seg.pt")
+video_info = sv.VideoInfo.from_video_path("video.mp4")
+mask_annotator = sv.MaskAnnotator(color=sv.Color.BLACK, opacity=0.6)
+
+with sv.VideoSink("output.mp4", video_info) as sink:
+    for frame in sv.get_video_frames_generator("video.mp4"):
+        detections = sv.Detections.from_ultralytics(model(frame)[0])
+        outside = detections.complement(resolution_wh=video_info.resolution_wh)
+        sink.write_frame(mask_annotator.annotate(frame.copy(), outside))
+```
+
+!!! note
+
+    The complement is meant for annotators that fill a region. Give it a single `sv.Color`: it holds one detection, of class `0`. Box and label annotators would draw around the whole frame.
+
+    [`BackgroundOverlayAnnotator`](#supervision.annotators.core.BackgroundOverlayAnnotator) dims or tints the background in one call. Use the complement when you want another mask-based annotator there.
+
 <div class="md-typeset">
     <h2>Try Supervision Annotators on your own image</h2>
     Visualize annotators on images with COCO classes such as people, vehicles, animals, household items.

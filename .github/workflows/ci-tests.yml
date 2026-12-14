@@ -53,10 +53,11 @@ jobs:
           persist-credentials: false
 
       - name: 🐍 Install uv and set Python version ${{ matrix.python-version }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
           activate-environment: true
+          save-cache: ${{ github.event_name != 'pull_request' }}
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Test-only workflow; publishing jobs do not restore this cache.
 
       - name: 🚀 Install Packages
@@ -116,10 +117,11 @@ jobs:
           persist-credentials: false
 
       - name: 🐍 Install uv and Python 3.13
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
           activate-environment: true
+          save-cache: ${{ github.event_name != 'pull_request' }}
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Test-only workflow; publishing jobs do not restore this cache.
 
       - name: 🚀 Install Packages
@@ -150,10 +152,11 @@ jobs:
           persist-credentials: false
 
       - name: 🐍 Install uv and Python 3.10
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.10"
           activate-environment: true
+          save-cache: ${{ github.event_name != 'pull_request' }}
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Test-only workflow; publishing jobs do not restore this cache.
 
       - name: 📌 Pin dependencies to their declared minimum versions
@@ -192,10 +195,11 @@ jobs:
           persist-credentials: false
 
       - name: 🐍 Install uv and Python
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
           activate-environment: true
+          save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: 🚀 Install test dependencies
         run: uv sync --frozen --group dev --extra metrics --extra coco
@@ -225,10 +229,11 @@ jobs:
           persist-credentials: false
 
       - name: 🐍 Install uv and set Python version ${{ matrix.python-version }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
           activate-environment: true
+          save-cache: ${{ github.event_name != 'pull_request' }}
           enable-cache: true # zizmor: ignore[cache-poisoning] -- Test-only workflow; publishing jobs do not restore this cache.
 
       - name: 🏗️ Build the wheel
