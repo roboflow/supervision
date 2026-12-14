@@ -2,6 +2,7 @@
 
 import importlib
 import sys
+import tracemalloc
 from typing import Any, cast
 
 import numpy as np
@@ -9,6 +10,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont, features
 
 import supervision.annotators.core as annotators_core
+from supervision import _cv2 as cv2
 from supervision.annotators.core import (
     LabelAnnotator,
     RichLabelAnnotator,
@@ -170,6 +172,61 @@ class TestLabelAnnotator:
             scene=scene.copy(), detections=detections, labels=["0"]
         )
         assert np.array_equal(result, expected)
+
+
+class TestBgraLabelText:
+    """Verify text that `LabelAnnotator` composites on BGRA images."""
+
+    @pytest.mark.parametrize(
+        "origin",
+        [
+            pytest.param((30, 40), id="inside"),
+            pytest.param((-12, 8), id="top-left-edge"),
+            pytest.param((100, 82), id="bottom-right-edge"),
+            pytest.param((300, 40), id="outside"),
+        ],
+    )
+    @pytest.mark.parametrize("offset", [(0, 0), (7, 5)])
+    @pytest.mark.parametrize(("scale", "thickness"), [(0.3, 1), (1.2, 4)])
+    def test_bounded_text_matches_whole_image(
+        self,
+        origin: tuple[int, int],
+        offset: tuple[int, int],
+        scale: float,
+        thickness: int,
+    ) -> None:
+        """Text drawn through a buffer of its own size has the same pixels."""
+        line = "gjpqy|_ Wm"
+        annotator = LabelAnnotator(text_scale=scale, text_thickness=thickness)
+        image = np.random.default_rng(0).integers(0, 256, (80, 120, 4), dtype=np.uint8)
+        expected = image.copy()
+        annotator._draw_text_line(line, origin, Color.RED, expected, offset)
+        (width, height), baseline = cv2.getTextSize(
+            line, cv2.FONT_HERSHEY_SIMPLEX, scale, thickness
+        )
+        x, y = origin
+        extent = ((x, x + width), (y - height, y), height + baseline + thickness + 2)
+
+        annotator._draw_text_line(line, origin, Color.RED, image, offset, extent)
+
+        np.testing.assert_array_equal(image, expected)
+
+    def test_text_does_not_allocate_the_frame(self) -> None:
+        """A short label on a large BGRA scene needs no buffer of the scene's size."""
+        scene = np.zeros((1000, 1000, 4), dtype=np.uint8)
+        detections = _create_detections(xyxy=[[500, 500, 600, 600]], class_id=[0])
+        annotator = LabelAnnotator()
+        annotator.annotate(scene=scene, detections=detections, labels=["person"])
+
+        tracemalloc.start()
+        try:
+            annotator.annotate(scene=scene, detections=detections, labels=["person"])
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+        assert scene[..., 3].any()
+        assert peak < scene.shape[0] * scene.shape[1] / 4
 
 
 class TestRichLabelAnnotator:

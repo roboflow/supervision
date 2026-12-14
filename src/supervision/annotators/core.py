@@ -1,7 +1,7 @@
 import importlib
 import numbers
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from fractions import Fraction
 from functools import lru_cache, partial
 from math import sqrt
@@ -47,6 +47,7 @@ from supervision.draw.primitives import (
     _draw_antialiased,
     _draw_shapes,
     _Shape,
+    _touched_region,
     draw_polygon,
     draw_rounded_rectangle,
     draw_text,
@@ -2474,9 +2475,16 @@ class LabelAnnotator(_BaseLabelAnnotator):
                 # OpenCV 5.1 draws non-ASCII text, such as stacked combining marks,
                 # beyond its reported size, so like mirrored text it is not bounded.
                 bounded = self.text_scale >= 0 and line.isascii()
+                extent = (*region, margin) if bounded else None
                 yield (
-                    (*region, margin, False) if bounded else None,
-                    partial(self._draw_text_line, line, (text_x, text_y), text_color),
+                    (*extent, False) if extent is not None else None,
+                    partial(
+                        self._draw_text_line,
+                        line,
+                        (text_x, text_y),
+                        text_color,
+                        extent=extent,
+                    ),
                 )
 
                 current_y += text_h + self.text_padding  # Move to next line position
@@ -2517,8 +2525,14 @@ class LabelAnnotator(_BaseLabelAnnotator):
         color: Color,
         image: npt.NDArray[np.uint8],
         offset: tuple[int, int],
+        extent: tuple[Iterable[float], Iterable[float], int] | None = None,
     ) -> None:
         """Draw one text line on `image`, whose top-left pixel is at `offset`.
+
+        On a BGRA image the text is composited through a coverage buffer. `extent`,
+        the scene x and y coordinates the glyphs span and the margin around them,
+        keeps that buffer to the part of the image they can touch. None means the
+        whole image.
 
         Example:
             ```pycon
@@ -2529,13 +2543,27 @@ class LabelAnnotator(_BaseLabelAnnotator):
 
             ```
         """
+        x_offset, y_offset = offset
+        touched = None
+        if extent is not None and _is_bgra(image):
+            touched = _touched_region(*extent)
+        if touched is not None:
+            height, width = image.shape[:2]
+            x_min = max(touched[0] - x_offset, 0)
+            y_min = max(touched[1] - y_offset, 0)
+            x_max = min(touched[2] - x_offset, width)
+            y_max = min(touched[3] - y_offset, height)
+            if x_min >= x_max or y_min >= y_max:
+                return
+            image = image[y_min:y_max, x_min:x_max]
+            x_offset, y_offset = x_offset + x_min, y_offset + y_min
         _draw_antialiased(
             image,
             color.as_bgr(),
             lambda canvas, bgr: cv2.putText(
                 canvas,
                 line,
-                (origin[0] - offset[0], origin[1] - offset[1]),
+                (origin[0] - x_offset, origin[1] - y_offset),
                 CV2_FONT,
                 self.text_scale,
                 bgr,
