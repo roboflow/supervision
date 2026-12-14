@@ -18,7 +18,6 @@ from supervision.detection.shapes.compact_mask import (
     _polygon_to_compact_mask,
 )
 from supervision.detection.shapes.converters import (
-    _INT32_LIMITS,
     _mask_to_rle_counts,
     polygon_to_mask,
     rle_to_mask,

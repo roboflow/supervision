@@ -772,7 +772,13 @@ def test_polygon_prediction_with_oversized_vertex_is_box_only(
 ) -> None:
     """Keep the detection without a mask when a vertex exceeds int32."""
     roboflow_result = _result(
-        _pred(points=[{"x": 2.6, "y": 2.6}, {"x": right, "y": 2.6}, {"x": right, "y": 7.6}]),
+        _pred(
+            points=[
+                {"x": 2.6, "y": 2.6},
+                {"x": right, "y": 2.6},
+                {"x": right, "y": 7.6},
+            ]
+        ),
         img_w=12,
         img_h=12,
     )
