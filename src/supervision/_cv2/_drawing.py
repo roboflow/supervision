@@ -1684,6 +1684,53 @@ def _polylines(
         y_start, y_stop = max(min(ys) - margin, 0), min(max(ys) + margin + 1, height)
         if x_start >= x_stop or y_start >= y_stop:
             return img
+        # Keep the original clipping window for edges extending off the canvas.
+        # Small or busy outlines cost less to paint with one shared mask.
+        area = (x_stop - x_start) * (y_stop - y_start)
+        if (
+            area >= 256**2
+            # Bound accumulated fixed-point scanline rounding to less than
+            # one pixel of horizontal drift inside the segment margin.
+            and max(height, width) <= _XY_ONE // 2
+            and len(all_points) <= 64
+            and type(img) is np.ndarray
+            and img.ndim == 3
+            and img.shape[2] == 3
+            and img.dtype == np.uint8
+            and img.flags.c_contiguous
+            and min(xs) >= 0
+            and max(xs) < width
+            and min(ys) >= 0
+            and max(ys) < height
+        ):
+            edges = [
+                edge for points in polylines for edge in _thick_edges(points, isClosed)
+            ]
+            pad = 2 * margin + 1
+            cost = sum(
+                (abs(x1 - x2) + pad) * (abs(y1 - y2) + pad)
+                for (x1, y1), (x2, y2), _ in edges
+            )
+            if cost * 2 < area:
+                value = _color_for_image(img, color)
+                for (x1, y1), (x2, y2), caps in edges:
+                    left = max(0, min(x1, x2) - margin)
+                    top = max(0, min(y1, y2) - margin)
+                    tile = img[
+                        top : max(y1, y2) + margin + 1,
+                        left : max(x1, x2) + margin + 1,
+                    ]
+                    hit = np.zeros(tile.shape[:2], dtype=bool)
+                    _thick_line_mask(
+                        mask=hit,
+                        first=(x1 - left, y1 - top),
+                        second=(x2 - left, y2 - top),
+                        thickness=thickness,
+                        caps=caps,
+                    )
+                    for channel in range(3):
+                        np.copyto(tile[..., channel], value[channel], where=hit)
+                return img
         local_mask = np.zeros((y_stop - y_start, x_stop - x_start), dtype=bool)
         for points in polylines:
             local_pts = [(x - x_start, y - y_start) for x, y in points]
@@ -1706,12 +1753,36 @@ def _thick_polyline_mask(
     mask: npt.NDArray[np.bool_], points: list[_Point], is_closed: bool, thickness: int
 ) -> None:
     """Set the pixels of OpenCV's `PolyLine` for a `thickness > 1` polyline."""
+    for first, second, caps in _thick_edges(points, is_closed):
+        _thick_line_mask(mask, first, second, thickness, caps)
+
+
+def _thick_edges(
+    points: list[_Point], is_closed: bool
+) -> Iterator[tuple[_Point, _Point, int]]:
+    """Yield the edges and round cap flags of a thick polyline in drawing order.
+
+    Args:
+        points: Integer vertices of one contour, possibly empty.
+        is_closed: Whether to connect the last vertex to the first.
+
+    Yields:
+        The two endpoints and the cap flags for each edge. Each joint gets one cap.
+
+    Example:
+        ```pycon
+        >>> edges = list(_thick_edges([(0, 0), (1, 0), (1, 1)], False))
+        >>> [flags == _CAP_END for _, _, flags in edges]
+        [False, True]
+
+        ```
+    """
     if not points:
         return
     previous = points[-1] if is_closed else points[0]
     caps = _CAP_END if is_closed else _CAP_START | _CAP_END
     for point in points if is_closed else points[1:]:
-        _thick_line_mask(mask, previous, point, thickness, caps)
+        yield previous, point, caps
         previous = point
         caps = _CAP_END
 

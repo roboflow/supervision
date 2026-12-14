@@ -8,7 +8,6 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from supervision import _cv2 as cv2
 from supervision.depth.colormaps import DepthColormap, _colorize
 from supervision.depth.core import (
     DepthKind,
@@ -20,6 +19,7 @@ from supervision.depth.core import (
     _resolve_conversion,
 )
 from supervision.image.conversion import ensure_cv2_image_for_class_method
+from supervision.image.ops import _blend_colors_inside_mask
 from supervision.image.types import ImageType
 
 #: Colour range, in the coloured scale's unit, for a map that holds no depth.
@@ -663,7 +663,7 @@ def _annotate_map_colors(
         # `[rows[:, None], columns]` fancy index and samples the same pixels.
         colors = colors.take(rows, axis=0).take(columns, axis=1)
         valid = valid.take(rows, axis=0).take(columns, axis=1)
-    _blend(scene, valid, colors, opacity)
+    _blend_colors_inside_mask(scene, valid, colors, opacity)
     return scene
 
 
@@ -839,31 +839,3 @@ def _color_coordinates(
         np.subtract(1.0, coordinates, out=coordinates)
     coordinates[~valid] = 0.0
     return coordinates
-
-
-def _blend(
-    scene: npt.NDArray[np.uint8],
-    where: npt.NDArray[np.bool_],
-    colors: npt.NDArray[np.uint8],
-    opacity: float,
-) -> None:
-    """Blend `colors` into `scene` at `opacity`, only where `where` is set.
-
-    `colors` is `(H, W, 3)`. The blend is `addWeighted`, as in the other annotators.
-    Blending the whole image and copying it through the mask is several times faster
-    than gathering and scattering the masked pixels.
-    """
-    if opacity <= 0 or not where.any():
-        return
-    painted: npt.NDArray[np.uint8]
-    if opacity >= 1:
-        painted = colors
-    else:
-        painted = cv2.addWeighted(colors, opacity, scene, 1 - opacity, 0)
-    if where.all():
-        scene[...] = painted
-        return
-    # `np.copyto` runs faster with a mask spelled out per channel than with a
-    # broadcast `(H, W, 1)` one, so the mask is repeated over the channels.
-    channel_mask = np.repeat(where[..., np.newaxis], scene.shape[2], axis=2)
-    np.copyto(scene, painted, where=channel_mask)

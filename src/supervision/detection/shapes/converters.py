@@ -900,8 +900,8 @@ def _mask_to_rle_counts(mask_2d: npt.NDArray[Any]) -> npt.NDArray[np.int32]:
     if len(flat) == 0:
         return np.array([0], dtype=np.int32)
 
-    changes = np.diff(flat.view(np.uint8))
-    boundaries = np.where(changes != 0)[0] + 1
+    # Different nonzero bytes in a bool view still form one foreground run.
+    boundaries = np.flatnonzero(np.diff(flat)) + 1
     positions = np.concatenate(([0], boundaries, [len(flat)]))
     run_lengths = np.diff(positions).astype(np.int32)
 

@@ -19,6 +19,32 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Annotators**: `sv.CropAnnotator` copies only the crops instead of the whole scene when the boxes have a total area of less than half of it. On 8-bit BGRA scenes, crops and other overlays that are fully opaque, such as `sv.IconAnnotator` icons, are pasted without blending. Output is identical. With 10 boxes of 160×320 pixels spread over an opaque 4K BGRA frame, a call takes about 4 ms instead of 51 ms and peak memory falls from about 43 MiB to 4 MiB; on BGR the time is similar and memory falls from about 25 MiB to 3 MiB.
 
+- **Annotators**: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. ([#3289](https://github.com/roboflow/supervision/pull/3289))
+
+- **Annotators**: Without OpenCV, `sv.MaskAnnotator` can blend sparse masks within their individual crops on large uint8 BGR regions. ([#3288](https://github.com/roboflow/supervision/pull/3288))
+
+- **Detections**: `sv.Detections.with_nms` can process large batches of axis-aligned boxes in blocks to reduce temporary memory during suppression. ([#3287](https://github.com/roboflow/supervision/pull/3287))
+
+- **Masks and key points**: `sv.CompactMask.from_crops` builds masks from per-object boolean arrays and their positions. Pass `cache_crops=True` to reuse the pixels across repeated crop reads. ([#3284](https://github.com/roboflow/supervision/pull/3284))
+
+- **Masks and key points**: `sv.CompactMask.repack()` can tighten crops with few runs directly from those runs, avoiding a decoded pixel buffer. It raises `OverflowError` if tightening moves a crop origin outside the int32 range. ([#3283](https://github.com/roboflow/supervision/pull/3283))
+
+- **Video and utilities**: `sv.letterbox_image` and `sv.resize_image` can sample exact integer reductions of 8-bit images directly on the NumPy backend. Padding with identical byte values can use a scalar fill. ([#3281](https://github.com/roboflow/supervision/pull/3281))
+
+- **Annotators**: `sv.LabelAnnotator` can reuse measurements and small monochrome masks for repeated labels within a frame on the Pillow fallback. ([#3280](https://github.com/roboflow/supervision/pull/3280))
+
+- **Masks and key points**: On NumPy 2 and later, `sv.mask_iou_batch` can count packed bits for small batches of large boolean masks even when their float copies fit in memory. ([#3276](https://github.com/roboflow/supervision/pull/3276))
+
+- **Detections**: `sv.Detections.with_nmm` can select winning rows in one pass for finite, axis-aligned float32 and float64 boxes without masks. ([#3279](https://github.com/roboflow/supervision/pull/3279))
+
+- **Annotators**: `sv.MaskAnnotator` can paint larger BGR masks by channel. The NumPy backend can blend large byte images using integer averaging for equal half weights or a flat lookup table for other weights. ([#3278](https://github.com/roboflow/supervision/pull/3278))
+
+- **Detections**: `sv.Detections.with_nmm` computes axis-aligned box overlaps in small batches to reduce the number of IoU calls while preserving greedy grouping. ([#3277](https://github.com/roboflow/supervision/pull/3277))
+
+- **Masks and key points**: `sv.mask_iou_batch` can use tight crops for small batches of high-resolution boolean masks. The crop encoder treats consecutive nonzero bytes in boolean views as one foreground run. ([#3275](https://github.com/roboflow/supervision/pull/3275))
+
+- **Masks and key points**: `sv.calculate_masks_centroids` now uses row and column sums for dense masks, avoiding full-frame coordinate grids. ([#3274](https://github.com/roboflow/supervision/pull/3274))
+
 - **Detections**: New `Detections.complement(resolution_wh)` returns one detection whose mask is every pixel the others do not cover, so you can apply `sv.MaskAnnotator` to the background of a frame, for example to dim or tint everything outside your objects. ([#3257](https://github.com/roboflow/supervision/pull/3257))
 
 - **Masks and key points**: `sv.mask_to_polygons` searches for contours only in a padded box around a large mask's pixels when that box covers at most half the frame, so `sv.PolygonAnnotator` no longer copies the whole frame per dense object mask and, with OpenCV, is up to about 4 times faster when objects cover a small part of the frame. Dataset exports also skip that copy but gain little speed. Masks of fewer than 65,536 pixels (256x256), masks touching every edge, masks that are not 2-D and array subclasses keep the whole-frame search; so do larger boxes, after one extra bounds pass. The polygons are unchanged. ([#3248](https://github.com/roboflow/supervision/pull/3248))
@@ -28,6 +54,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 - **Annotators**: `sv.MaskAnnotator` on BGRA scenes now composites only the pixels its masks cover when they cover less than a quarter of the box around all masks, instead of the whole box. Output is identical; BGR, gray and Pillow scenes, masks covering more of the box, array subclasses, scenes whose pixels may share memory, and an opacity that is not a plain number in [0, 1] are composited as before. With 10 masks of 60×90 pixels spread over a 4K BGRA frame, a call takes about 28 ms instead of 190 ms and its tracemalloc peak is about 38 MiB instead of 410 MiB. ([#3232](https://github.com/roboflow/supervision/pull/3232))
 
 - **Annotators**: `sv.HaloAnnotator` now blurs only the parts of the frame around the masks instead of the whole frame, with unchanged results for 8-bit images. With 10 separate masks of 60×90 pixels on a 1080p BGR frame, `annotate()` takes about 5–8 ms instead of 18–33 ms, and peak memory falls from about 16 MiB to 2 MiB. The whole frame is still blurred, as before, when there are more than 64 masks, when a mask has no pixels (for a compact mask, none in its stored crop, even if the crop extends past the frame), is outside the frame or does not match the frame size, when `kernel_size` is not a positive integer, when custom color classes or array subclasses for color lookup are used, or when the regions would cover half of the frame or more. ([#3231](https://github.com/roboflow/supervision/pull/3231))
+
+- **Annotators**: `sv.BlurAnnotator` and `sv.PixelateAnnotator` take `use_mask=True` to filter the pixels inside `detections.mask` instead of the box, using only pixels inside the mask, so you can blur or pixelate the background by passing `detections.complement(resolution_wh)`. `kernel_size` or `pixel_size` is required with it. ([#3295](https://github.com/roboflow/supervision/pull/3295))
 
 - **Datasets and metrics**: `sv.KeyPointsDataset.from_yolo` warns when different images load keypoints from the same nonempty label file if the loader can identify and confirm the shared file. A shared label may go unreported if the label file status is unavailable or the filesystem reports inode `0`. Both images and their keypoints are still loaded. ([#3213](https://github.com/roboflow/supervision/pull/3213))
 
@@ -39,19 +67,29 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: Axis-aligned box NMS computes pairwise overlaps in blocks, reducing temporary memory from quadratic to linear in the number of detections while preserving suppression results. ([#3203](https://github.com/roboflow/supervision/pull/3203))
 
-- **Masks and key points**: `calculate_masks_centroids` computes `CompactMask` centroids from RLE intervals without decoding dense crops, reducing temporary memory for sparse masks. ([#3201](https://github.com/roboflow/supervision/pull/3201))
+- **Masks and key points**: `calculate_masks_centroids` computes `CompactMask` centroids directly from foreground run endpoints, avoiding dense crops and per-column expansion of long runs. ([#3201](https://github.com/roboflow/supervision/pull/3201), [#3282](https://github.com/roboflow/supervision/pull/3282))
 
 - **Annotators**: Fix pixel selection and bounds checks in `DepthMap.value_at` at scaled boundaries. ([#3290](https://github.com/roboflow/supervision/pull/3290))
+
+- **Datasets and metrics**: Before copying, image exports from `sv.DetectionDataset` and `sv.KeyPointsDataset` reject links that would overwrite another source image or send two images to the same file. The check does not protect against concurrent destination changes. Use a fresh directory if a destination is a dangling link or its file identity cannot be verified. ([#3292](https://github.com/roboflow/supervision/pull/3292))
 
 - **Datasets and metrics**: `sv.DetectionDataset.from_coco` rejects duplicate image or category IDs instead of assigning annotations to the wrong images or classes. `sv.get_coco_class_index_mapping` also rejects duplicate category IDs. Different IDs can still share a name. ([#3265](https://github.com/roboflow/supervision/pull/3265))
 
 - **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing if a file-backed export would overwrite another source image or if an existing destination lacks an inode ID and resolves to a different path from its source. ([#3264](https://github.com/roboflow/supervision/pull/3264))
+
+- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing images if it detects colliding class directories. This prevents labels such as `A` and `a` from merging on case-insensitive filesystems, even when the image names differ. Exact duplicates in `classes`, such as `["cat", "cat"]`, now raise the same error on every filesystem instead of producing one folder. ([#3293](https://github.com/roboflow/supervision/pull/3293))
 
 - **Detections**: `sv.polygon_to_mask`, `sv.Detections.from_inference` and `sv.Detections.from_sam3` now clip polygon coordinates to the signed 32-bit range. Previously a coordinate beyond it could give a wrong mask, or raise `OverflowError` in `from_sam3`. Non-finite vertices in `sv.polygon_to_mask` are deprecated in `0.34.0` and will raise `ValueError` in `0.37.0`. ([#3228](https://github.com/roboflow/supervision/pull/3228))
 
 - **Detections**: Starting in `0.34.0`, `CompactMask` warns when a boolean row mask of the wrong length still selects rows, and will raise `IndexError` in `0.37.0`. Indexing `Detections` or `CompactMask` with a Python boolean, or `KeyPoints` rows with a boolean scalar or zero-dimensional boolean array, is deprecated in `0.34.0` and will raise `TypeError` in `0.37.0`. Use integer row indices or a one-dimensional mask with one boolean per row. ([#3221](https://github.com/roboflow/supervision/pull/3221))
 
 - **Datasets and metrics**: When the annotation directory can be listed, `sv.DetectionDataset.from_pascal_voc` matches a unique XML file across case and Unicode normalization differences. Without listing permission it only tries `<stem>.xml` directly. In either case, images with the same normalized stem stay unlabelled if no XML is found for the group. If a match exists but the group contains multiple images or XML files, each image needs a distinct exact `<stem>.xml` match or the loader raises `ValueError`. ([#3256](https://github.com/roboflow/supervision/pull/3256))
+
+- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` rejects dangling links and duplicate resolved destinations for file-backed and in-memory images. With inode IDs, it also detects shared files through hard links. On filesystems without inode IDs, file-backed exports from `sv.ClassificationDataset`, `sv.DetectionDataset` and `sv.KeyPointsDataset` accept an existing destination only when it matches the resolved source path exactly, including case. In-memory exports cannot reuse two destinations on the same device without inode IDs. ([#3298](https://github.com/roboflow/supervision/pull/3298))
+
+- **Datasets and metrics**: `sv.DetectionDataset.from_pascal_voc` raises `ValueError` if a matching `.xml` entry in a directory listing is not a regular file. It also rejects symlinks that give images with the same normalized stem a shared annotation file. Without inode IDs, it detects shared targets only when the symlinks resolve to the same path. ([#3298](https://github.com/roboflow/supervision/pull/3298))
+
+- **Annotators**: `sv.DepthMap.value_at` again accepts zero-dimensional NumPy arrays as coordinates, including object arrays holding NumPy integers or floats, when `resolution_wh` is set. ([#3298](https://github.com/roboflow/supervision/pull/3298))
 
 ## Releases
 

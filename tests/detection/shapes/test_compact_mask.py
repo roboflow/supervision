@@ -12,6 +12,7 @@ from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import (
     CompactMask,
     _coco_rle_counts_to_array,
+    _foreground_column_spans,
     _nearest_source_index,
     _resize_crop,
     _rle_area,
@@ -69,6 +70,28 @@ class TestRleHelpers:
     shapes (all-False, all-True, diagonal, L-shape, checkerboard, single-pixel, and
     empty), and that _rle_area matches np.sum on the original boolean array.
     """
+
+    @pytest.mark.parametrize(
+        ("options", "stop", "span"),
+        [
+            pytest.param({}, 12, 3, id="unbounded"),
+            pytest.param({"crop_width": 2}, 10, 2, id="clipped"),
+        ],
+    )
+    def test_foreground_column_spans(
+        self, options: dict[str, int], stop: int, span: int
+    ) -> None:
+        """Only an explicit crop width clips a run crossing the right edge."""
+        counts = np.array([3, 9], dtype=np.int32)
+
+        starts, stops, columns, spans = _foreground_column_spans(
+            rle=counts, crop_height=5, **options
+        )
+
+        np.testing.assert_array_equal(starts, [3])
+        np.testing.assert_array_equal(stops, [stop])
+        np.testing.assert_array_equal(columns, [0])
+        np.testing.assert_array_equal(spans, [span])
 
     @pytest.mark.parametrize(
         ("mask_2d", "description"),
@@ -272,6 +295,98 @@ class TestFromDenseToDense:
         cm = CompactMask.from_dense(masks, xyxy, image_shape=(img_h, img_w))
 
         np.testing.assert_array_equal(cm.to_dense(), masks)
+
+
+class TestFromCrops:
+    """Check crop placement, optional pixel reuse and input validation."""
+
+    @pytest.mark.parametrize("cache_crops", [False, True])
+    def test_from_crops(self, cache_crops: bool) -> None:
+        """Preserve overlap, input order, padding and non-contiguous crops."""
+        padded = np.array([[0, 0, 0], [0, 1, 1], [0, 0, 1]], dtype=bool)
+        crops = [padded[:, ::-1], np.ones((2, 4), dtype=bool)]
+        offsets = np.array([[1, 2], [0, 3]])
+        expected = np.zeros((2, 5, 4), dtype=bool)
+        expected[0, 2:, 1:] = crops[0]
+        expected[1, 3:] = crops[1]
+
+        masks = CompactMask.from_crops(
+            crops=crops, offsets=offsets, image_shape=(5, 4), cache_crops=cache_crops
+        )
+
+        np.testing.assert_array_equal(masks.to_dense(), expected)
+        np.testing.assert_array_equal(masks.offsets, offsets)
+        np.testing.assert_array_equal(masks.crop(0), crops[0])
+        np.testing.assert_array_equal(masks.crop(-1), crops[1])
+        np.testing.assert_array_equal(masks.area, [3, 8])
+        assert (masks._cached_crops is not None) == cache_crops
+
+    def test_cached_crop_owns_pixels(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Changing inputs or a returned crop cannot alter later reads."""
+        pixels = np.eye(3, dtype=bool)
+        offsets = np.array([[1, 1]], dtype=np.int32)
+        masks = CompactMask.from_crops([pixels], offsets, (4, 4), cache_crops=True)
+        pixels[:] = False
+        offsets[:] = 0
+        monkeypatch.setattr(
+            "supervision.detection.shapes.compact_mask._rle_counts_to_mask",
+            lambda *_: pytest.fail("decoded a cached crop"),
+        )
+        masks.crop(0)[:] = False
+
+        actual = masks.crop(0)
+
+        np.testing.assert_array_equal(actual, np.eye(3, dtype=bool))
+        np.testing.assert_array_equal(masks.offsets, [[1, 1]])
+
+    def test_noncanonical_bool_bytes(self) -> None:
+        """Adjacent nonzero bytes represent one continuous foreground run."""
+        pixels = np.array([[1, 255, 0]], dtype=np.uint8).view(bool)
+
+        masks = CompactMask.from_crops(
+            crops=[pixels],
+            offsets=np.array([[0, 0]]),
+            image_shape=(1, 3),
+            cache_crops=True,
+        )
+
+        np.testing.assert_array_equal(masks.area, [2])
+        np.testing.assert_array_equal(masks.to_dense()[0], masks.crop(0))
+
+    def test_from_crops_empty_batch(self) -> None:
+        """Preserve the image grid without any masks."""
+        offsets = np.empty((0, 2), dtype=np.int32)
+
+        masks = CompactMask.from_crops([], offsets, (3, 4))
+
+        assert masks.shape == (0, 3, 4)
+
+    @pytest.mark.parametrize(
+        ("pixels", "offsets"),
+        [
+            pytest.param(
+                np.eye(2, dtype=bool),
+                np.array([[0, 0]], dtype="timedelta64[D]"),
+                id="timedelta",
+            ),
+            pytest.param(np.ones((2, 2)), np.array([[0, 0]]), id="numeric"),
+            pytest.param(np.ones(3, bool), np.array([[0, 0]]), id="vector"),
+            pytest.param(np.ones((0, 3), bool), np.array([[0, 0]]), id="zero-height"),
+            pytest.param(np.eye(2, dtype=bool), np.array([0, 0]), id="missing-axis"),
+            pytest.param(np.eye(2, dtype=bool), np.array([[0.5, 0]]), id="fraction"),
+            pytest.param(np.eye(2, dtype=bool), np.array([[0, -1]]), id="negative"),
+            pytest.param(np.eye(2, dtype=bool), np.array([[0, 3]]), id="bottom"),
+            pytest.param(
+                np.eye(2, dtype=bool),
+                np.array([[2**64 - 1, 0]], dtype=np.uint64),
+                id="unsigned-overflow",
+            ),
+        ],
+    )
+    def test_from_crops_invalid(self, pixels: np.ndarray, offsets: np.ndarray) -> None:
+        """Reject invalid inputs before narrowing coordinates to int32."""
+        with pytest.raises(ValueError, match=r"[Cc]rop|offsets"):
+            CompactMask.from_crops([pixels], offsets, (4, 4))
 
 
 class TestFromCocoRle:
@@ -1156,6 +1271,107 @@ class TestEdgeCases:
         # Pixel content must be identical to the original.
         np.testing.assert_array_equal(repacked.to_dense(), masks)
 
+    @pytest.mark.parametrize(
+        ("counts", "expected", "shape", "origin"),
+        [
+            pytest.param([7, 6, 7], [2, 6, 2], (5, 2), (3, 3), id="wraps-columns"),
+            pytest.param([6, 3, 2, 3, 6], [0, 6], (3, 2), (3, 4), id="joins-runs"),
+            pytest.param(
+                [0, 0, 7, 1, 0, 1], [0, 2], (2, 1), (3, 5), id="short-with-zeros"
+            ),
+            pytest.param([18, 8], [0, 2], (2, 1), (5, 6), id="clips-last-run"),
+            pytest.param([20, 1], [1], (1, 1), (2, 3), id="empty-keeps-origin"),
+        ],
+    )
+    def test_repack_run_boundaries(
+        self,
+        counts: list[int],
+        expected: list[int],
+        shape: tuple[int, int],
+        origin: tuple[int, int],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Repack sparse runs canonically without decoding a crop."""
+        masks = CompactMask(
+            rles=[np.array(counts, dtype=np.int32)],
+            crop_shapes=np.array([[5, 4]], dtype=np.int32),
+            offsets=np.array([[2, 3]], dtype=np.int32),
+            image_shape=(8, 6),
+        )
+        monkeypatch.setattr(CompactMask, "crop", lambda *_: pytest.fail("decoded crop"))
+
+        result = masks.repack()
+
+        np.testing.assert_array_equal(result._crop_shapes[0], shape)
+        np.testing.assert_array_equal(result.offsets[0], origin)
+        np.testing.assert_array_equal(result._rles[0], expected)
+        np.testing.assert_array_equal(masks.offsets, [[2, 3]])
+
+    def test_repack_array_subclass(self) -> None:
+        """Read the underlying run lengths of a masked array."""
+        masks = CompactMask(
+            rles=[np.ma.array([1, 1], dtype=np.int32, mask=False)],
+            crop_shapes=np.array([[1, 2]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(1, 2),
+        )
+
+        result = masks.repack()
+
+        np.testing.assert_array_equal(result.offsets, [[1, 0]])
+
+    def test_repack_negative_run(self) -> None:
+        """Reject a negative run length before accumulating positions."""
+        masks = CompactMask(
+            rles=[np.array([2, -1, 3], dtype=np.int32)],
+            crop_shapes=np.array([[2, 2]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(2, 2),
+        )
+
+        with pytest.raises(ValueError, match="non-negative"):
+            masks.repack()
+
+    def test_repack_empty_fragmented_runs(self) -> None:
+        """Zero-length foreground runs keep the empty mask at its original origin."""
+        counts = np.tile(np.array([1, 0], dtype=np.int32), 64)
+        masks = CompactMask(
+            rles=[counts],
+            crop_shapes=np.array([[8, 8]], dtype=np.int32),
+            offsets=np.array([[2, 3]], dtype=np.int32),
+            image_shape=(11, 10),
+        )
+
+        result = masks.repack()
+
+        np.testing.assert_array_equal(result._crop_shapes, [[1, 1]])
+        np.testing.assert_array_equal(result.offsets, [[2, 3]])
+        np.testing.assert_array_equal(result._rles[0], [1])
+
+    def test_repack_offset_overflow(self) -> None:
+        """Reject a new crop origin that would wrap to a negative offset."""
+        masks = CompactMask(
+            rles=[np.array([1, 1], dtype=np.int32)],
+            crop_shapes=np.array([[1, 2]], dtype=np.int32),
+            offsets=np.array([[_INT32_LIMIT, 0]], dtype=np.int32),
+            image_shape=(1, int(_INT32_LIMIT) + 2),
+        )
+
+        with pytest.raises(OverflowError, match="offset"):
+            masks.repack()
+
+    def test_repack_fragmented_mask(self) -> None:
+        """Tighten a padded checkerboard without changing its foreground."""
+        pixels = np.indices((29, 37)).sum(axis=0) % 2 == 0
+        padded = np.pad(pixels, ((3, 4), (5, 2)))
+        masks = _make_cm(padded[None], padded.shape)
+
+        result = masks.repack()
+
+        np.testing.assert_array_equal(result.offsets, [[5, 3]])
+        np.testing.assert_array_equal(result._rles[0], _mask_to_rle_counts(pixels))
+        np.testing.assert_array_equal(result.to_dense(), padded[None])
+
     def test_repack_preserves_all_false_mask(self) -> None:
         """Repack() normalises an all-False mask to a 1x1 crop."""
         img_h, img_w = 10, 10
@@ -1262,6 +1478,104 @@ class TestCalculateMasksCentroidsCompact:
         centroids_compact = calculate_masks_centroids(cm)
 
         np.testing.assert_array_equal(centroids_compact, centroids_dense)
+
+    @pytest.mark.parametrize(
+        "counts",
+        [
+            pytest.param([1, 10, 4], id="crosses-several-columns"),
+            pytest.param([4, 1, 0, 2, 1, 0, 3, 1], id="zero-runs-and-short-tail"),
+            pytest.param([13, 9, 3, 6], id="truncated-at-crop-boundary"),
+            pytest.param([15, 2], id="foreground-outside-crop"),
+            pytest.param([0, 15], id="ends-at-column-boundary"),
+        ],
+    )
+    def test_centroid_run_boundaries(self, counts: list[int]) -> None:
+        """Compute the same pixel centers as a decoded crop at a nonzero offset."""
+        masks = CompactMask(
+            rles=[np.array(counts, dtype=np.int32)],
+            crop_shapes=np.array([[3, 5]], dtype=np.int32),
+            offsets=np.array([[3, 2]], dtype=np.int32),
+            image_shape=(5, 8),
+        )
+        expected = calculate_masks_centroids(masks.to_dense())
+
+        actual = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(actual, expected)
+
+    def test_centroid_array_subclass(self) -> None:
+        """Read the underlying run lengths of a masked array."""
+        masks = CompactMask(
+            rles=[np.ma.array([1, 1], dtype=np.int32, mask=False)],
+            crop_shapes=np.array([[1, 2]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(1, 2),
+        )
+
+        result = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(result, [[1, 0]])
+
+    def test_centroid_negative_run(self) -> None:
+        """Reject a negative run length before accumulating positions."""
+        masks = CompactMask(
+            rles=[np.array([2, -1, 3], dtype=np.int32)],
+            crop_shapes=np.array([[2, 2]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(2, 2),
+        )
+
+        with pytest.raises(ValueError, match="non-negative"):
+            calculate_masks_centroids(masks)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            pytest.param((0, 3), id="zero-height"),
+            pytest.param((3, 0), id="zero-width"),
+        ],
+    )
+    def test_centroid_zero_extent(self, shape: tuple[int, int]) -> None:
+        """A crop with no pixels has a zero center regardless of its offset."""
+        masks = CompactMask(
+            rles=[np.array([0], dtype=np.int32)],
+            crop_shapes=np.array([shape], dtype=np.int32),
+            offsets=np.array([[2, 1]], dtype=np.int32),
+            image_shape=(5, 5),
+        )
+
+        result = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(result, [[0, 0]])
+
+    def test_centroid_multiple_blocks(self) -> None:
+        """Keep the absolute position across blocks of foreground runs."""
+        pixels = np.indices((263, 307)).sum(axis=0) % 2 == 0
+        masks = _make_cm(pixels[None], pixels.shape)
+        expected = calculate_masks_centroids(pixels[None])
+
+        actual = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(actual, expected)
+
+    def test_centroid_wide_crop(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Test :func:`~supervision.detection.shapes.masks._rle_centroid` past int64."""
+        monkeypatch.setattr(CompactMask, "crop", lambda *_: pytest.fail("decoded crop"))
+        masks = CompactMask(
+            rles=[
+                np.array(
+                    [0, 2_000_000_000, 0, 2_000_000_000, 0, 2_000_000_000],
+                    dtype=np.int32,
+                )
+            ],
+            crop_shapes=np.array([[3, 2_000_000_000]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(3, 2_000_000_000),
+        )
+
+        actual = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(actual, [[1_000_000_000, 1]])
 
     def test_centroids_zero_masks_returns_empty(self) -> None:
         """Empty CompactMask (0 objects) must return shape (0, 2)."""

@@ -268,6 +268,91 @@ def test_box_non_max_suppression(
         assert np.array_equal(result, expected_result)
 
 
+class TestBoxSuppressionBlocks:
+    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    @pytest.mark.parametrize("class_agnostic", [False, True])
+    @pytest.mark.parametrize("threshold", [0.0, 0.5, 1.0])
+    def test_preserves_greedy_winners(
+        self, metric: OverlapMetric, class_agnostic: bool, threshold: float
+    ) -> None:
+        """Match square NMS across blocks, including ties and zero-area boxes."""
+        rng = np.random.default_rng(42)
+        xy = rng.integers(0, 100, size=(193, 2))
+        boxes = np.column_stack((xy, xy + rng.integers(0, 35, size=xy.shape)))
+        scores = rng.integers(0, 8, size=len(xy))
+        categories = None if class_agnostic else rng.integers(0, 3, size=len(xy))
+        order, labels = nms_module._sort_for_nms(scores, categories)
+        overlaps = box_iou_batch(boxes[order], boxes[order], metric)
+        expected = nms_module._nms_loop_from_iou_matrix(overlaps, labels, threshold)
+
+        actual = nms_module._box_non_max_suppression_from_arrays(
+            boxes, scores, categories, threshold, metric
+        )
+
+        np.testing.assert_array_equal(actual[order], expected)
+
+    def test_uses_only_winners_across_block_boundary(self) -> None:
+        """A suppressed middle box must leave its lower-scoring neighbor alive."""
+        boxes = np.zeros((66, 4), dtype=int)
+        boxes[-3:] = [[0, 0, 4, 4], [1, 0, 5, 4], [2, 0, 6, 4]]
+        expected = np.ones(len(boxes), dtype=bool)
+        expected[-2] = False
+
+        keep = nms_module._suppress_box_blocks(
+            boxes, np.zeros(len(boxes)), 0.5, OverlapMetric.IOU
+        )
+
+        np.testing.assert_array_equal(keep, expected)
+
+    def test_compares_float32_overlap_to_unrounded_threshold(self) -> None:
+        """Retain the strict comparison when the threshold rounds up to the overlap."""
+        boxes = np.tile([0, 0, 2, 1], (65, 1))
+        boxes[-1, 2] = 1
+        scores = np.arange(65, 0, -1)
+        threshold = float(np.nextafter(0.5, 0.0))
+
+        keep = nms_module._box_non_max_suppression_from_arrays(
+            boxes, scores, None, threshold
+        )
+
+        np.testing.assert_array_equal(np.flatnonzero(keep), [0])
+
+    def test_discards_duplicates_before_building_the_next_block(self) -> None:
+        """Bound the overlap work when one box suppresses every other box."""
+        boxes = np.tile([0, 0, 4, 4], (513, 1))
+        scores = np.arange(len(boxes))
+        with patch.object(nms_module, "box_iou_batch", wraps=box_iou_batch) as overlap:
+            keep = nms_module._box_non_max_suppression_from_arrays(boxes, scores, None)
+
+        np.testing.assert_array_equal(np.flatnonzero(keep), [512])
+        overlap.assert_called_once()
+        first, second, _ = overlap.call_args.args
+        assert first.shape[0] <= 64
+        assert len(second) == len(boxes)
+
+    def test_subclasses_keep_the_original_array_dispatch(self) -> None:
+        """Keep masked arrays on the bounded fallback without pruning candidates."""
+        boxes = np.ma.array(np.tile([0.0, 0.0, 4.0, 4.0], (65, 1)))
+        scores = np.arange(65)
+
+        with patch.object(nms_module, "_suppress_box_blocks") as blocked:
+            keep = nms_module._box_non_max_suppression_from_arrays(boxes, scores, None)
+
+        blocked.assert_not_called()
+        np.testing.assert_array_equal(np.flatnonzero(keep), [64])
+
+    def test_preserves_underflow_in_skipped_pair(self) -> None:
+        """Keep underflow observable even if both affected boxes would be removed."""
+        boxes = np.tile([0.0, 0.0, 1.0, 1.0], (67, 1))
+        boxes[-2:] = [[0, 0, 1e-200, 1], [0, 0, 1, 1e-200]]
+        scores = np.arange(len(boxes), 0, -1)
+
+        with np.errstate(under="raise"), pytest.raises(FloatingPointError):
+            nms_module._box_non_max_suppression_from_arrays(
+                boxes, scores, None, 0.5, OverlapMetric.IOS
+            )
+
+
 def _boxes_with_masked_first_block(count: int, dtype: type) -> np.ma.MaskedArray:
     """Build disjoint 64-bit integer boxes whose first 64 rows are fully masked."""
     starts = np.arange(count) * 20
@@ -376,10 +461,11 @@ class TestBoxNonMaxSuppressionBlocks:
             result = _box_non_max_suppression_from_arrays(boxes, scores, None)
 
         assert result.all()
-        assert overlap.call_count > 1
-        for call in overlap.call_args_list:
-            assert len(call.args[0]) <= 64
-            assert len(call.args[1]) == count
+        actual = [
+            (len(call.args[0]), len(call.args[1])) for call in overlap.call_args_list
+        ]
+        expected = [(min(64, left), left) for left in range(count, 0, -64)]
+        assert actual == expected
 
     @pytest.mark.parametrize("count", [64, 65, 129])
     def test_keeps_numpy_mask_from_masked_category(self, count: int) -> None:
@@ -1279,11 +1365,75 @@ class TestUpdateMaskCandidate:
 class TestBoxNonMaxMerge:
     """box_non_max_merge groups overlapping boxes into clusters."""
 
+    def test_disjoint_boxes_share_overlap_calls(self) -> None:
+        """Compute several winner rows together while preserving score order."""
+        boxes = np.arange(32, dtype=np.float64).reshape(8, 4)
+        scores = np.arange(8, dtype=np.float64)
+
+        with (
+            np.errstate(under="ignore"),
+            patch.object(nms_module, "box_iou_batch", wraps=box_iou_batch) as overlap,
+        ):
+            groups = nms_module._group_overlapping_box_arrays(boxes, scores)
+
+        assert groups == [[i] for i in reversed(range(8))]
+        assert overlap.call_count == 1
+        assert overlap.call_args.args[0].shape == (7, 4)
+
     def test_empty_input_returns_empty_list(self) -> None:
         """An empty predictions array produces no merge groups."""
         predictions = np.empty((0, 5), dtype=np.float32)
         result = box_non_max_merge(predictions, iou_threshold=0.5)
         assert result == []
+
+    def test_large_boxes_do_not_overflow_on_unused_diagonal(self) -> None:
+        """A large box with finite pairwise unions never needs its self-IoU."""
+        predictions = np.array(
+            [[0, 0, 1, 1, 0.9], [0, 0, 1e154, 1e154, 0.8], [2, 2, 3, 3, 0.7]]
+        )
+
+        with np.errstate(over="raise"):
+            groups = box_non_max_merge(predictions, iou_threshold=0.5)
+
+        assert groups == [[0], [1], [2]]
+
+    def test_consumed_box_cannot_trigger_underflow(self) -> None:
+        """A discarded box has a tiny intersection with the last box."""
+        side = 1e-150
+        larger = np.nextafter(side, np.inf)
+        predictions = np.array(
+            [
+                [0, 0, side, side, 0.9],
+                [0, 0, larger, larger, 0.8],
+                [side, side, 2 * side, 2 * side, 0.7],
+            ]
+        )
+
+        with np.errstate(under="raise"):
+            groups = box_non_max_merge(predictions, iou_threshold=0.5)
+
+        assert groups == [[0, 1], [2]]
+
+    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    def test_consumed_boxes_cannot_link_groups(self, metric: OverlapMetric) -> None:
+        """A lower-ranked duplicate cannot expand the winner across a block boundary."""
+        left = np.arange(70, dtype=np.float64) * 20
+        left[[31, 33]] = left[1]
+        left[[32, 65, 68]] = [3, 0, 6]
+        scores = np.linspace(1.0, 0.1, len(left))
+        predictions = np.column_stack(
+            (left, np.zeros_like(left), left + 10, np.full_like(left, 10), scores)
+        )
+
+        groups = box_non_max_merge(
+            predictions, iou_threshold=0.5, overlap_metric=metric
+        )
+
+        assert groups == [
+            [0, 32, 65],
+            [1, 31, 33],
+            *[[i] for i in range(2, 70) if i not in (31, 32, 33, 65)],
+        ]
 
     @pytest.mark.parametrize(
         ("rows", "iou_threshold", "expected_sizes"),
