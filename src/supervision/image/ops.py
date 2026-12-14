@@ -300,12 +300,14 @@ def _blend_colors_inside_mask(
 ) -> None:
     """Blend `colors` into `scene` in place at `opacity`, only where `where` is set.
 
-    `colors` has the scene's `(H, W, C)` shape. The blend is `addWeighted`, as in the
+    `colors` has the scene's `(H, W, 3)` shape. The blend is `addWeighted`, as in the
     other annotators. Blending the whole image and copying it through the mask is
-    several times faster than gathering and scattering the masked pixels.
+    several times faster than gathering and scattering the masked pixels. A scene or
+    mask that is an array subclass, such as a masked array, always goes through
+    `np.copyto`, so the pixels and mask entries it hides are left as they were.
 
     Args:
-        scene: `uint8` image, changed in place.
+        scene: 3-channel `uint8` image, changed in place.
         where: `(H, W)` boolean mask of the pixels to change.
         colors: `uint8` colors of the same shape as `scene`.
         opacity: Weight of `colors`. `<= 0` changes nothing and `>= 1` copies `colors`.
@@ -329,7 +331,9 @@ def _blend_colors_inside_mask(
         painted = colors
     else:
         painted = cv2.addWeighted(colors, opacity, scene, 1 - opacity, 0)
-    if where.all():
+    # Plain arrays only: assigning through `[...]` would write hidden pixels and clear
+    # the mask of a masked array, which `np.copyto` respects.
+    if type(scene) is np.ndarray and type(where) is np.ndarray and where.all():
         scene[...] = painted
         return
     # `np.copyto` runs faster with a mask spelled out per channel than with a
