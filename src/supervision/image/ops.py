@@ -309,7 +309,10 @@ def _composite_bands_over_bgra(
             )[:, 0]
         else:
             composited = _composite_over_bgra(band_scene, band_overlay, alpha)
-            np.copyto(band_scene, composited, where=band_mask[..., None])
+            if band_mask.all():
+                band_scene[...] = composited
+            else:
+                np.copyto(band_scene, composited, where=band_mask[..., None])
 
 
 def _composite_coverage_over_bgra(
