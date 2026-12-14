@@ -1,6 +1,8 @@
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from os import stat_result
 from pathlib import Path
+from unittest.mock import patch
 from xml.etree.ElementTree import Element
 
 import numpy as np
@@ -444,6 +446,137 @@ class TestLoadPascalVocDeterministicClasses:
                 for class_id in _class_ids(dataset.annotations[path])
             ]
             assert loaded == names
+
+
+class TestPascalVocAnnotationMatching:
+    """VOC names must resolve to at most one annotation per image."""
+
+    @pytest.mark.parametrize(
+        ("stem", "xml_name"),
+        [
+            pytest.param("Frame", "frame.xml", id="stem"),
+            pytest.param("Frame", "frame.XML", id="stem-and-extension"),
+            pytest.param("Frame", "Frame.Xml", id="extension"),
+            pytest.param("ς", "Σ.xml", id="greek-sigma"),
+            pytest.param("Café", "Cafe\u0301.xml", id="normalization"),
+            pytest.param(
+                "\u0391\u0345\u0301", "\u03b1\u0301\u0345.xml", id="mark-order"
+            ),
+        ],
+    )
+    def test_case_variant_preserves_annotations(
+        self, tmp_path: Path, stem: str, xml_name: str
+    ) -> None:
+        """A unique XML match keeps its labels and unrelated images stay empty."""
+        _write_voc_sample(tmp_path, tmp_path, stem, ["cat"])
+        (tmp_path / f"{stem}.xml").rename(tmp_path / xml_name)
+        Image.new("RGB", (20, 20)).save(tmp_path / "other.jpg")
+
+        image_name = next(tmp_path.glob("*.png")).name
+
+        dataset = DetectionDataset.from_pascal_voc(str(tmp_path), str(tmp_path))
+
+        assert dataset.classes == ["cat"]
+        assert {Path(k).name: len(v) for k, v in dataset.annotations.items()} == {
+            image_name: 1,
+            "other.jpg": 0,
+        }
+
+    def test_absent_annotation_directory_keeps_backgrounds(
+        self, tmp_path: Path
+    ) -> None:
+        """Images without any XML file do not compete for an annotation."""
+        for name in ("frame.jpg", "frame.png"):
+            Image.new("RGB", (20, 20)).save(tmp_path / name)
+
+        dataset = DetectionDataset.from_pascal_voc(
+            str(tmp_path), str(tmp_path / "labels")
+        )
+
+        assert [len(d) for d in dataset.annotations.values()] == [0, 0]
+
+    def test_exact_match_without_directory_listing(self, tmp_path: Path) -> None:
+        """Known annotations remain readable in a search-only directory."""
+        labels = tmp_path / "labels"
+        labels.mkdir()
+        _write_voc_sample(tmp_path, labels, "frame", ["cat"])
+
+        with patch.object(Path, "iterdir", side_effect=PermissionError) as listing:
+            dataset = DetectionDataset.from_pascal_voc(str(tmp_path), str(labels))
+
+        listing.assert_called_once()
+        assert dataset.classes == ["cat"]
+
+    def test_aliases_without_directory_listing(self, tmp_path: Path) -> None:
+        """Different exact spellings can refer to the same XML file."""
+        _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
+        Image.new("RGB", (20, 20)).save(tmp_path / "FRAME.jpg")
+        alias = tmp_path / "FRAME.xml"
+        if not alias.exists():
+            alias.hardlink_to(tmp_path / "frame.xml")
+
+        with (
+            patch.object(Path, "iterdir", side_effect=PermissionError),
+            pytest.raises(ValueError, match="Ambiguous Pascal VOC"),
+        ):
+            DetectionDataset.from_pascal_voc(str(tmp_path), str(tmp_path))
+
+    @pytest.mark.parametrize("sibling", ["frame.jpg", "FRAME.jpg"])
+    def test_shared_xml_is_rejected(self, tmp_path: Path, sibling: str) -> None:
+        """One XML file must not supply detections to two distinct images."""
+        _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
+        Image.new("RGB", (20, 20)).save(tmp_path / sibling)
+
+        with pytest.raises(ValueError, match=r"(?i)Ambiguous Pascal VOC.*frame\.xml"):
+            DetectionDataset.from_pascal_voc(str(tmp_path), str(tmp_path))
+
+    def test_exact_matches_take_precedence(self, tmp_path: Path) -> None:
+        """Distinct image and XML names can differ only in case."""
+        _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
+        if (tmp_path / "FRAME.xml").exists():
+            pytest.skip("Requires case-sensitive filenames")
+        _write_voc_sample(tmp_path, tmp_path, "FRAME", ["dog"])
+
+        classes, _, labels = load_pascal_voc_annotations(str(tmp_path), str(tmp_path))
+
+        assert classes == ["cat", "dog"]
+        assert _class_ids(labels[str(tmp_path / "frame.png")]) == [0]
+        assert _class_ids(labels[str(tmp_path / "FRAME.png")]) == [1]
+
+    def test_distinct_files_without_inodes(self, tmp_path: Path) -> None:
+        """An unavailable file ID is not evidence that two XML files are aliases."""
+        _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
+        if (tmp_path / "FRAME.xml").exists():
+            pytest.skip("Requires case-sensitive filenames")
+        _write_voc_sample(tmp_path, tmp_path, "FRAME", ["dog"])
+        original_stat = Path.stat
+
+        def stat_without_inode(
+            path: Path, *, follow_symlinks: bool = True
+        ) -> stat_result:
+            """Simulate a filesystem without usable inode numbers."""
+            result = original_stat(path, follow_symlinks=follow_symlinks)
+            return stat_result((result.st_mode, 0, *result[2:]))
+
+        with patch.object(Path, "stat", stat_without_inode):
+            classes, _, labels = load_pascal_voc_annotations(
+                str(tmp_path), str(tmp_path)
+            )
+
+        assert classes == ["cat", "dog"]
+        assert _class_ids(labels[str(tmp_path / "frame.png")]) == [0]
+        assert _class_ids(labels[str(tmp_path / "FRAME.png")]) == [1]
+
+    def test_multiple_xml_candidates_are_rejected(self, tmp_path: Path) -> None:
+        """Two inexact XML matches must not be resolved by directory order."""
+        _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
+        if (tmp_path / "FRAME.xml").exists():
+            pytest.skip("Requires case-sensitive filenames")
+        (tmp_path / "frame.png").rename(tmp_path / "Frame.png")
+        (tmp_path / "FRAME.xml").write_text("<annotation/>")
+
+        with pytest.raises(ValueError, match=r"Ambiguous Pascal VOC.*Frame\.png"):
+            DetectionDataset.from_pascal_voc(str(tmp_path), str(tmp_path))
 
 
 class TestLoadPascalVocBackgroundImages:

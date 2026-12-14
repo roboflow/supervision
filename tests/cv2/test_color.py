@@ -203,9 +203,14 @@ class TestFallbackHSVToBGRMatchesOpenCV:
         expected = cv2.cvtColor(source, cv2.COLOR_HSV2BGR)
         _assert_matches_opencv_hsv(actual, expected, min_exact_fraction=0.999)
 
-    @pytest.mark.parametrize("width", [1, 7, 33])
+    @pytest.mark.parametrize("width", [1, 7, 71])
     def test_uint8_row_ends_match_opencv(self, width: int) -> None:
-        """Round the pixels OpenCV's scalar code converts at the end of each row."""
+        """Round the pixels OpenCV's scalar code converts at the end of each row.
+
+        OpenCV converts blocks of 16, 32 or 64 pixels, depending on the CPU. These
+        widths leave the same scalar pixels for all three: the whole row below 16,
+        and the last 7 of 71.
+        """
         rng = np.random.default_rng(width)
         source = rng.integers(0, 256, size=(64, width, 3), dtype=np.uint8)
 

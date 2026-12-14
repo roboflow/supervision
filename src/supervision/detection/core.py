@@ -80,6 +80,7 @@ from supervision.detection.overlap.nms import (
     oriented_box_non_max_suppression,  # noqa: F401
     oriented_box_soft_non_max_suppression,  # noqa: F401
 )
+from supervision.detection.shapes._footprints import _detections_to_union_mask
 from supervision.detection.shapes._obb_frame import (
     corners_to_frame,
     frame_to_corners,
@@ -100,6 +101,7 @@ from supervision.detection.shapes.boxes import (
 from supervision.detection.shapes.compact_mask import CompactMask, _compact_mask_union
 from supervision.detection.shapes.converters import (
     MIN_POLYGON_POINT_COUNT,
+    _finite_vertices_to_int32,
     mask_to_xyxy,
     polygon_to_mask,
     rle_to_mask,
@@ -117,6 +119,7 @@ from supervision.utils.internal import (
     SupervisionWarnings,
     _to_numpy,
     get_instance_variables,
+    warn_deprecated,
 )
 from supervision.validators import (
     _validate_data,
@@ -861,7 +864,9 @@ class Detections:
                       full-frame without a box crop.
                     - Polygon-derived masks (`points`) are cropped to the
                       axis-aligned bounds of their rounded vertices, clipped
-                      to the image. Every filled polygon pixel is retained.
+                      to the image. When rounded vertices exceed the signed
+                      32-bit range, the crop instead follows the visible
+                      foreground bounds. Every filled polygon pixel is retained.
                     - Size-mismatched COCO-RLE masks are resized directly in
                       RLE space and retained full-frame, without a box crop.
                       When the RLE grid or the image has a side above 32768
@@ -1296,7 +1301,13 @@ class Detections:
 
                 full_mask: npt.NDArray[np.bool_] = np.zeros((height, width), dtype=bool)
                 for poly in pred_masks:
-                    polygon = np.array(poly, dtype=np.int32)
+                    # Clip finite vertices; other input keeps the plain int32 cast.
+                    clipped = _finite_vertices_to_int32(np.asarray(poly))
+                    polygon = (
+                        clipped
+                        if clipped is not None
+                        else np.array(poly, dtype=np.int32)
+                    )
                     if polygon.ndim != 2 or polygon.shape[0] < MIN_POLYGON_POINT_COUNT:
                         if polygon.ndim == 2 and polygon.shape[1] == 2:
                             if polygon.shape[0] == 1:
@@ -2316,6 +2327,60 @@ class Detections:
         """
         return len(self.xyxy) == 0
 
+    def complement(self, resolution_wh: tuple[int, int]) -> Detections:
+        """Return one detection that covers everything these detections do not.
+
+        Annotate the result to act on the negative space of a frame, for example to
+        dim or tint the background with
+        :class:`~supervision.annotators.core.MaskAnnotator`.
+
+        The covered region is the union of the segmentation masks when
+        :attr:`~supervision.detection.core.Detections.mask` is set, otherwise of the
+        oriented boxes in ``data[ORIENTED_BOX_COORDINATES]``, otherwise of the boxes
+        in :attr:`~supervision.detection.core.Detections.xyxy`.
+
+        Args:
+            resolution_wh: Frame width and height in pixels. Pass the size of the
+                image you annotate; masks of another size are cropped or zero-padded
+                to it.
+
+        Returns:
+            A :class:`~supervision.detection.core.Detections` with exactly one row.
+                Its `mask`, of shape `(1, height, width)`, marks the uncovered
+                pixels and its `xyxy` spans the whole frame. `class_id` is `0`, so
+                annotators that color by class work on it, and `metadata` is copied.
+                `confidence`, `tracker_id` and `data` are not set. Empty detections
+                give a mask of the whole frame.
+
+        Raises:
+            ValueError: If `resolution_wh` is not a pair of positive integers.
+            ValueError: If the dense mask or the oriented box corners do not have one
+                entry per detection.
+
+        Examples:
+            ```pycon
+            >>> import supervision as sv
+            >>> detections = sv.Detections(xyxy=np.array([[1, 1, 3, 3]]))
+            >>> outside = detections.complement(resolution_wh=(4, 4))
+            >>> print(outside.mask[0].astype(int))
+            [[1 1 1 1]
+             [1 0 0 1]
+             [1 0 0 1]
+             [1 1 1 1]]
+            >>> print(outside.xyxy)
+            [[0. 0. 4. 4.]]
+
+            ```
+        """
+        width, height = _validate_resolution(resolution_wh)
+        covered = _detections_to_union_mask(self, (width, height))
+        return self.__class__(
+            xyxy=np.array([[0, 0, width, height]], dtype=np.float32),
+            mask=~covered[np.newaxis],
+            class_id=np.array([0], dtype=int),
+            metadata=dict(self.metadata),
+        )
+
     @classmethod
     def merge(cls, detections_list: list[Detections]) -> Detections:
         """Merge a list of Detections objects into a single Detections object.
@@ -2904,6 +2969,9 @@ class Detections:
             and metadata are never shared with the original,
             even when the selection is empty or the input has zero detections.
 
+        A Python boolean `index` is deprecated in 0.34.0 and will raise
+        `TypeError` in 0.37.0. Use an integer row index instead.
+
         Example:
             ```pycon
             >>> import numpy as np
@@ -2914,6 +2982,21 @@ class Detections:
 
             ```
         """
+        selected = self._select_rows(index)
+        # Warn only after the selection succeeded. `True` on a single row already
+        # raises, so it needs no warning.
+        if isinstance(index, (bool, np.bool_)) and not (index and len(self) == 1):
+            warn_deprecated(
+                "Boolean scalar indexing on Detections is deprecated in 0.34.0 "
+                "and will raise TypeError in 0.37.0. Use an integer row index instead."
+            )
+        return selected
+
+    def _select_rows(
+        self,
+        index: int | np.integer[Any] | slice | list[int] | npt.NDArray[np.generic],
+    ) -> Detections:
+        """Select rows like :meth:`select`, without any deprecation warning."""
         mask: npt.NDArray[np.bool_] | CompactMask | None
         if len(self) == 0:
             if isinstance(self.mask, CompactMask):
@@ -2969,6 +3052,8 @@ class Detections:
                 data[key] = [
                     row.copy() if isinstance(row, np.ndarray) else row for row in value
                 ]
+        # NumPy rejects a bad selector here, before `CompactMask` can warn about it.
+        xyxy = _own(self.xyxy[array_index])
         if isinstance(self.mask, CompactMask):
             mask = self.mask[cast(Any, array_index)]
         elif self.mask is not None:
@@ -2976,7 +3061,7 @@ class Detections:
         else:
             mask = None
         return Detections(
-            xyxy=_own(self.xyxy[array_index]),
+            xyxy=xyxy,
             mask=mask,
             confidence=(
                 _own(self.confidence[array_index])
@@ -3010,6 +3095,9 @@ class Detections:
         method returns a new Detections object that represents a subset of the original
         detections. When provided with a string, it accesses the corresponding item in
         the data dictionary.
+
+        Indexing with a Python boolean scalar is deprecated in 0.34.0 and will
+        raise `TypeError` in 0.37.0. Use an integer row index instead.
 
         Args:
             index: The index, indices, or key to access a subset of the Detections
