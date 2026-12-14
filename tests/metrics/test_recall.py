@@ -91,7 +91,8 @@ class TestRecall:
         metric.reset()
         r_compact = metric.update(det_compact, det_compact).compute()
 
-        assert r_dense.recall_at_50 == pytest.approx(r_compact.recall_at_50)
+        assert r_dense.recall_at_50 == pytest.approx(1.0)
+        assert r_compact.recall_at_50 == pytest.approx(1.0)
 
     def test_reset(self, dummy_prediction: Detections) -> None:
         """Test that reset() clears all stored data."""

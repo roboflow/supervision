@@ -29,7 +29,7 @@ from supervision.detection.shapes._typing import (
     _is_bool_list,
     _is_scalar_row_index,
 )
-from supervision.utils.internal import _to_numpy
+from supervision.utils.internal import _to_numpy, warn_deprecated
 from supervision.validators import _validate_data, _validate_keypoints_fields
 
 logger = logging.getLogger(__name__)
@@ -1309,6 +1309,10 @@ class KeyPoints:
             A new :class:`~supervision.key_points.core.KeyPoints` instance
             containing the selected rows or anchors.
 
+        A boolean scalar or zero-dimensional boolean array as the row selector is
+        deprecated in 0.34.0 and will raise `TypeError` in 0.37.0. Use integer row
+        indices or a one-dimensional boolean mask instead.
+
         Raises:
             IndexError:
                 - A nonempty one-dimensional boolean row mask has a different
@@ -1334,6 +1338,10 @@ class KeyPoints:
             index = (index, slice(None))
 
         i, j = index
+        # Recorded before `i` is normalized into an integer array below.
+        is_bool_scalar_row = isinstance(i, (bool, np.bool_)) or (
+            isinstance(i, np.ndarray) and i.ndim == 0 and i.dtype == bool
+        )
 
         # `KeyPoints.empty()`, which connectors return for a frame without poses, has
         # no keypoint axis to index, so selecting keypoints from it stays empty.
@@ -1442,7 +1450,7 @@ class KeyPoints:
                 xy_selected.shape[:2] + value.shape[2:]
             )
 
-        return KeyPoints(
+        selected = KeyPoints(
             xy=_own_selected_array(xy_selected),
             keypoint_confidence=_own_selected_array(keypoint_confidence_selected),
             detection_confidence=_own_selected_array(detection_confidence_selected),
@@ -1452,6 +1460,14 @@ class KeyPoints:
                 key: _own_selected_array(value) for key, value in data_selected.items()
             },
         )
+        # Warn only after the result validated; other shapes already raise.
+        if is_bool_scalar_row:
+            warn_deprecated(
+                "Boolean scalar row indexing on KeyPoints is deprecated in 0.34.0 "
+                "and will raise TypeError in 0.37.0. Use integer row indices or a "
+                "one-dimensional boolean mask instead."
+            )
+        return selected
 
     def __getitem__(
         self,
@@ -1468,6 +1484,9 @@ class KeyPoints:
         anchor selection such as `key_points[:, [0, 1]]` returns an empty result
         when the skeleton selector is valid. Out-of-range skeleton indexes, such
         as `key_points[0]`, still raise `IndexError`.
+
+        A boolean scalar row selector is deprecated; see
+        :meth:`~supervision.key_points.core.KeyPoints.select`.
 
         Args:
             index: The index, indices, or key to access a subset of the KeyPoints
