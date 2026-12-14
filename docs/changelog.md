@@ -17,6 +17,24 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: Without OpenCV, boolean images are now saved as 0 and 255 instead of 0 and 1, matching OpenCV 5.1. This affects boolean arrays written through `sv.ImageSink`, or in-memory images exported with `sv.ClassificationDataset.as_folder_structure`; pass `array.astype(np.uint8)` to keep 0 and 1. ([#3207](https://github.com/roboflow/supervision/pull/3207))
+
+- **Video and utilities**: On macOS arm64 with OpenCV 5.1, bilinear `uint8` resize without OpenCV does not always match `cv2.resize`. Exact halving (`fx=fy=0.5`) of some images with an odd width or height can differ widely, by more than 100 levels on some noisy images; `sv.PixelateAnnotator(pixel_size=2)` reaches this case. Halving even-sized grayscale, BGR and BGRA images matches, and other resizes we measured differ by only a few levels. ([#3207](https://github.com/roboflow/supervision/pull/3207))
+
+- **Datasets and metrics**: Type annotations in `supervision.metrics.detection` are wider, with no change in runtime behavior. `detections_to_tensor` is annotated to return `npt.NDArray[np.floating[Any]]` instead of `npt.NDArray[np.float32]`, and its docstring now says that `with_confidence=True` keeps a wider confidence dtype such as `float64`. `ConfusionMatrix.from_tensors` accepts any `Sequence` of floating-point arrays for `predictions` and `targets` instead of only a `list` of `float32` arrays, and `ConfusionMatrix.evaluate_detection_batch` accepts floating-point arrays of any precision. If your type-checked code assigns the result of `detections_to_tensor` to a `float32` annotation, widen that annotation or convert the result with `.astype(np.float32)`. ([#3204](https://github.com/roboflow/supervision/pull/3204))
+
+- **Detections**: Axis-aligned box NMS computes pairwise overlaps in blocks, reducing temporary memory from quadratic to linear in the number of detections while preserving suppression results. ([#3203](https://github.com/roboflow/supervision/pull/3203))
+
+- **Masks and key points**: `calculate_masks_centroids` computes `CompactMask` centroids from RLE intervals without decoding dense crops, reducing temporary memory for sparse masks. ([#3201](https://github.com/roboflow/supervision/pull/3201))
+
+- **Annotators**: Fix pixel selection and bounds checks in `DepthMap.value_at` at scaled boundaries. ([#3290](https://github.com/roboflow/supervision/pull/3290))
+
+- **Datasets and metrics**: `sv.DetectionDataset.from_coco` rejects duplicate image or category IDs instead of assigning annotations to the wrong images or classes. `sv.get_coco_class_index_mapping` also rejects duplicate category IDs. Different IDs can still share a name. ([#3265](https://github.com/roboflow/supervision/pull/3265))
+
+- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing if a file-backed export would overwrite another source image or if an existing destination lacks an inode ID and resolves to a different path from its source. ([#3264](https://github.com/roboflow/supervision/pull/3264))
+
+- **Datasets and metrics**: When the annotation directory can be listed, `sv.DetectionDataset.from_pascal_voc` matches a unique XML file across case and Unicode normalization differences. Without listing permission it only tries `<stem>.xml` directly. In either case, images with the same normalized stem stay unlabelled if no XML is found for the group. If a match exists but the group contains multiple images or XML files, each image needs a distinct exact `<stem>.xml` match or the loader raises `ValueError`. ([#3256](https://github.com/roboflow/supervision/pull/3256))
+
 - **Annotators**: Added `sv.BackgroundBlurAnnotator`, which blurs everything outside the detections and keeps them sharp, like a video-call background blur. It uses masks when present and boxes otherwise (or with `force_box=True`), and `feather` softens the edge between sharp and blurred. ([#3173](https://github.com/roboflow/supervision/pull/3173))
 
 ## Releases
