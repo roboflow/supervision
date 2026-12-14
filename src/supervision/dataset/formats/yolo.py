@@ -787,6 +787,51 @@ def _has_label_identity(file_path: str, label_identity: tuple[int, int]) -> bool
     return (label_stat.st_dev, label_stat.st_ino) == label_identity
 
 
+def _warn_if_shared_label(
+    label_images: dict[tuple[int, int], list[tuple[str, str]]],
+    label_identity: tuple[int, int] | None,
+    image_path: str,
+    annotation_path: str,
+) -> None:
+    """Record the first image for a nonempty label file and warn about aliases.
+
+    Args:
+        label_images: Maps each file identity to image and label path pairs.
+        label_identity: Device and inode of the label file. If ``None``, do not
+            record the image or warn.
+        image_path: Path to the image loading the label.
+        annotation_path: Path used to read the label file.
+
+    Example:
+        ```pycon
+        >>> first_images = {}
+        >>> _warn_if_shared_label(first_images, (1, 2), "frame.jpg", "frame.txt")
+        >>> first_images[(1, 2)]
+        [('frame.jpg', 'frame.txt')]
+
+        ```
+    """
+    if label_identity is None:
+        return
+    # Retain aliases so later matches survive removal or retargeting of an earlier path.
+    aliases = label_images.setdefault(label_identity, [])
+    if not aliases or _has_label_identity(annotation_path, label_identity):
+        for first_image, first_label in aliases:
+            if first_image == image_path or not _is_same_label_file(
+                first_label, annotation_path
+            ):
+                continue
+            warnings.warn(
+                f"YOLO annotation file {first_label!r} is shared by images "
+                f"{first_image!r} and {image_path!r}. Use unique image filenames "
+                "without their extensions and distinct label files for each image.",
+                UserWarning,
+                stacklevel=3,
+            )
+            break
+        aliases.append((image_path, annotation_path))
+
+
 def load_yolo_annotations(
     images_directory_path: str,
     annotations_directory_path: str,
@@ -924,26 +969,10 @@ def load_yolo_annotations(
             raise ValueError(
                 f"Invalid YOLO annotation file '{annotation_path}': {error}"
             ) from error
-        if len(annotation) and label_identity is not None:
-            # Keep each alias so a later lookup can still find a shared label
-            # if the first path was removed or retargeted after a warning.
-            aliases = label_images.setdefault(label_identity, [])
-            if not aliases or _has_label_identity(annotation_path, label_identity):
-                for first_image, first_label in aliases:
-                    if first_image == image_path or not _is_same_label_file(
-                        first_label, annotation_path
-                    ):
-                        continue
-                    warnings.warn(
-                        f"YOLO annotation file {first_label!r} is shared by images "
-                        f"{first_image!r} and {image_path!r}. Use unique image "
-                        "filenames without their extensions and distinct label files "
-                        "for each image.",
-                        UserWarning,
-                        stacklevel=2,
-                    )
-                    break
-                aliases.append((image_path, annotation_path))
+        if len(annotation):
+            _warn_if_shared_label(
+                label_images, label_identity, image_path, annotation_path
+            )
         annotations[image_path] = annotation
     return classes, image_paths, annotations
 

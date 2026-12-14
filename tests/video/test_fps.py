@@ -13,12 +13,13 @@ class TestFPSMonitor:
         [
             pytest.param(0.5, 2.0, id="half-second-frames"),
             pytest.param(0.002, 500.0, id="frames-shorter-than-a-coarse-clock-step"),
+            pytest.param(0.0, 0.0, id="equal-timestamps"),
         ],
     )
     def test_uses_frame_intervals(
         self, monkeypatch: pytest.MonkeyPatch, interval: float, expected_fps: float
     ) -> None:
-        """Divide elapsed time by intervals to calculate the frame rate."""
+        """Report the frame rate for positive or zero elapsed time."""
         timestamps = iter([0.0, interval, 2 * interval])
         monkeypatch.setattr(
             "supervision.video.fps.time.perf_counter", lambda: next(timestamps)
