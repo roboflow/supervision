@@ -5,9 +5,9 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from supervision import _cv2 as cv2
 from supervision.draw.color import ColorPalette
 from supervision.image.conversion import ensure_cv2_image_for_class_method
+from supervision.image.ops import _blend_colors_inside_mask
 from supervision.image.types import ImageType
 from supervision.utils.internal import _to_numpy
 
@@ -129,7 +129,9 @@ class LabelMapAnnotator:
         painted = class_ids >= 0
         if self.background_id is not None:
             painted &= class_ids != self.background_id
-        _blend(scene, painted, self._colors_of(class_ids), self.opacity)
+        _blend_colors_inside_mask(
+            scene, painted, self._colors_of(class_ids), self.opacity
+        )
         return scene
 
     def _colors_of(self, class_ids: npt.NDArray[np.integer]) -> npt.NDArray[np.uint8]:
@@ -190,26 +192,3 @@ class LabelMapAnnotator:
                 f"height and width {scene_size}."
             )
         return class_ids
-
-
-def _blend(
-    scene: npt.NDArray[np.uint8],
-    where: npt.NDArray[np.bool_],
-    colors: npt.NDArray[np.uint8],
-    opacity: float,
-) -> None:
-    """Blend `colors` into `scene` at `opacity`, only where `where` is set.
-
-    The blend is `addWeighted`, as in the other annotators. Blending the whole image and
-    copying it through the mask is faster than gathering and scattering the masked
-    pixels.
-    """
-    if opacity <= 0 or not where.any():
-        return
-    blended: npt.NDArray[np.uint8]
-    if opacity >= 1:
-        blended = colors
-    else:
-        blended = cv2.addWeighted(colors, opacity, scene, 1 - opacity, 0)
-    channel_mask = np.repeat(where[..., np.newaxis], scene.shape[2], axis=2)
-    np.copyto(scene, blended, where=channel_mask)

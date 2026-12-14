@@ -1,11 +1,15 @@
 ---
 description: Release notes for annotators and drawing in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-12
+date_modified: 2026-12-14
 ---
 
 # Changelog: Annotators and drawing
 
 Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+
+### 0.33.4
+
+- **Fixed**: `sv.DepthMap.value_at` selects the correct pixel and applies the bounds check at scaled boundaries when `resolution_wh` is set. ([#3290](https://github.com/roboflow/supervision/pull/3290))
 
 ### 0.33.3
 
