@@ -63,7 +63,7 @@ from supervision.image.conversion import (
 from supervision.image.ops import (
     _color_for_canvas,
     _composite_bands_over_bgra,
-    _composite_coverage_over_bgra,
+    _composite_boxes_over_bgra,
     _composite_masked_over_bgra,
     _composite_over_bgra,
     _is_single_channel,
@@ -1269,17 +1269,15 @@ class ColorAnnotator(BaseAnnotator):
         if not isinstance(scene, np.ndarray):
             return scene
         if _is_bgra(scene):
-            # Boxes are drawn on a separate color layer and coverage mask so the
-            # scene's hidden colors under transparent pixels cannot tint them.
-            box_colors = np.zeros((*scene.shape[:2], 3), dtype=np.uint8)
-            coverage = np.zeros(scene.shape[:2], dtype=np.uint8)
-            for detection_idx, color in _iter_resolved_colors(
-                detections, self.color, self.color_lookup, custom_color_lookup
-            ):
-                x1, y1, x2, y2 = detections.xyxy[detection_idx].astype(int)
-                cv2.rectangle(box_colors, (x1, y1), (x2, y2), color.as_bgr(), -1)
-                cv2.rectangle(coverage, (x1, y1), (x2, y2), 255, -1)
-            _composite_coverage_over_bgra(scene, box_colors, coverage, self.opacity)
+            colors = [
+                color.as_bgr()
+                for _, color in _iter_resolved_colors(
+                    detections, self.color, self.color_lookup, custom_color_lookup
+                )
+            ]
+            _composite_boxes_over_bgra(
+                scene, detections.xyxy.astype(int), colors, self.opacity
+            )
             return scene
 
         resolved = list(

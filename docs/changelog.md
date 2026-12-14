@@ -1,6 +1,6 @@
 ---
 description: Unreleased changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-12
+date_modified: 2026-12-14
 ---
 
 # Changelog
@@ -16,6 +16,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 ## Unreleased
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
+
+- **Annotators**: `sv.ColorAnnotator` on BGRA scenes composites its boxes 32 rows at a time instead of building color layers of the scene's size. With 10 boxes of 160×320 pixels spread over a 4K BGRA frame, a call takes about 44 ms instead of 141 ms and peak memory falls from about 314 MiB to 4 MiB. Boxes covering most of the frame take up to about 10% longer, and 500 boxes piled on one spot of a 1080p frame up to about 45% longer. Output is identical for 8-bit scenes, with two exceptions that now match BGR scenes: box coordinates beyond the 32-bit range are clipped instead of raising an error, and pixels outside the boxes are never changed, also in scenes that are not 8-bit or at a NaN opacity.
 
 - **Detections**: New `Detections.complement(resolution_wh)` returns one detection whose mask is every pixel the others do not cover, so you can apply `sv.MaskAnnotator` to the background of a frame, for example to dim or tint everything outside your objects. ([#3257](https://github.com/roboflow/supervision/pull/3257))
 

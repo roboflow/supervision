@@ -3,7 +3,7 @@
 import tracemalloc
 from collections.abc import Callable
 from functools import partial
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -37,7 +37,11 @@ from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.draw.color import Color, ColorPalette
-from supervision.image.ops import _composite_over_bgra, _opacity_alpha
+from supervision.image.ops import (
+    _composite_coverage_over_bgra,
+    _composite_over_bgra,
+    _opacity_alpha,
+)
 from tests.helpers import _create_detections, assert_image_mostly_same
 
 
@@ -971,6 +975,95 @@ class TestBgraSceneAnnotators:
         )
 
         assert result[6, 12, 3] == 255
+
+
+class TestBgraColorAnnotator:
+    """Verify boxes that `ColorAnnotator` fills on BGRA scenes."""
+
+    @pytest.mark.parametrize(
+        "boxes",
+        [
+            pytest.param([[5, 5, 20, 12], [70, 80, 90, 99]], id="spread-out"),
+            pytest.param([[5, 5, 60, 60], [30, 20, 90, 70]], id="overlapping"),
+            pytest.param([[30, 20, 90, 70], [40, 30, 50, 40]], id="nested"),
+            pytest.param([[-20, -5, 10, 10], [90, 60, 300, 70]], id="clipped"),
+            pytest.param([[40, 40, 20, 10], [7, 31, 7, 32]], id="reversed-and-thin"),
+            pytest.param([[200, 5, 220, 12], [5, -9, 8, -2]], id="outside"),
+        ],
+    )
+    @pytest.mark.parametrize("opacity", [0.0, 0.3, 1.0])
+    def test_matches_painting_the_whole_scene(
+        self, boxes: list[list[int]], opacity: float
+    ) -> None:
+        """Boxes get the pixels of compositing one full color layer, last box on top."""
+        rng = np.random.default_rng(0)
+        scene = rng.integers(0, 256, (100, 100, 4), dtype=np.uint8)
+        scene[:, ::4, 3] = 0
+        detections = Detections(
+            xyxy=np.array(boxes, dtype=np.float32), class_id=np.array([0, 1])
+        )
+        layer = np.zeros((100, 100, 3), dtype=np.uint8)
+        coverage = np.zeros((100, 100), dtype=np.uint8)
+        for (x1, y1, x2, y2), color in zip(boxes, [Color.RED, Color.GREEN]):
+            cv2.rectangle(layer, (x1, y1), (x2, y2), color.as_bgr(), -1)
+            cv2.rectangle(coverage, (x1, y1), (x2, y2), 255, -1)
+        expected = _composite_coverage_over_bgra(scene.copy(), layer, coverage, opacity)
+        annotator = ColorAnnotator(
+            color=ColorPalette([Color.RED, Color.GREEN]), opacity=opacity
+        )
+
+        result = annotator.annotate(scene=scene, detections=detections)
+
+        assert result is scene
+        np.testing.assert_array_equal(result, expected)
+
+    def test_spread_out_boxes_need_no_frame_sized_layer(self) -> None:
+        """Small boxes in two corners take far less memory than the scene."""
+        scene = np.zeros((1000, 1000, 4), dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[5, 5, 25, 25], [970, 970, 990, 990]], dtype=np.float32),
+            class_id=np.array([0, 1]),
+        )
+        annotator = ColorAnnotator()
+        annotator.annotate(scene=scene, detections=detections)
+
+        tracemalloc.start()
+        try:
+            annotator.annotate(scene=scene, detections=detections)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+        assert peak < scene.nbytes / 4
+
+    @pytest.mark.parametrize("far", [3e9, 1e12])
+    def test_far_coordinates_are_clipped_like_on_bgr(self, far: float) -> None:
+        """A box ending beyond the 32-bit range is clipped to the scene, as on BGR."""
+        detections = Detections(
+            xyxy=np.array([[5, 6, far, 20]]), class_id=np.array([0])
+        )
+        bgr = ColorAnnotator(opacity=1.0).annotate(
+            np.zeros((40, 50, 3), dtype=np.uint8), detections
+        )
+
+        bgra = ColorAnnotator(opacity=1.0).annotate(
+            np.zeros((40, 50, 4), dtype=np.uint8), detections
+        )
+
+        assert (bgr[6:21, 5:] != 0).any(axis=2).all()
+        np.testing.assert_array_equal(bgra[..., :3], bgr)
+
+    def test_other_pixels_of_a_16_bit_scene_are_kept(self) -> None:
+        """Pixels between the boxes are not narrowed to 8 bits."""
+        scene = np.full((60, 60, 4), 1000, dtype=np.uint16)
+        detections = Detections(
+            xyxy=np.array([[2, 2, 8, 8], [50, 50, 55, 55]], dtype=np.float32),
+            class_id=np.array([0, 1]),
+        )
+
+        ColorAnnotator().annotate(cast(Any, scene), detections)
+
+        assert (scene[20:40, 20:40] == 1000).all()
 
 
 class TestBgraMaskAnnotators:
