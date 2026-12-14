@@ -273,14 +273,12 @@ ds = sv.DetectionDataset(
     classes=["person"], images=image_paths, annotations=annotations
 )
 
-len(ds)
-# 1000
+assert len(ds) == 1000
 
 ds_train, ds = ds.split(split_ratio=0.8, shuffle=True)
 ds_valid, ds_test = ds.split(split_ratio=0.5, shuffle=True)
 
-len(ds_train), len(ds_valid), len(ds_test)
-# 800, 100, 100
+assert (len(ds_train), len(ds_valid), len(ds_test)) == (800, 100, 100)
 ```
 
 ## Merge Dataset

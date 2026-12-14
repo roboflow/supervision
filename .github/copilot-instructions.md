@@ -9,7 +9,7 @@ ______________________________________________________________________
 **Supervision** is a Python library providing reusable computer vision utilities for working with object detection models (YOLO, SAM, etc.). It offers tools for detections processing, tracking, annotation, and dataset management.
 
 - **Languages**: Python 3.10+
-- **Key Dependencies**: NumPy, OpenCV, SciPy
+- **Key Dependencies**: NumPy, SciPy, Pillow, PyAV (OpenCV is optional)
 - **License**: MIT
 
 ______________________________________________________________________
@@ -25,7 +25,6 @@ supervision/
 │       ├── draw/        # Colors and drawing primitives
 │       ├── video/       # Video info, sink, frame generator, processing
 │       ├── io/          # CSV/JSON sinks and file helpers
-│       ├── tracker/     # Object tracking
 │       ├── dataset/     # Dataset management
 │       └── utils/       # Internal helpers, iterables, logger
 ├── tests/               # Test suite (mirrors src/supervision/)
