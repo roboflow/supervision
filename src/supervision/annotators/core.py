@@ -63,6 +63,7 @@ from supervision.image.conversion import (
 from supervision.image.ops import (
     _color_for_canvas,
     _composite_coverage_over_bgra,
+    _composite_masked_over_bgra,
     _composite_over_bgra,
     _is_single_channel,
     _keep_single_channel_axis,
@@ -651,6 +652,241 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
     return color.as_rgb()
 
 
+def _paint_crop(
+    canvas: npt.NDArray[np.uint8],
+    mask: npt.NDArray[np.bool_],
+    color: tuple[int, ...],
+) -> None:
+    """Paint the foreground of a crop in place.
+
+    For three-channel crops of at least 256 pixels, copy each channel through
+    the mask to avoid allocating coordinate arrays. Other crops use indexing.
+
+    Args:
+        canvas: Image view to update in place.
+        mask: Boolean foreground inside the view.
+        color: Channel values in canvas order.
+
+    Example:
+        ```pycon
+        >>> image = np.zeros((1, 2, 3), dtype=np.uint8)
+        >>> _paint_crop(image, np.array([[True, False]]), (10, 20, 30))
+        >>> image.tolist()
+        [[[10, 20, 30], [0, 0, 0]]]
+
+        ```
+    """
+    if canvas.ndim == 3 and canvas.shape[2] == 3 and mask.size >= 256:
+        for channel, value in enumerate(np.asarray(color, dtype=canvas.dtype)):
+            np.copyto(canvas[..., channel], value, where=mask)
+    else:
+        canvas[mask] = color
+
+
+#: Most masks :class:`~supervision.annotators.core.HaloAnnotator` draws region by
+#: region; with more, it blurs the whole frame. The cap also bounds the Python
+#: loops in :func:`~supervision.annotators.core._halo_regions`.
+_HALO_MAX_REGION_MASKS = 64
+
+#: A region box and the masks it paints, in order; `None` paints every mask.
+_HaloRegion = tuple[tuple[int, int, int, int], npt.NDArray[np.intp] | None]
+
+
+def _mask_boxes(
+    masks: CompactMask | npt.NDArray[Any], image_shape: tuple[int, int]
+) -> list[tuple[int, int, int, int] | None]:
+    """Return the box of every mask, with exclusive right and bottom edges.
+
+    Dense masks get their tight box, or `None` when empty. Compact masks get their
+    stored crop, clipped to the image, or `None` when it has no foreground or no
+    part of it is inside.
+
+    Example:
+        ```pycon
+        >>> masks = np.zeros((2, 4, 6), dtype=bool)
+        >>> masks[0, 1:3, 2:5] = True
+        >>> _mask_boxes(masks, (4, 6))
+        [(2, 1, 5, 3), None]
+
+        ```
+    """
+    height, width = image_shape
+    if isinstance(masks, CompactMask):
+        boxes: list[tuple[int, int, int, int] | None] = []
+        # The area is read from the run lengths, without decoding any crop.
+        areas = masks.area.tolist()
+        for (x1, y1, x2, y2), area in zip(masks.bbox_xyxy.tolist(), areas):
+            box = (max(x1, 0), max(y1, 0), min(x2 + 1, width), min(y2 + 1, height))
+            # A crop with no foreground, or outside the image, counts as an empty
+            # mask, so its color is still looked up on the whole-frame path.
+            inside = box[0] < box[2] and box[1] < box[3]
+            boxes.append(box if area > 0 and inside else None)
+        return boxes
+    return [_true_bounds(np.asarray(mask, dtype=bool)) for mask in masks]
+
+
+def _box_in_canvas(
+    box: tuple[int, int, int, int] | None,
+    canvas_origin: tuple[int, int],
+    canvas_shape: tuple[int, int],
+) -> tuple[int, int, int, int] | None:
+    """Return the part of an image box inside a canvas, in canvas coordinates.
+
+    Example:
+        ```pycon
+        >>> _box_in_canvas((2, 1, 5, 3), (3, 0), (4, 4))
+        (0, 1, 2, 3)
+        >>> _box_in_canvas((2, 1, 5, 3), (5, 0), (4, 4)) is None
+        True
+
+        ```
+    """
+    if box is None:
+        return None
+    origin_x, origin_y = canvas_origin
+    canvas_h, canvas_w = canvas_shape
+    x1, y1 = max(box[0] - origin_x, 0), max(box[1] - origin_y, 0)
+    x2, y2 = min(box[2] - origin_x, canvas_w), min(box[3] - origin_y, canvas_h)
+    if x1 >= x2 or y1 >= y2:
+        return None
+    return x1, y1, x2, y2
+
+
+def _halo_regions(
+    boxes: list[tuple[int, int, int, int] | None],
+    image_shape: tuple[int, int],
+    margin: int,
+) -> list[tuple[tuple[int, int, int, int], list[int]]]:
+    """Return disjoint regions holding every box grown by `margin`, with their boxes.
+
+    Grown boxes that overlap are merged, again and again, so that halos which may
+    blur into each other are drawn together. Each region comes with the indices of
+    the boxes it holds.
+
+    Example:
+        ```pycon
+        >>> boxes = [(2, 2, 4, 4), (5, 2, 7, 4), None, (20, 20, 22, 22)]
+        >>> _halo_regions(boxes, (30, 30), 1)
+        [((1, 1, 8, 5), [0, 1]), ((19, 19, 23, 23), [3])]
+
+        A merged region can reach a region it was checked against before:
+
+        >>> boxes = [(27, 5, 32, 10), (10, 10, 20, 20), (22, 22, 32, 32)]
+        >>> _halo_regions(boxes, (40, 40), 3)
+        [((7, 2, 35, 35), [0, 1, 2])]
+
+        ```
+    """
+    height, width = image_shape
+    regions: list[tuple[tuple[int, int, int, int], list[int]]] = []
+    for index, box in enumerate(boxes):
+        if box is None:
+            continue
+        x1, y1 = max(box[0] - margin, 0), max(box[1] - margin, 0)
+        x2, y2 = min(box[2] + margin, width), min(box[3] + margin, height)
+        if x1 >= x2 or y1 >= y2:
+            continue
+        members = [index]
+        # A grown region can reach regions it did not touch before, so merge
+        # until nothing overlaps.
+        merged = True
+        while merged:
+            merged = False
+            kept = []
+            for (hx1, hy1, hx2, hy2), hit_members in regions:
+                if x1 < hx2 and hx1 < x2 and y1 < hy2 and hy1 < y2:
+                    x1, y1 = min(x1, hx1), min(y1, hy1)
+                    x2, y2 = max(x2, hx2), max(y2, hy2)
+                    members += hit_members
+                    merged = True
+                else:
+                    kept.append(((hx1, hy1, hx2, hy2), hit_members))
+            regions = kept
+        regions.append(((x1, y1, x2, y2), sorted(members)))
+    return regions
+
+
+def _is_builtin_color(color: Color | ColorPalette) -> bool:
+    """Return whether `color` is a built-in color, or a built-in palette of them.
+
+    Example:
+        ```pycon
+        >>> _is_builtin_color(ColorPalette.DEFAULT), _is_builtin_color(Color.RED)
+        (True, True)
+
+        ```
+    """
+    if type(color) is Color:
+        return True
+    # Only an exact list is iterated: a list subclass may support only indexing,
+    # which the whole-frame path keeps using.
+    return (
+        type(color) is ColorPalette
+        and type(color.colors) is list
+        and all(type(entry) is Color for entry in color.colors)
+    )
+
+
+def _plan_halo_regions(
+    detections: Detections, image_shape: tuple[int, int], kernel_size: int
+) -> tuple[list[_HaloRegion], list[tuple[int, int, int, int] | None] | None]:
+    """Return the regions to blur, each with its masks, and the mask boxes.
+
+    A region with masks `None` is the whole frame with every mask. The whole frame
+    is used when there are more than
+    :data:`~supervision.annotators.core._HALO_MAX_REGION_MASKS` masks, when the
+    masks do not match the image, when a mask is empty, when `kernel_size` is not
+    a positive integer, or when the regions would cover half of it.
+
+    Example:
+        ```pycon
+        >>> import supervision as sv
+        >>> masks = np.zeros((2, 40, 40), dtype=bool)
+        >>> masks[0, 2:4, 2:4] = masks[1, 30:32, 30:32] = True
+        >>> detections = sv.Detections(
+        ...     xyxy=np.array([[2, 2, 3, 3], [30, 30, 31, 31]], dtype=float), mask=masks
+        ... )
+        >>> regions, _ = _plan_halo_regions(detections, (40, 40), 3)
+        >>> [(box, members.tolist()) for box, members in regions]
+        [((0, 0, 9, 9), [0]), ((25, 25, 37, 37), [1])]
+
+        ```
+    """
+    height, width = image_shape
+    whole_frame: list[_HaloRegion] = [((0, 0, width, height), None)]
+    masks = detections.mask
+    # A kernel_size that is not a positive integer reaches the blur as before, which
+    # rejects it only after every color was looked up.
+    if (
+        masks is None
+        or len(detections) > _HALO_MAX_REGION_MASKS
+        or masks.shape[1:] != (height, width)
+        or not isinstance(kernel_size, (int, np.integer))
+        or kernel_size < 1
+    ):
+        return whole_frame, None
+    mask_boxes = _mask_boxes(masks, (height, width))
+    # Regions skip empty masks, so their colors would not be looked up, and an
+    # invalid color would no longer raise.
+    if None in mask_boxes:
+        return whole_frame, mask_boxes
+    # The blur reaches kernel_size // 2 pixels, so with this wider margin every
+    # pixel it reads near a region's edge, including the ones OpenCV mirrors
+    # there, is zero, as it is in the whole frame.
+    margin = max(int(kernel_size), 0) + 2
+    separate = _halo_regions(mask_boxes, (height, width), margin)
+    area = sum((x2 - x1) * (y2 - y1) for (x1, y1, x2, y2), _ in separate)
+    # Regions covering half the frame or more cost more than one whole blur.
+    if not 0 < 2 * area < width * height:
+        return whole_frame, mask_boxes
+    order = np.flip(np.argsort(detections.area))
+    # Each region paints only its own masks, in the frame's area order.
+    regions: list[_HaloRegion] = [
+        (box, order[np.isin(order, members)]) for box, members in separate
+    ]
+    return regions, mask_boxes
+
+
 def _paint_masks_by_area(
     canvas: npt.NDArray[np.uint8],
     detections: Detections,
@@ -658,13 +894,15 @@ def _paint_masks_by_area(
     color_lookup: ColorLookup | npt.NDArray[np.int_],
     collect_union: bool = False,
     canvas_origin: tuple[int, int] = (0, 0),
+    mask_boxes: list[tuple[int, int, int, int] | None] | None = None,
+    order: npt.NDArray[np.intp] | None = None,
 ) -> npt.NDArray[np.bool_] | None:
     """Paint each detection's mask into `canvas` in descending-area order.
 
     Smaller masks are drawn on top of larger ones.
     :class:`~supervision.detection.shapes.compact_mask.CompactMask` detections are
     painted into their bounding-box crop only, avoiding a full `(H, W)` allocation per
-    mask; dense masks fall back to full-frame boolean indexing.
+    mask. Dense masks use their actual foreground bounds.
 
     Args:
         canvas: Image array painted in place: BGR of shape ``(H, W, 3)``, or
@@ -680,6 +918,11 @@ def _paint_masks_by_area(
             combined mask footprint). When ``False`` (default), returns ``None``.
         canvas_origin: Absolute ``(x, y)`` origin of `canvas` within the source
             image. Use the default for full-frame painting.
+        mask_boxes: Optional box of each dense mask from
+            :func:`~supervision.annotators.core._mask_boxes`, so masks are not
+            scanned again; ``None`` marks an empty mask.
+        order: Optional detections to paint, in order. By default all of them, by
+            descending area.
 
     Returns:
         A boolean array matching the canvas dimensions when
@@ -695,7 +938,9 @@ def _paint_masks_by_area(
     compact_mask = masks if isinstance(masks, CompactMask) else None
     origin_x, origin_y = canvas_origin
     canvas_h, canvas_w = canvas.shape[:2]
-    for detection_idx in np.flip(np.argsort(detections.area)):
+    if order is None:
+        order = np.flip(np.argsort(detections.area))
+    for detection_idx in order:
         pixel_value = _color_for_canvas(
             _resolve_detection_color(
                 color=color,
@@ -725,7 +970,7 @@ def _paint_masks_by_area(
                 canvas_y1 : canvas_y1 + paint_h,
                 canvas_x1 : canvas_x1 + paint_w,
             ]
-            canvas_slice[crop_slice] = pixel_value
+            _paint_crop(canvas_slice, crop_slice, pixel_value)
             if union is not None:
                 union[
                     canvas_y1 : canvas_y1 + paint_h,
@@ -736,12 +981,17 @@ def _paint_masks_by_area(
             mask = mask[origin_y : origin_y + canvas_h, origin_x : origin_x + canvas_w]
             # Restrict indexing to the mask's tight foreground bbox so dense masks
             # avoid scanning the entire canvas per detection.
-            bounds = _true_bounds(mask)
+            if mask_boxes is None:
+                bounds = _true_bounds(mask)
+            else:
+                bounds = _box_in_canvas(
+                    mask_boxes[detection_idx], canvas_origin, (canvas_h, canvas_w)
+                )
             if bounds is None:
                 continue
             mx1, my1, mx2, my2 = bounds
             crop = mask[my1:my2, mx1:mx2]
-            canvas[my1:my2, mx1:mx2][crop] = pixel_value
+            _paint_crop(canvas[my1:my2, mx1:mx2], crop, pixel_value)
             if union is not None:
                 union[my1:my2, mx1:mx2] |= crop
     return union
@@ -857,13 +1107,14 @@ class MaskAnnotator(BaseAnnotator):
         )
         if is_bgra:
             assert mask_union is not None
-            alpha = _opacity_alpha(scene_roi.shape[:2], self.opacity, where=mask_union)
-            tmp = _composite_over_bgra(scene_roi, colored_mask[..., :3], alpha)
+            _composite_masked_over_bgra(
+                scene_roi, colored_mask[..., :3], mask_union, self.opacity
+            )
         else:
             tmp = cv2.addWeighted(
                 colored_mask, self.opacity, scene_roi, 1 - self.opacity, 0
             )
-        scene_roi[:] = _keep_single_channel_axis(tmp, scene_roi)
+            scene_roi[:] = _keep_single_channel_axis(tmp, scene_roi)
         if coverage is not None:
             assert mask_union is not None
             unchanged_color = _gray_plane(colored_mask == scene_roi)
@@ -947,9 +1198,10 @@ class PolygonAnnotator(BaseAnnotator):
             When `detections.mask` is a
             :class:`~supervision.detection.shapes.compact_mask.CompactMask`, the
             annotator decodes only the stored mask crop (O(crop_area)), avoiding
-            a full-frame ``(H, W)`` allocation. It uses the entire crop to find
-            polygons and shifts their coordinates into image space using the
-            stored ``(x1, y1)`` offset. The crop can extend beyond the detection's
+            a full-frame ``(H, W)`` allocation. It finds polygons in that crop
+            with :func:`~supervision.detection.shapes.converters.mask_to_polygons`
+            and shifts their coordinates into image space using the stored
+            ``(x1, y1)`` offset. The crop can extend beyond the detection's
             ``xyxy`` box.
 
         ![polygon-annotator-example](https://media.roboflow.com/
@@ -1374,10 +1626,36 @@ class HaloAnnotator(BaseAnnotator):
         if detections.mask is None:
             return scene
 
-        colored_mask, gray = self._blur_masks(scene, detections, custom_color_lookup)
+        height, width = scene.shape[:2]
+        regions: list[_HaloRegion] = [((0, 0, width, height), None)]
+        mask_boxes = None
+        # Regions change when and in which order colors are looked up, so custom
+        # colors and lookup arrays, which may depend on that, keep the whole frame.
+        lookups = (custom_color_lookup, detections.class_id, detections.tracker_id)
+        if _is_builtin_color(self.color) and all(
+            lookup is None or type(lookup) is np.ndarray for lookup in lookups
+        ):
+            regions, mask_boxes = _plan_halo_regions(
+                detections, (height, width), self.kernel_size
+            )
+        layers = []
+        for (x1, y1, x2, y2), region_order in regions:
+            region = scene[y1:y2, x1:x2]
+            colored_mask, gray = self._blur_masks(
+                region,
+                detections,
+                custom_color_lookup,
+                (x1, y1),
+                mask_boxes,
+                region_order,
+            )
+            layers.append((region, colored_mask, gray))
+        # The brightest halo in the scene sets the opacity of every halo.
+        gray_max = max(int(gray.max()) for _, _, gray in layers)
         # Extreme opacity can yield infinite weights and invalid products like 0 * inf.
         with np.errstate(over="ignore", invalid="ignore"):
-            self._blend_strips(scene, colored_mask, gray)
+            for region, colored_mask, gray in layers:
+                self._blend_strips(region, colored_mask, gray, gray_max)
         return scene
 
     def _blur_masks(
@@ -1385,8 +1663,13 @@ class HaloAnnotator(BaseAnnotator):
         scene: npt.NDArray[np.uint8],
         detections: Detections,
         custom_color_lookup: npt.NDArray[np.int_] | None,
+        origin: tuple[int, int] = (0, 0),
+        mask_boxes: list[tuple[int, int, int, int] | None] | None = None,
+        order: npt.NDArray[np.intp] | None = None,
     ) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.uint8]]:
         """Return the halo colors and luminance outside the detection masks.
+
+        `scene` may be a region of the image whose top-left pixel is at `origin`.
 
         Compute luminance from all three color channels before taking the blue channel
         as the halo color on grayscale scenes.
@@ -1414,6 +1697,9 @@ class HaloAnnotator(BaseAnnotator):
             self.color,
             self.color_lookup if custom_color_lookup is None else custom_color_lookup,
             collect_union=True,
+            canvas_origin=origin,
+            mask_boxes=mask_boxes,
+            order=order,
         )
         assert fmask is not None  # collect_union=True always returns an array
 
@@ -1429,8 +1715,12 @@ class HaloAnnotator(BaseAnnotator):
         scene: npt.NDArray[Any],
         colored_mask: npt.NDArray[np.uint8],
         gray: npt.NDArray[np.uint8],
+        gray_max: int | None = None,
     ) -> None:
         """Blend the halo in place using luminance for coverage in each strip.
+
+        `gray_max` is the brightest luminance of all halos in the image, and defaults
+        to the brightest in `gray`.
 
         Example:
             ```pycon
@@ -1443,7 +1733,8 @@ class HaloAnnotator(BaseAnnotator):
 
             ```
         """
-        gray_max = gray.max()
+        if gray_max is None:
+            gray_max = int(gray.max())
         if gray_max == 0:
             # no halo to draw (e.g. empty masks); leave the scene untouched
             return
@@ -3515,16 +3806,17 @@ class HeatMapAnnotator(BaseAnnotator):
             _mark_annotation_coverage(
                 coverage[hy1:hy2, hx1:hx2], mask2d_roi & same_color, self.opacity
             )
-        # Blend only the active pixels in `mask2d_roi` (exact 1D addWeighted),
-        # avoiding full-frame temporary allocations on both OpenCV and fallback.
+        # Blend only the active pixels, avoiding full-frame temporaries. The scene
+        # pixels are gathered once and reused as the shape of the scatter target.
+        scene_pixels = scene_roi[mask2d_roi]
         blended_pixels = cv2.addWeighted(
             heat_overlay_roi[mask2d_roi],
             self.opacity,
-            scene_roi[mask2d_roi],
+            scene_pixels,
             1 - self.opacity,
             0,
         )
-        scene_roi[mask2d_roi] = blended_pixels.reshape(scene_roi[mask2d_roi].shape)
+        scene_roi[mask2d_roi] = blended_pixels.reshape(scene_pixels.shape)
 
 
 class PixelateAnnotator(BaseAnnotator):
@@ -4324,6 +4616,9 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
     provided, the background is colored outside the bounding boxes.
 
     You can use the `force_box` parameter to force the annotator to use bounding boxes.
+
+    To apply another mask-based annotator to the background, pass it the result of
+    :meth:`~supervision.detection.core.Detections.complement`.
 
     !!! warning
 

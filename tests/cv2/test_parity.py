@@ -285,7 +285,9 @@ PARITY_CASES = [
             _mean,
             "mean",
             lambda image: ((image,), {}),
-            atol=2.311937805643538e-7,
+            # OpenCV's float32 mean is not exact and its error differs by build:
+            # allow 1e-9 of the 1000 pixel range, far below float32 precision.
+            atol=1e-6,
             dtypes=(np.float32,),
         ),
         id="mean-float",

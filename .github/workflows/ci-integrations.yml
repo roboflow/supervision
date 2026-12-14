@@ -32,6 +32,7 @@ jobs:
         with:
           python-version: "3.12"
           activate-environment: true
+          save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: 🚀 Install reference dependencies
         run: uv sync --frozen --group dev --group mediapipe-reference
