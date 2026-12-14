@@ -2077,10 +2077,12 @@ class TestLineZoneAnnotatorWithCoordTransform:
         right_edge_after = np.flatnonzero(after.any(axis=0))[-1]
         assert abs(right_edge_before - right_edge_after) <= 1
 
+    @pytest.mark.parametrize("custom_out_text", [None, "X\nX\nX"])
     @pytest.mark.parametrize(
         ("start", "end", "text_centered"),
         [
             pytest.param(Point(10, 10), Point(10, 90), True, id="vertical-near-left"),
+            pytest.param(Point(1, 10), Point(1, 90), True, id="vertical-at-left"),
             pytest.param(Point(20, 5), Point(180, 8), True, id="horizontal-near-top"),
             pytest.param(
                 Point(180, 50), Point(5, 40), False, id="uncentered-end-near-left"
@@ -2088,11 +2090,17 @@ class TestLineZoneAnnotatorWithCoordTransform:
         ],
     )
     def test_identity_keeps_labels_of_on_screen_line_in_view(
-        self, start: Point, end: Point, text_centered: bool
+        self,
+        start: Point,
+        end: Point,
+        text_centered: bool,
+        custom_out_text: str | None,
     ) -> None:
         """Labels of an on-screen line are pushed into view as without a transform."""
         annotator = LineZoneAnnotator(
-            text_orient_to_line=True, text_centered=text_centered
+            text_orient_to_line=True,
+            text_centered=text_centered,
+            custom_out_text=custom_out_text,
         )
         frame = np.zeros((100, 200, 3), dtype=np.uint8)
         expected = annotator.annotate(frame.copy(), LineZone(start, end))

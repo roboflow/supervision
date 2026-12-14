@@ -39,6 +39,7 @@ from supervision.detection.shapes.converters import (
     _delta_decode,
     _delta_encode,
     _mask_to_rle_counts,
+    _require_whole_rle_counts,
     _rle_counts_to_mask,
     polygon_to_mask,
     polygon_to_xyxy,
@@ -864,21 +865,7 @@ def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
             counts_arr = np.array(decoded_counts, dtype=np.int32)
         else:
             # Validate floats before an integer cast can truncate them.
-            uncast_counts = np.asarray(counts)
-            if uncast_counts.dtype.kind == "f":
-                if not np.all(
-                    np.isfinite(uncast_counts)
-                    & (uncast_counts == np.trunc(uncast_counts))
-                ):
-                    raise ValueError("COCO RLE counts must be finite whole numbers.")
-            elif uncast_counts.dtype.kind in "OSUc":
-                # Preserve the original scalar types in heterogeneous sequences.
-                if any(
-                    isinstance(count, (float, np.floating))
-                    and (not np.isfinite(count) or count != np.trunc(count))
-                    for count in np.asarray(counts, dtype=object).flat
-                ):
-                    raise ValueError("COCO RLE counts must be finite whole numbers.")
+            _require_whole_rle_counts(counts)
 
             # Convert to int64, then range-check against int32 bounds before
             # narrowing. A direct int32 cast wraps silently on some numpy versions

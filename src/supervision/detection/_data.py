@@ -1,4 +1,5 @@
 import logging
+import warnings
 from itertools import chain
 from typing import Any, cast
 
@@ -9,12 +10,66 @@ from supervision.detection.shapes._typing import _DetectionDataType, _MetadataTy
 
 logger = logging.getLogger(__name__)
 
+# NumPy before 1.24 builds an object array from items of different shapes and
+# only warns, while later versions raise ValueError. np.exceptions is 1.25+.
+_RaggedArrayWarning = getattr(np, "exceptions", np).VisibleDeprecationWarning
+
+
+def as_array_unless_ragged(value: Any) -> Any:
+    """Converts a value to an array unless NumPy cannot stack its items.
+
+    Args:
+        value: A list or an array.
+
+    Returns:
+        The value as an array, or the value unchanged when its items have
+            different shapes, such as polygons with different vertex counts.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", _RaggedArrayWarning)
+        try:
+            return np.asarray(value)
+        except (ValueError, _RaggedArrayWarning):
+            return value
+
+
+def _data_values_equal(a: Any, b: Any) -> bool:
+    """Compare dense values as arrays and ragged lists one row at a time.
+
+    Args:
+        a: A data value: an array, or a list that may be ragged.
+        b: The data value to compare with.
+
+    Returns:
+        True if both values hold equal rows, False otherwise.
+
+    Example:
+        ```pycon
+        >>> _data_values_equal([[1, 2], [3]], [[1, 2], [3]])
+        True
+        >>> _data_values_equal([[1, 2], [3]], [[1, 2], [4]])
+        False
+
+        ```
+    """
+    if isinstance(a, list):
+        a = as_array_unless_ragged(a)
+    if isinstance(b, list):
+        b = as_array_unless_ragged(b)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(
+            _data_values_equal(x, y) for x, y in zip(a, b, strict=True)
+        )
+    if isinstance(a, list) or isinstance(b, list):
+        return False
+    return bool(np.array_equal(a, b))
+
 
 def is_data_equal(
     data_a: _DetectionDataType,
     data_b: _DetectionDataType,
 ) -> bool:
-    """Compares the data payloads of two Detections instances.
+    """Compare per-object data for detections or key points.
 
     Args:
         data_a, data_b: The data payloads of the instances.
@@ -22,8 +77,8 @@ def is_data_equal(
     Returns:
         True if the data payloads are equal, False otherwise.
     """
-    return set(data_a.keys()) == set(data_b.keys()) and all(
-        np.array_equal(data_a[key], data_b[key]) for key in data_a
+    return data_a.keys() == data_b.keys() and all(
+        _data_values_equal(data_a[key], data_b[key]) for key in data_a
     )
 
 
@@ -55,8 +110,8 @@ def merge_data(
             npt.NDArray[np.generic].
 
     Returns:
-        A single data payload containing the merged data, preserving the original data
-            types (list or npt.NDArray[np.generic]).
+        A single data payload containing the merged data. Fields containing only
+            arrays remain arrays; fields containing a list become lists.
 
     Raises:
         ValueError: If data values within a single object have different lengths.
@@ -82,9 +137,7 @@ def merge_data(
             merged_data[key].append(data[key])
 
     for key in merged_data:
-        if all(isinstance(item, list) for item in merged_data[key]):
-            merged_data[key] = list(chain.from_iterable(merged_data[key]))
-        elif all(isinstance(item, np.ndarray) for item in merged_data[key]):
+        if all(isinstance(item, np.ndarray) for item in merged_data[key]):
             ndim = merged_data[key][0].ndim
             if ndim == 1:
                 merged_data[key] = np.hstack(merged_data[key])
@@ -92,6 +145,13 @@ def merge_data(
                 merged_data[key] = np.vstack(merged_data[key])
             else:
                 raise ValueError(f"Unexpected array dimension for key '{key}'.")
+        elif all(isinstance(item, (list, np.ndarray)) for item in merged_data[key]):
+            # Copy arrays before splitting rows to keep array inputs independent.
+            values = (
+                item.copy() if isinstance(item, np.ndarray) else item
+                for item in merged_data[key]
+            )
+            merged_data[key] = list(chain.from_iterable(values))
         else:
             raise ValueError(
                 f"Inconsistent data types for key '{key}'. Only np.ndarray and list "
