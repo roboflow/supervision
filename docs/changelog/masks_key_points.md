@@ -1,11 +1,23 @@
 ---
 description: Release notes for masks and key points in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-09
+date_modified: 2026-12-12
 ---
 
 # Changelog: Masks and key points
 
 Masks, `CompactMask`, polygons, semantic segmentation and `KeyPoints`. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+
+### 0.33.3
+
+- **Fixed**: `sv.KeyPoints.from_mediapipe` now gives hand and face landmarks from the Tasks API `HandLandmarker` and `FaceLandmarker` confidence `1.0` on MediaPipe 0.10.26 and earlier, as it already did on later MediaPipe releases and for the legacy `Hands` and `FaceMesh` solutions. These hand and face models output no visibility score, and those MediaPipe releases report the unset `visibility` as `0.0` instead of `None`, so every landmark got confidence `0.0`: a filter such as `key_points.keypoint_confidence > 0.5` hid them all, and `as_detections()` gave every hand and face confidence `0.0`. Pose landmarks keep their visibility scores. ([#3250](https://github.com/roboflow/supervision/pull/3250))
+- **Fixed**: `sv.filter_segments_by_distance` with `mode="edge"` now computes the Euclidean distance between the nearest pixels of two components in float64. It used OpenCV's 3x3 chamfer approximation of the distance transform, which counts a horizontal or vertical step as 0.955 px and a diagonal step as 1.369 px, so distances were off by up to 4.5% and the error depended on direction: with `absolute_distance=100` a segment 104 px to the right of the main component was kept, while one 98.4 px away along a 2:1 slope was removed, and a segment exactly 5 px away (3 px across, 4 px down) was removed at `absolute_distance=5`. The filter keeps segments whose computed distance is at most the threshold, in pixels. `mode="centroid"` is unchanged. ([#3244](https://github.com/roboflow/supervision/pull/3244))
+
+### 0.33.2
+
+- **Changed**: Selecting rows or key points from `sv.KeyPoints` now returns copies of its arrays. Slices previously returned views, so editing a slice could modify the original key points. Objects nested inside those arrays, or inside list-valued `data` fields, are still shared. ([#3222](https://github.com/roboflow/supervision/pull/3222))
+- **Fixed**: `sv.EdgeAnnotator(edges=[])` now draws no edges. Only `edges=None` looks up a skeleton by vertex count, as documented, but an empty sequence was treated like `None`, so the annotator drew the full skeleton it found, for example the COCO skeleton for 17 key points. The dictionary form already drew nothing for a class mapped to an empty list. ([#3195](https://github.com/roboflow/supervision/pull/3195))
+- **Fixed**: `sv.VertexLabelAnnotator` no longer labels key points at exactly `[0, 0]`, the missing key point marker, when `visible` is set, for example with `key_points.visible = key_points.keypoint_confidence > 0.3`. It drew their labels in the top-left corner of the image, while `sv.VertexAnnotator` and `sv.EdgeAnnotator` already skipped these points. Visible key points near but not at `[0, 0]` are still labelled. ([#3196](https://github.com/roboflow/supervision/pull/3196), [#3198](https://github.com/roboflow/supervision/pull/3198))
+- **Fixed**: `sv.Detections.from_semantic_segmentation` now raises a descriptive `ValueError` for truncated or invalid PNG pixel data, including cases where Pillow raised `SyntaxError`. ([#3211](https://github.com/roboflow/supervision/pull/3211))
 
 ### 0.33.1
 

@@ -132,14 +132,15 @@ class TestMatchDetections:
                 [0],
                 id="zero-threshold-skips-disjoint-detections",
             ),
-            # Two targets clear the cutoff (IoU 1.0 and 0.8).
+            # Two targets clear the cutoff (IoU 0.8 and 1.0).
             # The prediction goes to the higher IoU.
+            # That target comes second, so index order alone cannot pick it.
             pytest.param(
-                _classified([[0, 0, 5, 5], [0, 0, 5, 4]], [0, 0]),
+                _classified([[0, 0, 5, 4], [0, 0, 5, 5]], [0, 0]),
                 _classified([[0, 0, 5, 5]], [0]),
                 {},
-                [[0, 0]],
-                [1],
+                [[1, 0]],
+                [0],
                 [],
                 id="contested-assignment-stays-one-to-one",
             ),

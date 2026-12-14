@@ -698,11 +698,10 @@ class TestIconAnnotator:
         Image.fromarray(icon[..., [2, 1, 0, 3]]).save(icon_path)
         detections = _create_detections(xyxy=[[8, 16, 40, 40]], class_id=[0])
         annotator = IconAnnotator(icon_resolution_wh=(16, 16))
-        expected = annotator.annotate(
-            scene=np.zeros((48, 48, 3), dtype=np.uint8),
-            detections=detections,
-            icon_path=str(icon_path),
-        )
+        # The icon covers rows 8:24 and columns 16:32, so its opaque square lands at
+        # rows 12:20 and columns 20:28; its transparent pixels leave the scene as is.
+        expected = np.zeros((48, 48, 4), dtype=np.uint8)
+        expected[12:20, 20:28] = (255, 0, 0, 255)
 
         result = annotator.annotate(
             scene=np.zeros((48, 48, 4), dtype=np.uint8),
@@ -710,9 +709,7 @@ class TestIconAnnotator:
             icon_path=str(icon_path),
         )
 
-        assert result.shape == (48, 48, 4)
-        np.testing.assert_array_equal(result[..., :3], expected)
-        np.testing.assert_array_equal(result[..., 3], np.any(expected, axis=2) * 255)
+        np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize(
         ("icon", "background", "expected_slice", "expected_color"),
@@ -765,10 +762,11 @@ class TestIconAnnotator:
         np.testing.assert_array_equal(result, expected)
 
     def test_draws_16_bit_grayscale_icon(self, tmp_path: Path) -> None:
-        """Draw a 16-bit grayscale PNG icon with rounded and clipped 8-bit values."""
+        """Draw a 16-bit grayscale PNG icon using the high byte of each sample."""
         # given
         values = np.array(
-            [0, 127, 128, 129, 255, 256, 32767, 32768, 65280, 65535], dtype=np.uint16
+            [0, 127, 128, 129, 255, 256, 511, 32767, 32768, 65280, 65535],
+            dtype=np.uint16,
         )
         icon = np.full((16, 16), 60000, dtype=np.uint16)
         icon[0, : values.size] = values
@@ -776,8 +774,8 @@ class TestIconAnnotator:
         Image.fromarray(icon).save(icon_path)
         expected = np.zeros((48, 48, 3), dtype=np.uint8)
         expected[8:24, 16:32] = 234
-        rounded = np.clip(np.rint(values / 256), 0, 255).astype(np.uint8)
-        expected[8, 16 : 16 + values.size] = rounded[:, np.newaxis]
+        high_bytes = np.array([0, 0, 0, 0, 0, 1, 1, 127, 128, 255, 255], dtype=np.uint8)
+        expected[8, 16 : 16 + values.size] = high_bytes[:, np.newaxis]
 
         # when
         result = _annotate_icon(icon_path)
@@ -785,16 +783,19 @@ class TestIconAnnotator:
         # then
         np.testing.assert_array_equal(result, expected)
 
+    @pytest.mark.parametrize("channels", [3, 4])
     def test_draws_16_bit_color_icon(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, channels: int
     ) -> None:
-        """A 16-bit color icon is scaled down to 8 bits, not wrapped."""
-        icon = np.full((16, 16, 3), 60000, dtype=np.uint16)
+        """Draw 16-bit colors and treat alpha samples in the top byte as opaque."""
+        icon = np.empty((16, 16, channels), dtype=np.uint16)
+        icon[...] = (255, 511, 65535, 65280)[:channels]
+        icon[8:, ...] = (255, 511, 65535, 65534)[:channels]
         monkeypatch.setattr(cv2, "imread", lambda path, flags: icon)
-        expected = np.zeros((48, 48, 3), dtype=np.uint8)
-        expected[8:24, 16:32] = 234
+        expected = np.full((48, 48, 3), 73, dtype=np.uint8)
+        expected[8:24, 16:32] = (0, 1, 255)
 
-        result = _annotate_icon(tmp_path / "color16.png")
+        result = _annotate_icon(tmp_path / "color16.png", background=73)
 
         np.testing.assert_array_equal(result, expected)
 
@@ -817,7 +818,7 @@ class TestIconAnnotator:
         icon = np.zeros((16, 16, 3), dtype=np.float32)
         monkeypatch.setattr(cv2, "imread", lambda path, flags: icon)
 
-        with pytest.raises(ValueError, match="unsupported pixel type"):
+        with pytest.raises(ValueError, match=r"float32\.tiff.*'float32'"):
             _annotate_icon(tmp_path / "float32.tiff")
 
     def test_annotate_emits_no_deprecation_warning(
@@ -1140,6 +1141,26 @@ class TestComparisonAnnotator:
             scene=test_image.copy(), detections_1=detections1, detections_2=detections2
         )
         assert np.array_equal(test_image, result)
+
+    def test_annotate_draws_legend_with_no_detections(self) -> None:
+        """The legend is drawn as usual when neither set has a detection."""
+        scene = np.zeros((200, 400, 3), dtype=np.uint8)
+        annotator = ComparisonAnnotator(label_1="first", label_2="second")
+        corner_detection = _create_detections(xyxy=[[380, 180, 390, 190]])
+        expected = annotator.annotate(
+            scene=scene.copy(),
+            detections_1=corner_detection,
+            detections_2=Detections.empty(),
+        )
+
+        result = annotator.annotate(
+            scene=scene.copy(),
+            detections_1=Detections.empty(),
+            detections_2=Detections.empty(),
+        )
+
+        assert np.any(expected[:150] != 0)
+        assert np.array_equal(result[:150], expected[:150])
 
     def test_annotate_with_single_detection_each(self) -> None:
         """Test that annotate method correctly compares two detections."""

@@ -150,6 +150,35 @@ class TestConfusionMatrixMetricResults:
         assert result.large_objects.iou_thresholds[0] == 0.5
 
 
+@pytest.mark.parametrize(
+    ("metric_class", "score_field", "expected"),
+    [
+        pytest.param(Precision, "precision_at_50", 1.0, id="precision"),
+        pytest.param(Recall, "recall_at_50", 0.5, id="recall"),
+        pytest.param(F1Score, "f1_50", 2 / 3, id="f1"),
+    ],
+)
+def test_empty_prediction_without_class_id_misses_targets(
+    metric_class: type[F1Score | Precision | Recall],
+    score_field: str,
+    expected: float,
+) -> None:
+    """One target is hit; an empty prediction without `class_id` misses the other."""
+    box = np.array([[0, 0, 10, 10]], dtype=np.float32)
+    predictions = [
+        Detections(xyxy=box, class_id=np.array([0]), confidence=np.array([0.9])),
+        Detections(xyxy=np.empty((0, 4))),
+    ]
+    targets = [
+        Detections(xyxy=box, class_id=np.array([0])),
+        Detections(xyxy=box, class_id=np.array([0])),
+    ]
+
+    result = metric_class().update(predictions, targets).compute()
+
+    assert getattr(result, score_field) == pytest.approx(expected)
+
+
 class TestConfusionMatrixMetricIgnoreRegions:
     @pytest.mark.parametrize(
         ("metric_class", "scores_field"),

@@ -1,3 +1,4 @@
+from fractions import Fraction
 from typing import Any, cast
 
 import numpy as np
@@ -662,6 +663,52 @@ def _box_midpoint(
     return midpoints
 
 
+def _shrink_exactly(
+    first: npt.NDArray[np.float64],
+    second: npt.NDArray[np.float64],
+    factor: float | Fraction,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Scale float64 spans by a factor below 1 in magnitude, rounding each corner once.
+
+    Floating-point forms of the scaled corners cancel for some inputs: the center
+    and scaled half-span nearly cancel when one corner is much smaller than the
+    other, and the weighted corners drop the width when `1 + factor` rounds to 1.
+    Rational arithmetic is exact, and with such a factor both corners stay within
+    the span, so rounding them to float64 cannot overflow.
+
+    Args:
+        first: Lower corners, shape `(n,)`.
+        second: Upper corners aligned with `first`, shape `(n,)`.
+        factor: Scale factor of magnitude below 1.
+
+    Returns:
+        The correctly rounded scaled `first` and `second` corners.
+
+    Example:
+        ```pycon
+        >>> limit = np.finfo(np.float64).max
+        >>> lower, upper = _shrink_exactly(
+        ...     np.array([-3 * 2.0**969]), np.array([limit]), np.nextafter(1.0, 0.0)
+        ... )
+        >>> lower.tolist(), bool(upper[0] == limit)
+        ([-4.9896007738368e+291], True)
+
+        ```
+    """
+    to_fraction = np.frompyfunc(Fraction, 1, 1)
+    starts = np.asarray(to_fraction(first), dtype=object)
+    stops = np.asarray(to_fraction(second), dtype=object)
+    centers = (starts + stops) / 2
+    # A longdouble factor can underflow to zero before scaling a large span.
+    ratio = Fraction(*factor.as_integer_ratio()) if factor else 0
+    half_spans = (stops - starts) / 2 * ratio
+    # `float(Fraction)` divides two integers, which Python rounds correctly.
+    return (
+        (centers - half_spans).astype(np.float64),
+        (centers + half_spans).astype(np.float64),
+    )
+
+
 def scale_boxes(
     xyxy: npt.NDArray[np.number], factor: float
 ) -> npt.NDArray[np.floating]:
@@ -683,8 +730,10 @@ def scale_boxes(
 
     Note:
         Finite corners whose full span overflows the coordinate dtype are scaled
-        corner by corner, which keeps representable corners finite unless the
-        scaling also overflows float64.
+        from their halves in float64, which keeps representable corners finite
+        unless the scaling also overflows float64. With a factor of magnitude
+        below 1, such corners of a float64 or narrower array are computed exactly
+        and rounded once to float64.
 
     Examples:
         ```pycon
@@ -750,22 +799,38 @@ def scale_boxes(
     )
     if np.any(overflow) and np.isfinite(factor):
         # Subtracting or scaling the full span can overflow while the final
-        # corners still fit the input dtype. Weight each corner directly, so a
+        # corners still fit the input dtype. Narrower dtypes are computed in
+        # float64. A shrinking factor keeps both corners inside the span, so they
+        # can be computed exactly. Otherwise each corner is weighted directly, so a
         # separately rounded midpoint and half-span cannot push a representable
-        # corner past the dtype limit. Narrower dtypes are computed in float64.
+        # corner past the dtype limit.
         wide_dtype = np.promote_types(xyxy.dtype, np.float64)
-        first = xyxy[:, :2][overflow].astype(wide_dtype) / 2
-        second = xyxy[:, 2:][overflow].astype(wide_dtype) / 2
-        with np.errstate(over="ignore", invalid="ignore"):
-            new_lower = first * (1 + factor) + second * (1 - factor)
-            new_upper = second * (1 + factor) + first * (1 - factor)
-        # A large factor can overflow both weighted terms with opposite signs.
-        # Scaling the half-span still gives the right corner or infinity there.
-        for corners, sign in ((new_lower, -1), (new_upper, 1)):
-            unresolved = ~np.isfinite(corners)
-            if np.any(unresolved):
-                half_spans = (second - first)[unresolved] * factor
-                corners[unresolved] = (first + second)[unresolved] + sign * half_spans
+        first = xyxy[:, :2][overflow].astype(wide_dtype)
+        second = xyxy[:, 2:][overflow].astype(wide_dtype)
+        if abs(factor) < 1 and wide_dtype == np.float64:
+            new_lower, new_upper = _shrink_exactly(first, second, factor)
+        else:
+            first, second = first / 2, second / 2
+            with np.errstate(over="ignore", invalid="ignore"):
+                if abs(factor) < 1:
+                    # Extended precision has no exact path. Below its epsilon,
+                    # `1 +/- factor` rounds to 1 and the weighted form drops the
+                    # width, so the corners come from the center and half-span.
+                    half_spans = (second - first) * factor
+                    new_lower = (first + second) - half_spans
+                    new_upper = (first + second) + half_spans
+                else:
+                    new_lower = first * (1 + factor) + second * (1 - factor)
+                    new_upper = second * (1 + factor) + first * (1 - factor)
+            # A large factor can overflow both weighted terms with opposite signs.
+            # Scaling the half-span still gives the right corner or infinity there.
+            for corners, sign in ((new_lower, -1), (new_upper, 1)):
+                unresolved = ~np.isfinite(corners)
+                if np.any(unresolved):
+                    half_spans = (second - first)[unresolved] * factor
+                    corners[unresolved] = (first + second)[unresolved] + (
+                        sign * half_spans
+                    )
         lower[overflow] = new_lower
         upper[overflow] = new_upper
     return cast(npt.NDArray[np.floating], np.concatenate((lower, upper), axis=1))
@@ -774,6 +839,7 @@ def scale_boxes(
 def spread_out_boxes(
     xyxy: npt.NDArray[np.number],
     max_iterations: int = 100,
+    resolution_wh: tuple[int, int] | None = None,
 ) -> npt.NDArray[np.number]:
     """Spread out boxes that overlap with each other.
 
@@ -783,6 +849,13 @@ def spread_out_boxes(
     Args:
         xyxy: Numpy array of shape (N, 4) where N is the number of boxes.
         max_iterations: Maximum number of iterations to run the algorithm for.
+        resolution_wh: Optional `(width, height)` of the frame. When given, each
+            push is limited by the frame, subject to coordinate precision. Boxes
+            entirely outside the frame do not participate in spreading. Boxes can
+            remain overlapping when their calculated pushes are blocked by frame edges.
+            During a push, an oversized box is aligned to the left or top edge.
+            Non-empty floating-point inputs narrower than float64 are promoted to
+            float64.
 
     Example:
         ```pycon
@@ -804,11 +877,23 @@ def spread_out_boxes(
     if len(xyxy) == 0:
         return xyxy
 
+    if resolution_wh is not None and np.issubdtype(xyxy.dtype, np.floating):
+        # Keep padding and movement precise enough for ordinary frame coordinates.
+        xyxy = xyxy.astype(np.result_type(xyxy.dtype, np.float64), copy=False)
+
+    if resolution_wh is not None:
+        # Test visibility before padding so a gap of one pixel cannot bring a
+        # hidden label into contact with a visible one.
+        outside = np.any((xyxy[:, 2:] <= 0) | (xyxy[:, :2] >= resolution_wh), axis=1)
+
     xyxy_padded = cast(npt.NDArray[Any], pad_boxes(xyxy, px=1))
     for _ in range(max_iterations):
         # NxN
         iou = box_iou_batch(xyxy_padded, xyxy_padded)
         np.fill_diagonal(iou, 0)
+        if resolution_wh is not None:
+            iou[outside, :] = 0
+            iou[:, outside] = 0
         if np.all(iou == 0):
             break
 
@@ -847,6 +932,19 @@ def spread_out_boxes(
         force_vectors[(force_vectors < 0) & (force_vectors > -2)] = -2
 
         force_vectors = force_vectors.astype(int)
+
+        if resolution_wh is not None:
+            # Clamp each push to the frame, widened by the 1 px padding. The lower
+            # bound wins, so a box larger than the frame is held at its left or top
+            # edge.
+            force_vectors = np.maximum(
+                np.minimum(
+                    force_vectors, np.add(resolution_wh, 1) - xyxy_padded[:, 2:]
+                ),
+                -1 - xyxy_padded[:, :2],
+            )
+            # Clamping a zero push would snap unrelated boxes into the frame.
+            force_vectors[~overlap_mask.any(axis=1)] = 0
 
         xyxy_padded[:, [0, 1]] += force_vectors
         xyxy_padded[:, [2, 3]] += force_vectors

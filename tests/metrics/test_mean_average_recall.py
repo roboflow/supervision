@@ -871,6 +871,25 @@ def test_results_without_targets_match_coco_sentinel(targets: Detections) -> Non
     )
 
 
+def test_empty_prediction_without_class_id_misses_targets() -> None:
+    """An empty prediction without `class_id` counts its image's target as missed."""
+    box = np.array([[0, 0, 10, 10]], dtype=np.float32)
+    predictions = [
+        Detections(xyxy=box, class_id=np.array([0]), confidence=np.array([0.9])),
+        Detections(xyxy=np.empty((0, 4))),
+    ]
+    targets = [
+        Detections(xyxy=box, class_id=np.array([0])),
+        Detections(xyxy=box, class_id=np.array([0])),
+    ]
+
+    result = MeanAverageRecall().update(predictions, targets).compute()
+
+    reference = evaluate_detections(predictions, targets)
+    np.testing.assert_allclose(result.recall_scores, reference.stats[6:9])
+    assert result.mAR_at_100 == pytest.approx(0.5)
+
+
 def test_medium_bucket_scores_target_matched_small_prediction() -> None:
     """Medium-object mAR keeps valid matches even if the prediction is small."""
     predictions = Detections(

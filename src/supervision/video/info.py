@@ -10,16 +10,23 @@ Used by: The package-level video API, :class:`~supervision.video.sink.VideoSink`
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 from supervision import _cv2 as cv2
-from supervision._cv2._video import _timed_frame_rate
+from supervision._cv2._video import _packet_timing, _timed_frame_rate
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
 
 _MAX_PLAUSIBLE_FPS = 240.0
 _FPS_SAMPLE_INTERVALS = 30
+# Matroska, and WebM built on it, stores no frame count. FFmpeg then estimates the
+# rate from about the first 30 frames, so a short browser WebM gets a plausible but
+# wrong rate and a count derived from it. Twice that window leaves a margin for a
+# count that the estimate pushes past it.
+_MAX_SHORT_VIDEO_FRAMES = 2 * (_FPS_SAMPLE_INTERVALS + 2)
+_UNCOUNTED_CONTAINER_FORMATS = frozenset({"matroska", "webm"})
 
 
 def _measure_fps(video: cv2.VideoCapture) -> float | None:
@@ -159,6 +166,32 @@ class VideoInfo:
                     if total_frames > 0:
                         total_frames = round(total_frames * measured_fps / fps)
                     fps = measured_fps
+        elif 0 < total_frames <= _MAX_SHORT_VIDEO_FRAMES and os.path.isfile(video_path):
+            # Only local files are reopened, so a stream or URL is not fetched twice.
+            # A packet count that differs from the metadata means its rate was
+            # estimated, so use the timestamps; otherwise keep the metadata exactly.
+            import av
+
+            try:
+                timing = _packet_timing(
+                    video_path,
+                    max_packets=_MAX_SHORT_VIDEO_FRAMES,
+                    container_formats=_UNCOUNTED_CONTAINER_FORMATS,
+                )
+            except (av.FFmpegError, OSError, IndexError) as exc:
+                # PyAV may fail on a file OpenCV opened; keep the metadata then.
+                logger.warning(
+                    "Could not count video packets for %s: %s", video_path, exc
+                )
+                timing = None
+            # A crafted file can space its packets 1 ms apart; such a rate is no
+            # more plausible here than in the metadata check above.
+            if (
+                timing is not None
+                and timing[1] != total_frames
+                and timing[0] <= _MAX_PLAUSIBLE_FPS
+            ):
+                fps, total_frames = timing
         video.release()
         return VideoInfo(width, height, fps, total_frames)
 

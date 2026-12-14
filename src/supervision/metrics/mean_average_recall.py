@@ -407,7 +407,11 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         if len(base_targets) == 0:
             return
 
-        if predictions.class_id is None or base_targets.class_id is None:
+        # An empty prediction, such as `Detections(xyxy=np.empty((0, 4)))`, misses
+        # every target without needing class IDs of its own.
+        if base_targets.class_id is None or (
+            len(predictions) > 0 and predictions.class_id is None
+        ):
             raise ValueError(
                 "MeanAverageRecall metric requires `class_id` on both "
                 "predictions and targets."

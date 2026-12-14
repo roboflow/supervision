@@ -7,6 +7,7 @@ from unittest import mock
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from supervision import (
     CompactMask,
@@ -1393,6 +1394,25 @@ def test_line_zone_counts_class_names_without_class_id() -> None:
     assert line_zone.out_count_per_class == {None: 1}
 
 
+def test_line_zone_annotator_draws_in_text_with_line_break() -> None:
+    """A newline in custom_in_text is drawn without raising."""
+    line_zone = LineZone(start=Point(10, 100), end=Point(190, 100))
+    frame = np.zeros((200, 200, 3), dtype=np.uint8)
+    annotator = LineZoneAnnotator(
+        custom_in_text="in\nx",
+        display_out_count=False,
+        display_text_box=False,
+        color=Color.BLACK,
+        text_color=Color.WHITE,
+    )
+
+    result = annotator.annotate(frame=frame.copy(), line_counter=line_zone)
+
+    assert result.shape == frame.shape
+    rows = np.flatnonzero(np.any(result[:, 40:160], axis=(1, 2)))
+    assert np.count_nonzero(np.diff(rows) > 1) == 1
+
+
 def test_line_zone_annotator_multiclass_supports_none_class_id() -> None:
     line_zone = LineZone(start=Point(0, 0), end=Point(0, 10))
     for xyxy in [[4, 4, 6, 6], [-6, 4, -4, 6]]:
@@ -1494,6 +1514,79 @@ class TestLineZoneAnnotatorOrientedLabel:
             text_box_color=Color.BLACK,
             line_angle_degrees=line_angle_degrees,
         )
+
+    @pytest.mark.parametrize("line_count", [2, 8])
+    def test_multiline_label_keeps_each_line(self, line_count: int) -> None:
+        """Keep every text line inside the oriented label canvas."""
+        text = "\n".join(["X"] * line_count)
+
+        label = LineZoneAnnotator._make_label_image(
+            text,
+            text_scale=1.0,
+            text_thickness=1,
+            text_padding=0,
+            text_color=Color.WHITE,
+            text_box_show=False,
+            text_box_color=Color.BLACK,
+            line_angle_degrees=0,
+        )
+
+        rows = np.flatnonzero(np.any(label[..., 3], axis=1))
+        assert np.count_nonzero(np.diff(rows) > 1) + 1 == line_count
+
+    def test_rotated_multiline_label_keeps_glyph_pixels(self) -> None:
+        """Keep the rotated glyph coverage inside the oriented canvas."""
+        text = "\n".join(["XXXXXXXX"] * 4)
+        options = dict(
+            text_scale=1.0,
+            text_thickness=1,
+            text_padding=0,
+            text_color=Color.WHITE,
+            text_box_show=False,
+            text_box_color=Color.BLACK,
+        )
+        upright = LineZoneAnnotator._make_label_image(
+            text, line_angle_degrees=0, **options
+        )
+        expected = np.asarray(
+            Image.fromarray(upright).rotate(
+                -45, resample=Image.Resampling.BILINEAR, expand=True
+            )
+        )
+
+        rotated = LineZoneAnnotator._make_label_image(
+            text, line_angle_degrees=45, **options
+        )
+
+        assert rotated[..., 3].sum() >= 0.99 * expected[..., 3].sum()
+
+    @pytest.mark.parametrize("is_mapped", [False, True])
+    def test_multiline_label_stays_near_line_at_frame_edge(
+        self, is_mapped: bool
+    ) -> None:
+        """Keep the first line near its anchor when the canvas exceeds the frame."""
+        annotator = LineZoneAnnotator(
+            text_scale=1.0,
+            text_padding=0,
+            text_offset=0,
+            display_text_box=False,
+            text_color=Color.WHITE,
+        )
+        frame = np.zeros((500, 500, 3), dtype=np.uint8)
+        vector = Vector(start=Point(10, 40), end=Point(90, 40))
+
+        result = annotator._draw_oriented_label(
+            frame,
+            vector,
+            0,
+            "\n".join(["X"] * 8),
+            is_in_count=True,
+            is_mapped=is_mapped,
+        )
+
+        rows, columns = np.nonzero(np.any(result, axis=2))
+        assert rows.min() < 40
+        assert columns.min() < 50
 
     def test_annotate_draws_labels_for_right_to_left_line(self) -> None:
         """Draw both counts on a line drawn right to left without raising."""
@@ -1984,10 +2077,12 @@ class TestLineZoneAnnotatorWithCoordTransform:
         right_edge_after = np.flatnonzero(after.any(axis=0))[-1]
         assert abs(right_edge_before - right_edge_after) <= 1
 
+    @pytest.mark.parametrize("custom_out_text", [None, "X\nX\nX"])
     @pytest.mark.parametrize(
         ("start", "end", "text_centered"),
         [
             pytest.param(Point(10, 10), Point(10, 90), True, id="vertical-near-left"),
+            pytest.param(Point(1, 10), Point(1, 90), True, id="vertical-at-left"),
             pytest.param(Point(20, 5), Point(180, 8), True, id="horizontal-near-top"),
             pytest.param(
                 Point(180, 50), Point(5, 40), False, id="uncentered-end-near-left"
@@ -1995,11 +2090,17 @@ class TestLineZoneAnnotatorWithCoordTransform:
         ],
     )
     def test_identity_keeps_labels_of_on_screen_line_in_view(
-        self, start: Point, end: Point, text_centered: bool
+        self,
+        start: Point,
+        end: Point,
+        text_centered: bool,
+        custom_out_text: str | None,
     ) -> None:
         """Labels of an on-screen line are pushed into view as without a transform."""
         annotator = LineZoneAnnotator(
-            text_orient_to_line=True, text_centered=text_centered
+            text_orient_to_line=True,
+            text_centered=text_centered,
+            custom_out_text=custom_out_text,
         )
         frame = np.zeros((100, 200, 3), dtype=np.uint8)
         expected = annotator.annotate(frame.copy(), LineZone(start, end))

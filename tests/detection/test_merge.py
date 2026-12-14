@@ -611,7 +611,8 @@ class TestMergeObbCorners:
                     _rotated_rect(50, 50, 40, 10, 45),
                     _rotated_rect(55, 55, 40, 10, 45),
                 ],
-                None,
+                # The second box is shifted by 5 * sqrt(2) along the long axis.
+                _rotated_rect(52.5, 52.5, 40 + 5 * np.sqrt(2), 10, 45),
                 id="two-same-angle",
             ),
             pytest.param(
@@ -655,10 +656,25 @@ class TestMergeObbCorners:
         """Produces correct merged OBB corners."""
         result = _merge_obb_corners(corners_list)
         assert result.shape == (4, 2)
+        assert result.dtype == np.float32
         if expected is not None:
             assert np.allclose(result, expected, atol=0.5)
-        else:
-            assert result.dtype == np.float32
+
+        # In the frame of the winner's first edge, the result is the tight
+        # rectangle around every input corner.
+        edge = corners_list[0][1] - corners_list[0][0]
+        axis = edge / np.linalg.norm(edge)
+        frame = np.array([axis, [-axis[1], axis[0]]])
+        inputs = np.concatenate(corners_list) @ frame.T
+        merged = result @ frame.T
+        low, high = inputs.min(axis=0), inputs.max(axis=0)
+        np.testing.assert_allclose(merged.min(axis=0), low, atol=1e-3)
+        np.testing.assert_allclose(merged.max(axis=0), high, atol=1e-3)
+        on_side = np.isclose(merged, low, atol=1e-3) | np.isclose(
+            merged, high, atol=1e-3
+        )
+        assert on_side.all()
+        assert len(np.unique(merged.round(2), axis=0)) == 4
 
     @pytest.mark.parametrize(
         ("dtype", "offset"),
