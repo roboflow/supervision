@@ -480,8 +480,13 @@ def from_qwen_2_5_vl(
             shape `(N, 4)` in `(x_min, y_min, x_max, y_max)` format, `class_id`
             is an optional array of shape `(N,)` with class indices, and
             `class_name` is an array of shape `(N,)` with class names.
+
+    Raises:
+        ValueError: If `input_wh` or `resolution_wh` is not a tuple of two
+            positive integers, or a dimension is too large to convert to a finite
+            float.
     """
-    in_w, in_h = _validate_resolution(input_wh)
+    in_w, in_h = _validate_resolution(input_wh, name="input_wh")
     out_w, out_h = _validate_resolution(resolution_wh)
 
     text = result.strip()
@@ -1374,7 +1379,10 @@ def from_google_gemini_3_6(
             masks_list.append(np.zeros((h, w), dtype=bool))
             continue
 
-        polygon = polygon * np.array([w, h], dtype=np.float64) / 1000
+        # Scaled vertices usually fall between whole pixels and `polygon_to_mask`
+        # truncates them, which shifts the mask up and to the left of the `box_2d`
+        # box by up to a pixel; round them like the dataset loaders do.
+        polygon = np.round(polygon * np.array([w, h], dtype=np.float64) / 1000)
         masks_list.append(polygon_to_mask(polygon, (w, h)).astype(bool))
 
     masks = np.stack(masks_list) if masks_list else np.empty((0, h, w), dtype=bool)

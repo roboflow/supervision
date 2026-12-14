@@ -20,6 +20,7 @@ from supervision import _cv2 as cv2
 from supervision.classification.core import Classifications
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.dataset.formats.coco import (
+    _COCO_MISSING_CLASS_ID,
     _load_coco_annotations,
     _validate_coco_starting_ids,
     save_coco_annotations,
@@ -32,6 +33,7 @@ from supervision.dataset.formats.createml import (
     save_createml_annotations,
 )
 from supervision.dataset.formats.labelme import (
+    _LABELME_MISSING_CLASS_ID,
     load_labelme_annotations,
     save_labelme_annotations,
 )
@@ -161,6 +163,23 @@ def _validate_and_name_class_ids(
             )
 
         annotation.data[CLASS_NAME_DATA_FIELD] = np_classes[class_ids]
+
+
+def _check_detections_carry_class_id(
+    annotations: dict[str, Detections], error_message: str
+) -> None:
+    """Reject non-empty detections without class IDs before writing any files.
+
+    Args:
+        annotations: Detections keyed by image path.
+        error_message: Message of the `ValueError` raised for the first offender.
+
+    Raises:
+        ValueError: If any detections hold items but carry no `class_id`.
+    """
+    for detections in annotations.values():
+        if detections.class_id is None and len(detections) > 0:
+            raise ValueError(error_message)
 
 
 def _check_key_points_carry_class_id(annotations: dict[str, KeyPoints]) -> None:
@@ -594,6 +613,13 @@ class DetectionDataset(BaseDataset):
         their respective fields (`classes`, `images`, `annotations`) into a
         single :class:`~supervision.dataset.core.DetectionDataset` object.
 
+        Classes are merged by name: the merged `classes` list holds each distinct
+        name once, in sorted order, and every `class_id` is remapped to it. Classes
+        that share a name become one class, whether they come from different
+        datasets or from one dataset, such as a YOLO `names: [car, car, person]` or
+        two COCO categories named `car`. Rename such classes before merging to keep
+        them apart.
+
         Args:
             dataset_list: A list of :class:`~supervision.dataset.core.DetectionDataset`
                 objects to merge.
@@ -628,6 +654,24 @@ class DetectionDataset(BaseDataset):
             2
             >>> ds_merged.classes
             ['cat', 'dog', 'person']
+
+            ```
+
+            Same-named classes within one dataset become one class:
+
+            ```pycon
+            >>> ds_cars = sv.DetectionDataset(
+            ...     classes=['car', 'car', 'person'],
+            ...     images=['img3.jpg'],
+            ...     annotations={'img3.jpg': sv.Detections(
+            ...         xyxy=np.zeros((3, 4)), class_id=np.array([0, 1, 2])
+            ...     )}
+            ... )
+            >>> ds_cars_merged = sv.DetectionDataset.merge([ds_cars])
+            >>> ds_cars_merged.classes
+            ['car', 'person']
+            >>> ds_cars_merged.annotations['img3.jpg'].class_id.tolist()
+            [0, 0, 1]
 
             ```
         """
@@ -857,6 +901,14 @@ class DetectionDataset(BaseDataset):
     ) -> DetectionDataset:
         """Creates a Dataset instance from PASCAL VOC formatted data.
 
+        The loader groups images and XML files by stem, ignoring case and
+        Unicode normalization. If directory listing is denied, it only looks
+        up ``<stem>.xml`` directly for each image. In either case, a group
+        with no XML files keeps all its images with empty detections.
+        A single image and XML pair is used directly. In any other group
+        with XML files, every image needs a distinct exact ``<stem>.xml``
+        match or the loader raises ``ValueError``.
+
         Args:
             images_directory_path: Path to the directory containing the images.
             annotations_directory_path: Path to the directory
@@ -868,6 +920,9 @@ class DetectionDataset(BaseDataset):
         Returns:
             A DetectionDataset instance containing
                 the loaded images and annotations.
+
+        Raises:
+            ValueError: If matching an XML file to an image is ambiguous.
 
         Examples:
             ```python
@@ -1065,13 +1120,14 @@ class DetectionDataset(BaseDataset):
                 keeps the source IDs for existing labels. When both are written,
                 IDs are normalized. If class names have changed or merged source
                 mappings disagree, export both annotations and a new YAML.
-            min_image_area_percentage: The minimum percentage of
-                detection area relative to
-                the image area for a detection to be included.
+            min_image_area_percentage: Minimum area of each mask contour, relative
+                to the mask's height times width. This limit is skipped when the
+                mask yields just one valid contour.
                 Argument is used only for segmentation datasets.
-            max_image_area_percentage: The maximum percentage
-                of detection area relative to
-                the image area for a detection to be included.
+            max_image_area_percentage: Maximum area of each mask contour, relative
+                to the mask's height times width. Contours are filtered one by one,
+                before `merge_segments` joins them, so a detection written with
+                several contours can exceed this limit in total.
                 Argument is used only for segmentation datasets.
             approximation_percentage: The percentage of polygon points to
                 be removed from the input polygon, in the range [0, 1).
@@ -1085,6 +1141,9 @@ class DetectionDataset(BaseDataset):
             show_progress: If True, display a progress bar during saving.
             ignore_crowd: When True (default), detections marked with a non-zero
                 `iscrowd` flag in `detections.data` are omitted from the export.
+                This includes single pixels and one-row or one-column masks that
+                :meth:`~supervision.dataset.core.DetectionDataset.as_coco` saved
+                as crowd annotations and the default COCO loader restored.
                 When False, those detections are included.
             merge_segments: When True (default), multiple disconnected polygon
                 contours belonging to a single detection mask are joined using
@@ -1250,6 +1309,8 @@ class DetectionDataset(BaseDataset):
                 annotations_directory_path is set), which would cause one
                 output file to overwrite another. Nothing is written in that
                 case.
+            ValueError: If annotations are requested and non-empty detections
+                lack ``class_id``. Nothing is written in that case.
 
         Examples:
             ```pycon
@@ -1284,6 +1345,9 @@ class DetectionDataset(BaseDataset):
                 image_paths=self.image_paths,
                 key=lambda image_path: f"{Path(image_path).stem}.json",
                 output_kind="LabelMe annotation",
+            )
+            _check_detections_carry_class_id(
+                annotations=self.annotations, error_message=_LABELME_MISSING_CLASS_ID
             )
         if images_directory_path is not None:
             save_dataset_images(
@@ -1442,6 +1506,7 @@ class DetectionDataset(BaseDataset):
                 the loaded images and annotations.
 
         Raises:
+            ValueError: If image IDs or category IDs are not unique.
             ValueError: If ``mask_rasterizer`` is not a supported value.
             ValueError: If a polygon vertex is not a finite number.
             ImportError: If ``mask_rasterizer="pycocotools"`` and the
@@ -1536,22 +1601,38 @@ class DetectionDataset(BaseDataset):
             `iscrowd=0` is always encoded as polygons, with holes joined to their
             outline along zero-width seams where a seam is found.
 
-            This automatic selection ensures that the masks are stored in the most
-            appropriate and space-efficient format, complying with COCO dataset
-            standards.
+        This automatic selection ensures that the masks are stored in the most
+        appropriate and space-efficient format, complying with COCO dataset
+        standards.
+
+        !!! note
+
+            When `detections.data` has no `iscrowd` field, the RLE fallback for
+            a single pixel or a line in one row or column sets `iscrowd=1`, even
+            for a single instance. By default,
+            :meth:`~supervision.dataset.core.DetectionDataset.from_coco` restores
+            the pixels and the crowd flag. As a result,
+            :meth:`~supervision.dataset.core.DetectionDataset.as_yolo` skips the
+            detection by default and
+            :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`
+            ignores it as a ground-truth target.
 
         Args:
             images_directory_path: The path to the directory
                 where the images should be saved.
                 If not provided, images will not be saved.
             annotations_path: The path to COCO annotation file.
-            min_image_area_percentage: The minimum percentage of
-                detection area relative to
-                the image area for a detection to be included.
+            min_image_area_percentage: Minimum area of each mask contour, relative
+                to the mask's height times width. This limit is skipped when the
+                mask yields just one valid contour.
                 Argument is used only for segmentation datasets.
-            max_image_area_percentage: The maximum percentage of
-                detection area relative to
-                the image area for a detection to be included.
+            max_image_area_percentage: Maximum area of each mask contour, relative
+                to the mask's height times width. Parts are filtered one by one, so
+                an object written with several parts can exceed this limit in total.
+                Neither limit filters a mask written as RLE, such as a mask with
+                holes or several disconnected parts when `detections.data` holds no
+                `iscrowd`. A mask whose contours are all filtered out keeps a
+                box-only annotation, with an empty `segmentation` and a warning.
                 Argument is used only for segmentation datasets.
             approximation_percentage: The percentage of polygon points
                 to be removed from the input polygon,
@@ -1580,6 +1661,8 @@ class DetectionDataset(BaseDataset):
                 ``annotations_path`` is set and
                 ``starting_image_id`` or ``starting_annotation_id`` is below
                 ``1``. Nothing is written in that case.
+            ValueError: If annotations are requested and non-empty detections
+                lack ``class_id``. Nothing is written in that case.
 
         Example:
             ```pycon
@@ -1627,6 +1710,7 @@ class DetectionDataset(BaseDataset):
                 starting_image_id=starting_image_id,
                 starting_annotation_id=starting_annotation_id,
             )
+            _check_detections_carry_class_id(self.annotations, _COCO_MISSING_CLASS_ID)
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self,
@@ -2015,6 +2099,11 @@ class KeyPointsDataset(BaseDataset):
         whose keys start above ``0`` or skip values, such as ``{1: person}``,
         each label id is mapped to the name declared for it.
 
+        If the loader can confirm that different images share a nonempty
+        label file, it warns and preserves the loaded keypoints for both
+        images. A shared label may go unreported if the label file status is
+        unavailable or the filesystem reports inode ``0``.
+
         Images load in sorted path order, so ``image_paths`` and seeded
         :meth:`~supervision.dataset.core.KeyPointsDataset.split` results do not
         depend on the order in which the filesystem lists files.
@@ -2388,6 +2477,9 @@ class ClassificationDataset(BaseDataset):
 
         Images assigned to the same class must have unique basenames
         (case-insensitive). Conflicts are rejected before any files are written.
+        Keep files and links unchanged during export. For file-backed images,
+        an existing destination without an inode ID can only be reused if it
+        resolves to the source path.
         Image files are copied unchanged; images held in memory are encoded to the
         format their name's extension selects.
 
@@ -2397,10 +2489,13 @@ class ClassificationDataset(BaseDataset):
             show_progress: If True, display a progress bar during saving.
 
         Raises:
-            ValueError: If two images would be saved to the same output path.
+            ValueError: If two class-relative output paths match ignoring case,
+                a file-backed export would overwrite another source image,
+                or an existing destination has no inode ID and resolves to a
+                different path from its source.
             ValueError: If a class name is not a single path component or an output
                 path resolves outside `root_directory_path`.
-            OSError: If an in-memory image cannot be written to its destination.
+            OSError: If a file cannot be inspected, copied or written.
         """
         root_directory = Path(root_directory_path)
         resolved_root = root_directory.resolve()
@@ -2433,8 +2528,10 @@ class ClassificationDataset(BaseDataset):
                 self.classes[class_id], Path(image_path).name
             )
 
-        for relative_path in output_paths.values():
+        resolved_outputs = {}
+        for image_path, relative_path in output_paths.items():
             resolved_output_path = (root_directory / relative_path).resolve()
+            resolved_outputs[image_path] = resolved_output_path
             if not resolved_output_path.is_relative_to(resolved_root):
                 raise ValueError(
                     "Classification output path resolves outside the requested "
@@ -2446,6 +2543,32 @@ class ClassificationDataset(BaseDataset):
             key=lambda path: output_paths[path],
             output_kind="classification image",
         )
+        # Distinct destinations can still overwrite a source before it is copied.
+        # Compare file identities so hard links and symlinks count as aliases.
+        if not self._images_in_memory and resolved_root.exists():
+            sources = set()
+            for image_path in self.image_paths:
+                source = os.stat(image_path)
+                sources.add((source.st_dev, source.st_ino))
+            for image_path, target in resolved_outputs.items():
+                try:
+                    existing = target.stat()
+                except FileNotFoundError:
+                    continue
+                # Without an inode, only an exact in-place copy is known to be safe.
+                if not existing.st_ino:
+                    if target == Path(image_path).resolve():
+                        continue
+                elif (
+                    existing.st_dev,
+                    existing.st_ino,
+                ) not in sources or target.samefile(image_path):
+                    continue
+                raise ValueError(
+                    "Export would overwrite another source image or cannot "
+                    f"verify its identity: {target}."
+                )
+
         os.makedirs(root_directory_path, exist_ok=True)
 
         for class_name in self.classes:

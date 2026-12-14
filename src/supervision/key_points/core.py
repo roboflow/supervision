@@ -15,6 +15,7 @@ from supervision.config import (
     KEYPOINT_COVARIANCE_DATA_FIELD,
 )
 from supervision.detection._data import (
+    as_array_unless_ragged,
     get_data_item,
     is_data_equal,
     merge_data,
@@ -749,8 +750,8 @@ class KeyPoints:
         )
 
         # Only pose models populate `visibility` with a real score. Hand and face
-        # landmarks always declare the field but leave it unset, so the legacy
-        # proto2 branches below opt out of reading it.
+        # landmarks always declare the field but leave it unset, so the hand and
+        # face branches below opt out of reading it.
         read_landmark_visibility = True
 
         # Handedness lives beside the landmarks on the original result object, so it
@@ -766,8 +767,10 @@ class KeyPoints:
                 ]
         elif getattr(mediapipe_results, "face_landmarks", None) is not None:
             results = mediapipe_results.face_landmarks
+            read_landmark_visibility = False
         elif getattr(mediapipe_results, "hand_landmarks", None) is not None:
             results = mediapipe_results.hand_landmarks
+            read_landmark_visibility = False
             handedness_pairs = _tasks_api_handedness(mediapipe_results)
         elif getattr(mediapipe_results, "multi_face_landmarks", None) is not None:
             results = [
@@ -808,10 +811,11 @@ class KeyPoints:
                 ]
                 prediction_xy.append(keypoint_xy)
 
-                # The Tasks API leaves `visibility` as None when unset and the
-                # legacy proto2 solutions default it to 0.0. Neither is a real
-                # score for hand and face models, so those keypoints are reported
-                # as fully visible instead of as fabricated zero confidence.
+                # The Tasks API from MediaPipe 0.10.32 leaves `visibility` as None
+                # when unset, while earlier Tasks API releases and the legacy
+                # proto2 solutions default it to 0.0. Neither is a real score for
+                # hand and face models, so those keypoints are reported as fully
+                # visible instead of as fabricated zero confidence.
                 visibility = getattr(landmark, "visibility", None)
                 if visibility is None or not read_landmark_visibility:
                     visibility = 1.0
@@ -1542,7 +1546,10 @@ class KeyPoints:
                 NumPy array containing data shared across objects. Scalar arrays are
                 preserved by object selection but are not supported by
                 :meth:`~supervision.key_points.core.KeyPoints.merge`. Keypoint-aligned
-                data fields require object and keypoint dimensions.
+                data fields require object and keypoint dimensions. A list is stored
+                as an array, unless NumPy cannot build one array from it, as with
+                entries of different lengths; such a list is stored as given, as the
+                constructor stores it.
 
         Examples:
             ```python
@@ -1587,7 +1594,8 @@ class KeyPoints:
             raise TypeError("Value must be a np.ndarray or a list")
 
         if isinstance(value, list):
-            value = np.array(value)
+            # Keep a list of entries with different shapes, as the constructor does.
+            value = as_array_unless_ragged(value)
 
         _validate_data({key: value}, len(self))
         self.data[key] = value
