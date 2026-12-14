@@ -216,6 +216,41 @@ class TestJointAngles:
 
         np.testing.assert_allclose(angles, [[90.0]])
 
+    @pytest.mark.parametrize(
+        ("xy", "expected"),
+        [
+            pytest.param(
+                [[1.0, 0.0], [0.0, 5e-324], [5e-324, 1.0]], 90.0, id="subnormal-joint"
+            ),
+            pytest.param(
+                [[1.0, 1e-200], [1e-300, 1e-300], [1e-200, 1.0]],
+                90.0,
+                id="tiny-cross-products",
+            ),
+            pytest.param(
+                [[2.0, 0.0], [1.0, 0.0], [2.0, 1e-310]],
+                5.729577951308214e-309,
+                id="subnormal-angle",
+            ),
+            pytest.param(
+                [[1e308, 5e-324], [-1e308, 5e-324], [-1e308, 1.0]],
+                90.0,
+                id="subnormal-in-overflowing-ray",
+            ),
+        ],
+    )
+    def test_tiny_coordinates_keep_angle_when_underflow_raises(
+        self, xy: list[list[float]], expected: float
+    ) -> None:
+        """Underflow in tiny or subnormal coordinates never raises a strict errstate,
+        and a subnormal angle is kept rather than rounded to zero."""
+        key_points = sv.KeyPoints(xy=np.array([xy]))
+
+        with np.errstate(under="raise"):
+            angles = sv.joint_angles(key_points, [JOINT])
+
+        np.testing.assert_allclose(angles, [[expected]], atol=0)
+
     @pytest.mark.parametrize("depth", [0.5, np.nan, np.inf])
     def test_third_coordinate_is_ignored(self, depth: float) -> None:
         """Angles use x/y only, so depth never changes or invalidates them."""

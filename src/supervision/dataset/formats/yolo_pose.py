@@ -349,7 +349,7 @@ def load_yolo_pose_annotations(
     )
 
     annotations: dict[str, KeyPoints] = {}
-    label_images: dict[tuple[int, int], tuple[str, str]] = {}
+    label_images: dict[tuple[int, int], list[tuple[str, str]]] = {}
     for image_path in tqdm(
         image_paths,
         total=len(image_paths),

@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
@@ -7,6 +7,7 @@ from typing import Any, ClassVar, cast
 import numpy as np
 import pytest
 from matplotlib import pyplot as plt
+from PIL import Image
 
 from supervision import _cv2 as cv2
 from supervision.dataset.core import DetectionDataset
@@ -411,6 +412,24 @@ class TestDetectionMetrics:
             np.testing.assert_allclose(result, expected_result, atol=1e-5)
 
     @pytest.mark.parametrize(
+        "confidence_dtype",
+        [np.float16, np.float32, np.float64, np.longdouble, np.int64],
+    )
+    def test_detections_to_tensor_dtype_follows_confidence(
+        self, confidence_dtype: type[np.number]
+    ) -> None:
+        """The confidence column widens the tensor dtype by NumPy promotion."""
+        detections = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float64),
+            class_id=np.array([0]),
+            confidence=np.array([1], dtype=confidence_dtype),
+        )
+
+        result = detections_to_tensor(detections, with_confidence=True)
+
+        assert result.dtype == np.result_type(np.float32, confidence_dtype)
+
+    @pytest.mark.parametrize(
         (
             "predictions",
             "targets",
@@ -526,18 +545,29 @@ class TestDetectionMetrics:
                 np.array([[0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 0, 1], [2, 3, 0, 0]]),
                 DoesNotRaise(),
             ),
+            pytest.param(
+                (DETECTION_TENSORS[0].astype(np.float64),),
+                (TARGET_TENSORS[0].astype(np.float64),),
+                CLASSES,
+                0.2,
+                0.5,
+                IDEAL_CONF_MATRIX,
+                DoesNotRaise(),
+                id="tuple-inputs",
+            ),
         ],
     )
     def test_from_tensors(
         self,
-        predictions: list[np.ndarray],
-        targets: list[np.ndarray],
+        predictions: Sequence[np.ndarray],
+        targets: Sequence[np.ndarray],
         classes: list[str],
         conf_threshold: float,
         iou_threshold: float,
         expected_result: np.ndarray | None,
         exception: AbstractContextManager[object],
     ) -> None:
+        """The confusion matrix matches the expected counts for any input sequence."""
         with exception:
             result = ConfusionMatrix.from_tensors(
                 predictions=predictions,
@@ -2216,6 +2246,45 @@ class TestConfusionMatrixMasks:
         np.testing.assert_array_equal(fp.xyxy, [[18, 18, 28, 28]])
         np.testing.assert_array_equal(fn.xyxy, [[18, 18, 28, 28]])
         assert (len(tp_boxes), len(fp_boxes), len(fn_boxes)) == (2, 0, 0)
+
+    @pytest.mark.parametrize(
+        "names",
+        [
+            pytest.param(("frame", "frame.jpg"), id="extensionless-first"),
+            pytest.param(("frame.jpg", "frame"), id="jpeg-first"),
+        ],
+    )
+    def test_benchmark_preserves_distinct_grids_for_shared_stem(
+        self, tmp_path: Path, names: tuple[str, str]
+    ) -> None:
+        """An extensionless input and its JPEG namesake each keep their own grid."""
+        Image.new("RGB", (32, 32), "black").save(tmp_path / "frame", format="JPEG")
+        Image.new("RGB", (32, 32), "white").save(tmp_path / "frame.jpg")
+        paths = [str(tmp_path / name) for name in names]
+        detection = _mask_detections([[2, 2, 12, 12]], [0], [0.9])
+        dataset = DetectionDataset(
+            classes=["cell"],
+            images=paths,
+            annotations=dict.fromkeys(paths, detection),
+        )
+        output = tmp_path / "grids"
+
+        matrix = ConfusionMatrix.benchmark(
+            dataset=dataset,
+            callback=lambda _: detection,
+            metric_target=MetricTarget.MASKS,
+            save_directory_path=output,
+        )
+
+        np.testing.assert_array_equal(matrix.matrix, [[2, 0], [0, 0]])
+        assert {path.name for path in output.iterdir()} == {"frame.jpg", "frame.1.jpg"}
+        # Title text and boxes are identical in both grids, so the white source
+        # image makes the mean brightness differ clearly on every backend.
+        with Image.open(output / "frame.jpg") as jpeg:
+            white_mean = np.asarray(jpeg).mean()
+        with Image.open(output / "frame.1.jpg") as plain:
+            black_mean = np.asarray(plain).mean()
+        assert white_mean - black_mean > 60
 
     def test_benchmark_masks_fills_validation_panels(self, tmp_path: Path) -> None:
         """``benchmark`` scores masks and the saved grid fills each mask, so the

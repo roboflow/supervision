@@ -699,9 +699,23 @@ def test_empty_video_frame_range_does_not_seek_or_decode(
     reported_count: int,
     start: int,
 ) -> None:
-    """An empty range checks the count and returns without seeking or reading frames."""
+    """An empty range reads the frame count, then returns without seek or decode."""
 
     class Capture(_UnreliableCountCapture):
+        def __init__(self, frame_count: int, reported_count: float) -> None:
+            """Set the frame counts and start with no capture property read."""
+            super().__init__(frame_count=frame_count, reported_count=reported_count)
+            self.read_properties: list[int] = []
+
+        def get(self, property_id: int) -> float:
+            """Record the property read, then return the frame count estimate."""
+            self.read_properties.append(property_id)
+            return super().get(property_id)
+
+        def read(self) -> tuple[bool, npt.NDArray[np.uint8] | None]:
+            """Reject decoding a frame."""
+            raise OSError("unexpected read")
+
         def grab(self) -> bool:
             """Reject seeking by decoding frames."""
             raise OSError("unexpected grab")
@@ -710,9 +724,9 @@ def test_empty_video_frame_range_does_not_seek_or_decode(
             """Reject seeking through the capture API."""
             raise OSError("unexpected seek")
 
+    capture = Capture(frame_count=5, reported_count=reported_count)
     monkeypatch.setattr(
-        "supervision.video.frames.cv2.VideoCapture",
-        lambda source_path: Capture(frame_count=5, reported_count=reported_count),
+        "supervision.video.frames.cv2.VideoCapture", lambda source_path: capture
     )
 
     frames = get_video_frames_generator(
@@ -724,3 +738,4 @@ def test_empty_video_frame_range_does_not_seek_or_decode(
     )
 
     assert list(frames) == []
+    assert capture.read_properties == [cv2.CAP_PROP_FRAME_COUNT]
