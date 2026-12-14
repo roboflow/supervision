@@ -210,8 +210,9 @@ def _composite_masked_over_bgra(
     :func:`~supervision.image.ops._composite_bands_over_bgra`. The whole scene is
     composited instead when
     :func:`~supervision.image.ops._composites_pixel_by_pixel` rejects the scene or
-    opacity, when the scene is read-only, or when it is not `uint8` and `mask` covers
-    at least :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of it.
+    opacity, when the scene is read-only, or when the scene is not `uint8` or the
+    opacity is a NumPy `float64`, and `mask` covers at least
+    :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of it.
 
     Args:
         scene: BGRA region of shape `(H, W, 4)`, modified in place.
@@ -231,18 +232,18 @@ def _composite_masked_over_bgra(
 
         ```
     """
+    # An all-True mask gives alpha the same float type as the whole-scene path, so
+    # the results match bit for bit.
+    alpha = _opacity_alpha((1, 1), opacity, where=np.ones((1, 1), dtype=bool))
     # A read-only scene keeps raising on the whole-scene write below.
     if (
         scene.flags.writeable
         and _composites_pixel_by_pixel(scene, opacity)
         and (
-            scene.dtype == np.uint8
+            (scene.dtype == np.uint8 and alpha.dtype == np.float32)
             or np.count_nonzero(mask) < _MASKED_COMPOSITE_COVERAGE * mask.size
         )
     ):
-        # An all-True mask gives alpha the same float type as the whole-scene path,
-        # so the results match bit for bit.
-        alpha = _opacity_alpha((1, 1), opacity, where=np.ones((1, 1), dtype=bool))
         _composite_bands_over_bgra(scene, overlay, mask, alpha)
         return
     alpha = _opacity_alpha(scene.shape[:2], opacity, where=mask)
@@ -268,7 +269,8 @@ def _composite_bands_over_bgra(
     the masked pixels when they cover less than
     :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of that part. Other
     pixels are never written. Array subclasses and scenes whose pixels share memory
-    are composited in one go, so every pixel is read before any is written.
+    are composited in one go, so every pixel is read before any is written, and so is
+    any scene at a `float64` alpha.
 
     Args:
         scene: BGRA region of shape `(H, W, 4)`, modified in place.
@@ -292,8 +294,9 @@ def _composite_bands_over_bgra(
     if masked_rows.size == 0:
         return
     first, stop = int(masked_rows[0]), int(masked_rows[-1]) + 1
-    # Pixels that share memory are all read before any is written.
-    is_plain = _composites_pixel_by_pixel(scene, 1.0)
+    # Pixels that share memory are all read before any is written. OpenCV rounds
+    # float64 ties differently for a lone pixel, so float64 alpha is not split either.
+    is_plain = alpha.dtype == np.float32 and _composites_pixel_by_pixel(scene, 1.0)
     band_rows = _COMPOSITE_BAND_ROWS if is_plain else stop - first
     for start in range(first, stop, band_rows):
         rows = slice(start, min(start + band_rows, stop))
