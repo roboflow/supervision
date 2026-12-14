@@ -5,10 +5,8 @@ import numpy.typing as npt
 
 from supervision import _cv2 as cv2
 from supervision._cv2._components import _contains_holes
-from supervision.detection.shapes.compact_mask import (
-    CompactMask,
-    _rle_to_column_intervals,
-)
+from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.image.ops import _true_bounds
 
 
 def count_mask_pixels(masks: npt.NDArray[np.bool_]) -> npt.NDArray[np.int64]:
@@ -125,6 +123,74 @@ def move_masks(
     return mask_array
 
 
+def _rle_centroid(
+    counts: npt.NDArray[np.int32],
+    height: int,
+    width: int,
+    offset: npt.NDArray[np.int32],
+) -> tuple[float, float]:
+    """Compute a centroid from prefix sums at the two ends of each foreground run.
+
+    Args:
+        counts: Column-major run lengths, starting with background.
+        height: Crop height.
+        width: Crop width.
+        offset: Crop origin in image coordinates, in (x, y) order.
+
+    Returns:
+        Mean pixel center in image coordinates, or (0, 0) for an empty mask.
+
+    Raises:
+        ValueError: If any run has a negative length.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.masks import _rle_centroid
+        >>> counts = np.array([1, 4, 1], dtype=np.int32)
+        >>> _rle_centroid(counts, 3, 2, np.array([4, 5], dtype=np.int32))
+        (5.0, 6.5)
+
+        ```
+    """
+    if counts.min(initial=0) < 0:
+        raise ValueError("Run lengths must be non-negative.")
+    if height == 0 or width == 0:
+        return 0.0, 0.0
+    size = height * width
+    wide = size * max(height, width) > np.iinfo(np.int64).max
+    area = x_sum = y_sum = position = 0
+
+    # Process whole background/foreground pairs in bounded blocks. A trailing
+    # background run cannot contribute to either moment.
+    paired = len(counts) - len(counts) % 2
+    block_size = 1 << 16
+    for start in range(0, paired, block_size):
+        block = counts[start : min(start + block_size, paired)]
+        ends = np.cumsum(block, dtype=np.int64)
+        ends += position
+        if ends[-1] > size:
+            # Like crop(), truncate overlong runs at the edge of the crop.
+            np.minimum(ends, size, out=ends)
+        position = int(ends[-1])
+        area += int((ends[1::2] - ends[::2]).sum())
+
+        # A prefix covers q complete columns and r pixels of the next one.
+        # Double the coordinates so that pixel centers are odd integers.
+        q, r = np.divmod(ends, height)
+        if wide:
+            # A large virtual crop can overflow int64 even for a single run.
+            q, r = q.astype(object), r.astype(object)
+        x = height * q * q + r * (2 * q + 1)
+        y = q * height * height + r * r
+        x_sum += int((x[1::2] - x[::2]).sum())
+        y_sum += int((y[1::2] - y[::2]).sum())
+
+    if not area:
+        return 0.0, 0.0
+    return x_sum / (2 * area) + int(offset[0]), y_sum / (2 * area) + int(offset[1])
+
+
 def calculate_masks_centroids(
     masks: npt.NDArray[np.bool_] | CompactMask,
 ) -> npt.NDArray[np.int_]:
@@ -139,6 +205,9 @@ def calculate_masks_centroids(
         A 2D NumPy array of shape (num_masks, 2), where each row contains the x and y
             coordinates (in that order) of the centroid of the corresponding mask.
 
+    Raises:
+        ValueError: If a compact mask contains a negative run length.
+
     Examples:
         ```pycon
         >>> import numpy as np
@@ -151,57 +220,50 @@ def calculate_masks_centroids(
         ```
     """
     if isinstance(masks, CompactMask):
-        # Accumulate the RLE's foreground intervals without decoding dense crops.
-        n = len(masks)
-        if n == 0:
-            return cast(npt.NDArray[np.int_], np.empty((0, 2), dtype=int))
-
-        centroids: npt.NDArray[np.float64] = np.zeros((n, 2), dtype=np.float64)
-        for i in range(n):
-            intervals = _rle_to_column_intervals(
-                masks._rles[i],
-                int(masks._crop_shapes[i, 0]),
-                np.zeros(2, dtype=np.int32),
+        centroids = np.empty((len(masks), 2), dtype=np.float64)
+        shapes = np.asarray(masks._crop_shapes)
+        offsets = np.asarray(masks.offsets)
+        for i in range(len(masks)):
+            height, width = shapes[i]
+            centroids[i] = _rle_centroid(
+                counts=np.asarray(masks._rles[i]),
+                height=int(height),
+                width=int(width),
+                offset=offsets[i],
             )
-            # Directly constructed RLEs can run past the crop. Drop those columns,
-            # as decoding does; interval columns are sorted, so one slice suffices.
-            crop_width = masks._crop_shapes[i, 1]
-            intervals = intervals[: np.searchsorted(intervals[:, 0], crop_width)]
-            x, y_start, y_stop = intervals.astype(np.float64).T
-            lengths = y_stop - y_start
-            total = lengths.sum()
-            if total == 0:
-                continue
-
-            # Each interval covers full pixels: x centers are x + 0.5 and the mean
-            # y center is the midpoint of the inclusive-start/exclusive-stop span.
-            # Local floating-point moments avoid offset rounding and int64 overflow.
-            cx = np.sum((x + 0.5) * lengths, dtype=np.float64) / total
-            cy = np.sum((y_start + y_stop) * lengths / 2, dtype=np.float64) / total
-            centroids[i] = np.array([cx, cy]) + masks.offsets[i]
 
         return cast(npt.NDArray[np.int_], centroids.astype(int))
 
-    _num_masks, height, width = masks.shape
-    total_pixels: npt.NDArray[np.int64] = count_mask_pixels(masks)
+    # Use the underlying pixels for ndarray subclasses such as masked arrays.
+    masks = np.asarray(masks)
+    n, height, width = masks.shape
+    if not n or not height or not width:
+        return np.zeros((n, 2), dtype=int)
+    # Boolean counts can be accumulated as integers. Keep fractional weights
+    # when callers supply numeric masks.
+    dtype = np.int64 if masks.dtype == np.bool_ else np.float64
+    if height * width <= 96 * 96:
+        # A single reduction per axis costs less than finding a crop per small mask.
+        counts = np.maximum(count_mask_pixels(masks), 1)
+        xs = masks.sum(axis=1, dtype=dtype) @ (np.arange(width) + 0.5)
+        ys = masks.sum(axis=2, dtype=dtype) @ (np.arange(height) + 0.5)
+        return np.column_stack((xs / counts, ys / counts)).astype(int)
 
-    # offset for 1-based indexing
-    vertical_indices, horizontal_indices = np.indices((height, width)) + 0.5
-    # avoid division by zero for empty masks
-    total_pixels[total_pixels == 0] = 1
-
-    def sum_over_mask(
-        indices: npt.NDArray[np.floating], axis: tuple[list[int], list[int]]
-    ) -> npt.NDArray[np.floating]:
-        return cast(npt.NDArray[np.floating], np.tensordot(masks, indices, axes=axis))
-
-    aggregation_axis: tuple[list[int], list[int]] = ([1, 2], [0, 1])
-    centroid_x = sum_over_mask(horizontal_indices, aggregation_axis) / total_pixels
-    centroid_y = sum_over_mask(vertical_indices, aggregation_axis) / total_pixels
-
-    return cast(
-        npt.NDArray[np.int_], np.column_stack((centroid_x, centroid_y)).astype(int)
-    )
+    centers = np.zeros((n, 2), dtype=np.float64)
+    for i, mask in enumerate(masks):
+        bounds = _true_bounds(mask)
+        if bounds is None:
+            continue
+        x, y, right, bottom = bounds
+        crop = mask[y:bottom, x:right]
+        total = int(np.count_nonzero(crop))
+        # The x moment only needs column totals and the y moment only row totals.
+        # Use the original pixel centers so an offset crop keeps frame coordinates.
+        columns = crop.sum(axis=0, dtype=dtype)
+        rows = crop.sum(axis=1, dtype=dtype)
+        centers[i, 0] = (columns @ (np.arange(len(columns)) + (x + 0.5))) / total
+        centers[i, 1] = (rows @ (np.arange(len(rows)) + (y + 0.5))) / total
+    return centers.astype(int)
 
 
 def contains_holes(mask: npt.NDArray[np.bool_]) -> bool:

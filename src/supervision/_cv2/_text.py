@@ -14,6 +14,9 @@ lay out multi-line text at a baseline anchor, so each line is drawn on its own.
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
@@ -27,6 +30,38 @@ from supervision._cv2._drawing import _paint
 from supervision._cv2.constants import _FONT_ITALIC, _LINE_8
 
 _ImageArray = npt.NDArray[Any]
+_TextSize = tuple[tuple[int, int], int]
+_Raster = tuple[int, int, npt.NDArray[np.bool_]]
+_SIZES: ContextVar[dict[tuple[str, int, float, int], _TextSize] | None] = ContextVar(
+    "label_sizes", default=None
+)
+_RASTERS: ContextVar[dict[tuple[str, int, int], _Raster] | None] = ContextVar(
+    "label_rasters", default=None
+)
+
+
+@contextmanager
+def _label_frame() -> Iterator[None]:
+    """Share text measurements and monochrome masks during one label draw.
+
+    Example:
+        ```pycon
+        >>> with _label_frame():
+        ...     first = _get_text_size("cat", 0, 1.0, 1)
+        ...     second = _get_text_size("cat", 0, 1.0, 1)
+        >>> first is second
+        True
+
+        ```
+    """
+    sizes = _SIZES.set({})
+    rasters = _RASTERS.set({})
+    try:
+        yield
+    finally:
+        _RASTERS.reset(rasters)
+        _SIZES.reset(sizes)
+
 
 # OpenCV's font_scale is unit-relative rather than a pixel size. This factor
 # maps it to a Pillow point size whose cap height lands near OpenCV's Hershey
@@ -148,6 +183,14 @@ def _get_text_size(
     times the font ascent) for each line after the first, so ``baseline`` reaches below
     the last line.
     """
+    sizes = (
+        _SIZES.get()
+        if type(thickness) is int and (type(text) is str or type(text) is np.str_)
+        else None
+    )
+    key = (text, fontFace, fontScale, thickness)
+    if sizes is not None and key in sizes:
+        return sizes[key]
     font = _load_font(fontFace, fontScale)
     ascent, descent = font.getmetrics()
     stroke_width = _stroke_width(thickness)
@@ -155,7 +198,10 @@ def _get_text_size(
     width = round(max(font.getlength(line) for line in lines)) + 2 * stroke_width
     height = ascent + stroke_width
     baseline = descent + stroke_width + (len(lines) - 1) * _line_advance(font)
-    return (width, height), baseline
+    result = (width, height), baseline
+    if sizes is not None and len(sizes) < 256 and len(text) <= 512:
+        sizes[key] = result
+    return result
 
 
 def _put_text(
@@ -223,24 +269,26 @@ def _put_line(
 
         ```
     """
-    left, top, right, bottom = font.getbbox(
-        line, anchor="ls", stroke_width=stroke_width
+    rasters = (
+        _RASTERS.get() if type(stroke_width) is int and type(line) is str else None
     )
-    width, height = right - left, bottom - top
-    if width <= 0 or height <= 0:
-        return
-
-    mask_image = Image.new("1", (width, height))
-    ImageDraw.Draw(mask_image).text(
-        (-left, -top),
-        line,
-        fill=1,
-        font=font,
-        anchor="ls",
-        stroke_width=stroke_width,
-    )
-    mask = np.asarray(mask_image, dtype=bool)
-
+    key = (line, id(font), stroke_width)
+    cached = rasters.get(key) if rasters is not None else None
+    if cached is None:
+        cached = _render_line(line, font, stroke_width)
+        if cached is None:
+            return
+        # Bound retained masks to 2 MiB even for long, unique labels.
+        if (
+            rasters is not None
+            and len(rasters) < 128
+            and cached[2].size <= 16384
+            and len(line) <= 512
+        ):
+            rasters[key] = cached
+    left, top, mask = cached
+    height, width = mask.shape
+    right, bottom = left + width, top + height
     image_height, image_width = img.shape[:2]
     x_start, y_start = max(0, x + left), max(0, y + top)
     x_stop, y_stop = min(image_width, x + right), min(image_height, y + bottom)
@@ -253,3 +301,41 @@ def _put_line(
         mask_x : mask_x + (x_stop - x_start),
     ]
     _paint(img[y_start:y_stop, x_start:x_stop], clipped_mask, color)
+
+
+def _render_line(line: str, font: Any, stroke_width: int) -> _Raster | None:
+    """Rasterize a line with baseline offsets independent of position and color.
+
+    Args:
+        line: A single line of text.
+        font: Loaded Pillow font.
+        stroke_width: Width of the outline in pixels.
+
+    Returns:
+        Left and top offsets and the monochrome mask, or None if the bounding
+        box has nonpositive width or height.
+
+    Example:
+        ```pycon
+        >>> _render_line("cat", _load_font(0, 1.0), 0) is not None
+        True
+
+        ```
+    """
+    left, top, right, bottom = font.getbbox(
+        line, anchor="ls", stroke_width=stroke_width
+    )
+    width, height = right - left, bottom - top
+    if width <= 0 or height <= 0:
+        return None
+
+    mask_image = Image.new("1", (width, height))
+    ImageDraw.Draw(mask_image).text(
+        (-left, -top),
+        line,
+        fill=1,
+        font=font,
+        anchor="ls",
+        stroke_width=stroke_width,
+    )
+    return left, top, np.asarray(mask_image, dtype=bool)
