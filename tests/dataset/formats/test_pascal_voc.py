@@ -1,3 +1,4 @@
+import re
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
@@ -494,6 +495,18 @@ class TestPascalVocAnnotationMatching:
 
         assert [len(d) for d in dataset.annotations.values()] == [0, 0]
 
+    @pytest.mark.parametrize("name", ["frame.xml", "FRAME.Xml"])
+    def test_matching_xml_directory_is_rejected(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        """A listed XML directory must not turn a labelled image into background."""
+        Image.new("RGB", (20, 20)).save(tmp_path / "frame.jpg")
+        entry = tmp_path / name
+        entry.mkdir()
+
+        with pytest.raises(ValueError, match=re.escape(str(entry))):
+            DetectionDataset.from_pascal_voc(str(tmp_path), str(tmp_path))
+
     def test_exact_match_without_directory_listing(self, tmp_path: Path) -> None:
         """Known annotations remain readable in a search-only directory."""
         labels = tmp_path / "labels"
@@ -546,6 +559,62 @@ class TestPascalVocAnnotationMatching:
         assert classes == ["cat", "dog"]
         assert _class_ids(labels[str(tmp_path / "frame.png")]) == [0]
         assert _class_ids(labels[str(tmp_path / "FRAME.png")]) == [1]
+
+    @pytest.mark.usefixtures("hide_inodes")
+    def test_distinct_files_without_inodes(self, tmp_path: Path) -> None:
+        """An unavailable file ID is not evidence that two XML files are aliases."""
+        # List both spellings even on hosts that store only one case variant.
+        other = tmp_path / "other"
+        other.mkdir()
+        _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
+        _write_voc_sample(other, other, "FRAME", ["dog"])
+        Image.new("RGB", (20, 20)).save(tmp_path / "FRAME.jpg")
+        entries = [tmp_path / "frame.xml", other / "FRAME.xml"]
+
+        with patch.object(Path, "iterdir", autospec=True, return_value=entries):
+            classes, _, labels = load_pascal_voc_annotations(
+                str(tmp_path), str(tmp_path)
+            )
+
+        assert classes == ["cat", "dog"]
+        assert _class_ids(labels[str(tmp_path / "frame.png")]) == [0]
+        assert _class_ids(labels[str(tmp_path / "FRAME.jpg")]) == [1]
+
+    @pytest.mark.usefixtures("hide_inodes")
+    @pytest.mark.parametrize(
+        ("listing_error", "targets"),
+        [
+            pytest.param(None, ("shared.xml", "shared.xml"), id="same-target"),
+            pytest.param(
+                PermissionError, ("first.xml", "second.xml"), id="listing-denied"
+            ),
+        ],
+    )
+    def test_ambiguous_files_without_inodes_are_rejected(
+        self,
+        tmp_path: Path,
+        listing_error: type[PermissionError] | None,
+        targets: tuple[str, str],
+    ) -> None:
+        """Without file IDs, exact matches need distinct targets and a listing."""
+        _write_voc_sample(tmp_path, tmp_path, "frame", ["cat"])
+        Image.new("RGB", (20, 20)).save(tmp_path / "FRAME.jpg")
+        entries = [tmp_path / "frame.xml", tmp_path / "FRAME.xml"]
+        entries[1].write_text("<annotation/>")
+        resolved = [tmp_path / name for name in targets]
+
+        with (
+            patch.object(
+                Path,
+                "iterdir",
+                autospec=True,
+                return_value=entries,
+                side_effect=listing_error,
+            ),
+            patch.object(Path, "resolve", autospec=True, side_effect=resolved),
+            pytest.raises(ValueError, match="no unique match"),
+        ):
+            DetectionDataset.from_pascal_voc(str(tmp_path), str(tmp_path))
 
     @pytest.mark.usefixtures("frame_sample")
     def test_multiple_xml_candidates_are_rejected(self, tmp_path: Path) -> None:
