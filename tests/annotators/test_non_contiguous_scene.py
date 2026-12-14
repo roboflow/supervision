@@ -39,7 +39,11 @@ ANNOTATORS = [
     pytest.param(sv.HaloAnnotator, id="halo"),
     pytest.param(sv.LabelAnnotator, id="label"),
     pytest.param(sv.BlurAnnotator, id="blur"),
+    pytest.param(lambda: sv.BlurAnnotator(5, use_mask=True), id="blur-use-mask"),
     pytest.param(sv.PixelateAnnotator, id="pixelate"),
+    pytest.param(
+        lambda: sv.PixelateAnnotator(5, use_mask=True), id="pixelate-use-mask"
+    ),
     pytest.param(sv.PercentageBarAnnotator, id="percentage-bar"),
     pytest.param(sv.TraceAnnotator, id="trace"),
     pytest.param(sv.HeatMapAnnotator, id="heat-map"),
@@ -165,7 +169,11 @@ class TestAnnotateNonContiguousScene:
 
 NUMPY_WRITING_ANNOTATORS = [
     pytest.param(sv.BlurAnnotator, id="blur"),
+    pytest.param(lambda: sv.BlurAnnotator(5, use_mask=True), id="blur-use-mask"),
     pytest.param(sv.PixelateAnnotator, id="pixelate"),
+    pytest.param(
+        lambda: sv.PixelateAnnotator(5, use_mask=True), id="pixelate-use-mask"
+    ),
     pytest.param(sv.MaskAnnotator, id="mask"),
     pytest.param(sv.ColorAnnotator, id="color"),
     pytest.param(sv.BackgroundOverlayAnnotator, id="background-overlay"),
