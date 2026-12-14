@@ -1069,10 +1069,12 @@ class DepthMap:
                 image's, when the map is stretched over an image of another size.
                 Without it the point is in map pixels. The point is a continuous
                 coordinate, where pixel `i` spans `[i, i + 1)`: for a pixel index,
-                pass its centre, `x + 0.5` and `y + 0.5`, to read the value that
-                :meth:`~supervision.depth.core.DepthMap.resize` and
-                :class:`~supervision.depth.annotators.DepthAnnotator`
-                show at that pixel.
+                pass its centre, `x + 0.5` and `y + 0.5`. Point lookup uses exact
+                coordinate scaling. The nearest mode of
+                :meth:`~supervision.depth.core.DepthMap.resize` uses floating-point
+                scaling, which can select a neighboring pixel at a boundary in
+                very large maps. Point lookup returns disparity in original-map
+                pixels. Resizing rescales disparity to the new map's pixel units.
 
         Returns:
             The value, or `None` where the map has no depth or the point is outside
@@ -1106,10 +1108,10 @@ class DepthMap:
             if resolution_wh is None
             else _check_resolution(resolution_wh)
         )
-        if not (0 <= x < target_width and 0 <= y < target_height):
+        if not (0 <= x < math.inf and 0 <= y < math.inf):
             return None
         if (target_width, target_height) == (width, height):
-            column_index, row_index = math.floor(x), math.floor(y)
+            column_index, row_index = int(x), int(y)
         else:
             # Rounding either the scale or the product can cross a pixel boundary.
             x_num, x_den = (
@@ -1120,6 +1122,9 @@ class DepthMap:
             ).as_integer_ratio()
             column_index = x_num * width // (x_den * target_width)
             row_index = y_num * height // (y_den * target_height)
+        # A mixed NumPy comparison can round an integer resolution edge.
+        if column_index >= width or row_index >= height:
+            return None
         # Only this pixel is checked; `valid_mask` would test the whole frame.
         value = self.values[row_index, column_index]
         if not _holds_depth(value, self.kind):

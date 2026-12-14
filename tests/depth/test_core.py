@@ -1135,6 +1135,23 @@ class TestDepthMapValueAt:
         assert value == expected
 
     @pytest.mark.parametrize(
+        ("x", "expected"),
+        [
+            pytest.param(np.float64(2**53), 3.0, id="numpy-float-inside"),
+            pytest.param(2**53 + 1, None, id="exact-right-edge"),
+        ],
+    )
+    def test_reads_value_near_large_resolution_edge(
+        self, x: float, expected: float | None
+    ) -> None:
+        """A NumPy scalar immediately inside a large integer edge stays in bounds."""
+        depth_map = sv.DepthMap(np.array([[1.0, 2.0, 3.0]], np.float32), kind="depth_m")
+
+        value = depth_map.value_at(x, 0, resolution_wh=(2**53 + 1, 1))
+
+        assert value == expected
+
+    @pytest.mark.parametrize(
         "resolution_wh",
         [
             pytest.param((0, 1), id="zero-width"),
