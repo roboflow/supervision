@@ -1,5 +1,6 @@
 """Tests for mask and polygon annotators, including BGRA/single-channel paths."""
 
+import tracemalloc
 from collections.abc import Callable
 from functools import partial
 from typing import Any, NoReturn
@@ -35,7 +36,8 @@ from supervision.annotators.utils import ColorLookup
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
-from supervision.draw.color import Color
+from supervision.draw.color import Color, ColorPalette
+from supervision.image.ops import _composite_over_bgra, _opacity_alpha
 from tests.helpers import _create_detections, assert_image_mostly_same
 
 
@@ -67,6 +69,34 @@ def test_nothing_to_draw_leaves_scene_unchanged(
     result = annotator.annotate(scene=test_image.copy(), detections=detections)
 
     assert np.array_equal(test_image, result)
+
+
+class _StrictFloat(float):
+    """Float that refuses comparisons, as some opacity wrappers do."""
+
+    def __ge__(self, other: object) -> NoReturn:
+        """Refuse comparisons."""
+        raise TypeError("no comparisons")
+
+    def __le__(self, other: object) -> NoReturn:
+        """Refuse comparisons."""
+        raise TypeError("no comparisons")
+
+
+def _bgra_scene(kind: str) -> npt.NDArray[np.uint8]:
+    """Return a 62x80 BGRA scene of mixed alpha stored as `kind` describes."""
+    rng = np.random.default_rng(3)
+    frame = rng.integers(0, 256, (62, 80, 4), dtype=np.uint8)
+    frame[..., 3] = rng.choice([0, 7, 128, 255], (62, 80))
+    if kind == "flipped":
+        return frame[:, ::-1]
+    if kind == "shared-rows":
+        return np.lib.stride_tricks.as_strided(
+            frame[:1], shape=frame.shape, strides=(0, *frame.strides[1:])
+        )
+    if kind == "masked":
+        return np.ma.MaskedArray(frame, mask=False)
+    return frame
 
 
 class TestMaskAnnotator:
@@ -320,6 +350,249 @@ class TestMaskAnnotator:
             result_roi[roi_mask].astype(np.int16) - ref_blend[roi_mask].astype(np.int16)
         )
         assert np.all(diff <= 1), f"Max pixel diff: {diff.max()}"
+
+    @pytest.mark.parametrize(
+        ("height", "width"),
+        [
+            pytest.param(5, 5, id="sparse"),
+            pytest.param(31, 19, id="just-under-quarter"),
+            pytest.param(31, 20, id="exactly-quarter"),
+            pytest.param(31, 21, id="just-over-quarter"),
+            pytest.param(40, 40, id="crowded"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "opacity",
+        [
+            pytest.param(0.5, id="half"),
+            pytest.param(np.float64(0.37), id="numpy-scalar"),
+            pytest.param(1.0, id="opaque"),
+            pytest.param(0.0, id="transparent"),
+            pytest.param(
+                float("nan"),
+                id="nan",
+                # Casting NaN to uint8 warns on the NumPy backend, as on develop.
+                marks=pytest.mark.filterwarnings(
+                    "ignore:invalid value encountered in cast:RuntimeWarning"
+                ),
+            ),
+            pytest.param(np.array([0.5]), id="one-element-array"),
+            pytest.param(_StrictFloat(0.5), id="float-subclass"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "kind",
+        [
+            pytest.param("contiguous", id="contiguous"),
+            pytest.param("flipped", id="flipped-view"),
+            pytest.param("shared-rows", id="rows-sharing-memory"),
+            pytest.param("masked", id="masked-array"),
+        ],
+    )
+    def test_bgra_matches_whole_region_composite(
+        self, height: int, width: int, opacity: float, kind: str
+    ) -> None:
+        """BGRA output equals compositing the whole mask region at any coverage."""
+        # given
+        masks = np.zeros((2, 62, 80), dtype=bool)
+        masks[0, :height, :width] = True
+        masks[1, 62 - height :, 80 - width :] = True
+        detections = Detections(
+            xyxy=np.array(
+                [[0, 0, width - 1, height - 1], [80 - width, 62 - height, 79, 61]]
+            ),
+            mask=masks,
+            class_id=np.array([0, 0]),
+        )
+        union = masks[0] | masks[1]
+        overlay = np.zeros((62, 80, 3), dtype=np.uint8)
+        overlay[union] = Color.RED.as_bgr()
+        alpha = _opacity_alpha(union.shape, opacity, where=union)
+        expected = _bgra_scene(kind)
+        expected[:] = _composite_over_bgra(expected, overlay, alpha)
+        scene = _bgra_scene(kind)
+
+        # when
+        result = MaskAnnotator(color=Color.RED, opacity=opacity).annotate(
+            scene, detections
+        )
+
+        # then
+        assert np.array_equal(np.asarray(result), np.asarray(expected))
+
+    @pytest.mark.parametrize("compact", [False, True])
+    def test_bgra_overlapping_blobs_match_whole_region_composite(
+        self, compact: bool
+    ) -> None:
+        """Overlapping irregular masks of several classes composite as one region."""
+        # given
+        rng = np.random.default_rng(5)
+        scene = rng.integers(0, 256, (90, 160, 4), dtype=np.uint8)
+        boxes = np.array([[2, 2, 41, 31], [20, 10, 49, 39], [120, 60, 159, 89]])
+        masks = np.zeros((3, 90, 160), dtype=bool)
+        for index, (x1, y1, x2, y2) in enumerate(boxes):
+            blob = rng.random((y2 - y1 + 1, x2 - x1 + 1)) < 0.6
+            masks[index, y1 : y2 + 1, x1 : x2 + 1] = blob
+        class_id = np.array([0, 1, 2])
+        # smaller masks are painted over larger ones
+        overlay = np.zeros((90, 160, 3), dtype=np.uint8)
+        for index in np.argsort(-masks.sum(axis=(1, 2)), kind="stable"):
+            overlay[masks[index]] = ColorPalette.DEFAULT.by_idx(index).as_bgr()
+        union = masks[0] | masks[1] | masks[2]
+        alpha = _opacity_alpha(union.shape, 0.5, where=union)
+        expected = _composite_over_bgra(scene.copy(), overlay, alpha)
+        stored: npt.NDArray[np.bool_] | CompactMask = masks
+        if compact:
+            stored = CompactMask.from_dense(masks, boxes.astype(float), (90, 160))
+        detections = Detections(
+            xyxy=boxes.astype(float), mask=stored, class_id=class_id
+        )
+
+        # when
+        result = MaskAnnotator(opacity=0.5).annotate(scene.copy(), detections)
+
+        # then
+        assert np.array_equal(result, expected)
+
+    @pytest.mark.parametrize(
+        ("opacity", "writable"),
+        [
+            pytest.param(0.5, True, id="writable"),
+            pytest.param(
+                float("nan"),
+                True,
+                id="nan-opacity",
+                marks=pytest.mark.filterwarnings(
+                    "ignore:invalid value encountered in cast:RuntimeWarning"
+                ),
+            ),
+            pytest.param(0.5, False, id="read-only"),
+        ],
+    )
+    def test_bgra_clipped_crop_without_visible_mask_matches_whole_region(
+        self, opacity: float, writable: bool
+    ) -> None:
+        """A crop whose only pixel is off the scene acts like the whole-region path."""
+        dense = np.zeros((1, 10, 10), dtype=bool)
+        dense[0, 9, 9] = True
+        compact = CompactMask.from_dense(
+            dense, np.array([[0.0, 0.0, 9.0, 9.0]]), image_shape=(10, 10)
+        )
+        clipped = CompactMask(
+            compact._rles, compact._crop_shapes, compact._offsets, (5, 5)
+        )
+        detections = Detections(
+            xyxy=np.array([[0.0, 0.0, 9.0, 9.0]]), mask=clipped, class_id=np.array([0])
+        )
+        scene = np.full((5, 5, 4), 100, dtype=np.uint8)
+        alpha = _opacity_alpha((5, 5), opacity, where=np.zeros((5, 5), dtype=bool))
+        expected = _composite_over_bgra(scene, np.zeros((5, 5, 3), np.uint8), alpha)
+        target = scene.copy()
+        target.flags.writeable = writable
+        annotator = MaskAnnotator(opacity=opacity)
+
+        if not writable:
+            with pytest.raises(ValueError, match="read-only"):
+                annotator.annotate(scene=target, detections=detections)
+            return
+        result = annotator.annotate(scene=target, detections=detections)
+
+        assert np.array_equal(result, expected)
+
+    def test_bgra_composites_covered_pixels_once(self) -> None:
+        """Equal-area overlap keeps the first mask once; hidden pixels keep bytes."""
+        # given
+        scene = np.full((40, 40, 4), 200, dtype=np.uint8)
+        scene[20, 20] = (9, 8, 7, 0)
+        masks = np.zeros((3, 40, 40), dtype=bool)
+        masks[0, 0:4, 0:4] = True
+        masks[1, 2:6, 2:6] = True
+        masks[2, 39, 39] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, 3, 3], [2, 2, 5, 5], [39, 39, 39, 39]], dtype=float),
+            mask=masks,
+            class_id=np.array([0, 1, 0]),
+        )
+        palette = ColorPalette([Color.RED, Color.BLUE])
+
+        # when
+        result = MaskAnnotator(color=palette, opacity=0.5).annotate(scene, detections)
+
+        # then
+        assert result[3, 3].tolist() == [88, 88, 231, 228]
+        assert result[5, 5].tolist() == [231, 88, 88, 228]
+        assert result[20, 20].tolist() == [9, 8, 7, 0]
+        assert result[30, 30].tolist() == [200, 200, 200, 200]
+
+    def test_bgra_annotates_caller_view_in_place(self) -> None:
+        """A flipped view of the caller's frame is returned and written through."""
+        # given
+        frame = np.full((40, 40, 4), 200, dtype=np.uint8)
+        masks = np.zeros((2, 40, 40), dtype=bool)
+        masks[0, 0, 0] = True
+        masks[1, 39, 39] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, 0, 0], [39, 39, 39, 39]], dtype=float),
+            mask=masks,
+            class_id=np.array([0, 0]),
+        )
+        view = frame[:, ::-1]
+
+        # when
+        result = MaskAnnotator(color=Color.RED, opacity=0.5).annotate(view, detections)
+
+        # then
+        assert result is view
+        assert frame[0, 39].tolist() == [88, 88, 231, 228]
+        assert frame[0, 0].tolist() == [200, 200, 200, 200]
+
+    def test_bgra_read_only_view_raises_unchanged(self) -> None:
+        """A read-only BGRA view raises and keeps its bytes."""
+        # given
+        frame = np.full((40, 40, 4), 200, dtype=np.uint8)
+        masks = np.zeros((2, 40, 40), dtype=bool)
+        masks[0, 0, 0] = True
+        masks[1, 39, 39] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, 0, 0], [39, 39, 39, 39]], dtype=float),
+            mask=masks,
+            class_id=np.array([0, 0]),
+        )
+        view = frame[:, ::-1]
+        view.flags.writeable = False
+
+        # when / then
+        with pytest.raises(ValueError, match="read-only"):
+            MaskAnnotator().annotate(view, detections)
+        assert np.all(frame == 200)
+
+    def test_bgra_sparse_masks_stay_within_memory_budget(self) -> None:
+        """Masks spread over a BGRA frame keep float temporaries to their pixels."""
+        # given
+        scene = np.zeros((1080, 1920, 4), dtype=np.uint8)
+        masks = np.zeros((2, 1080, 1920), dtype=bool)
+        masks[0, :60, :90] = True
+        masks[1, -60:, -90:] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, 89, 59], [1830, 1020, 1919, 1079]], dtype=float),
+            mask=masks,
+            class_id=np.array([0, 1]),
+        )
+        annotator = MaskAnnotator()
+
+        # when
+        if tracemalloc.is_tracing():
+            pytest.skip("tracemalloc is already tracing; its peak is the caller's")
+        tracemalloc.start()
+        before, _ = tracemalloc.get_traced_memory()
+        annotator.annotate(scene, detections)
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+
+        # then
+        # the BGRA copy of the region and its mask union take about 10 MiB; the
+        # float temporaries of compositing the whole region took about 85 MiB more
+        assert peak - before < 20 * 2**20
 
 
 class TestPolygonAnnotator:
