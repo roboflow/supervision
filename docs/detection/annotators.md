@@ -595,15 +595,17 @@ annotated = sv.MaskAnnotator(color=sv.Color.BLACK, opacity=0.6).annotate(
 annotated = sv.BoxAnnotator().annotate(scene=annotated, detections=detections)
 ```
 
-Blur or pixelate the background. [`BlurAnnotator`](#supervision.annotators.core.BlurAnnotator) and [`PixelateAnnotator`](#supervision.annotators.core.PixelateAnnotator) work on boxes by default, so pass `use_mask=True` to make them follow the mask, and set the size, which cannot be derived from a mask:
+Blur or pixelate the background. [`BlurAnnotator`](#supervision.annotators.core.BlurAnnotator) and [`PixelateAnnotator`](#supervision.annotators.core.PixelateAnnotator) work on boxes by default, so pass `use_mask=True` to make them follow the mask, and set the size, which cannot be derived from a mask. These calls use a striped image, because a flat one would not change:
 
 ```python
+striped = image.copy()
+striped[::2] = 255
 blurred = sv.BlurAnnotator(kernel_size=31, use_mask=True).annotate(
-    scene=image.copy(),
+    scene=striped.copy(),
     detections=outside,
 )
 pixelated = sv.PixelateAnnotator(pixel_size=24, use_mask=True).annotate(
-    scene=image.copy(),
+    scene=striped.copy(),
     detections=outside,
 )
 ```

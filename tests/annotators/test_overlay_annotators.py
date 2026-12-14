@@ -1,5 +1,6 @@
 """Tests for overlay, effect, crop, icon and comparison annotators."""
 
+import tracemalloc
 import warnings
 from collections.abc import Callable
 from functools import partial
@@ -1055,7 +1056,10 @@ class TestMaskedBlurAndPixelate:
         )
 
     @pytest.mark.parametrize("annotator", _MASKED_ANNOTATORS)
-    @pytest.mark.parametrize("compact", [False, True], ids=["dense", "compact"])
+    @pytest.mark.parametrize(
+        "compact",
+        [pytest.param(False, id="dense"), pytest.param(True, id="compact")],
+    )
     @pytest.mark.parametrize(
         "scene_shape",
         [
@@ -1142,6 +1146,39 @@ class TestMaskedBlurAndPixelate:
                 dtype=np.uint8,
             ),
         )
+
+    @pytest.mark.parametrize(
+        "annotator",
+        [
+            pytest.param(
+                partial(BlurAnnotator, kernel_size=10_000, use_mask=True), id="blur"
+            ),
+            pytest.param(
+                partial(PixelateAnnotator, pixel_size=10_000, use_mask=True),
+                id="pixelate",
+            ),
+        ],
+    )
+    def test_size_far_beyond_mask_averages_whole_mask_in_bounded_memory(
+        self, annotator: Callable[..., Any]
+    ) -> None:
+        """A window or block larger than the mask holds the whole mask, at no extra
+        cost."""
+        scene = np.random.default_rng(0).integers(0, 256, (40, 60, 3), dtype=np.uint8)
+        detections = _masked_detections()
+        inside = np.asarray(detections.mask)[0]
+        expected = np.rint(scene[inside].mean(axis=0)).astype(np.uint8)
+        tracemalloc.start()
+
+        result = annotator().annotate(scene.copy(), detections)
+
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert peak < 5_000_000
+        np.testing.assert_array_equal(
+            result[inside], np.tile(expected, (inside.sum(), 1))
+        )
+        np.testing.assert_array_equal(result[~inside], scene[~inside])
 
     @pytest.mark.parametrize("annotator", _MASKED_ANNOTATORS)
     @pytest.mark.parametrize(

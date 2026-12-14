@@ -49,6 +49,16 @@ def _write_inside_mask(
             be a view of the scene.
         region: Boolean array of shape `(h, w)` selecting the pixels to store.
         values: New pixel values with the same shape as `pixels`.
+
+    Examples:
+        ```pycon
+        >>> pixels = np.array([[10, 20], [30, 40]], dtype=np.uint8)
+        >>> region = np.array([[True, False], [False, True]])
+        >>> _write_inside_mask(pixels, region, np.array([[1.4, 9.0], [9.0, 2.6]]))
+        >>> pixels.tolist()
+        [[1, 20], [30, 3]]
+
+        ```
     """
     if np.issubdtype(pixels.dtype, np.integer):
         limits = np.iinfo(pixels.dtype)
@@ -71,6 +81,18 @@ def _weighted_pixels(
     Returns:
         The weighted pixels with shape `(h, w, c)` and the weights with shape
             `(h, w)`; a grayscale crop gets a single channel axis.
+
+    Examples:
+        ```pycon
+        >>> pixels = np.array([[10, 20], [30, 40]], dtype=np.uint8)
+        >>> region = np.array([[True, False], [False, True]])
+        >>> weighted, weight = _weighted_pixels(pixels, region)
+        >>> weighted[..., 0].tolist()
+        [[10.0, 0.0], [0.0, 40.0]]
+        >>> weighted.shape, weight.tolist()
+        ((2, 2, 1), [[1.0, 0.0], [0.0, 1.0]])
+
+        ```
     """
     weight = region.astype(np.float32)
     channels = pixels.reshape(*region.shape, -1).astype(np.float32)
@@ -111,16 +133,20 @@ def blur_inside_mask(
     crop_region = region[y1:y2, x1:x2]
     crop = scene[y1:y2, x1:x2]
     weighted, weight = _weighted_pixels(crop, crop_region)
+    crop_height, crop_width = crop_region.shape
+    # A window of twice the crop's length reaches every pixel of the crop from any
+    # pixel in it, so a larger one adds only zeros. Capping it keeps the padding, and
+    # the memory, bounded by the crop instead of by `kernel_size`.
+    window_x = min(kernel_size, 2 * crop_width)
+    window_y = min(kernel_size, 2 * crop_height)
     # Zero padding at least as wide as the window keeps the border of the crop, and
     # any reflection OpenCV makes there, from reading pixels outside the region.
-    pad = ((kernel_size, kernel_size), (kernel_size, kernel_size))
-    window = (kernel_size, kernel_size)
+    pad = ((window_y, window_y), (window_x, window_x))
+    window = (window_x, window_y)
     total = np.asarray(cv2.blur(np.pad(weighted, (*pad, (0, 0))), window))
     count = np.asarray(cv2.blur(np.pad(weight, pad), window))
-    total = total.reshape(*count.shape, -1)[
-        kernel_size:-kernel_size, kernel_size:-kernel_size
-    ]
-    count = count[kernel_size:-kernel_size, kernel_size:-kernel_size]
+    total = total.reshape(*count.shape, -1)[window_y:-window_y, window_x:-window_x]
+    count = count[window_y:-window_y, window_x:-window_x]
     # Inside the region the window holds at least the pixel itself.
     mean = total / np.where(crop_region, count, 1.0)[..., np.newaxis]
     _write_inside_mask(crop, crop_region, mean.reshape(crop.shape))
@@ -165,25 +191,30 @@ def pixelate_inside_mask(
     crop = scene[y1:y2, x1:x2]
     weighted, weight = _weighted_pixels(crop, crop_region)
     crop_height, crop_width = crop_region.shape
-    blocks_high = -(-crop_height // pixel_size)
-    blocks_wide = -(-crop_width // pixel_size)
+    # The crop starts on the grid, so a crop shorter than a block is one partial block.
+    # Using its length as the block side keeps the padding and the expanded means
+    # bounded by the crop instead of by `pixel_size`.
+    block_y = min(pixel_size, crop_height)
+    block_x = min(pixel_size, crop_width)
+    blocks_high = -(-crop_height // block_y)
+    blocks_wide = -(-crop_width // block_x)
     to_blocks = (
-        (0, blocks_high * pixel_size - crop_height),
-        (0, blocks_wide * pixel_size - crop_width),
+        (0, blocks_high * block_y - crop_height),
+        (0, blocks_wide * block_x - crop_width),
     )
     channels = weighted.shape[2]
     total = (
         np.pad(weighted, (*to_blocks, (0, 0)))
-        .reshape(blocks_high, pixel_size, blocks_wide, pixel_size, channels)
+        .reshape(blocks_high, block_y, blocks_wide, block_x, channels)
         .sum(axis=(1, 3), dtype=np.float64)
     )
     count = (
         np.pad(weight, to_blocks)
-        .reshape(blocks_high, pixel_size, blocks_wide, pixel_size)
+        .reshape(blocks_high, block_y, blocks_wide, block_x)
         .sum(axis=(1, 3), dtype=np.float64)
     )
     mean = total / np.maximum(count, 1.0)[..., np.newaxis]
-    expanded = np.repeat(np.repeat(mean, pixel_size, axis=0), pixel_size, axis=1)
+    expanded = np.repeat(np.repeat(mean, block_y, axis=0), block_x, axis=1)
     _write_inside_mask(
         crop, crop_region, expanded[:crop_height, :crop_width].reshape(crop.shape)
     )

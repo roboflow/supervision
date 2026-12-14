@@ -3159,15 +3159,22 @@ class BlurAnnotator(BaseAnnotator):
 
             ```
 
-            Blur everything outside the detections by blurring their complement:
+            Blur everything outside the detections by blurring their complement. The
+            box stays sharp and the striped background changes:
 
             ```pycon
+            >>> striped = np.zeros((100, 100, 3), dtype=np.uint8)
+            >>> striped[::2] = 255
             >>> outside = detections.complement(resolution_wh=(100, 100))
             >>> background_blur = sv.BlurAnnotator(kernel_size=9, use_mask=True)
-            >>> annotated_frame = background_blur.annotate(
-            ...     scene=image.copy(),
+            >>> blurred = background_blur.annotate(
+            ...     scene=striped.copy(),
             ...     detections=outside
             ... )
+            >>> bool(np.array_equal(blurred[20:80, 20:80], striped[20:80, 20:80]))
+            True
+            >>> bool(np.array_equal(blurred[:20], striped[:20]))
+            False
 
             ```
 
@@ -3905,15 +3912,21 @@ class PixelateAnnotator(BaseAnnotator):
             ```
 
             Pixelate everything outside the detections by pixelating their
-            complement:
+            complement. The box stays sharp and the striped background changes:
 
             ```pycon
+            >>> striped = np.zeros((100, 100, 3), dtype=np.uint8)
+            >>> striped[::2] = 255
             >>> outside = detections.complement(resolution_wh=(100, 100))
             >>> background_pixelate = sv.PixelateAnnotator(pixel_size=10, use_mask=True)
-            >>> annotated_frame = background_pixelate.annotate(
-            ...     scene=image.copy(),
+            >>> pixelated = background_pixelate.annotate(
+            ...     scene=striped.copy(),
             ...     detections=outside
             ... )
+            >>> bool(np.array_equal(pixelated[20:80, 20:80], striped[20:80, 20:80]))
+            True
+            >>> bool(np.array_equal(pixelated[:20], striped[:20]))
+            False
 
             ```
 
