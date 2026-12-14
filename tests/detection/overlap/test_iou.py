@@ -1052,18 +1052,21 @@ class TestMaskIouBatch:
     def test_large_masks_without_bitwise_count(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A wide mask in the second batch preserves the NumPy 1.x fallback."""
+        """At the size threshold, a wide second batch declines crops before encoding."""
         masks = np.zeros((2, 512, 512), dtype=bool)
         masks[0, :20, :10] = True
         other = masks.copy()
         other[0, -1, -1] = True
         monkeypatch.setattr(iou, "_HAS_BITWISE_COUNT", False)
+        try_compact = Mock(wraps=iou._try_compact_mask_iou)
+        monkeypatch.setattr(iou, "_try_compact_mask_iou", try_compact)
         encode = Mock(wraps=CompactMask.from_dense)
         monkeypatch.setattr(CompactMask, "from_dense", encode)
         calls = _record_packed_calls(monkeypatch)
 
         result = mask_iou_batch(masks, other)
 
+        try_compact.assert_called_once_with(masks, other, OverlapMetric.IOU)
         encode.assert_not_called()
         assert not calls
         np.testing.assert_array_equal(result, iou._mask_iou_batch_split(masks, other))
