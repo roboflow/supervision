@@ -1402,12 +1402,21 @@ class TestCompositeBandsOverBgra:
 
         np.testing.assert_array_equal(scene, expected)
 
-    def test_bands_without_masked_pixels_are_skipped(self) -> None:
-        """Only the bands and columns that hold masked pixels are composited."""
+    @pytest.mark.parametrize(
+        ("step", "expected"),
+        [
+            pytest.param(1, [(32, 10, 4), (8, 10, 4)], id="dense"),
+            pytest.param(3, [(44, 1, 4), (12, 1, 4)], id="sparse"),
+        ],
+    )
+    def test_only_masked_parts_are_composited(
+        self, step: int, expected: list[tuple[int, ...]]
+    ) -> None:
+        """Only the rows and columns, or pixels, that are masked are composited."""
         scene = np.full((100, 60, 4), 200, dtype=np.uint8)
         overlay = np.zeros((100, 60, 3), dtype=np.uint8)
         mask = np.zeros((100, 60), dtype=bool)
-        mask[40:50, 20:30] = True
+        mask[40:80:step, 20:30:step] = True
         shapes = []
 
         def record(scene: Any, overlay: Any, alpha: Any) -> Any:
@@ -1420,6 +1429,26 @@ class TestCompositeBandsOverBgra:
                 scene, overlay, mask, _opacity_alpha((1, 1), 0.5)
             )
 
-        assert shapes == [(32, 10, 4)]
+        assert shapes == expected
         assert (scene[mask] != 200).any(axis=1).all()
         assert (scene[~mask] == 200).all()
+
+    @pytest.mark.parametrize("share", [0.05, 1.0])
+    def test_pixels_sharing_memory_are_read_before_any_is_written(
+        self, share: float
+    ) -> None:
+        """A view whose rows overlap gets the result of one whole-scene composite."""
+        memory = np.random.default_rng(0).integers(0, 256, (120, 4), dtype=np.uint8)
+        expected_memory = memory.copy()
+        scene, expected = (
+            np.lib.stride_tricks.as_strided(pixels, (65, 41, 4), (4, 4, 1))
+            for pixels in (memory, expected_memory)
+        )
+        overlay = np.full((65, 41, 3), 30, dtype=np.uint8)
+        mask = np.random.default_rng(1).random((65, 41)) < share
+        alpha = _opacity_alpha((1, 1), 0.5)
+        expected[mask] = _composite_over_bgra(expected, overlay, alpha)[mask]
+
+        _composite_bands_over_bgra(scene, overlay, mask, alpha)
+
+        np.testing.assert_array_equal(memory, expected_memory)

@@ -273,12 +273,11 @@ def _composite_bands_over_bgra(
     only the columns between the first and last masked pixel are composited, or just
     the masked pixels when they cover less than
     :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of that part. Other
-    pixels are never written.
+    pixels are never written. Array subclasses and scenes whose pixels share memory
+    are composited in one go, so every pixel is read before any is written.
 
     Args:
-        scene: BGRA region of shape `(H, W, 4)`, modified in place. Its pixels must
-            not share memory, see
-            :func:`~supervision.image.ops._composites_pixel_by_pixel`.
+        scene: BGRA region of shape `(H, W, 4)`, modified in place.
         overlay: BGR pixels of shape `(H, W, 3)`.
         mask: Pixels to composite, of shape `(H, W)`.
         alpha: Opacity of `overlay` where `mask` is set, of shape `(1, 1, 1)`.
@@ -295,14 +294,24 @@ def _composite_bands_over_bgra(
 
         ```
     """
-    for start in range(0, len(scene), _COMPOSITE_BAND_ROWS):
-        rows = slice(start, start + _COMPOSITE_BAND_ROWS)
+    masked_rows = np.flatnonzero(mask.any(axis=1))
+    if masked_rows.size == 0:
+        return
+    first, stop = int(masked_rows[0]), int(masked_rows[-1]) + 1
+    # Pixels that share memory are all read before any is written.
+    is_plain = _composites_pixel_by_pixel(scene, 1.0)
+    band_rows = _COMPOSITE_BAND_ROWS if is_plain else stop - first
+    for start in range(first, stop, band_rows):
+        rows = slice(start, min(start + band_rows, stop))
         columns = np.flatnonzero(mask[rows].any(axis=0))
         if columns.size == 0:
             continue
         band = (rows, slice(int(columns[0]), int(columns[-1]) + 1))
         band_scene, band_overlay, band_mask = scene[band], overlay[band], mask[band]
-        if np.count_nonzero(band_mask) < _MASKED_COMPOSITE_COVERAGE * band_mask.size:
+        is_sparse = (
+            np.count_nonzero(band_mask) < _MASKED_COMPOSITE_COVERAGE * band_mask.size
+        )
+        if is_sparse or not is_plain:
             # The pixels form an (N, 1) image.
             band_scene[band_mask] = _composite_over_bgra(
                 band_scene[band_mask][:, None], band_overlay[band_mask][:, None], alpha
