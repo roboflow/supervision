@@ -3715,7 +3715,7 @@ class Detections:
 
         if (
             type(self) is Detections
-            and self.mask is None
+            and _has_row_mergeable_mask(self.mask)
             and type(self.metadata) is dict
             and type(self.data) is dict
             and ORIENTED_BOX_COORDINATES not in self.data
@@ -4655,18 +4655,60 @@ def _merge_obb_corners(
     return cast(npt.NDArray[np.floating], merged.astype(output_dtype))
 
 
+def _has_row_mergeable_mask(mask: npt.NDArray[np.bool_] | CompactMask | None) -> bool:
+    """Tell whether merge groups with these masks can be assembled as rows.
+
+    :func:`~supervision.detection.core._merge_box_rows` unions the masks of a
+    group into the row of its winner, which it can do for the layouts below.
+
+    Args:
+        mask: The masks of the detections, if any.
+
+    Returns:
+        `True` when there are no masks, when `mask` is a boolean array of
+        exactly the `np.ndarray` type, and when it is exactly a
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask` with
+        int32 crop shapes and offsets. For these, a union written into the
+        selected rows keeps their dtype. `False` for array subclasses, other
+        dtypes and other crop geometry dtypes.
+
+    Example:
+        ```pycon
+        >>> _has_row_mergeable_mask(np.zeros((1, 2, 2), dtype=bool))
+        True
+        >>> _has_row_mergeable_mask(np.zeros((1, 2, 2), dtype=np.uint8))
+        False
+
+        ```
+    """
+    if mask is None:
+        return True
+    if type(mask) is np.ndarray:
+        return mask.dtype == np.bool_
+    return (
+        type(mask) is CompactMask
+        and mask._crop_shapes.dtype == np.int32
+        and mask._offsets.dtype == np.int32
+    )
+
+
 def _merge_box_rows(detections: Detections, groups: list[list[int]]) -> Detections:
     """Assemble ordinary floating-point box groups with one winner selection.
 
-    The greedy box kernel puts the highest-scoring member first, including ties.
-    Preserve the original confidence rounding for area-weighted groups.
+    The greedy kernels put the highest-scoring member first, including ties.
+    Preserve the original confidence rounding for area-weighted groups. Masks
+    accepted by :func:`~supervision.detection.core._has_row_mergeable_mask` are
+    unioned per group into the winner's row, with no single-row
+    :class:`~supervision.detection.core.Detections` built on the way.
 
     Args:
-        detections: Axis-aligned boxes with finite scores and coordinates.
+        detections: Axis-aligned boxes with finite scores and coordinates,
+            with or without masks.
         groups: Non-empty lists of member indices in greedy order.
 
     Returns:
-        One row per group with the winner's data and the union of its boxes.
+        One row per group with the winner's data, the union of its boxes and
+        the union of its masks.
 
     Raises:
         ValueError: If a multi-member group has no confidence scores.
@@ -4723,6 +4765,33 @@ def _merge_box_rows(detections: Detections, groups: list[list[int]]) -> Detectio
             all_weighted = False
     if all_weighted:
         result.confidence = result.confidence.astype(np.float32, copy=False)
+    source, target = detections.mask, result.mask
+    if isinstance(source, CompactMask) and isinstance(target, CompactMask):
+        for pos, start, end in zip(merged, starts, ends):
+            members = indices[start:end]
+            # The union only reads its inputs, so the run lengths are borrowed.
+            union = _compact_mask_union(
+                [
+                    CompactMask(
+                        rles=[source._rles[int(member)] for member in members],
+                        crop_shapes=source._crop_shapes[members],
+                        offsets=source._offsets[members],
+                        image_shape=source.image_shape,
+                    )
+                ]
+            )
+            target._rles[pos] = union._rles[0]
+            target._crop_shapes[pos] = union._crop_shapes[0]
+            target._offsets[pos] = union._offsets[0]
+        # Cached crops would still describe the rows as selected.
+        target._cached_crops = None
+    elif source is not None and target is not None:
+        dense_source = cast(npt.NDArray[np.bool_], source)
+        dense_target = cast(npt.NDArray[np.bool_], target)
+        for pos, start, end in zip(merged, starts, ends):
+            # The winner's own mask is already in its row.
+            for member in indices[start + 1 : end]:
+                dense_target[pos] |= dense_source[member]
     return result
 
 
