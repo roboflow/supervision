@@ -4157,6 +4157,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<p>The centroid measurements on this page predate the use of row and column sums for dense masks. The dense path now avoids frame-sized coordinate grids.</p>
 <p>Across the 54-scenario synthetic matrix (100–400 objects, 1080p to 8192×8192, 5–50% fill, 8–600 vertex outlines), stored mask buffers are <strong>228× to 63,726× smaller</strong> (theoretical buffer bytes). Every operation above is faster in every scenario where the dense baseline ran (dense IoU and NMS are skipped above 1 GB). At 8192×8192 with 200 objects, dense masks need <strong>13.4 GB</strong> and compact masks <strong>211 KB</strong>, <code>.area</code> is up to 4,332× faster, filtering up to 13,137× and merging up to 112,345× faster. In the 54 scenarios the worst case is still 8× for <code>.area</code>, 5× for filtering, 49× for merging and 15× for IoU and NMS.</p>
 <h3 id="real-models-real-frames">Real models, real frames<a class="headerlink" href="#real-models-real-frames" title="Permanent link">&para;</a></h3>
 <!-- keep in sync: examples/compact_mask/README.md, "Sample results — inference API" table (frames, timings, peak memory, median) and "Sample results — YOLO loading" table (mask buffer, load time, peak RSS). When either changes, update the other. -->
@@ -4659,7 +4660,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 13:27:35 UTC">December 14, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 18:35:12 UTC">December 14, 2026</span>
   </span>
 
     
@@ -4687,9 +4688,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/tongwentao" class="md-author" title="@tongwentao">
+        <a href="https://github.com/iurisilvio" class="md-author" title="@iurisilvio">
           
-          <img src="https://avatars.githubusercontent.com/u/51501406?v=4&size=72" alt="tongwentao">
+          <img src="https://avatars.githubusercontent.com/u/105852?v=4&size=72" alt="iurisilvio">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4697,21 +4698,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/tongwentao" class="md-author" title="@tongwentao">
+          
+          <img src="https://avatars.githubusercontent.com/u/51501406?v=4&size=72" alt="tongwentao">
+        </a>
+      
         <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
           <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
-        </a>
-      
-        <a href="https://github.com/MTaraszewski" class="md-author" title="@MTaraszewski">
-          
-          <img src="https://avatars.githubusercontent.com/u/43919218?v=4&size=72" alt="MTaraszewski">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/how_to/use_compact_masks.md" class="md-author md-author--more">
-            +8
+            +9
           </a>
         
       
