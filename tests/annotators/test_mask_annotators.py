@@ -1017,6 +1017,24 @@ class TestBgraColorAnnotator:
         assert result is scene
         np.testing.assert_array_equal(result, expected)
 
+    @pytest.mark.parametrize("boxes", [[], [[200, 5, 220, 12]]])
+    def test_nothing_is_computed_without_visible_boxes(
+        self, boxes: list[list[int]]
+    ) -> None:
+        """An opacity that underflows raises no NumPy error when no box is drawn."""
+        scene = np.full((20, 20, 4), 100, dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array(boxes, dtype=np.float32).reshape(-1, 4),
+            class_id=np.zeros(len(boxes), dtype=int),
+        )
+
+        with np.errstate(all="raise"):
+            result = ColorAnnotator(opacity=np.float32(1e-38)).annotate(
+                scene, detections
+            )
+
+        assert (result == 100).all()
+
     def test_float64_opacity_matches_painting_the_whole_scene(self) -> None:
         """One-pixel boxes are rounded as in a composite of the whole region."""
         scene = np.full((70, 20, 4), (30, 40, 1, 6), dtype=np.uint8)
