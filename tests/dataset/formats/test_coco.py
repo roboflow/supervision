@@ -1162,6 +1162,16 @@ def test_from_coco_rejects_ambiguous_ids(
         DetectionDataset.from_coco(str(tmp_path), str(annotations_path))
 
 
+def test_coco_mapping_rejects_duplicate_category_id(tmp_path: Path) -> None:
+    """The mapping reader must reject ambiguous IDs even without loading images."""
+    path = tmp_path / "annotations.json"
+    categories = [{"id": 3, "name": "shark"}, {"id": 3, "name": "seal"}]
+    path.write_text(json.dumps({"categories": categories}), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="duplicate category ID 3"):
+        get_coco_class_index_mapping(str(path))
+
+
 class TestCocoCategoriesSharingAName:
     @staticmethod
     def _write_annotations(tmp_path: Path) -> Path:

@@ -1276,19 +1276,22 @@ class TestMaskedBlurAndPixelate:
         np.testing.assert_array_equal(result, scene)
 
     @pytest.mark.parametrize("annotator", _MASKED_ANNOTATORS)
-    @pytest.mark.parametrize("layout", ["fortran", "pillow"])
+    @pytest.mark.parametrize("layout", ["transposed", "fortran", "pillow"])
     def test_scene_layout_matches_contiguous_array(
         self,
         annotator: Callable[..., Any],
         layout: str,
         noise_scene: npt.NDArray[np.uint8],
     ) -> None:
-        """Fortran-order arrays and Pillow images give the same pixels."""
+        """Views, Fortran-order arrays and Pillow images give the same pixels."""
         scene = noise_scene
         detections = _masked_detections()
         expected = annotator().annotate(scene.copy(), detections)
 
-        if layout == "fortran":
+        if layout == "transposed":
+            view = np.ascontiguousarray(scene.transpose(1, 0, 2)).transpose(1, 0, 2)
+            result = annotator().annotate(view, detections)
+        elif layout == "fortran":
             result = annotator().annotate(np.asfortranarray(scene), detections)
         else:
             result = np.asarray(

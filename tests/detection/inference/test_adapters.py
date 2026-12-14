@@ -751,40 +751,48 @@ def _triangle_points(right: float) -> list[dict[str, float]]:
     return [{"x": 2.6, "y": 2.6}, {"x": right, "y": 2.6}, {"x": right, "y": 7.6}]
 
 
+def _rectangle_prediction(right: float) -> dict[str, Any]:
+    """Return a prediction whose box covers its sub-pixel rectangle polygon."""
+    return _pred(yx=(5.1, 5.1), size=(5.0, 5.0), points=_rectangle_points(right))
+
+
 @pytest.mark.parametrize("compact_masks", [False, True])
 @pytest.mark.parametrize(
-    ("points", "filled"),
+    ("prediction", "filled"),
     [
         pytest.param(
-            _rectangle_points(7.6), [(slice(3, 9), slice(3, 9))], id="ordinary"
+            _rectangle_prediction(7.6), [(slice(3, 9), slice(3, 9))], id="ordinary"
         ),
         pytest.param(
-            _rectangle_points(1e10), [(slice(3, 9), slice(3, 12))], id="huge-float"
+            _rectangle_prediction(1e10),
+            [(slice(3, 9), slice(3, 12))],
+            id="huge-float",
         ),
         pytest.param(
-            _rectangle_points(2**40), [(slice(3, 9), slice(3, 12))], id="huge-integer"
+            _rectangle_prediction(2**40),
+            [(slice(3, 9), slice(3, 12))],
+            id="huge-integer",
         ),
+        # The default box lies outside the triangle, so the polygon alone sets the mask.
         pytest.param(
-            _triangle_points(1e10),
+            _pred(points=_triangle_points(1e10)),
             [(3, slice(3, None)), (4, slice(8, None))],
-            id="huge-float-triangle",
+            id="huge-float-triangle-outside-box",
         ),
         pytest.param(
-            _triangle_points(2**40),
+            _pred(points=_triangle_points(2**40)),
             [(3, slice(3, None)), (4, slice(8, None))],
-            id="huge-integer-triangle",
+            id="huge-integer-triangle-outside-box",
         ),
     ],
 )
 def test_polygon_prediction_rounds_and_clips_vertices(
     compact_masks: bool,
-    points: list[dict[str, float]],
+    prediction: dict[str, Any],
     filled: list[tuple[int | slice, slice]],
 ) -> None:
     """Round sub-pixel vertices and rasterize oversized coordinates through the edge."""
-    roboflow_result = _result(
-        _pred(yx=(5.1, 5.1), size=(5.0, 5.0), points=points), img_w=12, img_h=12
-    )
+    roboflow_result = _result(prediction, img_w=12, img_h=12)
     expected_mask = np.zeros((1, 12, 12), dtype=bool)
     for rows, columns in filled:
         expected_mask[0, rows, columns] = True

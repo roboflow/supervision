@@ -408,6 +408,28 @@ class TestBoxNonMaxSuppressionBlocks:
         np.testing.assert_array_equal(result, expected)
         assert result.dtype == np.bool_
 
+    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    @pytest.mark.parametrize("class_agnostic", [False, True])
+    @pytest.mark.parametrize("threshold", [0.0, 0.5, 1.0])
+    def test_matches_dense_suppression_for_integer_scores(
+        self, metric: OverlapMetric, class_agnostic: bool, threshold: float
+    ) -> None:
+        """Match square NMS for small integer boxes, scores and class IDs."""
+        rng = np.random.default_rng(42)
+        xy = rng.integers(0, 100, size=(193, 2))
+        boxes = np.column_stack((xy, xy + rng.integers(0, 35, size=xy.shape)))
+        scores = rng.integers(0, 8, size=len(xy))
+        categories = None if class_agnostic else rng.integers(0, 3, size=len(xy))
+        order, labels = nms_module._sort_for_nms(scores, categories)
+        overlaps = box_iou_batch(boxes[order], boxes[order], metric)
+        expected = _nms_loop_from_iou_matrix(overlaps, labels, threshold)
+
+        actual = _box_non_max_suppression_from_arrays(
+            boxes, scores, categories, threshold, metric
+        )
+
+        np.testing.assert_array_equal(actual[order], expected)
+
     @pytest.mark.parametrize(
         ("count", "second_index"),
         [
@@ -1387,6 +1409,17 @@ class TestBoxNonMaxMerge:
         predictions = np.empty((0, 5), dtype=np.float32)
         result = box_non_max_merge(predictions, iou_threshold=0.5)
         assert result == []
+
+    def test_large_boxes_do_not_overflow_on_unused_diagonal(self) -> None:
+        """A large box with finite pairwise unions never needs its self-IoU."""
+        predictions = np.array(
+            [[0, 0, 1, 1, 0.9], [0, 0, 1e154, 1e154, 0.8], [2, 2, 3, 3, 0.7]]
+        )
+
+        with np.errstate(over="raise"):
+            groups = box_non_max_merge(predictions, iou_threshold=0.5)
+
+        assert groups == [[0], [1], [2]]
 
     def test_consumed_box_cannot_trigger_underflow(self) -> None:
         """A discarded box has a tiny intersection with the last box."""

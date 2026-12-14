@@ -77,20 +77,21 @@ def run_python_source(
 
 
 def peak_traced_bytes(function: Callable[[], _T]) -> tuple[_T, int]:
-    """Run a call and return its result with the peak memory it allocated, in bytes."""
-    # A tracing session started outside the test, e.g. `-X tracemalloc`, is kept.
-    was_tracing = tracemalloc.is_tracing()
-    if not was_tracing:
-        tracemalloc.start()
-    baseline, _ = tracemalloc.get_traced_memory()
-    tracemalloc.reset_peak()
+    """Run a call and return its result with the peak traced memory, in bytes.
+
+    Tracing starts just before the call, so the peak counts only blocks allocated while
+    it runs. A session started elsewhere, e.g. by `-X tracemalloc`, also counts older
+    blocks, and freeing them could hide new allocations, so the test is skipped.
+    """
+    if tracemalloc.is_tracing():
+        pytest.skip("tracemalloc is already tracing; its peak is the caller's")
+    tracemalloc.start()
     try:
         result = function()
         _, peak = tracemalloc.get_traced_memory()
     finally:
-        if not was_tracing:
-            tracemalloc.stop()
-    return result, peak - baseline
+        tracemalloc.stop()
+    return result, peak
 
 
 def run_without_opencv(
