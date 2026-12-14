@@ -56,6 +56,7 @@ from supervision.dataset.formats.yolo_pose import (
     save_yolo_pose_annotations,
 )
 from supervision.dataset.utils import (
+    _check_image_destinations,
     _validate_flip_idx,
     build_class_index_mapping,
     check_no_basename_collisions,
@@ -925,7 +926,12 @@ class DetectionDataset(BaseDataset):
                 the loaded images and annotations.
 
         Raises:
-            ValueError: If matching an XML file to an image is ambiguous.
+            ValueError: If a matching XML entry in the directory listing is
+                not a regular file or the match is ambiguous. Within a normalized
+                stem group, XML symlinks to the same file are ambiguous. Without
+                inode IDs, the loader detects shared targets only when the links
+                resolve to the same path. If listing is also denied, it rejects
+                two exact ``<stem>.xml`` matches in that group.
 
         Examples:
             ```python
@@ -2504,7 +2510,9 @@ class ClassificationDataset(BaseDataset):
         for multiple classes. It cannot detect aliases from bind mounts.
         Keep files and links unchanged during export. For file-backed images,
         an existing destination without an inode ID can only be reused if it
-        resolves to the source path.
+        resolves to the source path. This cannot detect hard links between
+        distinct in-place paths. For in-memory images, at most one existing
+        destination per device may lack an inode ID.
         Image files are copied unchanged; images held in memory are encoded to the
         format their name's extension selects.
 
@@ -2515,9 +2523,11 @@ class ClassificationDataset(BaseDataset):
 
         Raises:
             ValueError: If two class-relative output paths match ignoring case,
-                a file-backed export would overwrite another source image,
-                or an existing destination has no inode ID and resolves to a
-                different path from its source.
+                a destination is a dangling link, or two destinations have
+                the same resolved path or file identity.
+            ValueError: If a file-backed export could overwrite another source
+                or two in-memory images have existing destinations on the
+                same device without inode IDs.
             ValueError: If a class name is not a single path component or an output
                 path resolves outside `root_directory_path`.
             ValueError: If class directory IDs collide or the fallback check fails.
@@ -2525,6 +2535,7 @@ class ClassificationDataset(BaseDataset):
         """
         root_directory = Path(root_directory_path)
         resolved_root = root_directory.resolve()
+        class_directories = []
         for class_name in self.classes:
             if (
                 not class_name
@@ -2536,6 +2547,7 @@ class ClassificationDataset(BaseDataset):
                     f"Class names must be single path components, got {class_name!r}."
                 )
             resolved_class_directory = (root_directory / class_name).resolve()
+            class_directories.append(resolved_class_directory)
             if not resolved_class_directory.is_relative_to(resolved_root):
                 raise ValueError(
                     "Classification output path resolves outside the requested "
@@ -2543,6 +2555,8 @@ class ClassificationDataset(BaseDataset):
                 )
 
         output_paths = {}
+        destinations = {}
+        resolved_outputs = set()
         for image_path in self.image_paths:
             annotation = self.annotations[image_path]
             class_id = (
@@ -2550,50 +2564,33 @@ class ClassificationDataset(BaseDataset):
                 if annotation.confidence is None
                 else annotation.get_top_k(1)[0][0]
             )
-            output_paths[image_path] = os.path.join(
-                self.classes[class_id], Path(image_path).name
-            )
-
-        resolved_outputs = {}
-        for image_path, relative_path in output_paths.items():
-            resolved_output_path = (root_directory / relative_path).resolve()
-            resolved_outputs[image_path] = resolved_output_path
+            name = Path(image_path).name
+            relative_path = os.path.join(self.classes[class_id], name)
+            output_paths[image_path] = relative_path
+            # Resolve directory aliases but keep the final link visible to stat.
+            destination = class_directories[class_id] / name
+            destinations[image_path] = destination
+            resolved_output_path = destination.resolve()
             if not resolved_output_path.is_relative_to(resolved_root):
                 raise ValueError(
                     "Classification output path resolves outside the requested "
                     f"root directory: {relative_path!r}."
                 )
+            resolved_outputs.add(resolved_output_path.parts)
 
         check_no_basename_collisions(
             image_paths=self.image_paths,
             key=lambda path: output_paths[path],
             output_kind="classification image",
         )
-        # Distinct destinations can still overwrite a source before it is copied.
-        # Compare file identities so hard links and symlinks count as aliases.
-        if not self._images_in_memory and resolved_root.exists():
-            sources = set()
-            for image_path in self.image_paths:
-                source = os.stat(image_path)
-                sources.add((source.st_dev, source.st_ino))
-            for image_path, target in resolved_outputs.items():
-                try:
-                    existing = target.stat()
-                except FileNotFoundError:
-                    continue
-                # Without an inode, only an exact in-place copy is known to be safe.
-                if not existing.st_ino:
-                    if target == Path(image_path).resolve():
-                        continue
-                elif (
-                    existing.st_dev,
-                    existing.st_ino,
-                ) not in sources or target.samefile(image_path):
-                    continue
-                raise ValueError(
-                    "Export would overwrite another source image or cannot "
-                    f"verify its identity: {target}."
-                )
+        if resolved_root.exists():
+            _check_image_destinations(
+                image_paths=self.image_paths,
+                destination=destinations.__getitem__,
+                file_backed=not self._images_in_memory,
+            )
+        if len(resolved_outputs) != len(output_paths):
+            raise ValueError("Two images share the same destination.")
 
         os.makedirs(root_directory_path, exist_ok=True)
 

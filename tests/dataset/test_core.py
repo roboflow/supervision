@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock
 
 import numpy as np
@@ -1462,6 +1463,30 @@ class TestClassificationDatasetSplit:
 # ---------------------------------------------------------------------------
 
 
+def _can_create_link(*, symbolic: bool) -> bool:
+    """Check whether the temporary filesystem allows the requested link."""
+    with TemporaryDirectory() as directory:
+        target = Path(directory) / "target"
+        target.touch()
+        try:
+            link = target.parent / "link"
+            if symbolic:
+                link.symlink_to(target)
+            else:
+                link.hardlink_to(target)
+        except (NotImplementedError, OSError):
+            return False
+        return True
+
+
+_requires_hard_links = pytest.mark.skipif(
+    not _can_create_link(symbolic=False), reason="Hard links unavailable"
+)
+_requires_symlinks = pytest.mark.skipif(
+    not _can_create_link(symbolic=True), reason="File symlinks unavailable"
+)
+
+
 def _hide_inode(monkeypatch: pytest.MonkeyPatch) -> None:
     """Simulate a filesystem that cannot identify files by inode."""
     stat = Path.stat
@@ -1615,6 +1640,7 @@ class TestClassificationDatasetExportCollisions:
         assert not (tmp_path / "fresh").exists()
         assert second.read_bytes() == b"second"
 
+    @_requires_hard_links
     @pytest.mark.parametrize("zero_inode", [False, True])
     def test_rejects_destination_linked_to_another_source(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zero_inode: bool
@@ -1641,6 +1667,114 @@ class TestClassificationDatasetExportCollisions:
 
         assert second.read_bytes() == b"second"
         assert not (output / second.name).exists()
+
+    @pytest.fixture(params=["file", "memory"])
+    def export_dataset(
+        self, request: pytest.FixtureRequest, letters: ClassificationDataset
+    ) -> ClassificationDataset:
+        """Export the same two filenames from files or in-memory pixels."""
+        letters.classes = ["cats", "dogs"]
+        if request.param == "file":
+            return letters
+        return ClassificationDataset(
+            classes=letters.classes,
+            images={"upper.png": _create_image(0), "lower.png": _create_image(255)},
+            annotations={Path(p).name: a for p, a in letters.annotations.items()},
+        )
+
+    @_requires_symlinks
+    @pytest.mark.parametrize("target_name", ["upper.png", "missing.png"])
+    def test_rejects_dangling_destination(
+        self, tmp_path: Path, export_dataset: ClassificationDataset, target_name: str
+    ) -> None:
+        """Reject dangling links even when an earlier write would fill the target."""
+        cats, dogs = tmp_path / "cats", tmp_path / "dogs"
+        cats.mkdir()
+        dogs.mkdir()
+        (dogs / "lower.png").symlink_to(Path("..") / "cats" / target_name)
+
+        with pytest.raises(ValueError, match="dangling link"):
+            export_dataset.as_folder_structure(str(tmp_path))
+
+        assert not list(cats.iterdir())
+
+    @pytest.fixture(
+        params=[
+            pytest.param("symlink", marks=_requires_symlinks, id="symlink-no-inodes"),
+            pytest.param("hardlink", marks=_requires_hard_links),
+        ]
+    )
+    def linked_images(
+        self,
+        tmp_path: Path,
+        request: pytest.FixtureRequest,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> Path:
+        """Create two class entries sharing a resolved path or an inode."""
+        first, second = tmp_path / "cats" / "red.png", tmp_path / "dogs" / "blue.png"
+        first.parent.mkdir()
+        second.parent.mkdir()
+        first.write_bytes(b"previous")
+        if request.param == "symlink":
+            second.symlink_to(first)
+            _hide_inode(monkeypatch)
+        else:
+            second.hardlink_to(first)
+        return first
+
+    def test_rejects_shared_in_place_destinations(
+        self, tmp_path: Path, linked_images: Path
+    ) -> None:
+        """In-place aliases share one output even when both copies are no-ops."""
+        dataset = ClassificationDataset.from_folder_structure(str(tmp_path))
+
+        with pytest.raises(ValueError, match="same destination"):
+            dataset.as_folder_structure(str(tmp_path))
+
+        assert linked_images.read_bytes() == b"previous"
+
+    @_requires_hard_links
+    def test_rejects_linked_destinations_across_classes(
+        self, tmp_path: Path, export_dataset: ClassificationDataset
+    ) -> None:
+        """Two images must not overwrite one shared destination file."""
+        target = tmp_path / "existing.png"
+        target.write_bytes(b"previous")
+        cats, dogs = tmp_path / "cats", tmp_path / "dogs"
+        cats.mkdir()
+        dogs.mkdir()
+        (cats / "upper.png").hardlink_to(target)
+        (dogs / "lower.png").hardlink_to(target)
+
+        with pytest.raises(ValueError, match="same destination"):
+            export_dataset.as_folder_structure(str(tmp_path))
+
+        assert target.read_bytes() == b"previous"
+
+    def test_rejects_case_distinct_destination_without_inode(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Case-folding path equality cannot prove an exact in-place export."""
+        source = tmp_path / "cats" / "frame.png"
+        target = tmp_path / "CATS" / "frame.png"
+        source.parent.mkdir()
+        source.write_bytes(b"source")
+        target.parent.mkdir(exist_ok=True)
+        target.touch()
+        dataset = ClassificationDataset(
+            classes=["CATS"],
+            images=[str(source)],
+            annotations={str(source): Classifications(class_id=np.array([0]))},
+        )
+        _hide_inode(monkeypatch)
+        # Model a case-sensitive directory with Windows path equality.
+        monkeypatch.setattr(Path, "resolve", Path.absolute)
+        monkeypatch.setattr(
+            Path, "__eq__", lambda a, b: str(a).casefold() == str(b).casefold()
+        )
+
+        with pytest.raises(ValueError, match="source image"):
+            dataset.as_folder_structure(str(tmp_path))
 
     @pytest.mark.parametrize("second_name", ["image.png", "IMAGE.png"])
     @pytest.mark.parametrize("with_confidence", [False, True])

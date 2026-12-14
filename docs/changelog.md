@@ -75,13 +75,19 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing if a file-backed export would overwrite another source image or if an existing destination lacks an inode ID and resolves to a different path from its source. ([#3264](https://github.com/roboflow/supervision/pull/3264))
 
-- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing images if it detects colliding class directories. This prevents labels such as `A` and `a` from merging on case-insensitive filesystems, even when the image names differ. ([#3293](https://github.com/roboflow/supervision/pull/3293))
+- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing images if it detects colliding class directories. This prevents labels such as `A` and `a` from merging on case-insensitive filesystems, even when the image names differ. Exact duplicates in `classes`, such as `["cat", "cat"]`, now raise the same error on every filesystem instead of producing one folder. ([#3293](https://github.com/roboflow/supervision/pull/3293))
 
 - **Detections**: `sv.polygon_to_mask`, `sv.Detections.from_inference` and `sv.Detections.from_sam3` now clip polygon coordinates to the signed 32-bit range. Previously a coordinate beyond it could give a wrong mask, or raise `OverflowError` in `from_sam3`. Non-finite vertices in `sv.polygon_to_mask` are deprecated in `0.34.0` and will raise `ValueError` in `0.37.0`. ([#3228](https://github.com/roboflow/supervision/pull/3228))
 
 - **Detections**: Starting in `0.34.0`, `CompactMask` warns when a boolean row mask of the wrong length still selects rows, and will raise `IndexError` in `0.37.0`. Indexing `Detections` or `CompactMask` with a Python boolean, or `KeyPoints` rows with a boolean scalar or zero-dimensional boolean array, is deprecated in `0.34.0` and will raise `TypeError` in `0.37.0`. Use integer row indices or a one-dimensional mask with one boolean per row. ([#3221](https://github.com/roboflow/supervision/pull/3221))
 
 - **Datasets and metrics**: When the annotation directory can be listed, `sv.DetectionDataset.from_pascal_voc` matches a unique XML file across case and Unicode normalization differences. Without listing permission it only tries `<stem>.xml` directly. In either case, images with the same normalized stem stay unlabelled if no XML is found for the group. If a match exists but the group contains multiple images or XML files, each image needs a distinct exact `<stem>.xml` match or the loader raises `ValueError`. ([#3256](https://github.com/roboflow/supervision/pull/3256))
+
+- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` rejects dangling links and duplicate resolved destinations for file-backed and in-memory images. With inode IDs, it also detects shared files through hard links. On filesystems without inode IDs, file-backed exports from `sv.ClassificationDataset`, `sv.DetectionDataset` and `sv.KeyPointsDataset` accept an existing destination only when it matches the resolved source path exactly, including case. In-memory exports cannot reuse two destinations on the same device without inode IDs. ([#3298](https://github.com/roboflow/supervision/pull/3298))
+
+- **Datasets and metrics**: `sv.DetectionDataset.from_pascal_voc` raises `ValueError` if a matching `.xml` entry in a directory listing is not a regular file. It also rejects symlinks that give images with the same normalized stem a shared annotation file. Without inode IDs, it detects shared targets only when the symlinks resolve to the same path. ([#3298](https://github.com/roboflow/supervision/pull/3298))
+
+- **Annotators**: `sv.DepthMap.value_at` again accepts zero-dimensional NumPy arrays as coordinates, including object arrays holding NumPy integers or floats, when `resolution_wh` is set. ([#3298](https://github.com/roboflow/supervision/pull/3298))
 
 ## Releases
 
