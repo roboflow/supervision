@@ -1366,3 +1366,41 @@ def test_color_for_canvas_matches_canvas_channels(
     result = _color_for_canvas((10, 20, 30), canvas)
 
     assert result == expected
+
+
+class TestOverlayImageOpaque:
+    """Verify pasting overlays whose alpha is 255 everywhere onto BGRA scenes."""
+
+    @pytest.mark.parametrize(
+        "anchor",
+        [pytest.param((3, 2), id="inside"), pytest.param((-2, 7), id="clipped")],
+    )
+    def test_matches_blending(self, anchor: tuple[int, int]) -> None:
+        """An opaque overlay gives the pixels that blending it gives."""
+        rng = np.random.default_rng(0)
+        scene = rng.integers(0, 256, (12, 14, 4), dtype=np.uint8)
+        overlay = rng.integers(0, 256, (8, 9, 4), dtype=np.uint8)
+        overlay[..., 3] = 255
+        blended = scene.copy()
+        # One translucent pixel, clipped or not, sends the overlay through blending.
+        translucent = overlay.copy()
+        translucent[0, 8, 3] = 254
+        _overlay_image(blended, translucent, anchor)
+        y, x = anchor[1], anchor[0] + 8
+        blended[y, x] = overlay[0, 8]
+
+        result = _overlay_image(scene, overlay, anchor)
+
+        assert result is scene
+        np.testing.assert_array_equal(result, blended)
+
+    def test_float_overlay_is_rounded(self) -> None:
+        """A float overlay is rounded by the blend, not truncated by a plain copy."""
+        scene = np.zeros((2, 2, 4), dtype=np.uint8)
+        overlay = np.full((2, 2, 4), 10.7, dtype=np.float32)
+        overlay[..., 3] = 255
+
+        result = _overlay_image(scene, cast(Any, overlay), (0, 0))
+
+        np.testing.assert_array_equal(result[..., :3], 11)
+        np.testing.assert_array_equal(result[..., 3], 255)

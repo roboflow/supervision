@@ -1,5 +1,6 @@
 """Tests for overlay, effect, crop, icon and comparison annotators."""
 
+import tracemalloc
 import warnings
 from collections.abc import Callable
 from functools import partial
@@ -543,6 +544,57 @@ class TestCropAnnotator:
             f"got {np.unique(interior).tolist()!r}. "
             "Regression: source_scene must be scene.copy(), not an alias."
         )
+
+    @pytest.mark.parametrize(
+        "size", [pytest.param(20, id="small-crops"), pytest.param(50, id="large-crops")]
+    )
+    @pytest.mark.parametrize("channels", [3, 4])
+    def test_every_crop_matches_the_original_scene(
+        self, size: int, channels: int
+    ) -> None:
+        """Each crop shows the scene before any crop was pasted, however large."""
+        rng = np.random.default_rng(0)
+        scene = rng.integers(0, 256, (80, 80, channels), dtype=np.uint8)
+        # The first crop is pasted over the second box and the second beside it.
+        detections = _create_detections(
+            xyxy=[[0, 0, size, size], [5, size - 5, size + 5, 2 * size - 5]],
+            class_id=[0, 1],
+        )
+        annotator = CropAnnotator(
+            position=Position.BOTTOM_CENTER, scale_factor=1.0, border_thickness=1
+        )
+        pasted: list[npt.NDArray[np.uint8]] = []
+
+        def record(image: Any, overlay: Any, anchor: tuple[int, int]) -> Any:
+            pasted.append(overlay.copy())
+            image[:] = 7
+            return image
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(annotators_core, "_overlay_image", record)
+            annotator.annotate(scene=scene.copy(), detections=detections)
+
+        assert len(pasted) == 2
+        np.testing.assert_array_equal(pasted[0], scene[:size, :size])
+        np.testing.assert_array_equal(
+            pasted[1], scene[size - 5 : 2 * size - 5, 5 : size + 5]
+        )
+
+    def test_small_crops_do_not_copy_the_scene(self) -> None:
+        """Pasting a small crop needs far less memory than a copy of the scene."""
+        scene = np.zeros((1000, 1000, 3), dtype=np.uint8)
+        detections = _create_detections(xyxy=[[500, 500, 520, 520]], class_id=[0])
+        annotator = CropAnnotator()
+        annotator.annotate(scene=scene, detections=detections)
+
+        tracemalloc.start()
+        try:
+            annotator.annotate(scene=scene, detections=detections)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+        assert peak < scene.nbytes / 10
 
     def test_bgra_scene_matches_color_scene(self) -> None:
         """A BGRA scene gets the BGR crops and keeps its alpha under the crop.
