@@ -1,8 +1,8 @@
-import os
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock
 
 import numpy as np
@@ -15,11 +15,13 @@ from supervision import (
     Classifications,
     DetectionDataset,
     Detections,
+    KeyPoints,
     KeyPointsDataset,
     _cv2,
 )
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.utils.internal import SupervisionWarnings
+from tests.dataset.conftest import report_zero_inodes
 from tests.helpers import _create_detections, create_yolo_dataset
 
 
@@ -994,6 +996,127 @@ class TestDatasetEqualityContracts:
         assert dataset != build(changed_images)
 
 
+class TestImageExportAliases:
+    """Check all image destinations before copying any of the files."""
+
+    @pytest.fixture
+    def images(self, tmp_path: Path) -> list[Path]:
+        """Use distinct images so a destructive copy changes the file contents."""
+        paths = [tmp_path / f"{color}.png" for color in ("red", "green", "blue")]
+        for path in paths:
+            Image.new("RGB", (8, 8), path.stem).save(path)
+        return paths
+
+    @pytest.fixture
+    def dataset(self, images: list[Path]) -> DetectionDataset:
+        """Build a file-backed dataset with one entry per source."""
+        paths = [str(path) for path in images]
+        return DetectionDataset(
+            classes=["cat"],
+            images=paths,
+            annotations={path: Detections.empty() for path in paths},
+        )
+
+    @pytest.mark.usefixtures("inodes_hidden")
+    def test_protects_later_source(
+        self, images: list[Path], dataset: DetectionDataset
+    ) -> None:
+        """A later hard link to another source must stop even the first copy."""
+        first, second, third = images
+        output = first.parent / "export"
+        output.mkdir()
+        (output / second.name).hardlink_to(third)
+        original = [path.read_bytes() for path in images]
+
+        with pytest.raises(ValueError, match="source image"):
+            dataset.as_coco(images_directory_path=str(output))
+
+        assert not (output / first.name).exists()
+        assert [path.read_bytes() for path in images] == original
+
+    def test_rejects_linked_outputs(self, images: list[Path]) -> None:
+        """Two pose images cannot be copied onto the same destination file."""
+        first, second, third = images
+        output = first.parent / "export"
+        output.mkdir()
+        target = output / second.name
+        target.write_bytes(b"previous")
+        (output / third.name).hardlink_to(target)
+        paths = [str(path) for path in images]
+        dataset = KeyPointsDataset(
+            classes=["cat"],
+            images=paths,
+            annotations={path: KeyPoints.empty() for path in paths},
+            keypoint_count=1,
+        )
+
+        with pytest.raises(ValueError, match="same destination"):
+            dataset.as_yolo(images_directory_path=str(output))
+
+        assert not (output / first.name).exists()
+        assert target.read_bytes() == b"previous"
+
+    @pytest.mark.parametrize(
+        "method", ["as_yolo", "as_coco", "as_labelme", "as_createml", "as_pascal_voc"]
+    )
+    def test_allows_self_link_and_regular_overwrite(
+        self, images: list[Path], dataset: DetectionDataset, method: str
+    ) -> None:
+        """A link to its own source and an unrelated stale file are both safe."""
+        first, second, _ = images
+        output = first.parent / "export"
+        output.mkdir()
+        (output / first.name).hardlink_to(first)
+        (output / second.name).write_bytes(b"previous")
+
+        getattr(dataset, method)(images_directory_path=str(output))
+
+        assert (output / first.name).samefile(first)
+        for path in images:
+            assert (output / path.name).read_bytes() == path.read_bytes()
+
+    @pytest.mark.usefixtures("hide_path_inodes")
+    def test_allows_in_place_without_inode(
+        self, images: list[Path], dataset: DetectionDataset
+    ) -> None:
+        """An exact in-place export needs no file IDs."""
+        original = [path.read_bytes() for path in images]
+
+        dataset.as_yolo(images_directory_path=str(images[0].parent))
+
+        assert [path.read_bytes() for path in images] == original
+
+    def test_rejects_non_directory_output(
+        self, images: list[Path], dataset: DetectionDataset
+    ) -> None:
+        """A regular file in place of the output folder is not a dangling link."""
+        original = images[0].read_bytes()
+
+        with pytest.raises(OSError, match=r"red\.png"):
+            dataset.as_yolo(images_directory_path=str(images[0]))
+
+        assert images[0].read_bytes() == original
+
+    @pytest.mark.parametrize("link_target", ["red.png", "file/child.png"])
+    def test_rejects_dangling_link(
+        self, images: list[Path], dataset: DetectionDataset, link_target: str
+    ) -> None:
+        """A link to a not-yet-created output can redirect another image there."""
+        first, second, _ = images
+        output = first.parent / "export"
+        output.mkdir()
+        (output / "file").touch()
+        try:
+            (output / second.name).symlink_to(link_target)
+        except OSError:
+            pytest.skip("Cannot create symlinks on this filesystem")
+
+        with pytest.raises(ValueError, match="dangling link"):
+            dataset.as_yolo(images_directory_path=str(output))
+
+        assert not (output / first.name).exists()
+
+
 class TestDetectionDatasetExportValidation:
     """Detection exports reject invalid annotations and colliding paths up front."""
 
@@ -1331,19 +1454,97 @@ class TestClassificationDatasetSplit:
 # ---------------------------------------------------------------------------
 
 
-def _hide_inode(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Simulate a filesystem that cannot identify files by inode."""
-    stat = Path.stat
+def _can_create_link(*, symbolic: bool) -> bool:
+    """Check whether the temporary filesystem allows the requested link."""
+    with TemporaryDirectory() as directory:
+        target = Path(directory) / "target"
+        target.touch()
+        try:
+            link = target.parent / "link"
+            if symbolic:
+                link.symlink_to(target)
+            else:
+                link.hardlink_to(target)
+        except (NotImplementedError, OSError):
+            return False
+        return True
 
-    def no_inode(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
-        info = stat(path, follow_symlinks=follow_symlinks)
-        return os.stat_result((info.st_mode, 0, *info[2:]))
 
-    monkeypatch.setattr(Path, "stat", no_inode)
+_requires_hard_links = pytest.mark.skipif(
+    not _can_create_link(symbolic=False), reason="Hard links unavailable"
+)
+_requires_symlinks = pytest.mark.skipif(
+    not _can_create_link(symbolic=True), reason="File symlinks unavailable"
+)
 
 
 class TestClassificationDatasetExportCollisions:
     """Folder exports must not overwrite images assigned to the same class."""
+
+    @pytest.fixture
+    def letters(self, tmp_path: Path) -> ClassificationDataset:
+        """Different filenames let a merged class go unnoticed by file checks."""
+        paths = [tmp_path / "upper.png", tmp_path / "lower.png"]
+        for path, color in zip(paths, ["red", "blue"]):
+            Image.new("RGB", (8, 8), color).save(path)
+        return ClassificationDataset(
+            classes=["A", "a"],
+            images=[str(path) for path in paths],
+            annotations={
+                str(path): Classifications(class_id=np.array([i]))
+                for i, path in enumerate(paths)
+            },
+        )
+
+    @pytest.mark.usefixtures("inodes_hidden")
+    def test_rejects_case_alias(
+        self, tmp_path: Path, letters: ClassificationDataset
+    ) -> None:
+        """A case-insensitive destination would merge the two letters."""
+        output = tmp_path / "export"
+        (tmp_path / "probe").mkdir()
+        if not (tmp_path / "PROBE").exists():
+            pytest.skip("Case-sensitive filesystem")
+
+        with pytest.raises(ValueError, match="class director"):
+            letters.as_folder_structure(str(output))
+
+        assert not list(output.rglob("*.png"))
+
+    @pytest.mark.usefixtures("inodes_hidden")
+    def test_preserves_distinct_directories(
+        self, tmp_path: Path, letters: ClassificationDataset
+    ) -> None:
+        """Keep case-distinct labels on filesystems that support them."""
+        output = tmp_path / "export"
+        (tmp_path / "probe").mkdir()
+        if (tmp_path / "PROBE").exists():
+            letters.classes = ["A", "B"]
+
+        letters.as_folder_structure(str(output))
+
+        assert (output / "A" / "upper.png").is_file()
+        assert (output / letters.classes[1] / "lower.png").is_file()
+        assert not (output / "A" / "lower.png").exists()
+
+    @pytest.mark.usefixtures("inodes_hidden")
+    def test_rejects_linked_class_directories(
+        self, tmp_path: Path, letters: ClassificationDataset
+    ) -> None:
+        """Reading linked class folders back would label both files twice."""
+        output = tmp_path / "export"
+        (output / "A").mkdir(parents=True)
+        if (output / "a").exists():
+            letters.classes = ["A", "B"]
+        try:
+            (output / letters.classes[1]).symlink_to("A", target_is_directory=True)
+        except OSError:
+            pytest.skip("Directory symlinks unavailable")
+
+        with pytest.raises(ValueError, match="class director"):
+            letters.as_folder_structure(str(output))
+
+        assert not list((output / "A").iterdir())
 
     @pytest.mark.parametrize("destination", ["cats", "birds"])
     @pytest.mark.parametrize("nested", [False, True])
@@ -1401,10 +1602,9 @@ class TestClassificationDatasetExportCollisions:
         assert not (tmp_path / "fresh").exists()
         assert second.read_bytes() == b"second"
 
-    @pytest.mark.parametrize("zero_inode", [False, True])
-    def test_rejects_destination_linked_to_another_source(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zero_inode: bool
-    ) -> None:
+    @_requires_hard_links
+    @pytest.mark.usefixtures("inodes_hidden")
+    def test_rejects_destination_linked_to_another_source(self, tmp_path: Path) -> None:
         """An existing hard link must not let the export truncate a source file."""
         first, second = tmp_path / "a.jpg", tmp_path / "b.jpg"
         first.write_bytes(b"first")
@@ -1412,8 +1612,6 @@ class TestClassificationDatasetExportCollisions:
         output = tmp_path / "cats"
         output.mkdir()
         (output / first.name).hardlink_to(second)
-        if zero_inode:
-            _hide_inode(monkeypatch)
 
         paths = [str(first), str(second)]
         dataset = ClassificationDataset(
@@ -1427,6 +1625,114 @@ class TestClassificationDatasetExportCollisions:
 
         assert second.read_bytes() == b"second"
         assert not (output / second.name).exists()
+
+    @pytest.fixture(params=["file", "memory"])
+    def export_dataset(
+        self, request: pytest.FixtureRequest, letters: ClassificationDataset
+    ) -> ClassificationDataset:
+        """Export the same two filenames from files or in-memory pixels."""
+        letters.classes = ["cats", "dogs"]
+        if request.param == "file":
+            return letters
+        return ClassificationDataset(
+            classes=letters.classes,
+            images={"upper.png": _create_image(0), "lower.png": _create_image(255)},
+            annotations={Path(p).name: a for p, a in letters.annotations.items()},
+        )
+
+    @_requires_symlinks
+    @pytest.mark.parametrize("target_name", ["upper.png", "missing.png"])
+    def test_rejects_dangling_destination(
+        self, tmp_path: Path, export_dataset: ClassificationDataset, target_name: str
+    ) -> None:
+        """Reject dangling links even when an earlier write would fill the target."""
+        cats, dogs = tmp_path / "cats", tmp_path / "dogs"
+        cats.mkdir()
+        dogs.mkdir()
+        (dogs / "lower.png").symlink_to(Path("..") / "cats" / target_name)
+
+        with pytest.raises(ValueError, match="dangling link"):
+            export_dataset.as_folder_structure(str(tmp_path))
+
+        assert not list(cats.iterdir())
+
+    @pytest.fixture(
+        params=[
+            pytest.param("symlink", marks=_requires_symlinks, id="symlink-no-inodes"),
+            pytest.param("hardlink", marks=_requires_hard_links),
+        ]
+    )
+    def linked_images(
+        self,
+        tmp_path: Path,
+        request: pytest.FixtureRequest,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> Path:
+        """Create two class entries sharing a resolved path or an inode."""
+        first, second = tmp_path / "cats" / "red.png", tmp_path / "dogs" / "blue.png"
+        first.parent.mkdir()
+        second.parent.mkdir()
+        first.write_bytes(b"previous")
+        if request.param == "symlink":
+            second.symlink_to(first)
+            report_zero_inodes(monkeypatch)
+        else:
+            second.hardlink_to(first)
+        return first
+
+    def test_rejects_shared_in_place_destinations(
+        self, tmp_path: Path, linked_images: Path
+    ) -> None:
+        """In-place aliases share one output even when both copies are no-ops."""
+        dataset = ClassificationDataset.from_folder_structure(str(tmp_path))
+
+        with pytest.raises(ValueError, match="same destination"):
+            dataset.as_folder_structure(str(tmp_path))
+
+        assert linked_images.read_bytes() == b"previous"
+
+    @_requires_hard_links
+    def test_rejects_linked_destinations_across_classes(
+        self, tmp_path: Path, export_dataset: ClassificationDataset
+    ) -> None:
+        """Two images must not overwrite one shared destination file."""
+        target = tmp_path / "existing.png"
+        target.write_bytes(b"previous")
+        cats, dogs = tmp_path / "cats", tmp_path / "dogs"
+        cats.mkdir()
+        dogs.mkdir()
+        (cats / "upper.png").hardlink_to(target)
+        (dogs / "lower.png").hardlink_to(target)
+
+        with pytest.raises(ValueError, match="same destination"):
+            export_dataset.as_folder_structure(str(tmp_path))
+
+        assert target.read_bytes() == b"previous"
+
+    def test_rejects_case_distinct_destination_without_inode(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Case-folding path equality cannot prove an exact in-place export."""
+        source = tmp_path / "cats" / "frame.png"
+        target = tmp_path / "CATS" / "frame.png"
+        source.parent.mkdir()
+        source.write_bytes(b"source")
+        target.parent.mkdir(exist_ok=True)
+        target.touch()
+        dataset = ClassificationDataset(
+            classes=["CATS"],
+            images=[str(source)],
+            annotations={str(source): Classifications(class_id=np.array([0]))},
+        )
+        report_zero_inodes(monkeypatch)
+        # Model a case-sensitive directory with Windows path equality.
+        monkeypatch.setattr(Path, "resolve", Path.absolute)
+        monkeypatch.setattr(
+            Path, "__eq__", lambda a, b: str(a).casefold() == str(b).casefold()
+        )
+
+        with pytest.raises(ValueError, match="source image"):
+            dataset.as_folder_structure(str(tmp_path))
 
     @pytest.mark.parametrize("second_name", ["image.png", "IMAGE.png"])
     @pytest.mark.parametrize("with_confidence", [False, True])
@@ -1677,10 +1983,8 @@ class TestClassificationDatasetFolderRoundTrip:
         exported_path = tmp_path / "export" / "cats" / file_name
         assert exported_path.read_bytes() == source_path.read_bytes()
 
-    @pytest.mark.parametrize("zero_inode", [False, True])
-    def test_export_into_source_folder_keeps_image_files(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zero_inode: bool
-    ) -> None:
+    @pytest.mark.usefixtures("inodes_hidden")
+    def test_export_into_source_folder_keeps_image_files(self, tmp_path: Path) -> None:
         """Exporting into the folder the dataset was loaded from leaves files intact."""
         image_path = tmp_path / "cats" / "photo.jpg"
         image_path.parent.mkdir(parents=True)
@@ -1689,8 +1993,6 @@ class TestClassificationDatasetFolderRoundTrip:
         Image.fromarray(pixels).save(image_path)
         original_bytes = image_path.read_bytes()
         dataset = ClassificationDataset.from_folder_structure(str(tmp_path))
-        if zero_inode:
-            _hide_inode(monkeypatch)
 
         dataset.as_folder_structure(str(tmp_path))
 

@@ -32,7 +32,7 @@ from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import xyxy_to_mask, xyxy_to_polygons
 from supervision.draw.color import Color
 from supervision.geometry.core import Position
-from tests.helpers import _create_detections, run_without_opencv
+from tests.helpers import _create_detections, peak_traced_bytes, run_without_opencv
 
 
 @pytest.fixture
@@ -969,6 +969,351 @@ class TestSingleChannelOverlayAnnotators:
 
         assert result.shape == scene_shape
         np.testing.assert_array_equal(result.reshape(48, 48), expected)
+
+
+def _masked_detections(compact: bool = False) -> Detections:
+    """Return one detection whose mask has a hole and does not fill its box."""
+    mask = np.zeros((1, 40, 60), dtype=bool)
+    mask[0, 5:30, 8:40] = True
+    mask[0, 12:18, 14:20] = False
+    xyxy = np.array([[8, 5, 40, 30]], dtype=np.float32)
+    if compact:
+        return Detections(xyxy=xyxy, mask=CompactMask.from_dense(mask, xyxy, (40, 60)))
+    return Detections(xyxy=xyxy, mask=mask)
+
+
+def _blur_and_pixelate(kernel_size: int, pixel_size: int, **kwargs: Any) -> list[Any]:
+    """Return the blur and pixelate annotator factories as parametrize cases."""
+    return [
+        pytest.param(
+            partial(BlurAnnotator, kernel_size=kernel_size, **kwargs), id="blur"
+        ),
+        pytest.param(
+            partial(PixelateAnnotator, pixel_size=pixel_size, **kwargs), id="pixelate"
+        ),
+    ]
+
+
+_MASKED_ANNOTATORS = [
+    *_blur_and_pixelate(kernel_size=5, pixel_size=6, use_mask=True),
+    pytest.param(
+        partial(BlurAnnotator, kernel_size=4, use_mask=True), id="blur-even-kernel"
+    ),
+]
+
+
+class TestMaskedBlurAndPixelate:
+    """`use_mask=True` on the blur and pixelate annotators.
+
+    See :class:`~supervision.annotators.core.BlurAnnotator` and
+    :class:`~supervision.annotators.core.PixelateAnnotator`.
+    """
+
+    @pytest.fixture
+    def noise_scene(self) -> npt.NDArray[np.uint8]:
+        """Return a seeded random BGR scene as large as `_masked_detections` expects."""
+        return np.random.default_rng(0).integers(0, 256, (40, 60, 3), dtype=np.uint8)
+
+    @pytest.mark.parametrize(
+        ("annotator_class", "size_name"),
+        [
+            pytest.param(BlurAnnotator, "kernel_size", id="blur"),
+            pytest.param(PixelateAnnotator, "pixel_size", id="pixelate"),
+        ],
+    )
+    def test_size_is_required_with_use_mask(
+        self, annotator_class: type[Any], size_name: str
+    ) -> None:
+        """A mask has no box to derive the dynamic size from."""
+        with pytest.raises(ValueError, match=f"{size_name} is required"):
+            annotator_class(use_mask=True)
+
+    @pytest.mark.parametrize("annotator", _blur_and_pixelate(5, 6))
+    def test_default_ignores_mask(
+        self, annotator: Callable[..., Any], noise_scene: npt.NDArray[np.uint8]
+    ) -> None:
+        """Without `use_mask` a detection with a mask is processed by box, as before."""
+        scene = noise_scene
+        detections = _masked_detections()
+        box_only = Detections(xyxy=detections.xyxy)
+
+        result = annotator().annotate(scene.copy(), detections)
+
+        np.testing.assert_array_equal(
+            result, annotator().annotate(scene.copy(), box_only)
+        )
+
+    @pytest.mark.parametrize("annotator", _MASKED_ANNOTATORS)
+    def test_missing_mask_falls_back_to_box(
+        self, annotator: Callable[..., Any], noise_scene: npt.NDArray[np.uint8]
+    ) -> None:
+        """Detections without a mask are processed by box."""
+        scene = noise_scene
+        detections = Detections(xyxy=np.array([[8, 5, 40, 30]], dtype=np.float32))
+        box_annotator = type(annotator())(
+            **{
+                name: value
+                for name, value in vars(annotator()).items()
+                if name != "use_mask"
+            }
+        )
+
+        result = annotator().annotate(scene.copy(), detections)
+
+        np.testing.assert_array_equal(
+            result, box_annotator.annotate(scene.copy(), detections)
+        )
+
+    @pytest.mark.parametrize("annotator", _MASKED_ANNOTATORS)
+    @pytest.mark.parametrize(
+        "compact",
+        [pytest.param(False, id="dense"), pytest.param(True, id="compact")],
+    )
+    @pytest.mark.parametrize(
+        "scene_shape",
+        [
+            pytest.param((40, 60, 3), id="bgr"),
+            pytest.param((40, 60, 4), id="bgra"),
+            pytest.param((40, 60), id="gray"),
+            pytest.param((40, 60, 1), id="gray-channel-axis"),
+        ],
+    )
+    def test_only_mask_pixels_change_and_use_only_mask_pixels(
+        self,
+        annotator: Callable[..., Any],
+        compact: bool,
+        scene_shape: tuple[int, ...],
+    ) -> None:
+        """Pixels outside the mask stay and never influence the pixels inside it."""
+        rng = np.random.default_rng(0)
+        scene = rng.integers(0, 256, scene_shape, dtype=np.uint8)
+        detections = _masked_detections(compact)
+        inside = np.asarray(detections.mask)[0]
+        other_outside = scene.copy()
+        other_outside[~inside] = rng.integers(
+            0, 256, other_outside[~inside].shape, dtype=np.uint8
+        )
+
+        result = annotator().annotate(scene.copy(), detections)
+        result_other = annotator().annotate(other_outside, detections)
+
+        np.testing.assert_array_equal(result[~inside], scene[~inside])
+        np.testing.assert_array_equal(result[inside], result_other[inside])
+        assert not np.array_equal(result[inside], scene[inside])
+
+    @pytest.mark.parametrize("annotator", _MASKED_ANNOTATORS)
+    def test_flat_region_keeps_its_value_next_to_bright_background(
+        self, annotator: Callable[..., Any]
+    ) -> None:
+        """A mean of only mask pixels leaves a flat region flat, with no halo."""
+        scene = np.full((40, 60, 3), 255, dtype=np.uint8)
+        detections = _masked_detections()
+        inside = np.asarray(detections.mask)[0]
+        scene[inside] = 100
+
+        result = annotator().annotate(scene.copy(), detections)
+
+        np.testing.assert_array_equal(result, scene)
+
+    @pytest.mark.parametrize(
+        "annotator", _blur_and_pixelate(10_000, 10_000, use_mask=True)
+    )
+    def test_size_far_beyond_mask_averages_whole_mask_in_bounded_memory(
+        self, annotator: Callable[..., Any], noise_scene: npt.NDArray[np.uint8]
+    ) -> None:
+        """A window or block larger than the mask holds the whole mask, at no extra
+        cost."""
+        scene = noise_scene
+        detections = _masked_detections()
+        inside = np.asarray(detections.mask)[0]
+        expected = np.rint(scene[inside].mean(axis=0)).astype(np.uint8)
+
+        result, peak = peak_traced_bytes(
+            lambda: annotator().annotate(scene.copy(), detections)
+        )
+
+        assert peak < 5_000_000
+        np.testing.assert_array_equal(
+            result[inside], np.tile(expected, (inside.sum(), 1))
+        )
+        np.testing.assert_array_equal(result[~inside], scene[~inside])
+
+    @pytest.mark.parametrize(
+        ("annotator", "scene", "region", "xyxy", "expected"),
+        [
+            pytest.param(
+                partial(BlurAnnotator, kernel_size=2, use_mask=True),
+                [[10, 20, 30, 40, 50]],
+                [[True, True, True, False, True]],
+                [0, 0, 5, 1],
+                [[10, 15, 25, 40, 50]],
+                id="blur-even-kernel-looks-back",
+            ),
+            pytest.param(
+                partial(PixelateAnnotator, pixel_size=2, use_mask=True),
+                [[0, 10, 30, 50]],
+                [[False, True, True, True]],
+                [0, 0, 4, 1],
+                [[0, 10, 40, 40]],
+                id="pixelate-grid-anchored-at-scene-corner",
+            ),
+            pytest.param(
+                partial(PixelateAnnotator, pixel_size=2, use_mask=True),
+                [[10, 30, 100, 200], [50, 70, 0, 255]],
+                [[True, True, True, False], [True, False, True, False]],
+                [0, 0, 4, 2],
+                [[30, 30, 50, 200], [30, 70, 50, 255]],
+                id="pixelate-block-means-mask-pixels",
+            ),
+            pytest.param(
+                partial(BlurAnnotator, kernel_size=3, use_mask=True),
+                [
+                    [10, 20, 30, 40, 50],
+                    [60, 70, 250, 90, 100],
+                    [110, 120, 130, 140, 150],
+                ],
+                [
+                    [True, True, True, True, False],
+                    [True, True, False, True, False],
+                    [True, True, True, True, False],
+                ],
+                [0, 0, 4, 3],
+                [
+                    [40, 38, 50, 53, 50],
+                    [65, 69, 250, 86, 100],
+                    [90, 98, 110, 120, 150],
+                ],
+                id="blur-window-means-mask-pixels",
+            ),
+        ],
+    )
+    def test_pinned_values_on_small_scenes(
+        self,
+        annotator: Callable[..., Any],
+        scene: list[list[int]],
+        region: list[list[bool]],
+        xyxy: list[int],
+        expected: list[list[int]],
+    ) -> None:
+        """Small scenes pin the window offset, the block grid and mask-only means."""
+        pixels = np.array(scene, dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([xyxy], dtype=np.float32), mask=np.array([region])
+        )
+
+        result = annotator().annotate(pixels.copy(), detections)
+
+        assert result.tolist() == expected
+
+    def test_bgra_alpha_is_filtered_like_a_color_channel(self) -> None:
+        """The alpha channel takes the mean of its mask pixels like the colors do."""
+        scene = np.zeros((1, 3, 4), dtype=np.uint8)
+        scene[0, :, 3] = [0, 100, 200]
+        detections = Detections(
+            xyxy=np.array([[0, 0, 3, 1]], dtype=np.float32),
+            mask=np.ones((1, 1, 3), dtype=bool),
+        )
+
+        result = BlurAnnotator(kernel_size=3, use_mask=True).annotate(
+            scene.copy(), detections
+        )
+
+        assert result[0, :, 3].tolist() == [50, 100, 150]
+
+    @pytest.mark.parametrize("annotator", _blur_and_pixelate(5, 4))
+    def test_masked_array_hidden_values_do_not_leak(
+        self, annotator: Callable[..., Any]
+    ) -> None:
+        """A value hidden by a masked array and outside the region never contributes."""
+        scene = np.ma.masked_array(
+            np.array([[10, 100, 30]], dtype=np.uint8), mask=[[False, True, False]]
+        )
+        detections = Detections(
+            xyxy=np.array([[0, 0, 3, 1]], dtype=np.float32),
+            mask=np.array([[[True, False, True]]]),
+        )
+
+        result = annotator(use_mask=True).annotate(scene, detections)
+
+        assert np.asarray(result).tolist() == [[20, 100, 20]]
+
+    def test_overlapping_scene_pixels_are_rejected(self) -> None:
+        """Pixels sharing memory would be rewritten through one another."""
+        windows = np.lib.stride_tricks.sliding_window_view(
+            np.array([0, 100, 200], dtype=np.uint8), 2
+        )
+        detections = Detections(
+            xyxy=np.array([[0, 0, 2, 1]], dtype=np.float32),
+            mask=np.array([[[True, True], [False, False]]]),
+        )
+
+        with pytest.raises(ValueError, match="overlapping"):
+            BlurAnnotator(kernel_size=3, use_mask=True).annotate(windows, detections)
+
+    @pytest.mark.parametrize("annotator", _MASKED_ANNOTATORS)
+    @pytest.mark.parametrize(
+        "mask",
+        [
+            pytest.param(np.zeros((0, 40, 60), dtype=bool), id="no-detections"),
+            pytest.param(np.zeros((1, 40, 60), dtype=bool), id="empty-mask"),
+        ],
+    )
+    def test_no_mask_pixels_leaves_scene_unchanged(
+        self,
+        annotator: Callable[..., Any],
+        mask: npt.NDArray[np.bool_],
+        noise_scene: npt.NDArray[np.uint8],
+    ) -> None:
+        """A mask with nothing set changes no pixel."""
+        scene = noise_scene
+        detections = Detections(
+            xyxy=np.tile(np.array([8, 5, 40, 30], dtype=np.float32), (len(mask), 1)),
+            mask=mask,
+        )
+
+        result = annotator().annotate(scene.copy(), detections)
+
+        np.testing.assert_array_equal(result, scene)
+
+    @pytest.mark.parametrize("annotator", _MASKED_ANNOTATORS)
+    @pytest.mark.parametrize("layout", ["transposed", "fortran", "pillow"])
+    def test_scene_layout_matches_contiguous_array(
+        self,
+        annotator: Callable[..., Any],
+        layout: str,
+        noise_scene: npt.NDArray[np.uint8],
+    ) -> None:
+        """Views, Fortran-order arrays and Pillow images give the same pixels."""
+        scene = noise_scene
+        detections = _masked_detections()
+        expected = annotator().annotate(scene.copy(), detections)
+
+        if layout == "transposed":
+            view = np.ascontiguousarray(scene.transpose(1, 0, 2)).transpose(1, 0, 2)
+            result = annotator().annotate(view, detections)
+        elif layout == "fortran":
+            result = annotator().annotate(np.asfortranarray(scene), detections)
+        else:
+            result = np.asarray(
+                annotator().annotate(Image.fromarray(scene[..., ::-1]), detections)
+            )[..., ::-1]
+
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize("annotator", _blur_and_pixelate(9, 8, use_mask=True))
+    def test_complement_blurs_background_only(
+        self, annotator: Callable[..., Any], noise_scene: npt.NDArray[np.uint8]
+    ) -> None:
+        """On the complement the objects stay sharp and the background changes."""
+        scene = noise_scene
+        detections = Detections(xyxy=np.array([[8, 5, 40, 30]], dtype=np.float32))
+
+        result = annotator().annotate(
+            scene.copy(), detections.complement(resolution_wh=(60, 40))
+        )
+
+        np.testing.assert_array_equal(result[5:30, 8:40], scene[5:30, 8:40])
+        assert not np.array_equal(result[:5], scene[:5])
 
 
 class TestAnnotatorsOnComplement:

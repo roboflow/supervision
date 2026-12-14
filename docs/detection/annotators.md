@@ -595,6 +595,21 @@ annotated = sv.MaskAnnotator(color=sv.Color.BLACK, opacity=0.6).annotate(
 annotated = sv.BoxAnnotator().annotate(scene=annotated, detections=detections)
 ```
 
+Blur or pixelate the background. [`BlurAnnotator`](#supervision.annotators.core.BlurAnnotator) and [`PixelateAnnotator`](#supervision.annotators.core.PixelateAnnotator) work on boxes by default, so pass `use_mask=True` to make them follow the mask, and set the size, which cannot be derived from a mask. These calls use a striped image, because a flat one would not change:
+
+```python
+striped = image.copy()
+striped[::2] = 255
+blurred = sv.BlurAnnotator(kernel_size=31, use_mask=True).annotate(
+    scene=striped.copy(),
+    detections=outside,
+)
+pixelated = sv.PixelateAnnotator(pixel_size=24, use_mask=True).annotate(
+    scene=striped.copy(),
+    detections=outside,
+)
+```
+
 On video, build the complement again for every frame:
 
 <!--phmdoctest-skip-->
@@ -619,6 +634,14 @@ with sv.VideoSink("output.mp4", video_info) as sink:
     The complement is meant for annotators that fill a region. Give it a single `sv.Color`: it holds one detection, of class `0`. Box and label annotators would draw around the whole frame.
 
     [`BackgroundOverlayAnnotator`](#supervision.annotators.core.BackgroundOverlayAnnotator) dims or tints the background in one call. Use the complement when you want another mask-based annotator there.
+
+!!! note
+
+    With `use_mask=True`, every blurred or pixelated pixel is the mean of the masked pixels around it, so nothing from outside the mask leaks in and pixels outside the mask are not changed. It needs a mask: detections without one are still processed by box. Pass the size too, because the box-based default would smear a full-frame complement. It costs more than the box path, because it works in floating point: on a 1920x1080 frame with 20 masks it took about 25 ms against about 1 ms for the box path, and about 35-40 ms on the complement, on one machine.
+
+!!! warning
+
+    Do not rely on `use_mask=True` to anonymize faces or plates. A mask that misses a few pixels leaves them sharp, so blur or pixelate the bounding box instead.
 
 <div class="md-typeset">
     <h2>Try Supervision Annotators on your own image</h2>

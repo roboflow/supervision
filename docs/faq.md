@@ -38,7 +38,9 @@ python -c "import importlib.util; s = importlib.util.find_spec('supervision'); p
 python -c "from importlib.metadata import version; print(version('supervision'))"
 ```
 
-If the first command points to an unintended local `supervision.py` or `supervision/` directory, rename the conflicting file or folder and restart Python (or your notebook kernel). A path within an intentional editable installation is not a conflict.
+Also check for `supervision.py` or `supervision/` next to the script you run, since `python subdir/run.py` searches `subdir/` first while `python -c` searches the working directory first.
+
+If you find a conflicting file or folder in either location, rename it and restart Python (or your notebook kernel). A path within an intentional editable installation is not a conflict.
 
 If the second command reports `PackageNotFoundError`, install Supervision in that environment (for example, `python -m pip install supervision` when using pip). Verify the import:
 
