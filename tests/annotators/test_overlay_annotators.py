@@ -1238,17 +1238,87 @@ class TestBackgroundBlurAnnotator:
         np.testing.assert_array_equal(result[14:21, 13:17], scene[14:21, 13:17])
         np.testing.assert_array_equal(result[0:5, :], blurred[0:5, :])
 
-    @pytest.mark.parametrize("shape", [(40, 50), (40, 50, 1)])
-    def test_grayscale_scene_keeps_shape(self, shape: tuple[int, ...]) -> None:
-        """Grayscale scenes keep their shape and their detection pixels."""
-        scene = _background_blur_scene(shape)
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            pytest.param((0, 50, 3), id="no-rows"),
+            pytest.param((40, 0, 3), id="no-columns"),
+            pytest.param((0, 0), id="grayscale-no-pixels"),
+        ],
+    )
+    def test_empty_scene_is_returned_unchanged(self, shape: tuple[int, ...]) -> None:
+        """A scene without pixels is returned as is instead of reaching the blur."""
+        scene = np.zeros(shape, dtype=np.uint8)
 
-        result = BackgroundBlurAnnotator(kernel_size=5).annotate(
-            scene=scene.copy(), detections=_background_blur_detections()
+        result = BackgroundBlurAnnotator().annotate(
+            scene=scene, detections=Detections.empty()
+        )
+
+        assert result is scene
+
+    @pytest.mark.parametrize("feather", [0, 2])
+    def test_compact_mask_matches_dense_mask(self, feather: int) -> None:
+        """CompactMask crops, including ones at the frame edge, match dense masks."""
+        scene = _background_blur_scene()
+        xyxy = np.array([[10, 10, 19, 24], [0, 30, 7, 39], [42, 0, 49, 5]], float)
+        masks = np.zeros((3, 40, 50), dtype=bool)
+        masks[0, 10:25, 10:20] = True
+        masks[1, 30:40, 0:8] = True
+        masks[2, 0:6, 42:50] = True
+        dense = Detections(xyxy=xyxy, mask=masks, class_id=np.zeros(3, dtype=int))
+        compact = Detections(
+            xyxy=xyxy,
+            mask=CompactMask.from_dense(masks, xyxy, image_shape=(40, 50)),
+            class_id=np.zeros(3, dtype=int),
+        )
+        annotator = BackgroundBlurAnnotator(kernel_size=5, feather=feather)
+        expected = annotator.annotate(scene.copy(), dense)
+
+        result = annotator.annotate(scene.copy(), compact)
+
+        np.testing.assert_array_equal(result, expected)
+
+    def test_compact_mask_for_larger_image_is_clipped_to_scene(self) -> None:
+        """Crops past the scene edge are clipped and crops outside it are ignored."""
+        scene = _background_blur_scene()
+        xyxy = np.array([[40, 30, 59, 49], [5, 45, 14, 54]], dtype=float)
+        masks = np.zeros((2, 60, 70), dtype=bool)
+        masks[0, 30:50, 40:60] = True
+        masks[1, 45:55, 5:15] = True
+        compact = Detections(
+            xyxy=xyxy, mask=CompactMask.from_dense(masks, xyxy, image_shape=(60, 70))
+        )
+        clipped = Detections(xyxy=xyxy, mask=masks[:, :40, :50])
+        annotator = BackgroundBlurAnnotator(kernel_size=5)
+        expected = annotator.annotate(scene.copy(), clipped)
+
+        result = annotator.annotate(scene.copy(), compact)
+
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            pytest.param((40, 50), id="grayscale-2d"),
+            pytest.param((40, 50, 1), id="grayscale-channel-axis"),
+        ],
+    )
+    def test_feathered_grayscale_matches_blue_channel(
+        self, shape: tuple[int, ...]
+    ) -> None:
+        """A feathered grayscale scene equals one channel of the same BGR scene."""
+        gray = _background_blur_scene((40, 50))
+        annotator = BackgroundBlurAnnotator(kernel_size=5, feather=2)
+        expected = annotator.annotate(
+            np.repeat(gray[..., None], 3, axis=2), _background_blur_detections()
+        )[..., 0]
+
+        result = annotator.annotate(
+            gray.reshape(shape).copy(), _background_blur_detections()
         )
 
         assert result.shape == shape
-        np.testing.assert_array_equal(result[10:25, 10:20], scene[10:25, 10:20])
+        np.testing.assert_array_equal(result.reshape(40, 50), expected)
 
     def test_pillow_scene_matches_numpy_scene(self) -> None:
         """A Pillow image gets the same pixels as its BGR NumPy copy."""

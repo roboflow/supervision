@@ -4193,11 +4193,6 @@ class BackgroundBlurAnnotator(BaseAnnotator):
     bounding boxes. With no detections, the whole scene is background and is blurred.
 
     You can use the `force_box` parameter to force the annotator to use bounding boxes.
-
-    !!! warning
-
-    This annotator uses
-    :class:`~supervision.detection.core.Detections`.mask.
     """
 
     def __init__(
@@ -4217,6 +4212,9 @@ class BackgroundBlurAnnotator(BaseAnnotator):
             force_box: If `True`, forces the annotator to use bounding boxes when
                 masks are provided in the supplied
                 :class:`~supervision.detection.core.Detections`.
+
+        Raises:
+            ValueError: If `kernel_size` is less than 1 or `feather` is negative.
         """
         if kernel_size is not None and kernel_size < 1:
             raise ValueError(f"kernel_size must be >= 1, got {kernel_size}.")
@@ -4268,6 +4266,9 @@ class BackgroundBlurAnnotator(BaseAnnotator):
         """
         if not isinstance(scene, np.ndarray):
             return scene
+        # OpenCV's box filter rejects images without pixels.
+        if scene.size == 0:
+            return scene
         image_height, image_width = scene.shape[:2]
         kernel_size = self.kernel_size
         if kernel_size is None:
@@ -4286,8 +4287,20 @@ class BackgroundBlurAnnotator(BaseAnnotator):
             for x1, y1, x2, y2 in clipped_xyxy:
                 foreground[y1:y2, x1:x2] = True
         else:
-            for mask in detections.mask:
-                foreground |= np.asarray(mask, dtype=bool)
+            # A CompactMask yields each crop with its origin, so no full-frame mask is
+            # decoded per detection. Crops are clipped to the scene, as in
+            # ComparisonAnnotator, in case the mask was built for a larger image.
+            for _, mask, offset in _iter_mask_crops(detections):
+                if offset is None:
+                    foreground |= np.asarray(mask, dtype=bool)
+                    continue
+                x_min, y_min = int(offset[0]), int(offset[1])
+                x_max = min(x_min + mask.shape[1], image_width)
+                y_max = min(y_min + mask.shape[0], image_height)
+                if x_max > x_min and y_max > y_min:
+                    foreground[y_min:y_max, x_min:x_max] |= mask[
+                        : y_max - y_min, : x_max - x_min
+                    ]
 
         # Trailing unit axes let per-pixel masks broadcast over the channel axis.
         channel_axes: tuple[int, ...] = (1,) * (scene.ndim - 2)

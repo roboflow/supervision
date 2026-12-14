@@ -721,13 +721,7 @@ class TestBgraMaskAnnotators:
             pytest.param(BackgroundBlurAnnotator(kernel_size=5), id="background-blur"),
         ],
     )
-    def test_opaque_bgra_matches_bgr_scene(
-        self,
-        annotator: MaskAnnotator
-        | HaloAnnotator
-        | BackgroundOverlayAnnotator
-        | BackgroundBlurAnnotator,
-    ) -> None:
+    def test_opaque_bgra_matches_bgr_scene(self, annotator: BaseAnnotator) -> None:
         """An opaque BGRA scene gets the colors of its BGR copy and stays opaque."""
         bgr = (np.arange(30 * 40 * 3) % 251).astype(np.uint8).reshape(30, 40, 3)
         scene = np.dstack([bgr, np.full((30, 40), 255, dtype=np.uint8)])
