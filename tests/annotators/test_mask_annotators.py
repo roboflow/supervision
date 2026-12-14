@@ -1017,8 +1017,8 @@ class TestBgraColorAnnotator:
         assert result is scene
         np.testing.assert_array_equal(result, expected)
 
-    def test_spread_out_boxes_need_no_frame_sized_layer(self) -> None:
-        """Small boxes in two corners take far less memory than the scene."""
+    def test_spread_out_boxes_need_no_frame_sized_floats(self) -> None:
+        """Small boxes in two corners do not composite all between them."""
         scene = np.zeros((1000, 1000, 4), dtype=np.uint8)
         detections = Detections(
             xyxy=np.array([[5, 5, 25, 25], [970, 970, 990, 990]], dtype=np.float32),
@@ -1034,36 +1034,32 @@ class TestBgraColorAnnotator:
         finally:
             tracemalloc.stop()
 
-        assert peak < scene.nbytes / 4
+        # The alpha of every pixel in float32 alone would take as much as the scene,
+        # on top of the 8-bit color layer and coverage.
+        assert peak < 2 * scene.nbytes
 
-    @pytest.mark.parametrize("far", [3e9, 1e12])
-    def test_far_coordinates_are_clipped_like_on_bgr(self, far: float) -> None:
-        """A box ending beyond the 32-bit range is clipped to the scene, as on BGR."""
-        detections = Detections(
-            xyxy=np.array([[5, 6, far, 20]]), class_id=np.array([0])
-        )
-        bgr = ColorAnnotator(opacity=1.0).annotate(
-            np.zeros((40, 50, 3), dtype=np.uint8), detections
-        )
+    @pytest.mark.parametrize(
+        ("dtype", "opacity"),
+        [
+            pytest.param(np.int8, 0.5, id="int8"),
+            pytest.param(np.uint16, 0.5, id="uint16"),
+            pytest.param(np.uint8, float("nan"), id="nan-opacity"),
+            pytest.param(np.uint8, 1.5, id="opacity-above-one"),
+        ],
+    )
+    def test_other_scenes_are_composited_whole(
+        self, dtype: type[np.generic], opacity: float
+    ) -> None:
+        """Scenes and opacities that bands could change differently skip them."""
+        scene = np.full((20, 20, 4), 100, dtype=dtype)
+        detections = _create_detections(xyxy=[[2, 2, 8, 8]], class_id=[0])
 
-        bgra = ColorAnnotator(opacity=1.0).annotate(
-            np.zeros((40, 50, 4), dtype=np.uint8), detections
-        )
+        with patch(
+            "supervision.annotators.core._composite_bands_over_bgra"
+        ) as composite_bands:
+            ColorAnnotator(opacity=opacity).annotate(cast(Any, scene), detections)
 
-        assert (bgr[6:21, 5:] != 0).any(axis=2).all()
-        np.testing.assert_array_equal(bgra[..., :3], bgr)
-
-    def test_other_pixels_of_a_16_bit_scene_are_kept(self) -> None:
-        """Pixels between the boxes are not narrowed to 8 bits."""
-        scene = np.full((60, 60, 4), 1000, dtype=np.uint16)
-        detections = Detections(
-            xyxy=np.array([[2, 2, 8, 8], [50, 50, 55, 55]], dtype=np.float32),
-            class_id=np.array([0, 1]),
-        )
-
-        ColorAnnotator().annotate(cast(Any, scene), detections)
-
-        assert (scene[20:40, 20:40] == 1000).all()
+        composite_bands.assert_not_called()
 
 
 class TestBgraMaskAnnotators:

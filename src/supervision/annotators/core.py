@@ -63,9 +63,10 @@ from supervision.image.conversion import (
 from supervision.image.ops import (
     _color_for_canvas,
     _composite_bands_over_bgra,
-    _composite_boxes_over_bgra,
+    _composite_coverage_over_bgra,
     _composite_masked_over_bgra,
     _composite_over_bgra,
+    _composites_pixel_by_pixel,
     _is_single_channel,
     _keep_single_channel_axis,
     _match_overlay_to_scene_channels,
@@ -1269,15 +1270,26 @@ class ColorAnnotator(BaseAnnotator):
         if not isinstance(scene, np.ndarray):
             return scene
         if _is_bgra(scene):
-            colors = [
-                color.as_bgr()
-                for _, color in _iter_resolved_colors(
-                    detections, self.color, self.color_lookup, custom_color_lookup
+            # Boxes are drawn on a separate color layer and coverage mask so the
+            # scene's hidden colors under transparent pixels cannot tint them.
+            box_colors = np.zeros((*scene.shape[:2], 3), dtype=np.uint8)
+            coverage = np.zeros(scene.shape[:2], dtype=np.uint8)
+            for detection_idx, color in _iter_resolved_colors(
+                detections, self.color, self.color_lookup, custom_color_lookup
+            ):
+                x1, y1, x2, y2 = detections.xyxy[detection_idx].astype(int)
+                cv2.rectangle(box_colors, (x1, y1), (x2, y2), color.as_bgr(), -1)
+                cv2.rectangle(coverage, (x1, y1), (x2, y2), 1, -1)
+            if scene.dtype != np.uint8 or not _composites_pixel_by_pixel(
+                scene, self.opacity
+            ):
+                return _composite_coverage_over_bgra(
+                    scene, box_colors, coverage * 255, self.opacity
                 )
-            ]
-            _composite_boxes_over_bgra(
-                scene, detections.xyxy.astype(int), colors, self.opacity
-            )
+            # The same float steps as `_composite_coverage_over_bgra` takes for a
+            # coverage of 255, so the results match it bit for bit.
+            alpha = np.full((1, 1, 1), 255, dtype=np.float32) * (self.opacity / 255.0)
+            _composite_bands_over_bgra(scene, box_colors, coverage.view(bool), alpha)
             return scene
 
         resolved = list(

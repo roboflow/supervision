@@ -315,67 +315,6 @@ def _composite_bands_over_bgra(
                 np.copyto(band_scene, composited, where=band_mask[..., None])
 
 
-def _composite_boxes_over_bgra(
-    scene: npt.NDArray[np.uint8],
-    boxes: npt.NDArray[np.int_],
-    colors: list[tuple[int, int, int]],
-    opacity: float,
-) -> None:
-    """Composite filled boxes over a BGRA scene in place, the last box on top.
-
-    Where boxes overlap, the scene is composited once with the color of the last one.
-
-    Args:
-        scene: BGRA scene of shape `(H, W, 4)`, modified in place. Its pixels must
-            not share memory, see
-            :func:`~supervision.image.ops._composites_pixel_by_pixel`.
-        boxes: Corners `(x1, y1, x2, y2)` of shape `(N, 4)` in any order, inclusive
-            as in `cv2.rectangle`.
-        colors: BGR color of each box.
-        opacity: Opacity of the boxes.
-
-    Example:
-        ```pycon
-        >>> scene = np.zeros((1, 4, 4), dtype=np.uint8)
-        >>> boxes = np.array([[0, 0, 1, 0], [1, 0, 2, 0]])
-        >>> _composite_boxes_over_bgra(scene, boxes, [(9, 9, 9), (5, 5, 5)], 1.0)
-        >>> scene[0, :, 0].tolist(), scene[0, :, 3].tolist()
-        ([9, 5, 5, 0], [255, 255, 255, 0])
-
-        ```
-    """
-    height, width = scene.shape[:2]
-    starts = np.maximum(np.minimum(boxes[:, :2], boxes[:, 2:]), 0)
-    last_pixel = np.array([width - 1, height - 1])
-    stops = np.minimum(np.maximum(boxes[:, :2], boxes[:, 2:]), last_pixel) + 1
-    visible = np.flatnonzero((starts < stops).all(axis=1)).tolist()
-    if not visible:
-        return
-    left, top = starts[visible].min(axis=0).tolist()
-    right, bottom = stops[visible].max(axis=0).tolist()
-    # The same float steps as a uint8 coverage of 255 times the opacity.
-    alpha = np.full((1, 1, 1), 255, dtype=np.float32) * (opacity / 255.0)
-    band_colors = np.empty((_COMPOSITE_BAND_ROWS, right - left, 3), dtype=np.uint8)
-    band_mask = np.empty((_COMPOSITE_BAND_ROWS, right - left), dtype=np.uint8)
-    for band_top in range(top, bottom, _COMPOSITE_BAND_ROWS):
-        rows = min(_COMPOSITE_BAND_ROWS, bottom - band_top)
-        band_mask[:] = 0
-        for index in visible:
-            first_row = max(int(starts[index, 1]) - band_top, 0)
-            last_row = min(int(stops[index, 1]) - band_top, rows) - 1
-            if first_row <= last_row:
-                corner = (int(starts[index, 0]) - left, first_row)
-                opposite = (int(stops[index, 0]) - left - 1, last_row)
-                cv2.rectangle(band_colors, corner, opposite, colors[index], -1)
-                cv2.rectangle(band_mask, corner, opposite, 1, -1)
-        _composite_bands_over_bgra(
-            scene[band_top : band_top + rows, left:right],
-            band_colors[:rows],
-            band_mask[:rows].astype(bool),
-            alpha,
-        )
-
-
 def _composite_coverage_over_bgra(
     scene: npt.NDArray[np.uint8],
     colors: npt.NDArray[np.uint8] | npt.NDArray[np.float32] | tuple[int, int, int],
