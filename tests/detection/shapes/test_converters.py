@@ -1381,6 +1381,7 @@ def test_polygon_to_mask_full_canvas() -> None:
         pytest.param(1e10, np.float64, id="huge-float"),
         pytest.param(2**40, np.int64, id="huge-integer"),
         pytest.param(2**80, object, id="integer-beyond-uint64"),
+        pytest.param(10**400, object, id="integer-beyond-float64"),
         pytest.param(2**31, np.float32, id="float32-past-max"),
     ],
 )
@@ -1414,6 +1415,20 @@ def test_polygon_to_mask_retains_nonfinite_vertex_raster(vertex: float) -> None:
         mask = polygon_to_mask(polygon, resolution_wh=(10, 10))
 
     np.testing.assert_array_equal(mask, expected)
+
+
+@pytest.mark.parametrize("vertex", [np.nan, np.inf, -np.inf])
+def test_short_nonfinite_polygon_warns_and_returns_empty(vertex: float) -> None:
+    """Short non-finite polygons warn without attempting an invalid cast."""
+    polygon = np.array([[vertex, 1.0]])
+
+    with (
+        np.errstate(invalid="raise"),
+        pytest.warns(SupervisionWarnings, match=r"0\.34\.0.*ValueError.*0\.37\.0"),
+    ):
+        mask = polygon_to_mask(polygon, resolution_wh=(8, 8))
+
+    np.testing.assert_array_equal(mask, np.zeros((8, 8), dtype=np.uint8))
 
 
 def test_polygon_to_mask_accepts_list_of_vertices() -> None:

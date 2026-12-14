@@ -863,7 +863,9 @@ class Detections:
                       full-frame without a box crop.
                     - Polygon-derived masks (`points`) are cropped to the
                       axis-aligned bounds of their rounded vertices, clipped
-                      to the image. Every filled polygon pixel is retained.
+                      to the image. When rounded vertices exceed the signed
+                      32-bit range, the crop instead follows the visible
+                      foreground bounds. Every filled polygon pixel is retained.
                     - Size-mismatched COCO-RLE masks are resized directly in
                       RLE space and retained full-frame, without a box crop.
                       When the RLE grid or the image has a side above 32768
