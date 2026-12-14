@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: New `Detections.complement(resolution_wh)` returns one detection whose mask is every pixel the others do not cover, so you can apply `sv.MaskAnnotator` to the background of a frame, for example to dim or tint everything outside your objects. ([#3257](https://github.com/roboflow/supervision/pull/3257))
+
 - **Masks and key points**: `sv.mask_to_polygons` searches for contours only in a padded box around a large mask's pixels when that box covers at most half the frame, so `sv.PolygonAnnotator` no longer copies the whole frame per dense object mask and, with OpenCV, is up to about 4 times faster when objects cover a small part of the frame. Dataset exports also skip that copy but gain little speed. Masks of fewer than 65,536 pixels (256x256), masks touching every edge, masks that are not 2-D and array subclasses keep the whole-frame search; so do larger boxes, after one extra bounds pass. The polygons are unchanged. ([#3248](https://github.com/roboflow/supervision/pull/3248))
 
 - **Annotators**: `sv.HeatMapAnnotator` is faster on scenes without an alpha channel, such as BGR and grayscale scenes and Pillow images converted to them: it gathers the heat pixels once instead of twice, so the saving grows with the heat area. Output and BGRA scenes are unchanged, and peak traced memory was unchanged in the measured cases. ([#3247](https://github.com/roboflow/supervision/pull/3247))
