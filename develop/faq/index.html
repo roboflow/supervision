@@ -4023,7 +4023,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;import importlib.util; s = importlib.util.find_spec(&#39;supervision&#39;); print(s.origin if s else &#39;not found&#39;)&quot;</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;from importlib.metadata import version; print(version(&#39;supervision&#39;))&quot;</span>
 </span></code></pre></div>
-<p>If the first command points to an unintended local <code>supervision.py</code> or <code>supervision/</code> directory, rename the conflicting file or folder and restart Python (or your notebook kernel). A path within an intentional editable installation is not a conflict.</p>
+<p>Also check for <code>supervision.py</code> or <code>supervision/</code> next to the script you run, since <code>python subdir/run.py</code> searches <code>subdir/</code> first while <code>python -c</code> searches the working directory first.</p>
+<p>If you find a conflicting file or folder in either location, rename it and restart Python (or your notebook kernel). A path within an intentional editable installation is not a conflict.</p>
 <p>If the second command reports <code>PackageNotFoundError</code>, install Supervision in that environment (for example, <code>python -m pip install supervision</code> when using pip). Verify the import:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;import supervision as sv; print(sv.__file__); print(sv.Detections)&quot;</span>
 </span></code></pre></div>
@@ -4085,7 +4086,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 17:08:11 UTC">December 14, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:12:58 UTC">December 14, 2026</span>
   </span>
 
     
@@ -4113,9 +4114,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/hankfrisco972-netizen" class="md-author" title="@hankfrisco972-netizen">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/325171700?v=4&size=72" alt="hankfrisco972-netizen">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4123,9 +4124,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/hankfrisco972-netizen" class="md-author" title="@hankfrisco972-netizen">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/325171700?v=4&size=72" alt="hankfrisco972-netizen">
         </a>
       
         <a href="https://github.com/madhavcodez" class="md-author" title="@madhavcodez">
