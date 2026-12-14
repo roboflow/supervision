@@ -1,5 +1,3 @@
-import importlib
-import sys
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 
@@ -8,6 +6,7 @@ from matplotlib import colormaps
 from matplotlib.colors import to_hex
 
 from supervision.draw.color import Color, ColorPalette, unify_to_bgr
+from tests.helpers import run_python_source
 
 
 @pytest.mark.parametrize(
@@ -406,9 +405,12 @@ def test_from_matplotlib_matches_matplotlib_hex(
 
 def test_draw_color_import_does_not_import_matplotlib_pyplot() -> None:
     """Importing draw.color keeps pyplot lazy until from_matplotlib is called."""
-    sys.modules.pop("supervision.draw.color", None)
-    sys.modules.pop("matplotlib.pyplot", None)
+    # A fresh interpreter, so no module of this process is dropped or replaced.
+    code = (
+        "import sys, supervision.draw.color; "
+        "sys.exit('matplotlib.pyplot' in sys.modules)"
+    )
 
-    importlib.import_module("supervision.draw.color")
+    result = run_python_source(code)
 
-    assert "matplotlib.pyplot" not in sys.modules
+    assert result.returncode == 0, result.stderr
