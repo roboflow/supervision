@@ -63,7 +63,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Annotators**: Fix pixel selection and bounds checks in `DepthMap.value_at` at scaled boundaries. ([#3290](https://github.com/roboflow/supervision/pull/3290))
 
-- **Datasets and metrics**: Image exports from `sv.DetectionDataset` and `sv.KeyPointsDataset` reject links that would overwrite another source image or send two images to the same file. Use a fresh directory if a destination is a dangling link or its file identity cannot be verified. ([#3292](https://github.com/roboflow/supervision/pull/3292))
+- **Datasets and metrics**: Before copying, image exports from `sv.DetectionDataset` and `sv.KeyPointsDataset` reject links that would overwrite another source image or send two images to the same file. The check does not protect against concurrent destination changes. Use a fresh directory if a destination is a dangling link or its file identity cannot be verified. ([#3292](https://github.com/roboflow/supervision/pull/3292))
 
 - **Datasets and metrics**: `sv.DetectionDataset.from_coco` rejects duplicate image or category IDs instead of assigning annotations to the wrong images or classes. `sv.get_coco_class_index_mapping` also rejects duplicate category IDs. Different IDs can still share a name. ([#3265](https://github.com/roboflow/supervision/pull/3265))
 

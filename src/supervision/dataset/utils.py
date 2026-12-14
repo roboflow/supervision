@@ -709,7 +709,8 @@ def _check_image_destinations(image_paths: list[str], directory: Path) -> None:
     Raises:
         ValueError: If a destination link points to a missing file or through
             a non-directory, a non-in-place destination reports inode zero,
-            or a copy would overwrite another source or existing output.
+            or a copy would overwrite another source or share an output file
+            with another copy.
         OSError: If other filesystem errors prevent checking the paths.
 
     Examples:
