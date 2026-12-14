@@ -689,16 +689,8 @@ class TestRowsLeftOutOfOtherPaths:
         assert result[2].tolist() == [*expected[2].tolist(), -1]
 
 
-@pytest.mark.parametrize("geometry", ["box", "oriented", "mask"])
-@pytest.mark.parametrize(
-    "source_count",
-    [pytest.param(4000, id="distinct"), pytest.param(3999, id="repeated")],
-)
-def test_one_seed_fusion_keeps_membership_table_small(
-    geometry: str, source_count: int
-) -> None:
-    """Many sources and one seedable row use little memory and keep one cluster."""
-    count = 4000
+def _disjoint_grid_detections(count: int, geometry: str) -> Detections:
+    """Build `count` disjoint 2x2 detections of one class on a 64-column grid."""
     rows = np.arange(count)
     offsets = np.column_stack((rows % 64, rows // 64)).astype(np.int32) * 3
     xyxy = np.column_stack((offsets, offsets + 2)).astype(np.float64)
@@ -717,25 +709,48 @@ def test_one_seed_fusion_keeps_membership_table_small(
             offsets,
             (192, 192),
         )
+    return detections
 
-    expected = detections[:1]
-    assert isinstance(expected, Detections)
 
+def _traced_fusion(
+    detections: Detections, sources: np.ndarray, **options: Any
+) -> tuple[Detections, int]:
+    """Fuse `detections` by `sources`; return the result and its peak traced bytes."""
     already_tracing = tracemalloc.is_tracing()
     if not already_tracing:
         tracemalloc.start()
     try:
         tracemalloc.reset_peak()
         baseline, _ = tracemalloc.get_traced_memory()
-        result = detections.with_fusion(
-            sources=rows % source_count, num_models=source_count, can_seed=rows == 0
-        )
+        result = detections.with_fusion(sources=sources, **options)
         _, peak = tracemalloc.get_traced_memory()
     finally:
         if not already_tracing:
             tracemalloc.stop()
+    return result, peak - baseline
 
-    assert peak - baseline < 8 * 2**20
+
+@pytest.mark.parametrize("geometry", ["box", "oriented", "mask"])
+@pytest.mark.parametrize(
+    "source_count",
+    [pytest.param(4000, id="distinct"), pytest.param(3999, id="repeated")],
+)
+def test_one_seed_fusion_keeps_membership_table_small(
+    geometry: str, source_count: int
+) -> None:
+    """Many sources and one seedable row use little memory and keep one cluster."""
+    count = 4000
+    rows = np.arange(count)
+    detections = _disjoint_grid_detections(count, geometry)
+
+    expected = detections[:1]
+    assert isinstance(expected, Detections)
+
+    result, peak = _traced_fusion(
+        detections, rows % source_count, num_models=source_count, can_seed=rows == 0
+    )
+
+    assert peak < 8 * 2**20
     np.testing.assert_allclose(result.xyxy, expected.xyxy)
     # Each geometry keeps its own payload for the single cluster, not only a box.
     np.testing.assert_equal(
@@ -746,3 +761,25 @@ def test_one_seed_fusion_keeps_membership_table_small(
         result.data.get(ORIENTED_BOX_COORDINATES),
         expected.data.get(ORIENTED_BOX_COORDINATES),
     )
+
+
+@pytest.mark.parametrize("geometry", ["box", "oriented", "mask"])
+def test_one_repeated_source_keeps_membership_linear(geometry: str) -> None:
+    """One repeated source among seedable rows adds no clusters-by-sources table."""
+    count = 2000
+    detections = _disjoint_grid_detections(count, geometry)
+    distinct = np.arange(count)
+    repeated = distinct.copy()
+    repeated[1] = 0
+
+    distinct_result, distinct_peak = _traced_fusion(
+        detections, distinct, num_models=count
+    )
+    repeated_result, repeated_peak = _traced_fusion(
+        detections, repeated, num_models=count
+    )
+
+    # A boolean table of every cluster by every source took count * (count - 1)
+    # bytes, 4 MB here; the extra bookkeeping of one repeated source stays small.
+    assert repeated_peak - distinct_peak < 2**20
+    np.testing.assert_array_equal(repeated_result.xyxy, distinct_result.xyxy)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -27,6 +28,23 @@ class TestVideoSink:
 
         with pytest.raises(RuntimeError, match="open VideoSink context"):
             sink.write_frame(frame=np.zeros((64, 64, 3), dtype=np.uint8))
+
+    def test_write_frame_after_release_failure_raises(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Reject further writes after the underlying writer fails to close."""
+        writer = Mock()
+        writer.isOpened.return_value = True
+        writer.release.side_effect = OSError("writer release failed")
+        monkeypatch.setattr(cv2, "VideoWriter", Mock(return_value=writer))
+        sink = _make_sink(tmp_path / "out.avi")
+        frame = np.zeros((64, 64, 3), dtype=np.uint8)
+        with pytest.raises(OSError, match="writer release failed"):
+            with sink:
+                pass
+
+        with pytest.raises(RuntimeError, match="open VideoSink context"):
+            sink.write_frame(frame=frame)
 
     def test_enter_raises_when_writer_does_not_open(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

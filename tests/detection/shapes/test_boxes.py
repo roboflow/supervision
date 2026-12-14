@@ -1003,14 +1003,34 @@ class TestSpreadOutBoxes:
         assert result[0, 1] < xyxy[0, 1] < result[1, 1]
 
     def test_box_against_frame_edge_stays_while_neighbor_moves(self) -> None:
-        """With `resolution_wh`, a box at the left edge holds and its neighbor moves."""
-        xyxy = np.array([[0, 0, 100, 34], [25, 0, 125, 34]], dtype=np.float64)
+        """Only the overlapping neighbor moves, leaving unrelated boxes in place."""
+        xyxy = np.array(
+            [
+                [0, 0, 100, 34],
+                [25, 0, 125, 34],
+                [-210, 60, -190, 80],
+                [640, 50, 660, 70],
+                [70, -20, 90, 0],
+                [70, 480, 90, 500],
+                [-5, 120, 25, 140],
+            ],
+            dtype=np.float64,
+        )
 
         result = spread_out_boxes(xyxy, resolution_wh=(640, 480))
 
         np.testing.assert_array_equal(result[0], xyxy[0])
         assert result[1, 0] > xyxy[0, 2]
         assert result[1, 2] <= 640
+        np.testing.assert_array_equal(result[2:], xyxy[2:])
+
+    def test_off_frame_boxes_do_not_push_visible_box(self) -> None:
+        """Overlaps outside the frame leave all three boxes in place."""
+        xyxy = np.array([[-30, 0, -2, 20], [-25, 0, -1, 20], [-5, 0, 15, 20]])
+
+        result = spread_out_boxes(xyxy, resolution_wh=(300, 150))
+
+        np.testing.assert_array_equal(result, xyxy)
 
     def test_float16_boxes_remain_inside_frame(self) -> None:
         """Float16 padding does not move frame-edge boxes outside the frame."""
