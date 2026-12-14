@@ -1234,6 +1234,23 @@ class TestBgraMaskAnnotatorBands:
         # The whole composite converts through uint8, which drops the sign.
         assert scene[7, 0].tolist() == [-7 if uses_bands else 7] * 3 + [120]
 
+    def test_float_scene_is_still_converted_before_painting(self) -> None:
+        """Converting a float scene to uint8 can report NaN, so it is not skipped."""
+        scene = np.full((10, 10, 4), 200, dtype=np.float32)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 9, 9]], dtype=np.float32),
+            mask=np.ones((1, 10, 10), dtype=bool),
+            class_id=np.array([0]),
+        )
+
+        with patch(
+            "supervision.annotators.core._paint_masks_by_area",
+            wraps=core._paint_masks_by_area,
+        ) as paint:
+            MaskAnnotator().annotate(cast(Any, scene), detections)
+
+        assert paint.call_args.args[0].shape == scene.shape
+
 
 class TestBgraMaskAnnotatorsParity:
     """Verify mask-painting annotators on four-channel BGRA scenes."""
