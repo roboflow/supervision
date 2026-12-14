@@ -15,6 +15,11 @@ from PIL import Image, ImageDraw, ImageFont, features
 from scipy.interpolate import splev, splprep
 
 from supervision import _cv2 as cv2
+from supervision._cv2._text import _label_frame
+from supervision.annotators._masked_regions import (
+    blur_inside_mask,
+    pixelate_inside_mask,
+)
 from supervision.annotators.base import BaseAnnotator
 from supervision.annotators.utils import (
     _DETECTION_COLOR_HELPER_DEPRECATION,
@@ -34,6 +39,7 @@ from supervision.annotators.utils import (
 )
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
+from supervision.detection.shapes._footprints import _detections_to_union_mask
 from supervision.detection.shapes.boxes import clip_boxes, spread_out_boxes
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import (
@@ -58,6 +64,7 @@ from supervision.image.conversion import (
     _ensure_cv2_image_for_numpy_writes,
     _gray_plane,
     _mark_annotation_coverage,
+    _reject_overlapping_pixels,
     ensure_cv2_image_for_class_method,
     ensure_pil_image_for_class_method,
 )
@@ -653,6 +660,37 @@ def _pillow_fill(color: Color, mode: str) -> float | tuple[int, ...]:
     return color.as_rgb()
 
 
+def _paint_crop(
+    canvas: npt.NDArray[np.uint8],
+    mask: npt.NDArray[np.bool_],
+    color: tuple[int, ...],
+) -> None:
+    """Paint the foreground of a crop in place.
+
+    For three-channel crops of at least 256 pixels, copy each channel through
+    the mask to avoid allocating coordinate arrays. Other crops use indexing.
+
+    Args:
+        canvas: Image view to update in place.
+        mask: Boolean foreground inside the view.
+        color: Channel values in canvas order.
+
+    Example:
+        ```pycon
+        >>> image = np.zeros((1, 2, 3), dtype=np.uint8)
+        >>> _paint_crop(image, np.array([[True, False]]), (10, 20, 30))
+        >>> image.tolist()
+        [[[10, 20, 30], [0, 0, 0]]]
+
+        ```
+    """
+    if canvas.ndim == 3 and canvas.shape[2] == 3 and mask.size >= 256:
+        for channel, value in enumerate(np.asarray(color, dtype=canvas.dtype)):
+            np.copyto(canvas[..., channel], value, where=mask)
+    else:
+        canvas[mask] = color
+
+
 #: Most masks :class:`~supervision.annotators.core.HaloAnnotator` draws region by
 #: region; with more, it blurs the whole frame. The cap also bounds the Python
 #: loops in :func:`~supervision.annotators.core._halo_regions`.
@@ -872,7 +910,7 @@ def _paint_masks_by_area(
     Smaller masks are drawn on top of larger ones.
     :class:`~supervision.detection.shapes.compact_mask.CompactMask` detections are
     painted into their bounding-box crop only, avoiding a full `(H, W)` allocation per
-    mask; dense masks fall back to full-frame boolean indexing.
+    mask. Dense masks use their actual foreground bounds.
 
     Args:
         canvas: Image array painted in place: BGR of shape ``(H, W, 3)``, or
@@ -940,7 +978,7 @@ def _paint_masks_by_area(
                 canvas_y1 : canvas_y1 + paint_h,
                 canvas_x1 : canvas_x1 + paint_w,
             ]
-            canvas_slice[crop_slice] = pixel_value
+            _paint_crop(canvas_slice, crop_slice, pixel_value)
             if union is not None:
                 union[
                     canvas_y1 : canvas_y1 + paint_h,
@@ -961,10 +999,124 @@ def _paint_masks_by_area(
                 continue
             mx1, my1, mx2, my2 = bounds
             crop = mask[my1:my2, mx1:mx2]
-            canvas[my1:my2, mx1:mx2][crop] = pixel_value
+            _paint_crop(canvas[my1:my2, mx1:mx2], crop, pixel_value)
             if union is not None:
                 union[my1:my2, mx1:mx2] |= crop
     return union
+
+
+def _blend_sparse_masks(
+    scene: npt.NDArray[np.uint8],
+    detections: Detections,
+    color: Color | ColorPalette,
+    color_lookup: ColorLookup | npt.NDArray[np.int_],
+    opacity: float,
+) -> bool:
+    """Blend separated BGR crops against the original pixels on the NumPy backend.
+
+    Args:
+        scene: Original uint8 BGR frame, updated only after all masks succeed.
+        detections: Masks in scene coordinates.
+        color: Overlay color or palette.
+        color_lookup: Per-detection color selection.
+        opacity: Weight of the overlay.
+
+    Returns:
+        True if the overlay was applied. False leaves the scene untouched for
+        the general path, including clipped crops and small or crowded regions.
+
+    Example:
+        ```pycon
+        >>> frame = np.zeros((256, 256, 3), dtype=np.uint8)
+        >>> masks = np.zeros((2, 256, 256), dtype=bool)
+        >>> masks[0, :4, :4] = masks[1, -4:, -4:] = True
+        >>> boxes = np.array([[0, 0, 3, 3], [252, 252, 255, 255]])
+        >>> objects = Detections(xyxy=boxes, mask=masks)
+        >>> _blend_sparse_masks(frame, objects, Color.RED, ColorLookup.INDEX, 0.5)
+        True
+        >>> frame[0, 0].tolist()
+        [0, 0, 128]
+
+        ```
+    """
+    from supervision._cv2._image import _uint8_add_weighted_lut
+
+    masks = detections.mask
+    if masks is None or type(masks) not in (np.ndarray, CompactMask):
+        return False
+    if masks.shape[1:] != scene.shape[:2] or len(masks) < 2:
+        return False
+
+    # Detection boxes may be loose or miss foreground. Use the actual crops.
+    if isinstance(masks, CompactMask):
+        # Keep the original bounds so clipped crops fall back to the region path.
+        bounds = masks.bbox_xyxy.astype(np.int64)
+        bounds[:, 2:] += 1
+        areas = masks.area
+        active = bounds[areas > 0]
+    else:
+        if masks.dtype != np.bool_:
+            return False
+        boxes = _mask_boxes(masks, scene.shape[:2])
+        bounds = np.asarray([box or (0, 0, 0, 0) for box in boxes], dtype=np.int64)
+        active = bounds[bounds[:, 2] > 0]
+
+    if len(active) < 2:
+        return False
+    left, top = active[:, :2].min(axis=0)
+    right, bottom = active[:, 2:].max(axis=0)
+    if left < 0 or top < 0 or right > scene.shape[1] or bottom > scene.shape[0]:
+        return False
+    sizes = active[:, 2:] - active[:, :2]
+    region = scene[top:bottom, left:right]
+    if (
+        region.size < 256**2
+        or np.any(sizes <= 0)
+        or np.sum(sizes[:, 0] * sizes[:, 1]) * 2 > region.shape[0] * region.shape[1]
+    ):
+        return False
+
+    table = _uint8_add_weighted_lut(
+        float(np.float32(opacity)), float(np.float32(1 - opacity)), 0.0
+    )
+    # Outside the masks the ordinary blend combines identical values.
+    if not np.array_equal(table.diagonal(), np.arange(256)):
+        return False
+    if not isinstance(masks, CompactMask):
+        # Only count accepted crops. A full-frame scan for each area is costly
+        # on sparse masks, and the fallback already computes its own ordering.
+        areas = np.asarray(
+            [
+                np.count_nonzero(mask[y1:y2, x1:x2])
+                for mask, (x1, y1, x2, y2) in zip(masks, bounds)
+            ],
+            dtype=np.int64,
+        )
+    output = region.copy()
+    for index in np.flip(np.argsort(areas)):
+        ink = _resolve_detection_color(
+            color=color,
+            detections=detections,
+            detection_idx=index,
+            color_lookup=color_lookup,
+        )
+        if not areas[index]:
+            continue
+        x1, y1, x2, y2 = bounds[index]
+        crop = (
+            masks.crop(index)
+            if isinstance(masks, CompactMask)
+            else masks[index, y1:y2, x1:x2]
+        )
+        # An overlap takes the top color once, always over the unmodified scene.
+        original = scene[y1:y2, x1:x2]
+        dest = output[y1 - top : y2 - top, x1 - left : x2 - left]
+        for channel, value in enumerate(np.asarray(ink.as_bgr(), dtype=np.uint8)):
+            np.copyto(
+                dest[..., channel], table[value][original[..., channel]], where=crop
+            )
+    region[...] = output
+    return True
 
 
 class MaskAnnotator(BaseAnnotator):
@@ -1058,6 +1210,27 @@ class MaskAnnotator(BaseAnnotator):
                 detection_idx=0,
                 color_lookup=effective_lookup,
             )
+        if (
+            not cv2._IS_CV2_AVAILABLE
+            and type(scene) is np.ndarray
+            and scene.ndim == 3
+            and scene.shape[2] == 3
+            and scene.dtype == np.uint8
+            and scene.size >= 256**2
+            and _annotation_coverage_for(scene) is None
+            and np.geterr()["under"] == "ignore"
+            and type(self.opacity) in (float, int)
+            and 0 <= self.opacity <= 1
+            and _blend_sparse_masks(
+                scene=scene,
+                detections=detections,
+                color=self.color,
+                color_lookup=effective_lookup,
+                opacity=self.opacity,
+            )
+        ):
+            return scene
+
         roi = _masks_to_roi(detections.mask, image_shape, detections.xyxy)
         if roi is None:
             return scene
@@ -2224,6 +2397,7 @@ class LabelAnnotator(_BaseLabelAnnotator):
         )
 
     @_ensure_cv2_image_for_numpy_writes
+    @_label_frame()
     def annotate(
         self,
         scene: ImageType,
@@ -3117,16 +3291,33 @@ class IconAnnotator(BaseAnnotator):
 class BlurAnnotator(BaseAnnotator):
     """A class for blurring regions in an image using provided detections."""
 
-    def __init__(self, kernel_size: int | None = None):
+    def __init__(self, kernel_size: int | None = None, use_mask: bool = False):
         """
         Args:
             kernel_size: The size of the average pooling kernel used for blurring.
                 If not set, a dynamic size is computed as one-third of the shorter
-                bounding-box dimension. Must be >= 1 when provided.
+                bounding-box dimension. Must be >= 1 when provided, and is required
+                when `use_mask` is `True`.
+            use_mask: If `True`, blur the pixels inside
+                :attr:`~supervision.detection.core.Detections.mask` instead of the
+                bounding boxes. Each pixel becomes the mean of the masked pixels
+                around it, so nothing outside the mask leaks in, and pixels outside
+                the mask are not changed. Detections without a mask are blurred by
+                box as usual.
+
+        Raises:
+            ValueError: If `kernel_size` is below 1, or if `use_mask` is `True` and
+                `kernel_size` is not set.
         """
         if kernel_size is not None and kernel_size < 1:
             raise ValueError(f"kernel_size must be >= 1, got {kernel_size}.")
+        if use_mask and kernel_size is None:
+            raise ValueError(
+                "kernel_size is required when use_mask=True: the dynamic size is "
+                "derived from a bounding box, which a mask does not have."
+            )
         self.kernel_size: int | None = kernel_size
+        self.use_mask: bool = use_mask
 
     @_ensure_cv2_image_for_numpy_writes
     def annotate(
@@ -3165,12 +3356,43 @@ class BlurAnnotator(BaseAnnotator):
 
             ```
 
+            Blur everything outside the detections by blurring their complement. The
+            box stays sharp and the striped background changes:
+
+            ```pycon
+            >>> striped = np.zeros((100, 100, 3), dtype=np.uint8)
+            >>> striped[::2] = 255
+            >>> outside = detections.complement(resolution_wh=(100, 100))
+            >>> background_blur = sv.BlurAnnotator(kernel_size=9, use_mask=True)
+            >>> blurred = background_blur.annotate(
+            ...     scene=striped.copy(),
+            ...     detections=outside
+            ... )
+            >>> bool(np.array_equal(blurred[20:80, 20:80], striped[20:80, 20:80]))
+            True
+            >>> bool(np.array_equal(blurred[:20], striped[:20]))
+            False
+
+            ```
+
         ![blur-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/blur-annotator-example-purple.png)
         """
         if not isinstance(scene, np.ndarray):
             return scene
         image_height, image_width = scene.shape[:2]
+        if (
+            self.use_mask
+            and self.kernel_size is not None
+            and detections.mask is not None
+        ):
+            _reject_overlapping_pixels(scene)
+            blur_inside_mask(
+                scene,
+                _detections_to_union_mask(detections, (image_width, image_height)),
+                self.kernel_size,
+            )
+            return scene
         clipped_xyxy: npt.NDArray[np.int32] = clip_boxes(
             xyxy=detections.xyxy,
             resolution_wh=(image_width, image_height),
@@ -3819,7 +4041,7 @@ class HeatMapAnnotator(BaseAnnotator):
 class PixelateAnnotator(BaseAnnotator):
     """A class for pixelating regions in an image using provided detections."""
 
-    def __init__(self, pixel_size: int | None = None):
+    def __init__(self, pixel_size: int | None = None, use_mask: bool = False):
         """
         Args:
             pixel_size: The size of the pixelation. If not set, a dynamic size is
@@ -3827,11 +4049,28 @@ class PixelateAnnotator(BaseAnnotator):
                 and the shorter box side is smaller than `pixel_size`, the region is
                 filled with its average colour instead to avoid an OpenCV crash.
                 Box sides are measured after clipping the box to the image.
-                Must be >= 1 when provided.
+                Must be >= 1 when provided, and is required when `use_mask` is
+                `True`.
+            use_mask: If `True`, pixelate the pixels inside
+                :attr:`~supervision.detection.core.Detections.mask` instead of the
+                bounding boxes. Blocks are aligned to the top-left corner of the
+                image and each takes the mean of its masked pixels only, so nothing
+                outside the mask leaks in, and pixels outside the mask are not
+                changed. Detections without a mask are pixelated by box as usual.
+
+        Raises:
+            ValueError: If `pixel_size` is below 1, or if `use_mask` is `True` and
+                `pixel_size` is not set.
         """
         if pixel_size is not None and pixel_size < 1:
             raise ValueError(f"pixel_size must be >= 1, got {pixel_size}.")
+        if use_mask and pixel_size is None:
+            raise ValueError(
+                "pixel_size is required when use_mask=True: the dynamic size is "
+                "derived from a bounding box, which a mask does not have."
+            )
         self.pixel_size: int | None = pixel_size
+        self.use_mask: bool = use_mask
 
     @_ensure_cv2_image_for_numpy_writes
     def annotate(
@@ -3870,12 +4109,43 @@ class PixelateAnnotator(BaseAnnotator):
 
             ```
 
+            Pixelate everything outside the detections by pixelating their
+            complement. The box stays sharp and the striped background changes:
+
+            ```pycon
+            >>> striped = np.zeros((100, 100, 3), dtype=np.uint8)
+            >>> striped[::2] = 255
+            >>> outside = detections.complement(resolution_wh=(100, 100))
+            >>> background_pixelate = sv.PixelateAnnotator(pixel_size=10, use_mask=True)
+            >>> pixelated = background_pixelate.annotate(
+            ...     scene=striped.copy(),
+            ...     detections=outside
+            ... )
+            >>> bool(np.array_equal(pixelated[20:80, 20:80], striped[20:80, 20:80]))
+            True
+            >>> bool(np.array_equal(pixelated[:20], striped[:20]))
+            False
+
+            ```
+
         ![pixelate-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/pixelate-annotator-example-10.png)
         """
         if not isinstance(scene, np.ndarray):
             return scene
         image_height, image_width = scene.shape[:2]
+        if (
+            self.use_mask
+            and self.pixel_size is not None
+            and detections.mask is not None
+        ):
+            _reject_overlapping_pixels(scene)
+            pixelate_inside_mask(
+                scene,
+                _detections_to_union_mask(detections, (image_width, image_height)),
+                self.pixel_size,
+            )
+            return scene
         clipped_xyxy: npt.NDArray[np.int32] = clip_boxes(
             xyxy=detections.xyxy,
             resolution_wh=(image_width, image_height),

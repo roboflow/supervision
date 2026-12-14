@@ -4,6 +4,7 @@ import importlib
 import sys
 import tracemalloc
 from typing import Any, cast
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -11,6 +12,7 @@ from PIL import Image, ImageDraw, ImageFont, features
 
 import supervision.annotators.core as annotators_core
 from supervision import _cv2 as cv2
+from supervision._cv2 import _text
 from supervision.annotators.core import (
     LabelAnnotator,
     RichLabelAnnotator,
@@ -35,6 +37,24 @@ def _transparent_palette_scene(mode: str) -> Image.Image:
 
 class TestLabelAnnotator:
     """Tests for LabelAnnotator class."""
+
+    def test_annotate_reuses_repeated_lines(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Rasterize each distinct label once in a fallback annotation call."""
+        scene = np.zeros((100, 260, 3), dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[5, 50, 55, 90], [90, 50, 140, 90], [175, 50, 225, 90]]),
+            class_id=np.array([0, 1, 2]),
+        )
+        monkeypatch.setattr(cv2, "getTextSize", _text._get_text_size)
+        monkeypatch.setattr(cv2, "putText", _text._put_text)
+        annotator = LabelAnnotator()
+
+        with patch.object(_text, "_render_line", wraps=_text._render_line) as render:
+            annotator.annotate(scene, detections, labels=["cat", "dog", "cat"])
+
+        assert [call.args[0] for call in render.call_args_list] == ["cat", "dog"]
 
     @pytest.mark.parametrize(
         ("x_max", "border_radius"),
