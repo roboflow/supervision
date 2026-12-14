@@ -106,6 +106,24 @@ This guide covers the main integration points:
 
 ---
 
+## Start with per-object masks
+
+When a model already returns a boolean crop for each object, pass the crops and their top-left `(x, y)` coordinates to [CompactMask.from_crops][supervision.detection.shapes.compact_mask.CompactMask.from_crops]. This skips the full `(N, H, W)` input array. Keep overlapping instances separate so IoU and center-of-mass calculations see every pixel of each object.
+
+```python
+import numpy as np
+import supervision as sv
+
+crops = [np.ones((12, 8), dtype=bool), np.eye(10, dtype=bool)]
+offsets = np.array([[100, 40], [102, 42]])
+masks = sv.CompactMask.from_crops(crops, offsets, (1080, 1920), cache_crops=True)
+crop_detections = sv.Detections(
+    xyxy=masks.bbox_xyxy, mask=masks, class_id=np.array([0, 1])
+)
+```
+
+By default only the run lengths and geometry are retained. For repeated crop reads in a frame, such as mask IoU followed by annotation, `cache_crops=True` also keeps a private copy of each input crop. Budget one extra byte per crop pixel. Each `crop(i)` result is independently writable. Slicing the collection drops the cache.
+
 ## Ingest COCO RLE Payloads
 
 If your model or API returns masks in the COCO RLE format (`{"size": [H, W], "counts": "..."}`) you can convert them directly to `CompactMask` without allocating an `(N, H, W)` boolean array:
@@ -363,7 +381,7 @@ These figures apply to the **mask handling stage**, not end-to-end pipeline FPS.
 | Mask NMS                       | 15×–369× faster                                                                | Same as IoU; dense is skipped above 1 GB, compact still runs                                              |
 | `Detections.merge`             | 49×–112,345× faster                                                            | Concatenates references, no new `(N, H, W)` array                                                         |
 | `with_offset`                  | 165×–233,361× faster                                                           | Shifts crop origins, RLE data untouched (`InferenceSlicer` stitching)                                     |
-| `sv.calculate_masks_centroids` | 5.8×–2,558× faster                                                             | Sums RLE column intervals; no crop decoded, no `np.indices((H, W))`                                       |
+| `sv.calculate_masks_centroids` | 5.8×–2,558× faster                                                             | Historical crop benchmark. Now uses run endpoints without decoding crops or building coordinate grids.    |
 | `with_nmm` memory              | ~450 MiB → under 1 MiB (4096², twelve 64² masks)                               | Union computed in crop coordinates; flat as the canvas grows                                              |
 | `from_yolo` dataset load       | ~2.4× faster, ~430 → ~167 MiB peak RSS                                         | One polygon encoded at a time                                                                             |
 
