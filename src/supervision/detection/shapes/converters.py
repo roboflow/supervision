@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+import numbers
 from collections.abc import Sequence
 from typing import Any, Literal, cast
 
@@ -7,10 +9,86 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
+from supervision.image.ops import _true_bounds
+from supervision.utils.internal import warn_deprecated
 
 MIN_POLYGON_POINT_COUNT = 3
+#: Masks smaller than this many pixels are searched whole: cropping them saves
+#: less than finding the crop costs.
+_CONTOUR_CROP_MIN_PIXELS = 1 << 16
+#: The crop is used only when its box covers at most this fraction of the mask.
+_CONTOUR_CROP_MAX_FRACTION = 0.5
 CoordinateConvention = Literal["inclusive", "exclusive"]
 _NUMERIC_DTYPE_KINDS = "iuf"
+_INT32_LIMITS = np.iinfo(np.int32)
+
+
+def _polygon_vertices_to_int32(
+    vertices: npt.NDArray[np.number],
+) -> npt.NDArray[np.int32]:
+    """Clip and truncate finite vertices to signed 32-bit coordinates.
+
+    Args:
+        vertices: Finite numeric polygon vertices.
+
+    Returns:
+        Vertices clipped to the signed 32-bit range and truncated toward zero.
+
+    Examples:
+        ```pycon
+        >>> _polygon_vertices_to_int32(np.array([[1.5, 2**40]])).tolist()
+        [[1, 2147483647]]
+
+        ```
+    """
+    # Float32 cannot represent the upper bound. Widen it without narrowing
+    # extended-precision floats or changing any integer within int32 range.
+    working = vertices.astype(np.result_type(vertices.dtype, np.int32), copy=False)
+    clipped = working.clip(_INT32_LIMITS.min, _INT32_LIMITS.max)
+    return clipped.astype(np.int32, copy=False)
+
+
+def _finite_vertices_to_int32(
+    vertices: npt.NDArray[Any],
+) -> npt.NDArray[np.int32] | None:
+    """Clip finite real-number vertices to int32, or return `None` for any other kind.
+
+    Args:
+        vertices: Polygon vertices of numeric or object dtype.
+
+    Returns:
+        Clipped `int32` vertices of the same shape, or `None` when a vertex is
+        non-finite or not a real number, so the caller keeps its legacy handling.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> _finite_vertices_to_int32(np.array([[1.5, 2**40]])).tolist()
+        [[1, 2147483647]]
+        >>> _finite_vertices_to_int32(np.array([[1.0, np.nan]])) is None
+        True
+
+        ```
+    """
+    if vertices.dtype.kind in _NUMERIC_DTYPE_KINDS:
+        if np.isfinite(vertices).all():
+            return _polygon_vertices_to_int32(vertices)
+        return None
+    if vertices.dtype.kind != "O":
+        return None
+    # Python integers beyond the uint64 range stay objects, so clip them exactly.
+    values = vertices.ravel().tolist()
+    if not all(
+        isinstance(value, numbers.Real)
+        and not isinstance(value, (bool, np.bool_))
+        and (isinstance(value, numbers.Integral) or math.isfinite(value))
+        for value in values
+    ):
+        return None
+    clipped = [
+        min(max(int(value), _INT32_LIMITS.min), _INT32_LIMITS.max) for value in values
+    ]
+    return np.array(clipped, dtype=np.int32).reshape(vertices.shape)
 
 
 def xyxy_to_polygons(box: npt.NDArray[np.number]) -> npt.NDArray[np.number]:
@@ -48,6 +126,11 @@ def polygon_to_mask(
     resolution_wh: tuple[int, int],
 ) -> npt.NDArray[np.uint8]:
     """Generate a mask from a polygon.
+
+    Finite polygons have their coordinates clipped to the signed 32-bit integer
+    range and truncated toward zero. Non-finite vertices retain their legacy
+    rasterization and emit a deprecation warning as of `0.34.0`. They will
+    raise `ValueError` in `0.37.0`.
 
     Args:
         polygon: The polygon for which the mask should be generated, given as
@@ -87,18 +170,28 @@ def polygon_to_mask(
     mask = np.zeros((height, width), dtype=np.uint8)
     if polygon_arr.size == 0:
         return mask
-    if (
-        polygon_arr.ndim != 2
-        or polygon_arr.shape[1] != 2
-        or polygon_arr.dtype.kind not in _NUMERIC_DTYPE_KINDS
-    ):
+    if polygon_arr.ndim != 2 or polygon_arr.shape[1] != 2:
         raise ValueError(
             "Polygon must have shape (N, 2) with numeric coordinates; got "
             f"shape {polygon_arr.shape} and dtype {polygon_arr.dtype}."
         )
+    vertices = _finite_vertices_to_int32(polygon_arr)
+    if vertices is None:
+        if polygon_arr.dtype.kind not in _NUMERIC_DTYPE_KINDS:
+            raise ValueError(
+                "Polygon must have shape (N, 2) with numeric coordinates; got "
+                f"shape {polygon_arr.shape} and dtype {polygon_arr.dtype}."
+            )
+        warn_deprecated(
+            "Non-finite vertices in polygon_to_mask are deprecated in `0.34.0` "
+            "and will raise ValueError in `0.37.0`."
+        )
     if len(polygon_arr) < MIN_POLYGON_POINT_COUNT:
         return mask
-    cv2.fillPoly(mask, [polygon_arr.astype(np.int32)], color=(1,))
+    if vertices is None:
+        # Non-finite vertices keep the unclipped cast until they raise in 0.37.0.
+        vertices = polygon_arr.astype(np.int32)
+    cv2.fillPoly(mask, [vertices], color=(1,))
     return mask
 
 
@@ -471,12 +564,85 @@ def mask_to_polygons(mask: npt.NDArray[np.bool_]) -> list[npt.NDArray[np.int32]]
         ```
     """
 
-    contours = cv2.find_contours(mask.astype(np.uint8))
-    return [
+    region, offset = mask, None
+    # Only plain 2-D arrays are cropped: subclasses such as masked arrays and
+    # other shapes keep the whole-frame search and its existing behavior.
+    if type(mask) is np.ndarray and mask.ndim == 2:
+        box = _contour_search_box(mask)
+        if box is None:
+            return []
+        x0, y0, x1, y1 = box
+        region = mask[y0:y1, x0:x1]
+        if x0 or y0:
+            offset = np.array([x0, y0], dtype=np.int32)
+    contours = cv2.find_contours(region.astype(np.uint8))
+    polygons = [
         np.squeeze(contour, axis=1)
         for contour in contours
         if contour.shape[0] >= MIN_POLYGON_POINT_COUNT
     ]
+    if offset is not None:
+        polygons = [polygon + offset for polygon in polygons]
+    return polygons
+
+
+def _contour_search_box(
+    mask: npt.NDArray[Any],
+) -> tuple[int, int, int, int] | None:
+    """Return the contour search box, or `None` for a large mask without foreground.
+
+    The tight box around the set pixels, grown by a 1 px empty border, has the same
+    contours as the whole frame; a box at a frame edge keeps that edge. The whole
+    frame is returned for masks under `_CONTOUR_CROP_MIN_PIXELS`, when set pixels touch
+    all four edges, or when the box covers more than `_CONTOUR_CROP_MAX_FRACTION` of
+    the frame, since the crop would not repay finding it.
+
+    Args:
+        mask: A 2-D array; non-zero pixels are foreground.
+
+    Returns:
+        The `(x0, y0, x1, y1)` box with exclusive right and bottom edges. Masks
+        smaller than `_CONTOUR_CROP_MIN_PIXELS` pixels always get the whole frame.
+        At or above that size, return `None` when no pixel is set.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.converters import _contour_search_box
+        >>> mask = np.zeros((300, 400), dtype=bool)
+        >>> mask[80:120, 200:250] = True
+        >>> _contour_search_box(mask)
+        (199, 79, 251, 121)
+        >>> mask[0:250, 0:300] = True
+        >>> _contour_search_box(mask)
+        (0, 0, 400, 300)
+        >>> _contour_search_box(np.zeros((300, 400), dtype=bool)) is None
+        True
+
+        ```
+    """
+    height, width = mask.shape
+    if mask.size < _CONTOUR_CROP_MIN_PIXELS:
+        return 0, 0, width, height
+    # Set pixels on all four edges make the box the whole frame; checking the
+    # edges is far cheaper than the full bounds scan.
+    if (
+        height
+        and width
+        and mask[0].any()
+        and mask[-1].any()
+        and mask[:, 0].any()
+        and mask[:, -1].any()
+    ):
+        return 0, 0, width, height
+    bounds = _true_bounds(mask)
+    if bounds is None:
+        return None
+    x0, y0 = max(0, bounds[0] - 1), max(0, bounds[1] - 1)
+    x1, y1 = min(width, bounds[2] + 1), min(height, bounds[3] + 1)
+    if (x1 - x0) * (y1 - y0) > _CONTOUR_CROP_MAX_FRACTION * mask.size:
+        return 0, 0, width, height
+    return x0, y0, x1, y1
 
 
 def _base48_decode(s: str) -> list[int]:
