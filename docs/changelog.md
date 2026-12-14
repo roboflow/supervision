@@ -17,6 +17,14 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: `sv.letterbox_image` and `sv.resize_image` can sample exact integer reductions of 8-bit images directly on the NumPy backend. Padding with identical byte values can use a scalar fill. ([#3281](https://github.com/roboflow/supervision/pull/3281))
+
+- **Annotators**: `sv.LabelAnnotator` can reuse measurements and small monochrome masks for repeated labels within a frame on the Pillow fallback. ([#3280](https://github.com/roboflow/supervision/pull/3280))
+
+- **Masks and key points**: On NumPy 2 and later, `sv.mask_iou_batch` can count packed bits for small batches of large boolean masks even when their float copies fit in memory. ([#3276](https://github.com/roboflow/supervision/pull/3276))
+
+- **Detections**: `sv.Detections.with_nmm` can select winning rows in one pass for finite, axis-aligned float32 and float64 boxes without masks. ([#3279](https://github.com/roboflow/supervision/pull/3279))
+
 - **Annotators**: `sv.MaskAnnotator` can paint larger BGR masks by channel. The NumPy backend can blend large byte images using integer averaging for equal half weights or a flat lookup table for other weights. ([#3278](https://github.com/roboflow/supervision/pull/3278))
 
 - **Detections**: `sv.Detections.with_nmm` computes axis-aligned box overlaps in small batches to reduce the number of IoU calls while preserving greedy grouping. ([#3277](https://github.com/roboflow/supervision/pull/3277))

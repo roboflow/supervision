@@ -6,13 +6,18 @@ import importlib
 import subprocess
 import sys
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 
 from supervision import _cv2
+from supervision._cv2 import _image
+from supervision._cv2._image import _copy_make_border, _resize, _resize_linear_uint8
+from supervision._cv2.constants import _BORDER_CONSTANT
 from supervision.draw.primitives import draw_text
 from supervision.geometry.core import Point
+from supervision.image.ops import resize_image
 from tests.helpers import requires_opencv
 
 cv2: Any
@@ -189,3 +194,92 @@ from supervision import _cv2
 
     assert result.returncode != 0
     assert "cannot import name" in result.stderr
+
+
+def test_resize_preserves_integer_subclass_dimensions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use the general fallback without multiplying a custom target height."""
+
+    class Height(int):
+        """A dimension that only supports use as a size."""
+
+        def __mul__(self, other: int) -> int:
+            """Fail if the fast path multiplies a custom dimension."""
+            raise RuntimeError("unexpected multiplication")
+
+    monkeypatch.setattr(_cv2, "resize", _resize)
+    image = np.arange(9, dtype=np.uint8).reshape(3, 3)
+
+    result = resize_image(image, (1, Height(1)))
+
+    np.testing.assert_array_equal(result, [[4]])
+
+
+@pytest.mark.parametrize(
+    ("size", "expected_calls"),
+    [
+        pytest.param((2, 2), 1, id="equal-factors"),
+        pytest.param((2, 3), 0, id="unequal-factors"),
+    ],
+)
+def test_integer_grid_dispatch(size: tuple[int, int], expected_calls: int) -> None:
+    """Use the integer grid only when both axes have the same reduction."""
+    image = np.arange(36, dtype=np.uint8).reshape(6, 6)
+
+    with patch.object(
+        _image, "_resize_integer_grid", wraps=_image._resize_integer_grid
+    ) as grid:
+        result = _resize(image, size)
+
+    assert grid.call_count == expected_calls
+    assert result.shape == size[::-1]
+
+
+@pytest.mark.parametrize("factor", [2, 3, 4, 5, 6])
+@pytest.mark.parametrize(
+    "channels",
+    [
+        pytest.param(0, id="gray"),
+        pytest.param(1, id="one-channel"),
+        pytest.param(3, id="bgr"),
+        pytest.param(4, id="bgra"),
+    ],
+)
+def test_integer_grid_matches_fixed_point_interpolation(
+    factor: int, channels: int
+) -> None:
+    """Keep exact pixel centers, rounding and output ownership for reversed views."""
+    shape = (11 * factor, 17 * factor)
+    full_shape = (*shape, channels) if channels else shape
+    image = np.random.default_rng(42).integers(0, 256, full_shape, dtype=np.uint8)[
+        ::-1, ::-1
+    ]
+    expected = _resize_linear_uint8(image, 17, 11, float(factor), float(factor))
+
+    result = _resize(image, (17, 11))
+
+    np.testing.assert_array_equal(result, expected)
+    assert not np.shares_memory(result, image)
+    assert result.flags.c_contiguous
+
+
+@pytest.mark.parametrize(
+    ("color", "pixel"),
+    [
+        pytest.param((114, 114, 114), (114, 114, 114), id="uniform-triplet"),
+        pytest.param(114, (114, 0, 0), id="scalar-blue-only"),
+        pytest.param((23, 45, 67), (23, 45, 67), id="mixed-channels"),
+    ],
+)
+def test_byte_padding_preserves_channel_semantics(
+    color: int | tuple[int, int, int], pixel: tuple[int, int, int]
+) -> None:
+    """Apply the scalar fill only after resolving all border channels."""
+    image = np.arange(18, dtype=np.uint8).reshape(2, 3, 3)
+    expected = np.full((5, 6, 3), pixel, dtype=np.uint8)
+    expected[1:3, 2:5] = image
+
+    result = _copy_make_border(image, 1, 2, 2, 1, _BORDER_CONSTANT, value=color)
+
+    np.testing.assert_array_equal(result, expected)
