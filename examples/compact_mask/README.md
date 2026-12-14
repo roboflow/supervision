@@ -432,13 +432,14 @@ ______________________________________________________________________
 
 ### `centroids` (`calculate_masks_centroids`)
 
-Dense: `np.tensordot` reads every pixel of every mask to compute weighted coordinate sums:
+For large dense masks, the foreground bounds locate a crop. Column and row sums give the two moments in frame coordinates. Small masks use batched reductions across the entire frame.
 
 ```python
-# detection/shapes/masks.py — dense centroid path
-vertical_indices, horizontal_indices = np.indices((height, width)) + 0.5
-# np.tensordot(masks, indices, axes=([1, 2], [0, 1]))
-# reads all N x H x W values
+# x and y are the top-left corner of a nonempty boolean crop.
+columns = crop.sum(axis=0)
+rows = crop.sum(axis=1)
+cx = (columns @ (np.arange(len(columns)) + (x + 0.5))) / columns.sum()
+cy = (rows @ (np.arange(len(rows)) + (y + 0.5))) / rows.sum()
 ```
 
 Compact: a per-mask loop reads each RLE without decoding the crop. `_rle_to_column_intervals` splits the foreground runs at column boundaries into crop-local `(x, y_start, y_stop)` intervals. The centroid is the length-weighted mean of the pixel centres (the weighted sum divided by the mask area inside the crop), plus the crop offset:
@@ -469,13 +470,7 @@ for i in range(n):
     centroids[i] = np.array([cx, cy]) + masks.offsets[i]
 ```
 
-At FHD-200-50%-v600, dense centroids takes 335.90 ms; compact takes 33.39 ms — a **10x speedup**. At SAT-200-20%-v128 the speedup reaches **938x** because the dense path must allocate and scan a 13.4 GB array.
-
-| Factor                                    | Reduction           |
-| ----------------------------------------- | ------------------- |
-| Runs + columns crossed vs full frame area | shape-dependent     |
-| No global `np.indices((H, W))` allocation | saves large float64 |
-| **Measured range**                        | **5.8x – 2 558x**   |
+The centroid timings below used the previous dense implementation, which allocated two frame-sized coordinate grids. Rerun the benchmark to compare against the current dense path.
 
 ______________________________________________________________________
 

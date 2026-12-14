@@ -930,22 +930,48 @@ def _group_overlapping_box_arrays(
 ) -> list[list[int]]:
     """Apply greedy non-maximum merging directly on box and score arrays."""
     merge_groups: list[list[int]] = []
-    order = scores.argsort()
-    while len(order) > 0:
-        idx = int(order[-1])
-        order = order[:-1]
-        if len(order) == 0:
-            merge_groups.append([idx])
-            break
-        ious = box_iou_batch(
-            boxes[order],
-            boxes[idx : idx + 1],
-            overlap_metric,
-        ).flatten()
-        above_threshold = _is_mergeable_overlap(ious, iou_threshold)
-        merge_group = [idx, *np.flip(order[above_threshold]).tolist()]
-        merge_groups.append(merge_group)
-        order = order[~above_threshold]
+    # Array subclasses may expose a logical length unrelated to their row count.
+    order = np.asarray(scores.argsort())[::-1]
+    # Speculative pairs can have tiny intersections that greedy selection skips.
+    # Only evaluate necessary pairs when the caller observes underflow.
+    max_rows = 32 if np.geterr()["under"] == "ignore" else 1
+    # A speculative self-comparison can overflow even when all distinct pairs
+    # fit. Two box areas are bounded by eight times the largest coordinate squared.
+    if (
+        len(order) > 2
+        and boxes.dtype.kind in ("f", "c")
+        and boxes.itemsize >= 8
+        # Match the real coordinates used by box_iou_batch after its float64 cast.
+        and np.any(
+            np.abs(np.asarray(boxes).real) > np.sqrt(np.finfo(np.float64).max / 8)
+        )
+    ):
+        max_rows = 1
+    # Try one winner before batching a large set of possible duplicates.
+    rows = 1 if len(order) > max_rows else max_rows
+    while len(order) > 1:
+        # Cap temporary storage at about 16K pairs, or one row for larger inputs.
+        block = min(rows, len(order) - 1, max(1, 16384 // len(order)))
+        ordered_boxes = boxes[order]
+        overlaps = box_iou_batch(
+            ordered_boxes[:block], ordered_boxes[1:], overlap_metric
+        )
+        matches = _is_mergeable_overlap(overlaps, iou_threshold)
+        remaining = np.ones(len(order), dtype=bool)
+        candidates = order[1:]
+        active = remaining[1:]
+        for row in range(block):
+            if not remaining[row]:
+                continue
+            # A consumed box cannot start a group or join a second winner.
+            remaining[row] = False
+            members = matches[row] & active
+            merge_groups.append([int(order[row]), *candidates[members].tolist()])
+            active[members] = False
+        order = order[remaining]
+        rows = 1 if len(order) <= len(remaining) // 2 else max_rows
+    if len(order):
+        merge_groups.append([int(order[0])])
     return merge_groups
 
 
