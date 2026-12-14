@@ -83,11 +83,11 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Datasets and metrics**: When the annotation directory can be listed, `sv.DetectionDataset.from_pascal_voc` matches a unique XML file across case and Unicode normalization differences. Without listing permission it only tries `<stem>.xml` directly. In either case, images with the same normalized stem stay unlabelled if no XML is found for the group. If a match exists but the group contains multiple images or XML files, each image needs a distinct exact `<stem>.xml` match or the loader raises `ValueError`. ([#3256](https://github.com/roboflow/supervision/pull/3256))
 
-- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` rejects file-backed exports when two destinations point to the same file, including through hard links, instead of letting one exported image replace another. On filesystems without inode IDs, image exports from `sv.ClassificationDataset`, `sv.DetectionDataset` and `sv.KeyPointsDataset` accept an existing destination only when it matches the resolved source path exactly, including case. ([#PR](https://github.com/roboflow/supervision/pull/PR))
+- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` rejects file-backed exports when two destinations point to the same file, including through hard links, instead of letting one exported image replace another. On filesystems without inode IDs, image exports from `sv.ClassificationDataset`, `sv.DetectionDataset` and `sv.KeyPointsDataset` accept an existing destination only when it matches the resolved source path exactly, including case. ([#3298](https://github.com/roboflow/supervision/pull/3298))
 
-- **Datasets and metrics**: `sv.DetectionDataset.from_pascal_voc` raises `ValueError` if a matching `.xml` entry in a directory listing is not a regular file. It also rejects symlinks that give images with the same normalized stem a shared annotation file, even without inode IDs. ([#PR](https://github.com/roboflow/supervision/pull/PR))
+- **Datasets and metrics**: `sv.DetectionDataset.from_pascal_voc` raises `ValueError` if a matching `.xml` entry in a directory listing is not a regular file. It also rejects symlinks that give images with the same normalized stem a shared annotation file, even without inode IDs. ([#3298](https://github.com/roboflow/supervision/pull/3298))
 
-- **Annotators**: `sv.DepthMap.value_at` again accepts zero-dimensional NumPy arrays as coordinates when `resolution_wh` is set. ([#PR](https://github.com/roboflow/supervision/pull/PR))
+- **Annotators**: `sv.DepthMap.value_at` again accepts zero-dimensional NumPy arrays as coordinates when `resolution_wh` is set. ([#3298](https://github.com/roboflow/supervision/pull/3298))
 
 ## Releases
 
