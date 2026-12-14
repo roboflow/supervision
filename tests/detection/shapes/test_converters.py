@@ -1181,6 +1181,11 @@ def test_delta_round_trip(counts: list[int]) -> None:
             np.ones((3, 3), dtype=bool),
             [0, 9],
         ),  # all-True: 0 background then 9 foreground
+        pytest.param(
+            np.array([[0, 1, 255, 0]], dtype=np.uint8).view(bool),
+            [1, 2, 1],
+            id="nonzero-bytes-share-one-foreground-run",
+        ),
         (
             np.array([[False, True], [True, False]]),
             [1, 2, 1],

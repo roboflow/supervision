@@ -19,6 +19,18 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Annotators**: `sv.LabelAnnotator` can reuse measurements and small monochrome masks for repeated labels within a frame on the Pillow fallback. ([#3280](https://github.com/roboflow/supervision/pull/3280))
 
+- **Masks and key points**: On NumPy 2 and later, `sv.mask_iou_batch` can count packed bits for small batches of large boolean masks even when their float copies fit in memory. ([#3276](https://github.com/roboflow/supervision/pull/3276))
+
+- **Detections**: `sv.Detections.with_nmm` can select winning rows in one pass for finite, axis-aligned float32 and float64 boxes without masks. ([#3279](https://github.com/roboflow/supervision/pull/3279))
+
+- **Annotators**: `sv.MaskAnnotator` can paint larger BGR masks by channel. The NumPy backend can blend large byte images using integer averaging for equal half weights or a flat lookup table for other weights. ([#3278](https://github.com/roboflow/supervision/pull/3278))
+
+- **Detections**: `sv.Detections.with_nmm` computes axis-aligned box overlaps in small batches to reduce the number of IoU calls while preserving greedy grouping. ([#3277](https://github.com/roboflow/supervision/pull/3277))
+
+- **Masks and key points**: `sv.mask_iou_batch` can use tight crops for small batches of high-resolution boolean masks. The crop encoder treats consecutive nonzero bytes in boolean views as one foreground run. ([#3275](https://github.com/roboflow/supervision/pull/3275))
+
+- **Masks and key points**: `sv.calculate_masks_centroids` now uses row and column sums for dense masks, avoiding full-frame coordinate grids. ([#3274](https://github.com/roboflow/supervision/pull/3274))
+
 - **Detections**: New `Detections.complement(resolution_wh)` returns one detection whose mask is every pixel the others do not cover, so you can apply `sv.MaskAnnotator` to the background of a frame, for example to dim or tint everything outside your objects. ([#3257](https://github.com/roboflow/supervision/pull/3257))
 
 - **Masks and key points**: `sv.mask_to_polygons` searches for contours only in a padded box around a large mask's pixels when that box covers at most half the frame, so `sv.PolygonAnnotator` no longer copies the whole frame per dense object mask and, with OpenCV, is up to about 4 times faster when objects cover a small part of the frame. Dataset exports also skip that copy but gain little speed. Masks of fewer than 65,536 pixels (256x256), masks touching every edge, masks that are not 2-D and array subclasses keep the whole-frame search; so do larger boxes, after one extra bounds pass. The polygons are unchanged. ([#3248](https://github.com/roboflow/supervision/pull/3248))
