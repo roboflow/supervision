@@ -765,6 +765,32 @@ def test_polygon_prediction_rounds_decimal_vertices(compact_masks: bool) -> None
     np.testing.assert_array_equal(dense_masks, expected_mask)
 
 
+@pytest.mark.parametrize("compact_masks", [False, True])
+@pytest.mark.parametrize("right", [1e10, 2**40])
+def test_polygon_prediction_with_oversized_vertex_is_box_only(
+    compact_masks: bool, right: float
+) -> None:
+    """Keep the detection without a mask when a vertex exceeds int32."""
+    roboflow_result = _result(
+        _pred(
+            points=[
+                {"x": 2.6, "y": 2.6},
+                {"x": right, "y": 2.6},
+                {"x": right, "y": 7.6},
+            ]
+        ),
+        img_w=12,
+        img_h=12,
+    )
+
+    xyxy, _, _, masks, _, _ = process_roboflow_result(
+        roboflow_result, compact_masks=compact_masks
+    )
+
+    assert len(xyxy) == 1
+    assert masks is None
+
+
 @pytest.mark.parametrize("vertex", [float("nan"), float("inf")])
 def test_polygon_prediction_rejects_non_finite_vertex(vertex: float) -> None:
     """A polygon vertex that is not a finite number is rejected with a clear error."""

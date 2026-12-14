@@ -631,9 +631,7 @@ def process_roboflow_result(
                     vertices=vertices, resolution_wh=(image_width, image_height)
                 )
             else:
-                # Vertices are sub-pixel floats; round them like the dataset loaders
-                # do, since truncating shifts the mask up and to the left by up to a
-                # pixel.
+                # Round sub-pixel vertices consistently with the dataset loaders.
                 polygon = np.round(vertices).astype(np.int32)
                 mask = polygon_to_mask(
                     polygon, resolution_wh=(image_width, image_height)

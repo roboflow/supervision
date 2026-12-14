@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+import numbers
 from collections.abc import Sequence
 from typing import Any, Literal, cast
 
@@ -7,10 +9,66 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
+from supervision.utils.internal import warn_deprecated
 
 MIN_POLYGON_POINT_COUNT = 3
 CoordinateConvention = Literal["inclusive", "exclusive"]
 _NUMERIC_DTYPE_KINDS = "iuf"
+_INT32_LIMITS = np.iinfo(np.int32)
+
+
+def _polygon_vertices_to_int32(
+    vertices: npt.NDArray[np.number],
+) -> npt.NDArray[np.int32]:
+    """Clip and truncate finite vertices to signed 32-bit coordinates."""
+    # Float32 cannot represent the upper bound. Widen it without narrowing
+    # extended-precision floats or changing any integer within int32 range.
+    working = vertices.astype(np.result_type(vertices.dtype, np.int32), copy=False)
+    clipped = working.clip(_INT32_LIMITS.min, _INT32_LIMITS.max)
+    return clipped.astype(np.int32, copy=False)
+
+
+def _finite_vertices_to_int32(
+    vertices: npt.NDArray[Any],
+) -> npt.NDArray[np.int32] | None:
+    """Clip finite real-number vertices to int32, or return `None` for any other kind.
+
+    Args:
+        vertices: Polygon vertices of numeric or object dtype.
+
+    Returns:
+        Clipped `int32` vertices of the same shape, or `None` when a vertex is
+        non-finite or not a real number, so the caller keeps its legacy handling.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> _finite_vertices_to_int32(np.array([[1.5, 2**40]])).tolist()
+        [[1, 2147483647]]
+        >>> _finite_vertices_to_int32(np.array([[1.0, np.nan]])) is None
+        True
+
+        ```
+    """
+    if vertices.dtype.kind in _NUMERIC_DTYPE_KINDS:
+        if np.isfinite(vertices).all():
+            return _polygon_vertices_to_int32(vertices)
+        return None
+    if vertices.dtype.kind != "O":
+        return None
+    # Python integers beyond the uint64 range stay objects, so clip them exactly.
+    values = vertices.ravel().tolist()
+    if not all(
+        isinstance(value, numbers.Real)
+        and not isinstance(value, (bool, np.bool_))
+        and math.isfinite(value)
+        for value in values
+    ):
+        return None
+    clipped = [
+        min(max(int(value), _INT32_LIMITS.min), _INT32_LIMITS.max) for value in values
+    ]
+    return np.array(clipped, dtype=np.int32).reshape(vertices.shape)
 
 
 def xyxy_to_polygons(box: npt.NDArray[np.number]) -> npt.NDArray[np.number]:
@@ -48,6 +106,11 @@ def polygon_to_mask(
     resolution_wh: tuple[int, int],
 ) -> npt.NDArray[np.uint8]:
     """Generate a mask from a polygon.
+
+    Finite polygons have their coordinates clipped to the signed 32-bit integer
+    range and truncated toward zero. Non-finite vertices retain their legacy
+    rasterization and emit a deprecation warning as of `0.34.0`. They will
+    raise `ValueError` in `0.37.0`.
 
     Args:
         polygon: The polygon for which the mask should be generated, given as
@@ -87,18 +150,27 @@ def polygon_to_mask(
     mask = np.zeros((height, width), dtype=np.uint8)
     if polygon_arr.size == 0:
         return mask
-    if (
-        polygon_arr.ndim != 2
-        or polygon_arr.shape[1] != 2
-        or polygon_arr.dtype.kind not in _NUMERIC_DTYPE_KINDS
-    ):
+    if polygon_arr.ndim != 2 or polygon_arr.shape[1] != 2:
         raise ValueError(
             "Polygon must have shape (N, 2) with numeric coordinates; got "
             f"shape {polygon_arr.shape} and dtype {polygon_arr.dtype}."
         )
+    vertices = _finite_vertices_to_int32(polygon_arr)
+    if vertices is None:
+        if polygon_arr.dtype.kind not in _NUMERIC_DTYPE_KINDS:
+            raise ValueError(
+                "Polygon must have shape (N, 2) with numeric coordinates; got "
+                f"shape {polygon_arr.shape} and dtype {polygon_arr.dtype}."
+            )
+        warn_deprecated(
+            "Non-finite vertices in polygon_to_mask are deprecated in `0.34.0` "
+            "and will raise ValueError in `0.37.0`."
+        )
+        # Non-finite vertices keep the unclipped cast until they raise in 0.37.0.
+        vertices = polygon_arr.astype(np.int32)
     if len(polygon_arr) < MIN_POLYGON_POINT_COUNT:
         return mask
-    cv2.fillPoly(mask, [polygon_arr.astype(np.int32)], color=(1,))
+    cv2.fillPoly(mask, [vertices], color=(1,))
     return mask
 
 
