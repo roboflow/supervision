@@ -2472,6 +2472,11 @@ class ClassificationDataset(BaseDataset):
 
         Images assigned to the same class must have unique basenames
         (case-insensitive). Conflicts are rejected before any files are written.
+        Each class needs a distinct directory on the destination filesystem.
+        Checking this can leave empty directories, but no images are written
+        if a directory collision is detected. Without directory IDs, the
+        fallback checks for distinct, exactly named direct subdirectories
+        for multiple classes. It cannot detect aliases from bind mounts.
         Keep files and links unchanged during export. For file-backed images,
         an existing destination without an inode ID can only be reused if it
         resolves to the source path.
@@ -2490,7 +2495,8 @@ class ClassificationDataset(BaseDataset):
                 different path from its source.
             ValueError: If a class name is not a single path component or an output
                 path resolves outside `root_directory_path`.
-            OSError: If a file cannot be inspected, copied or written.
+            ValueError: If class directory IDs collide or the fallback check fails.
+            OSError: If a file or directory cannot be inspected or written.
         """
         root_directory = Path(root_directory_path)
         resolved_root = root_directory.resolve()
@@ -2566,8 +2572,34 @@ class ClassificationDataset(BaseDataset):
 
         os.makedirs(root_directory_path, exist_ok=True)
 
+        # Let the destination filesystem decide whether e.g. A and a are
+        # different. Checking image names alone misses distinct filenames.
+        directory_ids = set()
+        missing_id = False
         for class_name in self.classes:
-            os.makedirs(os.path.join(root_directory_path, class_name), exist_ok=True)
+            directory = root_directory / class_name
+            directory.mkdir(exist_ok=True)
+            info = directory.stat()
+            if not info.st_ino:
+                missing_id = True
+                continue
+            identity = (info.st_dev, info.st_ino)
+            if identity in directory_ids:
+                raise ValueError(f"Duplicate class directory: {directory}.")
+            directory_ids.add(identity)
+
+        if missing_id and len(self.classes) > 1:
+            # Compare exact components: Windows path equality folds case even
+            # when the directory supports distinct names such as A and a.
+            classes = set(self.classes)
+            names = {
+                entry.name
+                for entry in root_directory.iterdir()
+                if entry.name in classes
+                and entry.resolve().parts == (resolved_root / entry.name).parts
+            }
+            if len(names) != len(self.classes):
+                raise ValueError("Cannot verify distinct class directories.")
 
         for image_path in tqdm(
             self.image_paths,

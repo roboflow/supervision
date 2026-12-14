@@ -29,6 +29,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing if a file-backed export would overwrite another source image or if an existing destination lacks an inode ID and resolves to a different path from its source. ([#3264](https://github.com/roboflow/supervision/pull/3264))
 
+- **Datasets and metrics**: `sv.ClassificationDataset.as_folder_structure` raises `ValueError` before writing images if it detects colliding class directories. This prevents labels such as `A` and `a` from merging on case-insensitive filesystems, even when the image names differ.
+
 - **Datasets and metrics**: When the annotation directory can be listed, `sv.DetectionDataset.from_pascal_voc` matches a unique XML file across case and Unicode normalization differences. Without listing permission it only tries `<stem>.xml` directly. In either case, images with the same normalized stem stay unlabelled if no XML is found for the group. If a match exists but the group contains multiple images or XML files, each image needs a distinct exact `<stem>.xml` match or the loader raises `ValueError`. ([#3256](https://github.com/roboflow/supervision/pull/3256))
 
 ## Releases

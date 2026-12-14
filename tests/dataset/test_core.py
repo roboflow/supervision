@@ -1345,6 +1345,89 @@ def _hide_inode(monkeypatch: pytest.MonkeyPatch) -> None:
 class TestClassificationDatasetExportCollisions:
     """Folder exports must not overwrite images assigned to the same class."""
 
+    @pytest.fixture
+    def letters(self, tmp_path: Path) -> ClassificationDataset:
+        """Different filenames let a merged class go unnoticed by file checks."""
+        paths = [tmp_path / "upper.png", tmp_path / "lower.png"]
+        for path, color in zip(paths, ["red", "blue"]):
+            Image.new("RGB", (8, 8), color).save(path)
+        return ClassificationDataset(
+            classes=["A", "a"],
+            images=[str(path) for path in paths],
+            annotations={
+                str(path): Classifications(class_id=np.array([i]))
+                for i, path in enumerate(paths)
+            },
+        )
+
+    @pytest.mark.parametrize("zero_inode", [False, True])
+    def test_rejects_case_alias(
+        self,
+        tmp_path: Path,
+        letters: ClassificationDataset,
+        monkeypatch: pytest.MonkeyPatch,
+        zero_inode: bool,
+    ) -> None:
+        """A case-insensitive destination would merge the two letters."""
+        output = tmp_path / "export"
+        (tmp_path / "probe").mkdir()
+        if not (tmp_path / "PROBE").exists():
+            pytest.skip("Case-sensitive filesystem")
+        if zero_inode:
+            _hide_inode(monkeypatch)
+
+        with pytest.raises(ValueError, match="class director"):
+            letters.as_folder_structure(str(output))
+
+        assert not list(output.rglob("*.png"))
+
+    @pytest.mark.parametrize("zero_inode", [False, True])
+    def test_preserves_distinct_directories(
+        self,
+        tmp_path: Path,
+        letters: ClassificationDataset,
+        monkeypatch: pytest.MonkeyPatch,
+        zero_inode: bool,
+    ) -> None:
+        """Keep case-distinct labels on filesystems that support them."""
+        output = tmp_path / "export"
+        (tmp_path / "probe").mkdir()
+        if (tmp_path / "PROBE").exists():
+            letters.classes = ["A", "B"]
+        if zero_inode:
+            _hide_inode(monkeypatch)
+
+        letters.as_folder_structure(str(output))
+
+        assert (output / "A" / "upper.png").is_file()
+        assert (output / letters.classes[1] / "lower.png").is_file()
+        assert not (output / "A" / "lower.png").exists()
+
+    @pytest.mark.parametrize("zero_inode", [False, True])
+    def test_rejects_linked_class_directories(
+        self,
+        tmp_path: Path,
+        letters: ClassificationDataset,
+        monkeypatch: pytest.MonkeyPatch,
+        zero_inode: bool,
+    ) -> None:
+        """Reading linked class folders back would label both files twice."""
+        output = tmp_path / "export"
+        (output / "A").mkdir(parents=True)
+        if (output / "a").exists():
+            letters.classes = ["A", "B"]
+        try:
+            (output / letters.classes[1]).symlink_to("A", target_is_directory=True)
+        except OSError:
+            pytest.skip("Directory symlinks unavailable")
+        if zero_inode:
+            _hide_inode(monkeypatch)
+
+        with pytest.raises(ValueError, match="class director"):
+            letters.as_folder_structure(str(output))
+
+        assert not list((output / "A").iterdir())
+
     @pytest.mark.parametrize("destination", ["cats", "birds"])
     @pytest.mark.parametrize("nested", [False, True])
     def test_rejects_overwriting_another_source(
