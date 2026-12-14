@@ -998,6 +998,120 @@ def _paint_masks_by_area(
     return union
 
 
+def _blend_sparse_masks(
+    scene: npt.NDArray[np.uint8],
+    detections: Detections,
+    color: Color | ColorPalette,
+    color_lookup: ColorLookup | npt.NDArray[np.int_],
+    opacity: float,
+) -> bool:
+    """Blend separated BGR crops against the original pixels on the NumPy backend.
+
+    Args:
+        scene: Original uint8 BGR frame, updated only after all masks succeed.
+        detections: Masks in scene coordinates.
+        color: Overlay color or palette.
+        color_lookup: Per-detection color selection.
+        opacity: Weight of the overlay.
+
+    Returns:
+        True if the overlay was applied. False leaves the scene untouched for
+        the general path, including clipped crops and small or crowded regions.
+
+    Example:
+        ```pycon
+        >>> frame = np.zeros((256, 256, 3), dtype=np.uint8)
+        >>> masks = np.zeros((2, 256, 256), dtype=bool)
+        >>> masks[0, :4, :4] = masks[1, -4:, -4:] = True
+        >>> boxes = np.array([[0, 0, 3, 3], [252, 252, 255, 255]])
+        >>> objects = Detections(xyxy=boxes, mask=masks)
+        >>> _blend_sparse_masks(frame, objects, Color.RED, ColorLookup.INDEX, 0.5)
+        True
+        >>> frame[0, 0].tolist()
+        [0, 0, 128]
+
+        ```
+    """
+    from supervision._cv2._image import _uint8_add_weighted_lut
+
+    masks = detections.mask
+    if masks is None or type(masks) not in (np.ndarray, CompactMask):
+        return False
+    if masks.shape[1:] != scene.shape[:2] or len(masks) < 2:
+        return False
+
+    # Detection boxes may be loose or miss foreground. Use the actual crops.
+    if isinstance(masks, CompactMask):
+        # Keep the original bounds so clipped crops fall back to the region path.
+        bounds = masks.bbox_xyxy.astype(np.int64)
+        bounds[:, 2:] += 1
+        areas = masks.area
+        active = bounds[areas > 0]
+    else:
+        if masks.dtype != np.bool_:
+            return False
+        boxes = _mask_boxes(masks, scene.shape[:2])
+        bounds = np.asarray([box or (0, 0, 0, 0) for box in boxes], dtype=np.int64)
+        active = bounds[bounds[:, 2] > 0]
+
+    if len(active) < 2:
+        return False
+    left, top = active[:, :2].min(axis=0)
+    right, bottom = active[:, 2:].max(axis=0)
+    if left < 0 or top < 0 or right > scene.shape[1] or bottom > scene.shape[0]:
+        return False
+    sizes = active[:, 2:] - active[:, :2]
+    region = scene[top:bottom, left:right]
+    if (
+        region.size < 256**2
+        or np.any(sizes <= 0)
+        or np.sum(sizes[:, 0] * sizes[:, 1]) * 2 > region.shape[0] * region.shape[1]
+    ):
+        return False
+
+    table = _uint8_add_weighted_lut(
+        float(np.float32(opacity)), float(np.float32(1 - opacity)), 0.0
+    )
+    # Outside the masks the ordinary blend combines identical values.
+    if not np.array_equal(table.diagonal(), np.arange(256)):
+        return False
+    if not isinstance(masks, CompactMask):
+        # Only count accepted crops. A full-frame scan for each area is costly
+        # on sparse masks, and the fallback already computes its own ordering.
+        areas = np.asarray(
+            [
+                np.count_nonzero(mask[y1:y2, x1:x2])
+                for mask, (x1, y1, x2, y2) in zip(masks, bounds)
+            ],
+            dtype=np.int64,
+        )
+    output = region.copy()
+    for index in np.flip(np.argsort(areas)):
+        ink = _resolve_detection_color(
+            color=color,
+            detections=detections,
+            detection_idx=index,
+            color_lookup=color_lookup,
+        )
+        if not areas[index]:
+            continue
+        x1, y1, x2, y2 = bounds[index]
+        crop = (
+            masks.crop(index)
+            if isinstance(masks, CompactMask)
+            else masks[index, y1:y2, x1:x2]
+        )
+        # An overlap takes the top color once, always over the unmodified scene.
+        original = scene[y1:y2, x1:x2]
+        dest = output[y1 - top : y2 - top, x1 - left : x2 - left]
+        for channel, value in enumerate(np.asarray(ink.as_bgr(), dtype=np.uint8)):
+            np.copyto(
+                dest[..., channel], table[value][original[..., channel]], where=crop
+            )
+    region[...] = output
+    return True
+
+
 class MaskAnnotator(BaseAnnotator):
     """A class for drawing masks on an image using provided detections.
 
@@ -1089,6 +1203,27 @@ class MaskAnnotator(BaseAnnotator):
                 detection_idx=0,
                 color_lookup=effective_lookup,
             )
+        if (
+            not cv2._IS_CV2_AVAILABLE
+            and type(scene) is np.ndarray
+            and scene.ndim == 3
+            and scene.shape[2] == 3
+            and scene.dtype == np.uint8
+            and scene.size >= 256**2
+            and _annotation_coverage_for(scene) is None
+            and np.geterr()["under"] == "ignore"
+            and type(self.opacity) in (float, int)
+            and 0 <= self.opacity <= 1
+            and _blend_sparse_masks(
+                scene=scene,
+                detections=detections,
+                color=self.color,
+                color_lookup=effective_lookup,
+                opacity=self.opacity,
+            )
+        ):
+            return scene
+
         roi = _masks_to_roi(detections.mask, image_shape, detections.xyxy)
         if roi is None:
             return scene
