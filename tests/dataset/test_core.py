@@ -15,6 +15,7 @@ from supervision import (
     Classifications,
     DetectionDataset,
     Detections,
+    KeyPoints,
     KeyPointsDataset,
     _cv2,
 )
@@ -992,6 +993,111 @@ class TestDatasetEqualityContracts:
         assert dataset == dataset
         assert dataset == build(dict(images))
         assert dataset != build(changed_images)
+
+
+class TestImageExportAliases:
+    """Check all image destinations before copying any of the files."""
+
+    @pytest.fixture
+    def images(self, tmp_path: Path) -> list[Path]:
+        """Use distinct images so a destructive copy changes the file contents."""
+        paths = [tmp_path / f"{color}.png" for color in ("red", "green", "blue")]
+        for path in paths:
+            Image.new("RGB", (8, 8), path.stem).save(path)
+        return paths
+
+    @pytest.fixture
+    def dataset(self, images: list[Path]) -> DetectionDataset:
+        """Build a file-backed dataset with one entry per source."""
+        paths = [str(path) for path in images]
+        return DetectionDataset(
+            classes=["cat"],
+            images=paths,
+            annotations={path: Detections.empty() for path in paths},
+        )
+
+    @pytest.mark.parametrize("zero_inode", [False, True])
+    def test_protects_later_source(
+        self,
+        images: list[Path],
+        dataset: DetectionDataset,
+        monkeypatch: pytest.MonkeyPatch,
+        zero_inode: bool,
+    ) -> None:
+        """A later hard link to another source must stop even the first copy."""
+        first, second, third = images
+        output = first.parent / "export"
+        output.mkdir()
+        (output / second.name).hardlink_to(third)
+        original = [path.read_bytes() for path in images]
+        if zero_inode:
+            _hide_inode(monkeypatch)
+
+        with pytest.raises(ValueError, match="source image"):
+            dataset.as_coco(images_directory_path=str(output))
+
+        assert not (output / first.name).exists()
+        assert [path.read_bytes() for path in images] == original
+
+    def test_rejects_linked_outputs(self, images: list[Path]) -> None:
+        """Two pose images cannot be copied onto the same destination file."""
+        first, second, third = images
+        output = first.parent / "export"
+        output.mkdir()
+        target = output / second.name
+        target.write_bytes(b"previous")
+        (output / third.name).hardlink_to(target)
+        paths = [str(path) for path in images]
+        dataset = KeyPointsDataset(
+            classes=["cat"],
+            images=paths,
+            annotations={path: KeyPoints.empty() for path in paths},
+            keypoint_count=1,
+        )
+
+        with pytest.raises(ValueError, match="same destination"):
+            dataset.as_yolo(images_directory_path=str(output))
+
+        assert not (output / first.name).exists()
+        assert target.read_bytes() == b"previous"
+
+    @pytest.mark.parametrize(
+        "method", ["as_yolo", "as_coco", "as_labelme", "as_createml", "as_pascal_voc"]
+    )
+    def test_allows_self_link_and_regular_overwrite(
+        self, images: list[Path], dataset: DetectionDataset, method: str
+    ) -> None:
+        """A link to its own source and an unrelated stale file are both safe."""
+        first, second, _ = images
+        output = first.parent / "export"
+        output.mkdir()
+        (output / first.name).hardlink_to(first)
+        (output / second.name).write_bytes(b"previous")
+
+        getattr(dataset, method)(images_directory_path=str(output))
+
+        assert (output / first.name).samefile(first)
+        for path in images:
+            assert (output / path.name).read_bytes() == path.read_bytes()
+
+    @pytest.mark.parametrize("link_target", ["red.png", "file/child.png"])
+    def test_rejects_dangling_link(
+        self, images: list[Path], dataset: DetectionDataset, link_target: str
+    ) -> None:
+        """A link to a not-yet-created output can redirect another image there."""
+        first, second, _ = images
+        output = first.parent / "export"
+        output.mkdir()
+        (output / "file").touch()
+        try:
+            (output / second.name).symlink_to(link_target)
+        except OSError:
+            pytest.skip("Cannot create symlinks on this filesystem")
+
+        with pytest.raises(ValueError, match="dangling link"):
+            dataset.as_yolo(images_directory_path=str(output))
+
+        assert not (output / first.name).exists()
 
 
 class TestDetectionDatasetExportValidation:
