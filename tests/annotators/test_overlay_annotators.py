@@ -1,5 +1,6 @@
 """Tests for overlay, effect, crop, icon and comparison annotators."""
 
+import tracemalloc
 import warnings
 from collections.abc import Callable
 from functools import partial
@@ -198,6 +199,24 @@ class TestHeatMapAnnotator:
         np.testing.assert_array_equal(result[..., :3], expected)
         assert not np.array_equal(result[..., :3], bgr)
         np.testing.assert_array_equal(result[..., 3], 255)
+
+    def test_bgra_spread_out_heat_needs_no_frame_sized_floats(self) -> None:
+        """Heat in two corners of a BGRA scene does not composite all between them."""
+        scene = np.full((600, 800, 4), 255, dtype=np.uint8)
+        detections = _create_detections(xyxy=[[10, 10, 20, 20], [780, 580, 790, 590]])
+        annotator = HeatMapAnnotator(radius=12)
+        annotator.annotate(scene=scene, detections=detections)
+
+        tracemalloc.start()
+        try:
+            annotator.annotate(scene=scene, detections=detections)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+        assert annotator.heat_mask is not None
+        # The colors of the whole region in float32 alone would take this much.
+        assert peak < annotator.heat_mask.size * 3 * 4
 
     def test_bgra_heat_composites_over_transparent_scene(self) -> None:
         """Opaque heat on a transparent scene is opaque; other pixels stay clear."""

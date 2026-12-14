@@ -62,6 +62,7 @@ from supervision.image.conversion import (
 )
 from supervision.image.ops import (
     _color_for_canvas,
+    _composite_bands_over_bgra,
     _composite_coverage_over_bgra,
     _composite_masked_over_bgra,
     _composite_over_bgra,
@@ -3761,9 +3762,12 @@ class HeatMapAnnotator(BaseAnnotator):
         mask2d_roi = mask2d[hy1:hy2, hx1:hx2]
 
         if _is_bgra(scene):
-            alpha = _opacity_alpha(scene_roi.shape[:2], self.opacity)
-            blended_roi = _composite_over_bgra(scene_roi, heat_bgr_roi, alpha)
-            scene_roi[mask2d_roi] = blended_roi[mask2d_roi]
+            _composite_bands_over_bgra(
+                scene_roi,
+                heat_bgr_roi,
+                mask2d_roi,
+                _opacity_alpha((1, 1), self.opacity),
+            )
             return
 
         heat_overlay_roi = _match_overlay_to_scene_channels(

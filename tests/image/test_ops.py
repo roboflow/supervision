@@ -18,6 +18,8 @@ from supervision.draw.color import Color
 from supervision.image.ops import (
     _clip_xyxy_to_size,
     _color_for_canvas,
+    _composite_bands_over_bgra,
+    _composite_over_bgra,
     _keep_single_channel_axis,
     _match_overlay_to_scene_channels,
     _opacity_alpha,
@@ -1366,3 +1368,58 @@ def test_color_for_canvas_matches_canvas_channels(
     result = _color_for_canvas((10, 20, 30), canvas)
 
     assert result == expected
+
+
+class TestCompositeBandsOverBgra:
+    """Verify compositing masked pixels over a BGRA scene band by band."""
+
+    @pytest.mark.parametrize("height", [1, 32, 33, 70])
+    @pytest.mark.parametrize(
+        "share",
+        [
+            pytest.param(0.0, id="nothing"),
+            pytest.param(0.05, id="sparse"),
+            pytest.param(0.6, id="dense"),
+            pytest.param(1.0, id="everything"),
+        ],
+    )
+    @pytest.mark.parametrize("opacity", [0.0, 0.2, 1.0])
+    def test_matches_compositing_the_whole_scene(
+        self, height: int, share: float, opacity: float
+    ) -> None:
+        """Masked pixels get the whole-scene composite and others keep their values."""
+        rng = np.random.default_rng(0)
+        scene = rng.integers(0, 256, (height, 50, 4), dtype=np.uint8)
+        scene[:, ::3, 3] = 0
+        overlay = rng.integers(0, 256, (height, 50, 3), dtype=np.uint8)
+        mask = rng.random((height, 50)) < share
+        alpha = _opacity_alpha((1, 1), opacity)
+        expected = np.where(
+            mask[..., None], _composite_over_bgra(scene, overlay, alpha), scene
+        )
+
+        _composite_bands_over_bgra(scene, overlay, mask, alpha)
+
+        np.testing.assert_array_equal(scene, expected)
+
+    def test_bands_without_masked_pixels_are_skipped(self) -> None:
+        """Only the bands and columns that hold masked pixels are composited."""
+        scene = np.full((100, 60, 4), 200, dtype=np.uint8)
+        overlay = np.zeros((100, 60, 3), dtype=np.uint8)
+        mask = np.zeros((100, 60), dtype=bool)
+        mask[40:50, 20:30] = True
+        shapes = []
+
+        def record(scene: Any, overlay: Any, alpha: Any) -> Any:
+            shapes.append(scene.shape)
+            return _composite_over_bgra(scene, overlay, alpha)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("supervision.image.ops._composite_over_bgra", record)
+            _composite_bands_over_bgra(
+                scene, overlay, mask, _opacity_alpha((1, 1), 0.5)
+            )
+
+        assert shapes == [(32, 10, 4)]
+        assert (scene[mask] != 200).any(axis=1).all()
+        assert (scene[~mask] == 200).all()

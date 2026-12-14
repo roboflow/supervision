@@ -255,6 +255,63 @@ def _composite_masked_over_bgra(
     )[:, 0]
 
 
+#: Rows composited at a time by
+#: :func:`~supervision.image.ops._composite_bands_over_bgra`, few enough to keep its
+#: float temporaries small and in cache.
+_COMPOSITE_BAND_ROWS = 32
+
+
+def _composite_bands_over_bgra(
+    scene: npt.NDArray[np.uint8],
+    overlay: npt.NDArray[np.uint8],
+    mask: npt.NDArray[np.bool_],
+    alpha: npt.NDArray[np.floating[Any]],
+) -> None:
+    """Composite `overlay` in place where `mask` is set, a band of rows at a time.
+
+    Bands keep the float temporaries small however large the scene is. In each band
+    only the columns between the first and last masked pixel are composited, or just
+    the masked pixels when they cover less than
+    :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of that part. Other
+    pixels are never written.
+
+    Args:
+        scene: BGRA region of shape `(H, W, 4)`, modified in place. Its pixels must
+            not share memory, see
+            :func:`~supervision.image.ops._composites_pixel_by_pixel`.
+        overlay: BGR pixels of shape `(H, W, 3)`.
+        mask: Pixels to composite, of shape `(H, W)`.
+        alpha: Opacity of `overlay` where `mask` is set, of shape `(1, 1, 1)`.
+
+    Example:
+        ```pycon
+        >>> scene = np.full((1, 3, 4), 200, dtype=np.uint8)
+        >>> overlay = np.zeros((1, 3, 3), dtype=np.uint8)
+        >>> mask = np.array([[True, False, False]])
+        >>> alpha = _opacity_alpha((1, 1), 0.5)
+        >>> _composite_bands_over_bgra(scene, overlay, mask, alpha)
+        >>> scene[0].tolist()
+        [[88, 88, 88, 228], [200, 200, 200, 200], [200, 200, 200, 200]]
+
+        ```
+    """
+    for start in range(0, len(scene), _COMPOSITE_BAND_ROWS):
+        rows = slice(start, start + _COMPOSITE_BAND_ROWS)
+        columns = np.flatnonzero(mask[rows].any(axis=0))
+        if columns.size == 0:
+            continue
+        band = (rows, slice(int(columns[0]), int(columns[-1]) + 1))
+        band_scene, band_overlay, band_mask = scene[band], overlay[band], mask[band]
+        if np.count_nonzero(band_mask) < _MASKED_COMPOSITE_COVERAGE * band_mask.size:
+            # The pixels form an (N, 1) image.
+            band_scene[band_mask] = _composite_over_bgra(
+                band_scene[band_mask][:, None], band_overlay[band_mask][:, None], alpha
+            )[:, 0]
+        else:
+            composited = _composite_over_bgra(band_scene, band_overlay, alpha)
+            np.copyto(band_scene, composited, where=band_mask[..., None])
+
+
 def _composite_coverage_over_bgra(
     scene: npt.NDArray[np.uint8],
     colors: npt.NDArray[np.uint8] | npt.NDArray[np.float32] | tuple[int, int, int],
