@@ -133,6 +133,7 @@ class TestGetTextSize:
             pytest.param("a\nb\n", "a\nb", id="trailing-two-lines"),
             pytest.param("\na", "a", id="leading-newline"),
             pytest.param("\n\na\nb", "a\nb", id="leading-newlines"),
+            pytest.param("\n" * 80_000 + "a\n\nb\n", "a\n\nb", id="long-prefix"),
         ],
     )
     def test_leading_and_trailing_newlines_add_nothing(
@@ -293,7 +294,7 @@ class TestPutText:
         assert rows.max() > 40
 
     def test_lines_stay_within_reported_baseline(self) -> None:
-        """Keep every line above the baseline getTextSize reports for the text."""
+        """Draw all three lines inside the reported bounds."""
         org = (10, 40)
         (width, height), baseline = _get_text_size(
             "ab\ncd\nef", _FONT_HERSHEY_SIMPLEX, 1.0, 1
@@ -302,6 +303,7 @@ class TestPutText:
         image = _draw("ab\ncd\nef", org)
 
         rows, columns = np.nonzero(np.any(image, axis=2))
+        assert np.count_nonzero(np.diff(rows) > 1) == 2
         assert columns.max() <= org[0] + width
         assert rows.min() >= org[1] - height
         assert rows.max() <= org[1] + baseline
@@ -372,7 +374,7 @@ assert np.any(image)
         assert completed.returncode == 0, completed.stderr
 
     def test_draw_text_consumer_uses_fallback_without_opencv(self) -> None:
-        """Exercise the public draw_text consumer in a cv2-free subprocess."""
+        """Draw separate lines through the public API without OpenCV."""
         completed = run_without_opencv(
             """
 
@@ -385,14 +387,15 @@ from supervision.geometry.core import Point
 image = np.zeros((96, 256, 3), dtype=np.uint8)
 result = draw_text(
     image,
-    "Fallback",
+    "Fallback\\nFallback",
     Point(80, 40),
     text_font=7,
     text_scale=0.75,
     text_color=Color.WHITE,
 )
 assert result is image
-assert np.any(image)
+rows = np.flatnonzero(image.any(axis=(1, 2)))
+assert np.count_nonzero(np.diff(rows) > 1) == 1
 """
         )
 

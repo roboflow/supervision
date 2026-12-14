@@ -135,9 +135,9 @@ def _packet_timing(
     other codecs in these containers store one displayed frame per packet. The rate
     runs to the end of the last frame (see
     :func:`~supervision._cv2._video._timed_frame_rate`). Returns `None` when fewer than
-    two timed packets are found, when the stream holds more than `max_packets`
-    packets with data, timed or not, or when `container_formats` is given and the
-    file's container is not one of them. The cap bounds the video packets read, not
+    two displayed frames are found, when any data packet lacks a timestamp,
+    when more than `max_packets` data packets are found, or when the container
+    falls outside `container_formats`. The cap bounds the video packets read, not
     the file: packets of other streams before the end are still read and skipped.
 
     Args:
@@ -174,11 +174,11 @@ def _packet_timing(
         packets: list[tuple[int, int]] = []
         with_data = 0
         for packet in container.demux(stream):
-            # PyAV ends every demux with an empty flush packet, so only packets with
-            # data count toward the cap; untimed ones still count, so they cannot
-            # make a capped call read the whole stream.
+            # PyAV's empty flush packet has no timestamp and carries no frame.
             if packet.size <= 0:
                 continue
+            if packet.pts is None:
+                return None
             with_data += 1
             if max_packets is not None and with_data > max_packets:
                 return None
@@ -186,8 +186,7 @@ def _packet_timing(
             # alternate reference only updates the decoder and is never displayed.
             if is_vp8 and not memoryview(packet)[0] & 0x10:
                 continue
-            if packet.pts is not None:
-                packets.append((packet.pts, packet.duration or 0))
+            packets.append((packet.pts, packet.duration or 0))
     finally:
         container.close()
     if len(packets) < 2 or time_base is None:

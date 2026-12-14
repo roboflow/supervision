@@ -1103,7 +1103,11 @@ class TestDepthMapValueAt:
             pytest.param(5.99, 0.0, (6, 2), 10.0, id="scaled-last-pixel"),
             pytest.param(2.0, 0.0, (6, 2), None, id="scaled-no-depth"),
             pytest.param(6.0, 0.0, (6, 2), None, id="scaled-right-edge"),
+            pytest.param(47.0, 0.0, (47, 1), None, id="scaled-right-edge-roundoff"),
             pytest.param(0.0, 2.0, (6, 2), None, id="scaled-bottom-edge"),
+            pytest.param(
+                3.6666666666666665, 0.0, (11, 1), 10.0, id="just-before-boundary"
+            ),
         ],
     )
     def test_reads_value_under_point(
@@ -1118,6 +1122,32 @@ class TestDepthMapValueAt:
         depth_map = sv.DepthMap(disparity, kind="disparity_px")
 
         value = depth_map.value_at(x, y, resolution_wh=resolution_wh)
+
+        assert value == expected
+
+    def test_pixel_centre_matches_nearest_resize(self) -> None:
+        """A target pixel centred on a source boundary samples the next pixel."""
+        depth_map = sv.DepthMap(np.array([[1.0, 2.0]], np.float32), kind="depth_m")
+        expected = depth_map.resize((49, 1)).values[0, 24]
+
+        value = depth_map.value_at(24.5, 0.5, resolution_wh=(49, 1))
+
+        assert value == expected
+
+    @pytest.mark.parametrize(
+        ("x", "expected"),
+        [
+            pytest.param(np.float64(2**53), 3.0, id="numpy-float-inside"),
+            pytest.param(2**53 + 1, None, id="exact-right-edge"),
+        ],
+    )
+    def test_reads_value_near_large_resolution_edge(
+        self, x: float, expected: float | None
+    ) -> None:
+        """A NumPy scalar immediately inside a large integer edge stays in bounds."""
+        depth_map = sv.DepthMap(np.array([[1.0, 2.0, 3.0]], np.float32), kind="depth_m")
+
+        value = depth_map.value_at(x, 0, resolution_wh=(2**53 + 1, 1))
 
         assert value == expected
 

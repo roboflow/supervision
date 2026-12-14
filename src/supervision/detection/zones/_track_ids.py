@@ -98,10 +98,11 @@ def _integral_keys(
         # Fractional ids would collapse onto one key when truncated, and values
         # outside int64 cannot be cast to it, so both are unusable. Compare in
         # at least float64 so the bounds never narrow to a small float type.
-        wide = ids.astype(np.result_type(ids.dtype, np.float64), copy=False)
-        usable = np.isfinite(wide)
-        # Use finite operands so truncation and comparisons avoid NaN payloads.
-        finite = np.where(usable, wide, 0.0)
+        # Widening a signaling NaN can itself raise, so mask it before the cast.
+        usable = np.isfinite(ids)
+        finite = np.where(usable, ids, 0).astype(
+            np.result_type(ids.dtype, np.float64), copy=False
+        )
         usable &= (
             (finite == np.trunc(finite)) & (finite >= -(2.0**63)) & (finite < 2.0**63)
         )

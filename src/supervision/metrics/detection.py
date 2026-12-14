@@ -1335,9 +1335,15 @@ class ConfusionMatrix:
             iou_threshold: Detection IoU threshold between `0` and `1`.
                 Detections with lower IoU will be classified as `FP`.
             save_directory_path: Optional directory where per-image validation
-                result grids are saved using the original image filenames. Images
-                are written directly to this directory (no subdirectory is added).
-                When ``None`` (default), no images are saved.
+                result grids are saved directly using the original image filenames.
+                Extensionless names get `.jpg`. If the dataset also contains
+                `frame.jpg`, the grid for `frame` uses the first available name
+                among `frame.1.jpg`, `frame.2.jpg`, and so on.
+                A grid whose filename already exists there, for example from
+                another dataset image with the same filename such as
+                `a/frame.jpg` and `b/frame.jpg`, overwrites that file with a
+                `UserWarning`, so give dataset images unique filenames to keep
+                every grid. When ``None`` (default), no images are saved.
             metric_target: The type of detection data to use.
                 Supports `MetricTarget.BOXES`,
                 `MetricTarget.ORIENTED_BOUNDING_BOXES` and `MetricTarget.MASKS`.
@@ -1379,6 +1385,7 @@ class ConfusionMatrix:
         if save_directory_path is not None:
             save_directory = Path(save_directory_path)
             save_directory.mkdir(parents=True, exist_ok=True)
+            original_names: set[str] | None = None
 
         predictions, targets = [], []
         for index, (image_name, image, annotation) in enumerate(dataset):
@@ -1395,7 +1402,15 @@ class ConfusionMatrix:
                     image_filename = f"image_{index:06d}.jpg"
 
                 if Path(image_filename).suffix == "":
-                    image_filename = f"{image_filename}.jpg"
+                    # Reserve original filenames even when the JPEG comes later.
+                    if original_names is None:
+                        original_names = {Path(p).name for p in dataset.image_paths}
+                    stem = image_filename
+                    image_filename = f"{stem}.jpg"
+                    number = 1
+                    while image_filename in original_names:
+                        image_filename = f"{stem}.{number}.jpg"
+                        number += 1
 
                 save_path = save_directory / image_filename
                 if save_path.exists():

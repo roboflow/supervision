@@ -237,7 +237,9 @@ def test_folder_export_writes_jpeg_images(
 
     dataset.as_folder_structure(str(tmp_path))
 
-    saved = _cv2.imread(str(tmp_path / "object" / "image.jpg"))
+    saved_path = tmp_path / "object" / "image.jpg"
+    assert saved_path.read_bytes()[:3] == b"\xff\xd8\xff"
+    saved = _cv2.imread(str(saved_path))
     assert saved is not None
     assert saved.shape == (8, 10, 3)
     np.testing.assert_array_equal(saved, np.full((8, 10, 3), 120, dtype=np.uint8))
