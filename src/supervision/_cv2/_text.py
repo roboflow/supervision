@@ -101,12 +101,8 @@ def _split_lines(text: str) -> list[str]:
 
         ```
     """
-    lines = text.translate(_BREAKS_AS_QUESTION_MARK).split("\n")
-    if len(lines) > 1 and not lines[-1]:
-        lines.pop()
-    while len(lines) > 1 and not lines[0]:
-        lines.pop(0)
-    return lines
+    text = text.lstrip("\n").removesuffix("\n")
+    return text.translate(_BREAKS_AS_QUESTION_MARK).split("\n")
 
 
 def _line_advance(font: Any) -> int:

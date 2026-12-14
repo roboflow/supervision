@@ -160,23 +160,35 @@ The first pass reads one map at a time, so memory stays bounded however long the
 
 ## Label Objects with Their Distance
 
-[measure_detections][supervision.depth.core.DepthMap.measure_detections] stores the median depth inside each mask, or each box without masks, in `detections.data["depth_m"]`, ready for labels drawn with [sv.LabelAnnotator][supervision.annotators.core.LabelAnnotator]. Here `depth_map` is the stereo map with a camera from [Load a Depth Map](#load-a-depth-map). When the map has another size than the image, such as a monocular model's output, pass the image's size as `resolution_wh`: the map is stretched over the image as `sv.DepthAnnotator` draws it, and its values keep their unit.
-
-<!--phmdoctest-skip-->
+[measure_detections][supervision.depth.core.DepthMap.measure_detections] stores the median depth inside each mask, or each box without masks, in `detections.data["depth_m"]`. This example uses the same stereo map to colour the image and measure the objects. For your own data, use the left camera image, its disparity map and detections from that image. Pass the image size as `resolution_wh` so measurements line up with the overlay even when the map has a different resolution.
 
 ```python
 import numpy as np
-from inference import get_model
+import supervision as sv
 
-model = get_model(model_id="rfdetr-small")
-detections = sv.Detections.from_inference(model.infer(image)[0])
-height, width = image.shape[:2]
-detections = depth_map.measure_detections(detections, resolution_wh=(width, height))
+stereo_image = np.zeros((240, 320, 3), dtype=np.uint8)
+disparity = np.full((120, 160), 12, dtype=np.float32)
+disparity[:, :80] = 24
+stereo_map = sv.DepthMap(
+    disparity,
+    kind="disparity_px",
+    camera=sv.DepthCamera(fx_px=1050.0, baseline_m=0.12),
+)
+
+detections = sv.Detections(
+    xyxy=np.array([[20, 60, 120, 180], [180, 60, 280, 180]]),
+    class_id=np.array([0, 0]),
+    data={"class_name": np.array(["car", "car"])},
+)
+height, width = stereo_image.shape[:2]
+detections = stereo_map.measure_detections(detections, resolution_wh=(width, height))
 
 labels = [
     f"{name} {depth:.1f} m" if np.isfinite(depth) else f"{name} no depth"
     for name, depth in zip(detections.data["class_name"], detections.data["depth_m"])
 ]
+depth_annotator = sv.DepthAnnotator(opacity=0.65)
+annotated_image = depth_annotator.annotate(stereo_image.copy(), stereo_map)
 annotated_image = sv.LabelAnnotator().annotate(annotated_image, detections, labels)
 ```
 
