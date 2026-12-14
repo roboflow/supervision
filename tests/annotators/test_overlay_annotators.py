@@ -6,6 +6,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import numpy.typing as npt
@@ -579,6 +580,24 @@ class TestCropAnnotator:
         np.testing.assert_array_equal(
             pasted[1], scene[size - 5 : 2 * size - 5, 5 : size + 5]
         )
+
+    def test_boxes_outside_the_scene_are_not_cropped(self) -> None:
+        """Detections that left the frame cost no crop, and others keep their own."""
+        scene = np.zeros((60, 60, 3), dtype=np.uint8)
+        scene[30:34, 30:34] = 200
+        detections = _create_detections(
+            xyxy=[[-20, -20, -10, -10], [30, 30, 34, 34], [70, 5, 80, 15]],
+            class_id=[0, 1, 2],
+        )
+        annotator = CropAnnotator(position=Position.TOP_LEFT, scale_factor=2)
+
+        with patch(
+            "supervision.annotators.core.crop_image", wraps=annotators_core.crop_image
+        ) as crop:
+            result = annotator.annotate(scene=scene, detections=detections)
+
+        assert crop.call_count == 1
+        assert (result[25:28, 25:28] == 200).all()
 
     def test_small_crops_do_not_copy_the_scene(self) -> None:
         """Pasting a small crop needs far less memory than a copy of the scene."""

@@ -4503,7 +4503,10 @@ class CropAnnotator(BaseAnnotator):
         copy_crops = 2 * crops_area < image_height * image_width
         source_scene = scene if copy_crops else scene.copy()
         crops = (
-            [crop_image(image=scene, xyxy=xyxy).copy() for xyxy in clipped_xyxy]
+            {
+                idx: crop_image(image=scene, xyxy=clipped_xyxy[idx]).copy()
+                for idx in np.flatnonzero(box_sizes.all(axis=1)).tolist()
+            }
             if copy_crops
             else None
         )
