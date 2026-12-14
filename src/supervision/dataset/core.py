@@ -853,6 +853,9 @@ class DetectionDataset(BaseDataset):
             show_progress: If True, display a progress bar during saving.
 
         Raises:
+            ValueError: If an existing image destination is a dangling link, would
+                overwrite another source or share a file with another copy,
+                or lacks a file ID outside an in-place export.
             ValueError: If two image paths share the same basename (when
                 images_directory_path is set), which would cause one
                 output file to overwrite another. Rename images to ensure
@@ -1152,6 +1155,9 @@ class DetectionDataset(BaseDataset):
                 separate line.
 
         Raises:
+            ValueError: If an existing image destination is a dangling link, would
+                overwrite another source or share a file with another copy,
+                or lacks a file ID outside an in-place export.
             ValueError: If two image paths share the same basename (when
                 images_directory_path is set), which would cause one output
                 file to overwrite another.
@@ -1304,6 +1310,9 @@ class DetectionDataset(BaseDataset):
                 If not provided, annotations will not be saved.
 
         Raises:
+            ValueError: If an existing image destination is a dangling link, would
+                overwrite another source or share a file with another copy,
+                or lacks a file ID outside an in-place export.
             ValueError: If two image paths share the same basename (when
                 images_directory_path is set) or the same stem (when
                 annotations_directory_path is set), which would cause one
@@ -1431,6 +1440,11 @@ class DetectionDataset(BaseDataset):
 
         Returns:
             None. Side-effects only: writes images and/or annotation file.
+
+        Raises:
+            ValueError: If an existing image destination is a dangling link, would
+                overwrite another source or share a file with another copy,
+                or lacks a file ID outside an in-place export.
 
         Examples:
             ```pycon
@@ -1656,6 +1670,9 @@ class DetectionDataset(BaseDataset):
             unchanged so chaining still composes.
 
         Raises:
+            ValueError: If an existing image destination is a dangling link, would
+                overwrite another source or share a file with another copy,
+                or lacks a file ID outside an in-place export.
             ValueError: If two image paths have basenames that match
                 case-insensitively and an output path is set, or if
                 ``annotations_path`` is set and
@@ -2205,6 +2222,9 @@ class KeyPointsDataset(BaseDataset):
             show_progress: If ``True``, display a progress bar while saving.
 
         Raises:
+            ValueError: If an existing image destination is a dangling link, would
+                overwrite another source or share a file with another copy,
+                or lacks a file ID outside an in-place export.
             ValueError: Before any file is written, if two images would share an
                 output file name.
             ValueError: Before any file is written, if labels are requested and a
