@@ -1387,6 +1387,104 @@ class TestCalculateMasksCentroidsCompact:
 
         np.testing.assert_array_equal(centroids_compact, centroids_dense)
 
+    @pytest.mark.parametrize(
+        "counts",
+        [
+            pytest.param([1, 10, 4], id="crosses-several-columns"),
+            pytest.param([4, 1, 0, 2, 1, 0, 3, 1], id="zero-runs-and-short-tail"),
+            pytest.param([13, 9, 3, 6], id="truncated-at-crop-boundary"),
+            pytest.param([15, 2], id="foreground-outside-crop"),
+            pytest.param([0, 15], id="ends-at-column-boundary"),
+        ],
+    )
+    def test_centroid_run_boundaries(self, counts: list[int]) -> None:
+        """Compute the same pixel centers as a decoded crop at a nonzero offset."""
+        masks = CompactMask(
+            rles=[np.array(counts, dtype=np.int32)],
+            crop_shapes=np.array([[3, 5]], dtype=np.int32),
+            offsets=np.array([[3, 2]], dtype=np.int32),
+            image_shape=(5, 8),
+        )
+        expected = calculate_masks_centroids(masks.to_dense())
+
+        actual = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(actual, expected)
+
+    def test_centroid_array_subclass(self) -> None:
+        """Read the underlying run lengths of a masked array."""
+        masks = CompactMask(
+            rles=[np.ma.array([1, 1], dtype=np.int32, mask=False)],
+            crop_shapes=np.array([[1, 2]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(1, 2),
+        )
+
+        result = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(result, [[1, 0]])
+
+    def test_centroid_negative_run(self) -> None:
+        """Reject a negative run length before accumulating positions."""
+        masks = CompactMask(
+            rles=[np.array([2, -1, 3], dtype=np.int32)],
+            crop_shapes=np.array([[2, 2]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(2, 2),
+        )
+
+        with pytest.raises(ValueError, match="non-negative"):
+            calculate_masks_centroids(masks)
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            pytest.param((0, 3), id="zero-height"),
+            pytest.param((3, 0), id="zero-width"),
+        ],
+    )
+    def test_centroid_zero_extent(self, shape: tuple[int, int]) -> None:
+        """A crop with no pixels has a zero center regardless of its offset."""
+        masks = CompactMask(
+            rles=[np.array([0], dtype=np.int32)],
+            crop_shapes=np.array([shape], dtype=np.int32),
+            offsets=np.array([[2, 1]], dtype=np.int32),
+            image_shape=(5, 5),
+        )
+
+        result = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(result, [[0, 0]])
+
+    def test_centroid_multiple_blocks(self) -> None:
+        """Keep the absolute position across blocks of foreground runs."""
+        pixels = np.indices((263, 307)).sum(axis=0) % 2 == 0
+        masks = _make_cm(pixels[None], pixels.shape)
+        expected = calculate_masks_centroids(pixels[None])
+
+        actual = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(actual, expected)
+
+    def test_centroid_wide_crop(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Test :func:`~supervision.detection.shapes.masks._rle_centroid` past int64."""
+        monkeypatch.setattr(CompactMask, "crop", lambda *_: pytest.fail("decoded crop"))
+        masks = CompactMask(
+            rles=[
+                np.array(
+                    [0, 2_000_000_000, 0, 2_000_000_000, 0, 2_000_000_000],
+                    dtype=np.int32,
+                )
+            ],
+            crop_shapes=np.array([[3, 2_000_000_000]], dtype=np.int32),
+            offsets=np.zeros((1, 2), dtype=np.int32),
+            image_shape=(3, 2_000_000_000),
+        )
+
+        actual = calculate_masks_centroids(masks)
+
+        np.testing.assert_array_equal(actual, [[1_000_000_000, 1]])
+
     def test_centroids_zero_masks_returns_empty(self) -> None:
         """Empty CompactMask (0 objects) must return shape (0, 2)."""
         empty_cm = CompactMask(
