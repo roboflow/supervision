@@ -752,7 +752,7 @@ def _triangle_points(right: float) -> list[dict[str, float]]:
 
 
 def _rectangle_prediction(right: float) -> dict[str, Any]:
-    """Return a prediction whose box covers its sub-pixel rectangle polygon."""
+    """Return a rectangle prediction whose fixed box spans 2.6 to 7.6 on both axes."""
     return _pred(yx=(5.1, 5.1), size=(5.0, 5.0), points=_rectangle_points(right))
 
 

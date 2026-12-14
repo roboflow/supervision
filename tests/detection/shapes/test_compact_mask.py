@@ -51,7 +51,10 @@ def _single_rle_mask(
     offset: tuple[int, int] = (0, 0),
     image_shape: tuple[int, int] | None = None,
 ) -> CompactMask:
-    """Build a one-mask `CompactMask` straight from its run lengths."""
+    """Build a one-mask compact mask straight from its run lengths.
+
+    Returns a :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
+    """
     return CompactMask(
         rles=[np.asanyarray(counts, dtype=np.int32)],
         crop_shapes=np.array([crop_shape], dtype=np.int32),
@@ -1572,7 +1575,10 @@ class TestCalculateMasksCentroidsCompact:
 
 
 class TestRunLengthOperations:
-    """Operations that read raw run lengths shared by `repack` and centroids."""
+    """Run-length reads shared by repacking and centroids.
+
+    Covers :meth:`~supervision.detection.shapes.compact_mask.CompactMask.repack`.
+    """
 
     @pytest.mark.parametrize(
         "operation",
