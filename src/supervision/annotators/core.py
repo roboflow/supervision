@@ -15,11 +15,11 @@ from PIL import Image, ImageDraw, ImageFont, features
 from scipy.interpolate import splev, splprep
 
 from supervision import _cv2 as cv2
+from supervision._cv2._text import _label_frame
 from supervision.annotators._masked_regions import (
     blur_inside_mask,
     pixelate_inside_mask,
 )
-from supervision._cv2._text import _label_frame
 from supervision.annotators.base import BaseAnnotator
 from supervision.annotators.utils import (
     _DETECTION_COLOR_HELPER_DEPRECATION,
