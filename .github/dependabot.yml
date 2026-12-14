@@ -27,6 +27,6 @@ updates:
     ignore:
       # Widen together with the `supervision._cv2` fallbacks.
       - dependency-name: "opencv-python"
-        versions: [">=5.1"]
+        versions: [">=5.2"]
       - dependency-name: "opencv-python-headless"
-        versions: [">=5.1"]
+        versions: [">=5.2"]
