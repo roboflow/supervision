@@ -691,6 +691,39 @@ class TestMergeBoxRows:
 class TestDetectionsWithNMM:
     """NMM-specific behaviour tests for `Detections.with_nmm`."""
 
+    def test_large_complex_coordinates_skip_unused_self_overlap(self) -> None:
+        """A finite union of distinct boxes must not overflow on the diagonal."""
+        boxes = np.array(
+            [[0, 0, 1, 1], [0, 0, 1e154, 1e154], [2, 2, 3, 3]], dtype=np.complex128
+        )
+        detections = Detections(xyxy=boxes, confidence=np.array([0.9, 0.8, 0.7]))
+
+        with np.errstate(over="raise", under="ignore"):
+            result = detections.with_nmm(class_agnostic=True)
+
+        np.testing.assert_array_equal(result.xyxy, boxes)
+
+    def test_score_subclass_preserves_all_rows(self) -> None:
+        """Group every physical score row even if an array overrides its length."""
+
+        class Scores(np.ndarray):
+            """Report a single logical item for any nonempty group."""
+
+            def __len__(self) -> int:
+                """Distinguish empty groups from populated ones."""
+                return int(self.shape[0] > 0)
+
+        boxes = np.array([[0.0, 0.0, 1.0, 1.0], [2.0, 2.0, 3.0, 3.0]])
+        detections = Detections(
+            xyxy=boxes,
+            confidence=np.array([0.9, 0.8]).view(Scores),
+            class_id=np.array([0, 0]),
+        )
+
+        result = detections.with_nmm()
+
+        np.testing.assert_array_equal(result.xyxy, boxes)
+
     @pytest.mark.parametrize(
         ("has_mask", "row_calls"),
         [pytest.param(False, 1, id="boxes"), pytest.param(True, 0, id="masks")],
