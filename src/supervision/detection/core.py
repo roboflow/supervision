@@ -118,6 +118,7 @@ from supervision.utils.internal import (
     SupervisionWarnings,
     _to_numpy,
     get_instance_variables,
+    warn_deprecated,
 )
 from supervision.validators import (
     _validate_data,
@@ -2913,6 +2914,9 @@ class Detections:
             and metadata are never shared with the original,
             even when the selection is empty or the input has zero detections.
 
+        A Python boolean `index` is deprecated in 0.34.0 and will raise
+        `TypeError` in 0.37.0. Use an integer row index instead.
+
         Example:
             ```pycon
             >>> import numpy as np
@@ -2923,6 +2927,21 @@ class Detections:
 
             ```
         """
+        selected = self._select_rows(index)
+        # Warn only after the selection succeeded. `True` on a single row already
+        # raises, so it needs no warning.
+        if isinstance(index, (bool, np.bool_)) and not (index and len(self) == 1):
+            warn_deprecated(
+                "Boolean scalar indexing on Detections is deprecated in 0.34.0 "
+                "and will raise TypeError in 0.37.0. Use an integer row index instead."
+            )
+        return selected
+
+    def _select_rows(
+        self,
+        index: int | np.integer[Any] | slice | list[int] | npt.NDArray[np.generic],
+    ) -> Detections:
+        """Select rows like :meth:`select`, without any deprecation warning."""
         mask: npt.NDArray[np.bool_] | CompactMask | None
         if len(self) == 0:
             if isinstance(self.mask, CompactMask):
@@ -2978,6 +2997,8 @@ class Detections:
                 data[key] = [
                     row.copy() if isinstance(row, np.ndarray) else row for row in value
                 ]
+        # NumPy rejects a bad selector here, before `CompactMask` can warn about it.
+        xyxy = _own(self.xyxy[array_index])
         if isinstance(self.mask, CompactMask):
             mask = self.mask[cast(Any, array_index)]
         elif self.mask is not None:
@@ -2985,7 +3006,7 @@ class Detections:
         else:
             mask = None
         return Detections(
-            xyxy=_own(self.xyxy[array_index]),
+            xyxy=xyxy,
             mask=mask,
             confidence=(
                 _own(self.confidence[array_index])
@@ -3019,6 +3040,9 @@ class Detections:
         method returns a new Detections object that represents a subset of the original
         detections. When provided with a string, it accesses the corresponding item in
         the data dictionary.
+
+        Indexing with a Python boolean scalar is deprecated in 0.34.0 and will
+        raise `TypeError` in 0.37.0. Use an integer row index instead.
 
         Args:
             index: The index, indices, or key to access a subset of the Detections

@@ -776,6 +776,37 @@ def test_polygon_prediction_rounds_and_clips_vertices(
     np.testing.assert_array_equal(dense_masks, expected_mask)
 
 
+@pytest.mark.parametrize("compact_masks", [False, True])
+@pytest.mark.parametrize("right", [1e10, 2**40])
+def test_polygon_prediction_with_oversized_triangle_keeps_mask(
+    compact_masks: bool, right: float
+) -> None:
+    """Rasterize an oversized triangle after clipping its vertices."""
+    roboflow_result = _result(
+        _pred(
+            points=[
+                {"x": 2.6, "y": 2.6},
+                {"x": right, "y": 2.6},
+                {"x": right, "y": 7.6},
+            ]
+        ),
+        img_w=12,
+        img_h=12,
+    )
+
+    xyxy, _, _, masks, _, _ = process_roboflow_result(
+        roboflow_result, compact_masks=compact_masks
+    )
+
+    assert len(xyxy) == 1
+    assert isinstance(masks, CompactMask if compact_masks else np.ndarray)
+    dense_masks = masks.to_dense() if isinstance(masks, CompactMask) else masks
+    expected = np.zeros((1, 12, 12), dtype=bool)
+    expected[0, 3, 3:] = True
+    expected[0, 4, 8:] = True
+    np.testing.assert_array_equal(dense_masks, expected)
+
+
 @pytest.mark.parametrize("vertex", [float("nan"), float("inf")])
 def test_polygon_prediction_rejects_non_finite_vertex(vertex: float) -> None:
     """A polygon vertex that is not a finite number is rejected with a clear error."""
