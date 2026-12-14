@@ -226,7 +226,22 @@ def _validate_keypoints_fields(
         _validate_data(data, n)
 
 
-def _validate_resolution(resolution: Any) -> tuple[int, int]:
+def _validate_resolution(
+    resolution: Any, *, name: str = "resolution_wh"
+) -> tuple[int, int]:
+    """Require two positive integer dimensions usable in floating-point scaling.
+
+    Args:
+        resolution: Candidate `(width, height)` tuple.
+        name: Parameter name used in the finite-float error message.
+
+    Returns:
+        The validated `(width, height)` tuple.
+
+    Raises:
+        ValueError: If `resolution` is not a tuple of two positive integers, or a
+            dimension is larger than the largest finite float.
+    """
     if not (isinstance(resolution, tuple) and len(resolution) == 2):
         message = f"""
             resolution must be a tuple of two integers, got
@@ -244,4 +259,13 @@ def _validate_resolution(resolution: Any) -> tuple[int, int]:
         raise ValueError(
             f"Both dimensions in resolution must be positive. Got ({w}, {h})."
         )
+    # Call the base `int` conversion: a subclass may override `__float__` or
+    # comparisons, and only the built-in conversion decides what overflows.
+    try:
+        int.__float__(w)
+        int.__float__(h)
+    except OverflowError:
+        raise ValueError(
+            f"Both dimensions in {name} must fit in finite floats."
+        ) from None
     return w, h

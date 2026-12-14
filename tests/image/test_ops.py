@@ -24,7 +24,7 @@ from supervision.image.ops import (
     _overlay_image,
     _python_size_wh,
     _true_bounds,
-    _uint16_to_uint8_rounded,
+    _uint16_to_uint8_high_byte,
     crop_image,
     get_image_resolution_wh,
     grayscale_image,
@@ -179,14 +179,12 @@ def test_true_bounds_is_none_without_non_zero_pixels() -> None:
     assert _true_bounds(np.zeros((4, 6), dtype=bool)) is None
 
 
-def test_uint16_to_uint8_rounded_preserves_ties_and_saturates() -> None:
-    """PNG values round to even at half steps and saturate at 255."""
-    values = np.array(
-        [0, 127, 128, 129, 255, 256, 32767, 32768, 65280, 65535], dtype=np.uint16
-    )
-    expected = np.array([0, 0, 0, 1, 1, 1, 128, 128, 255, 255], dtype=np.uint8)
+def test_uint16_to_uint8_keeps_high_byte_across_full_range() -> None:
+    """Each block of 256 consecutive samples reduces to the same 8-bit value."""
+    values = np.arange(65536, dtype=np.uint16)
+    expected = np.repeat(np.arange(256, dtype=np.uint8), 256)
 
-    result = _uint16_to_uint8_rounded(values)
+    result = _uint16_to_uint8_high_byte(values)
 
     assert result.dtype == np.uint8
     np.testing.assert_array_equal(result, expected)
@@ -215,6 +213,7 @@ def test_match_overlay_to_scene_channels_with_draw_image_layouts(
 
 
 def test_resize_image_for_opencv_image() -> None:
+    """Resizing a NumPy image with kept aspect ratio fits it within the target."""
     # given
     image = np.zeros((480, 640, 3), dtype=np.uint8)
     expected_result = np.zeros((768, 1024, 3), dtype=np.uint8)
@@ -227,9 +226,10 @@ def test_resize_image_for_opencv_image() -> None:
     )
 
     # then
-    assert np.allclose(result, expected_result), (
+    assert result.shape == expected_result.shape, (
         "Expected output shape to be (w, h): (1024, 768)"
     )
+    assert np.allclose(result, expected_result)
 
 
 def test_resize_image_for_pillow_image() -> None:

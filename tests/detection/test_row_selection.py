@@ -9,7 +9,7 @@ import pytest
 from supervision import Detections, KeyPoints
 from supervision.config import KEYPOINT_VISIBILITY_DATA_FIELD
 from supervision.detection.shapes.compact_mask import CompactMask
-from supervision.key_points.core import Index1D
+from supervision.key_points.core import Index1D, Index2D
 
 #: Scalar selectors retain the row axis except when decoding a single compact mask.
 _SCALAR_INDICES = [
@@ -465,24 +465,59 @@ class TestKeyPointsRowSelection:
 
         _assert_keypoint_rows(result, original, rows, anchors)
 
-    def test_slice_shares_array_fields(self) -> None:
-        """A keypoint slice shares memory for its coordinates and array data."""
+    @pytest.mark.parametrize(
+        ("index", "rows", "anchors"),
+        [
+            pytest.param(slice(0, 2), [0, 1], [0, 1, 2, 3], id="row-slice"),
+            pytest.param((slice(None), 2), [0, 1, 2], [2], id="scalar-anchor"),
+            pytest.param(
+                (slice(1, None), slice(None, None, -2)),
+                [1, 2],
+                [3, 1],
+                id="row-and-anchor-slices",
+            ),
+            pytest.param((slice(None), [2, 0]), [0, 1, 2], [2, 0], id="anchor-list"),
+            pytest.param(
+                np.tile([True, False, True, False], (3, 1)),
+                [0, 1, 2],
+                [0, 2],
+                id="per-row-anchor-mask",
+            ),
+        ],
+    )
+    def test_indexing_copies_array_fields(
+        self, index: Index1D | Index2D, rows: list[int], anchors: list[int]
+    ) -> None:
+        """Indexed keypoints retain selected values in independent arrays."""
         original = _keypoints()
-        index = slice(0, 2)
+        original["frame"] = np.array(42)
 
-        result = original.select(index)
+        result = original[index]
 
-        assert np.shares_memory(result.xy, original.xy)
-        assert np.shares_memory(result.class_id, original.class_id)
-        assert np.shares_memory(
+        _assert_keypoint_rows(result, original, np.array(rows), np.array(anchors))
+        assert isinstance(result, KeyPoints)
+        np.testing.assert_array_equal(result.data["frame"], original.data["frame"])
+        assert not np.shares_memory(result.xy, original.xy)
+        assert not np.shares_memory(result.class_id, original.class_id)
+        assert not np.shares_memory(
             result.keypoint_confidence, original.keypoint_confidence
         )
-        assert np.shares_memory(
+        assert not np.shares_memory(
             result.detection_confidence, original.detection_confidence
         )
-        assert np.shares_memory(result.visible, original.visible)
-        assert np.shares_memory(result.data["scores"], original.data["scores"])
-        assert np.shares_memory(
+        assert not np.shares_memory(result.visible, original.visible)
+        assert not np.shares_memory(result.data["scores"], original.data["scores"])
+        assert not np.shares_memory(result.data["frame"], original.data["frame"])
+        assert not np.shares_memory(
             result.data[KEYPOINT_VISIBILITY_DATA_FIELD],
             original.data[KEYPOINT_VISIBILITY_DATA_FIELD],
         )
+
+    def test_empty_keypoints_selection_owns_arrays(self) -> None:
+        """Selecting from an empty KeyPoints returns arrays that own their data."""
+        original = KeyPoints.empty()
+
+        result = original.select(slice(None))
+
+        assert result.xy.flags.owndata
+        assert result.xy is not original.xy

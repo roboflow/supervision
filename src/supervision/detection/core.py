@@ -17,6 +17,7 @@ from supervision.config import (
     ORIENTED_BOX_COORDINATES,
 )
 from supervision.detection._data import (
+    as_array_unless_ragged,
     get_data_item,
     is_data_equal,
     is_metadata_equal,
@@ -916,8 +917,12 @@ class Detections:
                 validation error, predictions without finite numbers in `x`, `y`,
                 `width` and `height` take the bounds of a readable `obb`, and
                 predictions of a response without `image` load without their
-                masks. Both fallbacks are deprecated in `0.33.0` and will be
-                removed in `0.36.0`.
+                masks. Both are part of the fallback deprecated in `0.33.0`,
+                which will be removed in `0.36.0`.
+
+        Raises:
+            ValueError: If PNG pixel data in a semantic result's segmentation or
+                confidence map cannot be decoded.
 
         Warns:
             SupervisionWarnings: If an `oriented-object-detection` response lacks
@@ -998,9 +1003,7 @@ class Detections:
             )
         else:
             parsed = _parse_ordinary_fallback(
-                response=response,
-                fallback=roboflow_result,
-                compact_masks=compact_masks,
+                fallback=roboflow_result, compact_masks=compact_masks
             )
         xyxy, confidence, class_id, masks, trackers, data = parsed
 
@@ -1092,6 +1095,7 @@ class Detections:
             ValueError: If the input is a list or holds no map.
             ValueError: If a string map is not valid base64.
             ValueError: If a decoded string map is not a PNG.
+            ValueError: If PNG pixel data cannot be decoded.
             ValueError: If a map is not a single-channel integer `(H, W)` map.
             ValueError: If the two maps differ in shape.
             ValueError: If a class ID exceeds the `int64` range.
@@ -1205,6 +1209,10 @@ class Detections:
         Returns:
             A new Detections object. The `class_id` field contains the prompt
                 index for each polygon.
+
+        Raises:
+            ValueError: If `resolution_wh` is not a tuple of two positive integers,
+                or a dimension is too large to convert to a finite float.
 
         Example:
             ```python
@@ -1350,8 +1358,9 @@ class Detections:
         concept-object-detection-40).
 
         Args:
-            azure_result: The result from Azure Image Analysis. It should
-                contain detected objects and their bounding box coordinates.
+            azure_result: The Azure Image Analysis response with detected objects
+                in `objectsResult.values`. Each object provides a `boundingBox`
+                and `tags` with class names and confidence scores.
             class_map: A mapping of class IDs to class names. If None, a new
                 mapping is created dynamically.
 
@@ -1366,20 +1375,17 @@ class Detections:
             with open("<SOURCE_IMAGE_PATH>", "rb") as image_file:
                 image = image_file.read()
 
-            endpoint = "https://.cognitiveservices.azure.com/"
-            subscription_key = ""
-
-            headers = {
-                "Content-Type": "application/octet-stream",
-                "Ocp-Apim-Subscription-Key": subscription_key
-             }
-
-            response = requests.post(endpoint,
-                headers=headers,
-                data=image
-             ).json()
-
-            detections = sv.Detections.from_azure_analyze_image(response)
+            response = requests.post(
+                "<IMAGE_ANALYSIS_ANALYZE_OPERATION_URL>",
+                params={"api-version": "<API_VERSION>", "features": "objects"},
+                headers={
+                    "Content-Type": "application/octet-stream",
+                    "Ocp-Apim-Subscription-Key": "<SUBSCRIPTION_KEY>",
+                },
+                data=image,
+            )
+            response.raise_for_status()
+            detections = sv.Detections.from_azure_analyze_image(response.json())
             ```
         """
         if "error" in azure_result:
@@ -1527,6 +1533,9 @@ class Detections:
             ValueError: If required arguments are missing.
             ValueError: If disallowed arguments are provided.
             ValueError: If the specified VLM is not supported.
+            ValueError: If a parser that validates `resolution_wh` (or Qwen2.5-VL's
+                `input_wh`) receives dimensions that are not positive integers or
+                are too large to convert to a finite float.
 
         !!! example "PaliGemma"
             ```pycon
@@ -2581,8 +2590,9 @@ class Detections:
         only the fields that every nonempty input has and drops the others: if some
         input has no mask, `tracker_id`, `class_id` or `confidence`, that field is
         dropped from all of them. Only `data` keys present in every nonempty input
-        are kept. Compatible list and array values are combined as arrays, and
-        oriented corners use the first nonempty input's layout. When dense and
+        are kept. Compatible list and array values are combined as arrays; ragged
+        lists remain lists. Oriented corners use the first nonempty input's layout.
+        When dense and
         compact masks are mixed, the output uses compact masks without discarding
         foreground. Collection metadata is retained only when every nonempty input
         has the same value for the key. Fusion requires `confidence` and, unless
@@ -2685,11 +2695,14 @@ class Detections:
                 aligned_detections.class_id = None
             if not keep_tracker_id:
                 aligned_detections.tracker_id = None
-            aligned_detections.data = {
-                key: np.asarray(value) if key in array_keys else value
-                for key, value in item.data.items()
-                if key in shared_keys
-            }
+            aligned_detections.data = {}
+            for key, value in item.data.items():
+                if key not in shared_keys:
+                    continue
+                if key in array_keys:
+                    # Ragged lists must reach merge_data without forced conversion.
+                    value = as_array_unless_ragged(value)
+                aligned_detections.data[key] = value
             if oriented_shape is not None:
                 corners = np.asarray(item.data[ORIENTED_BOX_COORDINATES])
                 if corners.shape[1:] not in ((8,), (4, 2)):
@@ -2953,10 +2966,16 @@ class Detections:
                 else arr
             )
 
-        data = {
-            key: _own(value) if isinstance(value, np.ndarray) else list(value)
-            for key, value in get_data_item(self.data, array_index).items()
-        }
+        data = get_data_item(self.data, array_index)
+        for key, value in data.items():
+            if isinstance(value, np.ndarray):
+                data[key] = _own(value)
+            else:
+                # Mixed merges store array rows inside a list. Indexing the list
+                # copies the container but leaves those rows tied to the source.
+                data[key] = [
+                    row.copy() if isinstance(row, np.ndarray) else row for row in value
+                ]
         if isinstance(self.mask, CompactMask):
             mask = self.mask[cast(Any, array_index)]
         elif self.mask is not None:
@@ -3046,7 +3065,10 @@ class Detections:
 
         Args:
             key: The key in the data dictionary to set.
-            value: The value to set for the key.
+            value: The value to set for the key. A list is stored as an array,
+                unless NumPy cannot build one array from it, as with polygons
+                that have different vertex counts; such a list is stored as
+                given, as the constructor stores it.
 
         Example:
             ```python
@@ -3090,7 +3112,9 @@ class Detections:
             raise TypeError("Value must be a np.ndarray or a list")
 
         if isinstance(value, list):
-            value = np.array(value)
+            # Keep a list of items with different shapes, such as polygons with
+            # different vertex counts, as the constructor does.
+            value = as_array_unless_ragged(value)
 
         _validate_data({key: value}, len(self))
         self.data[key] = value
