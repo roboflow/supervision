@@ -11,6 +11,7 @@ import numpy.typing as npt
 import pytest
 from PIL import Image
 
+import supervision._cv2._image as image_module
 from supervision import _cv2 as cv2
 from supervision.annotators import core
 from supervision.annotators.base import BaseAnnotator
@@ -31,6 +32,7 @@ from supervision.annotators.core import (
     PolygonAnnotator,
     RoundBoxAnnotator,
     TriangleAnnotator,
+    _blend_sparse_masks,
     _paint_masks_by_area,
 )
 from supervision.annotators.utils import ColorLookup
@@ -139,6 +141,102 @@ class TestMaskAnnotator:
         )
         result = annotator.annotate(scene=test_image.copy(), detections=detections)
         assert_image_mostly_same(test_image, result, similarity_threshold=0.6)
+
+    @pytest.mark.parametrize("compact", [False, True])
+    @pytest.mark.parametrize("opacity", [0.0, 0.48, 0.5, 1.0])
+    def test_sparse_overlays_use_original_pixels(
+        self, compact: bool, opacity: float
+    ) -> None:
+        """Blend the top color once through a strided view with holes."""
+        height, width = 224, 371
+        data = np.random.default_rng(42).integers(
+            0, 256, size=(height, width * 2, 3), dtype=np.uint8
+        )
+        scene = data[:, ::2]
+        expected = data.copy()
+        painted = scene.copy()
+        masks = np.zeros((4, height, width), dtype=bool)
+        masks[0, :32, :38] = True
+        masks[1, -32:, -38:] = True
+        # The largest box has less foreground than mask 0, so it paints last.
+        masks[2, 3:39, 19:58] = True
+        masks[2, 5:36, 21:56] = False
+        boxes = np.array(
+            [[0, 0, 37, 31], [333, 192, 370, 223], [19, 3, 57, 38], [0, 0, 0, 0]]
+        )
+        detections = Detections(
+            xyxy=boxes,
+            mask=CompactMask.from_dense(masks, boxes, (height, width))
+            if compact
+            else masks,
+        )
+        palette = ColorPalette(colors=[Color.RED, Color.BLUE, Color.GREEN])
+        lookup = np.array([1, 0, 2, 1])
+        for i in [0, 1, 2]:
+            painted[masks[i]] = palette.by_idx(lookup[i]).as_bgr()
+        expected[:, ::2] = image_module._add_weighted(
+            painted, opacity, scene, 1 - opacity, 0
+        )
+
+        applied = _blend_sparse_masks(scene, detections, palette, lookup, opacity)
+
+        assert applied
+        np.testing.assert_array_equal(data, expected)
+
+    @pytest.mark.parametrize("compact", [False, True])
+    def test_sparse_annotation_preserves_backend_rounding(self, compact: bool) -> None:
+        """Use the active backend's rounding across the original mask union."""
+        image = np.random.default_rng(5).integers(0, 256, (221, 370, 3), dtype=np.uint8)
+        masks = np.zeros((2, 221, 370), dtype=bool)
+        masks[0, :12, :18] = True
+        masks[1, -19:, -9:] = True
+        boxes = np.array([[0, 0, 17, 11], [361, 202, 369, 220]])
+        detections = Detections(
+            xyxy=boxes,
+            mask=CompactMask.from_dense(masks, boxes, (221, 370)) if compact else masks,
+        )
+        painted = image.copy()
+        painted[masks.any(axis=0)] = Color.BLUE.as_bgr()
+        expected = cv2.addWeighted(painted, 0.3, image, 0.7, 0)
+        annotator = MaskAnnotator(
+            color=Color.BLUE, opacity=0.3, color_lookup=ColorLookup.INDEX
+        )
+
+        with patch.object(cv2, "addWeighted", wraps=cv2.addWeighted) as blend:
+            result = annotator.annotate(image, detections)
+
+        np.testing.assert_array_equal(result, expected)
+        assert blend.call_count == int(cv2._IS_CV2_AVAILABLE)
+
+    def test_custom_mask_arrays_keep_the_general_path(self) -> None:
+        """Avoid assuming that iteration and indexing agree for array subclasses."""
+        scene = np.zeros((200, 300, 3), dtype=np.uint8)
+        masks = np.zeros((2, 200, 300), dtype=bool)
+        masks[0, :3, :3] = masks[1, -3:, -3:] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, 2, 2], [297, 197, 299, 199]]),
+            mask=np.ma.array(masks),
+        )
+
+        applied = _blend_sparse_masks(
+            scene, detections, Color.RED, ColorLookup.INDEX, 1.0
+        )
+
+        assert not applied
+        np.testing.assert_array_equal(scene, 0)
+
+    def test_crowded_crops_leave_blending_to_region_path(self) -> None:
+        """Leave the input untouched when both masks fill the entire frame."""
+        scene = np.zeros((200, 300, 3), dtype=np.uint8)
+        masks = np.ones((2, 200, 300), dtype=bool)
+        detections = Detections(xyxy=np.tile([0, 0, 299, 199], (2, 1)), mask=masks)
+
+        applied = _blend_sparse_masks(
+            scene, detections, Color.RED, ColorLookup.INDEX, 1.0
+        )
+
+        assert not applied
+        np.testing.assert_array_equal(scene, 0)
 
     def test_annotate_uint8_mask_matches_bool_mask(
         self, test_image: np.ndarray, test_mask: np.ndarray
