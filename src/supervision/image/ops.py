@@ -310,8 +310,9 @@ def _composite_bands_over_bgra(
         )
         if is_sparse or not is_plain:
             # The pixels form an (N, 1) image.
-            band_scene[band_mask] = _composite_over_bgra(
-                band_scene[band_mask][:, None], band_overlay[band_mask][:, None], alpha
+            pixels = np.nonzero(band_mask)
+            band_scene[pixels] = _composite_over_bgra(
+                band_scene[pixels][:, None], band_overlay[pixels][:, None], alpha
             )[:, 0]
         else:
             composited = _composite_over_bgra(band_scene, band_overlay, alpha)
