@@ -6,6 +6,7 @@ from collections.abc import Callable
 from functools import partial
 from inspect import unwrap
 from typing import Any, cast
+from unittest.mock import patch
 
 import numpy as np
 import numpy.typing as npt
@@ -1393,6 +1394,20 @@ class TestOverlayImageOpaque:
 
         assert result is scene
         np.testing.assert_array_equal(result, blended)
+
+    def test_masked_alpha_is_not_copied(self) -> None:
+        """A masked overlay is blended, as its hidden alpha may not be opaque."""
+        scene = np.full((2, 2, 4), 200, dtype=np.uint8)
+        overlay = np.ma.masked_array(np.full((2, 2, 4), 255, dtype=np.uint8))
+        overlay.data[0, 0, 3] = 100
+        overlay[0, 0, 3] = np.ma.masked
+
+        with patch(
+            "supervision.image.ops._composite_over_bgra", return_value=scene.copy()
+        ) as composite:
+            _overlay_image(scene, overlay, (0, 0))
+
+        composite.assert_called_once()
 
     def test_float_overlay_is_rounded(self) -> None:
         """A float overlay is rounded by the blend, not truncated by a plain copy."""

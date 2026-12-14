@@ -838,6 +838,7 @@ def _overlay_image(
         overlay_crop = overlay_crop[:, :, :3]
     if (
         alpha is not None
+        and type(overlay) is np.ndarray
         and overlay_crop.dtype == np.uint8
         and roi.dtype == np.uint8
         and _is_bgra(roi)
