@@ -39,11 +39,13 @@ from supervision.detection.shapes.converters import (
     _delta_decode,
     _delta_encode,
     _mask_to_rle_counts,
+    _require_whole_rle_counts,
     _rle_counts_to_mask,
     polygon_to_mask,
     polygon_to_xyxy,
 )
 from supervision.image.ops import _true_bounds
+from supervision.utils.internal import warn_deprecated
 
 #: Foreground runs summed per ``np.add.reduceat`` call in ``CompactMask.area``.
 #: Keeps its int64 copy near 512 KiB (more only for a single mask with more runs)
@@ -864,21 +866,7 @@ def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
             counts_arr = np.array(decoded_counts, dtype=np.int32)
         else:
             # Validate floats before an integer cast can truncate them.
-            uncast_counts = np.asarray(counts)
-            if uncast_counts.dtype.kind == "f":
-                if not np.all(
-                    np.isfinite(uncast_counts)
-                    & (uncast_counts == np.trunc(uncast_counts))
-                ):
-                    raise ValueError("COCO RLE counts must be finite whole numbers.")
-            elif uncast_counts.dtype.kind in "OSUc":
-                # Preserve the original scalar types in heterogeneous sequences.
-                if any(
-                    isinstance(count, (float, np.floating))
-                    and (not np.isfinite(count) or count != np.trunc(count))
-                    for count in np.asarray(counts, dtype=object).flat
-                ):
-                    raise ValueError("COCO RLE counts must be finite whole numbers.")
+            _require_whole_rle_counts(counts)
 
             # Convert to int64, then range-check against int32 bounds before
             # narrowing. A direct int32 cast wraps silently on some numpy versions
@@ -2043,6 +2031,12 @@ class CompactMask:
           :class:`~supervision.detection.shapes.compact_mask.CompactMask` (for
           filtering).
 
+        Indexing with a Python boolean scalar is deprecated in 0.34.0 and will
+        raise `TypeError` in 0.37.0. Use an integer row index instead.
+        A one-dimensional boolean mask whose length differs from the mask count is
+        deprecated in 0.34.0 and will raise `IndexError` in 0.37.0. Supply one
+        boolean per mask or use integer row indices.
+
         Args:
             index: An integer or 0-d integer array returns a dense ``(H, W)``
                 mask.  Any other supported index type returns a new
@@ -2082,6 +2076,12 @@ class CompactMask:
             y1 = int(self._offsets[idx, 1])
             crop = _rle_counts_to_mask(self._rles[idx], crop_h, crop_w)
             result[y1 : y1 + crop_h, x1 : x1 + crop_w] = crop
+            if isinstance(index, bool):
+                warn_deprecated(
+                    "Boolean scalar indexing on CompactMask is deprecated in 0.34.0 "
+                    "and will raise TypeError in 0.37.0. "
+                    "Use an integer row index instead."
+                )
             return result
 
         if isinstance(index, slice):
@@ -2105,17 +2105,32 @@ class CompactMask:
             raise IndexError("CompactMask row index arrays must be one-dimensional.")
 
         # Boolean selectors and fancy index → convert to integer positions first.
+        bool_length: int | None = None
         if isinstance(index, np.ndarray) and index.dtype == bool:
             idx_arr = np.where(index)[0]
+            if index.ndim == 1:
+                bool_length = index.shape[0]
         elif _is_bool_list(index):
             idx_arr = np.flatnonzero(np.asarray(index, dtype=bool))
+            bool_length = len(index)
         else:
             idx_arr = np.asarray(list(cast(Iterable[object], index)), dtype=np.intp)
 
         new_rles = [self._rles[int(mask_idx)].copy() for mask_idx in idx_arr]
         new_crop_shapes: npt.NDArray[np.int32] = self._crop_shapes[idx_arr].copy()
         new_offsets: npt.NDArray[np.int32] = self._offsets[idx_arr].copy()
-        return CompactMask(new_rles, new_crop_shapes, new_offsets, self._image_shape)
+        result_mask = CompactMask(
+            new_rles, new_crop_shapes, new_offsets, self._image_shape
+        )
+        # NumPy accepts an empty boolean selector on any length, as dense masks do.
+        if bool_length and bool_length != len(self):
+            warn_deprecated(
+                f"Boolean mask length {bool_length} differs from the CompactMask row "
+                f"count {len(self)}. This is deprecated in 0.34.0 and will raise "
+                "IndexError in 0.37.0. Supply one boolean per mask or use integer "
+                "row indices."
+            )
+        return result_mask
 
     def __array__(
         self, dtype: np.dtype[np.generic] | None = None, copy: bool | None = None

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -272,7 +272,7 @@ def detections_to_tensor(
     detections: Detections,
     with_confidence: bool = False,
     metric_target: MetricTarget = MetricTarget.BOXES,
-) -> npt.NDArray[np.float32]:
+) -> npt.NDArray[np.floating[Any]]:
     """Convert :class:`~supervision.detection.core.Detections` to a NumPy tensor for
     metric computation.
 
@@ -288,7 +288,10 @@ def detections_to_tensor(
             for masks.
 
     Returns:
-        Detections as a float32 numpy array. Shape depends on `metric_target`
+        Detections as a floating-point numpy array. The dtype is float32, except
+        that `with_confidence=True` gives
+        `np.result_type(np.float32, detections.confidence.dtype)`, so a wider
+        confidence dtype such as float64 is kept. Shape depends on `metric_target`
         and `with_confidence`:
 
         | `metric_target`                        | `with_confidence` | shape     |
@@ -388,13 +391,13 @@ def detections_to_tensor(
             )
         arrays_to_concat.append(np.expand_dims(detections.confidence, 1))
 
-    result: npt.NDArray[np.float32] = np.concatenate(arrays_to_concat, axis=1)
+    result: npt.NDArray[np.floating[Any]] = np.concatenate(arrays_to_concat, axis=1)
     return result
 
 
 def _validate_input_tensors(
-    predictions: list[npt.NDArray[np.float32]],
-    targets: list[npt.NDArray[np.float32]],
+    predictions: Sequence[npt.NDArray[np.floating[Any]]],
+    targets: Sequence[npt.NDArray[np.floating[Any]]],
     metric_target: MetricTarget = MetricTarget.BOXES,
 ) -> None:
     """Checks for shape consistency of input tensors."""
@@ -1080,8 +1083,8 @@ class ConfusionMatrix:
     @classmethod
     def from_tensors(
         cls,
-        predictions: list[npt.NDArray[np.float32]],
-        targets: list[npt.NDArray[np.float32]],
+        predictions: Sequence[npt.NDArray[np.floating[Any]]],
+        targets: Sequence[npt.NDArray[np.floating[Any]]],
         classes: list[str],
         conf_threshold: float = 0.3,
         iou_threshold: float = 0.5,
@@ -1175,8 +1178,8 @@ class ConfusionMatrix:
 
     @staticmethod
     def evaluate_detection_batch(
-        predictions: npt.NDArray[np.float32],
-        targets: npt.NDArray[np.float32],
+        predictions: npt.NDArray[np.floating[Any]],
+        targets: npt.NDArray[np.floating[Any]],
         num_classes: int,
         conf_threshold: float,
         iou_threshold: float,
@@ -1332,9 +1335,15 @@ class ConfusionMatrix:
             iou_threshold: Detection IoU threshold between `0` and `1`.
                 Detections with lower IoU will be classified as `FP`.
             save_directory_path: Optional directory where per-image validation
-                result grids are saved using the original image filenames. Images
-                are written directly to this directory (no subdirectory is added).
-                When ``None`` (default), no images are saved.
+                result grids are saved directly using the original image filenames.
+                Extensionless names get `.jpg`. If the dataset also contains
+                `frame.jpg`, the grid for `frame` uses the first available name
+                among `frame.1.jpg`, `frame.2.jpg`, and so on.
+                A grid whose filename already exists there, for example from
+                another dataset image with the same filename such as
+                `a/frame.jpg` and `b/frame.jpg`, overwrites that file with a
+                `UserWarning`, so give dataset images unique filenames to keep
+                every grid. When ``None`` (default), no images are saved.
             metric_target: The type of detection data to use.
                 Supports `MetricTarget.BOXES`,
                 `MetricTarget.ORIENTED_BOUNDING_BOXES` and `MetricTarget.MASKS`.
@@ -1376,6 +1385,7 @@ class ConfusionMatrix:
         if save_directory_path is not None:
             save_directory = Path(save_directory_path)
             save_directory.mkdir(parents=True, exist_ok=True)
+            original_names: set[str] | None = None
 
         predictions, targets = [], []
         for index, (image_name, image, annotation) in enumerate(dataset):
@@ -1392,7 +1402,15 @@ class ConfusionMatrix:
                     image_filename = f"image_{index:06d}.jpg"
 
                 if Path(image_filename).suffix == "":
-                    image_filename = f"{image_filename}.jpg"
+                    # Reserve original filenames even when the JPEG comes later.
+                    if original_names is None:
+                        original_names = {Path(p).name for p in dataset.image_paths}
+                    stem = image_filename
+                    image_filename = f"{stem}.jpg"
+                    number = 1
+                    while image_filename in original_names:
+                        image_filename = f"{stem}.{number}.jpg"
+                        number += 1
 
                 save_path = save_directory / image_filename
                 if save_path.exists():

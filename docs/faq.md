@@ -27,6 +27,27 @@ Sample asset utilities are part of the base package under `supervision.assets`.
 
 Supervision does not install OpenCV. Its image, drawing, and file-video APIs use the included fallback when `cv2` is unavailable, and automatically use a compatible `cv2` already present in your environment. See the [OpenCV migration guide](how_to/opencv_migration.md) when upgrading an existing environment or choosing an OpenCV wheel yourself.
 
+## Why does `supervision` have no attribute `Detections`?
+
+If the import reports a partially initialized module or a missing `Detections` attribute, Python might be loading a local file or folder named `supervision` instead of the installed library.
+
+From the same environment and working directory as your script, run:
+
+```bash
+python -c "import importlib.util; s = importlib.util.find_spec('supervision'); print(s.origin if s else 'not found')"
+python -c "from importlib.metadata import version; print(version('supervision'))"
+```
+
+If the first command points to an unintended local `supervision.py` or `supervision/` directory, rename the conflicting file or folder and restart Python (or your notebook kernel). A path within an intentional editable installation is not a conflict.
+
+If the second command reports `PackageNotFoundError`, install Supervision in that environment (for example, `python -m pip install supervision` when using pip). Verify the import:
+
+```bash
+python -c "import supervision as sv; print(sv.__file__); print(sv.Detections)"
+```
+
+If the problem persists, include your full traceback, Python version, package version, and module path when asking for help. Redact personal information from paths before sharing.
+
 ## Which object detection models work with Supervision?
 
 Supervision is model agnostic. [RF-DETR](https://github.com/roboflow/rf-detr) works natively — its `predict` method returns an `sv.Detections` object directly, no conversion needed. `sv.Detections` also includes converters for Roboflow Inference, Hugging Face Transformers outputs, SAM, Detectron2, MMDetection, Ultralytics YOLO, YOLO-NAS, PaddleDet, NCNN, Azure AI Vision, and VLM parsers including Florence-2, PaliGemma, Qwen VL, Gemini (2.0 to 3.7), Kosmos-2, DeepSeek VL 2, and Moondream. Keypoint outputs have separate `sv.KeyPoints` converters, including MediaPipe pose, face, and hand landmarks.
