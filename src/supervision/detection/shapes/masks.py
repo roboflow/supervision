@@ -204,6 +204,9 @@ def calculate_masks_centroids(
         A 2D NumPy array of shape (num_masks, 2), where each row contains the x and y
             coordinates (in that order) of the centroid of the corresponding mask.
 
+    Raises:
+        ValueError: If a compact mask contains a negative run length.
+
     Examples:
         ```pycon
         >>> import numpy as np

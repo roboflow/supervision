@@ -1343,7 +1343,7 @@ class TestCalculateMasksCentroidsCompact:
         np.testing.assert_array_equal(actual, expected)
 
     def test_centroid_wide_crop(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Accumulate moments beyond int64 without allocating a dense mask."""
+        """Test :func:`~supervision.detection.shapes.masks._rle_centroid` past int64."""
         monkeypatch.setattr(CompactMask, "crop", lambda *_: pytest.fail("decoded crop"))
         masks = CompactMask(
             rles=[
