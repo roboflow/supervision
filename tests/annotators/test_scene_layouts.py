@@ -259,6 +259,12 @@ DRAWERS = [
         _Drawer(lambda _=1.0: _detection_draw(sv.BlurAnnotator(kernel_size=3))),
         id="blur",
     ),
+    pytest.param(
+        _Drawer(
+            lambda _=1.0: _detection_draw(sv.BackgroundBlurAnnotator(kernel_size=3))
+        ),
+        id="background-blur",
+    ),
     pytest.param(_Drawer(lambda _=1.0: _trace()), id="trace"),
     pytest.param(
         _Drawer(
@@ -516,12 +522,17 @@ DEDICATED_CONTRACTS = {
     },
     # Filtering preserves zero alpha (TestFilterAlpha). Crop interiors inherit
     # source alpha while borders paint (TestCropAlpha).
-    "transparent-gain": {("blur", 1.0), ("pixelate", 1.0), ("crop", 1.0)},
+    "transparent-gain": {
+        ("blur", 1.0),
+        ("background-blur", 1.0),
+        ("pixelate", 1.0),
+        ("crop", 1.0),
+    },
     # Equal faint coverage rounds to different BGR changes depending on the
     # backdrop, so the halo is checked against two backdrops (TestHaloCoverage).
     "transparent-untouched": {("vertex-ellipse-halo", 1.0)},
     # Filtering can lower alpha by averaging nearby pixels (TestFilterAlpha).
-    "mixed-gain": {("blur", 1.0), ("pixelate", 1.0)},
+    "mixed-gain": {("blur", 1.0), ("background-blur", 1.0), ("pixelate", 1.0)},
 }
 
 
@@ -854,7 +865,7 @@ class TestGrayUsesLuminance:
 class TestFilterAlpha:
     @pytest.mark.parametrize(
         ("drawer_case", "opacity"),
-        _cases("transparent-gain", only=("blur", "pixelate")),
+        _cases("transparent-gain", only=("blur", "background-blur", "pixelate")),
     )
     def test_transparent_scene_stays_transparent(
         self, drawer: _Drawer, opacity: float
@@ -870,7 +881,8 @@ class TestFilterAlpha:
         np.testing.assert_array_equal(result[..., 3], 0)
 
     @pytest.mark.parametrize(
-        ("drawer_case", "opacity"), _cases("mixed-gain", only=("blur", "pixelate"))
+        ("drawer_case", "opacity"),
+        _cases("mixed-gain", only=("blur", "background-blur", "pixelate")),
     )
     def test_alpha_stays_within_input_range(
         self, drawer: _Drawer, opacity: float
