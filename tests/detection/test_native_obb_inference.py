@@ -1437,7 +1437,11 @@ class TestNativeOBBInference:
         detections = sv.Detections.from_inference(response, compact_masks=compact_masks)
 
         assert detections.mask is not None
-        actual = detections.mask.to_dense() if compact_masks else detections.mask
+        actual = (
+            detections.mask.to_dense()
+            if isinstance(detections.mask, sv.CompactMask)
+            else detections.mask
+        )
         np.testing.assert_array_equal(actual[0], expected)
 
     @pytest.mark.parametrize("compact_masks", [False, True])
