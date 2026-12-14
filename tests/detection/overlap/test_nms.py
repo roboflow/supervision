@@ -19,10 +19,12 @@ from supervision.detection.overlap._fusion import (
 )
 from supervision.detection.overlap.iou import OverlapMetric, box_iou_batch
 from supervision.detection.overlap.nms import (
+    _borrow_compact_masks,
     _box_non_max_suppression,
     _box_non_max_suppression_from_arrays,
     _box_soft_non_max_suppression,
     _group_overlapping_boxes,
+    _group_overlapping_compact_masks,
     _mask_non_max_suppression,
     _mask_soft_non_max_suppression,
     _nms_loop_from_iou_matrix,
@@ -1360,6 +1362,296 @@ class TestUpdateMaskCandidate:
 # ---------------------------------------------------------------------------
 # box_non_max_merge
 # ---------------------------------------------------------------------------
+
+
+def _compact_rectangles(
+    rectangles: list[list[int]], image_shape: tuple[int, int], padding: int = 0
+) -> CompactMask:
+    """Build compact masks of solid `[x1, y1, x2, y2]` pixel rectangles.
+
+    Each crop is its rectangle, widened by `padding` background pixels on every side
+    that stays inside the image.
+    """
+    height, width = image_shape
+    crops, offsets = [], []
+    for left, top, right, bottom in rectangles:
+        x_start, y_start = max(left - padding, 0), max(top - padding, 0)
+        x_stop, y_stop = min(right + padding, width), min(bottom + padding, height)
+        crop = np.zeros((y_stop - y_start, x_stop - x_start), dtype=bool)
+        crop[top - y_start : bottom - y_start, left - x_start : right - x_start] = True
+        crops.append(crop)
+        offsets.append([x_start, y_start])
+    return CompactMask.from_crops(crops, np.array(offsets), image_shape)
+
+
+def _descending_scores(count: int) -> np.ndarray:
+    """Predictions whose confidence falls with the index; their boxes are not read."""
+    predictions = np.zeros((count, 5))
+    predictions[:, 4] = np.linspace(0.9, 0.5, count)
+    return predictions
+
+
+def _crowded_scene(seed: int) -> tuple[np.ndarray, CompactMask]:
+    """Build overlapping random rectangles with tied scores, some of them copies.
+
+    Returns:
+        Predictions of shape `(n, 5)` and the compact masks of their rectangles on
+        a 26x26 image. The first half of the rectangles appears twice.
+    """
+    rng = np.random.default_rng(seed)
+    count = int(rng.integers(2, 12))
+    corners = rng.integers(0, 18, size=(count, 2))
+    sizes = rng.integers(1, 8, size=(count, 2))
+    rectangles = np.column_stack([corners, corners + sizes]).tolist()
+    # Exact copies merge at every threshold.
+    rectangles += rectangles[: count // 2]
+    masks = _compact_rectangles(rectangles, (26, 26), int(rng.integers(0, 3)))
+    predictions = _descending_scores(len(rectangles))
+    predictions[:, 4] = np.round(rng.random(len(rectangles)), 1)
+    return predictions, masks
+
+
+def test_borrow_compact_masks_shares_run_lengths() -> None:
+    """Borrowed masks are the selected rows, backed by the same run-length arrays."""
+    masks = _compact_rectangles([[0, 0, 2, 2], [3, 3, 6, 6], [1, 1, 4, 4]], (8, 8))
+
+    result = _borrow_compact_masks(masks, np.array([2, 0]))
+
+    np.testing.assert_array_equal(result.to_dense(), masks.to_dense()[[2, 0]])
+    assert result._rles[0] is masks._rles[2]
+    assert result._rles[1] is masks._rles[0]
+
+
+class TestGroupOverlappingCompactMasks:
+    """Compact masks are grouped as by the union-candidate route, with less work."""
+
+    @pytest.mark.parametrize(
+        "overlap_metric",
+        [
+            pytest.param(OverlapMetric.IOU, id="iou"),
+            pytest.param(OverlapMetric.IOS, id="ios"),
+        ],
+    )
+    @pytest.mark.parametrize("iou_threshold", [0.0, 0.3, 0.5, 1.0])
+    @pytest.mark.parametrize(
+        ("cache_pixels", "canvas_pixels"),
+        [
+            pytest.param(16 * 1024 * 1024, 16 * 1024 * 1024, id="default-limits"),
+            pytest.param(0, 16 * 1024 * 1024, id="no-crop-cache"),
+            pytest.param(40, 16 * 1024 * 1024, id="small-crop-cache"),
+            pytest.param(16 * 1024 * 1024, 0, id="no-canvas-growth"),
+            pytest.param(40, 60, id="small-cache-and-canvas"),
+        ],
+    )
+    @pytest.mark.parametrize("seed", range(8))
+    def test_random_scene_matches_union_candidate_route(
+        self,
+        overlap_metric: OverlapMetric,
+        iou_threshold: float,
+        cache_pixels: int,
+        canvas_pixels: int,
+        seed: int,
+    ) -> None:
+        """A random crowded scene gives the groups of the union-candidate route."""
+        predictions, masks = _crowded_scene(seed)
+        expected = nms_module._greedy_nmm_via_mask_candidate(
+            predictions, masks, iou_threshold, overlap_metric
+        )
+
+        with (
+            patch.object(nms_module, "_COMPACT_NMM_CROP_CACHE_PIXELS", cache_pixels),
+            patch.object(nms_module, "_COMPACT_NMM_CANVAS_PIXELS", canvas_pixels),
+        ):
+            result = _group_overlapping_compact_masks(
+                predictions, masks, iou_threshold, overlap_metric
+            )
+
+        assert result == expected
+        assert len(result) < len(masks)
+
+    @pytest.mark.parametrize("seed", range(8))
+    def test_public_merge_matches_dense_masks_per_class(self, seed: int) -> None:
+        """`mask_non_max_merge` groups compact masks like their dense copies."""
+        predictions, masks = _crowded_scene(seed)
+        predictions = np.column_stack([predictions, np.arange(len(masks)) % 2])
+        expected = mask_non_max_merge(predictions, masks.to_dense(), iou_threshold=0.3)
+
+        result = mask_non_max_merge(predictions, masks, iou_threshold=0.3)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        ("rectangles", "iou_threshold"),
+        [
+            pytest.param(
+                [[0, 0, 10, 10], [20, 0, 30, 10], [0, 20, 10, 30]],
+                0.0,
+                id="separate-boxes",
+            ),
+            pytest.param(
+                [[0, 0, 10, 10], [9, 0, 19, 10], [18, 0, 28, 10]],
+                0.5,
+                id="shared-strip-below-threshold",
+            ),
+        ],
+    )
+    def test_decodes_no_crop_when_boxes_rule_out_a_merge(
+        self, rectangles: list[list[int]], iou_threshold: float
+    ) -> None:
+        """Masks that cannot merge by their crop boxes alone are never decoded."""
+        masks = _compact_rectangles(rectangles, (32, 32))
+
+        with patch.object(CompactMask, "crop", autospec=True) as crop_spy:
+            result = _group_overlapping_compact_masks(
+                _descending_scores(len(rectangles)), masks, iou_threshold
+            )
+
+        assert result == [[0], [1], [2]]
+        crop_spy.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("cache_pixels", "expected_decodes"),
+        [
+            pytest.param(16 * 1024 * 1024, 4, id="cached-once-each"),
+            pytest.param(0, 9, id="no-cache-decodes-per-use"),
+        ],
+    )
+    def test_decodes_each_crop_once_within_cache_limit(
+        self, cache_pixels: int, expected_decodes: int
+    ) -> None:
+        """A crop compared in several rounds is decoded once while the cache has room.
+
+        Mask 1 joins mask 0, mask 2 joins only their union, and mask 3 is compared with
+        every union without sharing a pixel.
+        """
+        masks = np.zeros((4, 1, 16), dtype=bool)
+        masks[0, 0, 0:6] = True
+        masks[1, 0, 4:10] = True
+        masks[2, 0, [1, 8, 12, 13, 14, 15]] = True
+        masks[3, 0, [10, 11]] = True
+        compact_mask = CompactMask.from_dense(
+            masks=masks,
+            xyxy=np.array([[0, 0, 15, 0]] * 4, dtype=np.float32),
+            image_shape=(1, 16),
+        )
+
+        with (
+            patch.object(nms_module, "_COMPACT_NMM_CROP_CACHE_PIXELS", cache_pixels),
+            patch.object(
+                CompactMask, "crop", autospec=True, side_effect=CompactMask.crop
+            ) as crop_spy,
+        ):
+            result = _group_overlapping_compact_masks(
+                _descending_scores(4), compact_mask, 0.3, OverlapMetric.IOS
+            )
+
+        assert result == [[0, 1, 2], [3]]
+        assert crop_spy.call_count == expected_decodes
+
+    @pytest.mark.parametrize(
+        ("canvas_pixels", "encoded_unions"),
+        [
+            pytest.param(100, 0, id="fits-canvas"),
+            pytest.param(99, 2, id="wider-than-canvas"),
+        ],
+    )
+    def test_union_wider_than_canvas_limit_stays_encoded(
+        self, canvas_pixels: int, encoded_unions: int
+    ) -> None:
+        """A group whose boxes outgrow the canvas limit keeps merging on encoded masks.
+
+        A row and a column of ten pixels cross in one pixel, so their boxes span a
+        square of ten by ten pixels. Mask 2 touches only the column and mask 3 nothing.
+        """
+        masks = _compact_rectangles(
+            [[0, 5, 10, 6], [5, 0, 6, 10], [5, 8, 7, 10], [0, 0, 2, 2]], (10, 10)
+        )
+
+        with (
+            patch.object(nms_module, "_COMPACT_NMM_CANVAS_PIXELS", canvas_pixels),
+            patch.object(
+                nms_module, "_compact_mask_union", wraps=_compact_mask_union
+            ) as union_spy,
+        ):
+            result = _group_overlapping_compact_masks(_descending_scores(4), masks, 0.0)
+
+        assert result == [[0, 1, 2], [3]]
+        assert union_spy.call_count == encoded_unions
+
+    @pytest.mark.parametrize(
+        ("iou_threshold", "expected"),
+        [
+            pytest.param(1 / 3, [[0, 1]], id="exact-ratio"),
+            pytest.param(0.33333334, [[0, 1]], id="between-exact-and-float32-ratio"),
+            pytest.param(0.33333337, [[0], [1]], id="above-float32-ratio"),
+        ],
+    )
+    def test_window_bound_follows_float32_overlap(
+        self, iou_threshold: float, expected: list[list[int]]
+    ) -> None:
+        """A pair is skipped by its shared window only when rounding cannot merge it.
+
+        Two solid 4-by-2 rectangles share the whole window of their boxes: four of
+        twelve pixels. In float32 that overlap rounds up to 0.33333334326.
+        """
+        masks = _compact_rectangles([[0, 0, 4, 2], [2, 0, 6, 2]], (2, 6))
+        predictions = _descending_scores(2)
+
+        result = _group_overlapping_compact_masks(predictions, masks, iou_threshold)
+
+        assert result == expected
+        assert result == nms_module._greedy_nmm_via_mask_candidate(
+            predictions, masks, iou_threshold
+        )
+
+    def test_masks_without_pixels_stay_alone(self) -> None:
+        """An all-background crop and a zero-size crop never join a group."""
+        solid = _compact_rectangles([[0, 0, 4, 4], [0, 0, 4, 4]], (8, 8))
+        background = CompactMask.from_crops(
+            [np.zeros((4, 4), dtype=bool)], np.array([[0, 0]]), (8, 8)
+        )
+        zero_size = CompactMask(
+            rles=[np.array([0], dtype=np.int32)],
+            crop_shapes=np.array([[0, 3]], dtype=np.int32),
+            offsets=np.array([[1, 1]], dtype=np.int32),
+            image_shape=(8, 8),
+        )
+        masks = CompactMask.merge([solid, background, zero_size])
+
+        result = _group_overlapping_compact_masks(_descending_scores(4), masks, 0.0)
+
+        assert result == [[0, 1], [2], [3]]
+
+    @pytest.mark.parametrize(
+        ("count", "exception"),
+        [
+            pytest.param(1, DoesNotRaise(), id="single-mask"),
+            pytest.param(
+                2, pytest.raises(ValueError, match="Invalid value"), id="pair"
+            ),
+        ],
+    )
+    def test_metric_is_read_once_two_masks_are_compared(
+        self, count: int, exception: AbstractContextManager[Any]
+    ) -> None:
+        """An unknown metric name raises only when two masks have to be compared."""
+        masks = _compact_rectangles([[0, 0, 4, 4]] * count, (8, 8))
+
+        with exception:
+            result = _group_overlapping_compact_masks(
+                _descending_scores(count), masks, 0.5, "overlap"
+            )
+            assert result == [[0]]
+
+    def test_metric_name_is_accepted(self) -> None:
+        """The metric may be given by its case-insensitive name."""
+        masks = _compact_rectangles([[0, 0, 4, 4], [0, 0, 2, 2]], (8, 8))
+
+        result = _group_overlapping_compact_masks(
+            _descending_scores(2), masks, 0.9, "ios"
+        )
+
+        assert result == [[0, 1]]
 
 
 class TestBoxNonMaxMerge:

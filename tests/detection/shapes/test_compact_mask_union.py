@@ -492,7 +492,8 @@ class TestCompactMaskNmmUnion:
         with _forbid_to_dense:
             result = detections.with_nmm(threshold=0.5)
 
-        assert dense_union.call_count == 2  # Candidate update and final reduction.
+        # Only the final reduction: matching holds its union on a dense canvas.
+        assert dense_union.call_count == 1
         assert isinstance(result.mask, CompactMask)
         assert isinstance(detections.mask, CompactMask)
         np.testing.assert_array_equal(result.mask.to_dense(), dense[:1])
@@ -516,9 +517,8 @@ class TestCompactMaskNmmUnion:
         with _forbid_to_dense:
             result = detections.with_nmm(threshold=0.5)
 
-        assert (
-            dense_union.call_count == 2
-        )  # Candidate update and final group reduction.
+        # Only the final reduction: matching holds its union on a dense canvas.
+        assert dense_union.call_count == 1
         assert isinstance(result.mask, CompactMask)
         assert isinstance(detections.mask, CompactMask)
         np.testing.assert_array_equal(result.mask.to_dense(), dense[:1])
