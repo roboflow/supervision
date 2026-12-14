@@ -442,35 +442,14 @@ cx = (columns @ (np.arange(len(columns)) + (x + 0.5))) / columns.sum()
 cy = (rows @ (np.arange(len(rows)) + (y + 0.5))) / rows.sum()
 ```
 
-Compact: a per-mask loop reads each RLE without decoding the crop. `_rle_to_column_intervals` splits the foreground runs at column boundaries into crop-local `(x, y_start, y_stop)` intervals. The centroid is the length-weighted mean of the pixel centres (the weighted sum divided by the mask area inside the crop), plus the crop offset:
+For a compact mask, a prefix of the column-major pixel stream contains `q` complete columns and `r` pixels in the next column. With crop height `h`, the sums of twice the pixel-center coordinates are
 
-```python
-# detection/shapes/masks.py — compact centroid path
-for i in range(n):
-    intervals = _rle_to_column_intervals(
-        masks._rles[i],
-        int(masks._crop_shapes[i, 0]),
-        np.zeros(2, dtype=np.int32),
-    )
-    # Directly constructed RLEs can run past the crop. Drop those columns,
-    # as decoding does; interval columns are sorted, so one slice suffices.
-    crop_width = masks._crop_shapes[i, 1]
-    intervals = intervals[: np.searchsorted(intervals[:, 0], crop_width)]
-    x, y_start, y_stop = intervals.astype(np.float64).T
-    lengths = y_stop - y_start
-    total = lengths.sum()
-    if total == 0:
-        continue
+- `x = h * q² + r * (2 * q + 1)`
+- `y = q * h² + r²`
 
-    # Each interval covers full pixels: x centers are x + 0.5 and the mean
-    # y center is the midpoint of the inclusive-start/exclusive-stop span.
-    # Local floating-point moments avoid offset rounding and int64 overflow.
-    cx = np.sum((x + 0.5) * lengths, dtype=np.float64) / total
-    cy = np.sum((y_start + y_stop) * lengths / 2, dtype=np.float64) / total
-    centroids[i] = np.array([cx, cy]) + masks.offsets[i]
-```
+Subtracting the prefix at the start of each foreground run from the prefix at its end gives that run’s contribution, even when it spans several columns. Divide the totals by twice the foreground area and add the crop origin. Empty masks keep the center `(0, 0)`.
 
-The centroid timings below used the previous dense implementation, which allocated two frame-sized coordinate grids. Rerun the benchmark to compare against the current dense path.
+The centroid timings below predate both the run-based compact implementation and the dense implementation that avoids frame-sized coordinate grids. Rerun the benchmark to compare the current paths.
 
 ______________________________________________________________________
 

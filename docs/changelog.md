@@ -53,7 +53,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: Axis-aligned box NMS computes pairwise overlaps in blocks, reducing temporary memory from quadratic to linear in the number of detections while preserving suppression results. ([#3203](https://github.com/roboflow/supervision/pull/3203))
 
-- **Masks and key points**: `calculate_masks_centroids` computes `CompactMask` centroids from RLE intervals without decoding dense crops, reducing temporary memory for sparse masks. ([#3201](https://github.com/roboflow/supervision/pull/3201))
+- **Masks and key points**: `calculate_masks_centroids` computes `CompactMask` centroids directly from foreground run endpoints, avoiding dense crops and per-column expansion of long runs. ([#3201](https://github.com/roboflow/supervision/pull/3201), [#3282](https://github.com/roboflow/supervision/pull/3282))
 
 - **Annotators**: Fix pixel selection and bounds checks in `DepthMap.value_at` at scaled boundaries. ([#3290](https://github.com/roboflow/supervision/pull/3290))
 
