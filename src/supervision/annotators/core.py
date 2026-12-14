@@ -15,6 +15,10 @@ from PIL import Image, ImageDraw, ImageFont, features
 from scipy.interpolate import splev, splprep
 
 from supervision import _cv2 as cv2
+from supervision.annotators._masked_regions import (
+    blur_inside_mask,
+    pixelate_inside_mask,
+)
 from supervision.annotators.base import BaseAnnotator
 from supervision.annotators.utils import (
     _DETECTION_COLOR_HELPER_DEPRECATION,
@@ -34,6 +38,7 @@ from supervision.annotators.utils import (
 )
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
+from supervision.detection.shapes._footprints import _detections_to_union_mask
 from supervision.detection.shapes.boxes import clip_boxes, spread_out_boxes
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import (
@@ -3089,16 +3094,33 @@ class IconAnnotator(BaseAnnotator):
 class BlurAnnotator(BaseAnnotator):
     """A class for blurring regions in an image using provided detections."""
 
-    def __init__(self, kernel_size: int | None = None):
+    def __init__(self, kernel_size: int | None = None, use_mask: bool = False):
         """
         Args:
             kernel_size: The size of the average pooling kernel used for blurring.
                 If not set, a dynamic size is computed as one-third of the shorter
-                bounding-box dimension. Must be >= 1 when provided.
+                bounding-box dimension. Must be >= 1 when provided, and is required
+                when `use_mask` is `True`.
+            use_mask: If `True`, blur the pixels inside
+                :attr:`~supervision.detection.core.Detections.mask` instead of the
+                bounding boxes. Each pixel becomes the mean of the masked pixels
+                around it, so nothing outside the mask leaks in, and pixels outside
+                the mask are not changed. Detections without a mask are blurred by
+                box as usual.
+
+        Raises:
+            ValueError: If `kernel_size` is below 1, or if `use_mask` is `True` and
+                `kernel_size` is not set.
         """
         if kernel_size is not None and kernel_size < 1:
             raise ValueError(f"kernel_size must be >= 1, got {kernel_size}.")
+        if use_mask and kernel_size is None:
+            raise ValueError(
+                "kernel_size is required when use_mask=True: the dynamic size is "
+                "derived from a bounding box, which a mask does not have."
+            )
         self.kernel_size: int | None = kernel_size
+        self.use_mask: bool = use_mask
 
     @_ensure_cv2_image_for_numpy_writes
     def annotate(
@@ -3137,12 +3159,35 @@ class BlurAnnotator(BaseAnnotator):
 
             ```
 
+            Blur everything outside the detections by blurring their complement:
+
+            ```pycon
+            >>> outside = detections.complement(resolution_wh=(100, 100))
+            >>> background_blur = sv.BlurAnnotator(kernel_size=9, use_mask=True)
+            >>> annotated_frame = background_blur.annotate(
+            ...     scene=image.copy(),
+            ...     detections=outside
+            ... )
+
+            ```
+
         ![blur-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/blur-annotator-example-purple.png)
         """
         if not isinstance(scene, np.ndarray):
             return scene
         image_height, image_width = scene.shape[:2]
+        if (
+            self.use_mask
+            and self.kernel_size is not None
+            and detections.mask is not None
+        ):
+            blur_inside_mask(
+                scene,
+                _detections_to_union_mask(detections, (image_width, image_height)),
+                self.kernel_size,
+            )
+            return scene
         clipped_xyxy: npt.NDArray[np.int32] = clip_boxes(
             xyxy=detections.xyxy,
             resolution_wh=(image_width, image_height),
@@ -3791,7 +3836,7 @@ class HeatMapAnnotator(BaseAnnotator):
 class PixelateAnnotator(BaseAnnotator):
     """A class for pixelating regions in an image using provided detections."""
 
-    def __init__(self, pixel_size: int | None = None):
+    def __init__(self, pixel_size: int | None = None, use_mask: bool = False):
         """
         Args:
             pixel_size: The size of the pixelation. If not set, a dynamic size is
@@ -3799,11 +3844,28 @@ class PixelateAnnotator(BaseAnnotator):
                 and the shorter box side is smaller than `pixel_size`, the region is
                 filled with its average colour instead to avoid an OpenCV crash.
                 Box sides are measured after clipping the box to the image.
-                Must be >= 1 when provided.
+                Must be >= 1 when provided, and is required when `use_mask` is
+                `True`.
+            use_mask: If `True`, pixelate the pixels inside
+                :attr:`~supervision.detection.core.Detections.mask` instead of the
+                bounding boxes. Blocks are aligned to the top-left corner of the
+                image and each takes the mean of its masked pixels only, so nothing
+                outside the mask leaks in, and pixels outside the mask are not
+                changed. Detections without a mask are pixelated by box as usual.
+
+        Raises:
+            ValueError: If `pixel_size` is below 1, or if `use_mask` is `True` and
+                `pixel_size` is not set.
         """
         if pixel_size is not None and pixel_size < 1:
             raise ValueError(f"pixel_size must be >= 1, got {pixel_size}.")
+        if use_mask and pixel_size is None:
+            raise ValueError(
+                "pixel_size is required when use_mask=True: the dynamic size is "
+                "derived from a bounding box, which a mask does not have."
+            )
         self.pixel_size: int | None = pixel_size
+        self.use_mask: bool = use_mask
 
     @_ensure_cv2_image_for_numpy_writes
     def annotate(
@@ -3842,12 +3904,36 @@ class PixelateAnnotator(BaseAnnotator):
 
             ```
 
+            Pixelate everything outside the detections by pixelating their
+            complement:
+
+            ```pycon
+            >>> outside = detections.complement(resolution_wh=(100, 100))
+            >>> background_pixelate = sv.PixelateAnnotator(pixel_size=10, use_mask=True)
+            >>> annotated_frame = background_pixelate.annotate(
+            ...     scene=image.copy(),
+            ...     detections=outside
+            ... )
+
+            ```
+
         ![pixelate-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/pixelate-annotator-example-10.png)
         """
         if not isinstance(scene, np.ndarray):
             return scene
         image_height, image_width = scene.shape[:2]
+        if (
+            self.use_mask
+            and self.pixel_size is not None
+            and detections.mask is not None
+        ):
+            pixelate_inside_mask(
+                scene,
+                _detections_to_union_mask(detections, (image_width, image_height)),
+                self.pixel_size,
+            )
+            return scene
         clipped_xyxy: npt.NDArray[np.int32] = clip_boxes(
             xyxy=detections.xyxy,
             resolution_wh=(image_width, image_height),
