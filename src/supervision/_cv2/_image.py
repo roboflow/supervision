@@ -76,7 +76,16 @@ def _copy_make_border(
             fill[:fill_count] = _cast_array_like_opencv(
                 values[:fill_count], image.dtype
             )
-        fill_value = fill.reshape((1, 1, -1))
+        # A scalar fill avoids broadcasting a repeated BGR triplet per pixel.
+        if (
+            image.ndim == 3
+            and image.dtype == np.uint8
+            and fill.size
+            and np.all(fill == fill[0])
+        ):
+            fill_value = fill[0]
+        else:
+            fill_value = fill.reshape((1, 1, -1))
 
     result = np.full(shape, fill_value, dtype=image.dtype)
     result[top : top + height, left : left + width] = image
@@ -230,20 +239,43 @@ def _add_weighted(
             for weight in (alpha, beta, gamma)
         )
     ):
-        lut = _uint8_add_weighted_lut(
+        plain = type(src1) is np.ndarray and type(src2) is np.ndarray
+        weights = (
             float(np.float32(alpha)),
             float(np.float32(beta)),
             float(np.float32(gamma)),
         )
+        # Each uint16 intermediate uses twice the storage of a source byte.
+        # Limit the new temporaries to about 128 KiB each for ordinary frames.
+        strip = _ADD_WEIGHTED_STRIP_ROWS
+        if plain and src1.ndim >= 2:
+            strip = max(1, min(strip, (1 << 16) // src1[0].size))
+        if plain and weights == (0.5, 0.5, 0.0) and dst is None and src1.ndim >= 2:
+            # Half-integer ties round to the even neighbor. Increment the sum
+            # before halving when the low bit of its integer half is set.
+            averaged = np.empty(src1.shape, dtype=np.uint8)
+            for start in range(0, src1.shape[0], strip):
+                rows = slice(start, start + strip)
+                total = np.add(src1[rows], src2[rows], dtype=np.uint16)
+                total += (total >> 1) & 1
+                total >>= 1
+                averaged[rows] = total
+            return averaged
+        lut = _uint8_add_weighted_lut(*weights)
         if (
             src1.ndim >= 2
             and src1.shape[0] > _ADD_WEIGHTED_STRIP_ROWS
             and (dst is None or _can_stream_blend(src1, src2, dst))
         ):
             target = dst if dst is not None else np.empty(src1.shape, dtype=np.uint8)
-            for start in range(0, src1.shape[0], _ADD_WEIGHTED_STRIP_ROWS):
-                stop = min(start + _ADD_WEIGHTED_STRIP_ROWS, src1.shape[0])
-                target[start:stop] = lut[src1[start:stop], src2[start:stop]]
+            for start in range(0, src1.shape[0], strip):
+                stop = min(start + strip, src1.shape[0])
+                if not plain:
+                    target[start:stop] = lut[src1[start:stop], src2[start:stop]]
+                    continue
+                indices = np.left_shift(src1[start:stop], 8, dtype=np.uint16)
+                indices |= src2[start:stop]
+                target[start:stop] = lut.ravel()[indices]
             return target
         # Materialize the lookup before writing an overlapping destination.
         result = lut[src1, src2]
@@ -364,6 +396,23 @@ def _resize(
         if scale_from_factors and (fx, fy) == (0.5, 0.5):
             # OpenCV resizes an exact 2x reduction with its fast area path.
             return _resize_half_uint8(src, width, height)
+        # At exact integer reductions the pixel centers have the same phase
+        # throughout the image. Keep the general path where float32 no longer
+        # represents every half-integer, or user factors determine the grid.
+        if (
+            not scale_from_factors
+            and type(src) is np.ndarray
+            and type(width) is int
+            and type(height) is int
+            and max(source_height, source_width) <= 2**23
+            and scale_x == scale_y
+            and scale_x >= 2
+            and scale_x == int(scale_x)
+            and source_width == width * int(scale_x)
+            and source_height == height * int(scale_x)
+            and (src.ndim == 2 or (src.ndim == 3 and src.shape[2] <= 4))
+        ):
+            return _resize_integer_grid(src, int(scale_x))
         return _resize_linear_uint8(src, width, height, scale_x, scale_y)
 
     y = (np.arange(height) + 0.5) * scale_y - 0.5
@@ -474,6 +523,53 @@ def _linear_resize_taps(
 # Output rows per block in the uint8 passes, sized so the `int32` work buffers of a
 # block stay near 4 MiB whatever the image size.
 _RESIZE_BLOCK_ELEMENTS = 1 << 20
+
+
+def _resize_integer_grid(
+    src: npt.NDArray[np.uint8], step: int
+) -> npt.NDArray[np.uint8]:
+    """Sample the central pixel or four central pixels on an integer grid.
+
+    Args:
+        src: Image whose spatial dimensions are multiples of the step.
+        step: Integer reduction factor shared by both axes.
+
+    Returns:
+        A new image with the same channels and fixed-point linear rounding.
+
+    Example:
+        ```pycon
+        >>> _resize_integer_grid(np.arange(9, dtype=np.uint8).reshape(3, 3), 3).tolist()
+        [[4]]
+
+        ```
+    """
+    image = src if src.ndim == 3 else src[..., None]
+    h, w, channels = image.shape
+    result = np.empty((h // step, w // step, channels), dtype=np.uint8)
+    center = step // 2
+    if step % 2:
+        for channel in range(channels):
+            result[..., channel] = image[center::step, center::step, channel]
+    else:
+        # Both fixed-point weights are 1024. The two vertical products
+        # reduce exactly to the two unscaled horizontal sums.
+        block = max(1, _RESIZE_BLOCK_ELEMENTS // result.shape[1])
+        for start in range(0, result.shape[0], block):
+            stop = min(start + block, result.shape[0])
+            rows = image[start * step : stop * step]
+            for channel in range(channels):
+                top = rows[center - 1 :: step, :, channel]
+                bottom = rows[center::step, :, channel]
+                total = np.add(
+                    top[:, center - 1 :: step], top[:, center::step], dtype=np.uint16
+                )
+                total += bottom[:, center - 1 :: step]
+                total += bottom[:, center::step]
+                total += 2
+                total >>= 2
+                result[start:stop, :, channel] = total
+    return result if src.ndim == 3 else result[..., 0]
 
 
 def _resize_linear_uint8(

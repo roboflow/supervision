@@ -46,6 +46,8 @@ Measured on an Apple M4 Max. Every executed benchmark check matched the dense pa
 | `with_offset`                  | 31.67 ms  | **0.02 ms**  | **1,623×** |
 | `sv.calculate_masks_centroids` | 335.90 ms | **33.39 ms** | **10×**    |
 
+The centroid measurements on this page predate the use of row and column sums for dense masks. The dense path now avoids frame-sized coordinate grids.
+
 Across the 54-scenario synthetic matrix (100–400 objects, 1080p to 8192×8192, 5–50% fill, 8–600 vertex outlines), stored mask buffers are **228× to 63,726× smaller** (theoretical buffer bytes). Every operation above is faster in every scenario where the dense baseline ran (dense IoU and NMS are skipped above 1 GB). At 8192×8192 with 200 objects, dense masks need **13.4 GB** and compact masks **211 KB**, `.area` is up to 4,332× faster, filtering up to 13,137× and merging up to 112,345× faster. In the 54 scenarios the worst case is still 8× for `.area`, 5× for filtering, 49× for merging and 15× for IoU and NMS.
 
 ### Real models, real frames
@@ -379,7 +381,7 @@ These figures apply to the **mask handling stage**, not end-to-end pipeline FPS.
 | Mask NMS                       | 15×–369× faster                                                                | Same as IoU; dense is skipped above 1 GB, compact still runs                                              |
 | `Detections.merge`             | 49×–112,345× faster                                                            | Concatenates references, no new `(N, H, W)` array                                                         |
 | `with_offset`                  | 165×–233,361× faster                                                           | Shifts crop origins, RLE data untouched (`InferenceSlicer` stitching)                                     |
-| `sv.calculate_masks_centroids` | 5.8×–2,558× faster                                                             | Sums RLE column intervals; no crop decoded, no `np.indices((H, W))`                                       |
+| `sv.calculate_masks_centroids` | 5.8×–2,558× faster                                                             | Historical crop benchmark. Now uses run endpoints without decoding crops or building coordinate grids.    |
 | `with_nmm` memory              | ~450 MiB → under 1 MiB (4096², twelve 64² masks)                               | Union computed in crop coordinates; flat as the canvas grows                                              |
 | `from_yolo` dataset load       | ~2.4× faster, ~430 → ~167 MiB peak RSS                                         | One polygon encoded at a time                                                                             |
 
