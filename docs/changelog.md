@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Masks and key points**: New `sv.Detections.from_key_points` and `sv.KeyPoints.from_detections` convert between the two containers, so boxes, masks and key points can travel in one `sv.Detections`. Key points are stored in `data` as `keypoints_xy`, `keypoints_confidence`, `keypoints_class_id` and `keypoints_class_name`, the layout Roboflow Workflows uses, plus `keypoints_visible`. `from_detections` gives a pose with COCO names and ids all 17 key points. `sv.Detections.merge` needs the same number of key points per object in every input. Key point selection on `sv.KeyPoints` now also indexes an `(n, m)` `data["keypoints_class_name"]` entry by joint. ([#3305](https://github.com/roboflow/supervision/pull/3305))
+
 - **Datasets and metrics**: Merging YOLO detection or pose datasets with the same mapping from consecutive IDs to unique class names now preserves class assignments when exporting only labels or only `data.yaml`. ([#3312](https://github.com/roboflow/supervision/pull/3312))
 
 - **Annotators**: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. ([#3289](https://github.com/roboflow/supervision/pull/3289))
