@@ -480,6 +480,27 @@ def _check_resolution(resolution_wh: tuple[int, int]) -> tuple[int, int]:
     return int(width), int(height)
 
 
+def _scaled_index(coordinate: float, map_size: int, target_size: int) -> int:
+    """Scale a point from the target size to a map pixel without rounding.
+
+    Examples:
+        ```pycon
+        >>> from supervision.depth.core import _scaled_index
+        >>> _scaled_index(24.5, map_size=2, target_size=49)
+        1
+
+        ```
+    """
+    if isinstance(coordinate, np.ndarray) and coordinate.ndim == 0:
+        coordinate = coordinate.item()
+    # Object arrays can still yield NumPy scalars. item() converts integers
+    # and floats to Python numbers without narrowing extended precision.
+    if isinstance(coordinate, np.generic):
+        coordinate = coordinate.item()
+    numerator, denominator = coordinate.as_integer_ratio()
+    return numerator * map_size // (denominator * target_size)
+
+
 class DepthMap:
     """A per-pixel depth, disparity or relative depth map for one frame.
 
@@ -586,9 +607,13 @@ class DepthMap:
         """Compare every field; values compare NaN equal to NaN."""
         if not isinstance(other, DepthMap):
             return NotImplemented
+        # Two maps are equal when kind, camera and values all match.
         return (
+            # The same depth kind, so the values are in the same unit.
             self.kind is other.kind
+            # The same camera, or both without one.
             and self.camera == other.camera
+            # Full array scan, so last; NaN holes in the same places count as equal.
             and np.array_equal(self.values, other.values, equal_nan=True)
         )
 
@@ -1113,15 +1138,8 @@ class DepthMap:
         if (target_width, target_height) == (width, height):
             column_index, row_index = int(x), int(y)
         else:
-            # Rounding either the scale or the product can cross a pixel boundary.
-            x_num, x_den = (
-                int(x) if isinstance(x, np.integer) else x
-            ).as_integer_ratio()
-            y_num, y_den = (
-                int(y) if isinstance(y, np.integer) else y
-            ).as_integer_ratio()
-            column_index = x_num * width // (x_den * target_width)
-            row_index = y_num * height // (y_den * target_height)
+            column_index = _scaled_index(x, width, target_width)
+            row_index = _scaled_index(y, height, target_height)
         # A mixed NumPy comparison can round an integer resolution edge.
         if column_index >= width or row_index >= height:
             return None

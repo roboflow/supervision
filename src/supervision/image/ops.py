@@ -177,7 +177,9 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
     if type(scene) is not np.ndarray:
         return False
     # Exact scalar types only: a subclass may compare or convert differently.
+    # Reject an opacity that is neither a built-in number nor a NumPy scalar.
     if type(opacity) not in (int, float) and not (
+        # A NumPy scalar; `__module__` rules out subclasses defined elsewhere.
         isinstance(opacity, (np.integer, np.floating))
         and type(opacity).__module__ == "numpy"
     ):
@@ -191,8 +193,11 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
     # Pixels stay apart when channels are bytes, a pixel fits between columns
     # and a row fits between rows.
     return (
+        # One byte between channels, so a pixel's four bytes stay together.
         channels == 1
+        # A pixel (4 bytes) fits between columns; a single column has no step.
         and (width == 1 or cols >= 4)
+        # A row fits between rows; a single row has no step.
         and (height == 1 or rows >= row_bytes)
     )
 
@@ -231,10 +236,14 @@ def _composite_masked_over_bgra(
         ```
     """
     covered = np.count_nonzero(mask)
+    # Composite the whole scene, or only masked pixels when that is safe and cheaper.
     # A read-only scene keeps raising on the whole-scene write below.
     if (
+        # Large coverage, where indexing is no faster than compositing everything.
         covered >= _MASKED_COMPOSITE_COVERAGE * mask.size
+        # Unmasked pixels are not known to stay unchanged, so composite it all.
         or not _composites_pixel_by_pixel(scene, opacity)
+        # An empty mask on a read-only scene: the masked path would not raise.
         or (covered == 0 and not scene.flags.writeable)
     ):
         alpha = _opacity_alpha(scene.shape[:2], opacity, where=mask)
@@ -290,6 +299,56 @@ def _composite_coverage_over_bgra(
         overlay = overlay[region]
     scene[region] = _composite_over_bgra(scene[region], overlay, alpha)
     return scene
+
+
+def _blend_colors_inside_mask(
+    scene: npt.NDArray[np.uint8],
+    where: npt.NDArray[np.bool_],
+    colors: npt.NDArray[np.uint8],
+    opacity: float,
+) -> None:
+    """Blend `colors` into `scene` in place at `opacity`, only where `where` is set.
+
+    `colors` has the scene's `(H, W, 3)` shape. The blend is `addWeighted`, as in the
+    other annotators. Blending the whole image and copying it through the mask is
+    several times faster than gathering and scattering the masked pixels. A scene or
+    mask that is an array subclass, such as a masked array, always goes through
+    `np.copyto`, so the pixels and mask entries it hides are left as they were.
+
+    Args:
+        scene: 3-channel `uint8` image, changed in place.
+        where: `(H, W)` boolean mask of the pixels to change.
+        colors: `uint8` colors of the same shape as `scene`.
+        opacity: Weight of `colors`. `<= 0` changes nothing and `>= 1` copies `colors`.
+
+    Examples:
+        ```pycon
+        >>> scene = np.zeros((1, 3, 3), dtype=np.uint8)
+        >>> colors = np.full((1, 3, 3), 200, dtype=np.uint8)
+        >>> _blend_colors_inside_mask(
+        ...     scene, np.array([[True, False, True]]), colors, 0.5
+        ... )
+        >>> scene[0, :, 0].tolist()
+        [100, 0, 100]
+
+        ```
+    """
+    if opacity <= 0 or not where.any():
+        return
+    painted: npt.NDArray[np.uint8]
+    if opacity >= 1:
+        painted = colors
+    else:
+        painted = cv2.addWeighted(colors, opacity, scene, 1 - opacity, 0)
+    # Plain arrays only: assigning through `[...]` would write hidden pixels and clear
+    # the mask of a masked array, which `np.copyto` respects.
+    if type(scene) is np.ndarray and type(where) is np.ndarray and where.all():
+        scene[...] = painted
+        return
+    # `np.copyto` runs faster with a mask spelled out per channel than with a
+    # broadcast `(H, W, 1)` one, so the mask is repeated over the channels.
+    channel_mask = np.repeat(where[..., np.newaxis], scene.shape[2], axis=2)
+    np.copyto(scene, painted, where=channel_mask)
 
 
 def _true_bounds(mask: npt.NDArray[Any]) -> tuple[int, int, int, int] | None:
@@ -436,6 +495,7 @@ def _keep_single_channel_axis(
 
 def _is_single_channel(image: npt.NDArray[Any]) -> bool:
     """Return whether ``image`` is grayscale, shaped ``(H, W)`` or ``(H, W, 1)``."""
+    # A grayscale image is either a plain 2D array or a 3D one with one channel.
     return image.ndim == 2 or (image.ndim == 3 and image.shape[2] == 1)
 
 
@@ -453,9 +513,13 @@ def _resize_linear(
         npt.NDArray[Any], cv2.resize(image, size_wh, interpolation=cv2.INTER_LINEAR)
     )
     is_bgra = image.dtype == np.uint8 and _is_bgra(image)
+    # Keep the plain resize unless alpha-weighted interpolation can change the result.
     if (
+        # Only uint8 BGRA images have an alpha channel to weight the colors by.
         not is_bgra
+        # An identity resize, which keeps the plain result exactly.
         or size_wh == (image.shape[1], image.shape[0])
+        # Uniform alpha, where the plain result is exact; its two scans run last.
         or image[..., 3].min() == image[..., 3].max()
     ):
         # Identity and uniform-alpha resizes preserve the plain result exactly.
@@ -503,9 +567,13 @@ def _scaled_image_dimension(size: int, scale_factor: float) -> int:
     # when the multiplication rounded: an exact product such as 2 * (1 - 2**-53)
     # is genuinely fractional. Preserve multiplication and truncation for other
     # NumPy scalar precisions.
+    # Nudge the product up one step only when the float multiplication rounded.
     if (
+        # A binary64 product; other NumPy scalar precisions keep plain truncation.
         isinstance(scaled, float)
+        # A fractional product; a whole one needs no recovery.
         and not scaled.is_integer()
+        # Exact product differs from the float one, so it rounded; costliest, so last.
         and Fraction(size) * Fraction(float(scale_factor)) != Fraction(scaled)
     ):
         scaled = math.nextafter(scaled, math.inf)

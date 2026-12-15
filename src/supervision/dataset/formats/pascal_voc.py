@@ -260,7 +260,8 @@ def _match_annotations(image_paths: list[str], directory: Path) -> dict[str, Pat
         Matched XML paths keyed by image path. Unlabelled images are omitted.
 
     Raises:
-        ValueError: If an annotation match is ambiguous.
+        ValueError: If a matching listed XML entry is not a file or an
+            annotation match is ambiguous.
 
     Example:
         ```pycon
@@ -294,8 +295,12 @@ def _match_annotations(image_paths: list[str], directory: Path) -> dict[str, Pat
         images[key].append(image)
     for xml in xml_paths:
         key = normalize("NFC", normalize("NFD", xml.stem).casefold())
-        if key in images and xml.suffix.lower() == ".xml" and xml.is_file():
+        if key not in images or xml.suffix.lower() != ".xml":
+            continue
+        if xml.is_file():
             labels[key][xml.name] = xml
+        elif not direct_lookup:
+            raise ValueError(f"Pascal VOC annotation is not a file: {xml!s}.")
 
     matches = {}
     for key, group in images.items():
@@ -307,7 +312,7 @@ def _match_annotations(image_paths: list[str], directory: Path) -> dict[str, Pat
             continue
 
         # When names differ only by case, require distinct exact matches.
-        used: set[tuple[int, int]] = set()
+        used: set[tuple[int, int] | str] = set()
         for image in group:
             name = f"{Path(image).stem}.xml"
             if name not in candidates:
@@ -315,12 +320,14 @@ def _match_annotations(image_paths: list[str], directory: Path) -> dict[str, Pat
                     f"Ambiguous Pascal VOC annotation for {image!r}: "
                     f"expected a unique {name!r}. Use distinct image and XML stems."
                 )
-            # Direct lookups can find the same file under different spellings.
             xml = candidates.pop(name)
             info = xml.stat()
-            identity = (info.st_dev, info.st_ino)
-            # With no inode, only a directory listing proves distinct names.
-            if identity in used and (info.st_ino or direct_lookup):
+            identity: tuple[int, int] | str = (info.st_dev, info.st_ino)
+            # Only a listing confirms distinct spellings. Resolve listed names
+            # to catch symlinks when the filesystem supplies no inode numbers.
+            if not info.st_ino and not direct_lookup:
+                identity = str(xml.resolve())
+            if identity in used:
                 raise ValueError(
                     f"Ambiguous Pascal VOC annotation: no unique match for {xml!s}."
                 )
@@ -354,7 +361,12 @@ def load_pascal_voc_annotations(
             Detections instances as values.
 
     Raises:
-        ValueError: If matching an XML file to an image is ambiguous.
+        ValueError: If a matching XML entry in the directory listing is
+            not a regular file or the match is ambiguous. Within a normalized
+            stem group, XML symlinks to the same file are ambiguous. Without
+            inode IDs, the loader detects shared targets only when the links
+            resolve to the same path. If listing is also denied, it rejects
+            two exact ``<stem>.xml`` matches in that group.
     """
     # Keep distinct spellings even when Path equality ignores case on Windows.
     extensions = {".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"}
@@ -463,8 +475,12 @@ def detections_from_xml_obj(
     xyxy: list[list[float]] = []
     class_names: list[str] = []
     masks: list[npt.NDArray[np.bool_]] = []
-    with_masks = force_masks or any(
-        _with_poly_mask(obj) for obj in root.findall("object")
+    # Masks for every object when forced or any object has a polygon; else boxes only.
+    with_masks = (
+        # Forced for every file, so the object scan is skipped.
+        force_masks
+        # At least one object of this file carries a `<polygon>` element.
+        or any(_with_poly_mask(obj) for obj in root.findall("object"))
     )
     extended_classes = classes[:]
     for obj in root.findall("object"):

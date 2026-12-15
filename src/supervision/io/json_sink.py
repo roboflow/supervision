@@ -219,6 +219,7 @@ class JSONSink:
         """
         # `.item()` returns the NumPy scalar itself for types with no Python
         # equivalent, such as `np.longdouble`, which would loop in the hook.
+        # Use a NumPy scalar's Python value unless it has none; the result is reused.
         if isinstance(value, np.generic) and not isinstance(
             item := value.item(), np.generic
         ):
@@ -268,7 +269,10 @@ class JSONSink:
             return value
         if isinstance(value, np.ndarray):
             # Array subclasses may opt out of ufuncs but still support tolist().
+            # Return the array itself when it cannot hold a non-finite value.
             if value.dtype.kind in "biu" or (
+                # Bool and integer values are always finite; floats need a full scan.
+                # Scanned via `np.asarray`: a subclass may opt out of ufuncs.
                 value.dtype.kind == "f" and np.isfinite(np.asarray(value)).all()
             ):
                 return value
@@ -292,11 +296,14 @@ class JSONSink:
             new_item = JSONSink._replace_non_finite(item, snapshots)
             # JSON renders numeric, boolean and null keys as strings; a newly
             # supported NumPy key must not silently duplicate an existing name.
+            # Check a NumPy scalar key that now renders as a different JSON string.
             if isinstance(key, np.generic) and (
+                # Now a null, number or bool, written as a string another key may hold.
                 new_key is None or isinstance(new_key, (int, float, bool))
             ):
                 if json.dumps(new_key) in value:
                     raise ValueError("Normalized dictionary keys have a collision.")
+            # The first changed entry starts the copy; none means return the dict as is.
             if replaced is None and (new_key is not key or new_item is not item):
                 # First change: copy the entries already visited, unchanged.
                 replaced = dict(itertools.islice(value.items(), index))
@@ -443,6 +450,7 @@ class JSONSink:
         """
         # `.item()` returns the NumPy scalar itself for types with no Python
         # equivalent, such as `np.longdouble`, which `json.dump` still rejects.
+        # Swap a NumPy scalar key for its Python value unless it has none.
         if isinstance(key, np.generic) and not isinstance(
             item := key.item(), np.generic
         ):

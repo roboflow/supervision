@@ -102,7 +102,9 @@ class Color:
 
     def __post_init__(self) -> None:
         """Validate that direct Color construction uses byte-sized channels."""
+        # Reject a color when any channel is outside the byte range.
         if not (
+            # All four channels, alpha included, must fit in one byte (0-255).
             0 <= self.r <= 255
             and 0 <= self.g <= 255
             and 0 <= self.b <= 255
@@ -237,6 +239,7 @@ class Color:
             ```
         """
         r, g, b, a = color_tuple
+        # Reject the tuple when any of the four RGBA channels is outside 0-255.
         if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255 and 0 <= a <= 255):
             raise ValueError(
                 f"RGBA values must be in range 0-255, got ({r}, {g}, {b}, {a})"
@@ -266,6 +269,7 @@ class Color:
             ```
         """
         b, g, r, a = color_tuple
+        # Reject the tuple when any of the four BGRA channels is outside 0-255.
         if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255 and 0 <= a <= 255):
             raise ValueError(
                 f"BGRA values must be in range 0-255, got ({b}, {g}, {r}, {a})"
@@ -399,8 +403,11 @@ class Color:
         return f"Color(r={self.r}, g={self.g}, b={self.b}, a={self.a})"
 
     def __eq__(self, other: Any) -> bool:
+        # Two colors are equal only when all four channels match.
         return (
+            # Only another Color is comparable; this also guards the reads below.
             isinstance(other, Color)
+            # Equal by value, alpha included: opaque and translucent copies differ.
             and self.r == other.r
             and self.g == other.g
             and self.b == other.b
