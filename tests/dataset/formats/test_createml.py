@@ -153,10 +153,12 @@ class TestDetectionsToCreatemlAnnotations:
         ]
 
     def test_raises_when_class_id_is_none(self) -> None:
-        """Raises ValueError when Detections.class_id is None."""
+        """Report the missing class ID with the CreateML export context."""
         detections = Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
 
-        with pytest.raises(ValueError, match="class_id"):
+        with pytest.raises(
+            ValueError, match="class_id is required for CreateML export"
+        ):
             detections_to_createml_annotations(detections=detections, classes=["dog"])
 
     def test_exports_no_annotations_for_empty_detections_without_class_id(

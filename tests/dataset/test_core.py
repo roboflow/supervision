@@ -1117,40 +1117,68 @@ class TestImageExportAliases:
         assert not (output / first.name).exists()
 
 
+class _DirectoryDependentPath(str):
+    """Model a path that becomes truthy when the image export creates it."""
+
+    def __str__(self) -> str:
+        """Keep the subclass when callers use plain string conversion."""
+        return self
+
+    def __len__(self) -> int:
+        """Return one only while the directory exists."""
+        return int(Path(str.__str__(self)).is_dir())
+
+
 class TestDetectionDatasetExportValidation:
     """Detection exports reject invalid annotations and colliding paths up front."""
 
     @pytest.mark.parametrize(
-        ("export_method", "annotation_name", "match"),
+        ("export_method", "annotation_name", "match", "path_type"),
         [
             pytest.param(
                 "as_labelme",
                 "",
                 "class_id is required for LabelMe export",
+                str,
                 id="labelme",
             ),
             pytest.param(
                 "as_coco",
                 "annotations.json",
                 "must include class_id for COCO",
+                str,
                 id="coco",
             ),
             pytest.param(
                 "as_pascal_voc",
                 "",
                 "must include class_id for Pascal VOC export",
+                str,
                 id="pascal-voc",
+            ),
+            pytest.param(
+                "as_pascal_voc",
+                "",
+                "must include class_id for Pascal VOC export",
+                _DirectoryDependentPath,
+                id="pascal-voc-path-changes-truth-value",
             ),
             pytest.param(
                 "as_createml",
                 "annotations.json",
                 "class_id is required for CreateML export",
+                str,
                 id="createml",
             ),
         ],
     )
     def test_rejects_missing_class_id_before_writing(
-        self, tmp_path: Path, export_method: str, annotation_name: str, match: str
+        self,
+        tmp_path: Path,
+        export_method: str,
+        annotation_name: str,
+        match: str,
+        path_type: type[str],
     ) -> None:
         """A missing class ID on a later image leaves no images or annotations."""
         valid_source = tmp_path / "a_valid.jpg"
@@ -1170,7 +1198,9 @@ class TestDetectionDatasetExportValidation:
         output = tmp_path / "export"
 
         with pytest.raises(ValueError, match=match):
-            getattr(dataset, export_method)(str(output), str(output / annotation_name))
+            getattr(dataset, export_method)(
+                str(output), path_type(output / annotation_name)
+            )
 
         assert not output.exists() or not any(output.iterdir())
 

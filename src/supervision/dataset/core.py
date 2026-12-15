@@ -880,6 +880,10 @@ class DetectionDataset(BaseDataset):
             ValueError: Before any file is written, if annotations are requested
                 and a non-empty detection set lacks ``class_id``.
         """
+        # A str subclass can change truth value after the image directory is created.
+        if isinstance(annotations_directory_path, str):
+            annotations_directory_path = str.__str__(annotations_directory_path)
+
         if images_directory_path:
             check_no_basename_collisions(
                 image_paths=self.image_paths,
