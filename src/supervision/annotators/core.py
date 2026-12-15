@@ -4771,14 +4771,14 @@ class CropAnnotator(BaseAnnotator):
         box_sizes = np.maximum(clipped_xyxy[:, 2:] - clipped_xyxy[:, :2], 0)
         crops_area = int(np.prod(box_sizes, axis=1, dtype=np.int64).sum())
         copy_crops = 2 * crops_area < image_height * image_width
-        source_scene = scene if copy_crops else scene.copy()
+        source_scene = None if copy_crops else scene.copy()
         crops = (
             {
                 idx: crop_image(image=scene, xyxy=clipped_xyxy[idx]).copy()
                 for idx in np.flatnonzero(box_sizes.all(axis=1)).tolist()
             }
             if copy_crops
-            else None
+            else {}
         )
 
         for idx, (xyxy, anchor) in enumerate(zip(clipped_xyxy, anchors)):
@@ -4787,7 +4787,7 @@ class CropAnnotator(BaseAnnotator):
                 continue
             crop = (
                 crops[idx]
-                if crops is not None
+                if source_scene is None
                 else crop_image(image=source_scene, xyxy=xyxy)
             )
             resized_crop = scale_image(image=crop, scale_factor=self.scale_factor)

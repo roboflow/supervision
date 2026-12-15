@@ -1467,8 +1467,8 @@ class TestOverlayImageOpaque:
         scene = np.zeros((4, 4, 4), dtype=np.uint8)
         overlay = np.full((2, 2, 4), 255, dtype=np.uint8)
 
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr("supervision.image.ops._composite_over_bgra", None)
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("supervision.image.ops._composite_over_bgra", None)
             _overlay_image(scene, overlay, (1, 1))
 
         assert (scene[1:3, 1:3] == 255).all()
@@ -1497,8 +1497,8 @@ class TestOverlayImageOpaque:
             calls.append(scene.shape)
             return np.zeros(scene.shape, dtype=np.uint8)
 
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr("supervision.image.ops._composite_over_bgra", record)
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("supervision.image.ops._composite_over_bgra", record)
             _overlay_image(scene, overlay, (0, 0))
 
         assert calls == [(2, 2, 4)]

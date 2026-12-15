@@ -33,6 +33,7 @@ from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import xyxy_to_mask, xyxy_to_polygons
 from supervision.draw.color import Color
 from supervision.geometry.core import Position
+from supervision.image.ops import crop_image
 from tests.helpers import _create_detections, peak_traced_bytes, run_without_opencv
 
 
@@ -546,18 +547,23 @@ class TestCropAnnotator:
         )
 
     @pytest.mark.parametrize(
-        "size", [pytest.param(20, id="small-crops"), pytest.param(50, id="large-crops")]
+        ("size", "left"),
+        [
+            pytest.param(20, 0, id="small-crops"),
+            pytest.param(50, 0, id="large-crops"),
+            pytest.param(20, -8, id="clipped-crop"),
+        ],
     )
     @pytest.mark.parametrize("channels", [3, 4])
     def test_every_crop_matches_the_original_scene(
-        self, size: int, channels: int
+        self, size: int, left: int, channels: int
     ) -> None:
         """Each crop shows the scene before any crop was pasted, however large."""
         rng = np.random.default_rng(0)
         scene = rng.integers(0, 256, (80, 80, channels), dtype=np.uint8)
         # Pasting repaints the whole scene, so a crop taken later would show it.
         detections = _create_detections(
-            xyxy=[[0, 0, size, size], [5, size - 5, size + 5, 2 * size - 5]],
+            xyxy=[[left, 0, size, size], [5, size - 5, size + 5, 2 * size - 5]],
             class_id=[0, 1],
         )
         annotator = CropAnnotator(
@@ -570,8 +576,8 @@ class TestCropAnnotator:
             image[:] = 7
             return image
 
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(annotators_core, "_overlay_image", record)
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(annotators_core, "_overlay_image", record)
             annotator.annotate(scene=scene.copy(), detections=detections)
 
         assert len(pasted) == 2
@@ -579,6 +585,26 @@ class TestCropAnnotator:
         np.testing.assert_array_equal(
             pasted[1], scene[size - 5 : 2 * size - 5, 5 : size + 5]
         )
+
+    @pytest.mark.parametrize(
+        ("height", "copies_scene"),
+        [
+            pytest.param(39, False, id="under-half"),
+            pytest.param(40, True, id="exactly-half"),
+        ],
+    )
+    def test_crops_covering_half_the_scene_copy_it(
+        self, height: int, copies_scene: bool
+    ) -> None:
+        """Crops are copied one by one only while they cover less than half."""
+        scene = np.zeros((80, 80, 3), dtype=np.uint8)
+        detections = _create_detections(xyxy=[[0, 0, 80, height]], class_id=[0])
+
+        with patch("supervision.annotators.core.crop_image", wraps=crop_image) as crop:
+            CropAnnotator().annotate(scene=scene, detections=detections)
+
+        crop.assert_called_once()
+        assert (crop.call_args.kwargs["image"] is not scene) == copies_scene
 
     def test_boxes_outside_the_scene_are_not_cropped(self) -> None:
         """Detections that left the frame cost no crop, and others keep their own."""
@@ -590,9 +616,7 @@ class TestCropAnnotator:
         )
         annotator = CropAnnotator(position=Position.TOP_LEFT, scale_factor=2)
 
-        with patch(
-            "supervision.annotators.core.crop_image", wraps=annotators_core.crop_image
-        ) as crop:
+        with patch("supervision.annotators.core.crop_image", wraps=crop_image) as crop:
             result = annotator.annotate(scene=scene, detections=detections)
 
         assert crop.call_count == 1
@@ -605,12 +629,9 @@ class TestCropAnnotator:
         annotator = CropAnnotator()
         annotator.annotate(scene=scene, detections=detections)
 
-        tracemalloc.start()
-        try:
-            annotator.annotate(scene=scene, detections=detections)
-            peak = tracemalloc.get_traced_memory()[1]
-        finally:
-            tracemalloc.stop()
+        _, peak = peak_traced_bytes(
+            lambda: annotator.annotate(scene=scene, detections=detections)
+        )
 
         assert peak < scene.nbytes / 10
 
