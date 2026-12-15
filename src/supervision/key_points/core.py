@@ -522,9 +522,10 @@ class KeyPoints:
 
         Raises:
             ValueError: If ``keypoints_xy`` is missing, a ``keypoints_*`` entry has
-                the wrong shape, or ``keypoints_class_id`` holds a negative or
-                fractional id, an id repeated within one object, or one that
-                widens the rows beyond 1024 columns.
+                the wrong shape, or ``keypoints_class_id`` holds an id that is not
+                a finite whole number of at least 0, an id repeated within one
+                object, or one that widens the rows beyond 1024 columns. Integer
+                coordinates are read as ``float64``.
 
         Examples:
             ```pycon

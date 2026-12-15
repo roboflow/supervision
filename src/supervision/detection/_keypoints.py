@@ -74,7 +74,17 @@ _PACKED_KEYS = (
 def _is_joint_aligned_covariance(
     value: _DetectionDataValueType, shape: tuple[int, int]
 ) -> bool:
-    """Recognize per-joint covariance without reinterpreting per-object metadata."""
+    """Recognize per-joint covariance without reinterpreting per-object metadata.
+
+    Examples:
+        ```pycon
+        >>> _is_joint_aligned_covariance(np.zeros((2, 3, 2, 2)), (2, 3))
+        True
+        >>> _is_joint_aligned_covariance(np.zeros((2, 2, 2)), (2, 3))
+        False
+
+        ```
+    """
     try:
         return np.asarray(value).shape == (*shape, 2, 2)
     except ValueError:
@@ -88,6 +98,16 @@ def _has_joint_axis(
 
     Covariance and key point names are also plausible per-object entries, so they must
     have the `(n, m)` joint grid. The other aligned keys always follow it.
+
+    Examples:
+        ```pycon
+        >>> grid = np.array([["a", "b", "c"], ["d", "e", "f"]], dtype=object)
+        >>> _has_joint_axis("keypoints_class_name", grid, (2, 3))
+        True
+        >>> _has_joint_axis("keypoints_class_name", np.array(["a", "d"]), (2, 3))
+        False
+
+        ```
     """
     if key == KEYPOINT_COVARIANCE_DATA_FIELD:
         return _is_joint_aligned_covariance(value, shape)
@@ -97,7 +117,18 @@ def _has_joint_axis(
 
 
 def _joint_aligned_keys(data: _DetectionDataType, shape: tuple[int, int]) -> list[str]:
-    """List the optional `data` keys whose values follow the `(n, m)` joint grid."""
+    """List the optional `data` keys whose values follow the `(n, m)` joint grid.
+
+    Key point names are left out: they are handled on their own.
+
+    Examples:
+        ```pycon
+        >>> data = {"keypoint_visibility": np.zeros((2, 3)), "area": np.zeros(2)}
+        >>> _joint_aligned_keys(data, (2, 3))
+        ['keypoint_visibility']
+
+        ```
+    """
     keys = []
     for key in sorted(KEYPOINT_ALIGNED_DATA_FIELDS & data.keys()):
         if key == KEYPOINTS_CLASS_NAME_DATA_FIELD:
@@ -114,7 +145,18 @@ def _joint_aligned_keys(data: _DetectionDataType, shape: tuple[int, int]) -> lis
 def _joint_array(
     data: _DetectionDataType, key: str, shape: tuple[int, int], dtype: Any
 ) -> npt.NDArray[Any] | None:
-    """Read an optional `(n, m)` entry of `data`, rejecting any other shape."""
+    """Read an optional `(n, m)` entry of `data`, rejecting any other shape.
+
+    Examples:
+        ```pycon
+        >>> data = {"keypoints_confidence": [[0.5, 0.25]]}
+        >>> _joint_array(data, "keypoints_confidence", (1, 2), np.float32).tolist()
+        [[0.5, 0.25]]
+        >>> _joint_array(data, "keypoints_visible", (1, 2), bool) is None
+        True
+
+        ```
+    """
     if key not in data:
         return None
     array = np.asarray(data[key], dtype=dtype)
@@ -124,14 +166,24 @@ def _joint_array(
 
 
 def _float_coordinates(values: npt.ArrayLike) -> npt.NDArray[np.floating[Any]]:
-    """Read coordinates as floats without narrowing a floating dtype.
+    """Read coordinates as floats, keeping a floating dtype and widening integers.
 
-    Narrowing would turn a tiny coordinate into `[0, 0]`, which means missing.
+    Narrowing would turn a tiny coordinate into `[0, 0]`, which means missing, and
+    would round integers above `2**24`.
+
+    Examples:
+        ```pycon
+        >>> _float_coordinates([[1, 2]]).dtype
+        dtype('float64')
+        >>> _float_coordinates(np.array([[1e-50]], dtype=np.float32)).dtype
+        dtype('float32')
+
+        ```
     """
     array = np.asarray(values)
     if array.dtype.kind == "f":
         return array
-    return array.astype(np.float32)
+    return array.astype(np.float64)
 
 
 def _copy_object_data(
@@ -141,6 +193,15 @@ def _copy_object_data(
 
     List entries and object arrays can hold arrays, which a shallow copy would leave
     shared between the two containers.
+
+    Examples:
+        ```pycon
+        >>> source = {"area": [np.zeros(1)], "keypoints_xy": 0}
+        >>> copy = _copy_object_data(source, exclude=["keypoints_xy"])
+        >>> sorted(copy), copy["area"][0] is source["area"][0]
+        (['area'], False)
+
+        ```
     """
     return {key: deepcopy(value) for key, value in data.items() if key not in exclude}
 
@@ -148,7 +209,17 @@ def _copy_object_data(
 def _keypoint_boxes(
     xy: npt.NDArray[Any], usable: npt.NDArray[np.bool_]
 ) -> npt.NDArray[np.float32]:
-    """Bound the usable joints of each skeleton, `[0, 0, 0, 0]` when it has none."""
+    """Bound the usable joints of each skeleton, `[0, 0, 0, 0]` when it has none.
+
+    Examples:
+        ```pycon
+        >>> xy = np.array([[[10, 20], [30, 40]], [[5, 5], [6, 6]]], dtype=np.float32)
+        >>> usable = np.array([[True, True], [False, False]])
+        >>> _keypoint_boxes(xy, usable).tolist()
+        [[10.0, 20.0, 30.0, 40.0], [0.0, 0.0, 0.0, 0.0]]
+
+        ```
+    """
     x, y = xy[..., 0], xy[..., 1]
     x_min = np.min(np.where(usable, x, np.inf), axis=1, initial=np.inf)
     y_min = np.min(np.where(usable, y, np.inf), axis=1, initial=np.inf)
@@ -165,7 +236,18 @@ def _take_joints(
     valid: npt.NDArray[np.bool_],
     fill: Any = 0,
 ) -> npt.NDArray[Any]:
-    """Reorder the joints of each row and overwrite the padding slots with `fill`."""
+    """Reorder the joints of each row and overwrite the padding slots with `fill`.
+
+    Examples:
+        ```pycon
+        >>> values = np.array([[1.0, 2.0, 3.0]])
+        >>> columns = np.array([[0, 2, 1]])
+        >>> valid = np.array([[True, True, False]])
+        >>> _take_joints(values, columns, valid).tolist()
+        [[1.0, 3.0, 0.0]]
+
+        ```
+    """
     index = columns.reshape(columns.shape + (1,) * (values.ndim - 2))
     packed = np.take_along_axis(values, index, axis=1)
     packed[~valid] = fill
@@ -190,7 +272,19 @@ def _pack_keypoints(
         data: Per-object and joint-aligned entries of the key points.
 
     Returns:
-        The packed entries together with copies of the per-object entries.
+        The packed entries together with copies of the per-object entries. Entries of
+        `data` under the five `keypoints_*` keys are replaced by the packed ones.
+
+    Examples:
+        ```pycon
+        >>> xy = np.array([[[10, 20], [0, 0], [30, 40]]], dtype=np.float32)
+        >>> packed = _pack_keypoints(xy, None, None, {})
+        >>> packed["keypoints_xy"].tolist()
+        [[[10.0, 20.0], [30.0, 40.0], [0.0, 0.0]]]
+        >>> packed["keypoints_class_id"].tolist()
+        [[0, 2, 0]]
+
+        ```
     """
     count, width = xy.shape[:2]
     shape = (count, width)
@@ -234,23 +328,41 @@ def _skeleton_slots(
     Without ids the cells stay in their columns.
 
     Raises:
-        ValueError: If a real joint has an id that is not a whole number of at
-            least 0, one row repeats an id, or the ids widen the rows beyond
+        ValueError: If a real joint has an id that is not a finite whole number of
+            at least 0, one row repeats an id, or the ids widen the rows beyond
             `_MAX_KEYPOINT_SLOTS` columns.
+
+    Examples:
+        ```pycon
+        >>> real = np.array([[True, True, False]])
+        >>> columns, slots = _skeleton_slots(np.array([[0, 2, 0]]), real)
+        >>> columns.tolist(), slots
+        ([[0, 2, 0]], 3)
+        >>> _skeleton_slots(None, real)[1]
+        3
+
+        ```
     """
     width = real.shape[1]
     if ids is None:
         return np.broadcast_to(np.arange(width), real.shape), width
 
+    whole_numbers = f"data['{KEYPOINTS_CLASS_ID_DATA_FIELD}'] must hold whole numbers."
+    # An object array is read as plain numbers first: casting it to float could
+    # overflow, or round a fractional id to a whole one.
+    if ids.dtype.kind == "O":
+        numbers = np.array(ids[real].tolist())
+        if numbers.dtype.kind not in "biuf":
+            raise ValueError(whole_numbers)
+        ids = np.zeros(real.shape, dtype=numbers.dtype)
+        ids[real] = numbers
     # Numeric ids are checked in their own dtype: converting first could round a
     # fractional id to a whole one.
     if ids.dtype.kind not in "iuf":
         ids = ids.astype(np.float64)
     real_ids = ids[real]
     if not (np.isfinite(real_ids).all() and (real_ids % 1 == 0).all()):
-        raise ValueError(
-            f"data['{KEYPOINTS_CLASS_ID_DATA_FIELD}'] must hold whole numbers."
-        )
+        raise ValueError(whole_numbers)
     if (real_ids < 0).any():
         raise ValueError(f"data['{KEYPOINTS_CLASS_ID_DATA_FIELD}'] must not be < 0.")
     # `max(initial=-1)` would overflow on unsigned ids.
@@ -276,6 +388,15 @@ def _is_coco_skeleton(ids: npt.NDArray[np.intp], names: npt.NDArray[Any]) -> boo
 
     Names alone are not enough: a custom skeleton may reuse COCO names in another
     order, and widening it would draw COCO edges between the wrong joints.
+
+    Examples:
+        ```pycon
+        >>> _is_coco_skeleton(np.array([0, 2]), np.array(["nose", "right_eye"]))
+        True
+        >>> _is_coco_skeleton(np.array([0, 2]), np.array(["nose", "left_eye"]))
+        False
+
+        ```
     """
     if ids.size == 0 or ids.max() >= len(_COCO_KEYPOINT_NAMES):
         return False
@@ -290,7 +411,18 @@ def _scatter_joints(
     slots: int,
     fill: Any = 0,
 ) -> npt.NDArray[Any]:
-    """Write the real joints of each row into their skeleton columns."""
+    """Write the real joints of each row into their skeleton columns.
+
+    Examples:
+        ```pycon
+        >>> values = np.array([[1.0, 2.0, 0.0]])
+        >>> real = np.array([[True, True, False]])
+        >>> columns = np.array([[0, 2, 0]])
+        >>> _scatter_joints(values, real, columns, 3).tolist()
+        [[1.0, 0.0, 2.0]]
+
+        ```
+    """
     shape = (len(values), slots, *values.shape[2:])
     scattered = np.full(shape, fill, dtype=values.dtype)
     rows, cells = np.nonzero(real)
@@ -321,6 +453,20 @@ def _unpack_keypoints(
     Raises:
         ValueError: If `keypoints_xy` is missing, an entry has the wrong shape, or
             the class ids cannot be placed in a skeleton.
+
+    Examples:
+        ```pycon
+        >>> data = {
+        ...     "keypoints_xy": np.array([[[10, 20], [30, 40]]]),
+        ...     "keypoints_class_id": np.array([[0, 2]]),
+        ... }
+        >>> xy, confidence, visible, rest = _unpack_keypoints(data)
+        >>> xy.tolist()
+        [[[10.0, 20.0], [0.0, 0.0], [30.0, 40.0]]]
+        >>> confidence is None, visible is None, rest
+        (True, True, {})
+
+        ```
     """
     if KEYPOINTS_XY_DATA_FIELD not in data:
         raise ValueError(

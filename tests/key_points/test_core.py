@@ -4,6 +4,7 @@ import warnings
 from contextlib import AbstractContextManager
 from contextlib import nullcontext as DoesNotRaise
 from copy import deepcopy
+from decimal import Decimal
 from typing import Any
 
 import numpy as np
@@ -1739,7 +1740,8 @@ class TestKeyPointsFromDetections:
 
     @pytest.mark.parametrize("id_dtype", [np.int64, np.uint8])
     def test_packed_layout_matches_from_inference(self, id_dtype: type) -> None:
-        """Matches :meth:`~supervision.key_points.core.KeyPoints.from_inference`."""
+        """Places joints in the slots
+        :meth:`~supervision.key_points.core.KeyPoints.from_inference` does."""
         inference_result = {
             "image": {"width": 100, "height": 100},
             "predictions": [
@@ -1849,9 +1851,35 @@ class TestKeyPointsFromDetections:
         np.testing.assert_array_equal(detections.data["keypoints_xy"], source.xy)
         np.testing.assert_array_equal(result.xy, source.xy)
 
+    def test_large_integer_coordinates_are_not_rounded(self) -> None:
+        """An integer above `2**24` survives both directions unchanged."""
+        value = 2**25 + 1  # float32 would round it to 2**25
+        source = KeyPoints(xy=np.array([[[value, 2]]], dtype=np.int64))
+
+        detections = Detections.from_key_points(source)
+        result = KeyPoints.from_detections(detections)
+
+        assert np.asarray(detections.data["keypoints_xy"])[0, 0, 0] == value
+        assert result.xy[0, 0, 0] == value
+
     @pytest.mark.parametrize(
         ("data", "message"),
         [
+            pytest.param(
+                {"keypoints_class_id": np.array([[0, np.inf]])},
+                "whole numbers",
+                id="infinite-id",
+            ),
+            pytest.param(
+                {"keypoints_class_id": np.array([[0, 10**400]], dtype=object)},
+                "whole numbers",
+                id="huge-object-id",
+            ),
+            pytest.param(
+                {"keypoints_class_id": np.array([[0, Decimal("1.5")]], dtype=object)},
+                "whole numbers",
+                id="decimal-object-id",
+            ),
             pytest.param(
                 {"keypoints_class_id": np.array([[0, -1]])},
                 "must not be < 0",
@@ -1967,13 +1995,22 @@ class TestKeyPointsFromDetections:
 
         np.testing.assert_array_equal(result.data["keypoints_class_name"], ["a", "b"])
 
-    def test_joint_selection_keeps_names_aligned(self) -> None:
+    @pytest.mark.parametrize(
+        ("index", "expected"),
+        [
+            pytest.param((slice(None), [2]), [["tail"]], id="column-list"),
+            pytest.param(np.array([[True, False, True]]), [["tip", "tail"]], id="mask"),
+        ],
+    )
+    def test_joint_selection_keeps_names_aligned(
+        self, index: Any, expected: list[list[str]]
+    ) -> None:
         """Selecting key points selects the matching names."""
         key_points = KeyPoints.from_detections(_packed_detections())
 
-        result = key_points.select((slice(None), [2]))
+        result = key_points.select(index)
 
-        np.testing.assert_array_equal(result.data["keypoints_class_name"], [["tail"]])
+        np.testing.assert_array_equal(result.data["keypoints_class_name"], expected)
 
 
 #: Object and key point counts the round trips run on, including no objects.

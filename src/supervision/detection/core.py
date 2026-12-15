@@ -259,8 +259,8 @@ class Detections:
             detections, or `None` when tracker ids are not available.
         data: A dictionary containing additional
             data where each key is a string representing the data type, and the value
-            is either a NumPy array or a list of corresponding data. Every value is
-            per object: entry `i` describes the box `xyxy[i]`. Common keys are
+            is either a NumPy array or a list of corresponding data. Values are per
+            object: entry `i` describes the box `xyxy[i]`. Common keys are
             `class_name`, `iscrowd`, `area`, `xyxyxyxy` and `ignore`. Key points are
             held under `keypoints_xy`, `keypoints_confidence`, `keypoints_class_id`,
             `keypoints_class_name` and `keypoints_visible`: the joints of an object
@@ -2301,6 +2301,12 @@ class Detections:
         for a missing joint are not kept.
         :meth:`~supervision.detection.core.Detections.merge` needs the same number
         of joints in every input.
+
+        The other entries of ``data`` are copied as they are, so a shared
+        zero-dimensional entry stays zero-dimensional and
+        :meth:`~supervision.detection.core.Detections.merge` rejects it. Entries
+        stored under the ``keypoints_*`` names above are rebuilt from the key
+        points and replace the ones in ``data``.
 
         Boxes come from ``data["xyxy"]`` when present, else from the usable joints
         as in :meth:`~supervision.key_points.core.KeyPoints.as_detections`. Unlike

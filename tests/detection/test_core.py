@@ -2068,3 +2068,5 @@ class TestDetectionsFromKeyPoints:
         np.testing.assert_array_equal(
             result.data["keypoints_class_name"], [["0", "2", ""]]
         )
+        np.testing.assert_array_equal(result.data["keypoints_class_id"], [[0, 2, 0]])
+        np.testing.assert_array_equal(result.data["keypoints_confidence"], [[1, 1, 0]])
