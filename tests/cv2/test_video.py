@@ -508,13 +508,13 @@ def test_fallback_capture_decodes_frames_in_parallel(tmp_path: Path) -> None:
         writer.write(frame)
     writer.release()
     with av.open(str(source_path)) as container:
-        container.streams.video[0].thread_type = "NONE"
+        container.streams.video[0].codec_context.thread_type = "NONE"
         expected = [
             frame.to_ndarray(format="bgr24") for frame in container.decode(video=0)
         ]
 
     capture = _VideoCapture(str(source_path))
-    assert capture._stream.thread_type.name == "AUTO"
+    assert capture._stream.codec_context.thread_type.name == "AUTO"
     frames = [capture.read()[1] for _ in expected]
     at_end, _ = capture.read()
     assert capture.set(_cv2.CAP_PROP_POS_FRAMES, 7)
