@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `sv.DetectionDataset.from_labelme` now loads rectangle annotations as boxes when the image dimensions are null.
+- **Datasets and metrics**: `sv.DetectionDataset.from_labelme` now loads rectangle annotations as boxes when the image dimensions are null. ([#3331](https://github.com/roboflow/supervision/pull/3331))
 
 - **Masks and key points**: `sv.KeyPoints.from_detections` now raises `ValueError` for a boolean `keypoints_class_id` array, including a boolean mixed with integers in an object array, instead of reading `False` and `True` as joint slots 0 and 1. A boolean array is a mask, not joint ids. ([#3326](https://github.com/roboflow/supervision/pull/3326))
 
