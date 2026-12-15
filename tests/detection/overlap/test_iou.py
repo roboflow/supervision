@@ -1627,14 +1627,6 @@ class TestBoxedMaskOverlap:
         product.assert_called_once()
         np.testing.assert_array_equal(result, np.ones((80, 80)))
 
-    def test_packs_the_same_words_as_whole_masks(self) -> None:
-        """Skipping the rows outside the box leaves the packed words unchanged."""
-        masks = _mixed_masks(12, 33, 41, seed=0)
-
-        words = iou._pack_boxed_masks(masks, iou._foreground_boxes(masks))
-
-        np.testing.assert_array_equal(words, iou._pack_masks(masks))
-
 
 # One uint64 word, an integer sum and its float32 conversion just exceed 1 MiB.
 _AREA_CAST_COUNT = (1 << 20) // (8 + np.dtype(np.uintp).itemsize + 4) + 1

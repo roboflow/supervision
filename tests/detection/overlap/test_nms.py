@@ -20,6 +20,8 @@ from supervision.detection.overlap._fusion import (
 from supervision.detection.overlap.iou import (
     _HAS_BITWISE_COUNT,
     OverlapMetric,
+    _foreground_boxes,
+    _pack_boxed_masks,
     _pack_masks,
     box_iou_batch,
 )
@@ -37,7 +39,6 @@ from supervision.detection.overlap.nms import (
     _mergeable_window,
     _nms_loop_from_iou_matrix,
     _oriented_box_soft_non_max_suppression,
-    _pack_foreground_rows,
     _ranks_near_box,
     _update_mask_candidate,
     box_non_max_merge,
@@ -3163,7 +3164,9 @@ class TestCroppedMasks:
         masks = _random_masks(seed, shape)
         rows = np.array([3, 0, 1, 7, 2])
 
-        words, boxes = _pack_foreground_rows(masks, rows)
+        selected = [masks[row] for row in rows]
+        boxes = _foreground_boxes(selected)
+        words = _pack_boxed_masks(selected, boxes)
 
         np.testing.assert_array_equal(words, _pack_masks(masks[rows]))
         for mask, (x_min, y_min, x_max, y_max) in zip(masks[rows], boxes):

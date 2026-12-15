@@ -1476,11 +1476,13 @@ def _count_pixels(words: npt.NDArray[Any]) -> npt.NDArray[np.integer]:
     return cast(npt.NDArray[np.integer], np.bitwise_count(words).sum(axis=-1))
 
 
-def _foreground_boxes(masks: npt.NDArray[np.bool_]) -> npt.NDArray[np.int64]:
+def _foreground_boxes(
+    masks: Sequence[npt.NDArray[np.bool_]] | npt.NDArray[np.bool_],
+) -> npt.NDArray[np.int64]:
     """Find the tight box of each mask.
 
     Args:
-        masks: Boolean masks of shape `(N, H, W)`.
+        masks: `N` boolean masks of shape `(H, W)`, as a stack or a sequence.
 
     Returns:
         Array of shape `(N, 4)` with `(x_min, y_min, x_max, y_max)` boxes whose right
@@ -1506,12 +1508,14 @@ def _foreground_boxes(masks: npt.NDArray[np.bool_]) -> npt.NDArray[np.int64]:
 
 
 def _pack_boxed_masks(
-    masks: npt.NDArray[np.bool_], boxes: npt.NDArray[np.int64]
+    masks: Sequence[npt.NDArray[np.bool_]] | npt.NDArray[np.bool_],
+    boxes: npt.NDArray[np.int64],
 ) -> npt.NDArray[np.uint64]:
     """Pack masks like `_pack_masks`, reading only the rows inside their boxes.
 
     Args:
-        masks: Boolean masks of shape `(N, H, W)`.
+        masks: `N` boolean masks of shape `(H, W)`, as a stack or a sequence. At
+            least one.
         boxes: Boxes of the masks from
             :func:`~supervision.detection.overlap.iou._foreground_boxes`.
 
@@ -1519,13 +1523,13 @@ def _pack_boxed_masks(
         2D `uint64` array of shape `(N, K)`, equal to the result of
             :func:`~supervision.detection.overlap.iou._pack_masks`.
     """
-    height, width = masks.shape[1:]
+    height, width = masks[0].shape
     words = np.zeros((len(masks), -(-height * width // 64)), dtype=np.uint64)
     packed_bytes = words.view(np.uint8)
     for index, (_, top, _, bottom) in enumerate(boxes.tolist()):
         # Start at a row whose first pixel opens a byte; every eighth row does.
         first_row = top // 8 * 8
-        packed = np.packbits(masks[index, first_row:bottom])
+        packed = np.packbits(masks[index][first_row:bottom])
         first_byte = first_row * width // 8
         packed_bytes[index, first_byte : first_byte + len(packed)] = packed
     return words

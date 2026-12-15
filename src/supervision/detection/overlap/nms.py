@@ -15,9 +15,11 @@ from supervision.detection.overlap.iou import (
     OverlapMetric,
     _count_dtype,
     _count_pixels,
+    _foreground_boxes,
     _is_mergeable_overlap,
     _is_suppressing_overlap,
     _overlap_from_areas,
+    _pack_boxed_masks,
     _pack_masks,
     _use_packed,
     _validate_iou_threshold,
@@ -26,7 +28,6 @@ from supervision.detection.overlap.iou import (
     oriented_box_iou_batch,
 )
 from supervision.detection.shapes.compact_mask import CompactMask, _compact_mask_union
-from supervision.image.ops import _true_bounds
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,
@@ -761,50 +762,6 @@ def _greedy_merge_groups(
     return merge_groups
 
 
-def _pack_foreground_rows(
-    masks: npt.NDArray[np.bool_], rows: npt.NDArray[np.int_]
-) -> tuple[npt.NDArray[np.uint64], npt.NDArray[np.int64]]:
-    """Pack the given masks into words, reading only the rows with foreground.
-
-    Args:
-        masks: Boolean masks of shape `(N, H, W)`.
-        rows: Rows of `masks` to pack, in order.
-
-    Returns:
-        A tuple `(words, boxes)`. `words` holds one packed mask per row, as
-            :func:`~supervision.detection.overlap.iou._pack_masks` returns it.
-            `boxes` holds the tight `(x_min, y_min, x_max, y_max)` box of each mask
-            with exclusive right and bottom edges, all zeros for an empty mask.
-
-    Examples:
-        ```pycon
-        >>> import numpy as np
-        >>> from supervision.detection.overlap.nms import _pack_foreground_rows
-        >>> masks = np.zeros((2, 8, 16), dtype=bool)
-        >>> masks[1, 2:4, 3:5] = True
-        >>> words, boxes = _pack_foreground_rows(masks, np.arange(2))
-        >>> words.shape, boxes.tolist()
-        ((2, 2), [[0, 0, 0, 0], [3, 2, 5, 4]])
-
-        ```
-    """
-    height, width = masks.shape[1:]
-    words = np.zeros((len(rows), -(-height * width // 64)), dtype=np.uint64)
-    packed_bytes = words.view(np.uint8)
-    boxes = np.zeros((len(rows), 4), dtype=np.int64)
-    for index, row in enumerate(rows.tolist()):
-        bounds = _true_bounds(masks[row])
-        if bounds is None:
-            continue
-        boxes[index] = bounds
-        # Start at a row whose first pixel opens a byte; every eighth row does.
-        first_row = bounds[1] // 8 * 8
-        packed = np.packbits(masks[row, first_row : bounds[3]])
-        first_byte = first_row * width // 8
-        packed_bytes[index, first_byte : first_byte + len(packed)] = packed
-    return words, boxes
-
-
 def _group_overlapping_packed_masks(
     predictions: npt.NDArray[np.floating],
     masks: npt.NDArray[np.bool_],
@@ -909,7 +866,10 @@ def _group_overlapping_cropped_masks(
             Each group may have 1 or more elements.
     """
     height, width = masks.shape[1:]
-    words, boxes = _pack_foreground_rows(masks, rows)
+    # Views of the caller's masks, so no mask is copied.
+    selected = [masks[row] for row in rows.tolist()]
+    boxes = _foreground_boxes(selected)
+    words = _pack_boxed_masks(selected, boxes)
     count_dtype = _count_dtype(height * width)
     areas = _count_pixels(words).astype(count_dtype)
 
