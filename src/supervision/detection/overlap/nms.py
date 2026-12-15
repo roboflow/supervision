@@ -992,6 +992,206 @@ _COMPACT_NMM_CANVAS_PIXELS = 16 * 1024 * 1024
 _COMPACT_NMM_BOUND_SLACK = 1e-5
 
 
+class _CropCache:
+    """Decoded crops of compact masks, kept while they fit a pixel budget.
+
+    Non-maximum merging compares the crop of a mask in several rounds. A crop is
+    decoded on first use and kept while the kept crops total at most `limit`
+    pixels, one byte each. A crop that does not fit is decoded on every use.
+
+    Example:
+        ```pycon
+        >>> dense = np.zeros((2, 4, 4), dtype=bool)
+        >>> dense[0, :2, :2] = dense[1, 1:, 1:] = True
+        >>> boxes = np.array([[0, 0, 1, 1], [1, 1, 3, 3]], dtype=np.float32)
+        >>> masks = CompactMask.from_dense(dense, boxes, image_shape=(4, 4))
+        >>> cache = _CropCache(masks, limit=4)
+        >>> cache.borrow(0) is cache.borrow(0)
+        True
+        >>> cache.borrow(1) is cache.borrow(1)
+        False
+        >>> cache.take(0).shape, cache.pixels
+        ((2, 2), 0)
+
+        ```
+    """
+
+    def __init__(self, masks: CompactMask, limit: int) -> None:
+        """Start with no crop kept.
+
+        Args:
+            masks: The compact masks whose crops are decoded.
+            limit: Most pixels the kept crops may total.
+        """
+        self.masks = masks
+        self.limit = limit
+        self.crops: dict[int, npt.NDArray[np.bool_]] = {}
+        self.pixels = 0
+
+    def borrow(self, index: int) -> npt.NDArray[np.bool_]:
+        """Return the crop of a mask that may be compared again, keeping it.
+
+        Args:
+            index: Row of the mask.
+
+        Returns:
+            The decoded crop, shared with the cache when it fits the budget.
+        """
+        crop = self.crops.get(index)
+        if crop is None:
+            crop = self.masks.crop(index)
+            if self.pixels + crop.size <= self.limit:
+                self.crops[index] = crop
+                self.pixels += crop.size
+        return crop
+
+    def take(self, index: int) -> npt.NDArray[np.bool_]:
+        """Hand over the crop of a mask that will not be compared again.
+
+        Args:
+            index: Row of the mask.
+
+        Returns:
+            The decoded crop, no longer kept by the cache.
+        """
+        crop = self.crops.pop(index, None)
+        if crop is None:
+            return self.masks.crop(index)
+        self.pixels -= crop.size
+        return crop
+
+    def drop(self, index: int) -> None:
+        """Forget the kept crop of a mask that will not be compared again.
+
+        Args:
+            index: Row of the mask.
+        """
+        crop = self.crops.pop(index, None)
+        if crop is not None:
+            self.pixels -= crop.size
+
+
+def _ranks_near_box(
+    joinable: npt.NDArray[np.bool_],
+    edges: tuple[npt.NDArray[np.int32], ...],
+    limit: int,
+    box: tuple[int, int, int, int],
+) -> list[int]:
+    """Return the joinable ranks below `limit` whose crop box meets `box`.
+
+    Args:
+        joinable: For each mask, by rank, whether it can still join a group.
+        edges: The left, top, right and bottom edges of the crop boxes, inclusive,
+            one array each, by rank.
+        limit: Only ranks below this one are considered.
+        box: `(left, top, right, bottom)` of the box to meet, inclusive.
+
+    Returns:
+        The ranks found, in ascending order.
+
+    Example:
+        ```pycon
+        >>> lefts = tops = np.array([0, 5, 2])
+        >>> rights = bottoms = np.array([3, 8, 6])
+        >>> edges = (lefts, tops, rights, bottoms)
+        >>> joinable = np.array([True, True, True])
+        >>> _ranks_near_box(joinable, edges, 3, (3, 3, 4, 4))
+        [0, 2]
+        >>> _ranks_near_box(joinable, edges, 2, (3, 3, 4, 4))
+        [0]
+
+        ```
+    """
+    lefts, tops, rights, bottoms = edges
+    left, top, right, bottom = box
+    near: list[int] = (
+        (
+            joinable[:limit]
+            & (lefts[:limit] <= right)
+            & (rights[:limit] >= left)
+            & (tops[:limit] <= bottom)
+            & (bottoms[:limit] >= top)
+        )
+        .nonzero()[0]
+        .tolist()
+    )
+    return near
+
+
+def _grow_group_on_encoded_masks(
+    masks: CompactMask,
+    order: npt.NDArray[np.intp],
+    rank: int,
+    group: list[int],
+    grouped: npt.NDArray[np.bool_],
+    joinable: npt.NDArray[np.bool_],
+    edges: tuple[npt.NDArray[np.int32], ...],
+    iou_threshold: float,
+    overlap_metric: OverlapMetric,
+) -> None:
+    """Finish a merge group on encoded masks, without a dense canvas.
+
+    Runs the remaining rounds of
+    :func:`~supervision.detection.overlap.nms._group_overlapping_compact_masks`
+    for a group whose box is over the canvas limit. The union of the group stays
+    a compact mask, and each round compares it with the remaining masks near it.
+    `group`, `grouped` and `joinable` are updated in place.
+
+    Args:
+        masks: The compact masks of the predictions.
+        order: Mask index for each rank, lowest score first.
+        rank: Rank of the best mask of the group; only lower ranks can join.
+        group: Mask indices already in the group, the best mask first.
+        grouped: For each rank, whether the mask has a group.
+        joinable: For each rank, whether the mask can still join a group.
+        edges: The left, top, right and bottom edges of the crop boxes, inclusive,
+            one array each, by rank.
+        iou_threshold: Minimum overlap for a mask to join the group.
+        overlap_metric: Metric used to compute the overlap.
+
+    Example:
+        ```pycon
+        >>> dense = np.zeros((3, 4, 8), dtype=bool)
+        >>> dense[0, :, 0:4] = dense[1, :, 2:6] = dense[2, :, 5:8] = True
+        >>> boxes = np.array([[0, 0, 3, 3], [2, 0, 5, 3], [5, 0, 7, 3]], dtype=float)
+        >>> masks = CompactMask.from_dense(dense, boxes, image_shape=(4, 8))
+        >>> order = np.array([2, 1, 0])
+        >>> edges = tuple(masks.bbox_xyxy[order].T)
+        >>> group, grouped, joinable = [0], np.zeros(3, bool), np.ones(3, bool)
+        >>> _grow_group_on_encoded_masks(
+        ...     masks, order, 2, group, grouped, joinable, edges, 0.1, OverlapMetric.IOU
+        ... )
+        >>> group
+        [0, 1, 2]
+
+        ```
+    """
+    candidate = _compact_mask_union(
+        [_borrow_compact_masks(masks, np.array(group, dtype=np.intp))]
+    )
+    while True:
+        left, top, right, bottom = candidate.bbox_xyxy[0].tolist()
+        ranks = np.array(
+            _ranks_near_box(joinable, edges, rank, (left, top, right, bottom)),
+            dtype=np.intp,
+        )
+        if len(ranks) == 0:
+            return
+        overlaps = mask_iou_batch(
+            _borrow_compact_masks(masks, order[ranks]), candidate, overlap_metric
+        )[:, 0]
+        matched = _is_mergeable_overlap(overlaps, iou_threshold)
+        if not matched.any():
+            return
+        joined = ranks[matched]
+        group.extend(order[joined][::-1].tolist())
+        grouped[joined] = True
+        joinable[joined] = False
+        candidate = cast(
+            CompactMask, _update_mask_candidate(masks, candidate, order[joined])
+        )
+
+
 def _group_overlapping_compact_masks(
     predictions: npt.NDArray[np.floating],
     masks: CompactMask,
@@ -1013,11 +1213,14 @@ def _group_overlapping_compact_masks(
     not reach the threshold even if every pixel of the window were common, so
     neither is decoded. The union of the group is one dense canvas over the boxes
     of its members, built when a remaining mask has to be compared with it, and
-    each crop is decoded once while the decoded crops fit
+    a :class:`~supervision.detection.overlap.nms._CropCache` decodes each crop
+    once while the decoded crops fit
     :data:`~supervision.detection.overlap.nms._COMPACT_NMM_CROP_CACHE_PIXELS`.
     A group whose box has more pixels than
     :data:`~supervision.detection.overlap.nms._COMPACT_NMM_CANVAS_PIXELS` is
-    finished on encoded masks instead.
+    finished by
+    :func:`~supervision.detection.overlap.nms._grow_group_on_encoded_masks`
+    instead.
 
     Args:
         predictions: An array of shape `(n, 5)` containing
@@ -1060,94 +1263,28 @@ def _group_overlapping_compact_masks(
     area_rows: list[int] = pixel_counts.tolist()
     boxes = masks.bbox_xyxy[order]
     box_rows: list[list[int]] = boxes.tolist()
-    lefts, tops, rights, bottoms = (
-        np.ascontiguousarray(boxes[:, column]) for column in range(4)
-    )
+    edges = tuple(np.ascontiguousarray(boxes[:, column]) for column in range(4))
+    lefts, tops, rights, bottoms = edges
     # A mask can join a group while it has none and its crop is not empty.
     joinable = (lefts <= rights) & (tops <= bottoms)
     grouped = np.zeros(count, dtype=bool)
-    crops: dict[int, npt.NDArray[np.bool_]] = {}
-    cached_pixels = 0
+    indices: list[int] = order.tolist()
+    cache = _CropCache(masks, _COMPACT_NMM_CROP_CACHE_PIXELS)
     # A positive overlap below this cannot reach the threshold after rounding.
     needed = float(iou_threshold) * (1.0 - _COMPACT_NMM_BOUND_SLACK)
-
-    def near_ranks(limit: int, box: tuple[int, int, int, int]) -> list[int]:
-        """Return the joinable ranks below `limit` whose crop box meets `box`."""
-        left, top, right, bottom = box
-        near: list[int] = (
-            (
-                joinable[:limit]
-                & (lefts[:limit] <= right)
-                & (rights[:limit] >= left)
-                & (tops[:limit] <= bottom)
-                & (bottoms[:limit] >= top)
-            )
-            .nonzero()[0]
-            .tolist()
-        )
-        return near
-
-    def borrow_crop(rank: int) -> npt.NDArray[np.bool_]:
-        """Return the crop of a mask that stays in the pool, caching it."""
-        nonlocal cached_pixels
-        crop = crops.get(rank)
-        if crop is None:
-            crop = masks.crop(int(order[rank]))
-            if cached_pixels + crop.size <= _COMPACT_NMM_CROP_CACHE_PIXELS:
-                crops[rank] = crop
-                cached_pixels += crop.size
-        return crop
-
-    def take_crop(rank: int) -> npt.NDArray[np.bool_]:
-        """Hand over the crop of a mask that leaves the pool."""
-        nonlocal cached_pixels
-        crop = crops.pop(rank, None)
-        if crop is None:
-            return masks.crop(int(order[rank]))
-        cached_pixels -= crop.size
-        return crop
-
-    def drop_crop(rank: int) -> None:
-        """Forget the cached crop of a mask that leaves the pool."""
-        nonlocal cached_pixels
-        crop = crops.pop(rank, None)
-        if crop is not None:
-            cached_pixels -= crop.size
-
-    def grow_encoded(rank: int, group: list[int]) -> None:
-        """Finish a group that is too wide for a canvas, on encoded masks."""
-        candidate = _compact_mask_union(
-            [_borrow_compact_masks(masks, np.array(group, dtype=np.intp))]
-        )
-        while True:
-            left, top, right, bottom = candidate.bbox_xyxy[0].tolist()
-            ranks = np.array(
-                near_ranks(rank, (left, top, right, bottom)), dtype=np.intp
-            )
-            if len(ranks) == 0:
-                return
-            overlaps = mask_iou_batch(
-                _borrow_compact_masks(masks, order[ranks]), candidate, overlap_metric
-            )[:, 0]
-            matched = _is_mergeable_overlap(overlaps, iou_threshold)
-            if not matched.any():
-                return
-            joined = ranks[matched]
-            group.extend(order[joined][::-1].tolist())
-            grouped[joined] = True
-            joinable[joined] = False
-            candidate = cast(
-                CompactMask, _update_mask_candidate(masks, candidate, order[joined])
-            )
 
     merge_groups: list[list[int]] = []
     for rank in range(count - 1, -1, -1):
         if grouped[rank]:
             continue
-        group = [int(order[rank])]
+        group = [indices[rank]]
         merge_groups.append(group)
         left, top, right, bottom = box_rows[rank]
-        near = near_ranks(rank, (left, top, right, bottom)) if joinable[rank] else []
+        near = (
+            _ranks_near_box(joinable, edges, rank, (left, top, right, bottom))
+            if joinable[rank]
+            else []
+        )
         # The canvas holds the union of the group over `left..right`, `top..bottom`;
         # for the first round it is the crop of the best mask, decoded when needed.
         canvas: npt.NDArray[np.bool_] | None = None
@@ -1177,12 +1314,12 @@ def _group_overlapping_compact_masks(
                 if most <= 0 or most < needed * whole:
                     continue
                 if canvas is None:
-                    canvas = take_crop(rank)
+                    canvas = cache.take(indices[rank])
                 compared.append(other)
                 pixels.append(
                     int(
                         np.count_nonzero(
-                            borrow_crop(other)[
+                            cache.borrow(indices[other])[
                                 y_start - other_top : y_stop - other_top,
                                 x_start - other_left : x_stop - other_left,
                             ]
@@ -1218,20 +1355,30 @@ def _group_overlapping_compact_masks(
                 max(right, int(rights[joined].max())),
                 max(bottom, int(bottoms[joined].max())),
             )
-            near = near_ranks(rank, grown)
+            near = _ranks_near_box(joinable, edges, rank, grown)
             if not near:
                 # Nothing is left to compare with the union, so it is not built.
                 for member in members:
-                    drop_crop(member)
+                    cache.drop(indices[member])
                 break
             # The limit holds for the box of the best mask too, not only once it grows.
             if (grown[3] - grown[1] + 1) * (
                 grown[2] - grown[0] + 1
             ) > _COMPACT_NMM_CANVAS_PIXELS:
                 for member in members:
-                    drop_crop(member)
+                    cache.drop(indices[member])
                 canvas = None
-                grow_encoded(rank, group)
+                _grow_group_on_encoded_masks(
+                    masks,
+                    order,
+                    rank,
+                    group,
+                    grouped,
+                    joinable,
+                    edges,
+                    iou_threshold,
+                    overlap_metric,
+                )
                 break
             assert canvas is not None
             if grown != (left, top, right, bottom):
@@ -1251,10 +1398,10 @@ def _group_overlapping_compact_masks(
                 canvas[
                     member_top - top : member_bottom - top + 1,
                     member_left - left : member_right - left + 1,
-                ] |= take_crop(member)
+                ] |= cache.take(indices[member])
             candidate_pixels = int(np.count_nonzero(canvas))
             candidate_area = np.array([candidate_pixels]).astype(count_dtype)
-        drop_crop(rank)
+        cache.drop(indices[rank])
     return merge_groups
 
 

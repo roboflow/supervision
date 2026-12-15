@@ -23,12 +23,15 @@ from supervision.detection.overlap.nms import (
     _box_non_max_suppression,
     _box_non_max_suppression_from_arrays,
     _box_soft_non_max_suppression,
+    _CropCache,
     _group_overlapping_boxes,
     _group_overlapping_compact_masks,
+    _grow_group_on_encoded_masks,
     _mask_non_max_suppression,
     _mask_soft_non_max_suppression,
     _nms_loop_from_iou_matrix,
     _oriented_box_soft_non_max_suppression,
+    _ranks_near_box,
     _update_mask_candidate,
     box_non_max_merge,
     mask_non_max_merge,
@@ -1455,6 +1458,101 @@ def test_borrow_compact_masks_shares_run_lengths() -> None:
     np.testing.assert_array_equal(result.to_dense(), masks.to_dense()[[2, 0]])
     assert result._rles[0] is masks._rles[2]
     assert result._rles[1] is masks._rles[0]
+
+
+class TestCropCache:
+    """Decoded crops are kept only while they fit the pixel budget."""
+
+    def test_borrow_decodes_once_within_limit(self) -> None:
+        """A borrowed crop is decoded again only when it did not fit the budget.
+
+        The crops have four, nine and four pixels and the budget is eight, so the second
+        one is never kept.
+        """
+        masks = _compact_rectangles([[0, 0, 2, 2], [3, 3, 6, 6], [1, 1, 3, 3]], (8, 8))
+
+        with patch.object(
+            CompactMask, "crop", autospec=True, side_effect=CompactMask.crop
+        ) as crop_spy:
+            cache = _CropCache(masks, limit=8)
+            first = cache.borrow(0)
+            again = cache.borrow(0)
+            cache.borrow(1)
+            cache.borrow(1)
+            cache.borrow(2)
+
+        assert again is first
+        assert crop_spy.call_count == 4
+        assert sorted(cache.crops) == [0, 2]
+        assert cache.pixels == 8
+        np.testing.assert_array_equal(first, np.ones((2, 2), dtype=bool))
+
+    def test_take_and_drop_free_the_budget(self) -> None:
+        """A crop that leaves the cache gives its pixels back, kept or not."""
+        masks = _compact_rectangles([[0, 0, 2, 2], [3, 3, 6, 6], [1, 1, 3, 3]], (8, 8))
+        cache = _CropCache(masks, limit=8)
+        kept = cache.borrow(0)
+        cache.borrow(2)
+
+        assert cache.take(0) is kept
+        assert cache.pixels == 4
+        cache.drop(2)
+        cache.drop(2)
+        assert cache.pixels == 0
+        assert cache.crops == {}
+        np.testing.assert_array_equal(cache.take(1), np.ones((3, 3), dtype=bool))
+        assert cache.pixels == 0
+
+
+@pytest.mark.parametrize(
+    ("limit", "box", "expected"),
+    [
+        pytest.param(4, (3, 3, 4, 4), [0], id="skips-the-rank-that-cannot-join"),
+        pytest.param(4, (4, 4, 5, 5), [1], id="meets-in-one-pixel"),
+        pytest.param(1, (4, 4, 5, 5), [], id="below-the-limit-only"),
+        pytest.param(4, (0, 0, 9, 9), [0, 1, 3], id="every-joinable-rank"),
+        pytest.param(4, (4, 0, 4, 9), [], id="between-the-boxes"),
+    ],
+)
+def test_ranks_near_box(
+    limit: int, box: tuple[int, int, int, int], expected: list[int]
+) -> None:
+    """Only joinable ranks below the limit whose crop boxes meet the box are found.
+
+    The crop boxes are `[0, 0, 3, 3]`, `[5, 5, 8, 8]`, `[2, 2, 6, 6]` and the pixel `[9,
+    9, 9, 9]`, with inclusive edges. The third one cannot join.
+    """
+    lefts = tops = np.array([0, 5, 2, 9])
+    rights = bottoms = np.array([3, 8, 6, 9])
+    joinable = np.array([True, True, False, True])
+
+    result = _ranks_near_box(joinable, (lefts, tops, rights, bottoms), limit, box)
+
+    assert result == expected
+
+
+def test_grow_group_on_encoded_masks_marks_the_ranks_that_join() -> None:
+    """Masks that reach the encoded union join the group and are marked.
+
+    Four strips, the best one first. The second overlaps the first, the third only their
+    union, and the fourth nothing.
+    """
+    masks = _compact_rectangles(
+        [[0, 0, 4, 4], [2, 0, 6, 4], [5, 0, 8, 4], [10, 0, 12, 4]], (4, 12)
+    )
+    order = np.array([3, 2, 1, 0])
+    edges = tuple(masks.bbox_xyxy[order].T)
+    group = [0]
+    grouped = np.zeros(4, dtype=bool)
+    joinable = np.ones(4, dtype=bool)
+
+    _grow_group_on_encoded_masks(
+        masks, order, 3, group, grouped, joinable, edges, 0.1, OverlapMetric.IOU
+    )
+
+    assert group == [0, 1, 2]
+    assert grouped.tolist() == [False, True, True, False]
+    assert joinable.tolist() == [True, False, False, True]
 
 
 class TestGroupOverlappingCompactMasks:
