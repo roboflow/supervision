@@ -919,6 +919,7 @@ class TestSetDataItem:
 
         set_data_item(data, "name", ["a", "b"], 2)
 
+        assert isinstance(data["name"], np.ndarray)
         np.testing.assert_array_equal(data["name"], ["a", "b"])
 
     def test_ragged_list_is_stored_as_given(self) -> None:
@@ -928,6 +929,7 @@ class TestSetDataItem:
         set_data_item(data, "polygons", [[[0, 0]], [[0, 0], [1, 1]]], 2)
 
         assert isinstance(data["polygons"], list)
+        assert data["polygons"] == [[[0, 0]], [[0, 0], [1, 1]]]
 
     def test_wrong_type_raises(self) -> None:
         """Anything but an array or a list is rejected."""
