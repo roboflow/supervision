@@ -1474,7 +1474,7 @@ class TestGroupOverlappingCompactMasks:
             pytest.param(16 * 1024 * 1024, 16 * 1024 * 1024, id="default-limits"),
             pytest.param(0, 16 * 1024 * 1024, id="no-crop-cache"),
             pytest.param(40, 16 * 1024 * 1024, id="small-crop-cache"),
-            pytest.param(16 * 1024 * 1024, 0, id="no-canvas-growth"),
+            pytest.param(16 * 1024 * 1024, 0, id="no-union-canvas"),
             pytest.param(40, 60, id="small-cache-and-canvas"),
         ],
     )
@@ -1506,7 +1506,11 @@ class TestGroupOverlappingCompactMasks:
 
     @pytest.mark.parametrize("seed", range(8))
     def test_public_merge_matches_dense_masks_per_class(self, seed: int) -> None:
-        """`mask_non_max_merge` groups compact masks like their dense copies."""
+        """Compact masks are grouped per class like their dense copies.
+
+        The groups come from
+        :func:`~supervision.detection.overlap.nms.mask_non_max_merge`.
+        """
         predictions, masks = _crowded_scene(seed)
         predictions = np.column_stack([predictions, np.arange(len(masks)) % 2])
         expected = mask_non_max_merge(predictions, masks.to_dense(), iou_threshold=0.3)
@@ -1611,6 +1615,48 @@ class TestGroupOverlappingCompactMasks:
             result = _group_overlapping_compact_masks(_descending_scores(4), masks, 0.0)
 
         assert result == [[0, 1, 2], [3]]
+        assert union_spy.call_count == encoded_unions
+
+    @pytest.mark.parametrize(
+        ("canvas_pixels", "encoded_unions"),
+        [
+            pytest.param(100, 0, id="fits-canvas"),
+            pytest.param(99, 2, id="best-mask-box-over-limit"),
+        ],
+    )
+    def test_union_in_box_over_canvas_limit_stays_encoded(
+        self, canvas_pixels: int, encoded_unions: int
+    ) -> None:
+        """A group whose first box is over the canvas limit merges on encoded masks.
+
+        The best mask is the top and the bottom row of a ten by ten image, so its box is
+        the whole image and no later mask can make it grow. Mask 1 hangs from the top
+        row and joins it. Mask 2 touches only mask 1, so it joins their union, and mask
+        3 touches nothing.
+        """
+        dense = np.zeros((4, 10, 10), dtype=bool)
+        dense[0, [0, 9], :] = True
+        dense[1, 0:5, 5] = True
+        dense[2, 4:6, 5:7] = True
+        dense[3, 7, 2] = True
+        boxes = np.array(
+            [[0, 0, 9, 9], [5, 0, 5, 4], [5, 4, 6, 5], [2, 7, 2, 7]], dtype=np.float32
+        )
+        masks = CompactMask.from_dense(masks=dense, xyxy=boxes, image_shape=(10, 10))
+        predictions = _descending_scores(4)
+
+        with (
+            patch.object(nms_module, "_COMPACT_NMM_CANVAS_PIXELS", canvas_pixels),
+            patch.object(
+                nms_module, "_compact_mask_union", wraps=_compact_mask_union
+            ) as union_spy,
+        ):
+            result = _group_overlapping_compact_masks(predictions, masks, 0.0)
+
+        assert result == [[0, 1, 2], [3]]
+        assert result == nms_module._greedy_nmm_via_mask_candidate(
+            predictions, masks, 0.0
+        )
         assert union_spy.call_count == encoded_unions
 
     @pytest.mark.parametrize(

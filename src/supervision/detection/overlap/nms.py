@@ -980,8 +980,9 @@ def _greedy_nmm_via_mask_candidate(
 _COMPACT_NMM_CROP_CACHE_PIXELS = 16 * 1024 * 1024
 
 #: A group keeps its union on a dense canvas while the box around its members
-#: grows to at most this many pixels, the limit `_compact_mask_union` sets for its
-#: own canvas. A group whose box grows past it is finished on encoded masks.
+#: has at most this many pixels, the limit `_compact_mask_union` sets for its own
+#: canvas. A group whose box is larger, from its first mask or after growing, is
+#: finished on encoded masks.
 _COMPACT_NMM_CANVAS_PIXELS = 16 * 1024 * 1024
 
 #: Relative slack of the test that skips a pair whose crop boxes share too few
@@ -1014,7 +1015,7 @@ def _group_overlapping_compact_masks(
     of its members, built when a remaining mask has to be compared with it, and
     each crop is decoded once while the decoded crops fit
     :data:`~supervision.detection.overlap.nms._COMPACT_NMM_CROP_CACHE_PIXELS`.
-    A group whose box grows past
+    A group whose box has more pixels than
     :data:`~supervision.detection.overlap.nms._COMPACT_NMM_CANVAS_PIXELS` is
     finished on encoded masks instead.
 
@@ -1223,16 +1224,17 @@ def _group_overlapping_compact_masks(
                 for member in members:
                     drop_crop(member)
                 break
+            # The limit holds for the box of the best mask too, not only once it grows.
+            if (grown[3] - grown[1] + 1) * (
+                grown[2] - grown[0] + 1
+            ) > _COMPACT_NMM_CANVAS_PIXELS:
+                for member in members:
+                    drop_crop(member)
+                canvas = None
+                grow_encoded(rank, group)
+                break
             assert canvas is not None
             if grown != (left, top, right, bottom):
-                if (grown[3] - grown[1] + 1) * (
-                    grown[2] - grown[0] + 1
-                ) > _COMPACT_NMM_CANVAS_PIXELS:
-                    for member in members:
-                        drop_crop(member)
-                    canvas = None
-                    grow_encoded(rank, group)
-                    break
                 wider = np.zeros(
                     (grown[3] - grown[1] + 1, grown[2] - grown[0] + 1),
                     dtype=bool,

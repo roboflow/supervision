@@ -708,7 +708,7 @@ These are the properties the benchmark exercises:
 1. **Independent of canvas size.** With fixed encoded crops, time and peak stay flat as the canvas grows from 512² to 4096² and beyond. `--canvas 100000` runs without allocating a full-image union.
 2. **Bounded by fragmentation.** The RLE union sorts `K` foreground column intervals, and `K` depends on mask fragmentation and the columns foreground runs cross, not on the canvas. An O(masks) check estimates this work from RLE lengths plus crop widths against the union bbox area, and a fragmented union switches to a bbox-local dense OR capped at 16 Mi pixels.
 3. **Full-image, mixed and shallow-wide groups.** Groups whose crops cover the canvas, mix solid and fragmented masks or are wide and shallow take the same bounded dense path when both their estimated interval work and their exact interval count reach the dense threshold and the union fits the cap, instead of paying per-column interval expansion.
-4. **No N-mask dense stack.** Neither path builds one. Matching ORs each matched crop into a bbox-local union of its group and keeps up to 16 Mi pixels of decoded crops between rounds. A group whose box outgrows the 16 Mi-pixel cap is matched on encoded masks, and those candidate updates borrow the matched RLE buffers instead of copying them.
+4. **No N-mask dense stack.** Neither path builds one. Matching ORs each matched crop into a bbox-local union of its group and keeps up to 16 Mi pixels of decoded crops between rounds. A group whose box is over the 16 Mi-pixel cap, from its first mask or after growing, is matched on encoded masks, and those candidate updates borrow the matched RLE buffers instead of copying them.
 
 ### Limits
 
