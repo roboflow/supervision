@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.MaskAnnotator` on BGRA scenes paints its masks on a layer without alpha and, on 8-bit scenes, composites them up to 32 rows at a time, except at a NumPy `float64` opacity. Output is identical. With two masks that each cover most of a 4K BGRA frame, a call takes about 187 ms instead of 491 ms and peak memory falls from about 461 MiB to 37 MiB; with 10 masks of 160×320 pixels spread over it, about 48 ms instead of 73 ms and 29 MiB instead of 72 MiB.
+- **Annotators**: `sv.MaskAnnotator` on `uint8` BGRA scenes paints its masks on a layer without alpha and composites them up to 32 rows at a time. A NumPy `float64` opacity, array subclasses and scenes whose pixels share memory are composited in one pass, other dtypes keep the previous path, and BGR scenes are unchanged. Output is identical. With two large masks on a 4K BGRA frame, a call takes about 129 ms instead of 195 ms and peak memory falls from about 286 MiB to 23 MiB; with 10 masks spread over it, about 57 ms instead of 83 ms and 29 MiB instead of 85 MiB.
 
 - **Annotators**: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. ([#3289](https://github.com/roboflow/supervision/pull/3289))
 

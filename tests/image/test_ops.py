@@ -1470,6 +1470,25 @@ class TestCompositeBandsOverBgra:
 
         np.testing.assert_array_equal(np.asarray(scene), expected)
 
+    def test_hidden_pixels_of_a_masked_scene_are_kept(self) -> None:
+        """A masked scene ends with the data and mask of the whole-scene composite."""
+        rng = np.random.default_rng(0)
+        pixels = rng.integers(0, 256, (70, 100, 4), dtype=np.uint8)
+        hidden = rng.random(pixels.shape) < 0.2
+        scene = np.ma.MaskedArray(pixels.copy(), mask=hidden.copy())
+        expected = np.ma.MaskedArray(pixels.copy(), mask=hidden.copy())
+        overlay = rng.integers(0, 256, (70, 100, 3), dtype=np.uint8)
+        mask = rng.random((70, 100)) < 0.3
+        alpha = _opacity_alpha((1, 1), 0.5)
+        expected[mask] = _composite_over_bgra(expected, overlay, alpha)[mask]
+
+        _composite_bands_over_bgra(scene, overlay, mask, alpha)
+
+        np.testing.assert_array_equal(scene.data, expected.data)
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(scene), np.ma.getmaskarray(expected)
+        )
+
     @pytest.mark.parametrize(
         ("step", "expected"),
         [
