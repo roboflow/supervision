@@ -208,7 +208,8 @@ def _composite_masked_over_bgra(
 
     Writable uint8 regions with independent pixels and float32 alpha use
     :func:`~supervision.image.ops._composite_bands_over_bgra` when
-    :func:`~supervision.image.ops._composites_pixel_by_pixel` permits it.
+    :func:`~supervision.image.ops._composites_pixel_by_pixel` permits it and
+    NumPy ignores underflow.
     Otherwise, gather only masked pixels below
     :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` when safe, or
     composite the whole region.
@@ -236,6 +237,8 @@ def _composite_masked_over_bgra(
         # Other dtypes may change even at zero alpha. Read-only writes must raise.
         scene.dtype == np.uint8
         and scene.flags.writeable
+        # A later underflow must not leave earlier bands painted.
+        and np.geterr()["under"] == "ignore"
         # Rule out shared pixels, subclasses and unsafe opacities.
         and _composites_pixel_by_pixel(scene, opacity)
     ):

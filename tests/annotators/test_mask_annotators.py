@@ -1256,6 +1256,29 @@ class TestBgraMaskAnnotators:
         assert not np.any(darkened & (result[:35, 10:100, 3] == 0))
 
 
+    def test_underflow_leaves_the_entire_scene_unchanged(self) -> None:
+        """A failure below the first band leaves transparent pixels intact."""
+        scene = np.zeros((64, 1, 4), dtype=np.uint8)
+        scene[:32] = (10, 90, 210, 0)
+        scene[32:, 0, 3] = 1
+        original = scene.copy()
+        detections = Detections(
+            xyxy=np.array([[0, 0, 0, 63]], dtype=float),
+            class_id=np.array([0]),
+            mask=np.ones((1, 64, 1), dtype=bool),
+        )
+        # The smallest positive float32 makes the second band underflow.
+        opacity = 2.0**-149
+        annotator = MaskAnnotator(color=Color(r=131, g=1, b=27), opacity=opacity)
+
+        with (
+            np.errstate(under="raise"),
+            pytest.raises(FloatingPointError, match="underflow"),
+        ):
+            annotator.annotate(scene=scene, detections=detections)
+
+        np.testing.assert_array_equal(scene, original)
+
 class TestBgraMaskAnnotatorBands:
     """Verify how `MaskAnnotator` composites masks on BGRA scenes."""
 
