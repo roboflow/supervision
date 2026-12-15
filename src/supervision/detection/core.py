@@ -3134,8 +3134,11 @@ class Detections:
 
         def _own(arr: npt.NDArray[Any]) -> npt.NDArray[Any]:
             """Return an owning copy when slicing, viewing, or forwarding 0-D data."""
+            # Copy only when the result would otherwise share memory with `self`.
             return (
                 arr.copy()
+                # Slices are views, 0-D data is forwarded as-is, and a non-None `base`
+                # means `arr` already views another buffer; only then is a copy needed.
                 if (needs_copy or arr.ndim == 0 or arr.base is not None)
                 else arr
             )
