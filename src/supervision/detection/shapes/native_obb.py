@@ -106,6 +106,7 @@ def _is_mapping_rows(
 
         ```
     """
+    # A list or tuple first, so the row scan never iterates a mapping or a string.
     return isinstance(rows, (list, tuple)) and all(
         isinstance(row, Mapping) for row in rows
     )
