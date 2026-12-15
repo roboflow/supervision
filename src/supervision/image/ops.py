@@ -275,7 +275,7 @@ def _composite_bands_over_bgra(
     Args:
         scene: BGRA region of shape `(H, W, 4)`, modified in place.
         overlay: BGR pixels of shape `(H, W, 3)`.
-        mask: Pixels to composite, of shape `(H, W)`.
+        mask: Pixels to composite, a plain boolean array of shape `(H, W)`.
         alpha: Opacity of `overlay` where `mask` is set, of shape `(1, 1, 1)`.
 
     Example:

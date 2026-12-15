@@ -1279,7 +1279,7 @@ class TestBgraMaskAnnotatorBands:
         colors = [Color.RED, Color.GREEN, Color.BLUE]
         for mask, color in zip(masks, colors):
             layer[mask] = color.as_bgr()
-        covered = masks.any(axis=0)
+        covered = np.logical_or.reduce(masks, axis=0)
         alpha = _opacity_alpha(covered.shape, opacity, where=covered)
         expected = _composite_over_bgra(scene, layer, alpha)
         detections = Detections(
