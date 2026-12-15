@@ -3732,9 +3732,12 @@ class Detections:
         promotion, which can round integer coordinates when promoted to float.
 
         Compact masks stay compact as inputs and outputs, and no full-image mask
-        stack is allocated for merging. A temporary bbox-local dense canvas of up
-        to 16 Mi pixels may be allocated for the union. Overlap evaluation still
-        decodes overlapping mask crops.
+        stack is allocated for merging. Matching decodes the mask crops it
+        compares and keeps up to 16 Mi pixels of them between rounds. It holds
+        the union of a group on a dense canvas over the crop boxes of its
+        members; a group whose box grows past 16 Mi pixels is matched on
+        encoded masks instead. The final union of a group may allocate another
+        bbox-local dense canvas of up to 16 Mi pixels.
 
         Args:
             threshold: The intersection-over-union threshold
