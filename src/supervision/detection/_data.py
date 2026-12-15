@@ -1,5 +1,6 @@
 import logging
 import warnings
+from copy import deepcopy
 from itertools import chain
 from typing import Any, cast
 
@@ -162,6 +163,25 @@ def merge_data(
             )
 
     return cast(_DetectionDataType, merged_data)
+
+
+def copy_or_share(value: Any) -> Any:
+    """Deep copy a value, or share it when it cannot be copied.
+
+    Metadata and data values may be of any type, including ones without copy
+    support such as locks or read-only mapping views. Those are carried over by
+    reference, so a result never fails because one value is uncopyable.
+
+    Args:
+        value: The value to copy.
+
+    Returns:
+        A deep copy of the value, or the value itself when copying raises.
+    """
+    try:
+        return deepcopy(value)
+    except Exception:
+        return value
 
 
 def metadata_values_equal(value_a: Any, value_b: Any) -> bool:

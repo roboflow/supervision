@@ -2092,6 +2092,16 @@ class TestCanSeed:
 
         assert len(fused) == 0
 
+    def test_all_empty_fuse_copies_mutable_metadata_values(self) -> None:
+        """Changing a nested metadata value of the result leaves the input alone."""
+        empty = Detections.empty()
+        empty.metadata = {"camera": {"fx": 500}}
+
+        fused = Detections.fuse(empty)
+        fused.metadata["camera"]["fx"] = 1
+
+        assert empty.metadata["camera"]["fx"] == 500
+
     def test_all_empty_fuse_shares_metadata_values_only(self) -> None:
         """Metadata values that cannot be deep-copied are carried over by reference."""
         empty = Detections.empty()

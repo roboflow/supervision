@@ -19,6 +19,7 @@ from supervision.config import (
 )
 from supervision.detection._data import (
     as_array_unless_ragged,
+    copy_or_share,
     get_data_item,
     is_data_equal,
     is_metadata_equal,
@@ -2781,24 +2782,27 @@ class Detections:
             # fields of the first one into a plain `Detections`, as `merge` returns,
             # so legacy overrides still bind and subclass attributes are not copied.
             first = aligned[0]
-            xyxy, mask, confidence, class_id, tracker_id, data = deepcopy(
+            xyxy, mask, confidence, class_id, tracker_id = deepcopy(
                 (
                     first.xyxy,
                     first.mask,
                     first.confidence,
                     first.class_id,
                     first.tracker_id,
-                    first.data,
                 )
             )
+            # Values of unknown type are copied one by one, and shared when they
+            # cannot be copied, so one uncopyable value never fails the call.
             merged = Detections(
                 xyxy=xyxy,
                 mask=mask,
                 confidence=confidence,
                 class_id=class_id,
                 tracker_id=tracker_id,
-                data=data,
-                metadata=dict(first.metadata),
+                data={key: copy_or_share(value) for key, value in first.data.items()},
+                metadata={
+                    key: copy_or_share(value) for key, value in first.metadata.items()
+                },
             )
         result: Detections | tuple[Detections, list[list[int]]] = merged.with_fusion(
             threshold,
