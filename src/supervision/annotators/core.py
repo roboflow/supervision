@@ -2705,8 +2705,9 @@ class LabelAnnotator(_BaseLabelAnnotator):
 
         On a BGRA image the text is composited through a coverage buffer. `extent`,
         the scene x and y coordinates the glyphs span and the margin around them,
-        keeps that buffer to the part of the image they can touch. None means the
-        whole image.
+        keeps that buffer to the part of the image they can touch, and nothing is
+        drawn if that part lies outside the image. None means the whole image, as
+        does an extent too large for 32-bit coordinates.
 
         Example:
             ```pycon
@@ -2714,6 +2715,13 @@ class LabelAnnotator(_BaseLabelAnnotator):
             >>> LabelAnnotator()._draw_text_line("A", (1, 20), Color.RED, image, (0, 0))
             >>> bool(image.any())
             True
+            >>> bgra = np.zeros((32, 32, 4), dtype=np.uint8)
+            >>> extent = ((1, 12), (8, 20), 1)
+            >>> LabelAnnotator()._draw_text_line(
+            ...     "A", (1, 20), Color.RED, bgra, (0, 0), extent=extent
+            ... )
+            >>> bool(bgra[..., 3].any()), bool(bgra[22:, :, 3].any())
+            (True, False)
 
             ```
         """

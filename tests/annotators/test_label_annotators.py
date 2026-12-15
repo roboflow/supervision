@@ -2,7 +2,6 @@
 
 import importlib
 import sys
-import tracemalloc
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -22,7 +21,11 @@ from supervision.detection.core import Detections
 from supervision.detection.shapes.boxes import spread_out_boxes
 from supervision.draw.color import Color, ColorPalette
 from supervision.geometry.core import Position
-from tests.helpers import _create_detections, assert_image_mostly_same
+from tests.helpers import (
+    _create_detections,
+    assert_image_mostly_same,
+    peak_traced_bytes,
+)
 
 
 def _transparent_palette_scene(mode: str) -> Image.Image:
@@ -269,8 +272,8 @@ class TestBgraLabelText:
         def record(*args: Any, extent: Any) -> None:
             extents.append(extent)
 
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(annotator, "_draw_text_line", record)
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(annotator, "_draw_text_line", record)
             annotator.annotate(scene=scene, detections=detections, labels=[text])
 
         assert extents == [None]
@@ -282,12 +285,11 @@ class TestBgraLabelText:
         annotator = LabelAnnotator()
         annotator.annotate(scene=scene, detections=detections, labels=["person"])
 
-        tracemalloc.start()
-        try:
-            annotator.annotate(scene=scene, detections=detections, labels=["person"])
-            peak = tracemalloc.get_traced_memory()[1]
-        finally:
-            tracemalloc.stop()
+        _, peak = peak_traced_bytes(
+            lambda: annotator.annotate(
+                scene=scene, detections=detections, labels=["person"]
+            )
+        )
 
         assert scene[..., 3].any()
         assert peak < scene.shape[0] * scene.shape[1] / 4
