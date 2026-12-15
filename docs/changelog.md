@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `supervision.metrics.MeanAverageRecall` now preserves `float64` confidence differences when ranking predictions, so distinct scores no longer tie at the detection limit due to `float32` rounding.
+
 - **Annotators**: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. ([#3289](https://github.com/roboflow/supervision/pull/3289))
 
 - **Annotators**: Without OpenCV, `sv.MaskAnnotator` can blend sparse masks within their individual crops on large uint8 BGR regions. ([#3288](https://github.com/roboflow/supervision/pull/3288))
