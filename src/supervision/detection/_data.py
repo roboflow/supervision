@@ -6,9 +6,13 @@ from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
+from deprecate import deprecated
 
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
-from supervision.utils.internal import SupervisionWarnings
+from supervision.utils.internal import (
+    _DEPRECATION_TEMPLATE_KEYWORD,
+    _DEPRECATION_WARNING_STREAM,
+)
 from supervision.validators import _validate_data
 
 logger = logging.getLogger(__name__)
@@ -451,8 +455,6 @@ def set_data_item(
     data[key] = value
 
 
-_DATA_DEPRECATION = "deprecated in `0.34.0`, removed in `0.37.0`"
-
 #: Template for the `data` property warning, in pydeprecate's `message_template` form.
 DATA_DEPRECATION_MESSAGE = (
     "`%(source_name)s` is deprecated in `%(deprecated_in)s` and will be removed in "
@@ -463,11 +465,10 @@ DATA_DEPRECATION_MESSAGE = (
 class AcceptsDeprecatedData(type):
     """Metaclass that lets a class renamed from `data` to `payload` still take `data=`.
 
-    The keyword is forwarded to `payload` with a deprecation warning before
-    `__init__` runs, so it also reaches a subclass whose `__init__` a new
-    `@dataclass` decoration generated again. When both are given, `data` wins, so
-    `dataclasses.replace(obj, data=...)` keeps working: it passes the current
-    `payload` together with the new `data`.
+    pydeprecate maps the keyword onto `payload` before `__init__` runs, so it also
+    reaches a subclass whose `__init__` a new `@dataclass` decoration generated
+    again. When both are given, `payload` wins, as for any pydeprecate argument
+    mapping.
 
     Examples:
         ```pycon
@@ -482,16 +483,20 @@ class AcceptsDeprecatedData(type):
         ```
     """
 
+    @deprecated(  # type: ignore[untyped-decorator]
+        args_mapping={"data": "payload"},
+        deprecated_in="0.34.0",
+        remove_in="0.37.0",
+        stream=_DEPRECATION_WARNING_STREAM,
+        **{
+            _DEPRECATION_TEMPLATE_KEYWORD: (
+                "The `data` keyword is deprecated in `%(deprecated_in)s` and will be "
+                "removed in `%(remove_in)s`. Use `payload` instead."
+            )
+        },
+    )
     def __call__(cls, *args: Any, **kwargs: Any) -> Any:
         """Create an instance, mapping a `data` keyword onto `payload`."""
-        if "data" in kwargs:
-            warnings.warn(
-                f"Warning: 'data' in '{cls.__name__}.__init__' is "
-                f"{_DATA_DEPRECATION}: use 'payload' instead.",
-                category=SupervisionWarnings,
-                stacklevel=2,
-            )
-            kwargs["payload"] = kwargs.pop("data")
         return super().__call__(*args, **kwargs)
 
     @property

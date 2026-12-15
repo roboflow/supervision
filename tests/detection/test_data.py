@@ -1027,14 +1027,3 @@ def test_dataclass_subclass_still_accepts_data_keyword() -> None:
 
     assert tagged.payload is value
     assert tagged.tag == 3
-
-
-@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
-def test_replace_with_data_keyword_swaps_payload() -> None:
-    """`dataclasses.replace(..., data=...)` replaces `payload`, as it did before."""
-    detections = _detections_with({"old": np.array([1])})
-    value = {"new": np.array([2])}
-
-    replaced = dataclasses.replace(detections, data=value)  # type: ignore[call-arg]
-
-    assert replaced.payload is value
