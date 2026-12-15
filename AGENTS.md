@@ -45,7 +45,7 @@ src/supervision/
 
 - **`Detections` is the lingua franca** — every connector, tracker, and annotator speaks `Detections`. New connector = `@classmethod from_<framework>(cls, result) -> Detections`.
 - **Annotators are composable** — receive `scene` (BGR `np.ndarray`) + `detections`, return annotated copy.
-- **`data` dict extensibility** — per-detection metadata in `detections.data` as `np.ndarray` aligned with `xyxy`. Keys are constants from `config.py`.
+- **`data` dict extensibility** — per-detection metadata in `detections.data` as `np.ndarray` aligned with `xyxy`. Keys are constants from `config.py`. Key points use the `keypoints_*` keys: one row of `K` key points per box, present joints first and `""`-named padding last.
 - **Vectorized throughout** — NumPy arrays, no Python loops in hot paths. Never write `for det in detections`.
 - **Lazy-import heavy deps** — `torch`, `transformers`, `ultralytics` must be imported inside the function that needs them, never at module top level.
 
@@ -68,6 +68,8 @@ These supplement [CONTRIBUTING.md](.github/CONTRIBUTING.md) — covering gaps or
 **Keyword arguments in wrapped calls**: when formatting already spreads a call over several lines, prefer passing its arguments by keyword where the signature allows it, as long as that adds no lines.
 
 **Inline comments**: write code so the intent is clear from names, small helpers, and straightforward control flow. For non-trivial logic inside a function that still needs context, add concise inline comments explaining why the code exists, what invariant it protects, and how the tricky part works. Do not put comments before functions; use the function docstring instead. Do not comment obvious assignments, mechanical plumbing, lint-only changes, typing-only changes, or pure docs edits.
+
+**Complex conditions**: a boolean expression that spans several lines, nests an `and`/`or` group, or has four or more operands is never obvious. Follow [CONTRIBUTING.md §Readability](.github/CONTRIBUTING.md#readability): one comment above the statement for what the whole condition decides, and one comment above each operand group and each nested group for why it is there. Keep each comment to one line; a multi-line comment needs a reason one line cannot carry. An `if` three or more levels deep inside a function names its case in a comment. Simplify only without changing operand order or short-circuit evaluation, because operands often guard later ones and cheap checks run first for speed.
 
 **Naming**: follow [CONTRIBUTING.md §Naming](.github/CONTRIBUTING.md#naming). Drop only general-purpose words the module path already states; keep domain words and any name imported by another module explicit; never alias a module function inside a class; merge duplicate helpers.
 

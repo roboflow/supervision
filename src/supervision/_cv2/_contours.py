@@ -148,11 +148,11 @@ def _trace_borders(image: npt.NDArray[np.bool_]) -> list[np.ndarray]:
         for block_start in range(0, cols, 128):
             block_end = min(block_start + 128, cols)
             if not row_starts[block_start:block_end].any():
-                # Even without a start pixel, update `last_border` if any pixel in
-                # this block carries a border label from a previous trace.
+                # Even with no start pixel, a prior border label updates `last_border`.
                 seg = labels[row_offset + block_start + 1 : row_offset + block_end + 1]
                 if any(seg):
                     for lbl in reversed(seg):
+                        # Case: the rightmost label is the last border the scan crossed.
                         if lbl != 0:
                             last_border = abs(lbl)
                             break

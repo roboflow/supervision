@@ -19,6 +19,10 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Annotators**: `sv.LabelAnnotator` on BGRA scenes composites each text line in a buffer of the text's size instead of the scene's. Output is identical; BGR and gray scenes, mirrored and non-ASCII text, and text with coordinates outside the 32-bit range are drawn as before. With 10 short labels on a 4K BGRA frame, a call takes about 0.5 ms instead of 2.9 ms and no longer allocates about 8 MiB. ([#3306](https://github.com/roboflow/supervision/pull/3306))
 
+- **Detections**: `sv.Detections.with_nmm` can also select winning rows in one pass when detections carry boolean or compact masks, writing each group's mask union into its winning row. ([#3301](https://github.com/roboflow/supervision/pull/3301))
+
+- **Masks and key points**: New `sv.Detections.from_key_points` and `sv.KeyPoints.from_detections` convert between the two containers, so boxes, masks and key points can travel in one `sv.Detections`. Key points are stored in `data` as `keypoints_xy`, `keypoints_confidence`, `keypoints_class_id` and `keypoints_class_name`, the layout Roboflow Workflows uses, plus `keypoints_visible`. `from_detections` gives a pose with COCO names and ids all 17 key points. `sv.Detections.merge` needs the same number of key points per object in every input. Key point selection on `sv.KeyPoints` now also indexes an `(n, m)` `data["keypoints_class_name"]` entry by joint. ([#3305](https://github.com/roboflow/supervision/pull/3305))
+
 - **Annotators**: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. ([#3289](https://github.com/roboflow/supervision/pull/3289))
 
 - **Annotators**: Without OpenCV, `sv.MaskAnnotator` can blend sparse masks within their individual crops on large uint8 BGR regions. ([#3288](https://github.com/roboflow/supervision/pull/3288))

@@ -409,7 +409,9 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
 
         # An empty prediction, such as `Detections(xyxy=np.empty((0, 4)))`, misses
         # every target without needing class IDs of its own.
+        # Reject missing class IDs the matching reads; non-empty targets need them.
         if base_targets.class_id is None or (
+            # Predictions need them only when there are some.
             len(predictions) > 0 and predictions.class_id is None
         ):
             raise ValueError(
@@ -474,9 +476,13 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         prediction_confidence = np.asarray(predictions.confidence, dtype=np.float32)
 
         # Sort predictions and compute pairwise IoU once for all size buckets.
+        # Oriented targets without corners get zero IoU, so every prediction misses.
         if (
+            # Only oriented-box targets can exist without geometry.
             self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES
+            # Targets are non-empty here, yet none of them has corners.
             and len(base_target_contents) == 0
+            # The predictions do have corners.
             and len(prediction_contents) > 0
         ):
             # Oriented targets can have class IDs and areas but no corners. Keep

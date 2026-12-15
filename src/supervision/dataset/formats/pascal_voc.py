@@ -475,8 +475,12 @@ def detections_from_xml_obj(
     xyxy: list[list[float]] = []
     class_names: list[str] = []
     masks: list[npt.NDArray[np.bool_]] = []
-    with_masks = force_masks or any(
-        _with_poly_mask(obj) for obj in root.findall("object")
+    # Masks for every object when forced or any object has a polygon; else boxes only.
+    with_masks = (
+        # Forced for every file, so the object scan is skipped.
+        force_masks
+        # At least one object of this file carries a `<polygon>` element.
+        or any(_with_poly_mask(obj) for obj in root.findall("object"))
     )
     extended_classes = classes[:]
     for obj in root.findall("object"):

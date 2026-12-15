@@ -77,7 +77,10 @@ def filter_polygons_by_area(
     return [
         polygon
         for polygon, area in zip(polygons, areas)
+        # Keep a polygon whose area passes both bounds; an unset bound is open.
+        # Large enough: no minimum given, or the area reaches it.
         if (min_area is None or area >= min_area)
+        # Small enough: no maximum given, or the area stays within it.
         and (max_area is None or area <= max_area)
     ]
 
@@ -192,6 +195,7 @@ def _find_min_distance_indices(
             do not lie within ``[-2**53, 2**53]``, to avoid lossy float64
             conversion.
     """
+    # Integer coordinates take the exact path; any float input goes to `else`.
     if np.issubdtype(polygon1.dtype, np.integer) and np.issubdtype(
         polygon2.dtype, np.integer
     ):
@@ -214,7 +218,9 @@ def _find_min_distance_indices(
         p2 = np.asarray(p2_local, dtype=np.float64)
     else:
         for polygon in (polygon1, polygon2):
+            # An integer polygon beyond float64's exact range may silently round.
             if np.issubdtype(polygon.dtype, np.integer) and (
+                # A coordinate outside the exact range [-2**53, 2**53].
                 int(polygon.min()) < -(2**53) or int(polygon.max()) > 2**53
             ):
                 raise ValueError(
