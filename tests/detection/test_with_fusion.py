@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 import numpy as np
@@ -1170,6 +1171,33 @@ def _fusion_detections(
     return Detections(**fields)  # type: ignore[arg-type]
 
 
+class _LegacyDetections(Detections):
+    """Use the `with_fusion` signature from before `can_seed` was added."""
+
+    def with_fusion(  # type: ignore[override]
+        self,
+        threshold: float = 0.5,
+        class_agnostic: bool = False,
+        overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
+        overlap_on: OverlapOn | str | None = None,
+        num_models: int | None = None,
+        sources: npt.ArrayLike | None = None,
+        box_weights: FusionBoxWeights | str = FusionBoxWeights.CONFIDENCE,
+        source_weights: npt.ArrayLike | None = None,
+    ) -> Detections:
+        """Delegate using the previous positional argument layout."""
+        return super().with_fusion(
+            threshold,
+            class_agnostic,
+            overlap_metric,
+            overlap_on,
+            num_models,
+            sources,
+            box_weights,
+            source_weights,
+        )
+
+
 def _typed_empty(kind: str) -> Detections:
     """Empty detections of one geometry that carry every optional field."""
     detections = _fusion_detections(
@@ -1768,15 +1796,49 @@ class TestDetectionsFuse:
 
     @pytest.mark.parametrize("kind", ["plain", "box", "oriented", "mask"])
     def test_all_empty_inputs_keep_their_shared_schema(self, kind: str) -> None:
-        """Nothing to fuse is empty, but keeps the fields every input has."""
-        empty = Detections.empty() if kind == "plain" else _typed_empty(kind)
+        """Nothing to fuse is empty, but keeps the first input's shared fields."""
+        first = Detections.empty() if kind == "plain" else _typed_empty(kind)
+        second = deepcopy(first)
+        second.xyxy = second.xyxy.astype(np.float64)
+        second.confidence = np.asarray(second.confidence, dtype=np.float64)
 
-        result = Detections.fuse(empty, empty)
+        result = Detections.fuse(first, second)
 
         assert len(result) == 0
-        _assert_same_detections(result, empty)
-        assert (result.tracker_id is None) == (empty.tracker_id is None)
-        assert result.metadata == empty.metadata
+        _assert_same_detections(result, first)
+        assert result.xyxy.dtype == first.xyxy.dtype
+        assert result.confidence is not None
+        assert first.confidence is not None
+        assert result.confidence.dtype == first.confidence.dtype
+        assert getattr(result.tracker_id, "dtype", None) == getattr(
+            first.tracker_id, "dtype", None
+        )
+        assert result.metadata == first.metadata
+        assert not np.shares_memory(result.xyxy, first.xyxy)
+
+    def test_all_empty_inputs_take_the_first_mask_type(self) -> None:
+        """A dense empty mask first stays dense when a compact one follows."""
+        dense = _typed_empty("mask")
+        compact = deepcopy(dense)
+        compact.mask = CompactMask.from_dense(
+            np.zeros((0, 30, 30), dtype=bool), compact.xyxy, image_shape=(30, 30)
+        )
+
+        result = Detections.fuse(dense, compact)
+
+        assert isinstance(result.mask, np.ndarray)
+        assert result.mask.shape == (0, 30, 30)
+
+    def test_all_empty_inputs_keep_the_first_data_container(self) -> None:
+        """An empty list stays a list when an empty array follows."""
+        first = _typed_empty("box")
+        first.data["tags"] = []
+        second = _typed_empty("box")
+        second.data["tags"] = np.empty((0, 3), dtype=np.int32)
+
+        result = Detections.fuse(first, second)
+
+        assert result.data["tags"] == []
 
     def test_all_empty_inputs_drop_fields_one_input_lacks(self) -> None:
         """A key or field missing from one empty input is missing from the result."""
@@ -1978,42 +2040,24 @@ class TestCanSeed:
 
     def test_fuse_without_mask_supports_previous_override_signature(self) -> None:
         """An inherited fuse call binds to an override written before can_seed."""
-
-        class LegacyDetections(Detections):
-            """Use the with_fusion signature from before can_seed was added."""
-
-            def with_fusion(  # type: ignore[override]
-                self,
-                threshold: float = 0.5,
-                class_agnostic: bool = False,
-                overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
-                overlap_on: OverlapOn | str | None = None,
-                num_models: int | None = None,
-                sources: npt.ArrayLike | None = None,
-                box_weights: FusionBoxWeights | str = FusionBoxWeights.CONFIDENCE,
-                source_weights: npt.ArrayLike | None = None,
-            ) -> Detections:
-                """Delegate using the previous positional argument layout."""
-                return super().with_fusion(
-                    threshold,
-                    class_agnostic,
-                    overlap_metric,
-                    overlap_on,
-                    num_models,
-                    sources,
-                    box_weights,
-                    source_weights,
-                )
-
-        detections = LegacyDetections(
+        detections = _LegacyDetections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=float),
             confidence=np.array([0.75]),
             class_id=np.array([0]),
         )
 
-        fused = LegacyDetections.fuse(detections)
+        fused = _LegacyDetections.fuse(detections)
 
         np.testing.assert_array_equal(fused.confidence, [0.75])
+
+    def test_all_empty_fuse_supports_previous_override_signature(self) -> None:
+        """An empty inherited fuse call still binds to an override without groups."""
+        empty = _LegacyDetections.empty()
+
+        fused, groups = _LegacyDetections.fuse(empty, return_groups=True)
+
+        assert len(fused) == 0
+        assert groups == []
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
     def test_non_seeds_count_in_confidence_only_when_matched(self, kind: str) -> None:

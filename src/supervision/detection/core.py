@@ -3,7 +3,7 @@ from __future__ import annotations
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from copy import copy
+from copy import copy, deepcopy
 from dataclasses import dataclass, field
 from itertools import chain
 from typing import Any, Literal, cast, overload
@@ -2640,8 +2640,10 @@ class Detections:
         input has no mask, `tracker_id`, `class_id` or `confidence`, that field is
         dropped from all of them. Only `data` keys present in every nonempty input
         are kept. When every input is empty, the same rules apply to all inputs and
-        the result is empty, with the first input's dtypes, mask shape and layout.
-        Compatible list and array values are combined as arrays; ragged
+        the result is an empty, independent copy of the first input's fields, with
+        its dtypes, mask type and shape, `data` containers and corner layout; the
+        mask-mixing, list-combining and corner-layout rules in this paragraph then
+        do not apply. Compatible list and array values are combined as arrays; ragged
         lists remain lists. Oriented corners use the first nonempty input's layout.
         When dense and
         compact masks are mixed, the output uses compact masks without discarding
@@ -2751,7 +2753,7 @@ class Detections:
             for key, value in item.data.items():
                 if key not in shared_keys:
                     continue
-                if key in array_keys:
+                if nonempty and key in array_keys:
                     # Ragged lists must reach merge_data without forced conversion.
                     value = as_array_unless_ragged(value)
                 aligned_detections.data[key] = value
@@ -2772,9 +2774,21 @@ class Detections:
             options["can_seed"] = can_seed
         if return_groups:
             options["return_groups"] = True
-        # `merge` ignores empty inputs and would drop their fields; with no rows,
-        # the first aligned input already is the empty result.
-        merged = cls.merge(aligned) if nonempty else aligned[0]
+        if nonempty:
+            merged = cls.merge(aligned)
+        else:
+            # `merge` would drop the fields of empty inputs. Copy the first one into
+            # a plain `Detections`, as `merge` returns, so legacy overrides still bind.
+            first = deepcopy(aligned[0])
+            merged = Detections(
+                xyxy=first.xyxy,
+                mask=first.mask,
+                confidence=first.confidence,
+                class_id=first.class_id,
+                tracker_id=first.tracker_id,
+                data=first.data,
+                metadata=first.metadata,
+            )
         result: Detections | tuple[Detections, list[list[int]]] = merged.with_fusion(
             threshold,
             class_agnostic,
