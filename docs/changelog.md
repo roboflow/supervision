@@ -17,7 +17,21 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: Without OpenCV, video reading and writing no longer raise PyAV 19.1 deprecation warnings for stream width, height and pixel format. ([#3309](https://github.com/roboflow/supervision/pull/3309))
+
+- **Annotators**: `sv.HeatMapAnnotator` on BGRA scenes composites up to 32 rows at a time, and only the heated pixels where they are sparse, instead of the whole region around all heat. Output is identical. Scenes whose pixels share memory and array subclasses are composited in one pass, and BGR scenes are unchanged. With 10 heated spots spread over a 4K BGRA frame, a call takes about 24 ms instead of 167 ms and peak memory falls from about 353 MiB to 103 MiB. ([#3308](https://github.com/roboflow/supervision/pull/3308))
+
+- **Detections**: `sv.Detections.with_nmm` and `sv.mask_non_max_merge` can match compact masks against a decoded union of each group, reuse decoded crops between rounds and skip pairs whose crop boxes share too few pixels to reach the threshold. Merge groups are unchanged. ([#3300](https://github.com/roboflow/supervision/pull/3300))
+
+- **Annotators**: `sv.CropAnnotator` copies only the crops instead of the whole scene when the boxes have a total area of less than half of it. On 8-bit BGRA scenes, crops and other overlays that are fully opaque, such as `sv.IconAnnotator` icons, can be pasted without blending when the scene has a compatible pixel layout; array subclasses such as masked arrays, non-uint8 overlays and scenes with incompatible strides are still blended. Output is identical. With 10 boxes of 160×320 pixels spread over an opaque 4K BGRA frame, a call takes about 2.5 ms instead of 43 ms and peak memory falls from about 43 MiB to 4 MiB; on BGR the time is similar and memory falls from about 25 MiB to 3 MiB. Crops that together cover half the scene or more still copy the whole scene. ([#3307](https://github.com/roboflow/supervision/pull/3307))
+
+- **Annotators**: `sv.LabelAnnotator` on BGRA scenes composites each text line in a buffer of the text's size instead of the scene's. Output is identical; BGR and gray scenes, mirrored and non-ASCII text, and text with coordinates outside the 32-bit range are drawn as before. With 10 short labels on a 4K BGRA frame, a call takes about 0.5 ms instead of 2.9 ms and no longer allocates about 8 MiB. ([#3306](https://github.com/roboflow/supervision/pull/3306))
+
+- **Detections**: `sv.Detections.with_nmm` can also select winning rows in one pass when detections carry boolean or compact masks, writing each group's mask union into its winning row. ([#3301](https://github.com/roboflow/supervision/pull/3301))
+
 - **Masks and key points**: New `sv.Detections.from_key_points` and `sv.KeyPoints.from_detections` convert between the two containers, so boxes, masks and key points can travel in one `sv.Detections`. Key points are stored in `data` as `keypoints_xy`, `keypoints_confidence`, `keypoints_class_id` and `keypoints_class_name`, the layout Roboflow Workflows uses, plus `keypoints_visible`. `from_detections` gives a pose with COCO names and ids all 17 key points. `sv.Detections.merge` needs the same number of key points per object in every input. Key point selection on `sv.KeyPoints` now also indexes an `(n, m)` `data["keypoints_class_name"]` entry by joint. ([#3305](https://github.com/roboflow/supervision/pull/3305))
+
+- **Datasets and metrics**: Merging YOLO detection or pose datasets with the same mapping from consecutive IDs to unique class names now preserves class assignments when exporting only labels or only `data.yaml`. ([#3312](https://github.com/roboflow/supervision/pull/3312))
 
 - **Annotators**: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. ([#3289](https://github.com/roboflow/supervision/pull/3289))
 
@@ -72,6 +86,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 - **Detections**: `sv.polygon_to_mask`, `sv.Detections.from_inference` and `sv.Detections.from_sam3` now clip polygon coordinates to the signed 32-bit range. Previously a coordinate beyond it could give a wrong mask, or raise `OverflowError` in `from_sam3`. Non-finite vertices in `sv.polygon_to_mask` are deprecated in `0.34.0` and will raise `ValueError` in `0.37.0`. ([#3228](https://github.com/roboflow/supervision/pull/3228))
 
 - **Detections**: Starting in `0.34.0`, `CompactMask` warns when a boolean row mask of the wrong length still selects rows, and will raise `IndexError` in `0.37.0`. Indexing `Detections` or `CompactMask` with a Python boolean, or `KeyPoints` rows with a boolean scalar or zero-dimensional boolean array, is deprecated in `0.34.0` and will raise `TypeError` in `0.37.0`. Use integer row indices or a one-dimensional mask with one boolean per row. ([#3221](https://github.com/roboflow/supervision/pull/3221))
+
+- **Detections**: `sv.InferenceSlicer` raises `ValueError` when it is built with an `iou_threshold` outside the closed range from `0` to `1`, for every `overlap_filter`. Before, such a value raised only in the overlap filter after the callback had run on every slice, and was accepted silently with `keep_all` or when no slice had detections. ([#3311](https://github.com/roboflow/supervision/pull/3311))
 
 ## Releases
 

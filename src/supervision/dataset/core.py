@@ -256,16 +256,14 @@ def _yolo_source_mapping(
     data_after: dict[str, Any],
     classes: list[str],
     path: str,
-) -> tuple[tuple[str, ...], tuple[int, ...]] | None:
-    """Retain a nonstandard source mapping only when the YAML stayed consistent."""
+) -> tuple[tuple[str, ...], tuple[int, ...]]:
+    """Remember even consecutive source IDs because merging sorts class names."""
     if data_before.get("names") != data_after.get("names"):
         raise ValueError(f"YOLO class names changed while reading '{path}'.")
     names = _extract_class_names_from_data(data_after, path)
     if names != classes:
         raise ValueError(f"YOLO class names changed while reading '{path}'.")
     class_ids = _extract_class_ids_from_data(data_after)
-    if class_ids == list(range(len(classes))):
-        return None
     return tuple(classes), tuple(class_ids)
 
 
@@ -279,6 +277,8 @@ def _prepare_yolo_export(
     if mapping is None:
         return dataset
     names, source_ids = mapping
+    if source_ids == tuple(range(len(names))):
+        return dataset
     if tuple(dataset.classes) != names:
         raise ValueError("YOLO classes changed; export a new data.yaml.")
     for source_path in dataset._yolo_source_paths:
@@ -348,11 +348,19 @@ def _inherit_yolo_mapping(
     if any(dataset._yolo_mapping_ambiguous for dataset in datasets):
         merged._yolo_mapping_ambiguous = True
         return
-    if all(dataset._yolo_source_mapping is None for dataset in datasets):
+    sources = [
+        dataset._yolo_source_mapping
+        for dataset in datasets
+        if dataset._yolo_source_mapping is not None
+    ]
+    if not sources:
         return
     mapping = _shared_yolo_mapping(merged.classes, datasets)
     if mapping is None:
-        merged._yolo_mapping_ambiguous = True
+        merged._yolo_mapping_ambiguous = any(
+            sorted(source_ids) != list(range(len(source_ids)))
+            for _, source_ids in sources
+        )
         return
     merged._yolo_source_mapping = mapping
     merged._yolo_source_paths = tuple(
@@ -435,6 +443,8 @@ def _save_source_yolo_yaml(
     # A merged mapping follows merged class order; write the source id order.
     source_names = dict(sorted(zip(source_ids, names)))
     data: dict[str, Any] = {"nc": len(names), "names": source_names}
+    if list(source_names) == list(range(len(names))):
+        data["names"] = list(source_names.values())
     if isinstance(dataset, KeyPointsDataset):
         data["kpt_shape"] = [dataset.keypoint_count, dataset.value_dim]
         if dataset.flip_idx is not None:
@@ -1134,11 +1144,10 @@ class DetectionDataset(BaseDataset):
             data_yaml_path: The path where the data.yaml
                 file should be saved.
                 If not provided, the file will not be saved. For a dataset loaded
-                from YOLO with non-contiguous class IDs, annotation-only export
-                keeps those IDs for use with the source YAML; YAML-only export
-                keeps the source IDs for existing labels. When both are written,
-                IDs are normalized. If class names have changed or merged source
-                mappings disagree, export both annotations and a new YAML.
+                from YOLO, writing only annotations or only YAML preserves sparse
+                source IDs. A merge also preserves shared IDs when class names
+                are unique. Writing both normalizes IDs. If names changed, repeat
+                in the source, or mappings differ, export both files together.
             min_image_area_percentage: Minimum area of each mask contour, relative
                 to the mask's height times width. This limit is skipped when the
                 mask yields just one valid contour.
@@ -1238,7 +1247,7 @@ class DetectionDataset(BaseDataset):
                 merge_segments=merge_segments,
             )
         if data_yaml_path is not None:
-            if annotations_directory_path is None and self._yolo_source_mapping:
+            if export_dataset._yolo_export_class_ids is not None:
                 _save_source_yolo_yaml(self, data_yaml_path)
             else:
                 save_data_yaml(data_yaml_path=data_yaml_path, classes=self.classes)
@@ -2238,9 +2247,10 @@ class KeyPointsDataset(BaseDataset):
             annotations_directory_path: Directory for the ``.txt`` labels;
                 skipped when ``None``.
             data_yaml_path: Path for the data.yaml file; skipped when ``None``.
-                Annotation-only and YAML-only exports retain sparse source IDs;
-                writing both normalizes them. If class names changed or merged
-                mappings differ, export both annotations and a new YAML.
+                Annotation-only and YAML-only exports retain sparse source IDs.
+                A merge also preserves shared IDs when class names are unique.
+                Writing both normalizes IDs. If names changed, repeat in the
+                source, or mappings differ, export both files together.
             show_progress: If ``True``, display a progress bar while saving.
 
         Raises:
@@ -2262,6 +2272,8 @@ class KeyPointsDataset(BaseDataset):
                 non-empty annotation carries non-finite box coordinates or visibility.
             ValueError: Before any file is written, if labels are requested and a
                 non-empty annotation carries a negative visibility value.
+            ValueError: If a partial export cannot reuse the source class mapping,
+                for example because it changed after a merge reordered classes.
 
         Examples:
             ```pycon
@@ -2330,7 +2342,7 @@ class KeyPointsDataset(BaseDataset):
                 show_progress=show_progress,
             )
         if data_yaml_path is not None:
-            if annotations_directory_path is None and self._yolo_source_mapping:
+            if export_dataset._yolo_export_class_ids is not None:
                 _save_source_yolo_yaml(self, data_yaml_path)
             else:
                 save_pose_data_yaml(

@@ -264,6 +264,78 @@ def _composite_masked_over_bgra(
     )[:, 0]
 
 
+#: Rows composited at a time by
+#: :func:`~supervision.image.ops._composite_bands_over_bgra`, few enough to keep its
+#: float temporaries small and in cache.
+_COMPOSITE_BAND_ROWS = 32
+
+
+def _composite_bands_over_bgra(
+    scene: npt.NDArray[np.uint8],
+    overlay: npt.NDArray[np.uint8],
+    mask: npt.NDArray[np.bool_],
+    alpha: npt.NDArray[np.floating[Any]],
+) -> None:
+    """Composite `overlay` in place where `mask` is set, a band of rows at a time.
+
+    Bands keep the float temporaries small however large the scene is. In each band
+    only the columns between the first and last masked pixel are composited, or just
+    the masked pixels when they cover less than
+    :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of that part. Other
+    pixels are never written. Array subclasses and scenes whose pixels share memory
+    are composited in one go, so every pixel is read before any is written, and so is
+    any scene at a `float64` alpha.
+
+    Args:
+        scene: BGRA region of shape `(H, W, 4)`, modified in place.
+        overlay: BGR pixels of shape `(H, W, 3)`.
+        mask: Pixels to composite, a plain boolean array of shape `(H, W)`.
+        alpha: Opacity of `overlay` where `mask` is set, of shape `(1, 1, 1)`.
+
+    Example:
+        ```pycon
+        >>> scene = np.full((1, 3, 4), 200, dtype=np.uint8)
+        >>> overlay = np.zeros((1, 3, 3), dtype=np.uint8)
+        >>> mask = np.array([[True, False, False]])
+        >>> alpha = _opacity_alpha((1, 1), 0.5)
+        >>> _composite_bands_over_bgra(scene, overlay, mask, alpha)
+        >>> scene[0].tolist()
+        [[88, 88, 88, 228], [200, 200, 200, 200], [200, 200, 200, 200]]
+
+        ```
+    """
+    masked_rows = np.flatnonzero(mask.any(axis=1))
+    if masked_rows.size == 0:
+        return
+    first, stop = int(masked_rows[0]), int(masked_rows[-1]) + 1
+    # Pixels that share memory are all read before any is written. OpenCV rounds
+    # float64 ties differently for a lone pixel, so float64 alpha is not split either.
+    is_plain = alpha.dtype == np.float32 and _composites_pixel_by_pixel(scene, 1.0)
+    band_rows = _COMPOSITE_BAND_ROWS if is_plain else stop - first
+    for start in range(first, stop, band_rows):
+        rows = slice(start, min(start + band_rows, stop))
+        columns = np.flatnonzero(mask[rows].any(axis=0))
+        if columns.size == 0:
+            continue
+        band = (rows, slice(int(columns[0]), int(columns[-1]) + 1))
+        band_scene, band_overlay, band_mask = scene[band], overlay[band], mask[band]
+        is_sparse = (
+            np.count_nonzero(band_mask) < _MASKED_COMPOSITE_COVERAGE * band_mask.size
+        )
+        if is_sparse or not is_plain:
+            # The pixels form an (N, 1) image.
+            pixels = np.nonzero(band_mask) if is_sparse else band_mask
+            band_scene[pixels] = _composite_over_bgra(
+                band_scene[pixels][:, None], band_overlay[pixels][:, None], alpha
+            )[:, 0]
+        else:
+            composited = _composite_over_bgra(band_scene, band_overlay, alpha)
+            if band_mask.all():
+                band_scene[...] = composited
+            else:
+                np.copyto(band_scene, composited, where=band_mask[..., None])
+
+
 def _composite_coverage_over_bgra(
     scene: npt.NDArray[np.uint8],
     colors: npt.NDArray[np.uint8] | npt.NDArray[np.float32] | tuple[int, int, int],
@@ -904,6 +976,22 @@ def _overlay_image(
     if _is_bgra(overlay_crop):
         alpha = overlay_crop[:, :, 3]
         overlay_crop = overlay_crop[:, :, :3]
+    # Copy only when the opaque overlay gives the same result as compositing.
+    if (
+        # A plain uint8 overlay preserves the values copied into the scene.
+        alpha is not None
+        and type(overlay) is np.ndarray
+        and overlay_crop.dtype == np.uint8
+        # The BGRA scene must have independent pixels for direct assignment.
+        and roi.dtype == np.uint8
+        and _is_bgra(roi)
+        and _composites_pixel_by_pixel(roi, 1.0)
+        # Any translucent pixel still needs blending.
+        and (alpha == 255).all()
+    ):
+        # An opaque overlay replaces the scene, so there is nothing to blend.
+        roi[...] = overlay[crop_y_min:crop_y_max, crop_x_min:crop_x_max]
+        return image
     if _is_bgra(roi) and alpha is not None:
         alpha_f32 = alpha.astype(np.float32)[..., None] / 255.0
         image[y_min:y_max, x_min:x_max] = _composite_over_bgra(
