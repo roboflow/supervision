@@ -30,13 +30,11 @@ import numpy.typing as npt
 
 from supervision.detection.shapes._typing import _is_bool_list, _is_scalar_row_index
 
-# _base48_decode and _delta_decode are private to the COCO RLE codec. They
-# live in converters.py and are shared by public conversion helpers here and
-# in that module.
+# The COCO RLE codec helpers are private. They live in converters.py and are
+# shared by public conversion helpers here and in that module.
 from supervision.detection.shapes.converters import (
-    _base48_decode,
     _base48_encode,
-    _delta_decode,
+    _compressed_rle_to_counts,
     _delta_encode,
     _mask_to_rle_counts,
     _require_whole_rle_counts,
@@ -732,116 +730,6 @@ def _rle_split_cols(
     return per_col
 
 
-def _rle_join_cols(
-    scaled_cols: list[list[int]],
-    new_total: int,
-) -> npt.NDArray[np.int32]:
-    """Concatenate per-column run lists into a flat RLE, merging junctions.
-
-    Each column run list starts with a ``False``-run count. Two junction types
-    can be merged across column boundaries:
-
-    * ``False``/``False``: the trailing False run merges with the leading False
-      run of the next column (leading count may be zero).
-    * ``True``/``True``: when the accumulated output ends on a True run and the
-      next column's leading False count is zero (column starts with True), the
-      two True runs are merged to avoid inserting a zero-length False run.
-
-    Args:
-        scaled_cols: List of per-column run lists, each starting with a
-            ``False``-run count.
-        new_total: Total pixel count of the output (fallback for empty input).
-
-    Returns:
-        Flat int32 RLE array starting with a ``False``-run count.
-
-    Examples:
-        ```pycon
-        >>> import numpy as np
-        >>> from supervision.detection.shapes.compact_mask import _rle_join_cols
-        >>> cols = [[1, 2], [1, 2]]  # each col: F=1, T=2
-        >>> _rle_join_cols(cols, 6).tolist()
-        [1, 2, 1, 2]
-
-        ```
-    """
-    output_runs: list[int] = []
-    for col_runs in scaled_cols:
-        if not output_runs:
-            output_runs.extend(col_runs)
-        else:
-            last_is_true = (len(output_runs) - 1) % 2 == 1
-            # col_runs always starts with a False count → first_is_true=False
-            if not last_is_true:  # last == False == first → merge
-                output_runs[-1] += col_runs[0]
-                output_runs.extend(col_runs[1:])
-            elif col_runs[0] == 0 and len(col_runs) > 1:
-                # last run = True; column also starts True (leading False = 0)
-                # → merge to avoid a zero-length False run at the junction.
-                output_runs[-1] += col_runs[1]
-                output_runs.extend(col_runs[2:])
-            else:
-                output_runs.extend(col_runs)
-
-    return np.array(output_runs if output_runs else [new_total], dtype=np.int32)
-
-
-def _rle_trim_col_runs(col_runs: Sequence[int], y1: int, y2: int) -> list[int]:
-    """Restrict one full-height column RLE to inclusive rows ``[y1, y2]``.
-
-    Args:
-        col_runs: Run lengths for one full-height column, starting with a
-            ``False`` run.
-        y1: Inclusive top row of the crop.
-        y2: Inclusive bottom row of the crop.
-
-    Returns:
-        Run lengths for the cropped column, also starting with a ``False`` run.
-
-    Examples:
-        ```pycon
-        >>> from supervision.detection.shapes.compact_mask import _rle_trim_col_runs
-        >>> # Full column F=2, T=2, F=2 (height 6); crop to rows 1..4 inclusive
-        >>> # yields rows [F, T, T, F] → F=1, T=2, F=1.
-        >>> _rle_trim_col_runs([2, 2, 2], y1=1, y2=4)
-        [1, 2, 1]
-
-        ```
-    """
-    target_height = y2 - y1 + 1
-    # Sum invariant: returned list sums to target_height.  Correctness depends
-    # on the caller (from_coco_rle) having already validated that counts sum
-    # equals img_h * img_w; no re-validation here.
-    collected: list[tuple[bool, int]] = []
-    row = 0
-    for run_idx, run_len in enumerate(col_runs):
-        is_true = run_idx % 2 == 1
-        start = row
-        end = row + int(run_len)
-        row = end
-
-        crop_start = max(start, y1)
-        crop_end = min(end, y2 + 1)
-        if crop_end > crop_start:
-            collected.append((is_true, crop_end - crop_start))
-        if row > y2:
-            break
-
-    if not collected:
-        return [target_height]
-
-    result: list[int] = []
-    if collected[0][0]:
-        result.append(0)
-    for is_true, length in collected:
-        last_is_true = bool(result) and (len(result) - 1) % 2 == 1
-        if result and last_is_true == is_true:
-            result[-1] += length
-        else:
-            result.append(length)
-    return result
-
-
 def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
     """Decode COCO RLE counts into absolute F-order run lengths.
 
@@ -869,8 +757,7 @@ def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
         if isinstance(counts, bytes):
             counts = counts.decode("utf-8")
         if isinstance(counts, str):
-            decoded_counts = _delta_decode(_base48_decode(counts))
-            counts_arr = np.array(decoded_counts, dtype=np.int32)
+            counts_arr = _compressed_rle_to_counts(counts)
         else:
             # Validate floats before an integer cast can truncate them.
             _require_whole_rle_counts(counts)
@@ -905,10 +792,6 @@ _PARALLEL_THRESHOLD: int = 8
 # Hard ceiling on each image dimension accepted by from_coco_rle, guarding
 # against crafted payloads that allocate O(H x W) column lists.
 _MAX_IMAGE_DIMENSION: int = 32768
-# Images at or below this pixel count use a fully-vectorised numpy dense-decode
-# path inside from_coco_rle instead of the pure-Python column-split loop.
-# Crossover measured at ~8-16 K px (128x128); threshold set at 128x128 = 16 384.
-_SMALL_IMAGE_DENSE_THRESHOLD: int = 128 * 128
 #: Foreground intervals one block of a run-space resize expands at once. Each
 #: interval holds about ten int64 temporaries, so a block stays near 5 MiB beside
 #: the int32 output, however fragmented the resized mask is.
@@ -1230,36 +1113,17 @@ def _crop_coco_rle_counts(
     crop_h = y2c - y1c + 1
     crop_w = x2c - x1c + 1
 
-    if img_h * img_w <= _SMALL_IMAGE_DENSE_THRESHOLD:
-        # Small image: vectorised numpy decode avoids the O(img_w)-column
-        # Python loop. Decode RLE to flat F-order bool, extract crop, and
-        # re-encode directly.
-        ends = np.cumsum(counts, dtype=np.int64)
-        starts = ends - counts.astype(np.int64)
-        # Mark True runs (odd-indexed) via difference-array decode (O(R)).
-        true_starts = starts[1::2]
-        true_ends = ends[1::2]
-        if true_starts.size > 0:
-            indicator = np.zeros(img_h * img_w + 1, dtype=np.int32)
-            np.add.at(indicator, true_starts, 1)
-            np.add.at(indicator, true_ends, -1)
-            # cumsum in int32 avoids int8 overflow; cast to uint8 (0/1).
-            flat = np.cumsum(indicator[:-1], dtype=np.int32).astype(np.uint8)
-        else:
-            flat = np.zeros(img_h * img_w, dtype=np.uint8)
-        # Extract crop: reshape to (img_w, img_h) F-order view, slice.
-        flat_crop = flat.reshape(img_w, img_h)[x1c : x2c + 1, y1c : y2c + 1].ravel()
-        # RLE-encode the flat crop: find value-change positions.
-        change_pos = np.where(np.diff(flat_crop.view(np.int8)))[0] + 1
-        boundaries = np.concatenate([[0], change_pos, [len(flat_crop)]])
-        run_lens = np.diff(boundaries)
-        if flat_crop[0]:
-            run_lens = np.concatenate([[0], run_lens])
-        crop_rle_arr = run_lens.astype(np.int32)
-    else:
-        cols = _rle_split_cols(counts, img_h, img_w, x_start=x1c, x_stop=x2c)
-        selected_columns = [_rle_trim_col_runs(col, y1c, y2c) for col in cols]
-        crop_rle_arr = _rle_join_cols(selected_columns, crop_h * crop_w)
+    # Clip the foreground column intervals to the box, then number their pixels
+    # in the F-order of the crop.
+    intervals = _rle_to_column_intervals(counts, img_h, np.zeros(2, dtype=np.int32))
+    columns = intervals[:, 0]
+    row_starts = np.maximum(intervals[:, 1], y1c)
+    row_stops = np.minimum(intervals[:, 2], y2c + 1)
+    inside = (columns >= x1c) & (columns <= x2c) & (row_stops > row_starts)
+    origins = (columns[inside] - x1c) * crop_h - y1c
+    crop_rle_arr = _intervals_to_rle_counts(
+        origins + row_starts[inside], origins + row_stops[inside], crop_h * crop_w
+    )
 
     return crop_rle_arr, (crop_h, crop_w), (x1c, y1c)
 

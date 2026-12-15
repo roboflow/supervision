@@ -19,6 +19,7 @@ from supervision.config import (
     XYXY_DATA_FIELD,
 )
 from supervision.detection._data import (
+    array_equal_or_none,
     as_array_unless_ragged,
     copy_or_share,
     get_data_item,
@@ -27,6 +28,8 @@ from supervision.detection._data import (
     merge_data,
     merge_metadata,
     merge_metadata_lenient,
+    set_data_item,
+    stack_optional,
 )
 from supervision.detection._keypoints import _keypoint_boxes, _pack_keypoints
 from supervision.detection.inference.adapters import (
@@ -126,7 +129,6 @@ from supervision.utils.internal import (
     warn_deprecated,
 )
 from supervision.validators import (
-    _validate_data,
     _validate_detections_fields,
     _validate_resolution,
 )
@@ -325,14 +327,6 @@ class Detections:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Detections):
             return NotImplemented
-
-        def array_equal_or_none(
-            a: npt.NDArray[np.generic] | None,
-            b: npt.NDArray[np.generic] | None,
-        ) -> bool:
-            if a is None or b is None:
-                return a is b
-            return bool(np.array_equal(a, b))
 
         def mask_equal(
             a: npt.NDArray[np.generic] | CompactMask | None,
@@ -2645,12 +2639,7 @@ class Detections:
             return CompactMask.merge(compact_list)
 
         def stack_or_none(name: str) -> npt.NDArray[np.generic] | None:
-            values = [getattr(d, name) for d in detections_list]
-            if all(v is None for v in values):
-                return None
-            if any(v is None for v in values):
-                raise ValueError(f"All or none of the '{name}' fields must be None")
-            return cast(npt.NDArray[np.generic], np.hstack(values))
+            return stack_optional([getattr(d, name) for d in detections_list], name)
 
         mask = cast(npt.NDArray[np.bool_] | CompactMask | None, stack_mask_or_none())
         confidence = cast(npt.NDArray[np.floating] | None, stack_or_none("confidence"))
@@ -3323,16 +3312,7 @@ class Detections:
             ValueError: If `value` has a length or shape incompatible with
                 the detection count.
         """
-        if not isinstance(value, (np.ndarray, list)):
-            raise TypeError("Value must be a np.ndarray or a list")
-
-        if isinstance(value, list):
-            # Keep a list of items with different shapes, such as polygons with
-            # different vertex counts, as the constructor does.
-            value = as_array_unless_ragged(value)
-
-        _validate_data({key: value}, len(self))
-        self.data[key] = value
+        set_data_item(self.data, key, value, len(self))
 
     @property
     def area(self) -> npt.NDArray[np.generic]:
