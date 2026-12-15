@@ -135,8 +135,11 @@ def process_transformers_v5_segmentation_result(
     """
     if segmentation_result.__class__.__name__ == "Tensor":
         semantic_map = segmentation_result
+    # A semantic result dict: its `segmentation` map is processed like a bare tensor.
     elif (
+        # Instance and panoptic results carry `segments_info`; this one does not.
         "segments_info" not in segmentation_result
+        # Semantic results carry a scores entry next to the map.
         and "segmentation_scores" in segmentation_result
     ):
         semantic_map = segmentation_result["segmentation"]

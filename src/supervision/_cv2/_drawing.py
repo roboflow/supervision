@@ -323,25 +323,31 @@ def _clip_line_endpoints(
     if (code_1 & code_2) == 0 and (code_1 | code_2) != 0:
         if code_1 & 12:
             edge = 0 if code_1 < 8 else bottom
+            # Case: the segment has height; a flat one would divide by zero.
             if y2 != y1:
                 x1 += _trunc_div((edge - y1) * (x2 - x1), y2 - y1)
             y1 = edge
             code_1 = (x1 < 0) + (x1 > right) * 2
         if code_2 & 12:
             edge = 0 if code_2 < 8 else bottom
+            # Case: the segment has height; a flat one would divide by zero.
             if y2 != y1:
                 x2 += _trunc_div((edge - y2) * (x2 - x1), y2 - y1)
             y2 = edge
             code_2 = (x2 < 0) + (x2 > right) * 2
         if (code_1 & code_2) == 0 and (code_1 | code_2) != 0:
+            # Case: endpoint 1 is still beyond the left or right edge after the cut.
             if code_1:
                 edge = 0 if code_1 == 1 else right
+                # Case: the segment has width; a vertical one would divide by zero.
                 if x2 != x1:
                     y1 += _trunc_div((edge - x1) * (y2 - y1), x2 - x1)
                 x1 = edge
                 code_1 = 0
+            # Case: endpoint 2 is still beyond the left or right edge after the cut.
             if code_2:
                 edge = 0 if code_2 == 1 else right
+                # Case: the segment has width; a vertical one would divide by zero.
                 if x2 != x1:
                     y2 += _trunc_div((edge - x2) * (y2 - y1), x2 - x1)
                 x2 = edge
@@ -655,9 +661,12 @@ def _fill_ellipse_arc_mask(
 
         edge_first_x, edge_first_y = previous_x << _XY_SHIFT, previous_y
         edge_second_x, edge_second_y = current_x << _XY_SHIFT, current_y
+        # An edge leaving the canvas takes its slope from the `clipLine` endpoints.
         if not (
+            # Both endpoints lie within the canvas width, so no left or right cut.
             0 <= previous_x < width
             and 0 <= current_x < width
+            # Both endpoints lie within the canvas height, so no top or bottom cut.
             and 0 <= previous_y < height
             and 0 <= current_y < height
         ):
@@ -665,6 +674,7 @@ def _fill_ellipse_arc_mask(
                 width, height, first, second
             )
             if inside:
+                # Case: the clipped part still spans two rows, so it sets the slope.
                 if clipped_first[1] != clipped_second[1]:
                     edge_first_y, edge_second_y = clipped_first[1], clipped_second[1]
                 edge_first_x = clipped_first[0] << _XY_SHIFT
@@ -825,11 +835,13 @@ def _clip_line(
             y2 = edge
             c2 = (x2 < 0) + (x2 > right) * 2
         if (c1 & c2) == 0 and (c1 | c2) != 0:
+            # Case: endpoint 1 is still beyond the left or right edge after the cut.
             if c1:
                 edge = 0 if c1 == 1 else right
                 y1 += int(float(edge - x1) * (y2 - y1) / (x2 - x1))
                 x1 = edge
                 c1 = 0
+            # Case: endpoint 2 is still beyond the left or right edge after the cut.
             if c2:
                 edge = 0 if c2 == 1 else right
                 y2 += int(float(edge - x2) * (y2 - y1) / (x2 - x1))
@@ -911,6 +923,7 @@ def _fill_convex_fixed_point(
     top_index = ys.index(min(ys))
     x_min, x_max = (min(xs) + _XY_HALF) >> _XY_SHIFT, (max(xs) + _XY_HALF) >> _XY_SHIFT
     y_min, y_max = (min(ys) + _XY_HALF) >> _XY_SHIFT, (max(ys) + _XY_HALF) >> _XY_SHIFT
+    # Nothing to fill: under three vertices (outline drawn) or box wholly off-canvas.
     if count < 3 or x_max < 0 or y_max < 0 or x_min >= width or y_min >= height:
         return
     y_max = min(y_max, height - 1)
@@ -1430,9 +1443,12 @@ def _circle(
         raise ValueError("Circle radius must be non-negative")
     height, width = img.shape[:2]
     center_x, center_y = _point(center)
+    # Nothing to draw: the circle's bounding square lies wholly off one canvas side.
     if (
+        # Wholly past the left or right side, so no column of it is on the canvas.
         center_x + radius < 0
         or center_x - radius >= width
+        # Wholly above or below, so no row of it is on the canvas.
         or center_y + radius < 0
         or center_y - radius >= height
     ):
@@ -1687,17 +1703,23 @@ def _polylines(
         # Keep the original clipping window for edges extending off the canvas.
         # Small or busy outlines cost less to paint with one shared mask.
         area = (x_stop - x_start) * (y_stop - y_start)
+        # Fast path: paint a small tile per segment, subject to the cost check below.
         if (
+            # A large window, because a small one is cheaper with one shared mask.
             area >= 256**2
             # Bound accumulated fixed-point scanline rounding to less than
             # one pixel of horizontal drift inside the segment margin.
             and max(height, width) <= _XY_ONE // 2
+            # Few vertices, because a busy outline is cheaper with one shared mask.
             and len(all_points) <= 64
+            # An exact ndarray: masked-array subclasses keep the shared-mask path.
             and type(img) is np.ndarray
+            # A contiguous 3-channel uint8 frame, the layout the tile copy assumes.
             and img.ndim == 3
             and img.shape[2] == 3
             and img.dtype == np.uint8
             and img.flags.c_contiguous
+            # Every vertex is on the canvas; edges off it keep the original clipping.
             and min(xs) >= 0
             and max(xs) < width
             and min(ys) >= 0
@@ -1711,6 +1733,7 @@ def _polylines(
                 (abs(x1 - x2) + pad) * (abs(y1 - y2) + pad)
                 for (x1, y1), (x2, y2), _ in edges
             )
+            # Case: tiles cover under half the window, so they beat the shared mask.
             if cost * 2 < area:
                 value = _color_for_image(img, color)
                 for (x1, y1), (x2, y2), caps in edges:

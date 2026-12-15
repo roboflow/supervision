@@ -70,13 +70,17 @@ def _direct_cv2_imports(root: Path, excluded: set[Path] | None = None) -> list[s
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
+            # An `import cv2` statement; it may list other modules in the same line.
             is_direct_import = isinstance(node, ast.Import) and any(
                 alias.name == "cv2" for alias in node.names
             )
+            # A `from cv2 import ...`; `from cv2.x import ...` has another module name.
             is_direct_from_import = (
                 isinstance(node, ast.ImportFrom) and node.module == "cv2"
             )
+            # Record an import node only when it is one of the two direct forms.
             if isinstance(node, (ast.Import, ast.ImportFrom)) and (
+                # Either direct form; a `cv2.x` submodule import does not count.
                 is_direct_import or is_direct_from_import
             ):
                 relative_path = path.relative_to(PROJECT_ROOT).as_posix()

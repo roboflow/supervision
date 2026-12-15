@@ -353,6 +353,7 @@ def test_run_callback_out_of_bounds_warning_count(
         warnings.simplefilter("always")
         slicer(image)
 
+    # Keep only Supervision's out-of-bounds warnings; `always` also records others.
     out_of_bounds_warnings = [
         w
         for w in recorded_warnings
@@ -452,6 +453,7 @@ def test_run_callback_does_not_rewarn_on_second_call() -> None:
         slicer(image)  # first call — warning fires
         slicer(image)  # second call — must not re-warn
 
+    # Keep only Supervision's out-of-bounds warnings; `always` also records others.
     out_of_bounds_warnings = [
         w
         for w in recorded_warnings
@@ -1413,6 +1415,7 @@ class TestInferenceSlicerMetadata:
             else:
                 detections = slicer(image)
 
+        # Keep only the dropped-metadata-key warnings; `always` also records others.
         dropped_warnings = [
             w
             for w in recorded_warnings
@@ -1462,6 +1465,7 @@ class TestInferenceSlicerMetadata:
             warnings.simplefilter("always")
             detections = slicer(image)
 
+        # Keep only the dropped-metadata-key warnings; `always` also records others.
         dropped_warnings = [
             w
             for w in recorded_warnings

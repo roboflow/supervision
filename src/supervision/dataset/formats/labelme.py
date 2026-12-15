@@ -285,9 +285,14 @@ def load_labelme_annotations(
                 "annotation files. All annotation files must reference unique "
                 "image basenames."
             )
-        with_masks = force_masks or any(
-            shape.get("shape_type") == "polygon" for shape in shapes
+        # If forced or a polygon exists, every supported shape gets a mask.
+        with_masks = (
+            # Forced for every file, so the shape scan is skipped.
+            force_masks
+            # At least one polygon in this file.
+            or any(shape.get("shape_type") == "polygon" for shape in shapes)
         )
+        # Masks need the image size, so a missing or zero width or height is rejected.
         if with_masks and not (entry.get("imageWidth") and entry.get("imageHeight")):
             raise ValueError(
                 f"LabelMe annotation for {image_name!r} requires "
