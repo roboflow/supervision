@@ -16,10 +16,12 @@ from supervision.config import (
     XYXY_DATA_FIELD,
 )
 from supervision.detection._data import (
-    as_array_unless_ragged,
+    array_equal_or_none,
     get_data_item,
     is_data_equal,
     merge_data,
+    set_data_item,
+    stack_optional,
 )
 from supervision.detection._keypoints import (
     _has_joint_axis,
@@ -36,7 +38,7 @@ from supervision.detection.shapes._typing import (
     _is_scalar_row_index,
 )
 from supervision.utils.internal import _to_numpy, warn_deprecated
-from supervision.validators import _validate_data, _validate_keypoints_fields
+from supervision.validators import _validate_keypoints_fields
 
 logger = logging.getLogger(__name__)
 
@@ -90,15 +92,6 @@ def _own_selected_array(value: _SelectionValue) -> _SelectionValue:
     if isinstance(value, np.ndarray) and (value.ndim == 0 or not value.flags.owndata):
         return cast(_SelectionValue, value.copy())
     return value
-
-
-def _optional_array_equal(
-    first: npt.NDArray[np.generic] | None,
-    second: npt.NDArray[np.generic] | None,
-) -> bool:
-    if first is None or second is None:
-        return first is None and second is None
-    return np.array_equal(first, second)
 
 
 #: Stable `class_id` assigned to each MediaPipe handedness label. The labels are the
@@ -482,14 +475,14 @@ class KeyPoints:
         return all(
             [
                 np.array_equal(self.xy, other.xy),
-                _optional_array_equal(self.class_id, other.class_id),
-                _optional_array_equal(
+                array_equal_or_none(self.class_id, other.class_id),
+                array_equal_or_none(
                     self.keypoint_confidence, other.keypoint_confidence
                 ),
-                _optional_array_equal(
+                array_equal_or_none(
                     self.detection_confidence, other.detection_confidence
                 ),
-                _optional_array_equal(self.visible, other.visible),
+                array_equal_or_none(self.visible, other.visible),
                 is_data_equal(self.data, other.data),
             ]
         )
@@ -1707,15 +1700,7 @@ class KeyPoints:
                 dimension does not match the number of objects in the
                 :class:`~supervision.key_points.core.KeyPoints` object.
         """
-        if not isinstance(value, (np.ndarray, list)):
-            raise TypeError("Value must be a np.ndarray or a list")
-
-        if isinstance(value, list):
-            # Keep a list of entries with different shapes, as the constructor does.
-            value = as_array_unless_ragged(value)
-
-        _validate_data({key: value}, len(self))
-        self.data[key] = value
+        set_data_item(self.data, key, value, len(self))
 
     @classmethod
     def empty(cls) -> KeyPoints:
@@ -1853,12 +1838,9 @@ class KeyPoints:
         xy = np.vstack([key_points.xy for key_points in key_points_list])
 
         def stack_or_none(name: str) -> npt.NDArray[np.generic] | None:
-            values = [getattr(key_points, name) for key_points in key_points_list]
-            if all(value is None for value in values):
-                return None
-            if any(value is None for value in values):
-                raise ValueError(f"All or none of the '{name}' fields must be None")
-            return cast(npt.NDArray[np.generic], np.concatenate(values, axis=0))
+            return stack_optional(
+                [getattr(key_points, name) for key_points in key_points_list], name
+            )
 
         class_id = cast(npt.NDArray[np.int_] | None, stack_or_none("class_id"))
         keypoint_confidence = cast(
