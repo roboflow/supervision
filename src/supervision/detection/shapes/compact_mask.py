@@ -33,9 +33,8 @@ from supervision.detection.shapes._typing import _is_bool_list, _is_scalar_row_i
 # The COCO RLE codec helpers are private. They live in converters.py and are
 # shared by public conversion helpers here and in that module.
 from supervision.detection.shapes.converters import (
-    _base48_encode,
     _compressed_rle_to_counts,
-    _delta_encode,
+    _counts_to_compressed_rle,
     _mask_to_rle_counts,
     _require_whole_rle_counts,
     _rle_counts_to_mask,
@@ -1702,9 +1701,11 @@ class CompactMask:
                 column_origins + intervals[:, 1],
                 column_origins + intervals[:, 2],
                 height * width,
-            ).tolist()
+            )
 
-            payload = _base48_encode(_delta_encode(counts)) if compressed else counts
+            payload = (
+                _counts_to_compressed_rle(counts) if compressed else counts.tolist()
+            )
             output.append({"size": [height, width], "counts": payload})
         return output
 

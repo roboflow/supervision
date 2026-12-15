@@ -36,6 +36,9 @@ _RLE_BOX_DECODE_PIXELS_PER_RUN = 32
 #: Columns copied at a time when column-ordered pixels are written into a
 #: row-ordered mask, so the columns being read stay in the processor cache.
 _COLUMN_ORDER_COPY_COLUMNS = 64
+#: Fewest run lengths written to compressed RLE text with array operations. The
+#: scalar loop writes shorter lists faster than the fixed cost of the array calls.
+_BASE48_ARRAY_MIN_VALUES = 96
 _INT32_LIMITS = np.iinfo(np.int32)
 
 
@@ -813,6 +816,48 @@ def _base48_encode(values: list[int]) -> str:
     return "".join(chars)
 
 
+def _base48_encode_array(values: npt.NDArray[np.int64]) -> str:
+    """Encode an int64 array of raw integers to a COCO base-48 string.
+
+    Returns the text of
+    :func:`~supervision.detection.shapes.converters._base48_encode`, writing all
+    characters at once.
+
+    Args:
+        values: Raw (delta-encoded) integers to encode, at least one.
+
+    Returns:
+        COCO base-48 encoded string.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.converters import _base48_encode_array
+        >>> _base48_encode_array(np.array([5, 2, 2, 0, 3], dtype=np.int64))
+        '52203'
+
+        ```
+    """
+    # A value takes as many five-bit characters as its bits and its sign need. Folding
+    # negative values onto non-negative ones leaves one limit to compare with: a
+    # character more from 16 on, then from 16 * 32 on, and so forth.
+    folded = values ^ (values >> 63)
+    largest = int(folded.max())
+    lengths = np.ones(len(values), dtype=np.int64)
+    limit = 16
+    while largest >= limit:
+        lengths += folded >= limit
+        limit <<= 5
+
+    ends = np.cumsum(lengths)
+    position = np.arange(int(ends[-1])) - np.repeat(ends - lengths, lengths)
+    chars = (np.repeat(values, lengths) >> (5 * position)) & 0x1F
+    # Every character but the last of a value carries the continuation bit.
+    chars |= 0x20
+    chars[ends - 1] &= 0x1F
+    return (chars + 48).astype(np.uint8).tobytes().decode("ascii")
+
+
 def _delta_decode(values: list[int]) -> list[int]:
     """Undo COCO delta encoding: ``counts[i] += counts[i - 2]`` for ``i > 2``.
 
@@ -931,6 +976,36 @@ def _delta_encode(counts: list[int]) -> list[int]:
     return deltas
 
 
+def _counts_to_compressed_rle(counts: npt.NDArray[np.integer[Any]]) -> str:
+    """Encode absolute run lengths as a COCO compressed RLE string.
+
+    Args:
+        counts: Run lengths, alternating background and foreground.
+
+    Returns:
+        COCO compressed RLE string.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.converters import (
+        ...     _counts_to_compressed_rle,
+        ... )
+        >>> _counts_to_compressed_rle(np.array([5, 2, 2, 2, 5]))
+        '52203'
+
+        ```
+    """
+    if len(counts) < _BASE48_ARRAY_MIN_VALUES:
+        return _base48_encode(_delta_encode(counts.tolist()))
+
+    # From index 3 on, a run length is stored relative to the one two places before.
+    absolute = counts.astype(np.int64)
+    deltas = absolute.copy()
+    deltas[3:] -= absolute[1:-2]
+    return _base48_encode_array(deltas)
+
+
 def is_compressed_rle(rle: object) -> bool:
     """Return ``True`` if ``rle`` is a COCO compressed RLE (``str`` or ``bytes``).
 
@@ -1044,6 +1119,51 @@ def _mask_to_rle_counts(mask_2d: npt.NDArray[Any]) -> npt.NDArray[np.int32]:
         run_lengths = np.concatenate(([np.int32(0)], run_lengths))
 
     return run_lengths
+
+
+def _image_mask_to_rle_counts(mask: npt.NDArray[Any]) -> npt.NDArray[np.int64]:
+    """Encode a full-image mask as COCO F-order run lengths.
+
+    Returns the counts of
+    :func:`~supervision.detection.shapes.converters._mask_to_rle_counts`, scanning
+    only the columns from the first to the last one with foreground. The columns
+    outside are background, which only lengthens the first and the last run.
+
+    Args:
+        mask: Non-empty 2D array; non-zero values are foreground.
+
+    Returns:
+        int64 array of run lengths starting with the background count.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.converters import (
+        ...     _image_mask_to_rle_counts,
+        ... )
+        >>> mask = np.zeros((2, 4), dtype=bool)
+        >>> mask[1, 1:3] = True
+        >>> _image_mask_to_rle_counts(mask).tolist()
+        [3, 1, 1, 1, 2]
+
+        ```
+    """
+    # A masked array's reductions skip the pixels it hides; read its data instead.
+    mask = np.asarray(mask)
+    height, width = mask.shape
+    bounds = _true_bounds(mask)
+    if bounds is None:
+        return np.array([height * width], dtype=np.int64)
+    x_min, _, x_max, _ = bounds
+    counts = _mask_to_rle_counts(mask[:, x_min:x_max]).astype(np.int64)
+    counts[0] += x_min * height
+    trailing = (width - x_max) * height
+    if len(counts) % 2 == 1:
+        # The scanned columns end in background, which continues to the right.
+        counts[-1] += trailing
+    elif trailing:
+        counts = np.append(counts, trailing)
+    return counts
 
 
 def _rle_counts_to_mask(
@@ -1348,10 +1468,10 @@ def mask_to_rle(
     if mask.size == 0:
         raise ValueError("Input mask cannot be empty")
 
-    counts: list[int] = cast(list[int], _mask_to_rle_counts(mask).tolist())
+    counts = _image_mask_to_rle_counts(mask)
     if compressed:
-        return _base48_encode(_delta_encode(counts))
-    return counts
+        return _counts_to_compressed_rle(counts)
+    return cast("list[int]", counts.tolist())
 
 
 def polygon_to_xyxy(polygon: npt.NDArray[np.number]) -> npt.NDArray[np.number]:
