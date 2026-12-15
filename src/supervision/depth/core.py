@@ -607,9 +607,13 @@ class DepthMap:
         """Compare every field; values compare NaN equal to NaN."""
         if not isinstance(other, DepthMap):
             return NotImplemented
+        # Two maps are equal when kind, camera and values all match.
         return (
+            # The same depth kind, so the values are in the same unit.
             self.kind is other.kind
+            # The same camera, or both without one.
             and self.camera == other.camera
+            # Full array scan, so last; NaN holes in the same places count as equal.
             and np.array_equal(self.values, other.values, equal_nan=True)
         )
 

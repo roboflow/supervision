@@ -181,7 +181,9 @@ class MeanAveragePrecisionResult(MetricResult):
            ```
         """
         max_dets = self.max_detection_thresholds[-1]
+        # Print only the three `all` rows unless every object-size bucket exists.
         if (
+            # Any size bucket missing, because the full table below reads all three.
             self.small_objects is None
             or self.medium_objects is None
             or self.large_objects is None
@@ -1280,7 +1282,9 @@ class COCOEvaluator:
                         for ri, pos_idx_value in enumerate(recall_inds_list):
                             # Ensure pi is within the range of both arrays
                             pos_idx_int: int = int(pos_idx_value)
-                            if 0 <= pos_idx_int < len(pr) and 0 <= pos_idx_int < len(
+                            # Skip a threshold above the final recall: `searchsorted`
+                            # returns `len(rc)` there; the 2nd check bounds the scores.
+                            if 0 <= pos_idx_int < len(pr) and pos_idx_int < len(
                                 dt_scores_sorted
                             ):
                                 precision_at_recall[ri] = pr[pos_idx_int]
@@ -1583,9 +1587,14 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
             ```
         """
         thresholds = tuple(max_detection_thresholds)
+        # Accept only three strictly increasing positive integer limits.
         if (
+            # Not exactly three limits, so the ordering check below can index them.
             len(thresholds) != 3
+            # Not a plain `int` (`bool` and NumPy ints fail) or not positive; this
+            # runs before the ordering check, which compares the limits as integers.
             or any(type(limit) is not int or limit <= 0 for limit in thresholds)
+            # Limits that do not strictly increase from first to last.
             or not thresholds[0] < thresholds[1] < thresholds[2]
         ):
             raise ValueError(
@@ -1729,7 +1738,9 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                 # Use area from data if available, otherwise calculate from the
                 # metric target content (bbox, mask or oriented box)
                 area = None
+                # Take the stored area of each target when `data` carries one.
                 if (
+                    # The key lookup needs a mapping, so `None` is ruled out first.
                     image_targets.data is not None
                     and AREA_DATA_FIELD in image_targets.data
                 ):
@@ -1749,7 +1760,9 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                         )
 
                 iscrowd = 0
+                # Take the crowd flag of each target when `data` carries one.
                 if (
+                    # The key lookup needs a mapping, so `None` is ruled out first.
                     image_targets.data is not None
                     and ISCROWD_DATA_FIELD in image_targets.data
                 ):
