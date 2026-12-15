@@ -336,8 +336,9 @@ class TestMergeYoloSourceMapping:
     """Test source ID preservation through public YOLO round trips.
 
     Loading records IDs in _yolo_source_mapping and merging uses
-    _inherit_yolo_mapping. Partial exports exercise _prepare_yolo_export
-    and YAML-only writes also exercise _save_source_yolo_yaml.
+    :func:`~supervision.dataset.core._inherit_yolo_mapping`. Partial exports exercise
+    :func:`~supervision.dataset.core._prepare_yolo_export`, and YAML-only writes also
+    exercise :func:`~supervision.dataset.core._save_source_yolo_yaml`.
     """
 
     @pytest.mark.parametrize(
