@@ -1511,7 +1511,7 @@ def _pack_boxed_masks(
     masks: Sequence[npt.NDArray[np.bool_]] | npt.NDArray[np.bool_],
     boxes: npt.NDArray[np.int64],
 ) -> npt.NDArray[np.uint64]:
-    """Pack masks like `_pack_masks`, reading only the rows inside their boxes.
+    """Pack masks into words, reading only the rows inside their boxes.
 
     Args:
         masks: `N` boolean masks of shape `(H, W)`, as a stack or a sequence. At
@@ -1522,6 +1522,24 @@ def _pack_boxed_masks(
     Returns:
         2D `uint64` array of shape `(N, K)`, equal to the result of
             :func:`~supervision.detection.overlap.iou._pack_masks`.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.overlap.iou import (
+        ...     _foreground_boxes,
+        ...     _pack_boxed_masks,
+        ...     _pack_masks,
+        ... )
+        >>> masks = np.zeros((2, 8, 16), dtype=bool)
+        >>> masks[1, 2:4, 3:5] = True
+        >>> words = _pack_boxed_masks(masks, _foreground_boxes(masks))
+        >>> words.shape
+        (2, 2)
+        >>> np.array_equal(words, _pack_masks(masks))
+        True
+
+        ```
     """
     height, width = masks[0].shape
     words = np.zeros((len(masks), -(-height * width // 64)), dtype=np.uint64)
@@ -1550,8 +1568,26 @@ def _try_boxed_mask_iou(
         overlap_metric: Pairwise overlap measure.
 
     Returns:
-        Pairwise overlap of shape `(N, M)`, or `None` if so many large masks
-            intersect that a float matrix product is cheaper.
+        Pairwise overlap of shape `(N, M)`, or `None` if comparing the rows of all
+            intersecting boxes is estimated to cost more than a float matrix product.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.overlap.iou import (
+        ...     _HAS_BITWISE_COUNT,
+        ...     OverlapMetric,
+        ...     _try_boxed_mask_iou,
+        ... )
+        >>> masks = np.zeros((2, 8, 16), dtype=bool)
+        >>> masks[0, 2:4, 3:5] = True
+        >>> masks[1, 2:4, 3:7] = True
+        >>> not _HAS_BITWISE_COUNT or _try_boxed_mask_iou(
+        ...     masks, masks, OverlapMetric.IOU
+        ... ).tolist() == [[1.0, 0.5], [0.5, 1.0]]
+        True
+
+        ```
     """
     height, width = masks_true.shape[1:]
     symmetric = masks_true is masks_detection
@@ -1924,13 +1960,14 @@ def mask_iou_batch(
             case-insensitive name.
         memory_limit: Working memory budget in MiB (default 5120). When the
             estimated float working set fits, larger boolean masks are compared
-            inside their foreground boxes on NumPy >= 2.0, unless many of them
-            cover most of the image. Small batches of boolean masks can otherwise
-            use bit-packed counting on NumPy >= 2.0, or tight foreground crops on
-            older versions, even when a float matrix product fits.
-            Other arrays that fit use one float matrix product. When the
-            estimate exceeds the budget, boolean masks use bit-packed counting
-            on NumPy >= 2.0 and other arrays use chunked float copies.
+            inside their foreground boxes on NumPy >= 2.0, unless comparing the
+            rows of all intersecting boxes is estimated to cost more than a float
+            matrix product. Small batches of boolean masks can otherwise use
+            bit-packed counting on NumPy >= 2.0, or tight foreground crops on
+            older versions, even when a float matrix product fits. Other arrays
+            that fit use one float matrix product. When the estimate exceeds the
+            budget, boolean masks use bit-packed counting on NumPy >= 2.0 and
+            other arrays use chunked float copies.
             A ``UserWarning`` reports when the estimated minimum working buffers
             for the detections exceed a positive limit. Packed counting includes
             the minimum intersection block in that estimate and accounts for
