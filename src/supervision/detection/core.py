@@ -3,7 +3,7 @@ from __future__ import annotations
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from copy import copy
+from copy import copy, deepcopy
 from dataclasses import dataclass, field
 from itertools import chain
 from typing import TYPE_CHECKING, Any, Literal, cast, overload
@@ -20,6 +20,7 @@ from supervision.config import (
 )
 from supervision.detection._data import (
     as_array_unless_ragged,
+    copy_or_share,
     get_data_item,
     is_data_equal,
     is_metadata_equal,
@@ -2745,7 +2746,11 @@ class Detections:
         only the fields that every nonempty input has and drops the others: if some
         input has no mask, `tracker_id`, `class_id` or `confidence`, that field is
         dropped from all of them. Only `data` keys present in every nonempty input
-        are kept. Compatible list and array values are combined as arrays; ragged
+        are kept. When every input is empty, the same rules apply to all inputs and
+        the result is an empty, independent copy of the first input's fields, with
+        its dtypes, mask type and shape, `data` containers and corner layout; the
+        mask-mixing, list-combining and corner-layout rules in this paragraph then
+        do not apply. Compatible list and array values are combined as arrays; ragged
         lists remain lists. Oriented corners use the first nonempty input's layout.
         When dense and
         compact masks are mixed, the output uses compact masks without discarding
@@ -2821,26 +2826,27 @@ class Detections:
         sources = np.repeat(np.arange(len(detections)), lengths)
 
         nonempty = [item for item in detections if len(item)]
-        keep_mask = all(item.mask is not None for item in nonempty)
-        keep_confidence = all(d.confidence is not None for d in nonempty)
-        keep_class_id = all(d.class_id is not None for d in nonempty)
-        keep_tracker_id = all(d.tracker_id is not None for d in nonempty)
-        shared_keys: set[str] = set()
-        if nonempty:
-            shared_keys = set.intersection(*(set(d.data) for d in nonempty))
+        # With no rows anywhere, the empty inputs themselves set the shared schema.
+        contributors = nonempty or list(detections)
+        keep_mask = all(item.mask is not None for item in contributors)
+        keep_confidence = all(d.confidence is not None for d in contributors)
+        keep_class_id = all(d.class_id is not None for d in contributors)
+        keep_tracker_id = all(d.tracker_id is not None for d in contributors)
+        shared_keys = set.intersection(*(set(d.data) for d in contributors))
         array_keys = {
             key
             for key in shared_keys
-            if any(isinstance(d.data[key], np.ndarray) for d in nonempty)
+            if any(isinstance(d.data[key], np.ndarray) for d in contributors)
         }
         oriented_shape = None
-        if ORIENTED_BOX_COORDINATES in shared_keys:
+        # Empty corners may have any shape, so only rows give a layout to follow.
+        if nonempty and ORIENTED_BOX_COORDINATES in shared_keys:
             oriented_shape = np.asarray(
                 nonempty[0].data[ORIENTED_BOX_COORDINATES]
             ).shape[1:]
-        metadata, _ = merge_metadata_lenient([d.metadata for d in nonempty])
+        metadata, _ = merge_metadata_lenient([d.metadata for d in contributors])
         aligned = []
-        for item in nonempty:
+        for item in contributors:
             aligned_detections = copy(item)
             if not keep_mask:
                 aligned_detections.mask = None
@@ -2854,7 +2860,7 @@ class Detections:
             for key, value in item.data.items():
                 if key not in shared_keys:
                     continue
-                if key in array_keys:
+                if nonempty and key in array_keys:
                     # Ragged lists must reach merge_data without forced conversion.
                     value = as_array_unless_ragged(value)
                 aligned_detections.data[key] = value
@@ -2875,9 +2881,36 @@ class Detections:
             options["can_seed"] = can_seed
         if return_groups:
             options["return_groups"] = True
-        result: Detections | tuple[Detections, list[list[int]]] = cls.merge(
-            aligned
-        ).with_fusion(
+        if nonempty:
+            merged = cls.merge(aligned)
+        else:
+            # `merge` would drop the fields of empty inputs. Copy only the retained
+            # fields of the first one into a plain `Detections`, as `merge` returns,
+            # so legacy overrides still bind and subclass attributes are not copied.
+            first = aligned[0]
+            xyxy, mask, confidence, class_id, tracker_id = deepcopy(
+                (
+                    first.xyxy,
+                    first.mask,
+                    first.confidence,
+                    first.class_id,
+                    first.tracker_id,
+                )
+            )
+            # Values of unknown type are copied one by one, and shared when they
+            # cannot be copied, so one uncopyable value never fails the call.
+            merged = Detections(
+                xyxy=xyxy,
+                mask=mask,
+                confidence=confidence,
+                class_id=class_id,
+                tracker_id=tracker_id,
+                data={key: copy_or_share(value) for key, value in first.data.items()},
+                metadata={
+                    key: copy_or_share(value) for key, value in first.metadata.items()
+                },
+            )
+        result: Detections | tuple[Detections, list[list[int]]] = merged.with_fusion(
             threshold,
             class_agnostic,
             overlap_metric,
