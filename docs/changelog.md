@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.Detections.complement` and `sv.DepthMap.measure_detections` accept oriented boxes stored as flat `(N, 8)` corners, the layout that `sv.Detections.with_nmm` and `sv.Detections.with_fusion` keep, as well as `(N, 4, 2)`. Chaining a fused result into either raised `ValueError` before. When every input of `sv.Detections.fuse` is empty, a `data` or `metadata` value that cannot be deep-copied is now shallow-copied, so its container is no longer shared with the input. ([#3335](https://github.com/roboflow/supervision/pull/3335))
+
 - **Masks and key points**: `sv.mask_iou_batch` compares dense boolean masks on larger images only where their boxes intersect, which speeds up `sv.Detections.with_nms` on masks, most of all above 32 masks. Requires NumPy 2.0 or later; the overlaps are identical. ([#3332](https://github.com/roboflow/supervision/pull/3332))
 
 - **Video and utilities**: without OpenCV, video reading decodes several frames at once, as OpenCV does. Frames of intact files are identical; reading uses more memory, and the first frame can arrive later. ([#3330](https://github.com/roboflow/supervision/pull/3330))

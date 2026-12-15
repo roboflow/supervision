@@ -209,3 +209,17 @@ def _detections_to_union_mask(
         )
         return _polygons_union_mask(polygons, resolution_wh)
     return _boxes_union_mask(detections.xyxy, resolution_wh)
+
+
+def _oriented_box_corners(detections: Detections) -> npt.NDArray[np.number]:
+    """Read either fusion layout as four ordered points per detection."""
+    corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+    count = len(detections)
+    if corners.shape == (count, 8):
+        return corners.reshape(count, 4, 2)
+    if corners.shape != (count, 4, 2):
+        raise ValueError(
+            f"data[{ORIENTED_BOX_COORDINATES!r}] must have shape "
+            f"({count}, 4, 2) or ({count}, 8); got shape {corners.shape}."
+        )
+    return corners
