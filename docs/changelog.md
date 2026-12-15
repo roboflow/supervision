@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: without OpenCV, video reading decodes several frames at once, as OpenCV does. Frames of intact files are identical; reading uses more memory, and the first frame can arrive later. ([#3330](https://github.com/roboflow/supervision/pull/3330))
+
 - **Masks and key points**: `sv.mask_to_rle` and `sv.CompactMask.to_coco_rle` write compressed COCO RLE with array operations, and `sv.mask_to_rle` scans only the columns that hold foreground, which also speeds up saving COCO datasets. The encoded masks are identical. ([#3327](https://github.com/roboflow/supervision/pull/3327))
 
 - **Masks and key points**: `sv.CompactMask.resize` samples the stored runs of large masks instead of decoding and re-encoding their pixels, and starts threads only when there are many pixels to resize. The resized masks are identical. ([#3329](https://github.com/roboflow/supervision/pull/3329))
