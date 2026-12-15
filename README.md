@@ -10,7 +10,7 @@
 
 <br>
 
-[notebooks](https://github.com/roboflow/notebooks) | [inference](https://github.com/roboflow/inference) | [autodistill](https://github.com/autodistill/autodistill) | [maestro](https://github.com/roboflow/multimodal-maestro)
+[notebooks](https://github.com/roboflow/notebooks) | [inference](https://github.com/roboflow/inference) | [autodistill](https://github.com/autodistill/autodistill) | [maestro](https://github.com/roboflow/maestro)
 
 <br>
 
@@ -24,25 +24,11 @@
 
 </div>
 
-<details>
-<summary><strong>📑 Table of Contents</strong></summary>
-
-- [👋 Hello](#-hello)
-- [💻 Install](#-install)
-- [🔥 Quickstart](#-quickstart)
-  - [Models](#models)
-  - [Annotators](#annotators)
-  - [Datasets](#datasets)
-- [🎬 Tutorials](#-tutorials)
-- [💜 Built with Supervision](#-built-with-supervision)
-- [📚 Documentation](#-documentation)
-- [🏆 Contribution](#-contribution)
-
-</details>
-
 ## 👋 Hello
 
-**We are your essential toolkit for computer vision.** From data loading to real-time zone counting, we provide the building blocks so you can focus on building applications around your models. 🤝
+**Supervision is the open-source Python toolkit for building computer vision applications around your model.** Bring the predictions, and Supervision gives you the rest: one `sv.Detections` object for every supported framework, annotators for images and video, zone and line counting, small-object slicing, dataset conversion, and model evaluation. 🤝
+
+https://user-images.githubusercontent.com/26109316/207858600-ee862b22-0353-440b-ad85-caa0c4777904.mp4
 
 ## 💻 Install
 
@@ -52,239 +38,143 @@ Pip install the supervision package in a [**Python>=3.10**](https://www.python.o
 pip install supervision
 ```
 
-Read more about conda, mamba, and installing from source in our [guide](https://supervision.roboflow.com/).
+Exporting metric results to pandas needs the `metrics` extra: `pip install "supervision[metrics]"`. For conda, uv, and installing from source, see the [install guide](https://supervision.roboflow.com/latest/#install).
 
 ## 🔥 Quickstart
 
-### Models
+### Detect and annotate
 
-Supervision was designed to be model agnostic. Just plug in any classification, detection, or segmentation model. For your convenience, we have created [connectors](https://supervision.roboflow.com/latest/detection/core/#detections) for the most popular libraries like Ultralytics, Transformers, MMDetection, or Inference. Other integrations, like `rfdetr`, already return `sv.Detections` directly.
-
-Install the optional dependencies for this example with `pip install pillow rfdetr`.
+[RF-DETR](https://github.com/roboflow/rf-detr) returns `sv.Detections` directly, with no conversion step. Install it with `pip install rfdetr`.
 
 <!--phmdoctest-skip-->
 
 ```python
 import supervision as sv
 from PIL import Image
-from rfdetr import RFDETRSmall
+from rfdetr import RFDETRMedium
 
-image = Image.open("path/to/image.jpg")
-model = RFDETRSmall()
+image = Image.open("path/to/image.jpg").convert("RGB")
+model = RFDETRMedium()
 detections = model.predict(image, threshold=0.5)
 
-len(detections)
-# 5
+annotated_image = sv.BoxAnnotator().annotate(scene=image.copy(), detections=detections)
+annotated_image = sv.LabelAnnotator().annotate(
+    scene=annotated_image, detections=detections
+)
 ```
 
 <details>
-<summary>👉 more model connectors</summary>
+<summary>👉 using another framework</summary>
 
-- inference
-
-  Running with [Inference](https://github.com/roboflow/inference) requires a [Roboflow API KEY](https://docs.roboflow.com/api-reference/authentication#retrieve-an-api-key).
-
-  <!--phmdoctest-skip-->
-
-  ```python
-  import supervision as sv
-  from PIL import Image
-  from inference import get_model
-
-  image = Image.open("path/to/image.jpg")
-  model = get_model(model_id="rfdetr-small", api_key="ROBOFLOW_API_KEY")
-  result = model.infer(image)[0]
-  detections = sv.Detections.from_inference(result)
-
-  len(detections)
-  # 5
-  ```
-
-</details>
-
-### Annotators
-
-Supervision offers a wide range of highly customizable [annotators](https://supervision.roboflow.com/latest/detection/annotators/), allowing you to compose the perfect visualization for your use case.
-
-```python
-import numpy as np
-import supervision as sv
-
-image = np.zeros((120, 160, 3), dtype=np.uint8)
-detections = sv.Detections(xyxy=np.array([[20, 15, 100, 90]]), class_id=np.array([0]))
-
-box_annotator = sv.BoxAnnotator()
-annotated_frame = box_annotator.annotate(scene=image.copy(), detections=detections)
-```
-
-https://github.com/roboflow/supervision/assets/26109316/691e219c-0565-4403-9218-ab5644f39bce
-
-### Datasets
-
-Supervision provides a set of [utils](https://supervision.roboflow.com/latest/datasets/core/) that allow you to load, split, merge, and save datasets in one of the supported formats.
+Supervision is model agnostic. [Connectors](https://supervision.roboflow.com/latest/detection/core/) turn the output of Roboflow Inference, Ultralytics, Transformers, SAM, Detectron2, MMDetection, YOLO-NAS, PaddleDet, NCNN, Azure AI Vision, and VLMs into the same `sv.Detections` object.
 
 <!--phmdoctest-skip-->
 
 ```python
 import supervision as sv
-from roboflow import Roboflow
+from PIL import Image
+from ultralytics import YOLO
 
-project = Roboflow().workspace("WORKSPACE_ID").project("PROJECT_ID")
-dataset = project.version("PROJECT_VERSION").download("coco")
-
-ds = sv.DetectionDataset.from_coco(
-    images_directory_path=f"{dataset.location}/train",
-    annotations_path=f"{dataset.location}/train/_annotations.coco.json",
-)
-
-path, image, annotation = ds[0]
-# loads image on demand
-
-for path, image, annotation in ds:
-    # loads image on demand
-    pass
+image = Image.open("path/to/image.jpg")
+model = YOLO("yolov8n.pt")
+detections = sv.Detections.from_ultralytics(model(image)[0])
 ```
 
-<details>
-<summary>👉 more dataset utils</summary>
+Running with [Inference](https://github.com/roboflow/inference) requires a [Roboflow API KEY](https://docs.roboflow.com/api-reference/authentication#retrieve-an-api-key).
 
-- load
+<!--phmdoctest-skip-->
 
-  <!--phmdoctest-skip-->
+```python
+import supervision as sv
+from PIL import Image
+from inference import get_model
 
-  ```python
-  dataset = sv.DetectionDataset.from_yolo(
-      images_directory_path=...,
-      annotations_directory_path=...,
-      data_yaml_path=...,
-  )
-
-  dataset = sv.DetectionDataset.from_pascal_voc(
-      images_directory_path=...,
-      annotations_directory_path=...,
-  )
-
-  dataset = sv.DetectionDataset.from_coco(
-      images_directory_path=...,
-      annotations_path=...,
-  )
-  ```
-
-- split
-
-  ```python
-  import supervision as sv
-
-  images = [f"image_{i}.jpg" for i in range(1000)]
-  annotations = {path: sv.Detections.empty() for path in images}
-  dataset = sv.DetectionDataset(classes=["dog"], images=images, annotations=annotations)
-
-  train_dataset, test_dataset = dataset.split(split_ratio=0.7)
-  test_dataset, valid_dataset = test_dataset.split(split_ratio=0.5)
-
-  assert (len(train_dataset), len(test_dataset), len(valid_dataset)) == (700, 150, 150)
-  ```
-
-- merge
-
-  ```python
-  import supervision as sv
-
-  images_1 = [f"park_{i}.jpg" for i in range(100)]
-  ds_1 = sv.DetectionDataset(
-      classes=["dog", "person"],
-      images=images_1,
-      annotations={path: sv.Detections.empty() for path in images_1},
-  )
-  assert len(ds_1) == 100
-  assert ds_1.classes == ["dog", "person"]
-
-  images_2 = [f"home_{i}.jpg" for i in range(200)]
-  ds_2 = sv.DetectionDataset(
-      classes=["cat"],
-      images=images_2,
-      annotations={path: sv.Detections.empty() for path in images_2},
-  )
-  assert len(ds_2) == 200
-  assert ds_2.classes == ["cat"]
-
-  ds_merged = sv.DetectionDataset.merge([ds_1, ds_2])
-  assert len(ds_merged) == 300
-  assert ds_merged.classes == ["cat", "dog", "person"]
-  ```
-
-- save
-
-  <!--phmdoctest-skip-->
-
-  ```python
-  dataset.as_yolo(
-      images_directory_path=...,
-      annotations_directory_path=...,
-      data_yaml_path=...,
-  )
-
-  dataset.as_pascal_voc(
-      images_directory_path=...,
-      annotations_directory_path=...,
-  )
-
-  dataset.as_coco(
-      images_directory_path=...,
-      annotations_path=...,
-  )
-  ```
-
-- convert
-
-  <!--phmdoctest-skip-->
-
-  ```python
-  sv.DetectionDataset.from_yolo(
-      images_directory_path=...,
-      annotations_directory_path=...,
-      data_yaml_path=...,
-  ).as_pascal_voc(
-      images_directory_path=...,
-      annotations_directory_path=...,
-  )
-  ```
+image = Image.open("path/to/image.jpg")
+model = get_model(model_id="rfdetr-small", api_key="ROBOFLOW_API_KEY")
+detections = sv.Detections.from_inference(model.infer(image)[0])
+```
 
 </details>
 
-## 🎬 Tutorials
+### Filter, count, and draw
 
-Want to learn how to use Supervision? Explore our [how-to guides](https://supervision.roboflow.com/develop/how_to/detect_and_annotate/), [end-to-end examples](./examples), [cheatsheet](https://roboflow.github.io/cheatsheet-supervision/), and [cookbooks](https://supervision.roboflow.com/develop/cookbooks/)!
+Once predictions are `sv.Detections`, every tool works the same way. This example runs without any model.
 
-<br/>
+```python
+import numpy as np
+import supervision as sv
 
-<p align="left">
-<a href="https://youtu.be/hAWpsIuem10" title="Dwell Time Analysis with Computer Vision | Real-Time Stream Processing"><img src="https://github.com/user-attachments/assets/014cffc7-72b3-4c0a-bb89-6de265b2c06b" alt="Dwell Time Analysis with Computer Vision | Real-Time Stream Processing" width="300px" align="left" /></a>
-<a href="https://youtu.be/hAWpsIuem10" title="Dwell Time Analysis with Computer Vision | Real-Time Stream Processing"><strong>Dwell Time Analysis with Computer Vision | Real-Time Stream Processing</strong></a>
-<div><strong>Created: 5 Apr 2024</strong></div>
-<br/>Learn how to use computer vision to analyze wait times and optimize processes. This tutorial covers object detection, tracking, and calculating time spent in designated zones. Use these techniques to improve customer experience in retail, traffic management, or other scenarios.</p>
+image = np.zeros((240, 320, 3), dtype=np.uint8)
+detections = sv.Detections(
+    xyxy=np.array([[20, 30, 120, 200], [180, 40, 300, 210], [130, 10, 170, 60]]),
+    confidence=np.array([0.92, 0.81, 0.35]),
+    class_id=np.array([0, 0, 1]),
+)
 
-<br/>
+detections = detections[detections.confidence > 0.5]
+zone = sv.PolygonZone(polygon=np.array([[0, 0], [160, 0], [160, 240], [0, 240]]))
+in_zone = zone.trigger(detections)
 
-<p align="left">
-<a href="https://youtu.be/uWP6UjDeZvY" title="Speed Estimation & Vehicle Tracking | Computer Vision | Open Source"><img src="https://github.com/user-attachments/assets/b16b8e21-dc6c-4a73-a678-2f7d5d374793" alt="Speed Estimation & Vehicle Tracking | Computer Vision | Open Source" width="300px" align="left" /></a>
-<a href="https://youtu.be/uWP6UjDeZvY" title="Speed Estimation & Vehicle Tracking | Computer Vision | Open Source"><strong>Speed Estimation & Vehicle Tracking | Computer Vision | Open Source</strong></a>
-<div><strong>Created: 11 Jan 2024</strong></div>
-<br/>Learn how to track and estimate the speed of vehicles using YOLO, ByteTrack, and Roboflow Inference. This comprehensive tutorial covers object detection, multi-object tracking, filtering detections, perspective transformation, speed estimation, visualization improvements, and more.</p>
+annotated = sv.BoxAnnotator().annotate(scene=image.copy(), detections=detections)
+annotated = sv.LabelAnnotator().annotate(scene=annotated, detections=detections)
+
+assert in_zone.tolist() == [True, False]
+assert zone.current_count == 1
+```
+
+Mix and match more than 20 [annotators](https://supervision.roboflow.com/latest/detection/annotators/) to build the visualization your use case needs.
+
+https://github.com/roboflow/supervision/assets/26109316/691e219c-0565-4403-9218-ab5644f39bce
+
+### Datasets
+
+Load, split, merge, and convert datasets between YOLO, COCO, and Pascal VOC. Images load on demand.
+
+<!--phmdoctest-skip-->
+
+```python
+import supervision as sv
+
+dataset = sv.DetectionDataset.from_yolo(
+    images_directory_path="dataset/images",
+    annotations_directory_path="dataset/labels",
+    data_yaml_path="dataset/data.yaml",
+)
+train_dataset, valid_dataset = dataset.split(split_ratio=0.8)
+
+for path, image, detections in train_dataset:
+    ...
+
+train_dataset.as_coco(
+    images_directory_path="coco/train",
+    annotations_path="coco/train/_annotations.coco.json",
+)
+```
+
+## 🧰 What's inside
+
+| Area                              | What you get                                                                                                                                                                | Start here                                                                                                                                                                                                                              |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Detections and connectors         | One `sv.Detections` object for boxes, masks, and oriented boxes, with connectors for popular frameworks and VLM outputs; filter, merge, NMS                                 | [Detect and annotate](https://supervision.roboflow.com/latest/how_to/detect_and_annotate/)                                                                                                                                              |
+| Annotators                        | Boxes, masks, labels, traces, heat maps, blur, pixelate, and more, composable on images and video frames                                                                    | [Annotators](https://supervision.roboflow.com/latest/detection/annotators/)                                                                                                                                                             |
+| Tracking and zones                | `LineZone` crossing counts, `PolygonZone` occupancy, dwell time, and detection smoothing; track IDs come from the [trackers](https://trackers.roboflow.com/latest/) package | [Track objects](https://supervision.roboflow.com/latest/how_to/track_objects/), [Count in zone](https://supervision.roboflow.com/latest/how_to/count_in_zone/)                                                                          |
+| Small objects and large masks     | `InferenceSlicer` for high-resolution images, `CompactMask` for memory-efficient instance masks                                                                             | [Detect small objects](https://supervision.roboflow.com/latest/how_to/detect_small_objects/), [Compact masks](https://supervision.roboflow.com/latest/how_to/use_compact_masks/)                                                        |
+| Key points, depth, classification | `KeyPoints` for pose, `DepthMap` for depth estimation, `Classifications` for image-level labels; key point and depth annotators included                                    | [Key points](https://supervision.roboflow.com/latest/keypoint/core/), [Depth maps](https://supervision.roboflow.com/latest/how_to/visualize_depth/), [Classify images](https://supervision.roboflow.com/latest/how_to/classify_images/) |
+| Datasets                          | Load, split, merge, and convert YOLO, COCO, and Pascal VOC datasets                                                                                                         | [Process datasets](https://supervision.roboflow.com/latest/how_to/process_datasets/)                                                                                                                                                    |
+| Metrics                           | mAP, mAR, precision, recall, F1, and confusion matrix                                                                                                                       | [Benchmark a model](https://supervision.roboflow.com/latest/how_to/benchmark_a_model/)                                                                                                                                                  |
+| Video and utilities               | Frame generators, `process_video`, `VideoSink`, FPS monitoring, CSV and JSON sinks                                                                                          | [Video utils](https://supervision.roboflow.com/latest/utils/video/)                                                                                                                                                                     |
+
+## 🎬 Learn
+
+Explore the [documentation](https://supervision.roboflow.com/latest/), [how-to guides](https://supervision.roboflow.com/latest/how_to/detect_and_annotate/), [cookbooks](https://supervision.roboflow.com/latest/cookbooks/), and [cheatsheet](https://roboflow.github.io/cheatsheet-supervision/). For complete applications you can run, see the [end-to-end examples](./examples): [tracking](./examples/tracking), [count people in zone](./examples/count_people_in_zone), [traffic analysis](./examples/traffic_analysis), [speed estimation](./examples/speed_estimation), [time in zone](./examples/time_in_zone), [heatmap and track](./examples/heatmap_and_track), [depth showcase](./examples/depth_showcase), and [compact mask](./examples/compact_mask).
 
 ## 💜 Built with Supervision
 
 Did you build something cool using supervision? [Let us know!](https://github.com/roboflow/supervision/discussions/categories/built-with-supervision)
 
-https://user-images.githubusercontent.com/26109316/207858600-ee862b22-0353-440b-ad85-caa0c4777904.mp4
-
 https://github.com/roboflow/supervision/assets/26109316/c9436828-9fbf-4c25-ae8c-60e9c81b3900
 
 https://github.com/roboflow/supervision/assets/26109316/3ac6982f-4943-4108-9b7f-51787ef1a69f
-
-## 📚 Documentation
-
-Visit our [documentation](https://supervision.roboflow.com/) page to learn how supervision can help you build computer vision applications faster and more reliably.
 
 ## 🏆 Contribution
 
@@ -305,35 +195,35 @@ We love your input! Please see our [contributing guide](.github/CONTRIBUTING.md)
             width="3%"
           />
       </a>
-      <img src="https://raw.githubusercontent.com/ultralytics/assets/main/social/logo-transparent.png" width="3%"/>
+      &emsp;
       <a href="https://roboflow.com">
           <img
             src="https://media.roboflow.com/notebooks/template/icons/purple/roboflow-app.png?ik-sdk-version=javascript-1.4.3&updatedAt=1672949746649"
             width="3%"
           />
       </a>
-      <img src="https://raw.githubusercontent.com/ultralytics/assets/main/social/logo-transparent.png" width="3%"/>
+      &emsp;
       <a href="https://www.linkedin.com/company/roboflow-ai/">
           <img
             src="https://media.roboflow.com/notebooks/template/icons/purple/linkedin.png?ik-sdk-version=javascript-1.4.3&updatedAt=1672949633691"
             width="3%"
           />
       </a>
-      <img src="https://raw.githubusercontent.com/ultralytics/assets/main/social/logo-transparent.png" width="3%"/>
+      &emsp;
       <a href="https://docs.roboflow.com">
           <img
             src="https://media.roboflow.com/notebooks/template/icons/purple/knowledge.png?ik-sdk-version=javascript-1.4.3&updatedAt=1672949634511"
             width="3%"
           />
       </a>
-      <img src="https://raw.githubusercontent.com/ultralytics/assets/main/social/logo-transparent.png" width="3%"/>
+      &emsp;
       <a href="https://discuss.roboflow.com">
           <img
             src="https://media.roboflow.com/notebooks/template/icons/purple/forum.png?ik-sdk-version=javascript-1.4.3&updatedAt=1672949633584"
             width="3%"
           />
       </a>
-      <img src="https://raw.githubusercontent.com/ultralytics/assets/main/social/logo-transparent.png" width="3%"/>
+      &emsp;
       <a href="https://blog.roboflow.com">
           <img
             src="https://media.roboflow.com/notebooks/template/icons/purple/blog.png?ik-sdk-version=javascript-1.4.3&updatedAt=1672949633605"
