@@ -160,7 +160,9 @@ The first pass reads one map at a time, so memory stays bounded however long the
 
 ## Label Objects with Their Distance
 
-[measure_detections][supervision.depth.core.DepthMap.measure_detections] stores the median depth inside each mask, or each box without masks, in `detections.data["depth_m"]`. This example uses the same stereo map to colour the image and measure the objects. For your own data, use the left camera image, its disparity map and detections from that image. Pass the image size as `resolution_wh` so measurements line up with the overlay even when the map has a different resolution.
+On a calibrated stereo map, [measure_detections][supervision.depth.core.DepthMap.measure_detections] stores the median depth inside each mask in `detections.data["depth_m"]`. Without masks it uses the oriented box when `data[ORIENTED_BOX_COORDINATES]` is present and the axis-aligned box otherwise. For a tilted object, the method truncates the corner coordinates to integer pixels and samples the filled polygon, including its rasterized boundary.
+
+This example uses the same stereo map to colour the image and measure the objects. For your own data, use the left camera image, its disparity map and detections from that image. Pass the image size as `resolution_wh` so measurements line up with the overlay even when the map has a different resolution.
 
 ```python
 import numpy as np

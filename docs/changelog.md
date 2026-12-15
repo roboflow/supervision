@@ -35,6 +35,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Annotators**: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. ([#3289](https://github.com/roboflow/supervision/pull/3289))
 
+- **Annotators**: `sv.DepthMap.measure_detections` now measures depth inside each oriented box when detections have corners but no masks. It raises `ValueError` if the corners have a shape other than `(N, 4, 2)` or a fully finite polygon has truncated pixel coordinates outside the `int32` range. A polygon with any non-finite corner yields `NaN`. Large finite depths no longer overflow when averaging the two middle pixels. Masks still take priority, and ordinary boxes keep their existing rounding and clipping. ([#3315](https://github.com/roboflow/supervision/pull/3315))
+
 - **Annotators**: Without OpenCV, `sv.MaskAnnotator` can blend sparse masks within their individual crops on large uint8 BGR regions. ([#3288](https://github.com/roboflow/supervision/pull/3288))
 
 - **Detections**: `sv.Detections.with_nms` can process large batches of axis-aligned boxes in blocks to reduce temporary memory during suppression. ([#3287](https://github.com/roboflow/supervision/pull/3287))

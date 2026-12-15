@@ -16,6 +16,7 @@ import supervision as sv
 from supervision.config import (
     DEPTH_M_DATA_FIELD,
     DISPARITY_PX_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
     RELATIVE_INVERSE_DATA_FIELD,
 )
 from supervision.depth.core import _DATA_FIELD_BY_KIND, _Conversion
@@ -1240,6 +1241,106 @@ class TestDepthMapMeasureDetections:
         depth[12:18, 12:18] = 0.0
         return sv.DepthMap(depth, kind="depth_m", camera=CAMERA)
 
+    @pytest.mark.parametrize("scale", [1, 2])
+    def test_measures_crossing_oriented_boxes_separately(self, scale: int) -> None:
+        """Two diagonal boxes with the same envelope have different depths."""
+        rows, columns = np.indices((25, 35))
+        depth = np.where(abs(columns - rows - 10) <= 2, 2.0, 20.0).astype(np.float32)
+        depth_map = sv.DepthMap(depth, kind="depth_m")
+        corners = np.array(
+            [
+                [[12, 4], [14, 2], [32, 20], [30, 22]],
+                [[12, 20], [14, 22], [32, 4], [30, 2]],
+            ],
+            dtype=np.float32,
+        )
+        detections = sv.Detections(
+            xyxy=np.array([[12, 2, 32, 22]] * 2, dtype=float) * scale,
+            data={ORIENTED_BOX_COORDINATES: corners * scale},
+        )
+        resolution = (35 * scale, 25 * scale) if scale > 1 else None
+
+        measured = depth_map.measure_detections(detections, resolution_wh=resolution)
+
+        np.testing.assert_array_equal(measured.data[DEPTH_M_DATA_FIELD], [2.0, 20.0])
+
+    def test_oriented_boxes_use_only_visible_pixels(self) -> None:
+        """Clipped, off-screen and non-finite polygons keep their row positions."""
+        corners = np.array(
+            [
+                [[-2, 2], [3.9, 2], [3.9, 5], [-2, 5]],
+                [[-5, 2], [-3, 2], [-3, 5], [-5, 5]],
+                [[2, 2], [2**31, 2], [5, np.nan], [2, 5]],
+                [[7, 7], [8, 7], [8, 8], [7, 8]],
+            ]
+        )
+        detections = sv.Detections(
+            xyxy=np.array(
+                [[-2, 2, 3.9, 5], [-5, 2, -3, 5], [2, 2, 5, 5], [7, 7, 8, 8]]
+            ),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        measured = self._depth_map().measure_detections(detections)
+
+        np.testing.assert_array_equal(
+            measured.data[DEPTH_M_DATA_FIELD], [6.0, np.nan, np.nan, 10.0]
+        )
+
+    def test_finite_oriented_depth_median_at_float32_limit(self) -> None:
+        """Averaging two middle pixels near the float32 limit stays finite."""
+        maximum = np.finfo(np.float32).max
+        depth = np.full((2, 2), maximum, dtype=np.float32)
+        corners = np.array([[[0, 0], [1, 0], [1, 1], [0, 1]]], dtype=float)
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 1, 1]], dtype=float),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        measured = sv.DepthMap(depth, kind="depth_m").measure_detections(detections)
+
+        result = measured.data[DEPTH_M_DATA_FIELD]
+        assert isinstance(result, np.ndarray)
+        assert result.dtype == np.float32
+        np.testing.assert_array_equal(result, [maximum])
+
+    def test_truncates_oriented_corners_before_narrowing(self) -> None:
+        """A right edge just below column two leaves that column out."""
+        right = np.nextafter(np.longdouble(2), np.longdouble(0))
+        corners = np.array([[[0, 0], [right, 0], [right, 1], [0, 1]]])
+        depth = np.array([[1, 5, 9], [1, 5, 9]], dtype=np.float32)
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, right, 1]], dtype=float),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        measured = sv.DepthMap(depth, kind="depth_m").measure_detections(detections)
+
+        np.testing.assert_array_equal(measured.data[DEPTH_M_DATA_FIELD], [3.0])
+
+    @pytest.mark.parametrize(
+        ("corners", "match"),
+        [
+            pytest.param(np.zeros((1, 3, 2)), "must have shape", id="three-corners"),
+            pytest.param(
+                np.array([[[2, 2], [2**31, 2], [2**31, 5], [2, 5]]]),
+                "int32",
+                id="out-of-range-before-cropping",
+            ),
+        ],
+    )
+    def test_rejects_malformed_oriented_boxes(
+        self, corners: np.ndarray, match: str
+    ) -> None:
+        """Reject invalid corner counts or coordinates outside the rasterizer range."""
+        detections = sv.Detections(
+            xyxy=np.array([[2, 2, 5, 5]], dtype=float),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        with pytest.raises(ValueError, match=match):
+            self._depth_map().measure_detections(detections)
+
     def test_measures_median_inside_boxes(self) -> None:
         """Without masks, the median of each box is stored under depth_m."""
         detections = sv.Detections(
@@ -1294,21 +1395,18 @@ class TestDepthMapMeasureDetections:
             pytest.param(_compact_masks, id="compact"),
         ],
     )
+    @pytest.mark.parametrize("oriented", [True, False])
     def test_measures_inside_masks_not_boxes(
-        self, fn_make_mask: Callable[[np.ndarray, np.ndarray], Any]
+        self, fn_make_mask: Callable[[np.ndarray, np.ndarray], Any], oriented: bool
     ) -> None:
-        """Dense, uint8 and compact masks all select the pixels the median is over.
-
-        The first mask covers the 2 m square only, but its box also takes in 10 m pixels
-        (box median 6 m), so a measurement that ignored the mask would give 6. The
-        second mask straddles the edge of the square, half on it, so reading a compact
-        crop at the wrong origin would change the median.
-        """
+        """Dense, uint8 and compact masks take priority over either kind of box."""
         mask = np.zeros((2, 20, 20), dtype=bool)
         mask[0, 2:6, 2:4] = True
         mask[1, 4:6, 5:7] = True
         xyxy = np.array([[2, 2, 10, 6], [5, 4, 7, 6]], dtype=float)
         detections = sv.Detections(xyxy=xyxy, mask=fn_make_mask(mask, xyxy))
+        if oriented:
+            detections.data[ORIENTED_BOX_COORDINATES] = sv.xyxy_to_polygons(xyxy)
 
         measured = self._depth_map().measure_detections(detections)
 
