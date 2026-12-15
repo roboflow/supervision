@@ -674,7 +674,7 @@ def yolo_annotations_to_detections(
         data[ORIENTED_BOX_COORDINATES] = cast(npt.NDArray[np.generic], xyxyxyxy)
 
     if not with_masks:
-        return Detections(class_id=class_id, xyxy=xyxy, data=data)
+        return Detections(class_id=class_id, xyxy=xyxy, payload=data)
 
     polygons = [
         polygon * np.array(resolution_wh, dtype=np.float32)
@@ -687,7 +687,7 @@ def yolo_annotations_to_detections(
         )
     else:
         mask = _polygons_to_masks(polygons=polygons, resolution_wh=resolution_wh)
-    return Detections(class_id=class_id, xyxy=xyxy, data=data, mask=mask)
+    return Detections(class_id=class_id, xyxy=xyxy, payload=data, mask=mask)
 
 
 def _remap_yolo_export_lines(lines: list[str], class_ids: list[int]) -> list[str]:
@@ -1063,7 +1063,7 @@ def detections_to_yolo_annotations(
     Args:
         detections: The detections to serialize. Each detection must have a
             valid integer ``class_id``. When ``is_obb=True``, each non-empty
-            detection must also carry ``detections.data['xyxyxyxy']`` with
+            detection must also carry ``detections.payload['xyxyxyxy']`` with
             shape ``(N, 4, 2)``.
         image_shape: The ``(height, width)`` or ``(height, width, channels)``
             shape of the source image, used to normalize coordinates to ``[0, 1]``.
@@ -1078,10 +1078,10 @@ def detections_to_yolo_annotations(
             contour approximation when saving mask annotations. Ignored when
             ``is_obb=True``.
         is_obb: If ``True``, serializes oriented bounding-box corners from
-            ``detections.data['xyxyxyxy']`` as a 9-token YOLO OBB line
+            ``detections.payload['xyxyxyxy']`` as a 9-token YOLO OBB line
             ``class_id x1 y1 x2 y2 x3 y3 x4 y4``. Mask data is ignored.
         ignore_crowd: When ``True`` (default), detections carrying a non-zero
-            ``iscrowd`` flag in ``detections.data`` are omitted from the export,
+            ``iscrowd`` flag in ``detections.payload`` are omitted from the export,
             matching standard COCO-to-YOLO practice where crowd regions are ignore
             regions rather than real detection instances. When ``False``, those
             detections are included.
@@ -1102,7 +1102,7 @@ def detections_to_yolo_annotations(
         ValueError: If any detection has ``class_id=None``.
         ValueError: If any detection has a non-integer ``class_id``.
         ValueError: If ``is_obb=True`` and any non-empty detection is missing
-            ``'xyxyxyxy'`` in ``detections.data``.
+            ``'xyxyxyxy'`` in ``detections.payload``.
 
     Examples:
         ```pycon
@@ -1125,13 +1125,13 @@ def detections_to_yolo_annotations(
         # Not empty, since an empty set writes no rows and needs no corners.
         and len(detections) > 0
         # The corner coordinates are absent from the per-detection data.
-        and ORIENTED_BOX_COORDINATES not in detections.data
+        and ORIENTED_BOX_COORDINATES not in detections.payload
     ):
         raise ValueError(
             f"`is_obb=True` requires `'{ORIENTED_BOX_COORDINATES}'` in "
-            "`detections.data` with shape (N, 4, 2). Load OBB datasets via "
+            "`detections.payload` with shape (N, 4, 2). Load OBB datasets via "
             "`DetectionDataset.from_yolo(..., is_obb=True)` or set "
-            f"`detections.data['{ORIENTED_BOX_COORDINATES}']` "
+            f"`detections.payload['{ORIENTED_BOX_COORDINATES}']` "
             "(shape (N, 4, 2)) before exporting."
         )
 
@@ -1139,7 +1139,7 @@ def detections_to_yolo_annotations(
         warnings.warn(
             "`detections.mask` is ignored when `is_obb=True`; "
             "OBB annotations use corner coordinates from "
-            f"`detections.data['{ORIENTED_BOX_COORDINATES}']`.",
+            f"`detections.payload['{ORIENTED_BOX_COORDINATES}']`.",
             UserWarning,
             stacklevel=2,
         )
@@ -1166,7 +1166,7 @@ def detections_to_yolo_annotations(
                 raise ValueError(
                     f"OBB data for each detection must have shape (4, 2), "
                     f"got {corners.shape}. Ensure "
-                    f"`detections.data['{ORIENTED_BOX_COORDINATES}']` has "
+                    f"`detections.payload['{ORIENTED_BOX_COORDINATES}']` has "
                     "shape (N, 4, 2) before exporting."
                 )
             next_object = object_to_yolo(
@@ -1244,12 +1244,12 @@ def save_yolo_annotations(
             ``is_obb=True``.
         is_obb: If ``True``, writes oriented bounding-box annotations using
             the 9-token format ``class_id x1 y1 x2 y2 x3 y3 x4 y4``. Each
-            non-empty detection must carry ``detections.data['xyxyxyxy']``
+            non-empty detection must carry ``detections.payload['xyxyxyxy']``
             with shape ``(N, 4, 2)``.
         show_progress: If ``True``, display a tqdm progress bar while
             saving annotations.
         ignore_crowd: When ``True`` (default), detections carrying a non-zero
-            ``iscrowd`` flag in ``detections.data`` are omitted from the export.
+            ``iscrowd`` flag in ``detections.payload`` are omitted from the export.
             When ``False``, those detections are included.
         merge_segments: When ``True`` (default), multiple disconnected polygon
             contours belonging to a single detection mask are joined using zero-width

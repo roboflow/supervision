@@ -239,15 +239,15 @@ class DetectionsSmoother:
             # data keys, and smoothing can drop confidence or oriented corners.
             if unsmoothed.confidence is None:
                 smoothed.confidence = None
-            if ORIENTED_BOX_COORDINATES in unsmoothed.data:
+            if ORIENTED_BOX_COORDINATES in unsmoothed.payload:
                 # A merged data field needs one row per detection. If history cannot
                 # supply oriented corners, use the smoothed axis-aligned envelope.
-                if ORIENTED_BOX_COORDINATES not in smoothed.data:
-                    smoothed.data[ORIENTED_BOX_COORDINATES] = smoothed.xyxy[
+                if ORIENTED_BOX_COORDINATES not in smoothed.payload:
+                    smoothed.payload[ORIENTED_BOX_COORDINATES] = smoothed.xyxy[
                         :, [[0, 1], [2, 1], [2, 3], [0, 3]]
                     ]
-                unsmoothed.data[ORIENTED_BOX_COORDINATES] = np.asarray(
-                    unsmoothed.data[ORIENTED_BOX_COORDINATES]
+                unsmoothed.payload[ORIENTED_BOX_COORDINATES] = np.asarray(
+                    unsmoothed.payload[ORIENTED_BOX_COORDINATES]
                 )
         return Detections.merge([smoothed, unsmoothed])
 
@@ -295,12 +295,12 @@ class DetectionsSmoother:
                 if isinstance(value, np.ndarray) and not value.dtype.hasobject
                 else deepcopy(value)
             )
-            for key, value in latest.data.items()
+            for key, value in latest.payload.items()
         }
         corner_sets = [
-            np.asarray(d.data[ORIENTED_BOX_COORDINATES])
+            np.asarray(d.payload[ORIENTED_BOX_COORDINATES])
             for d in valid
-            if ORIENTED_BOX_COORDINATES in d.data
+            if ORIENTED_BOX_COORDINATES in d.payload
         ]
         if len(corner_sets) == len(valid) and len({c.shape for c in corner_sets}) == 1:
             reference = corner_sets[0]
@@ -325,7 +325,7 @@ class DetectionsSmoother:
             tracker_id=(
                 latest.tracker_id.copy() if latest.tracker_id is not None else None
             ),
-            data=data,
+            payload=data,
             metadata=deepcopy(latest.metadata),
         )
 
@@ -405,12 +405,12 @@ class DetectionsSmoother:
                     d.mask = None
 
             common_data_keys = set.intersection(
-                *(set(track.data) for track in tracked_detections)
+                *(set(track.payload) for track in tracked_detections)
             )
             for track in tracked_detections:
-                for key in list(track.data):
+                for key in list(track.payload):
                     if key not in common_data_keys:
-                        del track.data[key]
+                        del track.payload[key]
 
         detections = Detections.merge(tracked_detections)
         if len(detections) == 0:

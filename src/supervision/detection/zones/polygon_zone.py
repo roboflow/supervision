@@ -191,8 +191,8 @@ def _footprint_polygons(detections: Detections) -> npt.NDArray[np.float64]:
     Raises:
         ValueError: If the oriented box corners are not of shape ``(N, 4, 2)``.
     """
-    if ORIENTED_BOX_COORDINATES in detections.data:
-        polygons = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+    if ORIENTED_BOX_COORDINATES in detections.payload:
+        polygons = np.asarray(detections.payload[ORIENTED_BOX_COORDINATES])
         _validate_shape(
             polygons.shape,
             (len(detections), 4, 2),
@@ -240,7 +240,7 @@ def _transform_footprints_to_union_mask(
     transformed = _transform_points(
         _footprint_polygons(detections), coord_transform.rel_to_abs
     )
-    if ORIENTED_BOX_COORDINATES in detections.data:
+    if ORIENTED_BOX_COORDINATES in detections.payload:
         return _polygons_union_mask(transformed, resolution_wh)
     xyxy = detections.xyxy
     # Inverted or empty boxes cover nothing without a transform, while their

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
 import numpy as np
 import numpy.typing as npt
+from deprecate import deprecated, void
 
 from supervision.config import (
     CLASS_NAME_DATA_FIELD,
@@ -19,6 +20,9 @@ from supervision.config import (
     XYXY_DATA_FIELD,
 )
 from supervision.detection._data import (
+    DATA_DEPRECATION_MESSAGE,
+    AcceptsDeprecatedData,
+    array_equal_or_none,
     as_array_unless_ragged,
     get_data_item,
     is_data_equal,
@@ -26,6 +30,9 @@ from supervision.detection._data import (
     merge_data,
     merge_metadata,
     merge_metadata_lenient,
+    migrate_data_state,
+    set_data_item,
+    stack_optional,
 )
 from supervision.detection._keypoints import _keypoint_boxes, _pack_keypoints
 from supervision.detection.inference.adapters import (
@@ -119,13 +126,14 @@ from supervision.detection.shapes.native_obb import (
 )
 from supervision.geometry.core import Position
 from supervision.utils.internal import (
+    _DEPRECATION_TEMPLATE_KEYWORD,
+    _DEPRECATION_WARNING_STREAM,
     SupervisionWarnings,
     _to_numpy,
     get_instance_variables,
     warn_deprecated,
 )
 from supervision.validators import (
-    _validate_data,
     _validate_detections_fields,
     _validate_resolution,
 )
@@ -157,7 +165,7 @@ _VLM_UNIT_CONFIDENCE: frozenset[VLM] = frozenset({VLM.QWEN_2_5_VL, VLM.QWEN_3_VL
 
 
 @dataclass
-class Detections:
+class Detections(metaclass=AcceptsDeprecatedData):
     """The :class:`~supervision.detection.core.Detections` class standardizes
     results from
     various object detection and segmentation models into a consistent format. This
@@ -257,7 +265,7 @@ class Detections:
             detections, or `None` when class ids are not available.
         tracker_id: An array of shape `(n,)` containing the tracker ids of the
             detections, or `None` when tracker ids are not available.
-        data: A dictionary containing additional
+        payload: A dictionary containing additional
             data where each key is a string representing the data type, and the value
             is either a NumPy array or a list of corresponding data. Values are per
             object: entry `i` describes the box `xyxy[i]`, except shared
@@ -269,7 +277,9 @@ class Detections:
             `keypoints_visible`: the joints of an object lead its row, padding
             trails and has the class name `""`. Detections from
             :meth:`~supervision.key_points.core.KeyPoints.as_detections` keep
-            `keypoints_class_name` in skeleton slots instead.
+            `keypoints_class_name` in skeleton slots instead. The keyword `data` and
+            the attribute `data` are deprecated in `0.34.0` and removed in `0.37.0`;
+            use `payload`.
         metadata: A dictionary containing collection-level metadata
             that applies to the entire set of detections. This may include information such
             as the video name, camera parameters, timestamp, or other global metadata.
@@ -280,8 +290,24 @@ class Detections:
     confidence: npt.NDArray[np.floating] | None = None
     class_id: npt.NDArray[np.integer] | None = None
     tracker_id: npt.NDArray[np.integer] | None = None
-    data: _DetectionDataType = field(default_factory=dict)
+    payload: _DetectionDataType = field(default_factory=dict)
     metadata: _MetadataType = field(default_factory=dict)
+
+    @deprecated(  # type: ignore[untyped-decorator, prop-decorator]
+        deprecated_in="0.34.0",
+        remove_in="0.37.0",
+        stream=_DEPRECATION_WARNING_STREAM,
+        **{_DEPRECATION_TEMPLATE_KEYWORD: DATA_DEPRECATION_MESSAGE},
+    )
+    @property
+    def data(self) -> _DetectionDataType:
+        """Deprecated: use :attr:`~supervision.detection.core.Detections.payload`."""
+        return self.payload
+
+    @data.setter
+    def data(self, value: _DetectionDataType) -> None:
+        """Deprecated: assign :attr:`~supervision.detection.core.Detections.payload`."""
+        self.payload = value
 
     def __post_init__(self) -> None:
         _validate_detections_fields(
@@ -290,8 +316,12 @@ class Detections:
             confidence=self.confidence,
             class_id=self.class_id,
             tracker_id=self.tracker_id,
-            data=self.data,
+            data=self.payload,
         )
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Restore an instance, moving `data` saved before the rename to `payload`."""
+        self.__dict__.update(migrate_data_state(state))
 
     def __len__(self) -> int:
         """Returns the number of detections in the Detections object."""
@@ -318,20 +348,12 @@ class Detections:
                 self.confidence[i] if self.confidence is not None else None,
                 self.class_id[i] if self.class_id is not None else None,
                 self.tracker_id[i] if self.tracker_id is not None else None,
-                get_data_item(self.data, i),
+                get_data_item(self.payload, i),
             )
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Detections):
             return NotImplemented
-
-        def array_equal_or_none(
-            a: npt.NDArray[np.generic] | None,
-            b: npt.NDArray[np.generic] | None,
-        ) -> bool:
-            if a is None or b is None:
-                return a is b
-            return bool(np.array_equal(a, b))
 
         def mask_equal(
             a: npt.NDArray[np.generic] | CompactMask | None,
@@ -352,7 +374,7 @@ class Detections:
                 array_equal_or_none(self.class_id, other.class_id),
                 array_equal_or_none(self.confidence, other.confidence),
                 array_equal_or_none(self.tracker_id, other.tracker_id),
-                is_data_equal(self.data, other.data),
+                is_data_equal(self.payload, other.payload),
                 is_metadata_equal(self.metadata, other.metadata),
             ]
         )
@@ -443,7 +465,7 @@ class Detections:
                     if ultralytics_results.obb.id is not None
                     else None
                 ),
-                data={
+                payload={
                     ORIENTED_BOX_COORDINATES: oriented_box_coordinates,
                     CLASS_NAME_DATA_FIELD: class_names,
                 },
@@ -457,7 +479,7 @@ class Detections:
                 # A map with no named class returns the same empty form as the
                 # other branches, not a (0, H, W) mask.
                 empty = cls.empty()
-                empty.data = {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)}
+                empty.payload = {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)}
                 return empty
             class_names = np.array(
                 [ultralytics_results.names[i] for i in class_id], dtype=str
@@ -466,14 +488,14 @@ class Detections:
                 xyxy=mask_to_xyxy(semantic_masks),
                 mask=semantic_masks,
                 class_id=class_id,
-                data={CLASS_NAME_DATA_FIELD: class_names},
+                payload={CLASS_NAME_DATA_FIELD: class_names},
             )
 
         if hasattr(ultralytics_results, "boxes") and ultralytics_results.boxes is None:
             masks = extract_ultralytics_masks(ultralytics_results)
             if masks is None:
                 empty = cls.empty()
-                empty.data = {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)}
+                empty.payload = {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)}
                 return empty
             return cls(
                 xyxy=mask_to_xyxy(masks),
@@ -500,11 +522,11 @@ class Detections:
                     if ultralytics_results.boxes.id is not None
                     else None
                 ),
-                data={CLASS_NAME_DATA_FIELD: class_names},
+                payload={CLASS_NAME_DATA_FIELD: class_names},
             )
 
         empty = cls.empty()
-        empty.data = {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)}
+        empty.payload = {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)}
         return empty
 
     @classmethod
@@ -909,7 +931,7 @@ class Detections:
         Returns:
             A Detections object containing the bounding boxes, class IDs,
                 and confidences of the predictions.
-                `detections.data["class_name"]` is always present as a
+                `detections.payload["class_name"]` is always present as a
                 string-dtype NumPy array aligned with the detections; it is
                 empty (shape `(0,)`, dtype str) when `predictions` is empty
                 or absent. `detections.tracker_id` is `None` when no
@@ -1000,7 +1022,7 @@ class Detections:
                 confidence=native_confidence,
                 class_id=native_class_id,
                 tracker_id=native_tracker_id,
-                data=native_data,
+                payload=native_data,
                 metadata=native_metadata,
             )
         semantic_predictions = (
@@ -1038,7 +1060,7 @@ class Detections:
 
         if np.asarray(xyxy).shape[0] == 0:
             empty_detection = cls.empty()
-            empty_detection.data = data
+            empty_detection.payload = data
             return empty_detection
 
         return cls(
@@ -1047,7 +1069,7 @@ class Detections:
             class_id=class_id,
             mask=masks,
             tracker_id=trackers,
-            data=data,
+            payload=data,
         )
 
     @classmethod
@@ -1116,7 +1138,7 @@ class Detections:
         Returns:
             A Detections object with one entry per remaining class id, or per
                 patch with `split_components`.
-                `detections.data["class_name"]` is always present, empty when
+                `detections.payload["class_name"]` is always present, empty when
                 no class remains. An empty result keeps a zero-length `mask` of
                 the requested kind, and `confidence` follows the rule above.
 
@@ -1153,7 +1175,11 @@ class Detections:
             split_components=split_components,
         )
         return cls(
-            xyxy=xyxy, confidence=confidence, class_id=class_id, mask=masks, data=data
+            xyxy=xyxy,
+            confidence=confidence,
+            class_id=class_id,
+            mask=masks,
+            payload=data,
         )
 
     @classmethod
@@ -1562,7 +1588,7 @@ class Detections:
             array([[250., 250., 750., 750.]])
             >>> detections.class_id
             array([0])
-            >>> detections.data
+            >>> detections.payload
             {'class_name': array(['cat'], dtype='<U4')}
 
             ```
@@ -1636,7 +1662,7 @@ class Detections:
                    [366., 679., 536., 849.]])
             >>> detections.class_id
             array([0, 1])
-            >>> detections.data
+            >>> detections.payload
             {'class_name': array(['cat', 'dog'], dtype='<U3')}
 
             ```
@@ -1663,7 +1689,7 @@ class Detections:
                    [366., 679., 536., 849.]])
             >>> detections.class_id
             array([0, 1])
-            >>> detections.data
+            >>> detections.payload
             {'class_name': array(['cat', 'dog'], dtype='<U3')}
 
             ```
@@ -1710,7 +1736,7 @@ class Detections:
             >>> detections.xyxy
             array([[ 40., 543., 200., 728.],
                    [352., 653., 522., 820.]])
-            >>> detections.data
+            >>> detections.payload
             {'class_name': array(['cat', 'dog'], dtype='<U3')}
             >>> detections.class_id
             array([0, 1])
@@ -1828,7 +1854,7 @@ class Detections:
             >>> detections.xyxy
             array([[ 40., 543., 200., 728.],
                    [352., 653., 522., 820.]])
-            >>> detections.data
+            >>> detections.payload
             {'class_name': array(['cat', 'dog'], dtype='<U3')}
             >>> detections.class_id
             array([0, 1])
@@ -1860,7 +1886,7 @@ class Detections:
             array([[20., 20., 80., 60.]])
             >>> detections.mask.shape
             (1, 80, 100)
-            >>> detections.data
+            >>> detections.payload
             {'class_name': array(['wooden bowl'], dtype='<U11')}
 
             ```
@@ -1950,7 +1976,7 @@ class Detections:
                   dtype=float32)
             >>> detections.class_id
             array([0, 1])
-            >>> detections.data
+            >>> detections.payload
             {'class_name': array(['The giraffe at the back', 'The giraffe at the front'],
                   dtype='<U24')}
 
@@ -1999,7 +2025,7 @@ class Detections:
                    [234.375,  15.625, 703.125, 515.625]])
             >>> detections.class_id
             array([0, 1])
-            >>> detections.data
+            >>> detections.payload
             {'class_name': array(['a cat', 'a gramophone'], dtype='<U12')}
 
             ```
@@ -2080,7 +2106,7 @@ class Detections:
             class_id=class_id,
             mask=mask,
             confidence=confidence,
-            data={CLASS_NAME_DATA_FIELD: class_name},
+            payload={CLASS_NAME_DATA_FIELD: class_name},
         )
 
     @classmethod
@@ -2108,7 +2134,7 @@ class Detections:
         xyxy = _sort_box_corners(xyxy)
         if len(xyxy) == 0:
             empty = cls.empty()
-            empty.data = {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)}
+            empty.payload = {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)}
             return empty
 
         data: _DetectionDataType = {}
@@ -2117,7 +2143,7 @@ class Detections:
         if xyxyxyxy is not None:
             data[ORIENTED_BOX_COORDINATES] = xyxyxyxy
 
-        return cls(xyxy=xyxy, mask=mask, data=data)
+        return cls(xyxy=xyxy, mask=mask, payload=data)
 
     @classmethod
     def _from_moondream_result(
@@ -2163,7 +2189,7 @@ class Detections:
         return cls(
             xyxy=_sort_box_corners(xyxy),
             class_id=class_id,
-            data={CLASS_NAME_DATA_FIELD: class_name},
+            payload={CLASS_NAME_DATA_FIELD: class_name},
         )
 
     @classmethod
@@ -2225,7 +2251,7 @@ class Detections:
         return cls(
             xyxy=xyxy.astype(np.float32),
             confidence=confidence.astype(np.float32),
-            data=data,
+            payload=data,
         )
 
     @classmethod
@@ -2340,9 +2366,9 @@ class Detections:
             >>> detections = sv.Detections.from_key_points(key_points)
             >>> detections.xyxy.tolist()
             [[10.0, 20.0, 30.0, 40.0]]
-            >>> detections.data["keypoints_class_id"].tolist()
+            >>> detections.payload["keypoints_class_id"].tolist()
             [[0, 2, 0]]
-            >>> detections.data["keypoints_class_name"].tolist()
+            >>> detections.payload["keypoints_class_name"].tolist()
             [['0', '2', '']]
 
             ```
@@ -2351,7 +2377,7 @@ class Detections:
             xy=key_points.xy,
             confidence=key_points.keypoint_confidence,
             visible=key_points.visible,
-            data=key_points.data,
+            data=key_points.payload,
         )
         xyxy = data.pop(XYXY_DATA_FIELD, None)
         if xyxy is None:
@@ -2374,7 +2400,7 @@ class Detections:
             xyxy=np.asarray(xyxy),
             confidence=confidence,
             class_id=class_id,
-            data=data,
+            payload=data,
         )
 
     @classmethod
@@ -2537,12 +2563,12 @@ class Detections:
             >>> detections_1 = sv.Detections(
             ...     xyxy=np.array([[15, 15, 100, 100], [200, 200, 300, 300]]),
             ...     class_id=np.array([1, 2]),
-            ...     data={'feature_vector': np.array([0.1, 0.2])}
+            ...     payload={'feature_vector': np.array([0.1, 0.2])}
             ... )
             >>> detections_2 = sv.Detections(
             ...     xyxy=np.array([[30, 30, 120, 120]]),
             ...     class_id=np.array([1]),
-            ...     data={'feature_vector': np.array([0.3])}
+            ...     payload={'feature_vector': np.array([0.3])}
             ... )
             >>> merged_detections = sv.Detections.merge([detections_1, detections_2])
             >>> merged_detections.xyxy
@@ -2551,7 +2577,7 @@ class Detections:
                    [ 30,  30, 120, 120]])
             >>> merged_detections.class_id
             array([1, 2, 1])
-            >>> merged_detections.data['feature_vector']
+            >>> merged_detections.payload['feature_vector']
             array([0.1, 0.2, 0.3])
 
             ```
@@ -2597,7 +2623,7 @@ class Detections:
                 confidence=detections.confidence,
                 class_id=detections.class_id,
                 tracker_id=detections.tracker_id,
-                data=detections.data,
+                data=detections.payload,
             )
 
         xyxy = np.vstack([d.xyxy for d in detections_list])
@@ -2644,19 +2670,14 @@ class Detections:
             return CompactMask.merge(compact_list)
 
         def stack_or_none(name: str) -> npt.NDArray[np.generic] | None:
-            values = [getattr(d, name) for d in detections_list]
-            if all(v is None for v in values):
-                return None
-            if any(v is None for v in values):
-                raise ValueError(f"All or none of the '{name}' fields must be None")
-            return cast(npt.NDArray[np.generic], np.hstack(values))
+            return stack_optional([getattr(d, name) for d in detections_list], name)
 
         mask = cast(npt.NDArray[np.bool_] | CompactMask | None, stack_mask_or_none())
         confidence = cast(npt.NDArray[np.floating] | None, stack_or_none("confidence"))
         class_id = cast(npt.NDArray[np.integer] | None, stack_or_none("class_id"))
         tracker_id = cast(npt.NDArray[np.integer] | None, stack_or_none("tracker_id"))
 
-        data = merge_data([d.data for d in detections_list])
+        data = merge_data([d.payload for d in detections_list])
 
         metadata_list = [detections.metadata for detections in detections_list]
         metadata = merge_metadata(metadata_list)
@@ -2667,7 +2688,7 @@ class Detections:
             confidence=confidence,
             class_id=class_id,
             tracker_id=tracker_id,
-            data=data,
+            payload=data,
             metadata=metadata,
         )
 
@@ -2827,16 +2848,16 @@ class Detections:
         keep_tracker_id = all(d.tracker_id is not None for d in nonempty)
         shared_keys: set[str] = set()
         if nonempty:
-            shared_keys = set.intersection(*(set(d.data) for d in nonempty))
+            shared_keys = set.intersection(*(set(d.payload) for d in nonempty))
         array_keys = {
             key
             for key in shared_keys
-            if any(isinstance(d.data[key], np.ndarray) for d in nonempty)
+            if any(isinstance(d.payload[key], np.ndarray) for d in nonempty)
         }
         oriented_shape = None
         if ORIENTED_BOX_COORDINATES in shared_keys:
             oriented_shape = np.asarray(
-                nonempty[0].data[ORIENTED_BOX_COORDINATES]
+                nonempty[0].payload[ORIENTED_BOX_COORDINATES]
             ).shape[1:]
         metadata, _ = merge_metadata_lenient([d.metadata for d in nonempty])
         aligned = []
@@ -2850,21 +2871,21 @@ class Detections:
                 aligned_detections.class_id = None
             if not keep_tracker_id:
                 aligned_detections.tracker_id = None
-            aligned_detections.data = {}
-            for key, value in item.data.items():
+            aligned_detections.payload = {}
+            for key, value in item.payload.items():
                 if key not in shared_keys:
                     continue
                 if key in array_keys:
                     # Ragged lists must reach merge_data without forced conversion.
                     value = as_array_unless_ragged(value)
-                aligned_detections.data[key] = value
+                aligned_detections.payload[key] = value
             if oriented_shape is not None:
-                corners = np.asarray(item.data[ORIENTED_BOX_COORDINATES])
+                corners = np.asarray(item.payload[ORIENTED_BOX_COORDINATES])
                 if corners.shape[1:] not in ((8,), (4, 2)):
                     raise ValueError(
                         "Oriented box coordinates must have shape (N, 8) or (N, 4, 2)."
                     )
-                aligned_detections.data[ORIENTED_BOX_COORDINATES] = corners.reshape(
+                aligned_detections.payload[ORIENTED_BOX_COORDINATES] = corners.reshape(
                     len(item), *oriented_shape
                 )
             aligned_detections.metadata = metadata
@@ -2957,18 +2978,21 @@ class Detections:
             ... )
             >>> detections = sv.Detections(
             ...     xyxy=np.array([[0.0, 0.0, 10.0, 4.0]]),
-            ...     data={"xyxyxyxy": corners},
+            ...     payload={"xyxyxyxy": corners},
             ... )
             >>> detections.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
             array([[5., 4.]])
 
             ```
         """
-        if ORIENTED_BOX_COORDINATES in self.data and anchor != Position.CENTER_OF_MASS:
+        if (
+            ORIENTED_BOX_COORDINATES in self.payload
+            and anchor != Position.CENTER_OF_MASS
+        ):
             return cast(
                 npt.NDArray[np.generic],
                 _oriented_box_anchors(
-                    np.asarray(self.data[ORIENTED_BOX_COORDINATES]), anchor
+                    np.asarray(self.payload[ORIENTED_BOX_COORDINATES]), anchor
                 ),
             )
 
@@ -3027,8 +3051,8 @@ class Detections:
 
         raise ValueError(f"{anchor} is not supported.")
 
-    def get_data(self, key: str) -> _DetectionDataValueType | None:
-        """Get a value from the detection data dictionary.
+    def get_payload(self, key: str) -> _DetectionDataValueType | None:
+        """Get a value from the detection payload dictionary.
 
         Args:
             key: Data field name.
@@ -3042,14 +3066,25 @@ class Detections:
             >>> from supervision import Detections
             >>> detections = Detections(
             ...     xyxy=np.array([[0, 0, 1, 1]]),
-            ...     data={"class_name": np.array(["cat"])},
+            ...     payload={"class_name": np.array(["cat"])},
             ... )
-            >>> detections.get_data("class_name").tolist()
+            >>> detections.get_payload("class_name").tolist()
             ['cat']
 
             ```
         """
-        return self.data.get(key)
+        return self.payload.get(key)
+
+    @deprecated(  # type: ignore[untyped-decorator]
+        target=get_payload,
+        deprecated_in="0.34.0",
+        remove_in="0.37.0",
+        stream=_DEPRECATION_WARNING_STREAM,
+    )
+    def get_data(self, key: str) -> _DetectionDataValueType | None:
+        """Deprecated: use
+        :meth:`~supervision.detection.core.Detections.get_payload`."""
+        return void(key)  # type: ignore[no-any-return]
 
     def select(
         self,
@@ -3105,7 +3140,7 @@ class Detections:
                 mask = None
             data = {
                 key: value.copy() if isinstance(value, np.ndarray) else list(value)
-                for key, value in self.data.items()
+                for key, value in self.payload.items()
             }
             return Detections(
                 xyxy=self.xyxy.copy(),
@@ -3117,7 +3152,7 @@ class Detections:
                 tracker_id=(
                     self.tracker_id.copy() if self.tracker_id is not None else None
                 ),
-                data=data,
+                payload=data,
                 metadata=dict(self.metadata),
             )
         # A 0-d integer array is a scalar index in NumPy, so it must keep the row
@@ -3143,7 +3178,7 @@ class Detections:
                 else arr
             )
 
-        data = get_data_item(self.data, array_index)
+        data = get_data_item(self.payload, array_index)
         for key, value in data.items():
             if isinstance(value, np.ndarray):
                 data[key] = _own(value)
@@ -3177,7 +3212,7 @@ class Detections:
                 if self.tracker_id is not None
                 else None
             ),
-            data=data,
+            payload=data,
             metadata=dict(self.metadata),
         )
 
@@ -3217,7 +3252,7 @@ class Detections:
             ...     ),
             ...     confidence=np.array([0.9, 0.4, 0.7]),
             ...     class_id=np.array([0, 1, 0]),
-            ...     data={'feature_vector': np.array([1.0, 2.0, 3.0])},
+            ...     payload={'feature_vector': np.array([1.0, 2.0, 3.0])},
             ... )
             >>> detections[0].xyxy
             array([[10, 10, 50, 50]])
@@ -3239,7 +3274,7 @@ class Detections:
             ```
         """
         if isinstance(index, str):
-            return self.get_data(index)
+            return self.get_payload(index)
         return self.select(index)
 
     def __setitem__(self, key: str, value: npt.NDArray[np.generic] | list[Any]) -> None:
@@ -3290,16 +3325,7 @@ class Detections:
             ValueError: If `value` has a length or shape incompatible with
                 the detection count.
         """
-        if not isinstance(value, (np.ndarray, list)):
-            raise TypeError("Value must be a np.ndarray or a list")
-
-        if isinstance(value, list):
-            # Keep a list of items with different shapes, such as polygons with
-            # different vertex counts, as the constructor does.
-            value = as_array_unless_ragged(value)
-
-        _validate_data({key: value}, len(self))
-        self.data[key] = value
+        set_data_item(self.payload, key, value, len(self))
 
     @property
     def area(self) -> npt.NDArray[np.generic]:
@@ -3340,7 +3366,7 @@ class Detections:
             >>> detections = sv.Detections(
             ...     xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
             ...     class_id=np.array([0]),
-            ...     data={"xyxyxyxy": corners},
+            ...     payload={"xyxyxyxy": corners},
             ... )
             >>> detections.area
             array([50.])
@@ -3493,7 +3519,7 @@ class Detections:
             confidence=self.confidence,
             class_id=self.class_id,
             tracker_id=self.tracker_id,
-            data=self.data,
+            payload=self.payload,
             metadata=dict(self.metadata),
         )
         return new
@@ -3824,9 +3850,9 @@ class Detections:
             and _has_row_mergeable_mask(self.mask)
             # Plain containers, no oriented boxes; the row path is axis-aligned only.
             and type(self.metadata) is dict
-            and type(self.data) is dict
-            and ORIENTED_BOX_COORDINATES not in self.data
-            and NATIVE_OBB_DATA_FIELD not in self.data
+            and type(self.payload) is dict
+            and ORIENTED_BOX_COORDINATES not in self.payload
+            and NATIVE_OBB_DATA_FIELD not in self.payload
             # Float box and score arrays keep the dtypes the per-group merge returns.
             and type(self.xyxy) is np.ndarray
             and type(self.confidence) is np.ndarray
@@ -3842,7 +3868,7 @@ class Detections:
             and all(
                 type(a) is list
                 or (type(a) is np.ndarray and a.ndim > 0 and a.dtype.isnative)
-                for a in self.data.values()
+                for a in self.payload.values()
             )
             # Full scans, run last: first member matches argmax only for finite scores;
             # non-finite boxes would poison the area weights.
@@ -4197,10 +4223,10 @@ class Detections:
             ...     xyxy=np.array([[0, 0, 10, 10], [1, 0, 11, 10]], dtype=float),
             ...     confidence=np.array([0.9, 0.6]),
             ...     class_id=np.array([0, 0]),
-            ...     data={"xyxyxyxy": corners},
+            ...     payload={"xyxyxyxy": corners},
             ... )
             >>> fused = detections.with_fusion()
-            >>> fused.data["xyxyxyxy"].round(2).tolist()
+            >>> fused.payload["xyxyxyxy"].round(2).tolist()
             [[[0.4, 0.0], [10.4, 0.0], [10.4, 10.0], [0.4, 10.0]]]
 
             ```
@@ -4353,7 +4379,7 @@ class Detections:
             raise ValueError(
                 "Detections confidence must be given for fusion to be executed."
             )
-        if self.mask is not None and ORIENTED_BOX_COORDINATES in self.data:
+        if self.mask is not None and ORIENTED_BOX_COORDINATES in self.payload:
             raise ValueError(
                 "with_fusion cannot fuse detections that carry both masks and "
                 "oriented boxes; drop the masks or `data['xyxyxyxy']` first."
@@ -4560,7 +4586,7 @@ class Detections:
             labels: Fused row of each input row, `-1` for a row left out.
             output_dtype: Floating dtype of the result's `xyxy`.
         """
-        input_corners = np.asarray(self.data[ORIENTED_BOX_COORDINATES])
+        input_corners = np.asarray(self.payload[ORIENTED_BOX_COORDINATES])
         envelope = np.concatenate(
             [fused_corners.min(axis=1), fused_corners.max(axis=1)], axis=1
         ).astype(output_dtype)
@@ -4569,7 +4595,7 @@ class Detections:
         result.xyxy = envelope
         if input_corners.ndim == 2:
             fused_corners = fused_corners.reshape(len(fused_corners), 8)
-        result.data[ORIENTED_BOX_COORDINATES] = fused_corners
+        result.payload[ORIENTED_BOX_COORDINATES] = fused_corners
 
     def remap_classes(
         self,
@@ -4614,7 +4640,7 @@ class Detections:
             >>> detections = sv.Detections(
             ...     xyxy=np.array([[0, 0, 1, 1], [1, 1, 2, 2], [2, 2, 3, 3]]),
             ...     class_id=np.array([0, 1, 2]),
-            ...     data={"class_name": np.array(["dog", "cat", "car"])},
+            ...     payload={"class_name": np.array(["dog", "cat", "car"])},
             ... )
             >>> mapping = {"dog": "animal", "cat": "animal"}
             >>> remapped = detections.remap_classes(["animal", "car"], mapping)
@@ -4626,10 +4652,10 @@ class Detections:
             ```
         """
         # Get class names for each detection
-        class_names = self.data.get(CLASS_NAME_DATA_FIELD)
+        class_names = self.payload.get(CLASS_NAME_DATA_FIELD)
         if class_names is None:
             raise ValueError(
-                f"Detections must have {CLASS_NAME_DATA_FIELD!r} in .data "
+                f"Detections must have {CLASS_NAME_DATA_FIELD!r} in .payload "
                 "to use remap_classes()."
             )
         class_list = list(classes)
@@ -4686,7 +4712,7 @@ class Detections:
         # empty and fully filtered results
         result = self.select(keep)
         result.class_id = class_id[keep]
-        result.data[CLASS_NAME_DATA_FIELD] = unique_names[inverse][keep]
+        result.payload[CLASS_NAME_DATA_FIELD] = unique_names[inverse][keep]
         return result
 
 
@@ -4842,8 +4868,10 @@ def _merge_box_rows(detections: Detections, groups: list[list[int]]) -> Detectio
     winners = np.fromiter((group[0] for group in groups), dtype=np.intp)
     result = detections.select(winners)
     # Match the key iteration order of merge_data.
-    if len(result.data) > 1:
-        result.data = {key: result.data[key] for key in set(result.data.keys())}
+    if len(result.payload) > 1:
+        result.payload = {
+            key: result.payload[key] for key in set(result.payload.keys())
+        }
     if result.metadata:
         # Repeated values need not compare equal (for example, scalar NaN).
         # Preserve both levels of validation, within and between groups.
@@ -4993,14 +5021,15 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
     winner = detections[winner_idx]
 
     native_flags = [
-        bool(d.data.get(NATIVE_OBB_DATA_FIELD, np.array([False]))[0])
+        bool(d.payload.get(NATIVE_OBB_DATA_FIELD, np.array([False]))[0])
         for d in detections
     ]
     if any(native_flags):
         if not all(native_flags):
             raise ValueError("Native OBB NMM cannot mix ordinary detections")
         if any(
-            ORIENTED_BOX_COORDINATES not in d.data or HEADING_DATA_FIELD not in d.data
+            ORIENTED_BOX_COORDINATES not in d.payload
+            or HEADING_DATA_FIELD not in d.payload
             for d in detections
         ):
             raise ValueError("Native OBB NMM requires ordered corners and heading")
@@ -5009,7 +5038,7 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
             if detection.class_id is None:
                 raise ValueError("Native OBB NMM requires class identifiers")
             category = int(detection.class_id[0])
-            heading = bool(detection.data[HEADING_DATA_FIELD][0])
+            heading = bool(detection.payload[HEADING_DATA_FIELD][0])
             if category in capabilities and capabilities[category] != heading:
                 raise ValueError("Conflicting native OBB class heading capabilities")
             capabilities[category] = heading
@@ -5052,11 +5081,11 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
 
     # OBB path: merge corners via winner-angle projection, then derive xyxy
     # from the merged OBB so both stay consistent.
-    has_obb = ORIENTED_BOX_COORDINATES in winner.data
+    has_obb = ORIENTED_BOX_COORDINATES in winner.payload
     if has_obb:
         corners_list = []
         for det in detections:
-            corners = np.asarray(det.data[ORIENTED_BOX_COORDINATES])
+            corners = np.asarray(det.payload[ORIENTED_BOX_COORDINATES])
             if corners.shape[1:] not in ((4, 2), (8,)):
                 raise ValueError(
                     f"corners must have shape (N, 4, 2) or (N, 8); got {corners.shape}"
@@ -5064,9 +5093,9 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
             corners_list.append(corners[0].reshape(4, 2))
         merged_corners = _merge_obb_corners(corners_list)
         xyxy = xyxyxyxy_to_xyxy(merged_corners[np.newaxis])
-        winner_shape = np.asarray(winner.data[ORIENTED_BOX_COORDINATES]).shape
+        winner_shape = np.asarray(winner.payload[ORIENTED_BOX_COORDINATES]).shape
         data = {
-            **winner.data,
+            **winner.payload,
             ORIENTED_BOX_COORDINATES: merged_corners.reshape(winner_shape),
         }
     else:
@@ -5087,7 +5116,7 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
             ],
             dtype=union_dtype,
         )
-        data = winner.data
+        data = winner.payload
 
     # Mask union via logical OR. Preserve CompactMask outputs without re-cropping
     # to the merged box, because source masks may legitimately extend outside it.
@@ -5112,7 +5141,7 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
         confidence=confidence,
         class_id=winner.class_id,
         tracker_id=winner.tracker_id,
-        data=data,
+        payload=data,
         metadata=metadata,
     )
 

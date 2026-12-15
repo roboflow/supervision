@@ -198,8 +198,8 @@ def _detections_to_union_mask(
                 mask[:, :overlap_h, :overlap_w], axis=0
             )
         return canvas
-    if ORIENTED_BOX_COORDINATES in detections.data:
-        polygons = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+    if ORIENTED_BOX_COORDINATES in detections.payload:
+        polygons = np.asarray(detections.payload[ORIENTED_BOX_COORDINATES])
         # Oriented boxes have exactly four corners; any other count would be
         # rasterized as a different shape, or fail inside the backend.
         _validate_shape(

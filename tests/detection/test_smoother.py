@@ -186,16 +186,16 @@ class TestDetectionsSmoother:
         smoother = DetectionsSmoother(length=2)
         corners = np.array([[[0, 0], [10, 0], [10, 10], [0, 10]]], dtype=float)
         first = _track(0, 0.5)
-        first.data[ORIENTED_BOX_COORDINATES] = corners
+        first.payload[ORIENTED_BOX_COORDINATES] = corners
         returned = _track(100, 0.9)
-        returned.data[ORIENTED_BOX_COORDINATES] = corners + np.array([100, 0])
+        returned.payload[ORIENTED_BOX_COORDINATES] = corners + np.array([100, 0])
         smoother.update_with_detections(first)
         _feed(smoother, [_untracked_empty] * 2)
 
         result = smoother.update_with_detections(returned)
 
         assert_allclose(
-            np.asarray(result.data[ORIENTED_BOX_COORDINATES]),
+            np.asarray(result.payload[ORIENTED_BOX_COORDINATES]),
             corners + np.array([100, 0]),
         )
 
@@ -538,7 +538,7 @@ class TestDetectionsSmoother:
                     xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
                     class_id=np.array([class_id]),
                     tracker_id=np.array([1]),
-                    data={"class_name": np.array([class_name])},
+                    payload={"class_name": np.array([class_name])},
                 )
             )
 
@@ -666,12 +666,12 @@ class TestDetectionsSmoother:
         first = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
             tracker_id=np.array([1]),
-            data={"shared": np.array([10]), "extra": np.array(["only-first"])},
+            payload={"shared": np.array([10]), "extra": np.array(["only-first"])},
         )
         second = Detections(
             xyxy=np.array([[20, 0, 30, 10]], dtype=np.float32),
             tracker_id=np.array([2]),
-            data={"shared": np.array([20])},
+            payload={"shared": np.array([20])},
         )
         smoother.update_with_detections(first)
         smoother.update_with_detections(second)
@@ -681,11 +681,11 @@ class TestDetectionsSmoother:
         assert result.tracker_id is not None
         order = np.argsort(result.tracker_id)
         assert result.tracker_id[order].tolist() == [1, 2]
-        assert set(result.data) == {"shared"}
-        assert result.data["shared"][order].tolist() == [10, 20]
+        assert set(result.payload) == {"shared"}
+        assert result.payload["shared"][order].tolist() == [10, 20]
         first_track = smoother.get_track(1)
         assert first_track is not None
-        assert "extra" in first_track.data
+        assert "extra" in first_track.payload
 
 
 class TestDetectionsSmootherOrientedBoxes:
@@ -718,7 +718,7 @@ class TestDetectionsSmootherOrientedBoxes:
             confidence=np.array([0.9], dtype=np.float32),
             class_id=np.array([0]),
             tracker_id=np.array([1]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
 
     @staticmethod
@@ -748,7 +748,7 @@ class TestDetectionsSmootherOrientedBoxes:
             confidence=np.array([0.9], dtype=np.float32),
             class_id=np.array([0]),
             tracker_id=np.array([1]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
 
     def test_corners_are_smoothed_with_box(self) -> None:
@@ -760,7 +760,7 @@ class TestDetectionsSmootherOrientedBoxes:
         # Mean of the three centres.
         assert_allclose(result.xyxy[0], np.array([90.0, -10.0, 110.0, 10.0]))
         assert_allclose(
-            result.data[ORIENTED_BOX_COORDINATES][0],
+            result.payload[ORIENTED_BOX_COORDINATES][0],
             np.array([[90.0, -10.0], [110.0, -10.0], [110.0, 10.0], [90.0, 10.0]]),
         )
 
@@ -771,7 +771,7 @@ class TestDetectionsSmootherOrientedBoxes:
             result = smoother.update_with_detections(self._obb(cx, 0.0))
 
         box_centre_x = (result.xyxy[0][0] + result.xyxy[0][2]) / 2
-        corner_centre_x = result.data[ORIENTED_BOX_COORDINATES][0][:, 0].mean()
+        corner_centre_x = result.payload[ORIENTED_BOX_COORDINATES][0][:, 0].mean()
         assert_allclose(corner_centre_x, box_centre_x)
 
     def test_corner_order_is_aligned_before_averaging(self) -> None:
@@ -790,11 +790,11 @@ class TestDetectionsSmootherOrientedBoxes:
                 confidence=np.array([0.9], dtype=np.float32),
                 class_id=np.array([0]),
                 tracker_id=np.array([1]),
-                data={ORIENTED_BOX_COORDINATES: corners},
+                payload={ORIENTED_BOX_COORDINATES: corners},
             )
             result = smoother.update_with_detections(detections)
 
-        assert_allclose(np.asarray(result.data[ORIENTED_BOX_COORDINATES]), upright)
+        assert_allclose(np.asarray(result.payload[ORIENTED_BOX_COORDINATES]), upright)
         assert_allclose(
             result.xyxy,
             np.array([[-10.0, -10.0, 10.0, 10.0]], dtype=np.float32),
@@ -806,7 +806,7 @@ class TestDetectionsSmootherOrientedBoxes:
         for angle in (np.pi / 4, -np.pi / 4):
             result = smoother.update_with_detections(self._rectangle(angle))
 
-        corners = np.asarray(result.data[ORIENTED_BOX_COORDINATES])
+        corners = np.asarray(result.payload[ORIENTED_BOX_COORDINATES])
         assert_allclose(
             result.xyxy,
             np.array(
@@ -841,7 +841,7 @@ class TestDetectionsSmootherOrientedBoxes:
             Detections(
                 xyxy=np.concatenate((points.min(1), points.max(1)), axis=1),
                 tracker_id=np.array([1]),
-                data={ORIENTED_BOX_COORDINATES: points},
+                payload={ORIENTED_BOX_COORDINATES: points},
             )
             for points in (corners, translated)
         ]
@@ -850,7 +850,7 @@ class TestDetectionsSmootherOrientedBoxes:
         result = smoother.update_with_detections(frames[1])
 
         assert_allclose(
-            np.asarray(result.data[ORIENTED_BOX_COORDINATES]),
+            np.asarray(result.payload[ORIENTED_BOX_COORDINATES]),
             [[[0, 80], [400, 80], [400, 280], [0, 280]]],
         )
         assert_allclose(result.xyxy, [[0, 80, 400, 280]])
@@ -869,12 +869,12 @@ class TestDetectionsSmootherOrientedBoxes:
                 Detections(
                     xyxy=bounds,
                     tracker_id=np.array([1]),
-                    data={ORIENTED_BOX_COORDINATES: points},
+                    payload={ORIENTED_BOX_COORDINATES: points},
                 )
             )
 
         assert_allclose(
-            np.asarray(result.data[ORIENTED_BOX_COORDINATES]),
+            np.asarray(result.payload[ORIENTED_BOX_COORDINATES]),
             [[[2000, 2000], [2001, 2000], [2001, 2001], [2000, 2001]]],
         )
         assert_allclose(result.xyxy, [[2000, 2000, 2001, 2001]])
@@ -890,21 +890,21 @@ class TestDetectionsSmootherOrientedBoxes:
         )
         result = smoother.update_with_detections(self._obb(100.0, 0.0))
 
-        assert ORIENTED_BOX_COORDINATES not in result.data
+        assert ORIENTED_BOX_COORDINATES not in result.payload
         assert_allclose(result.xyxy, np.array([[40.0, -10.0, 60.0, 10.0]]))
 
     def test_mixed_track_history_returns_all_boxes(self) -> None:
         """An axis-aligned track does not prevent an oriented track from merging."""
         smoother = DetectionsSmoother(length=2)
         previous_frame = self._obb(0.0, 0.0)
-        del previous_frame.data[ORIENTED_BOX_COORDINATES]
+        del previous_frame.payload[ORIENTED_BOX_COORDINATES]
         smoother.update_with_detections(previous_frame)
         existing_track = self._obb(100.0, 0.0)
         new_track = self._obb(300.0, 0.0)
         new_track.tracker_id = np.array([2])
         new_track.class_id = np.array([1])
         current_frame = Detections.merge([existing_track, new_track])
-        current_frame.data["label"] = np.array(["existing", "new"])
+        current_frame.payload["label"] = np.array(["existing", "new"])
         current_frame.metadata["source"] = "camera"
 
         result = smoother.update_with_detections(current_frame)
@@ -914,12 +914,12 @@ class TestDetectionsSmootherOrientedBoxes:
         assert result.tracker_id.tolist() == [1, 2]
         assert result.class_id is not None
         assert result.class_id.tolist() == [0, 1]
-        assert list(result.data["label"]) == ["existing", "new"]
+        assert list(result.payload["label"]) == ["existing", "new"]
         assert result.metadata == {"source": "camera"}
-        assert ORIENTED_BOX_COORDINATES not in result.data
+        assert ORIENTED_BOX_COORDINATES not in result.payload
         oriented_track = smoother.get_track(2)
         assert oriented_track is not None
-        assert ORIENTED_BOX_COORDINATES in oriented_track.data
+        assert ORIENTED_BOX_COORDINATES in oriented_track.payload
 
     def test_detections_without_oriented_boxes_are_unaffected(self) -> None:
         """The common axis-aligned case must not gain the key."""
@@ -933,7 +933,7 @@ class TestDetectionsSmootherOrientedBoxes:
             )
             result = smoother.update_with_detections(detections)
 
-        assert ORIENTED_BOX_COORDINATES not in result.data
+        assert ORIENTED_BOX_COORDINATES not in result.payload
         assert_allclose(result.xyxy[0], np.array([50.0, 0.0, 70.0, 20.0]))
 
 
@@ -999,7 +999,7 @@ class TestDetectionsSmootherUnconfirmedTracks:
         oriented = TestDetectionsSmootherOrientedBoxes._obb(100.0, 0.0)
         unconfirmed = TestDetectionsSmootherOrientedBoxes._obb(300.0, 0.0)
         unconfirmed.tracker_id = np.array([-1])
-        unconfirmed.data[ORIENTED_BOX_COORDINATES] = np.array(
+        unconfirmed.payload[ORIENTED_BOX_COORDINATES] = np.array(
             [[[300, -10], [310, 0], [300, 10], [290, 0]]], dtype=np.float32
         )
 
@@ -1008,11 +1008,11 @@ class TestDetectionsSmootherUnconfirmedTracks:
         )
 
         np.testing.assert_array_equal(
-            result.data[ORIENTED_BOX_COORDINATES][1],
-            unconfirmed.data[ORIENTED_BOX_COORDINATES][0],
+            result.payload[ORIENTED_BOX_COORDINATES][1],
+            unconfirmed.payload[ORIENTED_BOX_COORDINATES][0],
         )
         np.testing.assert_array_equal(
-            result.data[ORIENTED_BOX_COORDINATES][0],
+            result.payload[ORIENTED_BOX_COORDINATES][0],
             [[40, -10], [60, -10], [60, 10], [40, 10]],
         )
         assert result.tracker_id is not None
@@ -1025,14 +1025,15 @@ class TestDetectionsSmootherUnconfirmedTracks:
         unconfirmed = TestDetectionsSmootherOrientedBoxes._obb(100.0, 0.0)
         unconfirmed.tracker_id = np.array([-1])
         frame = Detections.merge([oriented, unconfirmed])
-        frame.data[ORIENTED_BOX_COORDINATES] = np.asarray(
-            frame.data[ORIENTED_BOX_COORDINATES]
+        frame.payload[ORIENTED_BOX_COORDINATES] = np.asarray(
+            frame.payload[ORIENTED_BOX_COORDINATES]
         ).tolist()
 
         result = DetectionsSmoother(length=2).update_with_detections(frame)
 
         np.testing.assert_array_equal(
-            result.data[ORIENTED_BOX_COORDINATES], frame.data[ORIENTED_BOX_COORDINATES]
+            result.payload[ORIENTED_BOX_COORDINATES],
+            frame.payload[ORIENTED_BOX_COORDINATES],
         )
 
     def test_unconfirmed_detections_without_confidence_keep_all_rows(self) -> None:
@@ -1093,17 +1094,17 @@ class TestDetectionsSmootherUnconfirmedTracks:
         det = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
             tracker_id=np.array([1]),
-            data={"tags": payload},
+            payload={"tags": payload},
         )
 
         smoothed = smoother.update_with_detections(det)
-        smoothed_tags = smoothed.data["tags"]
+        smoothed_tags = smoothed.payload["tags"]
         assert isinstance(smoothed_tags, np.ndarray)
         smoothed_tags[0].append("mutated")
 
         again = smoother.get_track(1)
         assert again is not None
-        again_tags = again.data["tags"]
+        again_tags = again.payload["tags"]
         assert isinstance(again_tags, np.ndarray)
         assert again_tags[0] == ["initial"]
 
@@ -1114,17 +1115,17 @@ class TestDetectionsSmootherUnconfirmedTracks:
         detection = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
             tracker_id=np.array([1]),
-            data={"payload": payload},
+            payload={"payload": payload},
         )
 
         updated = smoother.update_with_detections(detection)
-        updated_payload = updated.data["payload"]
+        updated_payload = updated.payload["payload"]
         assert isinstance(updated_payload, np.ndarray)
         (updated_tags,) = updated_payload.item()
         updated_tags.append("from update")
         retrieved = smoother.get_track(1)
         assert retrieved is not None
-        retrieved_payload = retrieved.data["payload"]
+        retrieved_payload = retrieved.payload["payload"]
         assert isinstance(retrieved_payload, np.ndarray)
         (retrieved_tags,) = retrieved_payload.item()
         after_update = retrieved_tags.copy()
@@ -1133,7 +1134,7 @@ class TestDetectionsSmootherUnconfirmedTracks:
 
         assert after_update == ["initial"]
         assert fresh is not None
-        fresh_payload = fresh.data["payload"]
+        fresh_payload = fresh.payload["payload"]
         assert isinstance(fresh_payload, np.ndarray)
         assert fresh_payload.item() == (["initial"],)
 

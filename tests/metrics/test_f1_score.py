@@ -603,12 +603,12 @@ class TestComputeF1:
             xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
             confidence=np.array([0.9], dtype=np.float32),
             class_id=np.array([0], dtype=np.int32),
-            data={"area": np.array([400.0], dtype=np.float32)},
+            payload={"area": np.array([400.0], dtype=np.float32)},
         )
         maskless_targets = Detections(
             xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
             class_id=np.array([0], dtype=np.int32),
-            data={"area": np.array([400.0], dtype=np.float32)},
+            payload={"area": np.array([400.0], dtype=np.float32)},
         )
 
         with pytest.raises(ValueError, match="masks"):

@@ -199,7 +199,7 @@ groups = merged.fusion_groups(num_models=2, sources=sources)
 assert groups == [[0, 2], [3], [1]]
 ```
 
-`groups[i]` belongs to row `i` of the fused result. The first index of every group is its most confident member, the one whose `class_id` and `data` the fused detection takes. With oriented boxes, `data["xyxyxyxy"]` is the exception. It holds the fused corners.
+`groups[i]` belongs to row `i` of the fused result. The first index of every group is its most confident member, the one whose `class_id` and `payload` the fused detection takes. With oriented boxes, `data["xyxyxyxy"]` is the exception. It holds the fused corners.
 
 When you need both, pass `return_groups=True` to `with_fusion` or `fuse`. The detections are clustered once and you get the fused result together with its groups. With `fuse`, the indices number the detections of all inputs in argument order:
 

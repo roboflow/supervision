@@ -20,7 +20,7 @@ def _non_square_obb_detections(confidence: bool = False) -> Detections:
         xyxy=np.array([[0, 0, 40, 4]], dtype=np.float64),
         class_id=np.array([0]),
         confidence=np.array([0.9]) if confidence else None,
-        data={ORIENTED_BOX_COORDINATES: obb},
+        payload={ORIENTED_BOX_COORDINATES: obb},
     )
 
 
@@ -108,12 +108,12 @@ class TestOrientedBoxMetricsPrecision:
             xyxy=boxes,
             class_id=np.array([0]),
             confidence=np.array([0.9]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
         targets = Detections(
             xyxy=boxes.copy(),
             class_id=np.array([0]),
-            data={ORIENTED_BOX_COORDINATES: corners.copy()},
+            payload={ORIENTED_BOX_COORDINATES: corners.copy()},
         )
 
         result = (
@@ -127,7 +127,7 @@ class TestOrientedBoxMetricsPrecision:
         assert size_result is not None
         assert getattr(size_result, score_name) == pytest.approx(1.0)
         np.testing.assert_array_equal(
-            predictions.data[ORIENTED_BOX_COORDINATES], corners
+            predictions.payload[ORIENTED_BOX_COORDINATES], corners
         )
 
     def test_subpixel_overlap_at_mosaic_origin_is_not_match(
@@ -142,12 +142,12 @@ class TestOrientedBoxMetricsPrecision:
             xyxy=boxes + np.array([width * 0.4, 0, width * 0.4, 0]),
             class_id=np.array([0]),
             confidence=np.array([0.9]),
-            data={ORIENTED_BOX_COORDINATES: corners + np.array([width * 0.4, 0])},
+            payload={ORIENTED_BOX_COORDINATES: corners + np.array([width * 0.4, 0])},
         )
         targets = Detections(
             xyxy=boxes,
             class_id=np.array([0]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
 
         result = (
@@ -167,7 +167,7 @@ def _axis_aligned_detections(
     Examples:
         ```pycon
         >>> detections = _axis_aligned_detections([0, 0, 10, 10])
-        >>> detections.data[ORIENTED_BOX_COORDINATES].tolist()
+        >>> detections.payload[ORIENTED_BOX_COORDINATES].tolist()
         [[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]]
 
         ```
@@ -178,7 +178,7 @@ def _axis_aligned_detections(
         xyxy=np.array([xyxy], dtype=np.float64),
         class_id=np.array([0]),
         confidence=None if confidence is None else np.array([confidence]),
-        data={ORIENTED_BOX_COORDINATES: np.array([corners], dtype=np.float64)},
+        payload={ORIENTED_BOX_COORDINATES: np.array([corners], dtype=np.float64)},
     )
 
 

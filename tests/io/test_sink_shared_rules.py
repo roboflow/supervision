@@ -29,7 +29,7 @@ class TestSinkReservedNames:
         "field",
         ["x_min", "y_min", "x_max", "y_max", "class_id", "confidence", "tracker_id"],
     )
-    @pytest.mark.parametrize("source", ["detections.data", "custom_data"])
+    @pytest.mark.parametrize("source", ["detections.payload", "custom_data"])
     @pytest.mark.parametrize("count", [0, 2])
     def test_rejects_reserved_name_without_writing_batch(
         self,
@@ -46,7 +46,7 @@ class TestSinkReservedNames:
         values = np.full(count, 42)
         detections = sv.Detections(
             xyxy=np.tile([1, 2, 3, 4], (count, 1)),
-            data={field: values} if source == "detections.data" else {},
+            payload={field: values} if source == "detections.payload" else {},
         )
         custom_data = {field: values} if source == "custom_data" else None
         message = f"Additional data uses reserved {reserved_label} names {field}."
@@ -77,7 +77,7 @@ class TestSinkReservedNames:
         """Conflicts from both data sources appear once in alphabetical order."""
         detections = sv.Detections(
             xyxy=np.tile([1, 2, 3, 4], (count, 1)),
-            data={"x_min": np.full(count, 42), "tracker_id": np.full(count, 7)},
+            payload={"x_min": np.full(count, 42), "tracker_id": np.full(count, 7)},
         )
         custom_data = {"x_min": 99, "confidence": 1, "note": 2}
         message = (
@@ -174,7 +174,7 @@ class TestSinkNonFiniteArrayCells:
         path = tmp_path / "detections.csv"
         detections = sv.Detections(
             xyxy=np.array([[1, 2, 3, 4]]),
-            data={"values": np.array([[value, 1.5]])},
+            payload={"values": np.array([[value, 1.5]])},
         )
 
         with CSVSink(str(path)) as sink:
@@ -192,7 +192,7 @@ class TestSinkNonFiniteArrayCells:
         path = tmp_path / "detections.json"
         detections = sv.Detections(
             xyxy=np.array([[1, 2, 3, 4]]),
-            data={"values": np.array([[value, 1.5]])},
+            payload={"values": np.array([[value, 1.5]])},
         )
 
         with JSONSink(str(path)) as sink:

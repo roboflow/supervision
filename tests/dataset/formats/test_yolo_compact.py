@@ -148,7 +148,7 @@ class TestYoloCompactMasks:
         np.testing.assert_array_equal(actual.mask.to_dense(), expected.mask)
         np.testing.assert_array_equal(actual.xyxy, expected.xyxy)
         np.testing.assert_array_equal(actual.class_id, expected.class_id)
-        assert actual.data == expected.data
+        assert actual.payload == expected.payload
 
     @_with_raster_backend
     @pytest.mark.parametrize(
@@ -380,7 +380,7 @@ class TestFromYoloCompactMasks:
         detections = _annotation_named(dataset, name)
         assert detections.mask is None
         np.testing.assert_allclose(
-            np.asarray(detections.data[ORIENTED_BOX_COORDINATES], dtype=np.float32),
+            np.asarray(detections.payload[ORIENTED_BOX_COORDINATES], dtype=np.float32),
             [[[10, 16], [60, 16], [60, 56], [10, 56]]],
         )
 

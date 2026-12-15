@@ -63,7 +63,7 @@ def process_transformers_detection_result(
         xyxy=_to_numpy(detection_result["boxes"].detach()),
         confidence=_to_numpy(detection_result["scores"].detach()),
         class_id=class_ids,
-        data=data,
+        payload=data,
     )
 
 
@@ -109,7 +109,7 @@ def process_transformers_v4_segmentation_result(
             mask=masks,
             confidence=_to_numpy(segmentation_result["scores"].detach()),
             class_id=class_ids,
-            data=data,
+            payload=data,
         )
 
 
@@ -200,7 +200,7 @@ def process_transformers_v5_semantic_or_instance_segmentation_result(
         mask=masks,
         confidence=scores,
         class_id=class_ids,
-        data=data,
+        payload=data,
     )
 
 
@@ -238,7 +238,7 @@ def process_transformers_v4_panoptic_segmentation_result(
         xyxy=mask_to_xyxy(masks),
         mask=masks,
         class_id=class_ids,
-        data=data,
+        payload=data,
     )
 
 
@@ -265,7 +265,7 @@ def process_transformers_v5_panoptic_segmentation_result(
             [segmentation_array == class_id for class_id in class_ids], axis=0
         ).astype(bool)
     data = append_class_names_to_data(class_ids, id2label, {})
-    return dict(xyxy=mask_to_xyxy(masks), mask=masks, class_id=class_ids, data=data)
+    return dict(xyxy=mask_to_xyxy(masks), mask=masks, class_id=class_ids, payload=data)
 
 
 def png_string_to_segmentation_array(png_string: bytes) -> npt.NDArray[Any]:

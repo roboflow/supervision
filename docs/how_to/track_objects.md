@@ -235,7 +235,7 @@ Annotating the video with tracking IDs helps in distinguishing and following eac
         labels = [
             f"#{tracker_id} {class_name}"
             for class_name, tracker_id
-            in zip(detections.data["class_name"], detections.tracker_id)
+            in zip(detections.payload["class_name"], detections.tracker_id)
         ]
 
         annotated_frame = box_annotator.annotate(
@@ -272,7 +272,7 @@ Annotating the video with tracking IDs helps in distinguishing and following eac
         labels = [
             f"#{tracker_id} {class_name}"
             for class_name, tracker_id
-            in zip(detections.data["class_name"], detections.tracker_id)
+            in zip(detections.payload["class_name"], detections.tracker_id)
         ]
 
         annotated_frame = box_annotator.annotate(
@@ -309,7 +309,7 @@ Annotating the video with tracking IDs helps in distinguishing and following eac
         labels = [
             f"#{tracker_id} {class_name}"
             for class_name, tracker_id
-            in zip(detections.data["class_name"], detections.tracker_id)
+            in zip(detections.payload["class_name"], detections.tracker_id)
         ]
 
         annotated_frame = box_annotator.annotate(
@@ -354,7 +354,7 @@ Adding traces to the video involves overlaying the historical paths of the detec
         labels = [
             f"#{tracker_id} {class_name}"
             for class_name, tracker_id
-            in zip(detections.data["class_name"], detections.tracker_id)
+            in zip(detections.payload["class_name"], detections.tracker_id)
         ]
 
         annotated_frame = box_annotator.annotate(
@@ -394,7 +394,7 @@ Adding traces to the video involves overlaying the historical paths of the detec
         labels = [
             f"#{tracker_id} {class_name}"
             for class_name, tracker_id
-            in zip(detections.data["class_name"], detections.tracker_id)
+            in zip(detections.payload["class_name"], detections.tracker_id)
         ]
 
         annotated_frame = box_annotator.annotate(
@@ -434,7 +434,7 @@ Adding traces to the video involves overlaying the historical paths of the detec
         labels = [
             f"#{tracker_id} {class_name}"
             for class_name, tracker_id
-            in zip(detections.data["class_name"], detections.tracker_id)
+            in zip(detections.payload["class_name"], detections.tracker_id)
         ]
 
         annotated_frame = box_annotator.annotate(
@@ -955,7 +955,7 @@ We could stop here as we have successfully tracked the object detected by the ke
 
 ### Attach Tracker IDs to Keypoints
 
-The samples above track boxes. For per-person pose analysis you need the tracker ID on each skeleton. Do not copy `detections.tracker_id` into `key_points` by position: `as_detections()` leaves out skeletons without any usable keypoint, and the tracker may return rows in a different order (matched tracks first), so positional copies can put IDs on the wrong person. Instead, store each skeleton's row index in `key_points.data` before the conversion. `as_detections()` copies `data` to the detections, so the index comes back with every tracked row.
+The samples above track boxes. For per-person pose analysis you need the tracker ID on each skeleton. Do not copy `detections.tracker_id` into `key_points` by position: `as_detections()` leaves out skeletons without any usable keypoint, and the tracker may return rows in a different order (matched tracks first), so positional copies can put IDs on the wrong person. Instead, store each skeleton's row index in `key_points.payload` before the conversion. `as_detections()` copies `payload` to the detections, so the index comes back with every tracked row.
 
 === "RF-DETR"
 
@@ -973,13 +973,13 @@ The samples above track boxes. For per-person pose analysis you need the tracker
 
     def callback(frame: np.ndarray, _: int) -> np.ndarray:
         key_points = model.predict(frame[:, :, ::-1], threshold=0.5)
-        key_points.data["row"] = np.arange(len(key_points))
+        key_points.payload["row"] = np.arange(len(key_points))
         detections = tracker.update(key_points.as_detections())
 
-        key_points.data["tracker_id"] = np.full(len(key_points), -1)
+        key_points.payload["tracker_id"] = np.full(len(key_points), -1)
         if len(detections):
-            key_points.data["tracker_id"][detections.data["row"]] = detections.tracker_id
-        key_points = key_points[key_points.data["tracker_id"] != -1]
+            key_points.payload["tracker_id"][detections.payload["row"]] = detections.tracker_id
+        key_points = key_points[key_points.payload["tracker_id"] != -1]
 
         annotated_frame = edge_annotator.annotate(
             frame.copy(), key_points=key_points)
@@ -1011,13 +1011,13 @@ The samples above track boxes. For per-person pose analysis you need the tracker
     def callback(frame: np.ndarray, _: int) -> np.ndarray:
         results = model.infer(frame)[0]
         key_points = sv.KeyPoints.from_inference(results)
-        key_points.data["row"] = np.arange(len(key_points))
+        key_points.payload["row"] = np.arange(len(key_points))
         detections = tracker.update(key_points.as_detections())
 
-        key_points.data["tracker_id"] = np.full(len(key_points), -1)
+        key_points.payload["tracker_id"] = np.full(len(key_points), -1)
         if len(detections):
-            key_points.data["tracker_id"][detections.data["row"]] = detections.tracker_id
-        key_points = key_points[key_points.data["tracker_id"] != -1]
+            key_points.payload["tracker_id"][detections.payload["row"]] = detections.tracker_id
+        key_points = key_points[key_points.payload["tracker_id"] != -1]
 
         # Inference may omit trailing joints, so keep only edges within the array.
         keypoint_count = key_points.xy.shape[1]
@@ -1053,13 +1053,13 @@ The samples above track boxes. For per-person pose analysis you need the tracker
     def callback(frame: np.ndarray, _: int) -> np.ndarray:
         results = model(frame)[0]
         key_points = sv.KeyPoints.from_ultralytics(results)
-        key_points.data["row"] = np.arange(len(key_points))
+        key_points.payload["row"] = np.arange(len(key_points))
         detections = tracker.update(key_points.as_detections())
 
-        key_points.data["tracker_id"] = np.full(len(key_points), -1)
+        key_points.payload["tracker_id"] = np.full(len(key_points), -1)
         if len(detections):
-            key_points.data["tracker_id"][detections.data["row"]] = detections.tracker_id
-        key_points = key_points[key_points.data["tracker_id"] != -1]
+            key_points.payload["tracker_id"][detections.payload["row"]] = detections.tracker_id
+        key_points = key_points[key_points.payload["tracker_id"] != -1]
 
         annotated_frame = edge_annotator.annotate(
             frame.copy(), key_points=key_points)
@@ -1073,7 +1073,7 @@ The samples above track boxes. For per-person pose analysis you need the tracker
     )
     ```
 
-On frames without tracked detections, the assignment is skipped because older Supervision releases can omit the `row` field from empty results. Each skeleton in `key_points` now has its ID in `key_points.data["tracker_id"]`; new tracks start with `tracker_id=-1`. With these tracker settings, a track started by a detection that meets the activation threshold can receive an ID on its next successfully matched frame. The filter keeps only skeletons that have been assigned an ID. Inference can omit low-confidence joints, including the last COCO joint; the example filters the COCO edges to the available keypoint indices so that the remaining edges can still be drawn.
+On frames without tracked detections, the assignment is skipped because older Supervision releases can omit the `row` field from empty results. Each skeleton in `key_points` now has its ID in `key_points.payload["tracker_id"]`; new tracks start with `tracker_id=-1`. With these tracker settings, a track started by a detection that meets the activation threshold can receive an ID on its next successfully matched frame. The filter keeps only skeletons that have been assigned an ID. Inference can omit low-confidence joints, including the last COCO joint; the example filters the COCO edges to the available keypoint indices so that the remaining edges can still be drawn.
 
 This structured walkthrough should give a detailed pathway to annotate videos effectively using Supervision’s various functionalities, including object tracking and trace annotations.
 

@@ -568,7 +568,7 @@ class TestGetLabelsText:
             class_id=[0, 1],
             data={"class_name": np.array(["cat", "dog"])},
         )
-        detections.data["class_name"] = np.array(["cat"])  # bypass alignment checks
+        detections.payload["class_name"] = np.array(["cat"])  # bypass alignment checks
 
         with pytest.raises(ValueError, match="class_name"):
             get_labels_text(detections, None)

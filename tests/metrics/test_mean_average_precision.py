@@ -87,7 +87,7 @@ def _obb_detections(corners: list[list[int]], confidence: bool = False) -> Detec
         xyxy=np.array([[0, 0, 30, 30]], dtype=np.float64),
         class_id=np.array([0]),
         confidence=np.array([0.9]) if confidence else None,
-        data={ORIENTED_BOX_COORDINATES: np.array([corners], dtype=np.float32)},
+        payload={ORIENTED_BOX_COORDINATES: np.array([corners], dtype=np.float32)},
     )
 
 
@@ -112,13 +112,13 @@ def _agnostic_pair(
         confidence=np.array([0.9]),
         class_id=prediction_class_ids,
         mask=np.ones((1, 10, 10), dtype=bool),
-        data={ORIENTED_BOX_COORDINATES: oriented_boxes},
+        payload={ORIENTED_BOX_COORDINATES: oriented_boxes},
     )
     targets = Detections(
         xyxy=predictions.xyxy.copy(),
         class_id=target_class_ids,
         mask=np.ones((1, 10, 10), dtype=bool),
-        data={ORIENTED_BOX_COORDINATES: oriented_boxes.copy()},
+        payload={ORIENTED_BOX_COORDINATES: oriented_boxes.copy()},
     )
     return predictions, targets
 
@@ -145,7 +145,7 @@ def _square_detections(
         class_id=class_id,
         confidence=confidence,
         mask=mask,
-        data={ORIENTED_BOX_COORDINATES: corners + oriented_box_offset},
+        payload={ORIENTED_BOX_COORDINATES: corners + oriented_box_offset},
     )
 
 
@@ -458,12 +458,12 @@ class TestMeanAveragePrecision:
             xyxy=np.array([[0, 0, 40, 4]], dtype=np.float64),
             class_id=np.array([0]),
             confidence=np.array([0.9]),
-            data={ORIENTED_BOX_COORDINATES: obb},
+            payload={ORIENTED_BOX_COORDINATES: obb},
         )
         targets = Detections(
             xyxy=np.array([[0, 0, 40, 4]], dtype=np.float64),
             class_id=np.array([0]),
-            data={ORIENTED_BOX_COORDINATES: obb},
+            payload={ORIENTED_BOX_COORDINATES: obb},
         )
 
         metric = MeanAveragePrecision(
@@ -495,20 +495,20 @@ class TestMeanAveragePrecision:
             xyxy=np.array([[10, 10, 40, 40]], dtype=np.float64),
             class_id=np.array([0]),
             confidence=np.array([0.95]),
-            data={"area": np.array([900])},
+            payload={"area": np.array([900])},
         )
 
         # Medium object (class 1) - area = 50*50 = 2500 (between 1024 and 9216)
         medium_target = Detections(
             xyxy=np.array([[10, 10, 60, 60]], dtype=np.float64),
             class_id=np.array([1]),
-            data={"area": np.array([2500])},
+            payload={"area": np.array([2500])},
         )
         medium_pred = Detections(
             xyxy=np.array([[12, 12, 60, 60]], dtype=np.float64),  # Slightly off
             class_id=np.array([1]),
             confidence=np.array([0.9]),
-            data={"area": np.array([2304])},  # 48*48
+            payload={"area": np.array([2304])},  # 48*48
         )
 
         # Large objects (classes 0, 1, 2) - area = 100*100 = 10000 > 9216
@@ -518,7 +518,7 @@ class TestMeanAveragePrecision:
                 dtype=np.float64,
             ),
             class_id=np.array([2, 0, 1]),
-            data={"area": np.array([10000, 10000, 10000])},
+            payload={"area": np.array([10000, 10000, 10000])},
         )
         large_preds = Detections(
             xyxy=np.array(
@@ -527,7 +527,7 @@ class TestMeanAveragePrecision:
             ),
             class_id=np.array([2, 0, 1]),
             confidence=np.array([0.9, 0.9, 0.9]),
-            data={"area": np.array([10000, 10000, 10000])},
+            payload={"area": np.array([10000, 10000, 10000])},
         )
 
         metric = MeanAveragePrecision()
@@ -550,14 +550,14 @@ class TestMeanAveragePrecision:
             xyxy=np.array([[10, 10, 40, 40]], dtype=np.float64),
             class_id=np.array([0]),
             confidence=np.array([0.95]),
-            data={"area": np.array([900])},
+            payload={"area": np.array([900])},
         )
 
         # Medium object - area = 50*50 = 2500 (between 1024 and 9216) - missed
         medium_target = Detections(
             xyxy=np.array([[10, 10, 60, 60]], dtype=np.float64),
             class_id=np.array([1]),
-            data={"area": np.array([2500])},
+            payload={"area": np.array([2500])},
         )
         no_medium_pred = Detections.empty()
 
@@ -569,7 +569,7 @@ class TestMeanAveragePrecision:
             ),
             class_id=np.array([2, 0, 1]),
             confidence=np.array([0.9, 0.9, 0.9]),
-            data={"area": np.array([10000, 10000, 10000])},
+            payload={"area": np.array([10000, 10000, 10000])},
         )
 
         metric = MeanAveragePrecision()
@@ -589,7 +589,7 @@ class TestMeanAveragePrecision:
             xyxy=np.array([[10, 10, 40, 40]], dtype=np.float64),
             class_id=np.array([0]),
             confidence=np.array([0.95]),
-            data={"area": np.array([900])},
+            payload={"area": np.array([900])},
         )
 
         # Medium object - area = 50*50 = 2500 - false positive (no GT)
@@ -597,7 +597,7 @@ class TestMeanAveragePrecision:
             xyxy=np.array([[12, 12, 62, 62]], dtype=np.float64),
             class_id=np.array([1]),
             confidence=np.array([0.9]),
-            data={"area": np.array([2500])},
+            payload={"area": np.array([2500])},
         )
         no_medium_target = Detections.empty()
 
@@ -609,7 +609,7 @@ class TestMeanAveragePrecision:
             ),
             class_id=np.array([2, 0, 1]),
             confidence=np.array([0.9, 0.9, 0.9]),
-            data={"area": np.array([10000, 10000, 10000])},
+            payload={"area": np.array([10000, 10000, 10000])},
         )
 
         metric = MeanAveragePrecision()
@@ -632,7 +632,7 @@ class TestMeanAveragePrecision:
             xyxy=np.array([[10, 10, 40, 40]], dtype=np.float64),
             class_id=np.array([0]),
             confidence=np.array([0.95]),
-            data={"area": np.array([900])},
+            payload={"area": np.array([900])},
         )
 
         # Medium object - no data at all
@@ -649,7 +649,7 @@ class TestMeanAveragePrecision:
                 dtype=np.float64,
             ),
             class_id=np.array([2, 0]),
-            data={"area": np.array([10000, 10000])},
+            payload={"area": np.array([10000, 10000])},
         )
         large_preds = Detections(
             xyxy=np.array(
@@ -661,7 +661,7 @@ class TestMeanAveragePrecision:
             ),
             class_id=np.array([2, 0]),
             confidence=np.array([0.9, 0.9]),
-            data={"area": np.array([10000, 10000])},
+            payload={"area": np.array([10000, 10000])},
         )
 
         metric = MeanAveragePrecision()
@@ -915,13 +915,13 @@ class TestMeanAveragePrecisionOrientedBoundingBoxes:
         targets = Detections(
             xyxy=np.array([[origin, origin, origin + 100, origin + 110]], dtype=dtype),
             class_id=np.array([0]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
         predictions = Detections(
             xyxy=targets.xyxy.copy(),
             class_id=np.array([0]),
             confidence=np.array([0.9]),
-            data={ORIENTED_BOX_COORDINATES: corners.copy()},
+            payload={ORIENTED_BOX_COORDINATES: corners.copy()},
         )
         metric = MeanAveragePrecision(
             metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
@@ -968,14 +968,14 @@ class TestMeanAveragePrecisionOrientedBoundingBoxes:
         targets = Detections(
             xyxy=np.array([[origin, origin, origin + 100, origin + 100]], dtype=dtype),
             class_id=np.array([0]),
-            data={ORIENTED_BOX_COORDINATES: target_corners},
+            payload={ORIENTED_BOX_COORDINATES: target_corners},
         )
         predictions = Detections(
             xyxy=targets.xyxy
             + np.array([prediction_offset, 0, prediction_offset, 0], dtype=dtype),
             class_id=np.array([0]),
             confidence=np.array([0.9]),
-            data={ORIENTED_BOX_COORDINATES: prediction_corners},
+            payload={ORIENTED_BOX_COORDINATES: prediction_corners},
         )
         metric = MeanAveragePrecision(
             metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
@@ -1015,13 +1015,13 @@ class TestMeanAveragePrecisionOrientedBoundingBoxes:
                 [[origin, origin, origin + size, origin + size]], dtype=dtype
             ),
             class_id=np.array([0]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
         predictions = Detections(
             xyxy=targets.xyxy.copy(),
             class_id=np.array([0]),
             confidence=np.array([0.9]),
-            data={ORIENTED_BOX_COORDINATES: corners.copy()},
+            payload={ORIENTED_BOX_COORDINATES: corners.copy()},
         )
         metric = MeanAveragePrecision(
             metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
@@ -1099,14 +1099,14 @@ class TestMeanAveragePrecisionOrientedBoundingBoxes:
         targets = Detections(
             xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float64),
             class_id=np.array([0, 0]),
-            data={ORIENTED_BOX_COORDINATES: np.stack([box_tl, box_br])},
+            payload={ORIENTED_BOX_COORDINATES: np.stack([box_tl, box_br])},
         )
         # Only the higher-scoring prediction meets the IoU threshold for target1.
         predictions = Detections(
             xyxy=np.array([[20, 20, 30, 30], [20, 20, 25, 25]], dtype=np.float64),
             class_id=np.array([0, 0]),
             confidence=np.array([0.9, 0.8]),
-            data={ORIENTED_BOX_COORDINATES: np.stack([box_br, partial_box])},
+            payload={ORIENTED_BOX_COORDINATES: np.stack([box_br, partial_box])},
         )
         metric = MeanAveragePrecision(
             metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
@@ -1132,7 +1132,7 @@ def test_crowd_gt_ignores_contained_detection() -> None:
         xyxy=np.array([[0, 0, 32, 16], [0, 0, 32, 32]], dtype=np.float64),
         class_id=np.array([0, 0]),
         mask=np.concatenate([mask_normal, mask_crowd]),
-        data={"iscrowd": np.array([0, 1], dtype=np.int64)},
+        payload={"iscrowd": np.array([0, 1], dtype=np.int64)},
     )
     # pred0 (conf=0.9): bottom quarter - inside crowd, no overlap with normal GT
     mask_pred0 = np.zeros((1, 32, 32), dtype=bool)
@@ -1180,7 +1180,7 @@ class TestMeanAveragePrecisionCompactMasks:
             xyxy=mask_to_xyxy(target_masks),
             mask=target_masks,
             class_id=np.array([0, 0]),
-            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+            payload={ISCROWD_DATA_FIELD: np.array([0, 1])},
         )
         predictions = Detections(
             xyxy=mask_to_xyxy(pred_masks),
@@ -1267,7 +1267,7 @@ def _boxes_with_corners(
         xyxy=boxes,
         class_id=np.zeros(len(xyxy), dtype=int),
         confidence=None if confidence is None else np.array(confidence),
-        data=data,
+        payload=data,
     )
 
 
@@ -1398,7 +1398,7 @@ class TestMeanAveragePrecisionOrientedBoxesCrowdBranch:
         targets = Detections(
             xyxy=np.array([[50, 50, 150, 150], [200, 200, 240, 240]], dtype=float),
             class_id=np.array([0, 0]),
-            data={
+            payload={
                 ORIENTED_BOX_COORDINATES: np.array([diamond, target_box], dtype=float),
                 "iscrowd": np.array([1, 0]),
             },
@@ -1407,7 +1407,7 @@ class TestMeanAveragePrecisionOrientedBoxesCrowdBranch:
             xyxy=np.array([[90, 90, 110, 110], [200, 200, 240, 240]], dtype=float),
             class_id=np.array([0, 0]),
             confidence=np.array([0.9, 0.8]),
-            data={
+            payload={
                 ORIENTED_BOX_COORDINATES: np.array(
                     [inside_square, target_box], dtype=float
                 )
@@ -1508,7 +1508,7 @@ class TestMeanAveragePrecisionIgnoreFlag:
         targets = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float64),
             class_id=np.array([0]),
-            data={"ignore": np.array([1], dtype=np.int64)},
+            payload={"ignore": np.array([1], dtype=np.int64)},
         )
         predictions = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float64),
@@ -1531,7 +1531,7 @@ class TestMeanAveragePrecisionIgnoreFlag:
             xyxy=np.array([[0, 0, 32, 16], [0, 0, 32, 32]], dtype=np.float64),
             class_id=np.array([0, 0]),
             mask=np.concatenate([mask_normal, mask_crowd]),
-            data={"iscrowd": np.array([0, 1], dtype=np.int64)},
+            payload={"iscrowd": np.array([0, 1], dtype=np.int64)},
         )
         mask_pred = np.zeros((1, 32, 32), dtype=bool)
         mask_pred[0, :16, :] = True  # exact match with normal GT
@@ -1851,7 +1851,7 @@ def _rectangle_detections(
         mask=masks,
         class_id=np.zeros(len(xyxy), dtype=int),
         confidence=None if confidence is None else np.array(confidence),
-        data={} if area is None else {AREA_DATA_FIELD: np.array(area)},
+        payload={} if area is None else {AREA_DATA_FIELD: np.array(area)},
     )
 
 

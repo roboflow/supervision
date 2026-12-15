@@ -66,7 +66,7 @@ def _detections(mask_kind: _MaskKind) -> Detections:
         confidence=np.array([0.6, 0.8, 0.9]),
         class_id=np.array([3, 5, 7]),
         tracker_id=np.array([71, 91, 21]),
-        data={"names": ["first", "second", "third"], "scores": boxes[:, :2].copy()},
+        payload={"names": ["first", "second", "third"], "scores": boxes[:, :2].copy()},
     )
 
 
@@ -86,7 +86,7 @@ def _keypoints() -> KeyPoints:
         visible=np.array(
             [[True, False, False, True], [False, True, True, False], [True] * 4]
         ),
-        data={
+        payload={
             "names": ["first", "second", "third"],
             "scores": np.arange(6).reshape(3, 2),
             KEYPOINT_VISIBILITY_DATA_FIELD: np.arange(12).reshape(3, 4),
@@ -112,14 +112,14 @@ def _assert_row_data(
     rows: npt.NDArray[np.int_],
 ) -> None:
     """Check values and storage types for list- and array-valued row data."""
-    names = original.data["names"]
-    assert result.data.keys() == original.data.keys()
+    names = original.payload["names"]
+    assert result.payload.keys() == original.payload.keys()
     assert isinstance(names, list)
-    assert isinstance(result.data["names"], list)
-    assert result.data["names"] == [names[row] for row in rows]
-    assert isinstance(result.data["scores"], np.ndarray)
+    assert isinstance(result.payload["names"], list)
+    assert result.payload["names"] == [names[row] for row in rows]
+    assert isinstance(result.payload["scores"], np.ndarray)
     np.testing.assert_array_equal(
-        result.data["scores"], np.asarray(original.data["scores"])[rows]
+        result.payload["scores"], np.asarray(original.payload["scores"])[rows]
     )
 
 
@@ -198,10 +198,10 @@ def _assert_keypoint_rows(
         result.detection_confidence, np.asarray(original.detection_confidence)[rows]
     )
     _assert_row_data(result, original, rows)
-    assert isinstance(result.data[KEYPOINT_VISIBILITY_DATA_FIELD], np.ndarray)
+    assert isinstance(result.payload[KEYPOINT_VISIBILITY_DATA_FIELD], np.ndarray)
     np.testing.assert_array_equal(
-        result.data[KEYPOINT_VISIBILITY_DATA_FIELD],
-        np.asarray(original.data[KEYPOINT_VISIBILITY_DATA_FIELD])[rows][:, anchors],
+        result.payload[KEYPOINT_VISIBILITY_DATA_FIELD],
+        np.asarray(original.payload[KEYPOINT_VISIBILITY_DATA_FIELD])[rows][:, anchors],
     )
 
 
@@ -296,7 +296,9 @@ class TestDetectionsRowSelection:
         assert not np.shares_memory(result.confidence, original.confidence)
         assert not np.shares_memory(result.class_id, original.class_id)
         assert not np.shares_memory(result.tracker_id, original.tracker_id)
-        assert not np.shares_memory(result.data["scores"], original.data["scores"])
+        assert not np.shares_memory(
+            result.payload["scores"], original.payload["scores"]
+        )
         _assert_mask_copy(result, original)
 
 
@@ -591,7 +593,9 @@ class TestKeyPointsRowSelection:
 
         _assert_keypoint_rows(result, original, np.array(rows), np.array(anchors))
         assert isinstance(result, KeyPoints)
-        np.testing.assert_array_equal(result.data["frame"], original.data["frame"])
+        np.testing.assert_array_equal(
+            result.payload["frame"], original.payload["frame"]
+        )
         assert not np.shares_memory(result.xy, original.xy)
         assert not np.shares_memory(result.class_id, original.class_id)
         assert not np.shares_memory(
@@ -601,11 +605,13 @@ class TestKeyPointsRowSelection:
             result.detection_confidence, original.detection_confidence
         )
         assert not np.shares_memory(result.visible, original.visible)
-        assert not np.shares_memory(result.data["scores"], original.data["scores"])
-        assert not np.shares_memory(result.data["frame"], original.data["frame"])
         assert not np.shares_memory(
-            result.data[KEYPOINT_VISIBILITY_DATA_FIELD],
-            original.data[KEYPOINT_VISIBILITY_DATA_FIELD],
+            result.payload["scores"], original.payload["scores"]
+        )
+        assert not np.shares_memory(result.payload["frame"], original.payload["frame"])
+        assert not np.shares_memory(
+            result.payload[KEYPOINT_VISIBILITY_DATA_FIELD],
+            original.payload[KEYPOINT_VISIBILITY_DATA_FIELD],
         )
 
     def test_empty_keypoints_selection_owns_arrays(self) -> None:

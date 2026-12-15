@@ -122,7 +122,7 @@ def _covariance_key_points(count: int, center: tuple[int, int]) -> KeyPoints:
     """Build `count` key points at `center`, each with a round 3-pixel covariance."""
     return KeyPoints(
         xy=np.tile(np.array(center, dtype=np.float32), (1, count, 1)),
-        data={
+        payload={
             KEYPOINT_COVARIANCE_DATA_FIELD: np.tile(
                 np.array([[9, 0], [0, 9]], dtype=np.float32), (1, count, 1, 1)
             )

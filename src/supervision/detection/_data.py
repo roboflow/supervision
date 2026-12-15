@@ -1,3 +1,4 @@
+import inspect
 import logging
 import warnings
 from itertools import chain
@@ -5,8 +6,14 @@ from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
+from deprecate import deprecated
 
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
+from supervision.utils.internal import (
+    _DEPRECATION_TEMPLATE_KEYWORD,
+    _DEPRECATION_WARNING_STREAM,
+)
+from supervision.validators import _validate_data
 
 logger = logging.getLogger(__name__)
 
@@ -345,3 +352,180 @@ def get_data_item(
             raise TypeError(f"Unsupported data type for key '{key}': {type(value)}")
 
     return subset_data
+
+
+def stack_optional(
+    values: list[npt.NDArray[np.generic] | None], name: str
+) -> npt.NDArray[np.generic] | None:
+    """Stack the optional per-object arrays of several objects along axis 0.
+
+    Args:
+        values: One array or `None` per object being merged.
+        name: Field name, used in the error message.
+
+    Returns:
+        `None` when every value is `None`, otherwise the concatenated arrays.
+
+    Raises:
+        ValueError: If only some of the values are `None`.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> stack_optional([np.array([1, 2]), np.array([3])], "class_id").tolist()
+        [1, 2, 3]
+        >>> stack_optional([None, None], "class_id") is None
+        True
+
+        ```
+    """
+    if all(value is None for value in values):
+        return None
+    if any(value is None for value in values):
+        raise ValueError(f"All or none of the '{name}' fields must be None")
+    return cast(
+        npt.NDArray[np.generic],
+        np.concatenate(cast(list[npt.NDArray[np.generic]], values), axis=0),
+    )
+
+
+def array_equal_or_none(
+    first: npt.NDArray[np.generic] | None, second: npt.NDArray[np.generic] | None
+) -> bool:
+    """Compare two optional arrays, where `None` equals only `None`.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> array_equal_or_none(np.array([1, 2]), np.array([1, 2]))
+        True
+        >>> array_equal_or_none(np.array([1, 2]), None)
+        False
+        >>> array_equal_or_none(None, None)
+        True
+
+        ```
+    """
+    if first is None or second is None:
+        return first is None and second is None
+    return bool(np.array_equal(first, second))
+
+
+def set_data_item(
+    data: _DetectionDataType,
+    key: str,
+    value: npt.NDArray[np.generic] | list[Any],
+    count: int,
+) -> None:
+    """Validate a value and store it under `key` in a data dictionary.
+
+    A list is stored as an array, unless NumPy cannot build one array from it, as
+    with entries of different shapes; such a list is stored as given.
+
+    Args:
+        data: The data dictionary to update in place.
+        key: The key to set.
+        value: A list or array with one entry per object, or a zero-dimensional array.
+        count: The number of objects the entry has to match.
+
+    Raises:
+        TypeError: If `value` is not a `np.ndarray` or `list`.
+        ValueError: If `value` does not match `count`.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> data = {}
+        >>> set_data_item(data, "name", ["a", "b"], 2)
+        >>> data["name"].tolist()
+        ['a', 'b']
+        >>> set_data_item(data, "name", ["a"], 2)
+        Traceback (most recent call last):
+        ...
+        ValueError: Shape of np.ndarray for key 'name' must be (2,)
+
+        ```
+    """
+    if not isinstance(value, (np.ndarray, list)):
+        raise TypeError("Value must be a np.ndarray or a list")
+    if isinstance(value, list):
+        # Keep a list of items with different shapes as the constructors do.
+        value = as_array_unless_ragged(value)
+    _validate_data({key: value}, count)
+    data[key] = value
+
+
+#: Template for the `data` property warning, in pydeprecate's `message_template` form.
+DATA_DEPRECATION_MESSAGE = (
+    "`%(source_name)s` is deprecated in `%(deprecated_in)s` and will be removed in "
+    "`%(remove_in)s`. Use `payload` instead."
+)
+
+
+class AcceptsDeprecatedData(type):
+    """Metaclass that lets a class renamed from `data` to `payload` still take `data=`.
+
+    pydeprecate maps the keyword onto `payload` before `__init__` runs, so it also
+    reaches a subclass whose `__init__` a new `@dataclass` decoration generated
+    again. When both are given, `payload` wins, as for any pydeprecate argument
+    mapping.
+
+    Examples:
+        ```pycon
+        >>> import warnings
+        >>> class Box(metaclass=AcceptsDeprecatedData):
+        ...     def __init__(self, payload=None):
+        ...         self.payload = payload
+        >>> with warnings.catch_warnings(record=True):
+        ...     Box(data={"a": 1}).payload
+        {'a': 1}
+
+        ```
+    """
+
+    @deprecated(  # type: ignore[untyped-decorator]
+        args_mapping={"data": "payload"},
+        deprecated_in="0.34.0",
+        remove_in="0.37.0",
+        stream=_DEPRECATION_WARNING_STREAM,
+        **{
+            _DEPRECATION_TEMPLATE_KEYWORD: (
+                "The `data` keyword is deprecated in `%(deprecated_in)s` and will be "
+                "removed in `%(remove_in)s`. Use `payload` instead."
+            )
+        },
+    )
+    def __call__(cls, *args: Any, **kwargs: Any) -> Any:
+        """Create an instance, mapping a `data` keyword onto `payload`."""
+        return super().__call__(*args, **kwargs)
+
+    @property
+    def __signature__(cls) -> inspect.Signature:
+        """Report the signature of `__init__` without `self`, as for a plain class."""
+        init = cls.__init__  # type: ignore[misc]
+        parameters = list(inspect.signature(init).parameters.values())[1:]
+        return inspect.Signature(parameters)
+
+
+def migrate_data_state(state: dict[str, Any]) -> dict[str, Any]:
+    """Move the `data` entry of an instance state saved before the rename to `payload`.
+
+    Args:
+        state: Instance `__dict__` restored from a pickle or a copy.
+
+    Returns:
+        The state with `data` stored under `payload`; a state without `data`, or one
+        that already has `payload`, is returned unchanged.
+
+    Examples:
+        ```pycon
+        >>> migrate_data_state({"xyxy": 1, "data": {"a": 1}})
+        {'xyxy': 1, 'payload': {'a': 1}}
+        >>> migrate_data_state({"payload": {}})
+        {'payload': {}}
+
+        ```
+    """
+    if "data" in state and "payload" not in state:
+        state = {("payload" if key == "data" else key): v for key, v in state.items()}
+    return state

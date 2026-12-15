@@ -249,8 +249,8 @@ class TestThinMaskCocoRoundTrip:
         _, _, target = reloaded[0]
 
         np.testing.assert_array_equal(target.mask, expected)
-        np.testing.assert_array_equal(target.data[ISCROWD_DATA_FIELD], [1])
-        np.testing.assert_array_equal(target.data[AREA_DATA_FIELD], [3])
+        np.testing.assert_array_equal(target.payload[ISCROWD_DATA_FIELD], [1])
+        np.testing.assert_array_equal(target.payload[AREA_DATA_FIELD], [3])
 
     def test_yolo_omits_line_by_default(
         self, tmp_path: Path, reloaded: DetectionDataset
@@ -314,7 +314,7 @@ def _make_iscrowd0_detections(mask: np.ndarray) -> Detections:
         xyxy=np.array([[0, 0, w, h]], dtype=np.float32),
         class_id=np.array([0], dtype=int),
         mask=mask,
-        data={"iscrowd": np.array([0])},
+        payload={"iscrowd": np.array([0])},
     )
 
 
@@ -469,7 +469,7 @@ class TestDetectionsToCocoAnnotationsMaskHoles:
 @pytest.mark.parametrize(
     ("xyxy", "data", "expected_area", "expected_iscrowd"),
     [
-        # Area stored in detections.data wins over bbox area.
+        # Area stored in detections.payload wins over bbox area.
         pytest.param(
             [10.0, 20.0, 110.0, 120.0],
             {"iscrowd": np.array([0], dtype=int), "area": np.array([5000.0])},
@@ -477,7 +477,7 @@ class TestDetectionsToCocoAnnotationsMaskHoles:
             0,
             id="stored-area",
         ),
-        # Iscrowd stored in detections.data is used when no mask is present.
+        # Iscrowd stored in detections.payload is used when no mask is present.
         pytest.param(
             [0.0, 0.0, 100.0, 100.0],
             {"iscrowd": np.array([1], dtype=int), "area": np.array([1234.5])},
@@ -505,7 +505,7 @@ def test_detections_to_coco_annotations_box_only_area_and_iscrowd(
     detections = Detections(
         xyxy=np.array([xyxy], dtype=np.float32),
         class_id=np.array([0], dtype=int),
-        data=data,
+        payload=data,
     )
 
     annotations, _ = detections_to_coco_annotations(
@@ -551,7 +551,7 @@ def test_detections_to_coco_annotations_data_area_overrides_bbox_with_mask() -> 
         xyxy=np.array([[0.0, 0.0, 10.0, 10.0]], dtype=np.float32),
         class_id=np.array([0], dtype=int),
         mask=mask,
-        data={"area": np.array([999.0])},
+        payload={"area": np.array([999.0])},
     )
 
     annotations, _ = detections_to_coco_annotations(
@@ -1121,7 +1121,7 @@ class TestCocoExportMaskArea:
             xyxy=np.array([[1, 1, 7, 6]], dtype=np.float32),
             class_id=np.array([0], dtype=int),
             mask=mask,
-            data=data,
+            payload=data,
         )
 
         context = (
@@ -1187,7 +1187,7 @@ class TestCocoExportMaskArea:
         detections = dataset.annotations[str(image_path)]
         assert detections.mask is not None
         assert not detections.mask[0].any()
-        assert "area" not in detections.data
+        assert "area" not in detections.payload
         target = tmp_path / "target.json"
 
         with pytest.warns(UserWarning, match="mask approximation returned no polygons"):
@@ -1214,7 +1214,7 @@ def test_detections_to_coco_annotations_exports_all_polygons() -> None:
         xyxy=np.array([[1, 1, 4, 4]], dtype=np.float32),
         class_id=np.array([0], dtype=int),
         mask=np.array([mask]),
-        data={"iscrowd": np.array([0], dtype=int)},
+        payload={"iscrowd": np.array([0], dtype=int)},
     )
     annotations, _ = detections_to_coco_annotations(
         detections=detections, image_id=1, annotation_id=1
@@ -1315,7 +1315,7 @@ def test_coco_raw_segmentation_preserved_when_masks_not_decoded() -> None:
     )
     assert detections.mask is None
     # Raw segmentation must be stored in data for fallback
-    assert "coco_raw_segmentation" in detections.data
+    assert "coco_raw_segmentation" in detections.payload
 
     # Export must still produce non-empty segmentation via fallback
     annotations, _ = detections_to_coco_annotations(
@@ -1469,7 +1469,7 @@ class TestCocoExportBoxArithmetic:
 
         assert exported["annotations"][0]["area"] == 90000
         restored_detections = next(iter(restored.annotations.values()))
-        np.testing.assert_array_equal(restored_detections.data["area"], [90000])
+        np.testing.assert_array_equal(restored_detections.payload["area"], [90000])
         np.testing.assert_array_equal(restored_detections.xyxy, [[0, 0, 300, 300]])
 
 

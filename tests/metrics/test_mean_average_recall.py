@@ -64,12 +64,12 @@ class TestMeanAverageRecallResultParity:
             xyxy=boxes[:num_targets],
             class_id=class_id,
             confidence=np.array([0.9, 0.8])[:num_targets],
-            data={ORIENTED_BOX_COORDINATES: corners[:num_targets]},
+            payload={ORIENTED_BOX_COORDINATES: corners[:num_targets]},
         )
         targets = Detections(
             xyxy=boxes[:num_targets],
             class_id=class_id,
-            data={AREA_DATA_FIELD: np.full(num_targets, 100.0)},
+            payload={AREA_DATA_FIELD: np.full(num_targets, 100.0)},
         )
 
         result = (
@@ -110,7 +110,7 @@ def test_shared_target_data_does_not_change_recall(value: str | int | bool) -> N
     targets = Detections(
         xyxy=boxes.copy(),
         class_id=np.array([0, 0]),
-        data={"source": np.array(value)},
+        payload={"source": np.array(value)},
     )
 
     result = MeanAverageRecall().update(predictions, targets).compute()
@@ -120,7 +120,7 @@ def test_shared_target_data_does_not_change_recall(value: str | int | bool) -> N
     np.testing.assert_allclose(result.recall_scores, [0.5, 1, 1])
     np.testing.assert_allclose(result.small_objects.recall_scores, 1)
     np.testing.assert_allclose(result.large_objects.recall_scores, [0, 1, 1])
-    np.testing.assert_array_equal(targets.data["source"], np.array(value))
+    np.testing.assert_array_equal(targets.payload["source"], np.array(value))
     np.testing.assert_array_equal(targets.xyxy, boxes)
 
 
@@ -152,7 +152,7 @@ class TestMeanAverageRecallTargetSelection:
             xyxy=boxes.copy(),
             mask=target_masks,
             class_id=np.array([0, 0, 0]),
-            data={AREA_DATA_FIELD: areas.copy()},
+            payload={AREA_DATA_FIELD: areas.copy()},
             metadata={"frame_context": frame_context},
         )
 
@@ -175,7 +175,7 @@ class TestMeanAverageRecallTargetSelection:
         assert targets.mask is target_masks
         np.testing.assert_array_equal(targets.xyxy, boxes)
         np.testing.assert_array_equal(np.asarray(targets.mask), masks)
-        np.testing.assert_array_equal(targets.data[AREA_DATA_FIELD], areas)
+        np.testing.assert_array_equal(targets.payload[AREA_DATA_FIELD], areas)
 
     @pytest.mark.parametrize(
         "metric_target",
@@ -249,7 +249,7 @@ class TestMeanAverageRecallConfidenceMatching:
                     detections.mask[index, y1:y2, x1:x2] = True
             elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
                 boxes = detections.xyxy
-                detections.data[ORIENTED_BOX_COORDINATES] = boxes[
+                detections.payload[ORIENTED_BOX_COORDINATES] = boxes[
                     :, [0, 1, 2, 1, 2, 3, 0, 3]
                 ].reshape(2, 4, 2)
 
@@ -284,7 +284,7 @@ class TestMeanAverageRecallConfidenceMatching:
         targets = Detections(
             xyxy=np.array(target_boxes, dtype=np.float32),
             class_id=np.zeros(len(target_boxes), dtype=np.int32),
-            data=target_data,
+            payload=target_data,
         )
         predictions = Detections(
             xyxy=np.array([[0, 0, 20, 10], [0, 0, 10, 10]], dtype=np.float32),
@@ -297,7 +297,7 @@ class TestMeanAverageRecallConfidenceMatching:
                 for index, (x1, y1, x2, y2) in enumerate(detections.xyxy.astype(int)):
                     detections.mask[index, y1:y2, x1:x2] = True
             elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-                detections.data[ORIENTED_BOX_COORDINATES] = detections.xyxy[
+                detections.payload[ORIENTED_BOX_COORDINATES] = detections.xyxy[
                     :, [0, 1, 2, 1, 2, 3, 0, 3]
                 ].reshape(len(detections), 4, 2)
 
@@ -767,7 +767,7 @@ def test_crowd_or_ignored_target_is_not_counted_as_miss(
     targets = Detections(
         xyxy=np.array([[0, 0, 50, 50], [100, 0, 200, 100]], dtype=np.float32),
         class_id=np.array(target_class_ids, dtype=np.int32),
-        data={ignore_field: np.array([0, 1])},
+        payload={ignore_field: np.array([0, 1])},
     )
     predictions = Detections(
         xyxy=np.array([[0, 0, 50, 50]], dtype=np.float32),
@@ -1341,17 +1341,17 @@ class TestMeanAverageRecallCocoSizeBuckets:
             xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
             confidence=np.array([0.9], dtype=np.float32),
             class_id=np.array([0], dtype=np.int32),
-            data={"area": np.array([400.0], dtype=np.float32)},
+            payload={"area": np.array([400.0], dtype=np.float32)},
         )
         ignored_target = Detections(
             xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
             class_id=np.array([0], dtype=np.int32),
-            data={ISCROWD_DATA_FIELD: np.array([1])},
+            payload={ISCROWD_DATA_FIELD: np.array([1])},
         )
         maskless_targets = Detections(
             xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
             class_id=np.array([0], dtype=np.int32),
-            data={"area": np.array([400.0], dtype=np.float32)},
+            payload={"area": np.array([400.0], dtype=np.float32)},
         )
 
         with pytest.raises(ValueError, match="masks"):

@@ -1063,7 +1063,7 @@ class TestFromYoloPoseLabels:
         dataset = DetectionDataset.from_yolo(*paths, is_obb=True)
 
         corners = np.asarray(
-            dataset[0][2].data[ORIENTED_BOX_COORDINATES], dtype=np.float64
+            dataset[0][2].payload[ORIENTED_BOX_COORDINATES], dtype=np.float64
         )
         assert corners.shape == (1, 4, 2)
         np.testing.assert_allclose(
@@ -1835,7 +1835,7 @@ def test_detections_to_yolo_annotations_obb_emits_nine_tokens() -> None:
     detections = Detections(
         xyxy=np.array([[10.0, 10.0, 90.0, 90.0]], dtype=np.float32),
         class_id=np.array([0], dtype=int),
-        data={ORIENTED_BOX_COORDINATES: corners},
+        payload={ORIENTED_BOX_COORDINATES: corners},
     )
 
     lines = detections_to_yolo_annotations(
@@ -1889,7 +1889,7 @@ def test_detections_to_yolo_annotations_obb_multiple_detections() -> None:
             [[10.0, 10.0, 90.0, 90.0], [20.0, 20.0, 80.0, 40.0]], dtype=np.float32
         ),
         class_id=np.array([0, 1], dtype=int),
-        data={ORIENTED_BOX_COORDINATES: corners},
+        payload={ORIENTED_BOX_COORDINATES: corners},
     )
 
     lines = detections_to_yolo_annotations(
@@ -1912,7 +1912,7 @@ def test_detections_to_yolo_annotations_obb_multiple_detections() -> None:
 
 
 def test_detections_to_yolo_annotations_obb_data_ignored_when_is_obb_false() -> None:
-    """OBB data in detections.data must be silently ignored when is_obb=False."""
+    """OBB data in detections.payload must be silently ignored when is_obb=False."""
     corners = np.array(
         [[[50.0, 10.0], [90.0, 50.0], [50.0, 90.0], [10.0, 50.0]]],
         dtype=np.float32,
@@ -1920,7 +1920,7 @@ def test_detections_to_yolo_annotations_obb_data_ignored_when_is_obb_false() -> 
     detections = Detections(
         xyxy=np.array([[10.0, 10.0, 90.0, 90.0]], dtype=np.float32),
         class_id=np.array([0], dtype=int),
-        data={ORIENTED_BOX_COORDINATES: corners},
+        payload={ORIENTED_BOX_COORDINATES: corners},
     )
 
     lines = detections_to_yolo_annotations(
@@ -2006,8 +2006,8 @@ def test_dataset_as_yolo_obb_round_trip_corner_accuracy(tmp_path: Path) -> None:
     original = next(iter(loaded.annotations.values()))
     round_tripped = next(iter(reloaded.annotations.values()))
     np.testing.assert_allclose(
-        np.asarray(round_tripped.data[ORIENTED_BOX_COORDINATES], dtype=np.float64),
-        np.asarray(original.data[ORIENTED_BOX_COORDINATES], dtype=np.float64),
+        np.asarray(round_tripped.payload[ORIENTED_BOX_COORDINATES], dtype=np.float64),
+        np.asarray(original.payload[ORIENTED_BOX_COORDINATES], dtype=np.float64),
         atol=1e-3,
     )
 
@@ -2262,7 +2262,7 @@ class TestDetectionDatasetYoloImageShapes:
         detections = Detections(
             xyxy=np.array([[3.0, 2.0, 15.0, 10.0]], dtype=np.float32),
             class_id=np.array([1]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
         dataset = DetectionDataset(
             classes=["background", "object"],
@@ -2430,7 +2430,7 @@ class TestAsYoloCrowdAnnotations:
         detections = Detections(
             xyxy=np.array([[10, 10, 20, 20], [30, 30, 80, 80]], dtype=np.float32),
             class_id=np.array([0, 0]),
-            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+            payload={ISCROWD_DATA_FIELD: np.array([0, 1])},
         )
         dataset = DetectionDataset(
             classes=["person"],
@@ -2455,7 +2455,7 @@ class TestAsYoloCrowdAnnotations:
         detections = Detections(
             xyxy=np.array([[10, 10, 20, 20], [30, 30, 80, 80]], dtype=np.float32),
             class_id=np.array([0, 0]),
-            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+            payload={ISCROWD_DATA_FIELD: np.array([0, 1])},
         )
         dataset = DetectionDataset(
             classes=["person"],

@@ -604,10 +604,10 @@ class _BaseVertexEllipseAnnotator(BaseKeyPointAnnotator):
         self.max_axis = max_axis
 
     def _get_covariances(self, key_points: KeyPoints) -> npt.NDArray[np.float32]:
-        covariances = key_points.data.get(KEYPOINT_COVARIANCE_DATA_FIELD)
+        covariances = key_points.payload.get(KEYPOINT_COVARIANCE_DATA_FIELD)
         if covariances is None:
             raise ValueError(
-                "key_points.data must contain 'covariance' with shape (N, K, 2, 2)."
+                "key_points.payload must contain 'covariance' with shape (N, K, 2, 2)."
             )
         covariances_array = cast(
             npt.NDArray[np.float32], np.asarray(covariances, dtype=np.float32)
@@ -684,7 +684,7 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
 
     !!! warning
 
-    This annotator uses `key_points.data["covariance"]` with shape `(N, K, 2, 2)` in
+    This annotator uses `key_points.payload["covariance"]` with shape `(N, K, 2, 2)` in
     pixel coordinates.
     """
 
@@ -721,7 +721,7 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
             scene: The image to annotate. ``ImageType`` accepts either
                 ``numpy.ndarray`` or ``PIL.Image.Image``.
             key_points: Key points with covariance data in
-                ``key_points.data["covariance"]``.
+                ``key_points.payload["covariance"]``.
 
         Returns:
             The annotated image, matching the type of ``scene``.
@@ -741,7 +741,7 @@ class VertexEllipseAreaAnnotator(_BaseVertexEllipseAnnotator):
             ...     ),
             ...     class_id=np.array([0]),
             ...     visible=np.array([[True, True, True]]),
-            ...     data={
+            ...     payload={
             ...         "covariance": np.array(
             ...             [[[[800, 0], [0, 400]],
             ...               [[400, 0], [0, 800]],
@@ -857,7 +857,7 @@ class VertexEllipseOutlineAnnotator(_BaseVertexEllipseAnnotator):
 
     !!! warning
 
-    This annotator uses `key_points.data["covariance"]` with shape `(N, K, 2, 2)` in
+    This annotator uses `key_points.payload["covariance"]` with shape `(N, K, 2, 2)` in
     pixel coordinates.
     """
 
@@ -893,7 +893,7 @@ class VertexEllipseOutlineAnnotator(_BaseVertexEllipseAnnotator):
             scene: The image to annotate. ``ImageType`` accepts either
                 ``numpy.ndarray`` or ``PIL.Image.Image``.
             key_points: Key points with covariance data in
-                ``key_points.data["covariance"]``.
+                ``key_points.payload["covariance"]``.
 
         Returns:
             The annotated image, matching the type of ``scene``.
@@ -913,7 +913,7 @@ class VertexEllipseOutlineAnnotator(_BaseVertexEllipseAnnotator):
             ...     ),
             ...     class_id=np.array([0]),
             ...     visible=np.array([[True, True, True]]),
-            ...     data={
+            ...     payload={
             ...         "covariance": np.array(
             ...             [[[[800, 0], [0, 400]],
             ...               [[400, 0], [0, 800]],
@@ -1036,7 +1036,7 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
 
     !!! warning
 
-    This annotator uses `key_points.data["covariance"]` with shape `(N, K, 2, 2)` in
+    This annotator uses `key_points.payload["covariance"]` with shape `(N, K, 2, 2)` in
     pixel coordinates.
     """
 
@@ -1076,7 +1076,7 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
             scene: The image to annotate. ``ImageType`` accepts either
                 ``numpy.ndarray`` or ``PIL.Image.Image``.
             key_points: Key points with covariance data in
-                ``key_points.data["covariance"]``.
+                ``key_points.payload["covariance"]``.
 
         Returns:
             The annotated image, matching the type of ``scene``.
@@ -1096,7 +1096,7 @@ class VertexEllipseHaloAnnotator(_BaseVertexEllipseAnnotator):
             ...     ),
             ...     class_id=np.array([0]),
             ...     visible=np.array([[True, True, True]]),
-            ...     data={
+            ...     payload={
             ...         "covariance": np.array(
             ...             [[[[800, 0], [0, 400]],
             ...               [[400, 0], [0, 800]],

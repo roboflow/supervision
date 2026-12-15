@@ -874,7 +874,7 @@ class TestFromFlorence2Segmentation:
             Detections(
                 xyxy=np.array([[100.1, 200.2, 300.3, 400.4]]),
                 class_id=np.array([0]),
-                data={CLASS_NAME_DATA_FIELD: np.array(["cat"])},
+                payload={CLASS_NAME_DATA_FIELD: np.array(["cat"])},
             ),
         ),  # single box, no classes
         (
@@ -885,7 +885,7 @@ class TestFromFlorence2Segmentation:
             Detections(
                 xyxy=np.array([[100.1, 200.2, 300.3, 400.4]]),
                 class_id=np.array([0]),
-                data={CLASS_NAME_DATA_FIELD: np.array(["cat"])},
+                payload={CLASS_NAME_DATA_FIELD: np.array(["cat"])},
             ),
         ),  # single box, with classes
         (
@@ -906,7 +906,7 @@ class TestFromFlorence2Segmentation:
             Detections(
                 xyxy=np.array([[100.1, 200.2, 300.3, 400.4]]),
                 class_id=np.array([0]),
-                data={CLASS_NAME_DATA_FIELD: np.array(["cat"])},
+                payload={CLASS_NAME_DATA_FIELD: np.array(["cat"])},
             ),
         ),  # multiple boxes, one class correct
         (
@@ -953,8 +953,8 @@ def test_from_deepseek_vl_2(
         assert expected_detections.class_id is not None
         assert np.array_equal(detections.class_id, expected_detections.class_id)
         assert np.array_equal(
-            detections.data[CLASS_NAME_DATA_FIELD],
-            expected_detections.data[CLASS_NAME_DATA_FIELD],
+            detections.payload[CLASS_NAME_DATA_FIELD],
+            expected_detections.payload[CLASS_NAME_DATA_FIELD],
         )
 
 
@@ -1295,7 +1295,7 @@ class TestFromKosmos2:
         )
         assert np.allclose(detections.xyxy, expected_xyxy)
         np.testing.assert_array_equal(
-            detections.data[CLASS_NAME_DATA_FIELD], expected_class_name
+            detections.payload[CLASS_NAME_DATA_FIELD], expected_class_name
         )
 
     def test_repeated_phrase_shares_one_class_id(self) -> None:
@@ -1334,7 +1334,7 @@ class TestFromKosmos2:
         assert np.allclose(detections.xyxy, np.array([[500.0, 600.0, 800.0, 900.0]]))
         np.testing.assert_array_equal(detections.class_id, np.array([1]))
         np.testing.assert_array_equal(
-            detections.data[CLASS_NAME_DATA_FIELD], np.array(["a dog"])
+            detections.payload[CLASS_NAME_DATA_FIELD], np.array(["a dog"])
         )
 
     @pytest.mark.parametrize(

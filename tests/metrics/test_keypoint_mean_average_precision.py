@@ -125,7 +125,7 @@ def _make_synthetic_pose_images(seed: int = 7) -> list[SyntheticPoseImage]:
                 xy=np.array(target_xy, dtype=np.float32),
                 class_id=np.array(target_class),
                 visible=np.array(target_visible),
-                data={"area": np.array(target_area)},
+                payload={"area": np.array(target_area)},
             )
             if target_xy
             else KeyPoints.empty()
@@ -171,12 +171,12 @@ def _to_coco(
             if targets.visible is not None:
                 visible = targets.visible[target_index]
             bbox = _keypoints_span(xy)
-            if "xyxy" in targets.data:
-                x1, y1, x2, y2 = targets.data["xyxy"][target_index]
+            if "xyxy" in targets.payload:
+                x1, y1, x2, y2 = targets.payload["xyxy"][target_index]
                 bbox = [float(x1), float(y1), float(x2 - x1), float(y2 - y1)]
             area = bbox[2] * bbox[3]
-            if "area" in targets.data:
-                area = float(targets.data["area"][target_index])
+            if "area" in targets.payload:
+                area = float(targets.payload["area"][target_index])
             annotations.append(
                 {
                     "id": len(annotations) + 1,
@@ -200,8 +200,8 @@ def _to_coco(
                 "keypoints": _flat_keypoints(xy, np.ones(len(xy), dtype=int)),
                 "bbox": _keypoints_span(xy),
             }
-            if "xyxy" in predictions.data:
-                x1, y1, x2, y2 = predictions.data["xyxy"][pred_index]
+            if "xyxy" in predictions.payload:
+                x1, y1, x2, y2 = predictions.payload["xyxy"][pred_index]
                 record["bbox"] = [float(x1), float(y1), float(x2 - x1), float(y2 - y1)]
             results.append(record)
     categories = [{"id": class_id, "name": str(class_id)} for class_id in (0, 1)]
@@ -309,7 +309,7 @@ class TestKeyPointOksBatch:
             xy=keypoints_true,
             visible=np.zeros((1, 3), dtype=bool),
             class_id=np.array([0]),
-            data={"area": np.array([area]), "xyxy": np.array([[0, 0, 10, 10]])},
+            payload={"area": np.array([area]), "xyxy": np.array([[0, 0, 10, 10]])},
         )
         prediction = KeyPoints(
             xy=np.array([detection_xy], dtype=np.float64),
@@ -518,11 +518,11 @@ class TestKeyPointMeanAveragePrecision:
                 class_id=key_points.class_id,
                 detection_confidence=key_points.detection_confidence,
                 visible=key_points.visible,
-                data=key_points.data,
+                payload=key_points.payload,
             )
 
         target = _triangle_key_points()
-        target.data = dict(target_data)
+        target.payload = dict(target_data)
         prediction = _triangle_key_points(offset=2.0, confidence=0.9)
 
         planar = (
@@ -572,8 +572,8 @@ class TestKeyPointMeanAveragePrecision:
         hidden_target = _triangle_key_points(
             offset=300.0, visible=np.zeros((1, 3), dtype=bool)
         )
-        hidden_target.data["xyxy"] = np.array([[310.0, 310.0, 360.0, 380.0]])
-        hidden_target.data.update(area_data)
+        hidden_target.payload["xyxy"] = np.array([[310.0, 310.0, 360.0, 380.0]])
+        hidden_target.payload.update(area_data)
         prediction_on_hidden = _triangle_key_points(offset=300.0, confidence=0.95)
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
         predictions = [_triangle_key_points(confidence=0.9), prediction_on_hidden]
@@ -614,10 +614,10 @@ class TestKeyPointMeanAveragePrecision:
         prediction = _triangle_key_points(confidence=0.9)
         target = _triangle_key_points()
         inputs = {"predictions": prediction, "targets": target}
-        inputs[side].data["xyxy"] = np.zeros((1, 2))
+        inputs[side].payload["xyxy"] = np.zeros((1, 2))
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
 
-        with pytest.raises(ValueError, match=f"{side}.data"):
+        with pytest.raises(ValueError, match=f"{side}.payload"):
             metric.update(prediction, target)
 
     @pytest.mark.parametrize(
@@ -643,9 +643,9 @@ class TestKeyPointMeanAveragePrecision:
         entry does in `pycocotools`.
         """
         target = _triangle_key_points()
-        target.data["area"] = np.array([5000.0])
+        target.payload["area"] = np.array([5000.0])
         false_positive = _triangle_key_points(offset=500.0, confidence=0.95)
-        false_positive.data.update(false_positive_data)
+        false_positive.payload.update(false_positive_data)
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
         predictions = [false_positive, _triangle_key_points(confidence=0.9)]
         targets = [KeyPoints.empty(), target]
@@ -680,8 +680,8 @@ class TestKeyPointMeanAveragePrecision:
         several predictions, with or without visible keypoints.
         """
         crowd = _triangle_key_points(offset=300.0, visible=visible)
-        crowd.data["iscrowd"] = np.array([True])
-        crowd.data["xyxy"] = np.array([[310.0, 310.0, 360.0, 380.0]])
+        crowd.payload["iscrowd"] = np.array([True])
+        crowd.payload["xyxy"] = np.array([[310.0, 310.0, 360.0, 380.0]])
         on_crowd = KeyPoints(
             xy=np.repeat(crowd.xy, 3, axis=0),
             class_id=np.zeros(3, dtype=int),
@@ -697,9 +697,9 @@ class TestKeyPointMeanAveragePrecision:
         assert result.map50_95 == pytest.approx(1.0)
 
     def test_raises_for_invalid_crowd_shape(self) -> None:
-        """`targets.data["iscrowd"]` must hold one flag per target."""
+        """`targets.payload["iscrowd"]` must hold one flag per target."""
         target = _triangle_key_points()
-        target.data["iscrowd"] = np.zeros((1, 2))
+        target.payload["iscrowd"] = np.zeros((1, 2))
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
 
         with pytest.raises(ValueError, match="iscrowd"):
@@ -720,7 +720,7 @@ class TestKeyPointMeanAveragePrecision:
         """A larger `data["area"]` tolerates a larger keypoint offset."""
         prediction = _triangle_key_points(offset=4.0, confidence=0.9)
         target = _triangle_key_points()
-        target.data["area"] = np.array([100_000.0])
+        target.payload["area"] = np.array([100_000.0])
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
 
         result = metric.update(prediction, target).compute()
@@ -825,7 +825,7 @@ class TestKeyPointMeanAveragePrecisionTargetArea:
         hidden_target = _triangle_key_points(
             offset=300.0, visible=np.zeros((1, 3), dtype=bool)
         )
-        hidden_target.data["xyxy"] = np.array([[300.0, 300.0, 400.0, 380.0]])
+        hidden_target.payload["xyxy"] = np.array([[300.0, 300.0, 400.0, 380.0]])
         prediction_near_hidden = KeyPoints(
             xy=np.full((1, 3, 2), [540.0, 300.0], dtype=np.float32),
             class_id=np.array([0]),
@@ -865,8 +865,8 @@ class TestKeyPointMeanAveragePrecisionIgnoreRegions:
         hidden_target = _triangle_key_points(
             offset=300.0, visible=np.zeros((1, 3), dtype=bool)
         )
-        hidden_target.data["xyxy"] = np.array([[310.0, 310.0, 360.0, 380.0]])
-        hidden_target.data["iscrowd"] = np.array([is_crowd])
+        hidden_target.payload["xyxy"] = np.array([[310.0, 310.0, 360.0, 380.0]])
+        hidden_target.payload["iscrowd"] = np.array([is_crowd])
         two_on_hidden = KeyPoints(
             xy=np.repeat(hidden_target.xy, 2, axis=0),
             class_id=np.zeros(2, dtype=int),
@@ -891,7 +891,7 @@ class TestKeyPointMeanAveragePrecisionIgnoreRegions:
         targets = KeyPoints(
             xy=xy,
             class_id=np.zeros(2, dtype=int),
-            data={"iscrowd": np.array([True, False])},
+            payload={"iscrowd": np.array([True, False])},
         )
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
 
@@ -902,7 +902,7 @@ class TestKeyPointMeanAveragePrecisionIgnoreRegions:
     def test_crowd_only_image_gives_sentinel(self) -> None:
         """With only a crowd target there is nothing to score, so mAP is -1."""
         crowd = _triangle_key_points()
-        crowd.data["iscrowd"] = np.array([True])
+        crowd.payload["iscrowd"] = np.array([True])
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
 
         result = metric.update(_triangle_key_points(confidence=0.9), crowd).compute()
@@ -1297,18 +1297,19 @@ class TestKeyPointMeanAveragePrecisionInputValidation:
     def test_update_raises_for_invalid_target_area(
         self, area: list[float] | list[list[float]], match: str
     ) -> None:
-        """`targets.data["area"]` must hold one finite, non-negative area per target."""
+        """`targets.payload["area"]` must hold one finite, non-negative area per
+        target."""
         target = _triangle_key_points()
-        target.data["area"] = np.array(area)
+        target.payload["area"] = np.array(area)
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
 
-        with pytest.raises(ValueError, match=rf"targets\.data\['area'\]` {match}"):
+        with pytest.raises(ValueError, match=rf"targets\.payload\['area'\]` {match}"):
             metric.update(_triangle_key_points(confidence=0.9), target)
 
     def test_update_accepts_zero_target_area(self) -> None:
         """A zero area is accepted, and an exact match then still scores 1."""
         target = _triangle_key_points()
-        target.data["area"] = np.array([0.0])
+        target.payload["area"] = np.array([0.0])
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
 
         result = metric.update(_triangle_key_points(confidence=0.9), target).compute()
@@ -1322,7 +1323,7 @@ class TestKeyPointMeanAveragePrecisionInputValidation:
         misleading "earlier skeletons" error that a leaked 3-point size gave.
         """
         bad_target = _triangle_key_points()
-        bad_target.data["iscrowd"] = np.zeros((1, 2))
+        bad_target.payload["iscrowd"] = np.zeros((1, 2))
         four_points = KeyPoints(xy=np.zeros((1, 4, 2), dtype=np.float32))
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
         with pytest.raises(ValueError, match="iscrowd"):
@@ -1374,7 +1375,7 @@ class TestKeyPointMeanAveragePrecisionNonFiniteKeypoints:
         """
         target = _triangle_key_points()
         target.xy[0, 1, 0] = value
-        target.data = data
+        target.payload = data
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
 
         result = metric.update(_triangle_key_points(confidence=0.9), target).compute()
@@ -1408,7 +1409,7 @@ class TestKeyPointMeanAveragePrecisionNonFiniteKeypoints:
         hidden_target = KeyPoints(
             xy=np.full((1, 3, 2), np.nan, dtype=np.float32),
             class_id=np.array([0]),
-            data=data,
+            payload=data,
         )
         prediction_on_hidden = _triangle_key_points(offset=300.0, confidence=0.95)
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
@@ -1430,7 +1431,7 @@ class TestKeyPointMeanAveragePrecisionNonFiniteKeypoints:
         prediction = _triangle_key_points(confidence=0.9)
         prediction.xy[0, 1, 0] = value
         target = _triangle_key_points()
-        target.data["area"] = np.array([2000.0])
+        target.payload["area"] = np.array([2000.0])
         metric = KeyPointMeanAveragePrecision(sigmas=TRIANGLE_SIGMAS)
 
         result = metric.update(prediction, target).compute()

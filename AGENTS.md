@@ -45,7 +45,7 @@ src/supervision/
 
 - **`Detections` is the lingua franca** — every connector, tracker, and annotator speaks `Detections`. New connector = `@classmethod from_<framework>(cls, result) -> Detections`.
 - **Annotators are composable** — receive `scene` (BGR `np.ndarray`) + `detections`, return annotated copy.
-- **`data` dict extensibility** — per-detection metadata in `detections.data` as `np.ndarray` aligned with `xyxy`. Keys are constants from `config.py`. Key points use the `keypoints_*` keys: one row of `K` key points per box, present joints first and `""`-named padding last.
+- **`payload` dict extensibility** — per-detection metadata in `detections.payload` as `np.ndarray` aligned with `xyxy`. Keys are constants from `config.py`. Key points use the `keypoints_*` keys: one row of `K` key points per box, present joints first and `""`-named padding last.
 - **Vectorized throughout** — NumPy arrays, no Python loops in hot paths. Never write `for det in detections`.
 - **Lazy-import heavy deps** — `torch`, `transformers`, `ultralytics` must be imported inside the function that needs them, never at module top level.
 
@@ -149,7 +149,7 @@ Ongoing changes stay under `## Unreleased` in `docs/changelog.md` until a releas
 3. Add the release to the `## Releases` list in `docs/changelog.md`: version, date in italics, the topic title in bold (the H1 of the GitHub release body without its `vX.Y.Z:` prefix, if it has one), and a link to the version's tag page, `/releases/tag/<version>` under <https://github.com/roboflow/supervision/releases>. A new `X.Y.0` minor goes at the top. A patch or post release (`X.Y.Z`, `X.Y.0.postN`) is nested one level under the row of its `X.Y.0` minor, oldest first (a new patch goes last in its group), after any note lines of that minor.
 4. Empty `## Unreleased`, keeping its HTML comment.
 
-**Extending `Detections`**: store metadata in `detections.data` as `np.ndarray` aligned with `xyxy`; define the key as a constant in `config.py` (e.g. `CLASS_NAME_DATA_FIELD`, `ORIENTED_BOX_COORDINATES`).
+**Extending `Detections`**: store metadata in `detections.payload` as `np.ndarray` aligned with `xyxy`; define the key as a constant in `config.py` (e.g. `CLASS_NAME_DATA_FIELD`, `ORIENTED_BOX_COORDINATES`).
 
 **New model connector** (`detection/core.py`):
 
@@ -163,7 +163,7 @@ def from_myframework(cls, result) -> "Detections":
         xyxy=xyxy,
         confidence=...,
         class_id=...,
-        data={CLASS_NAME_DATA_FIELD: np.array([...])},
+        payload={CLASS_NAME_DATA_FIELD: np.array([...])},
     )
 ```
 

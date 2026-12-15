@@ -544,7 +544,7 @@ Yes. Chain annotators: first draw boxes with `BoxAnnotator`, then overlay masks 
 
 ### How do I label detections with class names?
 
-Use `sv.LabelAnnotator` and pass custom text with the `labels` parameter. If a connector provides class names, they are stored in `detections["class_name"]` / `detections.data["class_name"]`; when `labels` is omitted, `LabelAnnotator` uses class names first, then class IDs, then detection indices.
+Use `sv.LabelAnnotator` and pass custom text with the `labels` parameter. If a connector provides class names, they are stored in `detections["class_name"]` / `detections.payload["class_name"]`; when `labels` is omitted, `LabelAnnotator` uses class names first, then class IDs, then detection indices.
 
 ### Can I use supervision with Hugging Face models?
 

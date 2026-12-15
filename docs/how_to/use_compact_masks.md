@@ -236,7 +236,7 @@ detections_compact = detections.to_compact_masks()
 
 ## Skip Unnecessary Materialisation
 
-Annotators expose `requires_mask`, set to `True` for those that need `Detections.mask`. An integration can read it to decide whether to ask a model or decoder for masks at all. Once `Detections` holds compact masks, pass it to every annotator unchanged. A copy built from a few fields loses `tracker_id` and `data` such as class names, and some annotators with `requires_mask = False` still use the mask when present, such as `sv.LabelAnnotator(text_position=sv.Position.CENTER_OF_MASS)`.
+Annotators expose `requires_mask`, set to `True` for those that need `Detections.mask`. An integration can read it to decide whether to ask a model or decoder for masks at all. Once `Detections` holds compact masks, pass it to every annotator unchanged. A copy built from a few fields loses `tracker_id` and `payload` such as class names, and some annotators with `requires_mask = False` still use the mask when present, such as `sv.LabelAnnotator(text_position=sv.Position.CENTER_OF_MASS)`.
 
 <!--phmdoctest-skip-->
 

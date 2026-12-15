@@ -29,7 +29,7 @@ TEST_DET_2 = Detections(
     confidence=np.array([0.4, 0.5]),
     class_id=np.array([4, 5]),
     tracker_id=np.array([4, 5]),
-    data={
+    payload={
         "some_key": [4, 5],
         "other_key": [["7", "8"], ["9", "10"]],
     },
@@ -50,7 +50,7 @@ TEST_DET_1_2 = Detections(
     confidence=np.array([0.1, 0.2, 0.3, 0.4, 0.5]),
     class_id=np.array([1, 2, 3, 4, 5]),
     tracker_id=np.array([1, 2, 3, 4, 5]),
-    data={
+    payload={
         "some_key": [1, 2, 3, 4, 5],
         "other_key": [["1", "2"], ["3", "4"], ["5", "6"], ["7", "8"], ["9", "10"]],
     },
@@ -63,7 +63,7 @@ TEST_DET_ZERO_LENGTH = Detections(
     confidence=np.empty((0,)),
     class_id=np.empty((0,), dtype=int),
     tracker_id=np.empty((0,), dtype=int),
-    data={
+    payload={
         "some_key": [],
         "other_key": [],
     },
@@ -81,7 +81,7 @@ TEST_DET_DIFFERENT_FIELDS = Detections(
     confidence=None,
     class_id=None,
     tracker_id=np.array([9]),
-    data={"some_key": [9], "other_key": [["11", "12"]]},
+    payload={"some_key": [9], "other_key": [["11", "12"]]},
 )
 
 
@@ -91,7 +91,7 @@ TEST_DET_DIFFERENT_DATA = Detections(
     confidence=np.array([0.9]),
     class_id=np.array([9]),
     tracker_id=np.array([9]),
-    data={
+    payload={
         "never_seen_key": [9],
     },
 )
@@ -967,20 +967,20 @@ class TestMergeDetectionGroup:
                         xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
                         confidence=np.array([0.9], dtype=np.float32),
                         class_id=np.array([0]),
-                        data={"class_name": np.array(["cat"])},
+                        payload={"class_name": np.array(["cat"])},
                     ),
                     Detections(
                         xyxy=np.array([[5, 5, 15, 15]], dtype=np.float32),
                         confidence=np.array([0.5], dtype=np.float32),
                         class_id=np.array([1]),
-                        data={"class_name": np.array(["dog"])},
+                        payload={"class_name": np.array(["dog"])},
                     ),
                 ],
                 Detections(
                     xyxy=np.array([[0, 0, 15, 15]], dtype=np.float32),
                     confidence=np.array([0.7], dtype=np.float32),
                     class_id=np.array([0]),
-                    data={"class_name": np.array(["cat"])},
+                    payload={"class_name": np.array(["cat"])},
                 ),
                 id="winner-takes-data",
             ),
@@ -1030,20 +1030,20 @@ class TestMergeDetectionGroup:
                         xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
                         confidence=np.array([0.9], dtype=np.float32),
                         class_id=np.array([0]),
-                        data={"score": np.array([1.5])},
+                        payload={"score": np.array([1.5])},
                     ),
                     Detections(
                         xyxy=np.array([[5, 5, 15, 15]], dtype=np.float32),
                         confidence=np.array([0.5], dtype=np.float32),
                         class_id=np.array([0]),
-                        data={"score": np.array([2.5])},
+                        payload={"score": np.array([2.5])},
                     ),
                 ],
                 Detections(
                     xyxy=np.array([[0, 0, 15, 15]], dtype=np.float32),
                     confidence=np.array([0.7], dtype=np.float32),
                     class_id=np.array([0]),
-                    data={"score": np.array([1.5])},
+                    payload={"score": np.array([1.5])},
                 ),
                 id="custom-data-field-preserved",
             ),
@@ -1122,8 +1122,8 @@ class TestMergeDetectionGroup:
             assert np.array_equal(result.mask, expected_detections.mask)
         else:
             assert result.mask is None
-        for key, val in expected_detections.data.items():
-            assert np.array_equal(result.data[key], val)
-        if ORIENTED_BOX_COORDINATES in result.data:
-            corners = np.asarray(result.data[ORIENTED_BOX_COORDINATES])
+        for key, val in expected_detections.payload.items():
+            assert np.array_equal(result.payload[key], val)
+        if ORIENTED_BOX_COORDINATES in result.payload:
+            corners = np.asarray(result.payload[ORIENTED_BOX_COORDINATES])
             assert np.allclose(result.xyxy, xyxyxyxy_to_xyxy(corners), atol=1e-5)

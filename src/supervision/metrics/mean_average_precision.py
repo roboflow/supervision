@@ -1678,7 +1678,7 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                 return detections.mask
             return detections.mask.astype(bool)
         if self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-            obb = detections.data.get(ORIENTED_BOX_COORDINATES)
+            obb = detections.payload.get(ORIENTED_BOX_COORDINATES)
             if obb is None:
                 raise ValueError(
                     "MeanAveragePrecision with"
@@ -1741,13 +1741,13 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                 # Take the stored area of each target when `data` carries one.
                 if (
                     # The key lookup needs a mapping, so `None` is ruled out first.
-                    image_targets.data is not None
-                    and AREA_DATA_FIELD in image_targets.data
+                    image_targets.payload is not None
+                    and AREA_DATA_FIELD in image_targets.payload
                 ):
                     # float64, as in pycocotools: float32 rounds areas near 32² or
                     # 96² onto the limit, which puts the target in two buckets.
                     area_data: npt.NDArray[np.float64] = np.asarray(
-                        image_targets.data[AREA_DATA_FIELD], dtype=np.float64
+                        image_targets.payload[AREA_DATA_FIELD], dtype=np.float64
                     )
                     area = float(area_data[target_idx])
 
@@ -1763,18 +1763,21 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                 # Take the crowd flag of each target when `data` carries one.
                 if (
                     # The key lookup needs a mapping, so `None` is ruled out first.
-                    image_targets.data is not None
-                    and ISCROWD_DATA_FIELD in image_targets.data
+                    image_targets.payload is not None
+                    and ISCROWD_DATA_FIELD in image_targets.payload
                 ):
                     iscrowd_data: npt.NDArray[np.int64] = np.asarray(
-                        image_targets.data[ISCROWD_DATA_FIELD], dtype=np.int64
+                        image_targets.payload[ISCROWD_DATA_FIELD], dtype=np.int64
                     )
                     iscrowd = int(iscrowd_data[target_idx])
 
                 ignore = 0
-                if image_targets.data is not None and "ignore" in image_targets.data:
+                if (
+                    image_targets.payload is not None
+                    and "ignore" in image_targets.payload
+                ):
                     ignore_data: npt.NDArray[np.int64] = np.asarray(
-                        image_targets.data["ignore"], dtype=np.int64
+                        image_targets.payload["ignore"], dtype=np.int64
                     )
                     ignore = int(ignore_data[target_idx])
 

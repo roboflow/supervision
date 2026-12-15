@@ -1,3 +1,4 @@
+import dataclasses
 import tracemalloc
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -6,13 +7,17 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
+from supervision import Detections, KeyPoints
 from supervision.detection._data import (
+    array_equal_or_none,
     get_data_item,
     is_metadata_equal,
     merge_data,
     merge_metadata,
     merge_metadata_lenient,
     metadata_values_equal,
+    set_data_item,
+    stack_optional,
 )
 
 
@@ -857,3 +862,168 @@ class TestMergeMetadataLenient:
         merged, _ = merge_metadata_lenient([{"key1": first}, {"key1": first.copy()}])
 
         assert merged["key1"] is first
+
+
+class TestStackOptional:
+    """Tests for :func:`~supervision.detection._data.stack_optional`."""
+
+    def test_arrays_are_concatenated_along_the_first_axis(self) -> None:
+        """Arrays of several objects join into one array."""
+        result = stack_optional([np.array([1, 2]), np.array([3])], "class_id")
+
+        np.testing.assert_array_equal(result, [1, 2, 3])
+
+    def test_all_none_gives_none(self) -> None:
+        """A field that no object has stays `None`."""
+        assert stack_optional([None, None], "class_id") is None
+
+    def test_mixed_none_raises(self) -> None:
+        """A field that only some objects have names itself in the error."""
+        with pytest.raises(ValueError, match="'class_id' fields must be None"):
+            stack_optional([np.array([1]), None], "class_id")
+
+
+class TestArrayEqualOrNone:
+    """Tests for :func:`~supervision.detection._data.array_equal_or_none`."""
+
+    @pytest.mark.parametrize(
+        ("first", "second", "expected"),
+        [
+            pytest.param(np.array([1, 2]), np.array([1, 2]), True, id="equal"),
+            pytest.param(np.array([1, 2]), np.array([1, 3]), False, id="different"),
+            pytest.param(np.array([1, 2]), None, False, id="array-and-none"),
+            pytest.param(None, np.array([1, 2]), False, id="none-and-array"),
+            pytest.param(None, None, True, id="both-none"),
+        ],
+    )
+    def test_compares_arrays_and_none(
+        self,
+        first: np.ndarray | None,
+        second: np.ndarray | None,
+        expected: bool,
+    ) -> None:
+        """`None` equals only `None`; arrays compare by value."""
+        assert array_equal_or_none(first, second) is expected
+
+
+class TestSetDataItem:
+    """Tests for :func:`~supervision.detection._data.set_data_item`."""
+
+    def test_list_is_stored_as_array(self) -> None:
+        """A list with one entry per object becomes an array."""
+        data: dict[str, Any] = {}
+
+        set_data_item(data, "name", ["a", "b"], 2)
+
+        np.testing.assert_array_equal(data["name"], ["a", "b"])
+
+    def test_ragged_list_is_stored_as_given(self) -> None:
+        """Entries of different shapes are kept as a list."""
+        data: dict[str, Any] = {}
+
+        set_data_item(data, "polygons", [[[0, 0]], [[0, 0], [1, 1]]], 2)
+
+        assert isinstance(data["polygons"], list)
+
+    def test_wrong_type_raises(self) -> None:
+        """Anything but an array or a list is rejected."""
+        with pytest.raises(TypeError, match=r"np\.ndarray or a list"):
+            set_data_item({}, "name", "ab", 2)  # type: ignore[arg-type]
+
+    def test_wrong_length_raises_and_leaves_data_unchanged(self) -> None:
+        """A value that does not match the object count is not stored."""
+        data: dict[str, Any] = {}
+
+        with pytest.raises(ValueError, match=r"must be \(2,\)"):
+            set_data_item(data, "name", ["a"], 2)
+
+        assert data == {}
+
+
+def _detections_with(payload: dict[str, Any]) -> Detections:
+    """Build one :class:`Detections` holding ``payload``, via the current keyword."""
+    return Detections(xyxy=np.array([[0.0, 0.0, 1.0, 1.0]]), payload=payload)
+
+
+def _key_points_with(payload: dict[str, Any]) -> KeyPoints:
+    """Build one :class:`KeyPoints` holding ``payload``, via the current keyword."""
+    return KeyPoints(xy=np.zeros((1, 2, 2)), payload=payload)
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+@pytest.mark.parametrize(
+    ("owner", "make"),
+    [
+        pytest.param(Detections, _detections_with, id="detections"),
+        pytest.param(KeyPoints, _key_points_with, id="key-points"),
+    ],
+)
+class TestDeprecatedDataName:
+    """The names `data=`, `.data` and `get_data` still reach `payload`."""
+
+    @staticmethod
+    def _bare(owner: type[Any]) -> dict[str, Any]:
+        """Return the required `xy`/`xyxy` keyword of ``owner``."""
+        if owner is Detections:
+            return {"xyxy": np.array([[0.0, 0.0, 1.0, 1.0]])}
+        return {"xy": np.zeros((1, 2, 2))}
+
+    def test_data_keyword_fills_payload(self, owner: type[Any], make: Any) -> None:
+        """`data=` given to the constructor is stored as `payload`."""
+        value = {"tag": np.array(["x"])}
+
+        obj = owner(**self._bare(owner), data=value)
+
+        assert obj.payload is value
+
+    def test_data_attribute_reads_and_writes_payload(
+        self, owner: type[Any], make: Any
+    ) -> None:
+        """Reading `.data` returns `payload`; assigning it replaces `payload`."""
+        obj = make({"tag": np.array(["x"])})
+        replacement = {"other": np.array([1])}
+
+        assert obj.data is obj.payload
+        obj.data = replacement
+
+        assert obj.payload is replacement
+
+    def test_get_data_matches_get_payload(self, owner: type[Any], make: Any) -> None:
+        """`get_data` returns what `get_payload` returns."""
+        obj = make({"tag": np.array(["x"])})
+
+        assert obj.get_data("tag") is obj.get_payload("tag")
+        assert obj.get_data("missing") is None
+
+    def test_state_saved_with_data_restores_payload(
+        self, owner: type[Any], make: Any
+    ) -> None:
+        """An instance state written before the rename restores into `payload`."""
+        obj = make({"tag": np.array(["x"])})
+        old_state = {
+            ("data" if key == "payload" else key): value
+            for key, value in vars(obj).items()
+        }
+        restored = object.__new__(owner)
+
+        restored.__setstate__(old_state)
+
+        assert restored.payload is obj.payload
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+def test_dataclass_subclass_still_accepts_data_keyword() -> None:
+    """A subclass decorated with `@dataclasses.dataclass` still takes `data=`."""
+
+    @dataclasses.dataclass
+    class Tagged(Detections):
+        """A `Detections` with one extra field."""
+
+        tag: int = 0
+
+    value = {"name": np.array(["x"])}
+
+    tagged = Tagged(xyxy=np.zeros((1, 4)), data=value, tag=3)  # type: ignore[call-arg]
+
+    assert tagged.payload is value
+    assert tagged.tag == 3

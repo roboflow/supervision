@@ -655,7 +655,7 @@ def map_key_points_class_id(
         key_points_copy.class_id = np.vectorize(source_to_target_mapping.get)(
             key_points_copy.class_id
         )
-        key_points_copy.data.pop(CLASS_NAME_DATA_FIELD, None)
+        key_points_copy.payload.pop(CLASS_NAME_DATA_FIELD, None)
     return key_points_copy
 
 

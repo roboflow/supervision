@@ -111,11 +111,11 @@ def _ignore_region_masks(
         Two boolean arrays of shape ``(N,)``: crowd regions and ignore regions.
     """
     crowd = np.zeros(len(targets), dtype=bool)
-    if ISCROWD_DATA_FIELD in targets.data:
-        crowd |= np.asarray(targets.data[ISCROWD_DATA_FIELD]).astype(bool)
+    if ISCROWD_DATA_FIELD in targets.payload:
+        crowd |= np.asarray(targets.payload[ISCROWD_DATA_FIELD]).astype(bool)
     ignored = crowd.copy()
-    if "ignore" in targets.data:
-        ignored |= np.asarray(targets.data["ignore"]).astype(bool)
+    if "ignore" in targets.payload:
+        ignored |= np.asarray(targets.payload["ignore"]).astype(bool)
     return crowd, ignored
 
 
@@ -333,7 +333,7 @@ def _detections_content_for_target(
             )
         return _empty_content_for_target(metric_target)
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-        obb = detections.data.get(ORIENTED_BOX_COORDINATES)
+        obb = detections.payload.get(ORIENTED_BOX_COORDINATES)
         if obb is not None and len(obb) > 0:
             result_obb: npt.NDArray[Any] = np.array(obb)
             # Widen half-precision corners to float32; float16 overflows above 65504.

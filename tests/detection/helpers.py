@@ -21,7 +21,7 @@ TEST_DET_1 = Detections(
     confidence=np.array([0.1, 0.2, 0.3]),
     class_id=np.array([1, 2, 3]),
     tracker_id=np.array([1, 2, 3]),
-    data={
+    payload={
         "some_key": [1, 2, 3],
         "other_key": [["1", "2"], ["3", "4"], ["5", "6"]],
     },
@@ -51,5 +51,5 @@ def _make_obb_detections(
         xyxy=xyxy,
         confidence=np.array(scores, dtype=np.float32),
         class_id=np.array(class_ids, dtype=int),
-        data={ORIENTED_BOX_COORDINATES: oriented_boxes},
+        payload={ORIENTED_BOX_COORDINATES: oriented_boxes},
     )

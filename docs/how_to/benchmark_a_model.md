@@ -502,7 +502,7 @@ map_result.plot()
 
 ![mAP Plot](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/mAP-plot-corgi.png)
 
-The metric also breaks down the results by object area. It follows the COCO convention with inclusive limits: small is area ≤ 32², medium is 32² ≤ area ≤ 96², and large is area ≥ 96² pixels, so an object exactly on a limit counts in both neighbouring buckets. A target's area is `detections.data["area"]` when present. Otherwise, and always for predictions, it is the box area, mask pixel count or oriented-box area, matching `metric_target`.
+The metric also breaks down the results by object area. It follows the COCO convention with inclusive limits: small is area ≤ 32², medium is 32² ≤ area ≤ 96², and large is area ≥ 96² pixels, so an object exactly on a limit counts in both neighbouring buckets. A target's area is `detections.payload["area"]` when present. Otherwise, and always for predictions, it is the box area, mask pixel count or oriented-box area, matching `metric_target`.
 
 ### F1 Score
 
@@ -553,7 +553,7 @@ f1_result.plot()
 
 ![F1 Plot](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/f1-score-corgi.png)
 
-F1 reports the same three sizes with different limits: small is area < 32², medium is 32² ≤ area < 96², and large is area ≥ 96² pixels. For targets and predictions alike, `detections.data["area"]` takes precedence when present. Otherwise the area is the box area, mask pixel count or oriented-box area, matching `metric_target`.
+F1 reports the same three sizes with different limits: small is area < 32², medium is 32² ≤ area < 96², and large is area ≥ 96² pixels. For targets and predictions alike, `detections.payload["area"]` takes precedence when present. Otherwise the area is the box area, mask pixel count or oriented-box area, matching `metric_target`.
 
 ## Model Leaderboard
 

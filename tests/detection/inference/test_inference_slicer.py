@@ -517,7 +517,7 @@ def test_obb_callbacks_run_sequentially_even_with_multiple_workers() -> None:
             xyxy=np.array([[0, 0, 10, 10]], dtype=float),
             confidence=np.array([0.9]),
             class_id=np.array([0]),
-            data={
+            payload={
                 ORIENTED_BOX_COORDINATES: np.array(
                     [[[0, 0], [10, 0], [10, 10], [0, 10]]], dtype=float
                 )
@@ -587,7 +587,7 @@ def test_inference_slicer_keeps_crossed_obb_detections(
             xyxy=np.array([aabb_a, aabb_b], dtype=np.float32),
             confidence=np.array([0.9, 0.85], dtype=np.float32),
             class_id=np.array([0, 0], dtype=int),
-            data={ORIENTED_BOX_COORDINATES: np.stack([quad_a, quad_b])},
+            payload={ORIENTED_BOX_COORDINATES: np.stack([quad_a, quad_b])},
         )
 
     image = np.zeros((100, 100, 3), dtype=np.uint8)
@@ -669,7 +669,7 @@ class TestInferenceSlicerBatch:
                             xyxy=np.array([[0, 0, 10, 10]], dtype=float),
                             confidence=np.array([0.9]),
                             class_id=np.array([index]),
-                            data={
+                            payload={
                                 ORIENTED_BOX_COORDINATES: np.array(
                                     [[[0, 0], [10, 0], [10, 10], [0, 10]]],
                                     dtype=float,
@@ -851,7 +851,7 @@ class TestInferenceSlicerBatch:
             return [
                 Detections(
                     xyxy=np.array([[0, 0, 10, 10]], dtype=float),
-                    data={
+                    payload={
                         ORIENTED_BOX_COORDINATES: np.array(
                             [[[0, 0], [10, 0], [10, 10], [0, 10]]], dtype=float
                         )

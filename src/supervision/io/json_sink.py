@@ -103,7 +103,7 @@ def _extra_field_names(
 
         ```
     """
-    extra_fields = set(getattr(detections, "data", {}))
+    extra_fields = set(getattr(detections, "payload", {}))
     if custom_data is not None:
         extra_fields.update(custom_data)
     conflicts = extra_fields.intersection(reserved_fields)
@@ -126,7 +126,7 @@ class JSONSink:
         JSONSink allows passing custom data alongside detection fields, providing
         flexibility for logging various types of information.
         When a NumPy array, list, or tuple value in custom_data (or
-        detections.data) has the same length as the detection count, each
+        detections.payload) has the same length as the detection count, each
         element is written to the corresponding detection row; any other value
         is broadcast to all rows.
         NumPy scalars such as ``np.int64`` and ``np.float32`` are serialized as
@@ -487,7 +487,7 @@ class JSONSink:
         """Convert detections and optional custom data into per-detection rows.
 
         Builds one dictionary per detection containing bounding box coordinates,
-        detection attributes, and any values from ``detections.data`` or
+        detection attributes, and any values from ``detections.payload`` or
         ``custom_data``. NumPy array, list, and tuple values in
         ``custom_data`` with length equal to ``len(detections.xyxy)`` are
         sliced one element per row; all other values are broadcast to every row.
@@ -499,7 +499,7 @@ class JSONSink:
         Returns:
             A list of dictionaries, one per detection, containing ``xyxy``
             coordinates, ``class_id``, ``confidence``, ``tracker_id``, and any
-            values from ``detections.data`` or ``custom_data``.
+            values from ``detections.payload`` or ``custom_data``.
 
         Raises:
             ValueError: If additional data uses a built-in detection field name.
@@ -585,7 +585,7 @@ class JSONSink:
         n = len(detections.xyxy)
         if not n:
             return []
-        fields = {**getattr(detections, "data", {}), **(custom_data or {})}
+        fields = {**getattr(detections, "payload", {}), **(custom_data or {})}
         if snapshots is not None:
             columns: dict[int, list[Any]] = {}
             for key, value in fields.items():
@@ -630,7 +630,7 @@ class JSONSink:
         """Append detection data to the JSON file.
 
         The appended rows are deep-copied so later changes to arrays or nested
-        containers in ``detections.data`` or ``custom_data`` do not change the
+        containers in ``detections.payload`` or ``custom_data`` do not change the
         saved values. A ``list`` or ``tuple`` subclass, also one held in a NumPy
         object array, is saved as a plain list of the items its iterator yields,
         each copied as it is yielded, and is iterated once even when it is

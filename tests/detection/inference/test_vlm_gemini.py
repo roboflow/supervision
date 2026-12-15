@@ -698,7 +698,7 @@ def test_from_vlm_google_gemini_3_6_parses_polygon_segmentation() -> None:
     np.testing.assert_allclose(detections.xyxy, [[20.0, 20.0, 80.0, 60.0]])
     np.testing.assert_array_equal(detections.class_id, [0])
     np.testing.assert_array_equal(
-        detections.data[CLASS_NAME_DATA_FIELD], ["wooden bowl"]
+        detections.payload[CLASS_NAME_DATA_FIELD], ["wooden bowl"]
     )
     assert isinstance(detections.mask, np.ndarray)
     assert detections.mask.shape == (1, 80, 100)
@@ -760,7 +760,7 @@ def test_from_vlm_google_gemini_3_7_parses_structured_output() -> None:
         resolution_wh=(100, 80),
     )
     np.testing.assert_allclose(detections.xyxy, [[20.0, 20.0, 80.0, 60.0]])
-    np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["glass"])
+    np.testing.assert_array_equal(detections.payload[CLASS_NAME_DATA_FIELD], ["glass"])
     assert isinstance(detections.mask, np.ndarray)
     assert detections.mask.shape == (1, 80, 100)
 
@@ -1178,7 +1178,9 @@ class TestGeminiMalformedBoxes:
         )
 
         np.testing.assert_allclose(detections.xyxy, [[200, 100, 400, 300]])
-        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+        np.testing.assert_array_equal(
+            detections.payload[CLASS_NAME_DATA_FIELD], ["cat"]
+        )
 
     @pytest.mark.parametrize("box", GEMINI_MALFORMED_BOXES)
     @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_3_6, VLM.GOOGLE_GEMINI_3_7])
@@ -1204,7 +1206,9 @@ class TestGeminiMalformedBoxes:
         )
 
         np.testing.assert_allclose(detections.xyxy, [[0, 0, 50, 50]])
-        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+        np.testing.assert_array_equal(
+            detections.payload[CLASS_NAME_DATA_FIELD], ["cat"]
+        )
         assert isinstance(detections.mask, np.ndarray)
         assert detections.mask.shape == (1, 100, 100)
 

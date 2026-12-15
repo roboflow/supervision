@@ -212,7 +212,7 @@ def get_instance_variables(instance: Any, include_properties: bool = False) -> s
         >>> variables = get_instance_variables(detections)
         >>> 'xyxy' in variables
         True
-        >>> 'data' in variables
+        >>> 'payload' in variables
         True
 
         ```
@@ -220,18 +220,23 @@ def get_instance_variables(instance: Any, include_properties: bool = False) -> s
     if isinstance(instance, type):
         raise ValueError("Only class instances are supported, not classes.")
 
-    fields = {
-        name
-        for name, val in inspect.getmembers(instance)
-        if not callable(val) and not name.startswith("_")
+    instance_class = instance.__class__
+    names = [name for name in dir(instance) if not name.startswith("_")]
+    # Look the class attribute up without calling it, so a deprecated alias is
+    # skipped without being read, which would warn.
+    class_attributes = {
+        name: inspect.getattr_static(instance_class, name, None) for name in names
     }
-
-    if not include_properties:
-        properties = {
-            name
-            for name, val in inspect.getmembers(instance.__class__)
-            if isinstance(val, property)
-        }
-        fields -= properties
+    fields = set()
+    for name in names:
+        attribute = class_attributes[name]
+        # A property marked by `@deprecated` is an alias of another field, so it
+        # never counts as one and reading it would warn.
+        if hasattr(getattr(attribute, "fget", None), "__deprecation_config__"):
+            continue
+        if isinstance(attribute, property) and not include_properties:
+            continue
+        if not callable(getattr(instance, name)):
+            fields.add(name)
 
     return fields

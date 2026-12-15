@@ -184,8 +184,8 @@ class TestMeanAveragePrecisionLimits:
                 ),
                 axis=1,
             )
-            predictions.data[ORIENTED_BOX_COORDINATES] = corners
-            targets.data[ORIENTED_BOX_COORDINATES] = corners.copy()
+            predictions.payload[ORIENTED_BOX_COORDINATES] = corners
+            targets.payload[ORIENTED_BOX_COORDINATES] = corners.copy()
 
         result = (
             MeanAveragePrecision(

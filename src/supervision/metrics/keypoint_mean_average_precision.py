@@ -280,7 +280,7 @@ def _keypoints_xywh(
 
 
 def _check_target_areas(targets: KeyPoints) -> None:
-    """Check that `targets.data["area"]` holds one usable area per target.
+    """Check that `targets.payload["area"]` holds one usable area per target.
 
     Args:
         targets: The ground-truth skeletons of one image.
@@ -290,18 +290,18 @@ def _check_target_areas(targets: KeyPoints) -> None:
         ValueError: If any area is negative or not finite. An area of `0` is
             accepted.
     """
-    areas = targets.data.get(AREA_DATA_FIELD)
+    areas = targets.payload.get(AREA_DATA_FIELD)
     if areas is None:
         return
     area_values = np.asarray(areas, dtype=np.float64)
     if area_values.shape != (len(targets),):
         raise ValueError(
-            f"`targets.data['{AREA_DATA_FIELD}']` must have shape "
+            f"`targets.payload['{AREA_DATA_FIELD}']` must have shape "
             f"({len(targets)},); got {area_values.shape}."
         )
     if not np.all(np.isfinite(area_values) & (area_values >= 0)):
         raise ValueError(
-            f"`targets.data['{AREA_DATA_FIELD}']` must be finite and non-negative."
+            f"`targets.payload['{AREA_DATA_FIELD}']` must be finite and non-negative."
         )
 
 
@@ -326,17 +326,17 @@ class KeyPointMeanAveragePrecision(Metric[KeyPointMeanAveragePrecisionResult]):
       `visible=None` means every keypoint is labelled. Prediction visibility
       is not used.
     - **Targets without visible keypoints** (COCO `num_keypoints == 0`). When
-      `targets.data["xyxy"]` holds the target boxes as `(N, 4)`
+      `targets.payload["xyxy"]` holds the target boxes as `(N, 4)`
       `(x_min, y_min, x_max, y_max)`, such a target is kept as an ignore
       region, as in `pycocotools`: OKS is measured to its box expanded by its
       own width and height on each side, a prediction matched to it is ignored
       rather than counted, and it is never a miss, in every size bucket. Its
-      area is `targets.data["area"]` or, if absent, the box area. Without
+      area is `targets.payload["area"]` or, if absent, the box area. Without
       boxes the target is skipped, so a prediction that lands on it counts as
       a false positive; if it was the class's only target, the class has no
       targets and scores `-1`. Boxes of targets with visible keypoints are not used.
     - **Area.** OKS is normalized by the target's object area. Pass it as
-      `targets.data["area"]` (the same key
+      `targets.payload["area"]` (the same key
       :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`
       reads) to
       reproduce COCO, which uses the annotated segmentation area. Without it,
@@ -351,10 +351,10 @@ class KeyPointMeanAveragePrecision(Metric[KeyPointMeanAveragePrecisionResult]):
       :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`.
     - **Object size.** Targets fall into the medium and large buckets by that
       same area. Predictions fall in by the area of their box in
-      `predictions.data["xyxy"]` when given, else of the box spanning all
+      `predictions.payload["xyxy"]` when given, else of the box spanning all
       their keypoints, as `pycocotools` does with and without a result
       `bbox`. Boxes never change the OKS of a prediction.
-    - **Crowd.** `targets.data["iscrowd"]` marks crowd targets, as in COCO
+    - **Crowd.** `targets.payload["iscrowd"]` marks crowd targets, as in COCO
       `iscrowd=1`. A crowd target is an ignore region: it is never a miss, and
       any number of predictions may match it and are then ignored. OKS against
       it is computed like any other target, using its box when it has no
@@ -377,7 +377,7 @@ class KeyPointMeanAveragePrecision(Metric[KeyPointMeanAveragePrecisionResult]):
         >>> targets = sv.KeyPoints(
         ...     xy=np.array([[[10, 10], [60, 10], [35, 80]]], dtype=np.float32),
         ...     class_id=np.array([0]),
-        ...     data={"area": np.array([4000.0])},
+        ...     payload={"area": np.array([4000.0])},
         ... )
         >>> predictions = sv.KeyPoints(
         ...     xy=np.array([[[11, 10], [60, 12], [35, 79]]], dtype=np.float32),
@@ -457,9 +457,9 @@ class KeyPointMeanAveragePrecision(Metric[KeyPointMeanAveragePrecisionResult]):
                 long.
             ValueError: If `data["xyxy"]` of predictions or targets is not of shape
                 `(N, 4)`.
-            ValueError: If `targets.data["iscrowd"]` is not of shape `(N,)`.
-            ValueError: If `targets.data["area"]` is not of shape `(N,)`.
-            ValueError: If `targets.data["area"]` holds a negative or non-finite
+            ValueError: If `targets.payload["iscrowd"]` is not of shape `(N,)`.
+            ValueError: If `targets.payload["area"]` is not of shape `(N,)`.
+            ValueError: If `targets.payload["area"]` holds a negative or non-finite
                 area.
         """
         if not isinstance(predictions, list):
@@ -481,17 +481,17 @@ class KeyPointMeanAveragePrecision(Metric[KeyPointMeanAveragePrecisionResult]):
             ("targets", targets),
         ):
             for key_points in key_points_list:
-                boxes = key_points.data.get(XYXY_DATA_FIELD)
+                boxes = key_points.payload.get(XYXY_DATA_FIELD)
                 if boxes is not None and np.shape(boxes) != (len(key_points), 4):
                     raise ValueError(
-                        f"`{name}.data['{XYXY_DATA_FIELD}']` must have shape "
+                        f"`{name}.payload['{XYXY_DATA_FIELD}']` must have shape "
                         f"({len(key_points)}, 4); got {np.shape(boxes)}."
                     )
         for key_points in targets:
-            iscrowd = key_points.data.get(ISCROWD_DATA_FIELD)
+            iscrowd = key_points.payload.get(ISCROWD_DATA_FIELD)
             if iscrowd is not None and np.shape(iscrowd) != (len(key_points),):
                 raise ValueError(
-                    f"`targets.data['{ISCROWD_DATA_FIELD}']` must have shape "
+                    f"`targets.payload['{ISCROWD_DATA_FIELD}']` must have shape "
                     f"({len(key_points)},); got {np.shape(iscrowd)}."
                 )
             _check_target_areas(key_points)
@@ -608,11 +608,11 @@ class KeyPointMeanAveragePrecision(Metric[KeyPointMeanAveragePrecisionResult]):
             # stays out of the OKS and the fallback area. Not in place: `visible`
             # may be the caller's array.
             visible = visible & np.isfinite(xy).all(axis=-1)
-            areas = image_targets.data.get(AREA_DATA_FIELD)
-            boxes = image_targets.data.get(XYXY_DATA_FIELD)
+            areas = image_targets.payload.get(AREA_DATA_FIELD)
+            boxes = image_targets.payload.get(XYXY_DATA_FIELD)
             if boxes is not None:
                 boxes = np.asarray(boxes, dtype=np.float64)
-            iscrowd = image_targets.data.get(ISCROWD_DATA_FIELD)
+            iscrowd = image_targets.payload.get(ISCROWD_DATA_FIELD)
             # Per-image arrays, so that the loop below only picks rows. Rows of
             # targets without visible keypoints are infinite and never read.
             span_boxes = _keypoints_xywh(xy, visible)
@@ -668,7 +668,7 @@ class KeyPointMeanAveragePrecision(Metric[KeyPointMeanAveragePrecisionResult]):
                 continue
             xy = image_predictions.xy[..., :2].astype(np.float64)
             confidence = image_predictions.detection_confidence
-            boxes = image_predictions.data.get(XYXY_DATA_FIELD)
+            boxes = image_predictions.payload.get(XYXY_DATA_FIELD)
             # Per-image arrays, so that the loop below only picks rows.
             if boxes is None:
                 bboxes = _keypoints_xywh(xy)

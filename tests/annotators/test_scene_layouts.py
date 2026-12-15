@@ -83,7 +83,7 @@ def _detections(dx: int = 0, dy: int = 0) -> sv.Detections:
         class_id=np.array([0, 1]),
         confidence=np.array([0.75, 0.5]),
         tracker_id=np.array([1, 2]),
-        data={ORIENTED_BOX_COORDINATES: corners},
+        payload={ORIENTED_BOX_COORDINATES: corners},
     )
 
 
@@ -98,7 +98,7 @@ def _keypoint_draw(annotator: BaseKeyPointAnnotator | sv.VertexLabelAnnotator) -
         xy=np.array([[[13.0, 22.0], [30.0, 31.0], [44.0, 17.0]]]),
         class_id=np.array([0]),
         visible=np.array([[True, True, True]]),
-        data={
+        payload={
             KEYPOINT_COVARIANCE_DATA_FIELD: np.tile(
                 [[16.0, 2.0], [2.0, 9.0]], (1, 3, 1, 1)
             )

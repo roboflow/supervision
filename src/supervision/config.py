@@ -1,14 +1,14 @@
 CLASS_NAME_DATA_FIELD: str = "class_name"
 COCO_RAW_SEGMENTATION: str = "coco_raw_segmentation"
-#: Key for per-detection area metadata in ``Detections.data``.
+#: Key for per-detection area metadata in ``Detections.payload``.
 AREA_DATA_FIELD: str = "area"
-#: Key for per-object axis-aligned boxes in ``KeyPoints.data``.
+#: Key for per-object axis-aligned boxes in ``KeyPoints.payload``.
 #:
 #: Value layout: ``np.ndarray`` of shape ``(N, 4)`` in
 #: ``(x_min, y_min, x_max, y_max)`` format, one box per skeleton. Read by
 #: ``KeyPointMeanAveragePrecision``.
 XYXY_DATA_FIELD: str = "xyxy"
-#: Key for raw per-keypoint visibility flags in ``KeyPoints.data``.
+#: Key for raw per-keypoint visibility flags in ``KeyPoints.payload``.
 #:
 #: Value layout: ``np.ndarray`` of shape ``(N, K)``, dtype ``float64``, holding the
 #: third value of each YOLO pose keypoint as read, finite and non-negative. It is
@@ -24,23 +24,23 @@ XYXY_DATA_FIELD: str = "xyxy"
 KEYPOINT_VISIBILITY_DATA_FIELD: str = "keypoint_visibility"
 #: Key for per-keypoint covariance matrices of shape ``(N, K, 2, 2)``.
 KEYPOINT_COVARIANCE_DATA_FIELD: str = "covariance"
-#: Key for ``(N, K, 2)`` key point coordinates in ``Detections.data``. The
+#: Key for ``(N, K, 2)`` key point coordinates in ``Detections.payload``. The
 #: ``keypoints_*`` entries are packed: the present joints lead each row, padding
 #: trails and only padding has the class name ``""``. They are written by
 #: :meth:`~supervision.detection.core.Detections.from_key_points` and read by
 #: :meth:`~supervision.key_points.core.KeyPoints.from_detections`.
 KEYPOINTS_XY_DATA_FIELD: str = "keypoints_xy"
-#: Key for ``(N, K)`` key point confidence in ``Detections.data``.
+#: Key for ``(N, K)`` key point confidence in ``Detections.payload``.
 KEYPOINTS_CONFIDENCE_DATA_FIELD: str = "keypoints_confidence"
-#: Key for the ``(N, K)`` skeleton slot of each key point in ``Detections.data``.
+#: Key for the ``(N, K)`` skeleton slot of each key point in ``Detections.payload``.
 KEYPOINTS_CLASS_ID_DATA_FIELD: str = "keypoints_class_id"
-#: Key for ``(N, K)`` key point names, in ``Detections.data`` and, per skeleton
-#: slot, in ``KeyPoints.data``.
+#: Key for ``(N, K)`` key point names, in ``Detections.payload`` and, per skeleton
+#: slot, in ``KeyPoints.payload``.
 KEYPOINTS_CLASS_NAME_DATA_FIELD: str = "keypoints_class_name"
-#: Key for ``(N, K)`` boolean ``KeyPoints.visible`` flags in ``Detections.data``.
+#: Key for ``(N, K)`` boolean ``KeyPoints.visible`` flags in ``Detections.payload``.
 #: Unlike ``keypoint_visibility``, which holds the raw values of a label file.
 KEYPOINTS_VISIBLE_DATA_FIELD: str = "keypoints_visible"
-#: ``KeyPoints.data`` keys whose values are aligned with the keypoint axis.
+#: ``KeyPoints.payload`` keys whose values are aligned with the keypoint axis.
 #:
 #: Each such value has shape ``(N, K, ...)``, one entry per keypoint of each
 #: skeleton, so :meth:`~supervision.key_points.core.KeyPoints.select` indexes it
@@ -57,12 +57,13 @@ KEYPOINT_ALIGNED_DATA_FIELDS: frozenset[str] = frozenset(
         KEYPOINTS_CLASS_NAME_DATA_FIELD,
     }
 )
-#: Key for per-target COCO crowd flags in ``Detections.data`` or ``KeyPoints.data``.
+#: Key for per-target COCO crowd flags in ``Detections.payload`` or
+#: ``KeyPoints.payload``.
 #:
 #: Value layout: ``np.ndarray`` of shape ``(N,)``; a non-zero value marks a
 #: crowd region, as COCO ``iscrowd=1``. Read by the mAP metrics.
 ISCROWD_DATA_FIELD: str = "iscrowd"
-#: Key for the MediaPipe hand-handedness score in ``KeyPoints.data``.
+#: Key for the MediaPipe hand-handedness score in ``KeyPoints.payload``.
 #:
 #: Value layout: ``np.ndarray`` of shape ``(N,)``, dtype ``float32``, holding the
 #: top-1 handedness classification score of each detected hand as reported by
@@ -84,7 +85,7 @@ SOURCE_IMAGE_METADATA_FIELD: str = "source_image"
 #: Image dimensions in ``Detections.metadata`` as ``[height, width]``.
 #: Describes the coordinate frame of the detections, including after tiling.
 IMAGE_DIMENSIONS_METADATA_FIELD: str = "image_dimensions"
-#: Key for oriented bounding-box corner coordinates in ``Detections.data``.
+#: Key for oriented bounding-box corner coordinates in ``Detections.payload``.
 #:
 #: Value layout: ``np.ndarray`` of shape ``(N, 4, 2)``, floating dtype (including
 #: native Inference ``float64``), pixel
@@ -96,26 +97,26 @@ IMAGE_DIMENSIONS_METADATA_FIELD: str = "image_dimensions"
 #: (``is_obb=True``).
 #: Also triggers sequential mode in ``InferenceSlicer`` when present.
 ORIENTED_BOX_COORDINATES: str = "xyxyxyxy"
-#: Key for per-detection metric depth in ``Detections.data``.
+#: Key for per-detection metric depth in ``Detections.payload``.
 #:
 #: Value layout: ``np.ndarray`` of shape ``(N,)``, dtype ``float32``, the median depth
 #: in metres of the valid depth pixels inside each detection's mask (or box, when the
 #: detections carry no masks), ``NaN`` where the region holds no depth. Written by
 #: :meth:`~supervision.depth.core.DepthMap.measure_detections`.
 DEPTH_M_DATA_FIELD: str = "depth_m"
-#: Key for per-detection stereo disparity in ``Detections.data``.
+#: Key for per-detection stereo disparity in ``Detections.payload``.
 #:
 #: Same layout as ``DEPTH_M_DATA_FIELD``, in pixels of the depth map. Unlike metres,
 #: the values depend on the map's resolution: the same scene resized to half the
 #: width stores half the disparity.
 DISPARITY_PX_DATA_FIELD: str = "disparity_px"
-#: Key for per-detection relative inverse depth in ``Detections.data``.
+#: Key for per-detection relative inverse depth in ``Detections.payload``.
 #:
 #: Same layout as ``DEPTH_M_DATA_FIELD``, unitless; larger is nearer. Monocular models
 #: such as Depth Anything produce it, and it has no metric scale.
 RELATIVE_INVERSE_DATA_FIELD: str = "relative_inverse"
 
-#: Native OBB provenance: aligned bool array in ``Detections.data`` and a bool
+#: Native OBB provenance: aligned bool array in ``Detections.payload`` and a bool
 #: in ``Detections.metadata`` that also identifies empty native results.
 NATIVE_OBB_DATA_FIELD: str = "native_obb"
 #: Per-class semantic-front capability, aligned with each detection row, stored

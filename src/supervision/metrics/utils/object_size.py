@@ -374,7 +374,7 @@ def get_detection_areas(
         ValueError: If area metadata is malformed.
         ValueError: If the content required by ``metric_target`` is missing.
     """
-    area_data = detections.data.get(AREA_DATA_FIELD)
+    area_data = detections.payload.get(AREA_DATA_FIELD)
     if area_data is not None:
         areas = np.asarray(area_data, dtype=np.float64)
         if len(areas.shape) != 1 or len(areas) != len(detections):
@@ -392,7 +392,7 @@ def get_detection_areas(
             raise ValueError("Detections mask is not available")
         return _mask_areas(mask)
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-        oriented_box_coordinates = detections.data.get(ORIENTED_BOX_COORDINATES)
+        oriented_box_coordinates = detections.payload.get(ORIENTED_BOX_COORDINATES)
         if oriented_box_coordinates is None:
             raise ValueError("Detections oriented bounding boxes are not available")
         return _obb_areas(
@@ -431,14 +431,14 @@ def get_detection_size_category(
         >>> from supervision.detection.core import Detections
         >>> detections = Detections(
         ...     xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-        ...     data={AREA_DATA_FIELD: np.array([2500.0])},
+        ...     payload={AREA_DATA_FIELD: np.array([2500.0])},
         ... )
         >>> get_detection_size_category(detections)
         array([2])
 
         ```
     """
-    area_data = detections.data.get(AREA_DATA_FIELD)
+    area_data = detections.payload.get(AREA_DATA_FIELD)
     if area_data is not None:
         areas = np.asarray(area_data, dtype=np.float64)
         if len(areas.shape) != 1 or len(areas) != len(detections):
@@ -456,7 +456,7 @@ def get_detection_size_category(
             raise ValueError("Detections mask is not available")
         return get_mask_size_category(mask)
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-        oriented_box_coordinates = detections.data.get(ORIENTED_BOX_COORDINATES)
+        oriented_box_coordinates = detections.payload.get(ORIENTED_BOX_COORDINATES)
         if oriented_box_coordinates is None:
             raise ValueError("Detections oriented bounding boxes are not available")
         # Keep the stored dtype so integer coordinates take the exact path.

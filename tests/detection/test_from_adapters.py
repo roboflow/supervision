@@ -71,9 +71,9 @@ def test_from_ultralytics_boxes_branch_maps_fields_and_class_names() -> None:
     np.testing.assert_array_equal(det.class_id, cls.astype(int))
     assert det.tracker_id is None
 
-    assert CLASS_NAME_DATA_FIELD in det.data
+    assert CLASS_NAME_DATA_FIELD in det.payload
     expected_names = np.array([names[i] for i in cls.astype(int)])
-    np.testing.assert_array_equal(det.data[CLASS_NAME_DATA_FIELD], expected_names)
+    np.testing.assert_array_equal(det.payload[CLASS_NAME_DATA_FIELD], expected_names)
 
 
 def test_from_ultralytics_segmentation_only_keeps_class_zero_for_every_mask(
@@ -107,7 +107,7 @@ def test_from_ultralytics_segmentation_only_without_masks_returns_empty() -> Non
     assert det.xyxy.shape == (0, 4)
     assert det.mask is None
     np.testing.assert_array_equal(
-        det.data[CLASS_NAME_DATA_FIELD], np.array([], dtype=str)
+        det.payload[CLASS_NAME_DATA_FIELD], np.array([], dtype=str)
     )
 
 
@@ -127,7 +127,7 @@ class TestFromUltralyticsSemanticSegmentation:
         np.testing.assert_array_equal(det.mask, [class_map == 0, class_map == 2])
         np.testing.assert_array_equal(det.xyxy, [[0, 0, 3, 2], [2, 0, 3, 1]])
         np.testing.assert_array_equal(
-            det.data[CLASS_NAME_DATA_FIELD], ["road", "person"]
+            det.payload[CLASS_NAME_DATA_FIELD], ["road", "person"]
         )
         assert det.confidence is None
 
@@ -179,7 +179,9 @@ class TestFromUltralyticsSemanticSegmentation:
         np.testing.assert_array_equal(det.class_id, expected_class_id)
         expected_mask = class_map == np.array(mask_values)[:, None, None]
         np.testing.assert_array_equal(det.mask, expected_mask)
-        np.testing.assert_array_equal(det.data[CLASS_NAME_DATA_FIELD], expected_names)
+        np.testing.assert_array_equal(
+            det.payload[CLASS_NAME_DATA_FIELD], expected_names
+        )
 
     def test_map_without_named_classes_returns_empty_detections(self) -> None:
         """A map holding only background and ignore labels yields no detections."""
@@ -193,7 +195,7 @@ class TestFromUltralyticsSemanticSegmentation:
         assert det.xyxy.shape == (0, 4)
         assert det.confidence is not None
         assert det.confidence.shape == (0,)
-        assert len(det.data[CLASS_NAME_DATA_FIELD]) == 0
+        assert len(det.payload[CLASS_NAME_DATA_FIELD]) == 0
 
     @pytest.mark.parametrize("backend", ["numpy", "tensor"])
     @pytest.mark.parametrize(
@@ -405,7 +407,9 @@ class TestFromTransformers:
 
         det = Detections.from_transformers(result, id2label={0: "cat", 1: "dog"})
 
-        np.testing.assert_array_equal(det.data[CLASS_NAME_DATA_FIELD], ["cat", "dog"])
+        np.testing.assert_array_equal(
+            det.payload[CLASS_NAME_DATA_FIELD], ["cat", "dog"]
+        )
 
     @pytest.mark.parametrize("dtype_name", ["bfloat16", "float16", "float32"])
     @pytest.mark.parametrize("requires_grad", [False, True])
@@ -533,7 +537,7 @@ class TestFromTransformers:
         np.testing.assert_array_equal(det.class_id, [0, 1, 2])
         np.testing.assert_array_equal(det.mask[1], segmentation == 1)
         np.testing.assert_array_equal(
-            det.data[CLASS_NAME_DATA_FIELD], ["background", "cat", "dog"]
+            det.payload[CLASS_NAME_DATA_FIELD], ["background", "cat", "dog"]
         )
         assert det.confidence is None
 
@@ -794,7 +798,7 @@ class TestFromEasyOCR:
         np.testing.assert_allclose(det.xyxy[0], [10, 10, 30, 20])
         np.testing.assert_allclose(det.xyxy[1], [50, 5, 80, 25])
         np.testing.assert_array_equal(
-            det.data[CLASS_NAME_DATA_FIELD], ["hello", "world"]
+            det.payload[CLASS_NAME_DATA_FIELD], ["hello", "world"]
         )
 
     def test_single_detection_returns_one_element(self) -> None:
@@ -828,9 +832,9 @@ class TestFromEasyOCR:
 
         det = Detections.from_easyocr(results)
 
-        assert ORIENTED_BOX_COORDINATES in det.data
+        assert ORIENTED_BOX_COORDINATES in det.payload
         np.testing.assert_allclose(
-            np.asarray(det.data[ORIENTED_BOX_COORDINATES]), np.array([bbox])
+            np.asarray(det.payload[ORIENTED_BOX_COORDINATES]), np.array([bbox])
         )
 
     def test_detail_zero_results_raise_clear_error(self) -> None:
@@ -1147,9 +1151,9 @@ def test_from_inference_empty_class_name_dtype_matches_non_empty() -> None:
     assert empty_names.dtype.kind == non_empty_names.dtype.kind == "U"
 
     # all data keys and dtypes must match between empty and non-empty paths
-    assert set(empty.data.keys()) == set(non_empty.data.keys())
-    for key in non_empty.data:
-        empty_values, non_empty_values = empty.data[key], non_empty.data[key]
+    assert set(empty.payload.keys()) == set(non_empty.payload.keys())
+    for key in non_empty.payload:
+        empty_values, non_empty_values = empty.payload[key], non_empty.payload[key]
         assert isinstance(empty_values, np.ndarray), key
         assert isinstance(non_empty_values, np.ndarray), key
         assert empty_values.dtype.kind == non_empty_values.dtype.kind, key
@@ -1397,7 +1401,7 @@ class TestDetectionsFromSemanticSegmentation:
 
         assert detections.class_id is not None
         assert np.array_equal(detections.class_id, [1, 2])
-        assert np.array_equal(detections.data["class_name"], ["road", "car"])
+        assert np.array_equal(detections.payload["class_name"], ["road", "car"])
         assert detections.confidence is None
         assert np.array_equal(detections.xyxy, [[2, 0, 2, 1], [1, 1, 1, 1]])
         assert isinstance(detections.mask, np.ndarray)
@@ -1451,7 +1455,7 @@ class TestDetectionsFromSemanticSegmentation:
         assert detections.class_id is not None
         assert np.array_equal(detections.class_id, [0, 1, 2])
         assert np.array_equal(
-            detections.data["class_name"], ["background", "road", "car"]
+            detections.payload["class_name"], ["background", "road", "car"]
         )
 
     @pytest.mark.parametrize(
@@ -1502,7 +1506,7 @@ class TestDetectionsFromSemanticSegmentation:
         """Class names come from given `class_map`, falling back to class id text."""
         detections = Detections.from_semantic_segmentation(segmentation, **options)
 
-        assert np.array_equal(detections.data["class_name"], expected_names)
+        assert np.array_equal(detections.payload["class_name"], expected_names)
 
     def test_confidence_is_class_mean_over_255(self) -> None:
         """Confidence is each class's mean 8-bit confidence divided by 255."""
@@ -1583,7 +1587,7 @@ class TestDetectionsFromSemanticSegmentation:
         )
 
         assert len(detections) == 0
-        assert len(detections.data["class_name"]) == 0
+        assert len(detections.payload["class_name"]) == 0
 
     @pytest.mark.parametrize(
         ("compact_masks", "mask_type"),
@@ -1862,7 +1866,7 @@ class TestDetectionsFromSemanticSegmentation:
         assert detections.class_id is not None
         assert detections.confidence is not None
         assert np.array_equal(detections.class_id, [1, 2])
-        assert np.array_equal(detections.data["class_name"], ["road", "car"])
+        assert np.array_equal(detections.payload["class_name"], ["road", "car"])
         assert np.allclose(detections.confidence, [1.0, 100 / 255])
 
     @pytest.mark.parametrize(

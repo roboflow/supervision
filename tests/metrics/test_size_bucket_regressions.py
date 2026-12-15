@@ -253,7 +253,7 @@ def test_explicit_area_metadata_controls_bucket_assignment(
     targets = Detections(
         xyxy=box.copy(),
         class_id=np.array([0], dtype=np.int32),
-        data={AREA_DATA_FIELD: np.array([2500.0], dtype=np.float32)},
+        payload={AREA_DATA_FIELD: np.array([2500.0], dtype=np.float32)},
     )
 
     result = (
@@ -332,12 +332,12 @@ def test_obb_bucket_ignores_out_of_bucket_predictions(
         xyxy=np.array([[0, 0, 50, 50], [28, 28, 128, 128]], dtype=np.float32),
         confidence=np.array([0.9, 0.8], dtype=np.float32),
         class_id=np.array([0, 0], dtype=np.int32),
-        data={ORIENTED_BOX_COORDINATES: prediction_obb},
+        payload={ORIENTED_BOX_COORDINATES: prediction_obb},
     )
     targets = Detections(
         xyxy=np.array([[0, 0, 50, 50]], dtype=np.float32),
         class_id=np.array([0], dtype=np.int32),
-        data={ORIENTED_BOX_COORDINATES: target_obb},
+        payload={ORIENTED_BOX_COORDINATES: target_obb},
     )
 
     result = (

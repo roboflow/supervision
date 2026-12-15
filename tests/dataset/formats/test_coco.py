@@ -51,7 +51,7 @@ class TestCocoMissingMaskArea:
             with_masks=True,
         )
 
-        np.testing.assert_array_equal(detections.data["area"], [2500.0])
+        np.testing.assert_array_equal(detections.payload["area"], [2500.0])
         assert "area" not in annotation
 
     @pytest.mark.parametrize("stored_area", [0.0, 123.0])
@@ -70,7 +70,7 @@ class TestCocoMissingMaskArea:
             with_masks=True,
         )
 
-        np.testing.assert_array_equal(detections.data["area"], [stored_area])
+        np.testing.assert_array_equal(detections.payload["area"], [stored_area])
 
     def test_mixed_annotations_keep_per_instance_area(self) -> None:
         """Missing mask areas and bbox-only areas stay aligned in mixed images."""
@@ -89,7 +89,7 @@ class TestCocoMissingMaskArea:
             with_masks=True,
         )
 
-        np.testing.assert_array_equal(detections.data["area"], [6400.0, 2500.0])
+        np.testing.assert_array_equal(detections.payload["area"], [6400.0, 2500.0])
 
 
 def _empty_raw_segs(n: int) -> np.ndarray:
@@ -322,8 +322,8 @@ def test_coco_annotations_to_detections_defaults_missing_area_and_iscrowd() -> N
         use_iscrowd=True,
     )
 
-    assert np.asarray(detections.data["iscrowd"]).tolist() == [0]
-    assert np.asarray(detections.data["area"]).tolist() == [12.0]
+    assert np.asarray(detections.payload["iscrowd"]).tolist() == [0]
+    assert np.asarray(detections.payload["area"]).tolist() == [12.0]
 
 
 def test_load_coco_annotations_can_skip_iscrowd_metadata(tmp_path: Path) -> None:
@@ -362,8 +362,8 @@ def test_load_coco_annotations_can_skip_iscrowd_metadata(tmp_path: Path) -> None
     )
 
     assert image_paths == [str(image_path)]
-    assert "iscrowd" not in annotations[str(image_path)].data
-    assert "area" not in annotations[str(image_path)].data
+    assert "iscrowd" not in annotations[str(image_path)].payload
+    assert "area" not in annotations[str(image_path)].payload
 
 
 def test_detection_dataset_from_coco_accepts_use_iscrowd_false(tmp_path: Path) -> None:
@@ -401,8 +401,8 @@ def test_detection_dataset_from_coco_accepts_use_iscrowd_false(tmp_path: Path) -
         use_iscrowd=False,
     )
 
-    assert "iscrowd" not in dataset.annotations[str(image_path)].data
-    assert "area" not in dataset.annotations[str(image_path)].data
+    assert "iscrowd" not in dataset.annotations[str(image_path)].payload
+    assert "area" not in dataset.annotations[str(image_path)].payload
 
 
 def test_coco_box_only_annotation_survives_yolo_and_pascal_voc_export(
@@ -512,8 +512,8 @@ def test_detection_dataset_from_coco_preserves_show_progress_positional_arg(
     )
 
     detections = dataset.annotations[str(image_path)]
-    assert np.asarray(detections.data["iscrowd"]).tolist() == [1]
-    assert np.asarray(detections.data["area"]).tolist() == [12.0]
+    assert np.asarray(detections.payload["iscrowd"]).tolist() == [1]
+    assert np.asarray(detections.payload["area"]).tolist() == [12.0]
 
 
 @pytest.mark.parametrize(
@@ -554,7 +554,7 @@ def test_detection_dataset_from_coco_preserves_show_progress_positional_arg(
             Detections(
                 xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
                 class_id=np.array([0], dtype=int),
-                data={"coco_raw_segmentation": _empty_raw_segs(1)},
+                payload={"coco_raw_segmentation": _empty_raw_segs(1)},
             ),
             DoesNotRaise(),
         ),  # single image annotations
@@ -570,7 +570,7 @@ def test_detection_dataset_from_coco_preserves_show_progress_positional_arg(
             Detections(
                 xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
                 class_id=np.array([0], dtype=int),
-                data={
+                payload={
                     "iscrowd": np.array([0], dtype=int),
                     "area": np.array([100 * 100]),
                     "coco_raw_segmentation": _empty_raw_segs(1),
@@ -595,7 +595,7 @@ def test_detection_dataset_from_coco_preserves_show_progress_positional_arg(
                     [[0, 0, 100, 100], [100, 100, 200, 200]], dtype=np.float32
                 ),
                 class_id=np.array([0, 0], dtype=int),
-                data={"coco_raw_segmentation": _empty_raw_segs(2)},
+                payload={"coco_raw_segmentation": _empty_raw_segs(2)},
             ),
             DoesNotRaise(),
         ),  # two image annotations
@@ -616,7 +616,7 @@ def test_detection_dataset_from_coco_preserves_show_progress_positional_arg(
                     [[0, 0, 100, 100], [100, 100, 200, 200]], dtype=np.float32
                 ),
                 class_id=np.array([0, 0], dtype=int),
-                data={
+                payload={
                     "iscrowd": np.array([0, 0], dtype=int),
                     "area": np.array([100 * 100, 100 * 100]),
                     "coco_raw_segmentation": _empty_raw_segs(2),
@@ -714,7 +714,7 @@ def test_detection_dataset_from_coco_preserves_show_progress_positional_arg(
                     ],
                     dtype=bool,
                 ),
-                data={"iscrowd": np.array([0], dtype=int), "area": np.array([25])},
+                payload={"iscrowd": np.array([0], dtype=int), "area": np.array([25])},
             ),
             DoesNotRaise(),
         ),
@@ -783,7 +783,7 @@ def test_detection_dataset_from_coco_preserves_show_progress_positional_arg(
                     ],
                     dtype=bool,
                 ),
-                data={"iscrowd": np.array([1], dtype=int), "area": np.array([25])},
+                payload={"iscrowd": np.array([1], dtype=int), "area": np.array([25])},
             ),
             DoesNotRaise(),
         ),
@@ -878,7 +878,7 @@ def test_detection_dataset_from_coco_preserves_show_progress_positional_arg(
                     ],
                     dtype=bool,
                 ),
-                data={
+                payload={
                     "iscrowd": np.array([0, 1], dtype=int),
                     "area": np.array([25, 4]),
                 },
@@ -977,7 +977,7 @@ def test_detection_dataset_from_coco_preserves_show_progress_positional_arg(
                     ],
                     dtype=bool,
                 ),
-                data={
+                payload={
                     "iscrowd": np.array([1, 0], dtype=int),
                     "area": np.array([4, 25]),
                 },
@@ -1244,7 +1244,7 @@ def test_load_coco_annotations_infers_masks_from_segmentation_field(
     with_segmentation = annotations[with_segmentation_path]
     assert with_segmentation.mask is not None
     assert with_segmentation.mask.shape == (2, 5, 5)
-    assert np.array_equal(with_segmentation.data["iscrowd"], np.array([0, 1]))
+    assert np.array_equal(with_segmentation.payload["iscrowd"], np.array([0, 1]))
 
     with_polygon_segmentation_path = str(
         images_directory / "with_polygon_segmentation.jpg"

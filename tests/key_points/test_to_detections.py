@@ -77,7 +77,7 @@ class TestKeyPointsImageSpaceBoxes:
             xy=coordinates,
             visible=visible,
             class_id=np.array([3]),
-            data={"name": np.array(["person"])},
+            payload={"name": np.array(["person"])},
         )
         original = coordinates.copy()
 
@@ -85,7 +85,7 @@ class TestKeyPointsImageSpaceBoxes:
 
         np.testing.assert_array_equal(detections.xyxy, [[10, 10, 20, 20]])
         np.testing.assert_array_equal(detections.class_id, [3])
-        np.testing.assert_array_equal(detections.data["name"], ["person"])
+        np.testing.assert_array_equal(detections.payload["name"], ["person"])
         np.testing.assert_array_equal(coordinates, original)
 
     def test_suppression_ignores_extra_coordinate(
@@ -112,14 +112,14 @@ class TestKeyPointsImageSpaceBoxes:
             visible=visible,
             class_id=np.zeros(3, dtype=int),
             detection_confidence=np.array([0.9, 0.8, 0.7]),
-            data={"name": np.array(["first", "duplicate", "distant"])},
+            payload={"name": np.array(["first", "duplicate", "distant"])},
         )
         original = coordinates.copy()
 
         result = key_points.with_nms(threshold=0.5)
 
         np.testing.assert_array_equal(result.xy, coordinates[[0, 2]])
-        np.testing.assert_array_equal(result.data["name"], ["first", "distant"])
+        np.testing.assert_array_equal(result.payload["name"], ["first", "distant"])
         np.testing.assert_array_equal(coordinates, original)
 
 
@@ -149,7 +149,7 @@ class TestKeyPointsAsDetectionsKeepsFields:
             xy=np.zeros((count, keypoint_count, 2), dtype=np.float32),
             class_id=np.arange(count, dtype=np.int64),
             detection_confidence=np.full(count, 0.9, dtype=np.float64),
-            data={"track": np.arange(count, dtype=np.int32)},
+            payload={"track": np.arange(count, dtype=np.int32)},
         )
 
         detections = key_points.as_detections()
@@ -159,8 +159,8 @@ class TestKeyPointsAsDetectionsKeepsFields:
         assert detections.class_id.dtype == np.int64
         assert detections.confidence is not None
         assert detections.confidence.dtype == np.float32
-        assert list(detections.data) == ["track"]
-        track = detections.data["track"]
+        assert list(detections.payload) == ["track"]
+        track = detections.payload["track"]
         assert isinstance(track, np.ndarray)
         assert track.dtype == np.int32
         assert track.shape == (0,)
@@ -187,7 +187,7 @@ class TestKeyPointsAsDetectionsKeepsFields:
         assert result.confidence is not None
         assert expected.confidence is not None
         assert result.confidence.dtype == expected.confidence.dtype
-        assert list(result.data) == list(expected.data)
+        assert list(result.payload) == list(expected.payload)
 
     @pytest.mark.parametrize(
         ("count", "keypoint_count"),
@@ -212,13 +212,13 @@ class TestKeyPointsAsDetectionsKeepsFields:
         """The result does not alias the input's data arrays."""
         track = np.arange(2, dtype=np.int32)
         key_points = KeyPoints(
-            xy=np.zeros((2, 0, 2), dtype=np.float32), data={"track": track}
+            xy=np.zeros((2, 0, 2), dtype=np.float32), payload={"track": track}
         )
 
         detections = key_points.as_detections()
 
-        assert not np.shares_memory(detections.data["track"], track)
-        np.testing.assert_array_equal(key_points.data["track"], [0, 1])
+        assert not np.shares_memory(detections.payload["track"], track)
+        np.testing.assert_array_equal(key_points.payload["track"], [0, 1])
 
     @pytest.mark.parametrize(
         ("count", "indices"),
@@ -241,37 +241,37 @@ class TestKeyPointsAsDetectionsKeepsFields:
         """In-range indices on a frame without skeletons give zero rows."""
         key_points = KeyPoints(
             xy=np.zeros((0, 17, 2), dtype=np.float32),
-            data={"row": np.array([], dtype=int)},
+            payload={"row": np.array([], dtype=int)},
         )
 
         detections = key_points.as_detections(selected_keypoint_indices=indices)
 
         assert len(detections) == 0
-        assert list(detections.data) == ["row"]
+        assert list(detections.payload) == ["row"]
 
     def test_indices_on_empty_keypoint_axis_give_zero_rows(self) -> None:
         """Without a key point axis, any indices give zero rows instead of raising."""
         key_points = KeyPoints(
             xy=np.zeros((2, 0, 2), dtype=np.float32),
-            data={"row": np.arange(2)},
+            payload={"row": np.arange(2)},
         )
 
         detections = key_points.as_detections(selected_keypoint_indices=[5])
 
         assert len(detections) == 0
-        assert list(detections.data) == ["row"]
+        assert list(detections.payload) == ["row"]
 
     def test_list_data_kept_as_empty_list(self) -> None:
         """A list-valued data field is kept as a new empty list."""
         names = ["left", "right"]
         key_points = KeyPoints(
-            xy=np.zeros((2, 0, 2), dtype=np.float32), data={"name": names}
+            xy=np.zeros((2, 0, 2), dtype=np.float32), payload={"name": names}
         )
 
         detections = key_points.as_detections()
 
-        assert detections.data["name"] == []
-        assert detections.data["name"] is not names
+        assert detections.payload["name"] == []
+        assert detections.payload["name"] is not names
         assert names == ["left", "right"]
 
 
@@ -427,7 +427,7 @@ def test_key_points_as_detections_empty_indices_selects_all() -> None:
     assert empty_list_selected.class_id is not None
     assert np.array_equal(all_selected.class_id, empty_list_selected.class_id)
     assert np.array_equal(
-        all_selected.data["custom_data"], empty_list_selected.data["custom_data"]
+        all_selected.payload["custom_data"], empty_list_selected.payload["custom_data"]
     )
 
 
@@ -485,7 +485,9 @@ def test_key_points_as_detections_filters_invalid_and_aligns_degenerate_metadata
     assert np.array_equal(detections.class_id, np.array([3, 4]))
     assert detections.confidence is not None
     assert np.array_equal(detections.confidence, np.array([0.4, 0.5], dtype=np.float32))
-    assert np.array_equal(detections.data["custom_data"], np.array(["point", "line"]))
+    assert np.array_equal(
+        detections.payload["custom_data"], np.array(["point", "line"])
+    )
 
 
 def test_key_points_as_detections_with_data() -> None:
@@ -497,8 +499,8 @@ def test_key_points_as_detections_with_data() -> None:
     )
     key_points["custom_data"] = ["value1"]
     detections = key_points.as_detections()
-    assert "custom_data" in detections.data
-    assert np.array_equal(detections.data["custom_data"], np.array(["value1"]))
+    assert "custom_data" in detections.payload
+    assert np.array_equal(detections.payload["custom_data"], np.array(["value1"]))
 
 
 def test_key_points_merge_then_with_nms_deduplicates_overlapping_detections() -> None:
@@ -904,7 +906,7 @@ class TestKeyPointsWithNmsEmptyJoints:
             ],
             visible=np.ones((skeleton_count, 2), dtype=bool),
             class_id=np.arange(skeleton_count) % 2,
-            data={"custom_data": np.arange(skeleton_count)},
+            payload={"custom_data": np.arange(skeleton_count)},
         )
         filtered = key_points[np.zeros((skeleton_count, 2), dtype=bool)]
         assert isinstance(filtered, KeyPoints)

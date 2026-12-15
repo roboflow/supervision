@@ -80,7 +80,7 @@ def _oriented(cx: float = 0.0, cy: float = 0.0) -> Detections:
     return Detections(
         xyxy=_envelope_of(corners),
         class_id=np.array([0]),
-        data={ORIENTED_BOX_COORDINATES: corners},
+        payload={ORIENTED_BOX_COORDINATES: corners},
     )
 
 

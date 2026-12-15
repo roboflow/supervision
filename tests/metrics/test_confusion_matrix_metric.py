@@ -62,7 +62,7 @@ def _crowd_scene(
         xyxy=target_xyxy,
         mask=_box_masks(target_xyxy) if with_masks else None,
         class_id=np.array([0, 0, 1]),
-        data={ISCROWD_DATA_FIELD: np.array([0, 1, 0])},
+        payload={ISCROWD_DATA_FIELD: np.array([0, 1, 0])},
     )
     predictions = Detections(
         xyxy=prediction_xyxy,
@@ -198,7 +198,7 @@ class TestConfusionMatrixMetricIgnoreRegions:
         targets = Detections(
             xyxy=np.array([[0, 0, 50, 50], [100, 0, 200, 100]], dtype=np.float64),
             class_id=np.array([0, 0]),
-            data={ignore_field: np.array([0, 1])},
+            payload={ignore_field: np.array([0, 1])},
         )
         predictions = Detections(
             xyxy=np.array([[0, 0, 50, 50]], dtype=np.float64),
@@ -216,7 +216,7 @@ class TestConfusionMatrixMetricIgnoreRegions:
         targets = Detections(
             xyxy=np.array([[0, 0, 20, 20], [100, 0, 200, 100]], dtype=np.float64),
             class_id=np.array([0, 0]),
-            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+            payload={ISCROWD_DATA_FIELD: np.array([0, 1])},
         )
         predictions = Detections(
             xyxy=np.array(
@@ -236,7 +236,7 @@ class TestConfusionMatrixMetricIgnoreRegions:
         targets = Detections(
             xyxy=np.array([[0, 0, 20, 20], [100, 0, 200, 100]], dtype=np.float64),
             class_id=np.array([0, 1]),
-            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+            payload={ISCROWD_DATA_FIELD: np.array([0, 1])},
         )
         predictions = Detections(
             xyxy=np.array([[0, 0, 20, 20], [110, 10, 130, 60]], dtype=np.float64),
@@ -287,7 +287,7 @@ class TestConfusionMatrixMetricIgnoreRegions:
             xyxy=target_boxes,
             mask=target_masks,
             class_id=np.array([0, 0]),
-            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+            payload={ISCROWD_DATA_FIELD: np.array([0, 1])},
         )
         predictions = Detections(
             xyxy=prediction_boxes,
@@ -307,7 +307,7 @@ class TestConfusionMatrixMetricIgnoreRegions:
         targets = Detections(
             xyxy=boxes,
             class_id=np.array([0, 0]),
-            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+            payload={ISCROWD_DATA_FIELD: np.array([0, 1])},
         )
         predictions = Detections(
             xyxy=boxes.copy(),
@@ -324,7 +324,7 @@ class TestConfusionMatrixMetricIgnoreRegions:
         targets = Detections(
             xyxy=np.array([[30, 0, 40, 10], [0, 0, 10, 10], [5, 0, 10, 10]]),
             class_id=np.array([0, 0, 0]),
-            data={
+            payload={
                 "ignore": np.array([0, 1, 0]),
                 ISCROWD_DATA_FIELD: np.array([0, 0, 1]),
             },
@@ -347,7 +347,7 @@ class TestConfusionMatrixMetricIgnoreRegions:
                 [[0, 0, 10, 10], [origin + 1, 0, origin + 2, 1]], dtype=np.int64
             ),
             class_id=np.array([0, 0]),
-            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+            payload={ISCROWD_DATA_FIELD: np.array([0, 1])},
         )
         predictions = Detections(
             xyxy=np.array(

@@ -276,7 +276,7 @@ def test_select_returns_detection_subset() -> None:
         confidence=np.array([0.1, 0.3]),
         class_id=np.array([1, 3]),
         tracker_id=np.array([1, 3]),
-        data={"some_key": [1, 3], "other_key": [["1", "2"], ["5", "6"]]},
+        payload={"some_key": [1, 3], "other_key": [["1", "2"], ["5", "6"]]},
     )
 
 
@@ -287,12 +287,12 @@ def test_detections_scalar_data_select_preserves_scalar_data() -> None:
             [[0, 0, 1, 1], [2, 2, 3, 3]],
             dtype=np.float32,
         ),
-        data={"class_name": np.array("person")},
+        payload={"class_name": np.array("person")},
     )
 
     selected = detections.select([1])
 
-    class_name = selected.data["class_name"]
+    class_name = selected.payload["class_name"]
     assert isinstance(class_name, np.ndarray)
     assert class_name.shape == ()
     assert class_name.item() == "person"
@@ -317,7 +317,7 @@ def test_detections_select_boolean_list_data_follows_mask(
 
     assert isinstance(result, Detections)
     assert result == TEST_DET_1[np.array(index, dtype=bool)]
-    assert result.data["some_key"] == [[1, 2, 3][i] for i in expected_rows]
+    assert result.payload["some_key"] == [[1, 2, 3][i] for i in expected_rows]
 
 
 class TestDetectionsZeroDimensionalIndex:
@@ -343,7 +343,7 @@ class TestDetectionsZeroDimensionalIndex:
         assert isinstance(result, Detections)
         assert isinstance(expected, Detections)
         assert result == expected
-        assert result.data["some_key"] == expected.data["some_key"]
+        assert result.payload["some_key"] == expected.payload["some_key"]
 
     def test_compact_mask_detections(self) -> None:
         """A 0-d index keeps a CompactMask row selection aligned with the boxes."""
@@ -401,7 +401,7 @@ def test_select_non_empty_slice_returns_fresh_arrays() -> None:
         confidence=np.array([0.1, 0.2], dtype=np.float32),
         class_id=np.array([1, 2]),
         tracker_id=np.array([10, 20]),
-        data={
+        payload={
             "features": np.array([[1, 2], [3, 4]]),
             "tags": [np.array([4]), [2, 3]],
         },
@@ -412,28 +412,28 @@ def test_select_non_empty_slice_returns_fresh_arrays() -> None:
     assert result.confidence is not None
     assert result.class_id is not None
     assert result.tracker_id is not None
-    assert isinstance(result.data["features"], np.ndarray)
+    assert isinstance(result.payload["features"], np.ndarray)
 
     result.xyxy[0, 0] = 99
     result.mask[0, 0, 0] = False
     result.confidence[0] = 0.9
     result.class_id[0] = 9
     result.tracker_id[0] = 90
-    result.data["features"][0, 0] = 99
-    result.data["tags"][0][0] = 99
+    result.payload["features"][0, 0] = 99
+    result.payload["tags"][0][0] = 99
 
     assert detections.xyxy[0, 0] == 0
     assert isinstance(detections.mask, np.ndarray)
     assert detections.confidence is not None
     assert detections.class_id is not None
     assert detections.tracker_id is not None
-    assert isinstance(detections.data["features"], np.ndarray)
+    assert isinstance(detections.payload["features"], np.ndarray)
     assert detections.mask[0, 0, 0]
     assert detections.confidence[0] == pytest.approx(0.1)
     assert detections.class_id[0] == 1
     assert detections.tracker_id[0] == 10
-    assert detections.data["features"][0, 0] == 1
-    np.testing.assert_array_equal(detections.data["tags"][0], [4])
+    assert detections.payload["features"][0, 0] == 1
+    np.testing.assert_array_equal(detections.payload["tags"][0], [4])
 
 
 def test_select_compact_mask_slice_returns_fresh_arrays() -> None:
@@ -509,19 +509,19 @@ def test_detections_merge_mixed_assigned_data() -> None:
 
     merged = Detections.merge([ragged, uniform])
 
-    assert isinstance(merged.data["tags"], list)
-    np.testing.assert_array_equal(merged.data["tags"][0], [1])
-    np.testing.assert_array_equal(merged.data["tags"][1], [2, 3])
-    np.testing.assert_array_equal(merged.data["tags"][2], [4])
-    np.testing.assert_array_equal(merged.data["tags"][3], [5])
+    assert isinstance(merged.payload["tags"], list)
+    np.testing.assert_array_equal(merged.payload["tags"][0], [1])
+    np.testing.assert_array_equal(merged.payload["tags"][1], [2, 3])
+    np.testing.assert_array_equal(merged.payload["tags"][2], [4])
+    np.testing.assert_array_equal(merged.payload["tags"][3], [5])
 
 
 def test_get_data_returns_detection_data_value() -> None:
     """Get data returns the stored data value or None."""
-    result = TEST_DET_1.get_data("some_key")
+    result = TEST_DET_1.get_payload("some_key")
 
     assert result == [1, 2, 3]
-    assert TEST_DET_1.get_data("missing") is None
+    assert TEST_DET_1.get_payload("missing") is None
 
 
 @pytest.mark.parametrize(
@@ -1021,8 +1021,8 @@ class TestDetectionsIntegerAnchors:
             False,
         ),  # detections with xyxy, and different data field values
         pytest.param(
-            Detections(xyxy=np.zeros((2, 4)), data={"tags": [[1], [2, 3]]}),
-            Detections(xyxy=np.zeros((2, 4)), data={"tags": [[1], [2, 4]]}),
+            Detections(xyxy=np.zeros((2, 4)), payload={"tags": [[1], [2, 3]]}),
+            Detections(xyxy=np.zeros((2, 4)), payload={"tags": [[1], [2, 4]]}),
             False,
             id="different-ragged-values",
         ),
@@ -1178,7 +1178,7 @@ class TestDetectionsComplement:
             confidence=np.array([0.9, 0.8]),
             class_id=np.array([3, 7]),
             tracker_id=np.array([1, 2]),
-            data={"class_name": np.array(["cat", "dog"])},
+            payload={"class_name": np.array(["cat", "dog"])},
         )
 
         outside = detections.complement(resolution_wh=(8, 6))
@@ -1188,7 +1188,7 @@ class TestDetectionsComplement:
         np.testing.assert_array_equal(outside.class_id, [0])
         assert outside.confidence is None
         assert outside.tracker_id is None
-        assert outside.data == {}
+        assert outside.payload == {}
 
     def test_copies_metadata(self) -> None:
         """Frame metadata is carried over in a dictionary of its own."""
@@ -1616,7 +1616,7 @@ class TestDetectionsArea:
             xyxy=np.array([[10, 10, 25, 30]], dtype=np.float32),
             class_id=np.array([0], dtype=int),
             mask=mask[None, ...],
-            data={ORIENTED_BOX_COORDINATES: quad[None, ...]},
+            payload={ORIENTED_BOX_COORDINATES: quad[None, ...]},
         )
 
         assert np.allclose(detections.area, [300.0])
@@ -1627,7 +1627,7 @@ class TestDetectionsArea:
         detections = Detections(
             xyxy=np.empty((0, 4), dtype=np.float32),
             class_id=np.array([], dtype=int),
-            data={ORIENTED_BOX_COORDINATES: np.empty((0, 4, 2), dtype=np.float32)},
+            payload={ORIENTED_BOX_COORDINATES: np.empty((0, 4, 2), dtype=np.float32)},
         )
 
         assert detections.area.shape == (0,)
@@ -1647,7 +1647,7 @@ class TestDetectionsArea:
         detections = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
             class_id=np.array([0]),
-            data={ORIENTED_BOX_COORDINATES: bad_corners},
+            payload={ORIENTED_BOX_COORDINATES: bad_corners},
         )
 
         with pytest.raises(ValueError, match="must have shape"):
@@ -1973,21 +1973,21 @@ class TestDetectionsFromKeyPoints:
             "keypoints_confidence": np.array([[0.9, 0.7, 0.0]], np.float32),
             "keypoints_visible": np.array([[True, False, False]]),
         }
-        assert result.data.keys() == expected.keys()
+        assert result.payload.keys() == expected.keys()
         for key, value in expected.items():
-            np.testing.assert_array_equal(result.data[key], value)
+            np.testing.assert_array_equal(result.payload[key], value)
 
     def test_stored_box_is_used_once(self) -> None:
         """`data["xyxy"]` becomes the box and is not kept in `data`."""
         key_points = sv.KeyPoints(
             xy=np.ones((1, 2, 2), np.float32),
-            data={"xyxy": np.array([[1, 2, 3, 4]], np.float32)},
+            payload={"xyxy": np.array([[1, 2, 3, 4]], np.float32)},
         )
 
         result = sv.Detections.from_key_points(key_points)
 
         np.testing.assert_array_equal(result.xyxy, [[1, 2, 3, 4]])
-        assert "xyxy" not in result.data
+        assert "xyxy" not in result.payload
 
     def test_skeleton_without_joints_keeps_its_row(self) -> None:
         """An object with no usable joint gets a zero box instead of being dropped."""
@@ -2002,17 +2002,17 @@ class TestDetectionsFromKeyPoints:
         key_points = sv.KeyPoints(
             xy=np.ones((1, 2, 2), np.float32),
             class_id=np.array([1]),
-            data={"class_name": np.array(["a"]), "crops": [np.zeros(2)]},
+            payload={"class_name": np.array(["a"]), "crops": [np.zeros(2)]},
         )
 
         result = sv.Detections.from_key_points(key_points)
 
         assert not np.shares_memory(result.class_id, key_points.class_id)
         assert not np.shares_memory(
-            result.data["class_name"], key_points.data["class_name"]
+            result.payload["class_name"], key_points.payload["class_name"]
         )
         assert not np.shares_memory(
-            result.data["crops"][0], key_points.data["crops"][0]
+            result.payload["crops"][0], key_points.payload["crops"][0]
         )
 
     @pytest.mark.parametrize(
@@ -2030,7 +2030,7 @@ class TestDetectionsFromKeyPoints:
         result = sv.Detections.from_key_points(key_points)
 
         assert result.xyxy.shape == (xy_shape[0], 4)
-        assert np.shape(result.data["keypoints_xy"]) == xy_shape
+        assert np.shape(result.payload["keypoints_xy"]) == xy_shape
 
     def test_frame_without_objects_merges(self) -> None:
         """An empty conversion does not block merging with a populated one."""
@@ -2063,10 +2063,12 @@ class TestDetectionsFromKeyPoints:
         result = merged.select([1, 0]).with_nms(class_agnostic=True)
 
         np.testing.assert_array_equal(
-            result.data["keypoints_xy"], [[[11, 20], [30, 40], [0, 0]]]
+            result.payload["keypoints_xy"], [[[11, 20], [30, 40], [0, 0]]]
         )
         np.testing.assert_array_equal(
-            result.data["keypoints_class_name"], [["0", "2", ""]]
+            result.payload["keypoints_class_name"], [["0", "2", ""]]
         )
-        np.testing.assert_array_equal(result.data["keypoints_class_id"], [[0, 2, 0]])
-        np.testing.assert_array_equal(result.data["keypoints_confidence"], [[1, 1, 0]])
+        np.testing.assert_array_equal(result.payload["keypoints_class_id"], [[0, 2, 0]])
+        np.testing.assert_array_equal(
+            result.payload["keypoints_confidence"], [[1, 1, 0]]
+        )
