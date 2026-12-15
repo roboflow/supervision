@@ -108,6 +108,37 @@ def test_inference_slicer_tracker_ids(
     np.testing.assert_array_equal(first.tracker_id, [11])
 
 
+class TestInferenceSlicerIouThreshold:
+    """The IoU threshold is checked when the slicer is built, for every filter."""
+
+    @pytest.mark.parametrize("overlap_filter", list(OverlapFilter))
+    @pytest.mark.parametrize("iou_threshold", [-0.1, 1.5, float("nan")])
+    def test_raises_before_any_slice_runs(
+        self, overlap_filter: OverlapFilter, iou_threshold: float
+    ) -> None:
+        """An out-of-range threshold raises at construction."""
+        with pytest.raises(ValueError, match="iou_threshold"):
+            InferenceSlicer(
+                callback=lambda _: Detections.empty(),
+                overlap_filter=overlap_filter,
+                iou_threshold=iou_threshold,
+            )
+
+    @pytest.mark.parametrize("overlap_filter", list(OverlapFilter))
+    @pytest.mark.parametrize("iou_threshold", [0.0, 1.0])
+    def test_accepts_closed_range_bounds(
+        self, overlap_filter: OverlapFilter, iou_threshold: float
+    ) -> None:
+        """Thresholds of exactly 0 and 1 are valid."""
+        slicer = InferenceSlicer(
+            callback=lambda _: Detections.empty(),
+            overlap_filter=overlap_filter,
+            iou_threshold=iou_threshold,
+        )
+
+        assert slicer.iou_threshold == iou_threshold
+
+
 @pytest.fixture
 def mock_callback() -> Callable[[np.ndarray], Detections]:
     """Mock callback function for testing."""
@@ -353,6 +384,7 @@ def test_run_callback_out_of_bounds_warning_count(
         warnings.simplefilter("always")
         slicer(image)
 
+    # Keep only Supervision's out-of-bounds warnings; `always` also records others.
     out_of_bounds_warnings = [
         w
         for w in recorded_warnings
@@ -452,6 +484,7 @@ def test_run_callback_does_not_rewarn_on_second_call() -> None:
         slicer(image)  # first call — warning fires
         slicer(image)  # second call — must not re-warn
 
+    # Keep only Supervision's out-of-bounds warnings; `always` also records others.
     out_of_bounds_warnings = [
         w
         for w in recorded_warnings
@@ -1413,6 +1446,7 @@ class TestInferenceSlicerMetadata:
             else:
                 detections = slicer(image)
 
+        # Keep only the dropped-metadata-key warnings; `always` also records others.
         dropped_warnings = [
             w
             for w in recorded_warnings
@@ -1462,6 +1496,7 @@ class TestInferenceSlicerMetadata:
             warnings.simplefilter("always")
             detections = slicer(image)
 
+        # Keep only the dropped-metadata-key warnings; `always` also records others.
         dropped_warnings = [
             w
             for w in recorded_warnings

@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import binascii
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from enum import Enum
 from io import BytesIO
@@ -16,9 +17,14 @@ from supervision.annotators.core import _iter_mask_crops
 from supervision.config import (
     DEPTH_M_DATA_FIELD,
     DISPARITY_PX_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
     RELATIVE_INVERSE_DATA_FIELD,
 )
 from supervision.depth.readers import _UINT16_MAX, _read_pfm, _read_png16
+from supervision.detection.shapes._footprints import (
+    _polygons_union_mask,
+    _validate_shape,
+)
 from supervision.detection.shapes.boxes import clip_boxes
 
 if TYPE_CHECKING:
@@ -444,6 +450,60 @@ def _values_in_box(
     return region
 
 
+def _values_in_oriented_boxes(
+    values: npt.NDArray[np.float32], corners: npt.NDArray[np.number]
+) -> Iterator[npt.NDArray[np.float32]]:
+    """Yield depth pixels from each oriented box in detection order.
+
+    Prepare the bounds together, then rasterize overlapping boxes separately
+    so each detection retains its own depth sample.
+
+    Args:
+        values: Depth map at the detections' resolution.
+        corners: Image coordinates of shape (N, 4, 2) in polygon order.
+
+    Yields:
+        Covered values, empty for non-finite or off-screen boxes.
+
+    Raises:
+        ValueError: If a finite polygon's truncated coordinates exceed int32.
+
+    Examples:
+        ```pycon
+        >>> values = np.arange(12, dtype=np.float32).reshape(3, 4)
+        >>> corners = np.array([[[1, 0], [2, 1], [1, 2], [0, 1]]], dtype=float)
+        >>> next(_values_in_oriented_boxes(values, corners)).tolist()
+        [1.0, 4.0, 5.0, 6.0, 9.0]
+
+        ```
+    """
+    height, width = values.shape
+    # Ignore the entire polygon if any corner is invalid, even for range checks.
+    finite = np.isfinite(corners).all(axis=(1, 2))
+    dtype = np.result_type(corners.dtype, np.float64)
+    pixels = np.trunc(corners.astype(dtype, copy=False))
+    pixels[~finite] = 0
+    limits = np.iinfo(np.int32)
+    if np.any((pixels < limits.min) | (pixels > limits.max)):
+        raise ValueError("Oriented box coordinates must fit in int32 after truncation.")
+
+    # Truncate before translation and include the final rasterized row and column.
+    starts = np.clip(pixels.min(axis=1), 0, (width, height)).astype(np.intp)
+    stops = np.clip(pixels.max(axis=1) + 1, 0, (width, height)).astype(np.intp)
+    visible = finite & (stops > starts).all(axis=1)
+    pixels -= starts[:, None, :]
+    for polygon, start, stop, covered in zip(pixels, starts, stops, visible):
+        if not covered:
+            yield np.empty(0, dtype=np.float32)
+            continue
+        left, top = start
+        right, bottom = stop
+        mask = _polygons_union_mask(
+            polygons=polygon[None], resolution_wh=(right - left, bottom - top)
+        )
+        yield values[top:bottom, left:right][mask]
+
+
 def _values_under_mask(
     values: npt.NDArray[np.float32],
     mask: npt.NDArray[Any],
@@ -607,9 +667,13 @@ class DepthMap:
         """Compare every field; values compare NaN equal to NaN."""
         if not isinstance(other, DepthMap):
             return NotImplemented
+        # Two maps are equal when kind, camera and values all match.
         return (
+            # The same depth kind, so the values are in the same unit.
             self.kind is other.kind
+            # The same camera, or both without one.
             and self.camera == other.camera
+            # Full array scan, so last; NaN holes in the same places count as equal.
             and np.array_equal(self.values, other.values, equal_nan=True)
         )
 
@@ -1152,11 +1216,12 @@ class DepthMap:
     ) -> Detections:
         """Return the detections with the median depth under each object in `data`.
 
-        For each detection, the median of the valid depth pixels inside its mask
-        (dense or :class:`~supervision.detection.shapes.compact_mask.CompactMask`) or,
-        without masks, inside its box (rounded and clipped as in
-        :func:`~supervision.image.ops.crop_image`) is stored in a new `data`
-        column. The depth is
+        The median uses valid pixels inside each mask (dense or
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask`). Without
+        masks, oriented boxes in `data[ORIENTED_BOX_COORDINATES]` use the filled
+        polygon with vertices truncated to integer pixels, including its boundary.
+        Non-finite corners give `NaN`. Otherwise, axis-aligned boxes are rounded
+        and clipped as in :func:`~supervision.image.ops.crop_image`. The depth is
         in metres, under `"depth_m"`, when the map can give them (a `depth_m` map, or
         a disparity map with a camera), and in the map's own kind otherwise, under
         `"disparity_px"` or `"relative_inverse"`
@@ -1192,6 +1257,8 @@ class DepthMap:
             ValueError:
                 - If `resolution_wh` is not two positive integers.
                 - If the masks do not match the map's size or `resolution_wh`.
+                - If oriented boxes used for measurement have a shape other than
+                    `(N, 4, 2)` or their rasterized coordinates exceed `int32`.
 
         Examples:
             ```pycon
@@ -1222,6 +1289,7 @@ class DepthMap:
             values = _stretch(values, resolution_wh)
         height, width = values.shape
         medians = np.full(len(detections), np.nan, dtype=np.float32)
+        regions: Iterator[npt.NDArray[np.float32]]
         mask = detections.mask
         if mask is not None:
             mask_shape = mask.shape[1:]
@@ -1232,23 +1300,31 @@ class DepthMap:
                     "image size as resolution_wh, or resize the map with "
                     "depth_map.resize(...) first."
                 )
-        # A CompactMask yields each crop with its origin, so no full-frame mask is
-        # decoded per detection.
-        regions = (
-            (
-                _values_in_box(values, box)
-                for box in _pixel_boxes(detections.xyxy, (width, height))
-            )
-            if mask is None
-            else (
+            regions = (
                 _values_under_mask(values, crop, offset)
                 for _, crop, offset in _iter_mask_crops(detections)
             )
-        )
+        elif ORIENTED_BOX_COORDINATES in detections.data:
+            corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+            _validate_shape(
+                corners.shape,
+                (len(detections), 4, 2),
+                f"data[{ORIENTED_BOX_COORDINATES!r}]",
+            )
+            regions = _values_in_oriented_boxes(values, corners)
+        else:
+            regions = (
+                _values_in_box(values, box)
+                for box in _pixel_boxes(detections.xyxy, (width, height))
+            )
         for index, region in enumerate(regions):
             depths = self._region_depths(region, conversion)
             if depths.size:
-                medians[index] = np.median(depths)
+                # NumPy averages the middle pair in the input dtype. A float32
+                # sum can overflow even when both depths and their median fit.
+                medians[index] = np.median(
+                    depths.astype(np.float64), overwrite_input=True
+                )
         field = _DATA_FIELD_BY_KIND[kind]
         return replace(detections, data={**detections.data, field: medians})
 

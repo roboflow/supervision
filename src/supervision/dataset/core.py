@@ -15,6 +15,7 @@ import numpy as np
 import numpy.typing as npt
 from deprecate import deprecated, void
 from tqdm.auto import tqdm
+from yaml import YAMLError
 
 from supervision import _cv2 as cv2
 from supervision.classification.core import Classifications
@@ -29,6 +30,7 @@ from supervision.dataset.formats.coco import (
     load_coco_annotations as _load_coco_annotations_public,
 )
 from supervision.dataset.formats.createml import (
+    _CREATEML_MISSING_CLASS_ID,
     load_createml_annotations,
     save_createml_annotations,
 )
@@ -38,6 +40,7 @@ from supervision.dataset.formats.labelme import (
     save_labelme_annotations,
 )
 from supervision.dataset.formats.pascal_voc import (
+    _PASCAL_VOC_MISSING_CLASS_ID,
     load_pascal_voc_annotations,
     save_pascal_voc_annotations,
 )
@@ -225,8 +228,14 @@ def _in_memory_images_equal(
     Returns:
         `True` if both hold the same paths with equal pixels, `False` otherwise.
     """
-    return images_a.keys() == images_b.keys() and all(
-        np.array_equal(image, images_b[path]) for path, image in images_a.items()
+    # Equal when both hold the same image paths and every path's pixels match.
+    return (
+        # The same set of paths, so each lookup in `images_b` below finds a pair.
+        images_a.keys() == images_b.keys()
+        # Compared pair by pair, so images of different shapes need not stack.
+        and all(
+            np.array_equal(image, images_b[path]) for path, image in images_a.items()
+        )
     )
 
 
@@ -250,35 +259,43 @@ def _yolo_source_mapping(
     data_after: dict[str, Any],
     classes: list[str],
     path: str,
-) -> tuple[tuple[str, ...], tuple[int, ...]] | None:
-    """Retain a nonstandard source mapping only when the YAML stayed consistent."""
+) -> tuple[tuple[str, ...], tuple[int, ...]]:
+    """Remember even consecutive source IDs because merging sorts class names."""
     if data_before.get("names") != data_after.get("names"):
         raise ValueError(f"YOLO class names changed while reading '{path}'.")
     names = _extract_class_names_from_data(data_after, path)
     if names != classes:
         raise ValueError(f"YOLO class names changed while reading '{path}'.")
     class_ids = _extract_class_ids_from_data(data_after)
-    if class_ids == list(range(len(classes))):
-        return None
     return tuple(classes), tuple(class_ids)
 
 
 def _prepare_yolo_export(
     dataset: DetectionDataset | KeyPointsDataset,
 ) -> DetectionDataset | KeyPointsDataset:
-    """Prepare annotation-only export against the original YOLO class mapping."""
+    """Prepare a partial export against the original YOLO class mapping."""
     if dataset._yolo_mapping_ambiguous:
         raise ValueError("Merged YOLO mappings differ; export a new data.yaml.")
     mapping = dataset._yolo_source_mapping
     if mapping is None:
         return dataset
     names, source_ids = mapping
+    if source_ids == tuple(range(len(names))):
+        return dataset
     if tuple(dataset.classes) != names:
         raise ValueError("YOLO classes changed; export a new data.yaml.")
     for source_path in dataset._yolo_source_paths:
-        if not Path(source_path).exists():
+        try:
+            source_data = _read_data_yaml(source_path)
+        except FileNotFoundError:
+            # A removed source leaves the mapping captured at load time authoritative.
             continue
-        source_data = _read_data_yaml(source_path)
+        except (OSError, YAMLError, UnicodeError, LookupError, AttributeError) as error:
+            # PyYAML can raise lookup or attribute errors for invalid tagged scalars.
+            raise ValueError(
+                f"Cannot read source YOLO class mapping from '{source_path}'. "
+                "Export annotations and a new data.yaml together."
+            ) from error
         current_names = _extract_class_names_from_data(source_data, source_path)
         current_ids = _extract_class_ids_from_data(source_data)
         # Compare id-to-name pairs, since a merged mapping follows merged class order.
@@ -290,8 +307,12 @@ def _prepare_yolo_export(
         ids = annotation.class_id
         if ids is None:
             continue
-        if not np.issubdtype(ids.dtype, np.integer) or np.any(
-            (ids < 0) | (ids >= len(source_ids))
+        # Reject class ids with no entry in the source id list the export maps through.
+        if (
+            # Whole-number ids only, because each one is a position in that list.
+            not np.issubdtype(ids.dtype, np.integer)
+            # A negative id or one past the end of the list has no source id.
+            or np.any((ids < 0) | (ids >= len(source_ids)))
         ):
             raise ValueError(f"Invalid class ids for YOLO export in '{image_path}'.")
     export_dataset = copy(dataset)
@@ -330,7 +351,7 @@ def _inherit_yolo_mapping(
     merged: DetectionDataset | KeyPointsDataset,
     datasets: Sequence[DetectionDataset] | Sequence[KeyPointsDataset],
 ) -> None:
-    """Preserve compatible source mappings or require a fresh YAML after merging.
+    """Keep shared source IDs and flag incompatible sparse mappings after merging.
 
     Compatibility compares id-to-name pairs, never the ``data.yaml`` path or the class-
     list order, so equal mappings stay reusable after merge sorts the classes.
@@ -338,11 +359,19 @@ def _inherit_yolo_mapping(
     if any(dataset._yolo_mapping_ambiguous for dataset in datasets):
         merged._yolo_mapping_ambiguous = True
         return
-    if all(dataset._yolo_source_mapping is None for dataset in datasets):
+    sources = [
+        dataset._yolo_source_mapping
+        for dataset in datasets
+        if dataset._yolo_source_mapping is not None
+    ]
+    if not sources:
         return
     mapping = _shared_yolo_mapping(merged.classes, datasets)
     if mapping is None:
-        merged._yolo_mapping_ambiguous = True
+        merged._yolo_mapping_ambiguous = any(
+            sorted(source_ids) != list(range(len(source_ids)))
+            for _, source_ids in sources
+        )
         return
     merged._yolo_source_mapping = mapping
     merged._yolo_source_paths = tuple(
@@ -425,6 +454,8 @@ def _save_source_yolo_yaml(
     # A merged mapping follows merged class order; write the source id order.
     source_names = dict(sorted(zip(source_ids, names)))
     data: dict[str, Any] = {"nc": len(names), "names": source_names}
+    if list(source_names) == list(range(len(names))):
+        data["names"] = list(source_names.values())
     if isinstance(dataset, KeyPointsDataset):
         data["kpt_shape"] = [dataset.keypoint_count, dataset.value_dim]
         if dataset.flip_idx is not None:
@@ -865,7 +896,13 @@ class DetectionDataset(BaseDataset):
                 annotations_directory_path is set), which would cause one
                 output file to overwrite another. Rename images to ensure
                 unique basenames before exporting a merged dataset.
+            ValueError: Before any file is written, if annotations are requested
+                and a non-empty detection set lacks ``class_id``.
         """
+        # A str subclass can change truth value after the image directory is created.
+        if isinstance(annotations_directory_path, str):
+            annotations_directory_path = str.__str__(annotations_directory_path)
+
         if images_directory_path:
             check_no_basename_collisions(
                 image_paths=self.image_paths,
@@ -877,6 +914,9 @@ class DetectionDataset(BaseDataset):
                 image_paths=self.image_paths,
                 key=lambda image_path: f"{Path(image_path).stem}.xml",
                 output_kind="Pascal VOC annotation",
+            )
+            _check_detections_carry_class_id(
+                annotations=self.annotations, error_message=_PASCAL_VOC_MISSING_CLASS_ID
             )
 
         if images_directory_path:
@@ -1124,11 +1164,11 @@ class DetectionDataset(BaseDataset):
             data_yaml_path: The path where the data.yaml
                 file should be saved.
                 If not provided, the file will not be saved. For a dataset loaded
-                from YOLO with non-contiguous class IDs, annotation-only export
-                keeps those IDs for use with the source YAML; YAML-only export
-                keeps the source IDs for existing labels. When both are written,
-                IDs are normalized. If class names have changed or merged source
-                mappings disagree, export both annotations and a new YAML.
+                from YOLO, writing only annotations or only YAML preserves sparse
+                source IDs. A merge also preserves shared IDs when class names
+                are unique. Incompatible consecutive mappings use the merged
+                class order. Write both files to normalize IDs and keep them
+                aligned when names or mappings differ.
             min_image_area_percentage: Minimum area of each mask contour, relative
                 to the mask's height times width. This limit is skipped when the
                 mask yields just one valid contour.
@@ -1170,8 +1210,11 @@ class DetectionDataset(BaseDataset):
             ValueError: If two image paths share the same annotation
                 file name (when annotations_directory_path is set),
                 which would cause one output file to overwrite another.
-            ValueError: If source class mapping cannot be safely reused
-                without a new YAML.
+            ValueError: If a partial export has incompatible sparse mappings
+                or cannot validate remapped IDs. Validation checks the class
+                mapping in each existing source YAML and fails if the mapping
+                changed or the file is unreadable. Missing files use the saved
+                mapping.
         """
         export_dataset = self
         if (data_yaml_path is None) != (annotations_directory_path is None):
@@ -1179,7 +1222,9 @@ class DetectionDataset(BaseDataset):
         elif data_yaml_path is not None:
             export_dataset = copy(self)
             export_dataset._yolo_normalized_export = True
+        # Warn on polygon options with OBB export, which writes corners directly.
         if is_obb and (
+            # Any polygon filtering or simplification option moved off its default.
             min_image_area_percentage != 0.0
             or max_image_area_percentage != 1.0
             or approximation_percentage != 0.0
@@ -1226,7 +1271,7 @@ class DetectionDataset(BaseDataset):
                 merge_segments=merge_segments,
             )
         if data_yaml_path is not None:
-            if annotations_directory_path is None and self._yolo_source_mapping:
+            if export_dataset._yolo_export_class_ids is not None:
                 _save_source_yolo_yaml(self, data_yaml_path)
             else:
                 save_data_yaml(data_yaml_path=data_yaml_path, classes=self.classes)
@@ -1448,6 +1493,8 @@ class DetectionDataset(BaseDataset):
             None. Side-effects only: writes images and/or annotation file.
 
         Raises:
+            ValueError: Before any file is written, if annotations are requested
+                and a non-empty detection set lacks ``class_id``.
             ValueError: If an existing image destination is a dangling link, would
                 overwrite another source or share a file with another copy,
                 or lacks a file ID outside an in-place export.
@@ -1477,6 +1524,10 @@ class DetectionDataset(BaseDataset):
 
             ```
         """
+        if annotations_path is not None:
+            _check_detections_carry_class_id(
+                annotations=self.annotations, error_message=_CREATEML_MISSING_CLASS_ID
+            )
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self,
@@ -1963,12 +2014,16 @@ class KeyPointsDataset(BaseDataset):
         """
         if not isinstance(other, KeyPointsDataset):
             return False
+        # Equal when labels, keypoint layout and every image's key points match.
         return (
+            # The same classes and the same images in the same order.
             self.classes == other.classes
             and self.image_paths == other.image_paths
+            # Same skeleton layout: point count, values per point, flip table.
             and self.keypoint_count == other.keypoint_count
             and self.value_dim == other.value_dim
             and self.flip_idx == other.flip_idx
+            # Last: it compares every image's arrays; the checks above are cheap.
             and self.annotations == other.annotations
         )
 
@@ -2222,9 +2277,11 @@ class KeyPointsDataset(BaseDataset):
             annotations_directory_path: Directory for the ``.txt`` labels;
                 skipped when ``None``.
             data_yaml_path: Path for the data.yaml file; skipped when ``None``.
-                Annotation-only and YAML-only exports retain sparse source IDs;
-                writing both normalizes them. If class names changed or merged
-                mappings differ, export both annotations and a new YAML.
+                Annotation-only and YAML-only exports retain sparse source IDs.
+                A merge also preserves shared IDs when class names are unique.
+                Incompatible consecutive mappings use the merged class order.
+                Write both files to normalize IDs and keep them aligned when
+                names or mappings differ.
             show_progress: If ``True``, display a progress bar while saving.
 
         Raises:
@@ -2246,6 +2303,11 @@ class KeyPointsDataset(BaseDataset):
                 non-empty annotation carries non-finite box coordinates or visibility.
             ValueError: Before any file is written, if labels are requested and a
                 non-empty annotation carries a negative visibility value.
+            ValueError: If a partial export has incompatible sparse mappings
+                or cannot validate remapped IDs. Validation checks the class
+                mapping in each existing source YAML and fails if the mapping
+                changed or the file is unreadable. Missing files use the saved
+                mapping.
 
         Examples:
             ```pycon
@@ -2314,7 +2376,7 @@ class KeyPointsDataset(BaseDataset):
                 show_progress=show_progress,
             )
         if data_yaml_path is not None:
-            if annotations_directory_path is None and self._yolo_source_mapping:
+            if export_dataset._yolo_export_class_ids is not None:
                 _save_source_yolo_yaml(self, data_yaml_path)
             else:
                 save_pose_data_yaml(
@@ -2537,10 +2599,14 @@ class ClassificationDataset(BaseDataset):
         resolved_root = root_directory.resolve()
         class_directories = []
         for class_name in self.classes:
+            # Reject any name that is not a single folder name under the output root.
             if (
+                # Empty, or a dot name that points at the root or its parent.
                 not class_name
                 or class_name in {".", ".."}
+                # A path separator on this platform.
                 or Path(class_name).name != class_name
+                # Windows separator or drive prefix, which POSIX accepts in a name.
                 or PureWindowsPath(class_name).name != class_name
             ):
                 raise ValueError(
@@ -2614,10 +2680,13 @@ class ClassificationDataset(BaseDataset):
             # Compare exact components: Windows path equality folds case even
             # when the directory supports distinct names such as A and a.
             classes = set(self.classes)
+            # Class directories that exist under their own exact name.
             names = {
                 entry.name
                 for entry in root_directory.iterdir()
+                # An entry named like a class, checked first as it is cheap.
                 if entry.name in classes
+                # Not a link or case alias that would count one folder as two classes.
                 and entry.resolve().parts == (resolved_root / entry.name).parts
             }
             if len(names) != len(self.classes):

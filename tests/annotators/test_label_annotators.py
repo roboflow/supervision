@@ -21,7 +21,11 @@ from supervision.detection.core import Detections
 from supervision.detection.shapes.boxes import spread_out_boxes
 from supervision.draw.color import Color, ColorPalette
 from supervision.geometry.core import Position
-from tests.helpers import _create_detections, assert_image_mostly_same
+from tests.helpers import (
+    _create_detections,
+    assert_image_mostly_same,
+    peak_traced_bytes,
+)
 
 
 def _transparent_palette_scene(mode: str) -> Image.Image:
@@ -191,6 +195,108 @@ class TestLabelAnnotator:
             scene=scene.copy(), detections=detections, labels=["0"]
         )
         assert np.array_equal(result, expected)
+
+
+class TestBgraLabelText:
+    """Verify text that `LabelAnnotator` composites on BGRA images."""
+
+    @pytest.mark.parametrize(
+        "origin",
+        [
+            pytest.param((30, 40), id="inside"),
+            pytest.param((-12, 8), id="top-left-edge"),
+            pytest.param((100, 82), id="bottom-right-edge"),
+            pytest.param((300, 40), id="outside-right"),
+            pytest.param((30, 300), id="outside-below"),
+        ],
+    )
+    @pytest.mark.parametrize("offset", [(0, 0), (40, 20)])
+    @pytest.mark.parametrize(("scale", "thickness"), [(0.3, 1), (1.2, 4)])
+    def test_bounded_text_matches_whole_image(
+        self,
+        origin: tuple[int, int],
+        offset: tuple[int, int],
+        scale: float,
+        thickness: int,
+    ) -> None:
+        """Text drawn through a buffer of its own size has the same pixels."""
+        line = "gjpqy|_ Wm"
+        annotator = LabelAnnotator(text_scale=scale, text_thickness=thickness)
+        image = np.random.default_rng(0).integers(0, 256, (80, 120, 4), dtype=np.uint8)
+        expected = image.copy()
+        annotator._draw_text_line(line, origin, Color.RED, expected, offset)
+        (width, height), baseline = cv2.getTextSize(
+            line, cv2.FONT_HERSHEY_SIMPLEX, scale, thickness
+        )
+        x, y = origin
+        extent = ((x, x + width), (y - height, y), height + baseline + thickness + 2)
+
+        annotator._draw_text_line(line, origin, Color.RED, image, offset, extent)
+
+        np.testing.assert_array_equal(image, expected)
+
+    def test_text_inside_the_image_is_drawn(self) -> None:
+        """Text with a known extent leaves its color on the image."""
+        image = np.zeros((80, 120, 4), dtype=np.uint8)
+
+        LabelAnnotator()._draw_text_line(
+            "label", (30, 40), Color.RED, image, (0, 0), ((30, 70), (25, 40), 10)
+        )
+
+        text = image[25:41, 30:70]
+        drawn = text[..., 3] > 0
+        # Anti-aliased glyphs reach full opacity on OpenCV 5 but not on 4.x.
+        assert drawn.sum() > 50
+        assert (text[drawn][:, :3] == (0, 0, 255)).all()
+
+    @pytest.mark.parametrize(
+        ("text", "scale"),
+        [
+            pytest.param("i" + "\u0301" * 8, 1.0, id="stacked-marks"),
+            pytest.param(
+                "label",
+                -1.2,
+                id="mirrored",
+                marks=pytest.mark.skipif(
+                    getattr(cv2, "_NEGATIVE_TEXT_SCALE_ABORTS", False),
+                    reason="OpenCV 5.0 rejects negative text scales",
+                ),
+            ),
+        ],
+    )
+    def test_text_beyond_its_reported_size_is_not_bounded(
+        self, text: str, scale: float
+    ) -> None:
+        """Text OpenCV may draw outside its reported size gets no extent."""
+        scene = np.zeros((200, 200, 4), dtype=np.uint8)
+        detections = _create_detections(xyxy=[[90, 120, 140, 150]], class_id=[0])
+        annotator = LabelAnnotator(text_scale=scale)
+        extents = []
+
+        def record(*args: Any, extent: Any) -> None:
+            extents.append(extent)
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(annotator, "_draw_text_line", record)
+            annotator.annotate(scene=scene, detections=detections, labels=[text])
+
+        assert extents == [None]
+
+    def test_text_does_not_allocate_the_frame(self) -> None:
+        """A short label on a large BGRA scene needs no buffer of the scene's size."""
+        scene = np.zeros((1000, 1000, 4), dtype=np.uint8)
+        detections = _create_detections(xyxy=[[500, 500, 600, 600]], class_id=[0])
+        annotator = LabelAnnotator()
+        annotator.annotate(scene=scene, detections=detections, labels=["person"])
+
+        _, peak = peak_traced_bytes(
+            lambda: annotator.annotate(
+                scene=scene, detections=detections, labels=["person"]
+            )
+        )
+
+        assert scene[..., 3].any()
+        assert peak < scene.shape[0] * scene.shape[1] / 4
 
 
 class TestRichLabelAnnotator:

@@ -30,6 +30,8 @@ from supervision.detection.shapes.converters import (
 )
 from supervision.io.file import list_files_with_extensions
 
+_PASCAL_VOC_MISSING_CLASS_ID = "Detections must include class_id for Pascal VOC export."
+
 
 def object_to_pascal_voc(
     xyxy: npt.NDArray[np.number],
@@ -200,7 +202,7 @@ def detections_to_pascal_voc(
     # Add object elements
     for index, (xyxy, mask, _, class_id, _, _) in enumerate(detections):
         if class_id is None:
-            raise ValueError("Detections must include class_id for Pascal VOC export.")
+            raise ValueError(_PASCAL_VOC_MISSING_CLASS_ID)
         if not isinstance(class_id, (int, np.integer)):
             raise ValueError(
                 f"Detections class_id must be an integer for Pascal VOC export, "
@@ -475,8 +477,12 @@ def detections_from_xml_obj(
     xyxy: list[list[float]] = []
     class_names: list[str] = []
     masks: list[npt.NDArray[np.bool_]] = []
-    with_masks = force_masks or any(
-        _with_poly_mask(obj) for obj in root.findall("object")
+    # Masks for every object when forced or any object has a polygon; else boxes only.
+    with_masks = (
+        # Forced for every file, so the object scan is skipped.
+        force_masks
+        # At least one object of this file carries a `<polygon>` element.
+        or any(_with_poly_mask(obj) for obj in root.findall("object"))
     )
     extended_classes = classes[:]
     for obj in root.findall("object"):

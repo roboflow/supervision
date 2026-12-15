@@ -34,9 +34,9 @@ def _write_video(path: Path, values: list[int], fps: int = 5) -> None:
     """Write a small deterministic MPEG-4 video for fallback tests."""
     container = av.open(str(path), mode="w")
     stream = container.add_stream("mpeg4", rate=fps)
-    stream.width = 16
-    stream.height = 16
-    stream.pix_fmt = "yuv420p"
+    stream.codec_context.width = 16
+    stream.codec_context.height = 16
+    stream.codec_context.pix_fmt = "yuv420p"
     try:
         for value in values:
             frame = av.VideoFrame.from_ndarray(
@@ -66,12 +66,12 @@ def _write_video_with_audio(
         container.add_stream(audio_codec, rate=8_000) if audio_first else None
     )
     video_stream = container.add_stream("mpeg4", rate=fps)
-    video_stream.width = 16
-    video_stream.height = 16
-    video_stream.pix_fmt = "yuv420p"
+    video_stream.codec_context.width = 16
+    video_stream.codec_context.height = 16
+    video_stream.codec_context.pix_fmt = "yuv420p"
     if audio_stream is None:
         audio_stream = container.add_stream(audio_codec, rate=8_000)
-    audio_stream.layout = "mono"
+    audio_stream.codec_context.layout = "mono"
     try:
         for value in range(frame_count):
             frame = av.VideoFrame.from_ndarray(
@@ -281,9 +281,9 @@ def _write_rotated_video(path: Path, rotation: int) -> np.ndarray:
     frame[:8, :16] = 255
     container = av.open(str(path), mode="w")
     stream = container.add_stream("mpeg4", rate=5)
-    stream.width = 32
-    stream.height = 16
-    stream.pix_fmt = "yuv420p"
+    stream.codec_context.width = 32
+    stream.codec_context.height = 16
+    stream.codec_context.pix_fmt = "yuv420p"
     stream.set_display_rotation(rotation)
     try:
         for _ in range(3):
@@ -497,6 +497,34 @@ def test_fallback_capture_matches_opencv_display_rotation(
     np.testing.assert_allclose(
         frame.astype(np.int16), expected_frame.astype(np.int16), atol=16
     )
+
+
+def test_fallback_capture_decodes_frames_in_parallel(tmp_path: Path) -> None:
+    """Frame threads return the frames of one thread, in order and after a seek."""
+    source_path = tmp_path / "panning.mp4"
+    fourcc = _cv2.VideoWriter_fourcc(*"mp4v")
+    writer = _VideoWriter(str(source_path), fourcc, 30.0, (96, 64))
+    for frame in _panning_texture_frames():
+        writer.write(frame)
+    writer.release()
+    with av.open(str(source_path)) as container:
+        container.streams.video[0].codec_context.thread_type = "NONE"
+        expected = [
+            frame.to_ndarray(format="bgr24") for frame in container.decode(video=0)
+        ]
+
+    capture = _VideoCapture(str(source_path))
+    assert capture._stream.codec_context.thread_type.name == "AUTO"
+    frames = [capture.read()[1] for _ in expected]
+    at_end, _ = capture.read()
+    assert capture.set(_cv2.CAP_PROP_POS_FRAMES, 7)
+    _, after_seek = capture.read()
+    capture.release()
+
+    assert len(expected) == 30
+    np.testing.assert_array_equal(frames, expected)
+    assert not at_end
+    np.testing.assert_array_equal(after_seek, expected[7])
 
 
 def test_fallback_writer_default_codec_round_trips(tmp_path: Path) -> None:
