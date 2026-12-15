@@ -268,16 +268,23 @@ def test_from_sam3_keeps_degenerate_polygon_fragments() -> None:
 
 
 @pytest.mark.parametrize(
-    "right", [10**10, 2**40, 2**80, pytest.param(10**400, id="beyond-float64")]
+    ("right", "top"),
+    [
+        pytest.param(10**10, 1, id="beyond-int32"),
+        pytest.param(2**40, 1, id="large-integer"),
+        pytest.param(2**80, 1, id="beyond-uint64"),
+        pytest.param(10**400, 1, id="beyond-float64"),
+        pytest.param(2**40, -(2**40), id="far-above-and-right"),
+    ],
 )
-def test_from_sam3_clips_polygon_vertices(right: int) -> None:
+def test_from_sam3_clips_polygon_vertices(right: int, top: int) -> None:
     """Oversized integer vertices cover the frame edge without wrapping."""
-    polygon = [[1, 1], [right, 1], [right, 5], [1, 5]]
+    polygon = [[1, top], [right, top], [right, 5], [1, 5]]
     result = {
         "prompt_results": [{"predictions": [{"format": "polygon", "masks": [polygon]}]}]
     }
     expected = np.zeros((1, 10, 10), dtype=bool)
-    expected[0, 1:6, 1:] = True
+    expected[0, max(0, top) : 6, 1:] = True
 
     detections = Detections.from_sam3(result, resolution_wh=(10, 10))
 

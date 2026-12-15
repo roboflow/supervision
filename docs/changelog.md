@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Masks and key points**: `sv.polygon_to_mask` fills a polygon with a vertex far above the frame in time bounded by the frame height, instead of scanning every row up to that vertex, which took about 6.6 s for a vertex at `y = -2**40`. This also keeps `sv.Detections.from_sam3` and `sv.Detections.from_inference` fast on such polygons. Masks are identical, and without OpenCV the fallback now clips a distant diagonal edge to the same pixels as OpenCV. ([#3333](https://github.com/roboflow/supervision/pull/3333))
+
 - **Masks and key points**: `sv.mask_iou_batch` compares dense boolean masks on larger images only where their boxes intersect, which speeds up `sv.Detections.with_nms` on masks, most of all above 32 masks. Requires NumPy 2.0 or later; the overlaps are identical. ([#3332](https://github.com/roboflow/supervision/pull/3332))
 
 - **Video and utilities**: without OpenCV, video reading decodes several frames at once, as OpenCV does. Frames of intact files are identical; reading uses more memory, and the first frame can arrive later. ([#3330](https://github.com/roboflow/supervision/pull/3330))
