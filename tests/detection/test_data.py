@@ -7,12 +7,15 @@ import numpy as np
 import pytest
 
 from supervision.detection._data import (
+    array_equal_or_none,
     get_data_item,
     is_metadata_equal,
     merge_data,
     merge_metadata,
     merge_metadata_lenient,
     metadata_values_equal,
+    set_data_item,
+    stack_optional,
 )
 
 
@@ -857,3 +860,79 @@ class TestMergeMetadataLenient:
         merged, _ = merge_metadata_lenient([{"key1": first}, {"key1": first.copy()}])
 
         assert merged["key1"] is first
+
+
+class TestStackOptional:
+    """Tests for :func:`~supervision.detection._data.stack_optional`."""
+
+    def test_arrays_are_concatenated_along_the_first_axis(self) -> None:
+        """Arrays of several objects join into one array."""
+        result = stack_optional([np.array([1, 2]), np.array([3])], "class_id")
+
+        np.testing.assert_array_equal(result, [1, 2, 3])
+
+    def test_all_none_gives_none(self) -> None:
+        """A field that no object has stays `None`."""
+        assert stack_optional([None, None], "class_id") is None
+
+    def test_mixed_none_raises(self) -> None:
+        """A field that only some objects have names itself in the error."""
+        with pytest.raises(ValueError, match="'class_id' fields must be None"):
+            stack_optional([np.array([1]), None], "class_id")
+
+
+class TestArrayEqualOrNone:
+    """Tests for :func:`~supervision.detection._data.array_equal_or_none`."""
+
+    @pytest.mark.parametrize(
+        ("first", "second", "expected"),
+        [
+            pytest.param(np.array([1, 2]), np.array([1, 2]), True, id="equal"),
+            pytest.param(np.array([1, 2]), np.array([1, 3]), False, id="different"),
+            pytest.param(np.array([1, 2]), None, False, id="array-and-none"),
+            pytest.param(None, np.array([1, 2]), False, id="none-and-array"),
+            pytest.param(None, None, True, id="both-none"),
+        ],
+    )
+    def test_compares_arrays_and_none(
+        self,
+        first: np.ndarray | None,
+        second: np.ndarray | None,
+        expected: bool,
+    ) -> None:
+        """`None` equals only `None`; arrays compare by value."""
+        assert array_equal_or_none(first, second) is expected
+
+
+class TestSetDataItem:
+    """Tests for :func:`~supervision.detection._data.set_data_item`."""
+
+    def test_list_is_stored_as_array(self) -> None:
+        """A list with one entry per object becomes an array."""
+        data: dict[str, Any] = {}
+
+        set_data_item(data, "name", ["a", "b"], 2)
+
+        np.testing.assert_array_equal(data["name"], ["a", "b"])
+
+    def test_ragged_list_is_stored_as_given(self) -> None:
+        """Entries of different shapes are kept as a list."""
+        data: dict[str, Any] = {}
+
+        set_data_item(data, "polygons", [[[0, 0]], [[0, 0], [1, 1]]], 2)
+
+        assert isinstance(data["polygons"], list)
+
+    def test_wrong_type_raises(self) -> None:
+        """Anything but an array or a list is rejected."""
+        with pytest.raises(TypeError, match=r"np\.ndarray or a list"):
+            set_data_item({}, "name", "ab", 2)  # type: ignore[arg-type]
+
+    def test_wrong_length_raises_and_leaves_data_unchanged(self) -> None:
+        """A value that does not match the object count is not stored."""
+        data: dict[str, Any] = {}
+
+        with pytest.raises(ValueError, match=r"must be \(2,\)"):
+            set_data_item(data, "name", ["a"], 2)
+
+        assert data == {}
