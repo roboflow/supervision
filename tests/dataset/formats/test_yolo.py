@@ -31,6 +31,7 @@ from supervision.dataset.formats.yolo import (
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.io.file import _read_txt_lines, read_yaml_file
+from tests.dataset.conftest import report_zero_inodes
 from tests.dataset.formats.helpers import (
     interleaved_paths,
     list_files_in_order,
@@ -1340,24 +1341,9 @@ def _change_second_label_after_read(
     )
 
 
-def _with_zero_inode(
-    stat_function: Callable[..., os.stat_result],
-) -> Callable[..., os.stat_result]:
-    """Wrap a stat function so that it reports inode 0."""
-
-    def stat_without_inode(*args: Any, **kwargs: Any) -> os.stat_result:
-        """Return the real file status with its inode number cleared."""
-        fields = list(stat_function(*args, **kwargs))
-        fields[stat.ST_INO] = 0
-        return os.stat_result(fields)
-
-    return stat_without_inode
-
-
 def _report_zero_inodes(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
     """Report inode 0 for every file, which `st_ino` allows when it has no file ID."""
-    for name in ("stat", "fstat"):
-        monkeypatch.setattr(os, name, _with_zero_inode(getattr(os, name)))
+    report_zero_inodes(monkeypatch)
 
 
 class _OsWithoutFstat:
