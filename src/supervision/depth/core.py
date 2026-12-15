@@ -16,9 +16,14 @@ from supervision.annotators.core import _iter_mask_crops
 from supervision.config import (
     DEPTH_M_DATA_FIELD,
     DISPARITY_PX_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
     RELATIVE_INVERSE_DATA_FIELD,
 )
 from supervision.depth.readers import _UINT16_MAX, _read_pfm, _read_png16
+from supervision.detection.shapes._footprints import (
+    _polygons_union_mask,
+    _validate_shape,
+)
 from supervision.detection.shapes.boxes import clip_boxes
 
 if TYPE_CHECKING:
@@ -441,6 +446,56 @@ def _values_in_box(
     """Return the values inside a whole-pixel box already clipped to the map."""
     x_min, y_min, x_max, y_max = box
     region: npt.NDArray[np.float32] = values[y_min:y_max, x_min:x_max].ravel()
+    return region
+
+
+def _values_in_oriented_box(
+    values: npt.NDArray[np.float32], corners: npt.NDArray[np.number]
+) -> npt.NDArray[np.float32]:
+    """Rasterize one oriented box only within its visible bounding rectangle.
+
+    Truncate vertices in image coordinates before translating to the crop. The filled
+    polygon includes its last row and column, so the slice ends one pixel past the
+    largest vertex on each axis.
+
+    Args:
+        values: Depth map at the detections' resolution.
+        corners: Four pairs of image coordinates in polygon order.
+
+    Returns:
+        A flat array of covered values, empty for non-finite or off-screen boxes.
+
+    Raises:
+        ValueError: If the truncated image coordinates do not fit in int32.
+
+    Examples:
+        ```pycon
+        >>> values = np.arange(12, dtype=np.float32).reshape(3, 4)
+        >>> corners = np.array([[1, 0], [2, 1], [1, 2], [0, 1]], dtype=float)
+        >>> _values_in_oriented_box(values, corners).tolist()
+        [1.0, 4.0, 5.0, 6.0, 9.0]
+
+        ```
+    """
+    if not np.isfinite(corners).all():
+        return np.empty(0, dtype=np.float32)
+    height, width = values.shape
+    dtype = np.result_type(corners.dtype, np.float64)
+    pixels = np.trunc(corners.astype(dtype, copy=False))
+    limits = np.iinfo(np.int32)
+    if np.any((pixels < limits.min) | (pixels > limits.max)):
+        raise ValueError("Oriented box coordinates must fit in int32 after truncation.")
+    start = np.clip(pixels.min(axis=0), 0, (width, height)).astype(np.intp)
+    stop = np.clip(pixels.max(axis=0) + 1, 0, (width, height)).astype(np.intp)
+    if np.any(stop <= start):
+        return np.empty(0, dtype=np.float32)
+    left, top = start
+    right, bottom = stop
+    crop = values[top:bottom, left:right]
+    mask = _polygons_union_mask(
+        polygons=(pixels - start)[None], resolution_wh=(right - left, bottom - top)
+    )
+    region: npt.NDArray[np.float32] = crop[mask]
     return region
 
 
@@ -1156,11 +1211,12 @@ class DepthMap:
     ) -> Detections:
         """Return the detections with the median depth under each object in `data`.
 
-        For each detection, the median of the valid depth pixels inside its mask
-        (dense or :class:`~supervision.detection.shapes.compact_mask.CompactMask`) or,
-        without masks, inside its box (rounded and clipped as in
-        :func:`~supervision.image.ops.crop_image`) is stored in a new `data`
-        column. The depth is
+        The median uses valid pixels inside each mask (dense or
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask`). Without
+        masks, oriented boxes in `data[ORIENTED_BOX_COORDINATES]` use the filled
+        polygon with vertices truncated to integer pixels, including its boundary.
+        Non-finite corners give `NaN`. Otherwise, axis-aligned boxes are rounded
+        and clipped as in :func:`~supervision.image.ops.crop_image`. The depth is
         in metres, under `"depth_m"`, when the map can give them (a `depth_m` map, or
         a disparity map with a camera), and in the map's own kind otherwise, under
         `"disparity_px"` or `"relative_inverse"`
@@ -1196,6 +1252,8 @@ class DepthMap:
             ValueError:
                 - If `resolution_wh` is not two positive integers.
                 - If the masks do not match the map's size or `resolution_wh`.
+                - If oriented boxes used for measurement have a shape other than
+                    `(N, 4, 2)` or their rasterized coordinates exceed `int32`.
 
         Examples:
             ```pycon
@@ -1236,19 +1294,23 @@ class DepthMap:
                     "image size as resolution_wh, or resize the map with "
                     "depth_map.resize(...) first."
                 )
-        # A CompactMask yields each crop with its origin, so no full-frame mask is
-        # decoded per detection.
-        regions = (
-            (
-                _values_in_box(values, box)
-                for box in _pixel_boxes(detections.xyxy, (width, height))
-            )
-            if mask is None
-            else (
+            regions = (
                 _values_under_mask(values, crop, offset)
                 for _, crop, offset in _iter_mask_crops(detections)
             )
-        )
+        elif ORIENTED_BOX_COORDINATES in detections.data:
+            corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+            _validate_shape(
+                corners.shape,
+                (len(detections), 4, 2),
+                f"data[{ORIENTED_BOX_COORDINATES!r}]",
+            )
+            regions = (_values_in_oriented_box(values, polygon) for polygon in corners)
+        else:
+            regions = (
+                _values_in_box(values, box)
+                for box in _pixel_boxes(detections.xyxy, (width, height))
+            )
         for index, region in enumerate(regions):
             depths = self._region_depths(region, conversion)
             if depths.size:

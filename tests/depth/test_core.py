@@ -16,6 +16,7 @@ import supervision as sv
 from supervision.config import (
     DEPTH_M_DATA_FIELD,
     DISPARITY_PX_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
     RELATIVE_INVERSE_DATA_FIELD,
 )
 from supervision.depth.core import _DATA_FIELD_BY_KIND, _Conversion
@@ -1240,6 +1241,86 @@ class TestDepthMapMeasureDetections:
         depth[12:18, 12:18] = 0.0
         return sv.DepthMap(depth, kind="depth_m", camera=CAMERA)
 
+    @pytest.mark.parametrize("scale", [1, 2])
+    def test_measures_crossing_oriented_boxes_separately(self, scale: int) -> None:
+        """Two diagonal boxes with the same envelope have different depths."""
+        rows, columns = np.indices((25, 25))
+        depth = np.where(abs(rows - columns) <= 2, 2.0, 20.0).astype(np.float32)
+        depth_map = sv.DepthMap(depth, kind="depth_m")
+        corners = np.array(
+            [
+                [[2, 4], [4, 2], [22, 20], [20, 22]],
+                [[2, 20], [4, 22], [22, 4], [20, 2]],
+            ],
+            dtype=np.float32,
+        )
+        detections = sv.Detections(
+            xyxy=np.array([[2, 2, 22, 22]] * 2, dtype=float) * scale,
+            data={ORIENTED_BOX_COORDINATES: corners * scale},
+        )
+        resolution = (25 * scale, 25 * scale) if scale > 1 else None
+
+        measured = depth_map.measure_detections(detections, resolution_wh=resolution)
+
+        np.testing.assert_array_equal(measured.data[DEPTH_M_DATA_FIELD], [2.0, 20.0])
+
+    def test_oriented_boxes_use_only_visible_pixels(self) -> None:
+        """Clipped, off-screen and non-finite polygons keep their row positions."""
+        corners = np.array(
+            [
+                [[-5, 2], [-3, 2], [-3, 5], [-5, 5]],
+                [[-2, 2], [3.9, 2], [3.9, 5], [-2, 5]],
+                [[2, 2], [5, 2], [5, np.nan], [2, 5]],
+            ]
+        )
+        detections = sv.Detections(
+            xyxy=np.array([[-5, 2, -3, 5], [-2, 2, 3.9, 5], [2, 2, 5, 5]]),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        measured = self._depth_map().measure_detections(detections)
+
+        np.testing.assert_array_equal(
+            measured.data[DEPTH_M_DATA_FIELD], [np.nan, 6.0, np.nan]
+        )
+
+    def test_truncates_oriented_corners_before_narrowing(self) -> None:
+        """A right edge just below column two leaves that column out."""
+        right = np.nextafter(np.longdouble(2), np.longdouble(0))
+        corners = np.array([[[0, 0], [right, 0], [right, 1], [0, 1]]])
+        depth = np.array([[1, 5, 9], [1, 5, 9]], dtype=np.float32)
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, right, 1]], dtype=float),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        measured = sv.DepthMap(depth, kind="depth_m").measure_detections(detections)
+
+        np.testing.assert_array_equal(measured.data[DEPTH_M_DATA_FIELD], [3.0])
+
+    @pytest.mark.parametrize(
+        ("corners", "match"),
+        [
+            pytest.param(np.zeros((1, 3, 2)), "must have shape", id="three-corners"),
+            pytest.param(
+                np.array([[[2, 2], [2**31, 2], [2**31, 5], [2, 5]]]),
+                "int32",
+                id="out-of-range-before-cropping",
+            ),
+        ],
+    )
+    def test_rejects_malformed_oriented_boxes(
+        self, corners: np.ndarray, match: str
+    ) -> None:
+        """Reject invalid corner counts or coordinates outside the rasterizer range."""
+        detections = sv.Detections(
+            xyxy=np.array([[2, 2, 5, 5]], dtype=float),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        with pytest.raises(ValueError, match=match):
+            self._depth_map().measure_detections(detections)
+
     def test_measures_median_inside_boxes(self) -> None:
         """Without masks, the median of each box is stored under depth_m."""
         detections = sv.Detections(
@@ -1294,21 +1375,18 @@ class TestDepthMapMeasureDetections:
             pytest.param(_compact_masks, id="compact"),
         ],
     )
+    @pytest.mark.parametrize("oriented", [True, False])
     def test_measures_inside_masks_not_boxes(
-        self, fn_make_mask: Callable[[np.ndarray, np.ndarray], Any]
+        self, fn_make_mask: Callable[[np.ndarray, np.ndarray], Any], oriented: bool
     ) -> None:
-        """Dense, uint8 and compact masks all select the pixels the median is over.
-
-        The first mask covers the 2 m square only, but its box also takes in 10 m pixels
-        (box median 6 m), so a measurement that ignored the mask would give 6. The
-        second mask straddles the edge of the square, half on it, so reading a compact
-        crop at the wrong origin would change the median.
-        """
+        """Dense, uint8 and compact masks take priority over either kind of box."""
         mask = np.zeros((2, 20, 20), dtype=bool)
         mask[0, 2:6, 2:4] = True
         mask[1, 4:6, 5:7] = True
         xyxy = np.array([[2, 2, 10, 6], [5, 4, 7, 6]], dtype=float)
         detections = sv.Detections(xyxy=xyxy, mask=fn_make_mask(mask, xyxy))
+        if oriented:
+            detections.data[ORIENTED_BOX_COORDINATES] = sv.xyxy_to_polygons(xyxy)
 
         measured = self._depth_map().measure_detections(detections)
 
