@@ -1231,6 +1231,7 @@ def rle_to_mask(
         ValueError: If uncompressed counts are non-finite or fractional, a count
             is negative, or the total pixel count differs from the expected mask
             size.
+        OverflowError: If a count in a compressed string is outside the int32 range.
 
     Examples:
         ```pycon

@@ -1092,18 +1092,20 @@ def test_rle_to_mask_decodes_image_sized_masks(kind: str, compressed: bool) -> N
         "fragmented",
     ],
 )
-def test_rle_counts_to_image_mask_matches_run_expansion(kind: str) -> None:
+@pytest.mark.parametrize("empty_runs", [False, True])
+def test_rle_counts_to_image_mask_matches_run_expansion(
+    kind: str, empty_runs: bool
+) -> None:
     """The image decoder equals expanding every run, with or without empty runs."""
     counts = _mask_to_rle_counts(_image_mask(kind))
-    with_empty_runs = np.concatenate((counts[:1], [0, 0], counts[1:], [0, 0])).astype(
-        np.int32
-    )
-
-    for runs in (counts, with_empty_runs):
-        np.testing.assert_array_equal(
-            _rle_counts_to_image_mask(runs, 200, 240),
-            _rle_counts_to_mask(runs, 200, 240),
+    if empty_runs:
+        counts = np.concatenate((counts[:1], [0, 0], counts[1:], [0, 0])).astype(
+            np.int32
         )
+
+    result = _rle_counts_to_image_mask(counts, 200, 240)
+
+    np.testing.assert_array_equal(result, _rle_counts_to_mask(counts, 200, 240))
 
 
 @pytest.mark.parametrize(

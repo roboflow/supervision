@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Masks and key points**: `sv.rle_to_mask` and `sv.CompactMask.from_coco_rle` decode compressed COCO RLE with array operations and expand only the region that holds foreground, which also speeds up `sv.Detections.from_inference`, `sv.Detections.from_sam` and COCO dataset loading. Decoded masks are identical. `sv.rle_to_mask` now returns a C-contiguous array, and compressed counts outside the int32 range are rejected on NumPy 1.x too. ([#3323](https://github.com/roboflow/supervision/pull/3323))
+- **Masks and key points**: `sv.rle_to_mask` and `sv.CompactMask.from_coco_rle` decode compressed COCO RLE with array operations. On larger images with few runs, `sv.rle_to_mask` expands only the region that holds foreground. This also speeds up `sv.Detections.from_inference`, `sv.Detections.from_sam` and COCO dataset loading. Decoded masks are identical. `sv.rle_to_mask` now returns a C-contiguous array, and compressed counts outside the int32 range are rejected on NumPy 1.x too. ([#3323](https://github.com/roboflow/supervision/pull/3323))
 
 - **Datasets and metrics**: `sv.ConfusionMatrix` now preserves confidence scores wider than `float32`, such as `float64`, when filtering masks and preparing validation images. A score just below the threshold could previously round up and keep the prediction. ([#3320](https://github.com/roboflow/supervision/pull/3320))
 
