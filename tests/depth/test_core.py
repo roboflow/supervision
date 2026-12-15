@@ -1244,21 +1244,21 @@ class TestDepthMapMeasureDetections:
     @pytest.mark.parametrize("scale", [1, 2])
     def test_measures_crossing_oriented_boxes_separately(self, scale: int) -> None:
         """Two diagonal boxes with the same envelope have different depths."""
-        rows, columns = np.indices((25, 25))
-        depth = np.where(abs(rows - columns) <= 2, 2.0, 20.0).astype(np.float32)
+        rows, columns = np.indices((25, 35))
+        depth = np.where(abs(columns - rows - 10) <= 2, 2.0, 20.0).astype(np.float32)
         depth_map = sv.DepthMap(depth, kind="depth_m")
         corners = np.array(
             [
-                [[2, 4], [4, 2], [22, 20], [20, 22]],
-                [[2, 20], [4, 22], [22, 4], [20, 2]],
+                [[12, 4], [14, 2], [32, 20], [30, 22]],
+                [[12, 20], [14, 22], [32, 4], [30, 2]],
             ],
             dtype=np.float32,
         )
         detections = sv.Detections(
-            xyxy=np.array([[2, 2, 22, 22]] * 2, dtype=float) * scale,
+            xyxy=np.array([[12, 2, 32, 22]] * 2, dtype=float) * scale,
             data={ORIENTED_BOX_COORDINATES: corners * scale},
         )
-        resolution = (25 * scale, 25 * scale) if scale > 1 else None
+        resolution = (35 * scale, 25 * scale) if scale > 1 else None
 
         measured = depth_map.measure_detections(detections, resolution_wh=resolution)
 
@@ -1268,21 +1268,41 @@ class TestDepthMapMeasureDetections:
         """Clipped, off-screen and non-finite polygons keep their row positions."""
         corners = np.array(
             [
-                [[-5, 2], [-3, 2], [-3, 5], [-5, 5]],
                 [[-2, 2], [3.9, 2], [3.9, 5], [-2, 5]],
-                [[2, 2], [5, 2], [5, np.nan], [2, 5]],
+                [[-5, 2], [-3, 2], [-3, 5], [-5, 5]],
+                [[2, 2], [2**31, 2], [5, np.nan], [2, 5]],
+                [[7, 7], [8, 7], [8, 8], [7, 8]],
             ]
         )
         detections = sv.Detections(
-            xyxy=np.array([[-5, 2, -3, 5], [-2, 2, 3.9, 5], [2, 2, 5, 5]]),
+            xyxy=np.array(
+                [[-2, 2, 3.9, 5], [-5, 2, -3, 5], [2, 2, 5, 5], [7, 7, 8, 8]]
+            ),
             data={ORIENTED_BOX_COORDINATES: corners},
         )
 
         measured = self._depth_map().measure_detections(detections)
 
         np.testing.assert_array_equal(
-            measured.data[DEPTH_M_DATA_FIELD], [np.nan, 6.0, np.nan]
+            measured.data[DEPTH_M_DATA_FIELD], [6.0, np.nan, np.nan, 10.0]
         )
+
+    def test_finite_oriented_depth_median_at_float32_limit(self) -> None:
+        """Averaging two middle pixels near the float32 limit stays finite."""
+        maximum = np.finfo(np.float32).max
+        depth = np.full((2, 2), maximum, dtype=np.float32)
+        corners = np.array([[[0, 0], [1, 0], [1, 1], [0, 1]]], dtype=float)
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 1, 1]], dtype=float),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        measured = sv.DepthMap(depth, kind="depth_m").measure_detections(detections)
+
+        result = measured.data[DEPTH_M_DATA_FIELD]
+        assert isinstance(result, np.ndarray)
+        assert result.dtype == np.float32
+        np.testing.assert_array_equal(result, [maximum])
 
     def test_truncates_oriented_corners_before_narrowing(self) -> None:
         """A right edge just below column two leaves that column out."""

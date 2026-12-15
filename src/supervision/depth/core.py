@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import binascii
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from enum import Enum
 from io import BytesIO
@@ -449,54 +450,58 @@ def _values_in_box(
     return region
 
 
-def _values_in_oriented_box(
+def _values_in_oriented_boxes(
     values: npt.NDArray[np.float32], corners: npt.NDArray[np.number]
-) -> npt.NDArray[np.float32]:
-    """Rasterize one oriented box only within its visible bounding rectangle.
+) -> Iterator[npt.NDArray[np.float32]]:
+    """Yield depth pixels from each oriented box in detection order.
 
-    Truncate vertices in image coordinates before translating to the crop. The filled
-    polygon includes its last row and column, so the slice ends one pixel past the
-    largest vertex on each axis.
+    Prepare the bounds together, then rasterize overlapping boxes separately
+    so each detection retains its own depth sample.
 
     Args:
         values: Depth map at the detections' resolution.
-        corners: Four pairs of image coordinates in polygon order.
+        corners: Image coordinates of shape (N, 4, 2) in polygon order.
 
-    Returns:
-        A flat array of covered values, empty for non-finite or off-screen boxes.
+    Yields:
+        Covered values, empty for non-finite or off-screen boxes.
 
     Raises:
-        ValueError: If the truncated image coordinates do not fit in int32.
+        ValueError: If a finite polygon's truncated coordinates exceed int32.
 
     Examples:
         ```pycon
         >>> values = np.arange(12, dtype=np.float32).reshape(3, 4)
-        >>> corners = np.array([[1, 0], [2, 1], [1, 2], [0, 1]], dtype=float)
-        >>> _values_in_oriented_box(values, corners).tolist()
+        >>> corners = np.array([[[1, 0], [2, 1], [1, 2], [0, 1]]], dtype=float)
+        >>> next(_values_in_oriented_boxes(values, corners)).tolist()
         [1.0, 4.0, 5.0, 6.0, 9.0]
 
         ```
     """
-    if not np.isfinite(corners).all():
-        return np.empty(0, dtype=np.float32)
     height, width = values.shape
+    # Ignore the entire polygon if any corner is invalid, even for range checks.
+    finite = np.isfinite(corners).all(axis=(1, 2))
     dtype = np.result_type(corners.dtype, np.float64)
     pixels = np.trunc(corners.astype(dtype, copy=False))
+    pixels[~finite] = 0
     limits = np.iinfo(np.int32)
     if np.any((pixels < limits.min) | (pixels > limits.max)):
         raise ValueError("Oriented box coordinates must fit in int32 after truncation.")
-    start = np.clip(pixels.min(axis=0), 0, (width, height)).astype(np.intp)
-    stop = np.clip(pixels.max(axis=0) + 1, 0, (width, height)).astype(np.intp)
-    if np.any(stop <= start):
-        return np.empty(0, dtype=np.float32)
-    left, top = start
-    right, bottom = stop
-    crop = values[top:bottom, left:right]
-    mask = _polygons_union_mask(
-        polygons=(pixels - start)[None], resolution_wh=(right - left, bottom - top)
-    )
-    region: npt.NDArray[np.float32] = crop[mask]
-    return region
+
+    # Truncate before translation and include the final rasterized row and column.
+    starts = np.clip(pixels.min(axis=1), 0, (width, height)).astype(np.intp)
+    stops = np.clip(pixels.max(axis=1) + 1, 0, (width, height)).astype(np.intp)
+    visible = finite & (stops > starts).all(axis=1)
+    pixels -= starts[:, None, :]
+    for polygon, start, stop, covered in zip(pixels, starts, stops, visible):
+        if not covered:
+            yield np.empty(0, dtype=np.float32)
+            continue
+        left, top = start
+        right, bottom = stop
+        mask = _polygons_union_mask(
+            polygons=polygon[None], resolution_wh=(right - left, bottom - top)
+        )
+        yield values[top:bottom, left:right][mask]
 
 
 def _values_under_mask(
@@ -1284,6 +1289,7 @@ class DepthMap:
             values = _stretch(values, resolution_wh)
         height, width = values.shape
         medians = np.full(len(detections), np.nan, dtype=np.float32)
+        regions: Iterator[npt.NDArray[np.float32]]
         mask = detections.mask
         if mask is not None:
             mask_shape = mask.shape[1:]
@@ -1305,7 +1311,7 @@ class DepthMap:
                 (len(detections), 4, 2),
                 f"data[{ORIENTED_BOX_COORDINATES!r}]",
             )
-            regions = (_values_in_oriented_box(values, polygon) for polygon in corners)
+            regions = _values_in_oriented_boxes(values, corners)
         else:
             regions = (
                 _values_in_box(values, box)
@@ -1314,7 +1320,11 @@ class DepthMap:
         for index, region in enumerate(regions):
             depths = self._region_depths(region, conversion)
             if depths.size:
-                medians[index] = np.median(depths)
+                # NumPy averages the middle pair in the input dtype. A float32
+                # sum can overflow even when both depths and their median fit.
+                medians[index] = np.median(
+                    depths.astype(np.float64), overwrite_input=True
+                )
         field = _DATA_FIELD_BY_KIND[kind]
         return replace(detections, data={**detections.data, field: medians})
 
