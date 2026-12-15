@@ -429,7 +429,9 @@ def _has_coordinates_beyond_float64_exact_int(boxes: npt.NDArray[np.number]) -> 
         return False
     if np.issubdtype(boxes.dtype, np.unsignedinteger):
         return int(boxes.max()) > _FLOAT64_EXACT_INT_LIMIT
+    # Signed boxes: true when any coordinate falls outside plus or minus 2**53.
     return (
+        # The min and max bound every coordinate, so two reductions cover the array.
         int(boxes.min()) < -_FLOAT64_EXACT_INT_LIMIT
         or int(boxes.max()) > _FLOAT64_EXACT_INT_LIMIT
     )
@@ -506,9 +508,12 @@ def _box_overlap_float64(
             npt.NDArray[np.float64], np.empty((count_true, count_det), dtype=np.float64)
         )
 
+    # Exact path: subtract large integer coordinates as Python ints; else float64 below.
     if (
+        # Both inputs are integer arrays; a float input takes the float64 path.
         np.issubdtype(boxes_true.dtype, np.integer)
         and np.issubdtype(boxes_detection.dtype, np.integer)
+        # A coordinate beyond float64's exact range; the scan runs after dtype checks.
         and (
             _has_coordinates_beyond_float64_exact_int(boxes_true)
             or _has_coordinates_beyond_float64_exact_int(boxes_detection)
@@ -1107,9 +1112,13 @@ def _keypoint_oks_batch(
     if count_true == 0 or count_det == 0:
         return np.zeros((count_true, count_det), dtype=np.float64)
 
+    # Reject keypoints that are not `(N, K, 2)` targets and `(M, K, 2)` detections.
     if (
+        # Not a 3-D array; runs first because the next check indexes `shape[2]`.
         keypoints_true.ndim != 3
+        # A last axis that does not hold the two coordinates of a point.
         or keypoints_true.shape[2] != 2
+        # Detections whose `(K, 2)` tail differs from the targets' (also wrong rank).
         or keypoints_detection.shape[1:] != keypoints_true.shape[1:]
     ):
         raise ValueError(
@@ -1566,15 +1575,21 @@ def _mask_iou_batch_packed(
     if raw_bytes < word_bytes:
         packing_bytes += detection_count * raw_bytes
     height, width = masks_detection.shape[1:]
+    # Extra `_pack_masks` memory: a whole-stack copy when flattening copies each mask.
     if (
+        # Both axes longer than one pixel, since a length-one axis flattens as a view.
         height > 1
         and width > 1
+        # Rows not `width` columns apart, so the axes cannot merge without a copy.
         and masks_detection.strides[1] != width * masks_detection.strides[2]
     ):
         packing_bytes += masks_detection.nbytes
+    # Else, Fortran-ordered masks flatten as a view but their packed bytes need a copy.
     elif (
+        # At least 2 rows of 2 packed bytes; only then does Fortran order differ from C.
         detection_count > 1
         and raw_bytes > 1
+        # Not C-contiguous, yet the flattened view is Fortran-contiguous.
         and not masks_detection.flags.c_contiguous
         and masks_detection.reshape(detection_count, pixels).flags.f_contiguous
     ):
@@ -1850,10 +1865,15 @@ def mask_iou_batch(
     float_fits = detection_bytes + masks_true.shape[0] * per_true_row <= limit_bytes
     small_batch = max(len(masks_true), len(masks_detection)) <= 32
     # For many masks a single matrix product amortizes its conversion cost.
+    # Try the tight-crop compact overlap; it returns `None` when a crop is too large.
     if (
+        # The float working set fits `memory_limit`; else packed or chunked below.
         float_fits
+        # A small batch, since a large one is cheaper through one matrix product.
         and small_batch
+        # High-resolution masks: height times width of at least 512**2 pixels.
         and pixels >= 512**2
+        # Both stacks boolean, because the crop encoder reads boolean bytes.
         and masks_true.dtype == masks_detection.dtype == np.bool_
     ):
         compact_result = _try_compact_mask_iou(

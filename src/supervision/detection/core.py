@@ -466,8 +466,11 @@ class Detections:
                 class_id=np.zeros(len(masks), dtype=int),
             )
 
+        # Populated boxes; mask-only results returned above, other objects get empty.
         if (
+            # The result exposes `boxes` at all, which the next operand reads.
             hasattr(ultralytics_results, "boxes")
+            # The boxes are populated; `None` marks the mask-only result handled above.
             and ultralytics_results.boxes is not None
         ):
             class_id = _to_numpy(ultralytics_results.boxes.cls).astype(int)
@@ -747,8 +750,11 @@ class Detections:
             )
             ```
         """
+        # Transformers v5 segmentation output: a bare map tensor or a dict holding one.
         if (
+            # A bare segmentation map tensor, not a result dict.
             transformers_results.__class__.__name__ == "Tensor"
+            # A result dict carrying the `segmentation` map.
             or "segmentation" in transformers_results
         ):
             return cls(
@@ -989,8 +995,11 @@ class Detections:
         )
         # Every other task returns a list (or, for multi-label classification, a
         # dict keyed by class name), so only a semantic result holds this field.
-        if isinstance(semantic_predictions, dict) and (
-            "segmentation_mask" in semantic_predictions
+        if (
+            # A dict, not the list most tasks return; `None` marks a non-dict response.
+            isinstance(semantic_predictions, dict)
+            # A semantic result carries its class map under this key.
+            and "segmentation_mask" in semantic_predictions
         ):
             return cls.from_semantic_segmentation(
                 roboflow_result, compact_masks=compact_masks
@@ -1251,7 +1260,6 @@ class Detections:
             )
             ```
         """
-        from supervision import _cv2 as cv2
 
         width, height = _validate_resolution(resolution_wh)
 
@@ -1310,25 +1318,7 @@ class Detections:
                         else np.array(poly, dtype=np.int32)
                     )
                     if polygon.ndim != 2 or polygon.shape[0] < MIN_POLYGON_POINT_COUNT:
-                        if polygon.ndim == 2 and polygon.shape[1] == 2:
-                            if polygon.shape[0] == 1:
-                                x, y = polygon[0]
-                                if 0 <= x < width and 0 <= y < height:
-                                    full_mask[y, x] = True
-                            elif polygon.shape[0] == 2:
-                                # polygon_to_mask blanks < MIN_POLYGON_POINT_COUNT
-                                # vertices; draw the two-point line directly instead.
-                                line_mask = np.zeros((height, width), dtype=np.uint8)
-                                cv2.line(
-                                    line_mask,
-                                    tuple(polygon[0]),
-                                    tuple(polygon[1]),
-                                    color=(1,),
-                                    thickness=1,
-                                )
-                                np.logical_or(
-                                    full_mask, line_mask.astype(bool), out=full_mask
-                                )
+                        _draw_degenerate_polygon(full_mask, polygon)
                         continue
                     mask = polygon_to_mask(
                         polygon=polygon, resolution_wh=(width, height)
@@ -2986,6 +2976,7 @@ class Detections:
         selected = self._select_rows(index)
         # Warn only after the selection succeeded. `True` on a single row already
         # raises, so it needs no warning.
+        # Only a boolean scalar warns; a boolean mask array is still supported.
         if isinstance(index, (bool, np.bool_)) and not (index and len(self) == 1):
             warn_deprecated(
                 "Boolean scalar indexing on Detections is deprecated in 0.34.0 "
@@ -3713,29 +3704,38 @@ class Detections:
             self, class_agnostic, threshold, overlap_metric
         )
 
+        # Fast path: assemble merged rows from selections when every column is plain.
         if (
+            # Base class, no masks: subclasses and mask merges take the per-group path.
             type(self) is Detections
             and self.mask is None
+            # Plain containers, no oriented boxes; the row path is axis-aligned only.
             and type(self.metadata) is dict
             and type(self.data) is dict
             and ORIENTED_BOX_COORDINATES not in self.data
             and NATIVE_OBB_DATA_FIELD not in self.data
+            # Float box and score arrays keep the dtypes the per-group merge returns.
             and type(self.xyxy) is np.ndarray
             and type(self.confidence) is np.ndarray
             and self.xyxy.dtype in (np.float32, np.float64)
             and self.confidence.dtype in (np.float32, np.float64)
+            # Id arrays, if any, in native byte order; row selection copies them as is.
             and all(
                 type(a) is np.ndarray and a.dtype.isnative
                 for a in (self.class_id, self.tracker_id)
                 if a is not None
             )
+            # Row-selectable data: lists, or non-scalar native-byte-order arrays.
             and all(
                 type(a) is list
                 or (type(a) is np.ndarray and a.ndim > 0 and a.dtype.isnative)
                 for a in self.data.values()
             )
+            # Full scans, run last: first member matches argmax only for finite scores;
+            # non-finite boxes would poison the area weights.
             and np.isfinite(self.confidence).all()
             and np.isfinite(self.xyxy).all()
+            # No groups leaves the empty result to the per-group path.
             and merge_groups
         ):
             return _merge_box_rows(self, merge_groups)
@@ -4403,10 +4403,14 @@ class Detections:
             result = without_mask.select(winner_rows)
         else:
             result = self.select(winner_rows)
+        # Fast path: unite dense boolean masks into the winners in place; else below.
         if (
+            # The base class only; a subclass's selection may behave differently.
             type(self) is Detections
+            # Dense boolean masks; other dtypes keep their legacy promotion below.
             and isinstance(mask, np.ndarray)
             and mask.dtype == np.bool_
+            # The selection produced a dense array that it owns and can be written to.
             and isinstance(result.mask, np.ndarray)
         ):
             # select owns the winner masks. Read the other masks one at a time
@@ -4724,6 +4728,54 @@ def _merge_box_rows(detections: Detections, groups: list[list[int]]) -> Detectio
     if all_weighted:
         result.confidence = result.confidence.astype(np.float32, copy=False)
     return result
+
+
+def _draw_degenerate_polygon(
+    full_mask: npt.NDArray[np.bool_], polygon: npt.NDArray[np.int32]
+) -> None:
+    """Paint a one- or two-vertex `(N, 2)` polygon into `full_mask` in place.
+
+    :func:`~supervision.detection.shapes.converters.polygon_to_mask` blanks a
+    polygon with fewer than `MIN_POLYGON_POINT_COUNT` vertices, so a single vertex
+    marks its pixel and two vertices draw a line. Any other shape is ignored.
+
+    Args:
+        full_mask: Boolean `(height, width)` mask to update.
+        polygon: Integer vertices with fewer than `MIN_POLYGON_POINT_COUNT` rows, or
+            an array that is not `(N, 2)`.
+
+    Example:
+        ```pycon
+        >>> mask = np.zeros((4, 4), dtype=bool)
+        >>> _draw_degenerate_polygon(mask, np.array([[1, 2]], dtype=np.int32))
+        >>> np.argwhere(mask).tolist()
+        [[2, 1]]
+
+        ```
+    """
+    from supervision import _cv2 as cv2
+
+    # Only `(N, 2)` vertex lists can be drawn; any other shape is skipped.
+    if polygon.ndim != 2 or polygon.shape[1] != 2:
+        return
+    height, width = full_mask.shape
+    # One vertex: mark that single pixel.
+    if polygon.shape[0] == 1:
+        x, y = polygon[0]
+        # Only a vertex inside the frame; a negative index wraps and a large one fails.
+        if 0 <= x < width and 0 <= y < height:
+            full_mask[y, x] = True
+    # Two vertices: draw the line between them.
+    elif polygon.shape[0] == 2:
+        line_mask = np.zeros((height, width), dtype=np.uint8)
+        cv2.line(
+            line_mask,
+            tuple(polygon[0]),
+            tuple(polygon[1]),
+            color=(1,),
+            thickness=1,
+        )
+        np.logical_or(full_mask, line_mask.astype(bool), out=full_mask)
 
 
 def _merge_detection_group(detections: list[Detections]) -> Detections:
