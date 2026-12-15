@@ -1586,6 +1586,9 @@ class TestCovarianceSelection:
                 id="permutation",
             ),
             pytest.param((1, 2), [1], [[2]], id="scalar"),
+            pytest.param(
+                ([1, 0], np.array(1)), [1, 0], [[1], [1]], id="scalar-array-joint"
+            ),
             pytest.param((slice(None), []), [0, 1], [[], []], id="empty-joints"),
             pytest.param(
                 np.array([[True, False, True], [False, True, True]]),
