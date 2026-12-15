@@ -33,7 +33,7 @@ from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import xyxy_to_mask, xyxy_to_polygons
 from supervision.draw.color import Color
 from supervision.geometry.core import Position
-from supervision.image.ops import crop_image
+from supervision.image.ops import _composite_over_bgra, _opacity_alpha, crop_image
 from tests.helpers import _create_detections, peak_traced_bytes, run_without_opencv
 
 
@@ -200,6 +200,38 @@ class TestHeatMapAnnotator:
         np.testing.assert_array_equal(result[..., :3], expected)
         assert not np.array_equal(result[..., :3], bgr)
         np.testing.assert_array_equal(result[..., 3], 255)
+
+    def test_bgra_spread_out_heat_needs_no_frame_sized_floats(self) -> None:
+        """Sparse heat matches whole-region compositing with a lower memory peak."""
+        scene = np.full((600, 800, 4), 255, dtype=np.uint8)
+        detections = _create_detections(xyxy=[[10, 10, 20, 20], [780, 580, 790, 590]])
+        annotator = HeatMapAnnotator(radius=12)
+        reference = HeatMapAnnotator(radius=12)
+        annotator.annotate(scene=scene.copy(), detections=detections)
+        reference.annotate(scene=scene.copy(), detections=detections)
+
+        def composite_whole_region(
+            canvas: np.ndarray, overlay: np.ndarray, mask: np.ndarray, alpha: np.ndarray
+        ) -> None:
+            """Reproduce the previous whole-region composite for comparison."""
+            full_alpha = _opacity_alpha(canvas.shape[:2], float(alpha.item()))
+            blended = _composite_over_bgra(canvas, overlay, full_alpha)
+            canvas[mask] = blended[mask]
+
+        with patch.object(
+            annotators_core, "_composite_bands_over_bgra", composite_whole_region
+        ):
+            expected, reference_peak = peak_traced_bytes(
+                lambda: reference.annotate(scene=scene.copy(), detections=detections)
+            )
+
+        result, peak = peak_traced_bytes(
+            lambda: annotator.annotate(scene=scene.copy(), detections=detections)
+        )
+
+        np.testing.assert_array_equal(result, expected)
+        assert not np.array_equal(result, scene)
+        assert peak < reference_peak
 
     def test_bgra_heat_composites_over_transparent_scene(self) -> None:
         """Opaque heat on a transparent scene is opaque; other pixels stay clear."""
