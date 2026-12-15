@@ -20,6 +20,7 @@ from supervision import (
     _cv2,
 )
 from supervision.config import CLASS_NAME_DATA_FIELD
+from supervision.io.file import read_yaml_file
 from supervision.utils.internal import SupervisionWarnings
 from tests.dataset.conftest import report_zero_inodes
 from tests.helpers import _create_detections, create_yolo_dataset
@@ -268,6 +269,16 @@ def _write_one_image_yolo_dataset(
     return str(images_dir), str(labels_dir), str(root / "data.yaml")
 
 
+def _write_yolo_pair(
+    root: Path, names: str, with_key_points: bool
+) -> list[tuple[str, str, str]]:
+    """Create two sources sharing a mapping with one example of each class."""
+    return [
+        _write_one_image_yolo_dataset(root / stem, names, index, with_key_points)
+        for index, stem in enumerate(("first", "second"))
+    ]
+
+
 def _load_from_yolo(
     source: tuple[str, str, str], with_key_points: bool
 ) -> DetectionDataset | KeyPointsDataset:
@@ -322,7 +333,105 @@ _SHARED_SPARSE_NAMES = [
     ],
 )
 class TestMergeYoloSourceMapping:
-    """Tests that YOLO merges compare id-to-name pairs, not paths or class order."""
+    """Test source ID preservation through public YOLO round trips.
+
+    Loading records IDs in _yolo_source_mapping and merging uses
+    _inherit_yolo_mapping. Partial exports exercise _prepare_yolo_export
+    and YAML-only writes also exercise _save_source_yolo_yaml.
+    """
+
+    @pytest.mark.parametrize(
+        "names",
+        [
+            pytest.param("  [dog, cat]\n", id="list"),
+            pytest.param("  0: dog\n  1: cat\n", id="contiguous-dict"),
+        ],
+    )
+    @pytest.mark.parametrize("export", ["labels", "yaml", "both"])
+    def test_contiguous_ids_round_trip_after_merge(
+        self, tmp_path: Path, with_key_points: bool, names: str, export: str
+    ) -> None:
+        """Rewriting either half of a merged dataset keeps each image's class."""
+        sources = _write_yolo_pair(tmp_path, names, with_key_points)
+        merged = _merge_from_yolo(sources, with_key_points)
+        labels = str(tmp_path / "out") if export != "yaml" else None
+        yaml_path = str(tmp_path / "new.yaml") if export != "labels" else None
+
+        merged.as_yolo(annotations_directory_path=labels, data_yaml_path=yaml_path)
+
+        if yaml_path is not None:
+            assert isinstance(read_yaml_file(yaml_path)["names"], list)
+        for source, expected in zip(sources, ("dog", "cat")):
+            paths = (source[0], labels or source[1], yaml_path or source[2])
+            assert _class_names(_load_from_yolo(paths, with_key_points)) == [expected]
+
+    def test_contiguous_yaml_uses_edited_classes_before_merge(
+        self, tmp_path: Path, with_key_points: bool
+    ) -> None:
+        """An unmerged dataset can still write its edited consecutive class list."""
+        source = _write_one_image_yolo_dataset(
+            tmp_path / "first", "  [dog, cat]\n", 0, with_key_points
+        )
+        dataset = _load_from_yolo(source, with_key_points)
+        dataset.classes[0] = "wolf"
+        output = tmp_path / "edited.yaml"
+
+        dataset.as_yolo(data_yaml_path=str(output))
+
+        assert read_yaml_file(output)["names"] == ["wolf", "cat"]
+
+    def test_different_contiguous_sources_can_export_merged_classes(
+        self, tmp_path: Path, with_key_points: bool
+    ) -> None:
+        """Different consecutive class lists keep the merged dataset's own order."""
+        sources = [
+            _write_one_image_yolo_dataset(
+                tmp_path / name, f"  [{name}]\n", 0, with_key_points
+            )
+            for name in ("dog", "cat")
+        ]
+        merged = _merge_from_yolo(sources, with_key_points)
+        output = tmp_path / "merged.yaml"
+
+        merged.as_yolo(data_yaml_path=str(output))
+
+        assert read_yaml_file(output)["names"] == ["cat", "dog"]
+
+    @pytest.mark.parametrize("export", ["labels", "yaml"])
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param(None, id="directory"),
+            pytest.param("names: [", id="malformed"),
+            pytest.param("names: [!!bool invalid, cat]", id="invalid-bool"),
+            pytest.param("names: [!!int '', cat]", id="empty-int"),
+            pytest.param("names: [!!timestamp invalid, cat]", id="invalid-timestamp"),
+        ],
+    )
+    def test_unreadable_source_blocks_partial_export(
+        self, tmp_path: Path, with_key_points: bool, content: str | None, export: str
+    ) -> None:
+        """A failed source read identifies the mapping before writing output."""
+        sources = _write_yolo_pair(tmp_path, "  [dog, cat]\n", with_key_points)
+        merged = _merge_from_yolo(sources, with_key_points)
+        source = Path(sources[0][2])
+        if content is None:
+            source.rename(tmp_path / "original.yaml")
+            source.mkdir()
+        else:
+            source.write_text(content)
+        labels = tmp_path / "out"
+        yaml_path = tmp_path / "out.yaml"
+
+        with pytest.raises(ValueError, match="Cannot read source YOLO") as error:
+            merged.as_yolo(
+                annotations_directory_path=str(labels) if export == "labels" else None,
+                data_yaml_path=str(yaml_path) if export == "yaml" else None,
+            )
+
+        assert str(source) in str(error.value)
+        assert not labels.exists()
+        assert not yaml_path.exists()
 
     @pytest.mark.parametrize("changed_source", [0, 1])
     def test_changed_source_blocks_partial_export(
