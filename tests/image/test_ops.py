@@ -6,6 +6,7 @@ from collections.abc import Callable
 from functools import partial
 from inspect import unwrap
 from typing import Any, cast
+from unittest.mock import patch
 
 import numpy as np
 import numpy.typing as npt
@@ -1598,3 +1599,96 @@ class TestCompositeBandsOverBgra:
 
         assert shapes == [(rows.size, 1, 4)]
         np.testing.assert_array_equal(scene, expected)
+
+
+class TestOverlayImageOpaque:
+    """Verify pasting overlays whose alpha is 255 everywhere onto BGRA scenes."""
+
+    @pytest.mark.parametrize(
+        "anchor",
+        [pytest.param((3, 2), id="inside"), pytest.param((-2, 7), id="clipped")],
+    )
+    def test_matches_blending(self, anchor: tuple[int, int]) -> None:
+        """An opaque overlay gives the pixels that blending it gives."""
+        rng = np.random.default_rng(0)
+        scene = rng.integers(0, 256, (12, 14, 4), dtype=np.uint8)
+        overlay = rng.integers(0, 256, (8, 9, 4), dtype=np.uint8)
+        overlay[..., 3] = 255
+        blended = scene.copy()
+        # One translucent pixel, clipped or not, sends the overlay through blending.
+        translucent = overlay.copy()
+        translucent[0, 8, 3] = 254
+        _overlay_image(blended, translucent, anchor)
+        y, x = anchor[1], anchor[0] + 8
+        blended[y, x] = overlay[0, 8]
+
+        result = _overlay_image(scene, overlay, anchor)
+
+        assert result is scene
+        np.testing.assert_array_equal(result, blended)
+
+    def test_masked_alpha_is_not_copied(self) -> None:
+        """A masked overlay is blended, as its hidden alpha may not be opaque."""
+        scene = np.full((2, 2, 4), 200, dtype=np.uint8)
+        overlay = np.ma.masked_array(np.full((2, 2, 4), 255, dtype=np.uint8))
+        overlay.data[0, 0, 3] = 100
+        overlay[0, 0, 3] = np.ma.masked
+
+        with patch(
+            "supervision.image.ops._composite_over_bgra", return_value=scene.copy()
+        ) as composite:
+            _overlay_image(scene, overlay, (0, 0))
+
+        composite.assert_called_once()
+
+    def test_float_overlay_is_rounded(self) -> None:
+        """A float overlay is rounded by the blend, not truncated by a plain copy."""
+        scene = np.zeros((2, 2, 4), dtype=np.uint8)
+        overlay = np.full((2, 2, 4), 10.7, dtype=np.float32)
+        overlay[..., 3] = 255
+
+        result = _overlay_image(scene, cast(Any, overlay), (0, 0))
+
+        np.testing.assert_array_equal(result[..., :3], 11)
+        np.testing.assert_array_equal(result[..., 3], 255)
+
+    def test_is_not_blended(self) -> None:
+        """An opaque overlay is copied without the cost of compositing it."""
+        scene = np.zeros((4, 4, 4), dtype=np.uint8)
+        overlay = np.full((2, 2, 4), 255, dtype=np.uint8)
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("supervision.image.ops._composite_over_bgra", None)
+            _overlay_image(scene, overlay, (1, 1))
+
+        assert (scene[1:3, 1:3] == 255).all()
+        assert np.count_nonzero(scene) == 16
+
+    @pytest.mark.parametrize(
+        "scene",
+        [
+            pytest.param(np.full((2, 2, 4), -1, dtype=np.int8), id="int8"),
+            pytest.param(np.full((2, 2, 4), np.nan, dtype=np.float32), id="nan"),
+            pytest.param(np.ma.zeros((2, 2, 4), dtype=np.uint8), id="subclass"),
+            pytest.param(
+                np.lib.stride_tricks.as_strided(
+                    np.zeros(16, dtype=np.uint8), (2, 2, 4), (2, 4, 1)
+                ),
+                id="shared-memory",
+            ),
+        ],
+    )
+    def test_other_scenes_are_still_blended(self, scene: Any) -> None:
+        """Scenes a plain copy could change differently keep the composite."""
+        overlay = np.full((2, 2, 4), 255, dtype=np.uint8)
+        calls = []
+
+        def record(scene: Any, overlay: Any, alpha: Any) -> Any:
+            calls.append(scene.shape)
+            return np.zeros(scene.shape, dtype=np.uint8)
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("supervision.image.ops._composite_over_bgra", record)
+            _overlay_image(scene, overlay, (0, 0))
+
+        assert calls == [(2, 2, 4)]
