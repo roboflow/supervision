@@ -4743,6 +4743,15 @@ def _draw_degenerate_polygon(
         full_mask: Boolean `(height, width)` mask to update.
         polygon: Integer vertices with fewer than `MIN_POLYGON_POINT_COUNT` rows, or
             an array that is not `(N, 2)`.
+
+    Example:
+        ```pycon
+        >>> mask = np.zeros((4, 4), dtype=bool)
+        >>> _draw_degenerate_polygon(mask, np.array([[1, 2]], dtype=np.int32))
+        >>> np.argwhere(mask).tolist()
+        [[2, 1]]
+
+        ```
     """
     from supervision import _cv2 as cv2
 

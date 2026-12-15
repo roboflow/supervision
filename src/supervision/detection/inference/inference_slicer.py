@@ -758,6 +758,18 @@ class InferenceSlicer:
 
         Args:
             unit: What the remaining work is split into, `"slices"` or `"batches"`.
+
+        Example:
+            ```pycon
+            >>> slicer = InferenceSlicer(callback=lambda image: Detections.empty())
+            >>> with warnings.catch_warnings(record=True) as caught:
+            ...     warnings.simplefilter("always")
+            ...     slicer._warn_obb_thread_workers("slices")
+            ...     slicer._warn_obb_thread_workers("slices")
+            >>> len(caught)
+            1
+
+            ```
         """
         with self._obb_thread_workers_lock:
             # Warn once per slicer; the lock makes the flag check-and-set atomic.
@@ -784,6 +796,19 @@ class InferenceSlicer:
         Args:
             detections: Callback output in slice coordinates.
             offset: Slice coordinates `(x_min, y_min, x_max, y_max)`.
+
+        Example:
+            ```pycon
+            >>> slicer = InferenceSlicer(callback=lambda image: Detections.empty())
+            >>> wide = Detections(xyxy=np.array([[0.0, 0.0, 900.0, 10.0]]))
+            >>> with warnings.catch_warnings(record=True) as caught:
+            ...     warnings.simplefilter("always")
+            ...     slicer._warn_if_out_of_slice(wide, np.array([0, 0, 640, 640]))
+            ...     slicer._warn_if_out_of_slice(wide, np.array([0, 0, 640, 640]))
+            >>> len(caught)
+            1
+
+            ```
         """
         with self._out_of_slice_bounds_lock:
             # Re-check under the lock to ensure correctness with multiple threads.

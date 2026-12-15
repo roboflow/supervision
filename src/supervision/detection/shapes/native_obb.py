@@ -87,6 +87,24 @@ def _is_mapping_rows(
     """Return whether `rows` is a list or tuple whose every item is a mapping.
 
     The type check runs first, so the row scan never iterates another type.
+
+    Args:
+        rows: The `predictions` value of a native OBB response, of any type.
+
+    Returns:
+        True for a list or tuple of mappings, including an empty one; False for
+        any other container or for a sequence holding a non-mapping item.
+
+    Example:
+        ```pycon
+        >>> _is_mapping_rows([{"x": 1.0}, {"x": 2.0}])
+        True
+        >>> _is_mapping_rows([{"x": 1.0}, 2.0])
+        False
+        >>> _is_mapping_rows({"x": 1.0})
+        False
+
+        ```
     """
     return isinstance(rows, (list, tuple)) and all(
         isinstance(row, Mapping) for row in rows

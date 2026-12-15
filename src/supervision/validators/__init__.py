@@ -78,7 +78,28 @@ def _validate_mask(mask: Any, n: int) -> None:
 
 
 def _validate_detection_vector(name: str, value: Any, n: int) -> None:
-    """Validate an optional per-detection field: 1D array with shape ``(n,)``."""
+    """Validate an optional per-detection field: 1D array with shape ``(n,)``.
+
+    Args:
+        name: Field name used in the error message, such as ``"class_id"``.
+        value: The field value; ``None`` means the field is omitted.
+        n: Number of detections.
+
+    Raises:
+        ValueError: If ``value`` is not ``None`` and not a ``np.ndarray`` of
+            shape ``(n,)``.
+
+    Example:
+        ```pycon
+        >>> _validate_detection_vector("class_id", np.array([0, 1]), 2)
+        >>> _validate_detection_vector("class_id", None, 2)
+        >>> _validate_detection_vector("class_id", np.array([0]), 2)
+        Traceback (most recent call last):
+        ...
+        ValueError: class_id must be a 1D np.ndarray with shape (2,), but got shape (1,)
+
+        ```
+    """
     # Optional; when given, a 1D array with one entry per detection.
     is_valid = (
         # Omitted, which is allowed.
