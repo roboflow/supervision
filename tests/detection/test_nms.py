@@ -17,6 +17,7 @@ from supervision.detection.core import (
 )
 from supervision.detection.overlap import nms
 from supervision.detection.overlap.iou import OverlapMetric, OverlapOn
+from supervision.detection.shapes import compact_mask
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.utils.internal import SupervisionWarnings
 from tests.detection.helpers import _make_obb_detections, _rotated_rect
@@ -688,6 +689,199 @@ class TestMergeBoxRows:
         np.testing.assert_array_equal(result.confidence, scores[:1])
 
 
+def _mask_scene(kind: str, seed: int) -> tuple[Detections, npt.NDArray[np.bool_]]:
+    """Build random detections with repeated masks of the given kind.
+
+    Args:
+        kind: `compact`, `bool` or `uint8`.
+        seed: Seed of the scene.
+
+    Returns:
+        The detections and their masks as a dense boolean stack.
+    """
+    rng = np.random.default_rng(seed)
+    count, size = int(rng.integers(3, 9)), 16
+    dense = np.zeros((count, size, size), dtype=bool)
+    boxes = np.zeros((count, 4), dtype=np.float32)
+    for index in range(count):
+        if index and rng.random() < 0.6:
+            # A copy of an earlier row, at times moved by one pixel.
+            source = int(rng.integers(index))
+            dense[index] = np.roll(dense[source], int(rng.integers(0, 2)), axis=1)
+            boxes[index] = boxes[source]
+            continue
+        left, top = (int(value) for value in rng.integers(0, size - 4, size=2))
+        width, height = (int(value) for value in rng.integers(1, 5, size=2))
+        dense[index, top : top + height, left : left + width] = True
+        boxes[index] = [left, top, left + width, top + height]
+    mask: npt.NDArray[Any] | CompactMask
+    if kind == "compact":
+        crops, offsets = [], []
+        for layer in dense:
+            rows, columns = np.nonzero(layer)
+            crops.append(
+                layer[rows.min() : rows.max() + 1, columns.min() : columns.max() + 1]
+            )
+            offsets.append([columns.min(), rows.min()])
+        mask = CompactMask.from_crops(crops, np.array(offsets), (size, size))
+    else:
+        mask = dense.astype(np.uint8) if kind == "uint8" else dense.copy()
+    detections = Detections(
+        xyxy=boxes,
+        mask=mask,
+        confidence=np.round(rng.random(count), 1).astype(np.float32),
+        class_id=rng.integers(0, 2, size=count),
+        tracker_id=np.arange(count),
+        data={"name": [f"n{index}" for index in range(count)]},
+    )
+    return detections, dense
+
+
+def _stored(values: npt.NDArray[Any] | list[Any] | None) -> Any:
+    """Return an array as its dtype name and values, and anything else as it is."""
+    if isinstance(values, np.ndarray):
+        return str(values.dtype), values.tolist()
+    return values
+
+
+def _snapshot(detections: Detections) -> dict[str, Any]:
+    """Return every field of the detections as plain values that compare exactly.
+
+    Arrays keep their dtype, and compact masks are given as stored: run lengths, crop
+    shapes and offsets.
+    """
+    mask = detections.mask
+    if isinstance(mask, CompactMask):
+        stored_mask: Any = (
+            [_stored(rle) for rle in mask._rles],
+            _stored(mask._crop_shapes),
+            _stored(mask._offsets),
+            mask.image_shape,
+        )
+    else:
+        stored_mask = _stored(mask)
+    return {
+        "xyxy": _stored(detections.xyxy),
+        "mask": (type(mask).__name__, stored_mask),
+        "confidence": _stored(detections.confidence),
+        "class_id": _stored(detections.class_id),
+        "tracker_id": _stored(detections.tracker_id),
+        "data": {key: _stored(value) for key, value in detections.data.items()},
+        "metadata": detections.metadata,
+    }
+
+
+class TestMergeMaskRows:
+    """Merge groups with masks are assembled in rows, with the same result."""
+
+    @pytest.mark.parametrize(
+        ("kind", "row_calls"),
+        [
+            pytest.param("compact", 1, id="compact"),
+            pytest.param("bool", 1, id="dense-bool"),
+            pytest.param("uint8", 0, id="dense-uint8"),
+        ],
+    )
+    @pytest.mark.parametrize("seed", range(12))
+    @pytest.mark.parametrize("overlap_on", [OverlapOn.MASK, OverlapOn.BOX])
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_rows_match_group_by_group_merge(
+        self, kind: str, row_calls: int, seed: int, overlap_on: OverlapOn
+    ) -> None:
+        """The row assembler returns what merging one group at a time returns."""
+        detections, _ = _mask_scene(kind, seed)
+        with patch.object(core, "_has_row_mergeable_mask", return_value=False):
+            expected = detections.with_nmm(threshold=0.3, overlap_on=overlap_on)
+
+        with patch.object(core, "_merge_box_rows", wraps=core._merge_box_rows) as rows:
+            result = detections.with_nmm(threshold=0.3, overlap_on=overlap_on)
+
+        assert rows.call_count == row_calls
+        assert _snapshot(result) == _snapshot(expected)
+
+    @pytest.mark.parametrize("kind", ["compact", "bool"])
+    def test_merged_rows_hold_the_union_of_their_group(self, kind: str) -> None:
+        """Each merged row holds every pixel of its group and nothing else."""
+        detections, dense = _mask_scene(kind, seed=3)
+        groups = [[0, 2], [1], [3, 4, 5]]
+
+        result = core._merge_box_rows(detections, groups)
+
+        assert result.mask is not None
+        merged = np.stack([result.mask[row] for row in range(len(groups))])
+        expected = np.stack([dense[group].any(axis=0) for group in groups])
+        np.testing.assert_array_equal(merged, expected)
+
+    def test_compact_inputs_stay_unchanged_and_unshared(self) -> None:
+        """Unions of compact masks go to the result only, also for read-only runs."""
+        detections, dense = _mask_scene("compact", seed=3)
+        assert isinstance(detections.mask, CompactMask)
+        for rle in detections.mask._rles:
+            rle.flags.writeable = False
+
+        result = detections.with_nmm(threshold=0.3)
+
+        assert 0 < len(result) < len(detections)
+        assert isinstance(result.mask, CompactMask)
+        np.testing.assert_array_equal(detections.mask.to_dense(), dense)
+        assert not any(
+            np.shares_memory(result_rle, rle)
+            for result_rle in result.mask._rles
+            for rle in detections.mask._rles
+        )
+
+    def test_boolean_inputs_stay_unchanged_and_unshared(self) -> None:
+        """Unions of boolean masks go to the result only, also for a read-only array."""
+        detections, dense = _mask_scene("bool", seed=3)
+        assert isinstance(detections.mask, np.ndarray)
+        detections.mask.flags.writeable = False
+
+        result = detections.with_nmm(threshold=0.3)
+
+        assert 0 < len(result) < len(detections)
+        assert isinstance(result.mask, np.ndarray)
+        np.testing.assert_array_equal(detections.mask, dense)
+        assert not np.shares_memory(result.mask, detections.mask)
+
+    def test_fragmented_group_settles_its_union_on_the_first_member(self) -> None:
+        """Choosing how to union a merged row reads one fragmented mask, not all."""
+        dense = np.zeros((3, 48, 48), dtype=bool)
+        dense[:, 4:44, 4:44] = np.indices((40, 40)).sum(axis=0) % 2 == 0
+        boxes = np.tile([4.0, 4.0, 43.0, 43.0], (3, 1))
+        detections = Detections(
+            xyxy=boxes,
+            confidence=np.array([0.9, 0.8, 0.7]),
+            class_id=np.zeros(3, dtype=int),
+            mask=CompactMask.from_dense(dense, boxes, (48, 48)),
+        )
+
+        with patch.object(
+            compact_mask,
+            "_foreground_column_spans",
+            wraps=compact_mask._foreground_column_spans,
+        ) as spans:
+            result = core._merge_box_rows(detections, [[0, 1, 2]])
+
+        assert spans.call_count == 1
+        assert isinstance(result.mask, CompactMask)
+        np.testing.assert_array_equal(result.mask.to_dense(), dense[:1])
+
+    def test_compact_offsets_of_other_dtype_use_group_merge(self) -> None:
+        """Crop geometry that is not int32 keeps the group-by-group route."""
+        detections, _ = _mask_scene("compact", seed=3)
+        assert isinstance(detections.mask, CompactMask)
+        detections.mask._offsets = detections.mask._offsets.astype(np.int64)
+
+        with patch.object(core, "_merge_box_rows", wraps=core._merge_box_rows) as rows:
+            result = detections.with_nmm(threshold=0.3)
+
+        assert rows.call_count == 0
+        assert isinstance(result.mask, CompactMask)
+        assert len(result) < len(detections)
+
+
 class TestDetectionsWithNMM:
     """NMM-specific behaviour tests for `Detections.with_nmm`."""
 
@@ -726,12 +920,20 @@ class TestDetectionsWithNMM:
         np.testing.assert_array_equal(result.xyxy, boxes)
 
     @pytest.mark.parametrize(
-        ("has_mask", "row_calls"),
-        [pytest.param(False, 1, id="boxes"), pytest.param(True, 0, id="masks")],
+        ("masks", "row_calls"),
+        [
+            pytest.param(None, 1, id="boxes"),
+            pytest.param(np.ones((2, 4, 4), dtype=bool), 1, id="bool-masks"),
+            pytest.param(np.ones((2, 4, 4), dtype=np.uint8), 0, id="uint8-masks"),
+        ],
     )
-    def test_row_assembly_dispatch(self, has_mask: bool, row_calls: int) -> None:
-        """Use the row assembler only for eligible box groups."""
-        masks = np.ones((2, 4, 4), dtype=bool) if has_mask else None
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_row_assembly_dispatch(
+        self, masks: npt.NDArray[Any] | None, row_calls: int
+    ) -> None:
+        """Use the row assembler for box groups, with boolean masks or none."""
         detections = Detections(
             xyxy=np.array([[0.0, 0.0, 3.0, 3.0], [0.0, 0.0, 3.0, 3.0]]),
             confidence=np.array([0.9, 0.8]),
@@ -743,7 +945,7 @@ class TestDetectionsWithNMM:
 
         assert rows.call_count == row_calls
         assert len(result) == 1
-        assert (result.mask is not None) == has_mask
+        assert (result.mask is None) == (masks is None)
 
     @pytest.mark.parametrize(
         "offset",
