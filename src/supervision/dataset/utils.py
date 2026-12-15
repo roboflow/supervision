@@ -71,8 +71,7 @@ def _validate_flip_idx(flip_idx: object, keypoint_count: int) -> list[int]:
     values = flip_idx.tolist() if isinstance(flip_idx, np.ndarray) else flip_idx
     # bool subclasses int, so `[True, False]` would otherwise pass as `[1, 0]`;
     # np.bool_ and floats such as `1.0` fail the integer check on their own.
-    # Valid only for a list or tuple of `keypoint_count` integers that together
-    # name every keypoint index exactly once.
+    # Valid: a list or tuple of `keypoint_count` integers naming each index once.
     if (
         # A list or tuple, so the length and the elements can be read safely.
         isinstance(values, (list, tuple))
@@ -171,8 +170,7 @@ def _is_segment_inside_mask(
     high_x = np.floor(xs + (0.5 + 1e-6)).astype(np.intp)
     high_y = np.floor(ys + (0.5 + 1e-6)).astype(np.intp)
     height, width = mask.shape
-    # A sample outside the mask means the segment leaves the foreground, and the
-    # lookups below would wrap on a negative index or raise past the edge.
+    # A sample outside the mask leaves the foreground; lookups would wrap or raise.
     if (
         # Either side of a sample falls off the left or right edge.
         (low_x < 0).any()
@@ -184,8 +182,7 @@ def _is_segment_inside_mask(
         return False
     # True when every pixel cell each sample touches is foreground.
     return bool(
-        # The four cells around a sample (low or high in x and in y): a sample on
-        # a cell border touches all four, one inside a cell touches just one.
+        # The four cells around a sample: all four on a cell border, one inside.
         mask[low_y, low_x].all()
         and mask[low_y, high_x].all()
         and mask[high_y, high_x].all()
@@ -773,11 +770,9 @@ def _check_image_destinations(
             # ERROR_INVALID_NAME on Windows instead of NotADirectoryError.
             # The target cannot be reached, which for a link means it dangles.
             missing_target = (
-                # The portable errors: the target or one of its parents is missing,
-                # or a parent is a file.
+                # Portable errors: target or a parent missing, or a parent is a file.
                 isinstance(error, (FileNotFoundError, NotADirectoryError))
-                # The Windows spelling described above; `winerror` exists only on
-                # Windows, hence the `getattr` default.
+                # Windows spelling above; `winerror` exists only there, hence `getattr`.
                 or getattr(error, "winerror", None) == 123
             )
             if missing_target and target.is_symlink():

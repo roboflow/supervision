@@ -185,8 +185,7 @@ def _detections_to_union_mask(
                     y = offset_y
                     for index, length in enumerate(runs):
                         end = y + length
-                        # Foreground run (runs alternate, background first) that
-                        # overlaps the canvas rows; paint only its visible part.
+                        # Odd runs are foreground; paint those overlapping the canvas.
                         if index % 2 and end > 0 and y < height:
                             canvas[max(y, 0) : min(end, height), x] = True
                         y = end

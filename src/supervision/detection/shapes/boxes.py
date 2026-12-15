@@ -37,8 +37,7 @@ def _widen_integer_coordinates(
     scalars_fit = all(
         -_INT64_HALF_LIMIT <= scalar <= _INT64_HALF_LIMIT for scalar in scalars
     )
-    # Take the int64 path only when the extra scalars and every coordinate sit
-    # within half the int64 range, so one exact sum or difference cannot overflow.
+    # Use int64 only within half its range, so one sum or difference cannot overflow.
     if scalars_fit and np.all(
         # Unsigned values cannot be negative, so only the upper bound needs a check.
         values <= _INT64_HALF_LIMIT
@@ -326,8 +325,7 @@ def _add_integer_offset(
     """
     coordinates = np.asarray(coordinates)
     offset = np.asarray(offset)
-    # Non-integer input takes plain NumPy addition; only integer pairs need the
-    # wraparound-safe path below.
+    # Non-integer input adds plainly; integer pairs need the wraparound-safe path.
     if not (
         # Both inputs are integer-typed.
         np.issubdtype(coordinates.dtype, np.integer)
@@ -336,9 +334,7 @@ def _add_integer_offset(
         return coordinates + offset
 
     limits = np.iinfo(np.int64)
-    # Convertible to int64 without changing values: a signed dtype always is, and an
-    # unsigned one only if no value exceeds the int64 maximum. The dtype check runs
-    # first, so the array scan happens only for unsigned input.
+    # Fits int64: a signed dtype, else unsigned with no value above the int64 max.
     coordinates_fit_int64 = np.issubdtype(
         coordinates.dtype, np.signedinteger
     ) or np.all(coordinates <= limits.max)
@@ -836,8 +832,7 @@ def scale_boxes(
             # Scaling the half-span still gives the right corner or infinity there.
             for corners, sign in ((new_lower, -1), (new_upper, 1)):
                 unresolved = ~np.isfinite(corners)
-                # Some corners came out infinite or NaN; redo only those via the
-                # half-span.
+                # Corners that came out infinite or NaN are redone via the half-span.
                 if np.any(unresolved):
                     half_spans = (second - first)[unresolved] * factor
                     corners[unresolved] = (first + second)[unresolved] + (

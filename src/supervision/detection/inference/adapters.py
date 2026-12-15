@@ -576,8 +576,7 @@ def process_roboflow_result(
                 compact_mask = _resolved_mask
             elif _resolved_mask is not None:
                 mask = _resolved_mask
-                # Compact output was requested but the resolver returned a dense mask,
-                # because the grid exceeds the run-space ceiling; compact it full-frame.
+                # Dense mask past the run-space ceiling; compact it full-frame.
                 if compact_masks:
                     compact_mask = CompactMask.from_dense(
                         masks=mask[np.newaxis, ...],
@@ -640,8 +639,7 @@ def process_roboflow_result(
                 mask = polygon_to_mask(
                     polygon, resolution_wh=(image_width, image_height)
                 ).astype(bool)
-                # Compact output was requested but the vertices lie outside the int32
-                # range, so the compact path above was skipped; compact the dense mask.
+                # Vertices beyond int32 skipped the compact path; compact the mask.
                 if compact_masks:
                     # Derive the crop from the rasterized pixels.
                     compact_mask = CompactMask._from_dense_tight(
@@ -832,14 +830,12 @@ def decode_semantic_label_map(
                     # sample values, which are the class IDs; indexed-color PNGs
                     # already return their palette indices.
                     bit_depth, color_type = png_bytes[24:26]
-                    # Grayscale PNGs only; indexed-color PNGs already return their
-                    # palette indices.
+                    # Grayscale only; indexed PNGs already return palette indices.
                     if color_type == 0:
                         # One-bit grayscale arrives as bool; keep the 0/1 values.
                         if bit_depth == 1:
                             array = array.astype(np.uint8)
-                        # Two- and four-bit grayscale arrives scaled to 8 bits; shift
-                        # the intensities back down to the stored sample values.
+                        # 2- and 4-bit grayscale arrives scaled to 8 bits; shift back.
                         elif bit_depth in (2, 4):
                             array = array >> (8 - bit_depth)
         except (OSError, SyntaxError) as error:

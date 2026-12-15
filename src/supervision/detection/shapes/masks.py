@@ -721,8 +721,7 @@ def _masks_to_roi(
                 # No true pixel in the rows above or below the box region.
                 and not union[:y1].any()
                 and not union[y2:].any()
-                # No true pixel left or right of it within its rows, so none lies
-                # outside the box region and the box bounds are the exact ROI.
+                # Nothing true left or right of the box: its bounds are the exact ROI.
                 and not union[y1:y2, :x1].any()
                 and not union[y1:y2, x2:].any()
             ):

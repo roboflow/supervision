@@ -174,22 +174,19 @@ def _polygon_region(
     int32_range = np.iinfo(np.int32)
     # Any doubt about the vertices means no region, so the caller uses the whole scene.
     if (
-        # No vertices, or a last axis that is not an (x, y) pair. The empty check
-        # also keeps `min()` and `max()` below from raising on an empty array.
+        # Empty or not (x, y) pairs; empty would make `min()`/`max()` raise below.
         points.size == 0
         or points.shape[-1] != 2
         # Vertices that are not native integers leave the region uncertain.
         or points.dtype.kind not in "iu"
         or not points.dtype.isnative
-        # Coordinates outside int32, which OpenCV narrows or rejects. These scan
-        # the whole array, so they come after the cheap checks.
+        # Outside int32 (OpenCV narrows or rejects it); full scans, so they go last.
         or points.min() < int32_range.min
         or points.max() > int32_range.max
     ):
         return None
     points = points.reshape(-1, 2)
-    # Only the extremes matter, and converting every vertex to Python would cost more
-    # than the region copy saves for a dense polygon.
+    # Only the extremes matter; per-vertex Python work costs more than the copy saves.
     x_min, y_min = points.min(axis=0)
     x_max, y_max = points.max(axis=0)
     return _touched_region((int(x_min), int(x_max)), (int(y_min), int(y_max)), margin)
@@ -239,16 +236,13 @@ def _blends_in_place_with_strided_rows(scene: npt.NDArray[np.uint8]) -> bool:
     OpenCV draws directly into crops and row steps, but its blend rounds a few pixels of
     such rows differently from a contiguous copy, so they keep the whole-scene blend.
     """
-    # True when OpenCV would blend straight into a strided scene, which rounds a few
-    # pixels differently from a contiguous copy.
+    # True when OpenCV blends into a strided scene in place, which rounds differently.
     return (
-        # The rounding difference comes from OpenCV's blend, so it matters only on
-        # that backend.
+        # The rounding comes from OpenCV's blend, so only that backend matters.
         cv2.BACKEND_NAME == "opencv"
         # Contiguous scenes have no strided rows to round differently.
         and not scene.flags.c_contiguous
-        # OpenCV can draw into this crop or row step without copying it, which is
-        # what makes it blend in place.
+        # OpenCV can draw into this crop or row step without a copy (in-place blend).
         and _opencv_can_draw_into(scene)
     )
 
@@ -270,27 +264,21 @@ def _blend_filled_region(
     may_overlap = isinstance(scene, np.ndarray) and _pixels_may_overlap(scene)
     if may_overlap and cv2.BACKEND_NAME == "opencv" and scene.flags.writeable:
         _reject_overlapping_pixels(scene)
-    # Whole-scene blend or region blend: any operand that holds below keeps the
-    # whole-scene blend, and only a scene that passes all of them blends by region.
+    # Any operand that holds keeps the whole-scene blend; else blend by region.
     if (
-        # Pixels that may share memory, as in broadcast views, are not blended by
-        # region.
+        # Pixels that may share memory, as in broadcast views, are not region-blended.
         may_overlap
-        # Only plain uint8 arrays: subclasses such as masked arrays keep their mask
-        # and other dtypes round as before. `type(...) is` comes first so that the
-        # dtype and ndim reads below only see real NumPy arrays.
+        # Plain uint8 arrays only; `type(...) is` goes first to guard the reads below.
         or type(scene) is not np.ndarray
         or scene.dtype != np.uint8
         or scene.ndim not in (2, 3)
         # Read-only inputs fail as before.
         or not scene.flags.writeable
-        # From half the scene up, the region blend's two region-sized copies exceed
-        # the whole-scene blend's single copy.
+        # From half the scene up, two region copies exceed the one whole-scene copy.
         or _covers_half_of_scene(scene, region)
         # Opacity outside [0, 1] changes pixels outside the shape too.
         or not 0 <= opacity <= 1
-        # OpenCV blends crops in place and rounds their rows slightly differently
-        # from a copy.
+        # OpenCV blends crops in place and rounds their rows differently from a copy.
         or _blends_in_place_with_strided_rows(scene)
     ):
         # Keep the whole-scene blend for array subclasses, other dtypes and ranks,
@@ -458,11 +446,9 @@ def _draw_shapes(
     try:
         for extent, draw in shapes():
             regions = None if extent is None else _shape_regions(*extent)
-            # Regions are unusable when a shape's box is unknown (for example NaN
-            # coordinates) or has a corner too far out to draw in regions.
+            # No regions if the box is unknown (NaN) or a corner is too far out.
             if regions is None or any(
-                # A corner beyond `_MAX_DRAWING_COORDINATE`, which bounds OpenCV
-                # `fillPoly` work and keeps coordinates inside int32.
+                # A corner beyond `_MAX_DRAWING_COORDINATE`, which bounds drawing.
                 abs(value) > _MAX_DRAWING_COORDINATE
                 for region in regions
                 for value in region

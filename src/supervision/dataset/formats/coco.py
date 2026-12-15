@@ -678,11 +678,9 @@ def detections_to_coco_annotations(
             if "iscrowd" in data:
                 iscrowd = int(np.asarray(data["iscrowd"]).item())
             else:
-                # No explicit flag: a mask that is not one solid region is stored as
-                # RLE (crowd) and a simple one as polygons.
+                # Unset: complex masks go to RLE (crowd), simple ones to polygons.
                 iscrowd = int(
-                    # Not a simple single-region mask: it has holes, or several
-                    # disconnected pieces.
+                    # Not one solid region: it has holes or several pieces.
                     contains_holes(mask=mask_bool)
                     or contains_multiple_segments(mask=mask_bool)
                 )
@@ -712,17 +710,14 @@ def detections_to_coco_annotations(
                 if polygons:
                     # Export ALL polygons so disjoint mask components are preserved.
                     segmentation = [list(p.flatten()) for p in polygons]
-                # Case: no polygon survived, and the mask itself traces none, so it
-                # is written as RLE instead of losing its segmentation.
+                # Case: no polygon survived; write RLE so the segmentation is kept.
                 elif (
-                    # The caller left `iscrowd` to the automatic choice; an explicit
-                    # value, even 0, is kept as given.
+                    # `iscrowd` left automatic; an explicit value, even 0, is kept.
                     "iscrowd" not in data
                     # Not an empty mask, which legitimately yields no polygon.
                     and mask_bool.any()
-                    # Unfiltered tracing finds nothing either, so the approximation
-                    # settings are not what removed the polygons. Last because it
-                    # traces the whole mask again.
+                    # Raw tracing finds none either: approximation did not remove them.
+                    # Last because it retraces the whole mask.
                     and not mask_to_polygons(mask=mask_bool)
                 ):
                     # Pixels in one row or column, such as a straight thin line,
@@ -752,9 +747,8 @@ def detections_to_coco_annotations(
                 if isinstance(raw_seg, dict):
                     # RLE format — pass through unchanged
                     segmentation = raw_seg
-                # Case: the stored list is one polygon of bare coordinates instead of
-                # a list of polygons. The outer check made it non-empty, so
-                # `raw_seg[0]` exists.
+                # Case: one polygon of bare coordinates, not a list of polygons.
+                # The outer check made it non-empty, so `raw_seg[0]` exists.
                 elif (
                     # A plain list; any other container takes the generic copy below.
                     isinstance(raw_seg, list)
@@ -1026,8 +1020,7 @@ def _load_coco_annotations(
                 f"{image_name!r}. Each image must appear at most once."
             )
 
-        # Decode masks for this image when the caller forces them or any of its
-        # annotations carries a segmentation, so box-only images stay box-only.
+        # Decode masks when forced or an annotation has a segmentation; else boxes only.
         with_masks = (
             # Forced for every image, so the per-annotation scan is skipped.
             force_masks

@@ -81,9 +81,7 @@ def _copy_make_border(
             # A multichannel uint8 image, the BGR frame case the comment above names.
             image.ndim == 3
             and image.dtype == np.uint8
-            # Every channel gets the same value, so one scalar stands for the whole
-            # triplet; `fill.size` comes first so `fill[0]` exists (a zero-channel
-            # image has an empty fill).
+            # All channels equal, so a scalar fits; `fill.size` guards `fill[0]`.
             and fill.size
             and np.all(fill == fill[0])
         ):
@@ -202,15 +200,11 @@ def _can_stream_blend(
     if not dst.flags.c_contiguous:
         return False
     address = dst.__array_interface__["data"][0]
-    # Streaming is safe when each source is either unrelated to `dst` or is `dst`
-    # itself, so no strip write can change a row a later strip still has to read.
+    # Each source is unrelated to `dst` or is `dst`, so no write alters unread rows.
     return all(
-        # The two buffers cannot overlap at all, so writing `dst` never touches
-        # what this source still holds.
+        # The buffers cannot overlap, so writing `dst` never touches this source.
         not np.may_share_memory(src, dst)
-        # The source is `dst`'s own buffer, element for element (same start, dtype
-        # and contiguous layout), so each strip is read before the same rows are
-        # overwritten.
+        # Same buffer as `dst` (start, dtype, layout), so each strip is read first.
         or (
             src.flags.c_contiguous
             and src.dtype == dst.dtype
@@ -238,22 +232,18 @@ def _add_weighted(
     if src1.shape != src2.shape:
         raise ValueError("addWeighted inputs must have equal shapes")
 
-    # Lookup-table path: large uint8 pairs are blended through a 256x256 table built
-    # once per weight tuple. Anything else takes the float32 or float64 branches
-    # below.
+    # Lookup-table path for large uint8 pairs; anything else takes the float branches.
     if (
         # A large input, since smaller ones skip the 65,536-entry table.
         src1.size >= _UINT8_LUT_SIZE
         # Both inputs are uint8, the only pairs the table is indexed by.
         and src1.dtype == np.uint8
         and src2.dtype == np.uint8
-        # No destination, or one with the inputs' shape, because the strip writes
-        # below fill `dst` row by row.
+        # No destination, or one shaped like the inputs: strips fill `dst` by row.
         and (dst is None or dst.shape == src1.shape)
         # The full table evaluates pairs absent from the inputs, including zeros.
         and np.geterr()["under"] == "ignore"
-        # Every weight is finite and small enough to leave float32 headroom for
-        # rounding both products and their sum, for any uint8 pair.
+        # Finite weights small enough to leave float32 rounding headroom for any pair.
         and all(
             math.isfinite(weight) and abs(weight) <= _UINT8_LUT_MAX_WEIGHT
             for weight in (alpha, beta, gamma)
@@ -270,9 +260,7 @@ def _add_weighted(
         strip = _ADD_WEIGHTED_STRIP_ROWS
         if plain and src1.ndim >= 2:
             strip = max(1, min(strip, (1 << 16) // src1[0].size))
-        # Special case: an even average (weights 0.5, 0.5, 0) of exact ndarrays that
-        # returns a new array is computed with integer arithmetic in row strips,
-        # without the table.
+        # Special case: a 0.5/0.5 ndarray average into a new array, in integer strips.
         if plain and weights == (0.5, 0.5, 0.0) and dst is None and src1.ndim >= 2:
             # Half-integer ties round to the even neighbor. Increment the sum
             # before halving when the low bit of its integer half is set.
@@ -285,21 +273,18 @@ def _add_weighted(
                 averaged[rows] = total
             return averaged
         lut = _uint8_add_weighted_lut(*weights)
-        # Stream the blend in row strips, so the temporaries stay small; otherwise
-        # the whole frame is looked up at once below.
+        # Stream in row strips to keep temporaries small; else look up the whole frame.
         if (
             # Tall enough to cut into more than one strip of rows.
             src1.ndim >= 2
             and src1.shape[0] > _ADD_WEIGHTED_STRIP_ROWS
-            # A fresh output, or a destination the strip writes cannot corrupt: no
-            # strip may overwrite rows of an input that a later strip still reads.
+            # A fresh output, or a `dst` no strip write can corrupt for later strips.
             and (dst is None or _can_stream_blend(src1, src2, dst))
         ):
             target = dst if dst is not None else np.empty(src1.shape, dtype=np.uint8)
             for start in range(0, src1.shape[0], strip):
                 stop = min(start + strip, src1.shape[0])
-                # Case: an array subclass is looked up with two-dimensional indexing
-                # instead of the packed 16-bit index used for exact ndarrays.
+                # Case: an ndarray subclass uses 2-D indexing, not the packed index.
                 if not plain:
                     target[start:stop] = lut[src1[start:stop], src2[start:stop]]
                     continue
@@ -430,19 +415,15 @@ def _resize(
         # throughout the image. Keep the general path where float32 no longer
         # represents every half-integer, or user factors determine the grid.
         if (
-            # The output size came from `dsize`, not from user scale factors, which
-            # would determine the sampling grid themselves.
+            # From `dsize`, not from scale factors that would set the sampling grid.
             not scale_from_factors
-            # An exact ndarray and plain Python int sizes, so the integer-grid
-            # sampling sees a real buffer and exact integer products below.
+            # Exact ndarray and plain `int` sizes: a real buffer, exact products.
             and type(src) is np.ndarray
             and type(width) is int
             and type(height) is int
             # float32 still represents every half-integer pixel center.
             and max(source_height, source_width) <= 2**23
-            # A whole-number reduction by the same factor on both axes, at least 2,
-            # that divides both source sizes exactly, so every output pixel sees the
-            # same phase of its source block.
+            # One whole factor >= 2 on both axes that divides both sizes exactly.
             and scale_x == scale_y
             and scale_x >= 2
             and scale_x == int(scale_x)
@@ -785,8 +766,7 @@ def _opencv_unchanged_mode(image: Any) -> str | None:
     has_transparency = "transparency" in image.info
     if image.mode in {"P", "PA"}:
         return "RGBA" if has_transparency else "RGB"
-    # OpenCV adds an alpha channel for grayscale with alpha, and for an RGB image
-    # whose transparent color it reads as alpha.
+    # OpenCV adds alpha for grayscale with alpha and for RGB with a transparent color.
     if image.mode == "LA" or (image.mode == "RGB" and has_transparency):
         return "RGBA"
     if image.mode == "1":
@@ -1063,9 +1043,7 @@ def _collect_png_payloads(
             payloads.append(memoryview(data)[offset + 8 : end - 4])
             idat_end = end
         elif tag == b"tRNS":
-            # Reject any transparency chunk but the one supported shape: on an RGB
-            # image, a single 6-byte color key (three 16-bit samples) that appears
-            # once and before any pixel data.
+            # Reject any tRNS but one 6-byte RGB color key that precedes pixel data.
             if channels != 3 or length != 6 or transparent is not None or payloads:
                 return None
             transparent = cast(
@@ -1170,15 +1148,13 @@ def _decode_png_16bit_color(data: bytes) -> npt.NDArray[np.uint16] | None:
         return None
     # Unfiltering takes one Python iteration per diagonal. That overhead only
     # dominates long, thin images, and unfiltered rows skip the sweep.
-    # Decline the image, so Pillow decodes it at 8 bits, when unfiltering would
-    # cost too much interpreter time.
+    # Decline, so Pillow decodes at 8 bits, when unfiltering costs too much.
     if (
         # Some row is filtered, since unfiltered rows skip the diagonal sweep.
         np.any(filters)
         # Many diagonals, hence many Python iterations of the sweep.
         and width + height - 1 > _PNG_MAX_UNFILTER_DIAGONALS
-        # A thin image, whose diagonals hold too few pixels to outweigh that
-        # per-iteration overhead.
+        # A thin image, whose diagonals hold too few pixels to outweigh that overhead.
         and min(width, height) < _PNG_MIN_UNFILTER_SIDE
     ):
         return None
@@ -1272,8 +1248,7 @@ def _save_like_opencv(
         # 16-bit samples going into a PNG.
         image_format == "PNG"
         and values.dtype == np.uint16
-        # Color samples with a channel count that has a PNG color type here (RGB or
-        # RGBA); 16-bit grayscale keeps going through Pillow.
+        # RGB or RGBA samples; 16-bit grayscale keeps going through Pillow.
         and values.ndim == 3
         and values.shape[2] in _PNG_COLOR_TYPES
     ):

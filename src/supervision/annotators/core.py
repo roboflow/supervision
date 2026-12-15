@@ -801,8 +801,7 @@ def _halo_regions(
             merged = False
             kept = []
             for (hx1, hy1, hx2, hy2), hit_members in regions:
-                # The grown box and this region overlap on both axes. The boxes are
-                # half-open, so ones that only touch along an edge stay separate.
+                # Overlap on both axes; half-open boxes that only touch stay separate.
                 if x1 < hx2 and hx1 < x2 and y1 < hy2 and hy1 < y2:
                     x1, y1 = min(x1, hx1), min(y1, hy1)
                     x2, y2 = max(x2, hx2), max(y2, hy2)
@@ -827,8 +826,7 @@ def _is_builtin_color(color: Color | ColorPalette) -> bool:
     """
     if type(color) is Color:
         return True
-    # A palette is built in when the palette and every entry are the exact library
-    # types, because custom colors keep the whole frame (see the call site).
+    # Built in: exact library palette and entries; custom colors keep the whole frame.
     # Only an exact list is iterated: a list subclass may support only indexing,
     # which the whole-frame path keeps using.
     return (
@@ -869,19 +867,16 @@ def _plan_halo_regions(
     height, width = image_shape
     whole_frame: list[_HaloRegion] = [((0, 0, width, height), None)]
     masks = detections.mask
-    # Blur the whole frame, skipping region planning, when the masks are missing,
-    # too many, or the wrong size, or when the kernel size is not a positive integer.
+    # Blur the whole frame, skipping planning, when masks or kernel size are unusable.
     # A kernel_size that is not a positive integer reaches the blur as before, which
     # rejects it only after every color was looked up.
     if (
-        # No masks to build regions from, or more than the region loops should scan;
-        # the `None` test comes first because the shape read below needs the masks.
+        # No masks or too many to scan; tested first as the shape read needs masks.
         masks is None
         or len(detections) > _HALO_MAX_REGION_MASKS
         # Masks whose size differs from the image cannot be boxed against it.
         or masks.shape[1:] != (height, width)
-        # An invalid kernel size, left to the blur as described above; the type check
-        # comes first because the comparison needs a number.
+        # Invalid kernel size, left to the blur; the type check guards the comparison.
         or not isinstance(kernel_size, (int, np.integer))
         or kernel_size < 1
     ):
@@ -1228,12 +1223,9 @@ class MaskAnnotator(BaseAnnotator):
                 detection_idx=0,
                 color_lookup=effective_lookup,
             )
-        # NumPy-backend fast path: blend each mask's crop instead of the whole ROI.
-        # The helper returns False without touching the scene when its crops do
-        # not fit, and the general ROI blend below runs instead.
+        # NumPy crop blend; False means scene untouched, so the ROI blend runs instead.
         if (
-            # The crop blend matches the NumPy backend only; with OpenCV the
-            # general ROI blend runs.
+            # Crop blend matches the NumPy backend only; OpenCV takes the ROI blend.
             not cv2._IS_CV2_AVAILABLE
             # A large plain uint8 BGR frame, where skipping the empty ROI pays off.
             and type(scene) is np.ndarray
@@ -1241,11 +1233,9 @@ class MaskAnnotator(BaseAnnotator):
             and scene.shape[2] == 3
             and scene.dtype == np.uint8
             and scene.size >= 256**2
-            # No paint-coverage recording is active, because the crop blend does
-            # not record which pixels it changed.
+            # No coverage recording, as the crop blend does not track changed pixels.
             and _annotation_coverage_for(scene) is None
-            # The blend lookup table also evaluates value pairs absent from the
-            # scene; with underflow errors enabled those could raise spuriously.
+            # The table also evaluates absent value pairs; underflow errors would raise.
             and np.geterr()["under"] == "ignore"
             # A plain numeric opacity within the range the lookup table covers.
             and type(self.opacity) in (float, int)
@@ -1805,9 +1795,7 @@ class HaloAnnotator(BaseAnnotator):
         # Regions change when and in which order colors are looked up, so custom
         # colors and lookup arrays, which may depend on that, keep the whole frame.
         lookups = (custom_color_lookup, detections.class_id, detections.tracker_id)
-        # Plan per-mask regions only for built-in colors and for lookups that are
-        # absent or exact `numpy.ndarray`s; anything else keeps the whole frame, as
-        # described above.
+        # Plan regions only for built-in colors and absent or exact-ndarray lookups.
         if _is_builtin_color(self.color) and all(
             lookup is None or type(lookup) is np.ndarray for lookup in lookups
         ):
@@ -3391,8 +3379,7 @@ class BlurAnnotator(BaseAnnotator):
         if (
             # Mask blurring was requested.
             self.use_mask
-            # A fixed size: the dynamic size is derived from a bounding box, which a
-            # mask does not have, so the constructor requires one with `use_mask`.
+            # Fixed size: the dynamic size needs a box, so the constructor requires one.
             and self.kernel_size is not None
             # The detections carry masks; those without are blurred by box as usual.
             and detections.mask is not None
@@ -3659,11 +3646,9 @@ class TraceAnnotator(BaseAnnotator):
         active_lookup = (
             self.color_lookup if custom_color_lookup is None else custom_color_lookup
         )
-        # Only the INDEX strategy depends on row positions, so only it needs the
-        # input rows of the confirmed tracks.
+        # Only INDEX depends on row positions, so only it needs the confirmed rows.
         if (
-            # A lookup strategy, not a custom array, which `==` would compare
-            # element-wise and so could not be used as a condition.
+            # A strategy, not an array, whose element-wise `==` cannot be a condition.
             isinstance(active_lookup, ColorLookup)
             and active_lookup == ColorLookup.INDEX
         ):
@@ -3680,8 +3665,7 @@ class TraceAnnotator(BaseAnnotator):
             confirmed_data: dict[str, npt.NDArray[Any] | list[Any]] = {}
             if ORIENTED_BOX_COORDINATES in detections.data:
                 obb_raw = detections.data[ORIENTED_BOX_COORDINATES]
-                # An array filters by the boolean mask directly; a list needs a
-                # per-item filter.
+                # Arrays take the boolean mask directly; lists need a per-item filter.
                 if isinstance(obb_raw, np.ndarray):
                     confirmed_data[ORIENTED_BOX_COORDINATES] = obb_raw[is_confirmed]
                 else:
@@ -3745,8 +3729,7 @@ class TraceAnnotator(BaseAnnotator):
                             ([True], np.any(np.diff(xy, axis=0) != 0, axis=1))
                         )
                     ]
-                    # A cubic spline needs more than 3 points once repeated positions
-                    # are dropped; fewer keep those points as they are.
+                    # A cubic spline needs 4+ distinct points; fewer stay as they are.
                     if len(unique_xy) > 3:
                         try:
                             x, y = unique_xy[:, 0], unique_xy[:, 1]
@@ -4159,8 +4142,7 @@ class PixelateAnnotator(BaseAnnotator):
         if (
             # Mask pixelation was requested.
             self.use_mask
-            # A fixed size: the dynamic size is derived from a bounding box, which a
-            # mask does not have, so the constructor requires one with `use_mask`.
+            # Fixed size: the dynamic size needs a box, so the constructor requires one.
             and self.pixel_size is not None
             # The detections carry masks; those without are pixelated by box as usual.
             and detections.mask is not None
@@ -5181,8 +5163,7 @@ class ComparisonAnnotator:
         assert not detections_1.is_empty() or not detections_2.is_empty()
         is_obb_1 = ORIENTED_BOX_COORDINATES in detections_1.data
         is_obb_2 = ORIENTED_BOX_COORDINATES in detections_2.data
-        # Draw from oriented boxes when every non-empty set carries them, so an empty
-        # set does not force the plain-box path.
+        # Draw oriented boxes when every non-empty set has them; empty sets don't count.
         return (
             # Both sets carry oriented boxes.
             (is_obb_1 and is_obb_2)
@@ -5197,8 +5178,7 @@ class ComparisonAnnotator:
         assert not detections_1.is_empty() or not detections_2.is_empty()
         is_mask_1 = detections_1.mask is not None
         is_mask_2 = detections_2.mask is not None
-        # Draw from masks when every non-empty set carries them, so an empty set does
-        # not force the box path.
+        # Draw masks when every non-empty set has them; empty sets don't count.
         return (
             # Both sets carry masks.
             (is_mask_1 and is_mask_2)

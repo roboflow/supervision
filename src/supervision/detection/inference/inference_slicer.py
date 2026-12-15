@@ -60,13 +60,11 @@ def _is_windowed_raster(image: object) -> TypeGuard[WindowedRasterDataset]:
     Avoids importing rasterio so it remains an optional dependency. numpy arrays and PIL
     images do not expose this combination of attributes.
     """
-    # Decide whether the image is a windowed raster dataset instead of an in-memory
-    # image, which takes the whole-array crop path.
+    # Windowed raster dataset; in-memory images take the whole-array crop path.
     return (
         # The windowed `read` that fetches one tile without loading the whole image.
         callable(getattr(image, "read", None))
-        # Georeferencing and pixel size: a PIL image has a width and height but no
-        # CRS, and a NumPy array has none of them.
+        # CRS, width and height: a PIL image has no CRS, a NumPy array none of them.
         and hasattr(image, "crs")
         and hasattr(image, "width")
         and hasattr(image, "height")
@@ -645,15 +643,12 @@ class InferenceSlicer:
             for d in detections_list:
                 d.tracker_id = None
 
-        # When every slice is an empty native OBB result, keep them as the metadata
-        # slices so their native marker and class headings reach the merged result.
+        # Empty native OBB slices become metadata slices; headings reach the merge.
         if (
-            # Every slice is empty, and there is at least one, so the `all` below is
-            # not vacuously true on an empty list.
+            # Every slice is empty, and there is one, so `all` is not vacuously true.
             not metadata_slices
             and detections_list
-            # Each empty slice is a native OBB negative, whose metadata the merge
-            # still needs.
+            # Every slice is a native OBB negative; the merge still needs its metadata.
             and all(
                 d.metadata.get(NATIVE_OBB_DATA_FIELD) is True for d in detections_list
             )
@@ -765,8 +760,7 @@ class InferenceSlicer:
             unit: What the remaining work is split into, `"slices"` or `"batches"`.
         """
         with self._obb_thread_workers_lock:
-            # Warn once per slicer; the flag is read and set under the lock so
-            # threads reaching this point together cannot warn twice.
+            # Warn once per slicer; the lock makes the flag check-and-set atomic.
             if not self._obb_thread_workers_warned:
                 self._obb_thread_workers_warned = True
                 warnings.warn(
@@ -801,8 +795,7 @@ class InferenceSlicer:
             y_exceeds = np.any(detections.xyxy[:, [1, 3]] > slice_height)
             x_negative = np.any(detections.xyxy[:, [0, 2]] < 0)
             y_negative = np.any(detections.xyxy[:, [1, 3]] < 0)
-            # Some coordinate lies past the slice's width or height or below zero:
-            # warn once that the callback may not use the slice.
+            # Out-of-slice coordinate: warn once; the callback may not use the slice.
             if x_exceeds or y_exceeds or x_negative or y_negative:
                 self._out_of_slice_bounds_warned = True
                 warnings.warn(
@@ -848,11 +841,9 @@ class InferenceSlicer:
 
         # Compact a dense mask the callback returned, when compact output is requested.
         if (
-            # The flag gates the whole conversion; without it the callback's masks
-            # pass through as returned.
+            # Compact output requested; otherwise masks pass through as returned.
             self.compact_masks
-            # The callback returned a dense NumPy mask; a `CompactMask` is already
-            # compact and a missing mask has nothing to convert.
+            # Only a dense NumPy mask; `CompactMask` is compact, `None` has nothing.
             and isinstance(detections.mask, np.ndarray)
         ):
             slice_w, slice_h = get_image_resolution_wh(image_slice)

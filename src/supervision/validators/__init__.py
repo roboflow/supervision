@@ -79,13 +79,11 @@ def _validate_mask(mask: Any, n: int) -> None:
 
 def _validate_detection_vector(name: str, value: Any, n: int) -> None:
     """Validate an optional per-detection field: 1D array with shape ``(n,)``."""
-    # The field is optional; when given it must be a 1D array with one entry per
-    # detection.
+    # Optional; when given, a 1D array with one entry per detection.
     is_valid = (
         # Omitted, which is allowed.
         value is None
-        # An actual NumPy array, checked first so `.shape` is only read from an
-        # array, and shaped one entry per detection.
+        # A real NumPy array, checked first so `.shape` is only read from an array.
         or (isinstance(value, np.ndarray) and value.shape == (n,))
     )
     if not is_valid:

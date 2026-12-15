@@ -207,6 +207,7 @@ Avoid multi-branch conditional expressions inside function or constructor argume
 - Put a comment directly above the statement that says what the whole condition decides, for example which inputs take the fast path.
 - Inside the parentheses, give each group of operands its own comment on the line above the group. A group is a run of operands that checks one thing, such as "plain NumPy arrays with native byte order". Every nested `and`/`or` group gets its own comment as well. A condition without enclosing parentheses, such as `x = a and any(...)`, may instead explain each group in the comment above the statement.
 - Explain why the group is there: what it rules out, or which later operand relies on it. Do not restate the operands in words.
+- Keep each comment to one line. Shorten a sentence that overflows the line length instead of wrapping it. Use a second line only when one line cannot carry a non-obvious reason, such as an invariant a later operand depends on or the origin of a numeric bound.
 - Before you comment, check whether the condition can be simpler: a named helper predicate, an early return, or an inner `if` for an operand that does real work. Keep the operand order and the short-circuit evaluation. Operands often guard later ones (a type check before `.dtype`, cheap checks before a full-array scan), so never reorder them or move them into local variables that are evaluated before the condition.
 
 ```python

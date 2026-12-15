@@ -489,8 +489,7 @@ def _best_matching_cluster(
     """
     if len(fused_boxes) == 0:
         return -1
-    # Few clusters under IoU: compare in Python floats; anything else takes the
-    # batched NumPy call below, with the same result.
+    # Few clusters under IoU: compare in Python floats; else batched NumPy below.
     if (
         # Only IoU has a Python-float version of the overlap.
         overlap_metric == OverlapMetric.IOU
@@ -807,9 +806,7 @@ def _fuse_single_class_boxes(
     if (
         # Coordinates so large that summing every offset could overflow.
         np.max(np.abs(boxes_float)) > limits.max / (2 * box_count)
-        # Confidence weights: a score near the subnormal range, relative to the
-        # largest, or one that underflowed to zero when its source factor
-        # applied, would drop out of the weighted mean.
+        # Confidence weights: a near-subnormal or zeroed score drops out of the mean.
         or (
             not uniform_boxes
             and (
@@ -1177,26 +1174,19 @@ def _fuse_by_class(
             can_seed=None if can_seed is None else can_seed[in_class],
         )
         joined = local_clusters >= 0
-        # Weight each cluster's score by the sources of its members when source
-        # weights are in play and the class has clusters; otherwise the model-count
-        # rescale below applies.
+        # Weight scores by member sources when in play; else model-count rescale below.
         if (
-            # Source weights are in play for this class. The body indexes
-            # `class_factors` and `class_sources` and iterates `source_weights`, so
-            # none of them may be `None`.
+            # Source weights in play; the body uses all three, so none may be `None`.
             class_factors is not None
             and source_weights is not None
             and class_sources is not None
-            # At least one cluster, because the body takes `class_scores.max()`,
-            # which fails on an empty array.
+            # At least one cluster; `class_scores.max()` below fails on an empty array.
             and len(fused_scores)
         ):
             class_scores = scores[in_class][joined].astype(np.float64)
             contributions = class_scores * (class_factors[joined] / factor_total)
             limits = np.finfo(np.float64)
-            # Switch to exact fractions when the float weighted sum could be wrong:
-            # either a score so large that the rounded terms can overflow the sum, or
-            # a positive score whose weighted term rounds to a subnormal or to zero.
+            # Exact fractions if a score can overflow the sum or a term vanishes.
             if class_scores.max() > limits.max / 2 or np.any(
                 (class_scores > 0) & (contributions <= limits.tiny)
             ):
@@ -1345,8 +1335,7 @@ def _fuse_single_class_oriented_boxes(
     # seed's translated coordinate system so absolute rounding cannot change IoU.
     # Only integer corners can lose exactness in the cast to float64.
     use_local_overlap = np.issubdtype(corners.dtype, np.integer) and (
-        # Any corner at or beyond plus or minus 2**52, where float64 spacing reaches
-        # one pixel.
+        # Any corner at or beyond +/-2**52, where float64 spacing reaches one pixel.
         np.any(corners >= 2**52) or np.any(corners <= -(2**52))
     )
     scores_float = scores.astype(np.float64)

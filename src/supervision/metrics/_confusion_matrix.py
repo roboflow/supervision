@@ -336,8 +336,7 @@ def _detections_content_for_target(
         obb = detections.data.get(ORIENTED_BOX_COORDINATES)
         if obb is not None and len(obb) > 0:
             result_obb: npt.NDArray[Any] = np.array(obb)
-            # Half-precision corners are widened to float32, because float16 overflows
-            # above 65504, which a corner span or an area can exceed.
+            # Widen half-precision corners to float32; float16 overflows above 65504.
             if np.issubdtype(result_obb.dtype, np.float16):
                 result_obb = result_obb.astype(np.float32)
             return result_obb
@@ -502,8 +501,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
 
         # An empty prediction, such as `Detections(xyxy=np.empty((0, 4)))`, misses
         # every target without needing class IDs of its own.
-        # Reject input whose class IDs are missing where the matching reads them:
-        # targets, which are non-empty here, always need them.
+        # Reject missing class IDs the matching reads; non-empty targets need them.
         if targets.class_id is None or (
             # Predictions need them only when there are some.
             len(predictions) > 0 and predictions.class_id is None
@@ -835,18 +833,14 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         else:
             crowd_boxes = np.asarray(target_contents)[target_crowd]
             prediction_boxes = np.asarray(prediction_contents)
-            # Score crowd overlaps with exact integer and fraction arithmetic when a
-            # coordinate is beyond float64's exact integer range; otherwise the
-            # float path below runs.
+            # Exact crowd overlaps when a coordinate is beyond float64's integer range.
             if (
-                # Either box set has a 64-bit integer coordinate that float64 cannot
-                # hold exactly.
+                # Either box set has a 64-bit integer that float64 cannot hold exactly.
                 (
                     _has_coordinates_beyond_float64_exact_int(crowd_boxes)
                     or _has_coordinates_beyond_float64_exact_int(prediction_boxes)
                 )
-                # Every coordinate is finite, because a `Fraction` cannot hold NaN or
-                # infinity.
+                # All coordinates finite; a `Fraction` cannot hold NaN or infinity.
                 and np.isfinite(crowd_boxes).all()
                 and np.isfinite(prediction_boxes).all()
             ):

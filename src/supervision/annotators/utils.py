@@ -325,21 +325,16 @@ def _resolve_detection_color(
     )
     # Draw a pending track in grey instead of looking its color up in the palette.
     if (
-        # Colored by track id through a lookup strategy. A custom index array is
-        # excluded first, because comparing it with `==` below would be element-wise.
+        # A TRACK strategy; custom arrays are excluded first, as `==` is element-wise.
         isinstance(color_lookup, ColorLookup)
         and color_lookup == ColorLookup.TRACK
         # The detection's track id is the marker of a track not yet confirmed.
         and idx == PENDING_TRACK_ID
-        # Grey applies when this layer asks for it, or when the palette has no color
-        # of its own to retain.
+        # Grey when this layer asks for it or the palette has no color to retain.
         and (
-            # The default: a pending track is grey. Layers drawn on top of that fill
-            # pass `grey_pending_track=False` to keep their configured colors.
+            # The default; layers drawn over that fill pass False to keep their colors.
             grey_pending_track
-            # Even those layers fall back to grey with an empty palette, as there is
-            # no configured color to keep; `color.colors` is read only once `color`
-            # is known to be a palette.
+            # Empty palette: nothing to keep; the isinstance check guards `.colors`.
             or (isinstance(color, ColorPalette) and not color.colors)
         )
     ):

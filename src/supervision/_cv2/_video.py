@@ -611,11 +611,9 @@ def _mux_audio(source_path: str, video_path: str) -> None:
                 continue
             relative_pts = None if packet.pts is None else packet.pts - audio_base
             relative_seconds = _timestamp_seconds(relative_pts, source_audio.time_base)
-            # Stop copying audio at the end of the processed video, like ffmpeg's
-            # `-shortest`; a packet that starts exactly at that end is left out too.
+            # Stop copying audio at the video's end, like ffmpeg's `-shortest`.
             if (
-                # Both times are known, so they can be compared; a packet without a
-                # timestamp, or a video without any, never stops the copy.
+                # Both times are known; a missing timestamp never stops the copy.
                 video_duration is not None
                 and relative_seconds is not None
                 # The packet starts at or after the end of the video.

@@ -183,8 +183,7 @@ class MeanAveragePrecisionResult(MetricResult):
         max_dets = self.max_detection_thresholds[-1]
         # Print only the three `all` rows unless every object-size bucket exists.
         if (
-            # Any size bucket missing, because the full table below reads the
-            # `map50_95` of all three.
+            # Any size bucket missing, because the full table below reads all three.
             self.small_objects is None
             or self.medium_objects is None
             or self.large_objects is None
@@ -1283,11 +1282,8 @@ class COCOEvaluator:
                         for ri, pos_idx_value in enumerate(recall_inds_list):
                             # Ensure pi is within the range of both arrays
                             pos_idx_int: int = int(pos_idx_value)
-                            # Skip a recall threshold with no entry to read. A
-                            # threshold above the final recall makes `searchsorted`
-                            # return `len(rc)`, one past the last precision. The
-                            # second range check covers the score read next to it;
-                            # the first already proved the index non-negative.
+                            # Skip a threshold above the final recall: `searchsorted`
+                            # returns `len(rc)` there; the 2nd check bounds the scores.
                             if 0 <= pos_idx_int < len(pr) and pos_idx_int < len(
                                 dt_scores_sorted
                             ):
@@ -1595,9 +1591,8 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
         if (
             # Not exactly three limits, so the ordering check below can index them.
             len(thresholds) != 3
-            # A limit that is not a plain `int` or is not positive; `bool` and NumPy
-            # integers fail the exact-type check too. This runs before the ordering
-            # check, which compares the limits as integers.
+            # Not a plain `int` (`bool` and NumPy ints fail) or not positive; this
+            # runs before the ordering check, which compares the limits as integers.
             or any(type(limit) is not int or limit <= 0 for limit in thresholds)
             # Limits that do not strictly increase from first to last.
             or not thresholds[0] < thresholds[1] < thresholds[2]

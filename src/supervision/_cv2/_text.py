@@ -90,8 +90,7 @@ def _font_path(italic: bool) -> str:
         if spec is not None and spec.submodule_search_locations:
             for base in spec.submodule_search_locations:
                 candidate = Path(base) / "mpl-data" / "fonts" / "ttf" / font_name
-                # Case: Matplotlib's data directory holds the font, so return it
-                # without importing Matplotlib.
+                # Case: found in Matplotlib's data, so Matplotlib stays unimported.
                 if candidate.is_file():
                     return str(candidate)
 
@@ -185,10 +184,7 @@ def _get_text_size(
     times the font ascent) for each line after the first, so ``baseline`` reaches below
     the last line.
     """
-    # Use the size cache of the active `_label_frame` only for plain keys: an exact
-    # int thickness and text that is exactly `str` or `np.str_`. Subclasses can have
-    # their own hashing or equality, and `is` keeps their metaclass from running, so
-    # they are measured without the cache.
+    # Cache only plain keys (exact `int`, `str`, `np.str_`); subclasses may hash oddly.
     sizes = (
         _SIZES.get()
         if type(thickness) is int and (type(text) is str or type(text) is np.str_)
@@ -284,8 +280,7 @@ def _put_line(
         cached = _render_line(line, font, stroke_width)
         if cached is None:
             return
-        # Keep this mask for later lines of the same frame, but only while the
-        # cache stays within its bounds.
+        # Keep this mask for later lines of the frame while the cache stays in bounds.
         # Bound retained masks to 2 MiB even for long, unique labels.
         if (
             # A frame cache is active and the key types are plain (checked above).
@@ -294,8 +289,7 @@ def _put_line(
             and len(rasters) < 128
             # A small mask, so 128 of them (one byte per pixel) stay within 2 MiB.
             and cached[2].size <= 16384
-            # A short line, so a long, unique label is not retained; the key holds
-            # the line text itself.
+            # A short line: the key holds the text, so a long label is not retained.
             and len(line) <= 512
         ):
             rasters[key] = cached

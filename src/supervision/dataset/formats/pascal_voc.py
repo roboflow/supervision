@@ -475,8 +475,7 @@ def detections_from_xml_obj(
     xyxy: list[list[float]] = []
     class_names: list[str] = []
     masks: list[npt.NDArray[np.bool_]] = []
-    # Return a mask for every object when the caller forces them or any object of
-    # this file has a polygon; otherwise boxes only.
+    # Masks for every object when forced or any object has a polygon; else boxes only.
     with_masks = (
         # Forced for every file, so the object scan is skipped.
         force_masks

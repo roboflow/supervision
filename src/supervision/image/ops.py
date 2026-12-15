@@ -179,8 +179,7 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
     # Exact scalar types only: a subclass may compare or convert differently.
     # Reject an opacity that is neither a built-in number nor a NumPy scalar.
     if type(opacity) not in (int, float) and not (
-        # A NumPy integer or float scalar. The `__module__` check rules out
-        # subclasses defined elsewhere, which `isinstance` alone would accept.
+        # A NumPy scalar; `__module__` rules out subclasses defined elsewhere.
         isinstance(opacity, (np.integer, np.floating))
         and type(opacity).__module__ == "numpy"
     ):
@@ -196,11 +195,9 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
     return (
         # One byte between channels, so a pixel's four bytes stay together.
         channels == 1
-        # A pixel (4 bytes) fits between neighboring columns; with one column
-        # there is no column step to check.
+        # A pixel (4 bytes) fits between columns; a single column has no step.
         and (width == 1 or cols >= 4)
-        # A row fits between neighboring rows; with one row there is no row step
-        # to check.
+        # A row fits between rows; a single row has no step.
         and (height == 1 or rows >= row_bytes)
     )
 
@@ -239,18 +236,14 @@ def _composite_masked_over_bgra(
         ```
     """
     covered = np.count_nonzero(mask)
-    # Composite the whole scene, or only the masked pixels when that is safe and
-    # cheaper.
+    # Composite the whole scene, or only masked pixels when that is safe and cheaper.
     # A read-only scene keeps raising on the whole-scene write below.
     if (
-        # The mask covers a large share of the scene, where indexing its pixels is
-        # no faster than compositing everything.
+        # Large coverage, where indexing is no faster than compositing everything.
         covered >= _MASKED_COMPOSITE_COVERAGE * mask.size
-        # The scene or opacity is not one where unmasked pixels are known to stay
-        # unchanged, so the whole scene is composited.
+        # Unmasked pixels are not known to stay unchanged, so composite it all.
         or not _composites_pixel_by_pixel(scene, opacity)
-        # An empty mask on a read-only scene: the masked path would write nothing
-        # and not raise, unlike the whole-scene write.
+        # An empty mask on a read-only scene: the masked path would not raise.
         or (covered == 0 and not scene.flags.writeable)
     ):
         alpha = _opacity_alpha(scene.shape[:2], opacity, where=mask)
@@ -526,8 +519,7 @@ def _resize_linear(
         not is_bgra
         # An identity resize, which keeps the plain result exactly.
         or size_wh == (image.shape[1], image.shape[0])
-        # Uniform alpha, where the plain result is already exact. These two scans of
-        # the alpha plane run last, after the cheap checks.
+        # Uniform alpha, where the plain result is exact; its two scans run last.
         or image[..., 3].min() == image[..., 3].max()
     ):
         # Identity and uniform-alpha resizes preserve the plain result exactly.
@@ -581,8 +573,7 @@ def _scaled_image_dimension(size: int, scale_factor: float) -> int:
         isinstance(scaled, float)
         # A fractional product; a whole one needs no recovery.
         and not scaled.is_integer()
-        # The exact product differs from the float one, so the multiplication
-        # rounded. This exact arithmetic is the costliest check, so it runs last.
+        # Exact product differs from the float one, so it rounded; costliest, so last.
         and Fraction(size) * Fraction(float(scale_factor)) != Fraction(scaled)
     ):
         scaled = math.nextafter(scaled, math.inf)

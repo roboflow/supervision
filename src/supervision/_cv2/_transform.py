@@ -290,9 +290,7 @@ def _perspective_transform(
     """
     if not isinstance(src, np.ndarray) or src.dtype not in (np.float32, np.float64):
         raise TypeError("src must be a float32 or float64 NumPy array, as in OpenCV")
-    # Whether `m` is a real-valued NumPy array: integer or floating, so bool and
-    # complex matrices are rejected below. The `isinstance` check comes first so
-    # `m.dtype` is only read from an actual array.
+    # Whether `m` is a real NumPy array; `isinstance` goes first to guard `m.dtype`.
     is_real_matrix = isinstance(m, np.ndarray) and (
         # An integer or floating dtype, which OpenCV accepts for the matrix.
         np.issubdtype(m.dtype, np.integer) or np.issubdtype(m.dtype, np.floating)

@@ -33,8 +33,7 @@ def _is_scalar_row_index(
     """
     # Selects one row: an integer scalar (Python or NumPy), or a 0-d integer array.
     return isinstance(index, (int, np.integer)) or (
-        # A 0-d array holds exactly one value; the type check comes first because
-        # `.ndim` and `.dtype` exist only on arrays.
+        # A 0-d array holds one value; type check first, as `.ndim` is array-only.
         isinstance(index, np.ndarray)
         and index.ndim == 0
         # Integer values only, so a 0-d boolean or float array is not a row index.

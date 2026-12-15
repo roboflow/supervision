@@ -57,9 +57,7 @@ def _data_values_equal(a: Any, b: Any) -> bool:
     if isinstance(b, list):
         b = as_array_unless_ragged(b)
     if isinstance(a, list) and isinstance(b, list):
-        # Ragged lists are equal when they have the same number of rows and each
-        # pair of rows is equal. The length check comes first, because
-        # `zip(strict=True)` raises on unequal lengths.
+        # Equal row counts first, because `zip(strict=True)` raises on unequal lengths.
         return len(a) == len(b) and all(
             _data_values_equal(x, y) for x, y in zip(a, b, strict=True)
         )
@@ -80,9 +78,7 @@ def is_data_equal(
     Returns:
         True if the data payloads are equal, False otherwise.
     """
-    # Equal when both payloads have the same keys and every key holds equal values.
-    # The key check comes first, so the value loop never looks up a key that
-    # `data_b` lacks.
+    # Same keys first, so the loop never reads a key `data_b` lacks; then equal values.
     return data_a.keys() == data_b.keys() and all(
         _data_values_equal(data_a[key], data_b[key]) for key in data_a
     )
@@ -97,9 +93,7 @@ def is_metadata_equal(metadata_a: _MetadataType, metadata_b: _MetadataType) -> b
     Returns:
         True if the metadata payloads are equal, False otherwise.
     """
-    # Equal when both payloads have the same keys and every key holds equal values.
-    # The key check comes first, so the value loop never looks up a key that
-    # `metadata_b` lacks.
+    # Same keys first, so the loop never reads a key `metadata_b` lacks; then values.
     return metadata_a.keys() == metadata_b.keys() and all(
         metadata_values_equal(metadata_a[key], metadata_b[key]) for key in metadata_a
     )

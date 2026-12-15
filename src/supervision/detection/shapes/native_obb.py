@@ -128,9 +128,7 @@ def _is_real_number(value: Any) -> bool:
 
         ```
     """
-    # A real number is an integer or float type, minus the types that pass that
-    # test without being numbers here: `bool` is an `int` subclass and
-    # `np.timedelta64` is a `np.integer` subclass.
+    # Int or float, minus `bool` (an `int`) and `np.timedelta64` (a `np.integer`).
     return isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
         value, (bool, np.bool_, np.timedelta64)
     )
@@ -172,12 +170,9 @@ def _integer(value: Any, field: str, lenient: bool = False) -> int:
 def _frozen_class_heading(result: Mapping[str, Any]) -> dict[Any, bool]:
     """Return the frozen map of string class names to boolean front capabilities."""
     class_heading = result.get(CLASS_HEADING_METADATA_FIELD)
-    # Reject a missing or malformed capability map; it must be a dict from string
-    # class names to booleans. The type check comes first, so `.items()` below only
-    # runs on a dict.
+    # Reject a capability map that is not a dict of str to bool; type check first.
     if not isinstance(class_heading, dict) or any(
-        # One bad entry is enough: a key that is not a string class name, or a
-        # capability that is not exactly a boolean.
+        # A bad entry: a non-string name, or a capability that is not exactly a bool.
         not isinstance(k, str) or type(v) is not bool
         for k, v in class_heading.items()
     ):
@@ -889,9 +884,7 @@ def _read_rows_once(result: dict[str, Any]) -> dict[str, Any]:
         ```
     """
     rows = result.get("predictions")
-    # Leave the response untouched unless its predictions are a list or tuple of
-    # mappings, which can be wrapped for read-once access; native validation
-    # rejects anything else later.
+    # Wrap only a list or tuple of mappings; native validation rejects the rest later.
     if _is_mapping_rows(rows):
         return {**result, "predictions": [_ReadOncePrediction(row) for row in rows]}
     return result

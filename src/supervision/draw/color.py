@@ -405,11 +405,9 @@ class Color:
     def __eq__(self, other: Any) -> bool:
         # Two colors are equal only when all four channels match.
         return (
-            # Only another Color is comparable; this also guards the attribute
-            # reads below.
+            # Only another Color is comparable; this also guards the reads below.
             isinstance(other, Color)
-            # Equality is by value, and alpha counts: opaque and translucent
-            # copies of one color differ.
+            # Equal by value, alpha included: opaque and translucent copies differ.
             and self.r == other.r
             and self.g == other.g
             and self.b == other.b

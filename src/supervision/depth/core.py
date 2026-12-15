@@ -613,8 +613,7 @@ class DepthMap:
             self.kind is other.kind
             # The same camera, or both without one.
             and self.camera == other.camera
-            # A full array comparison, so it runs last; NaN holes in the same places
-            # count as equal.
+            # Full array scan, so last; NaN holes in the same places count as equal.
             and np.array_equal(self.values, other.values, equal_nan=True)
         )
 

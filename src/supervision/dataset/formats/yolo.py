@@ -245,8 +245,7 @@ def _check_names_keys_unique(
         visited.add(id(node))
         seen: set[Any] = set()
         for key_node, _ in node.value:
-            # Check only explicit class keys for repeats; a merge key (`<<`) brings in
-            # other mappings, which the `merged_mappings` loop below visits instead.
+            # Explicit keys only; `<<` merges are visited by the `merged_mappings` loop.
             if (
                 # A scalar key, which can be built into a plain value to compare.
                 isinstance(key_node, yaml.ScalarNode)
@@ -268,8 +267,7 @@ def _check_names_keys_unique(
         if id(node) in seen:
             return None
         seen.add(id(node))
-        # Every value stored under a `names` key written directly in this mapping;
-        # more than one means the key is repeated, which is rejected below.
+        # Each `names` value written directly here; more than one means a repeated key.
         values = [
             value
             for key, value in node.value
@@ -444,8 +442,7 @@ def _extract_class_names_from_data(data: dict[str, Any], file_path: str) -> list
             sorted_keys = sorted(keys, key=lambda k: int(k))
             numeric_ids = [int(key) for key in sorted_keys]
             for left, right in pairwise(numeric_ids):
-                # Case: two keys give the same number, such as `1` and `"1"`, so
-                # one class id would name two classes.
+                # Case: keys `1` and `"1"` give one number, so one id names two classes.
                 if left == right:
                     raise ValueError(
                         f"Found duplicate class id {left} in 'names' at '{file_path}'."
@@ -836,8 +833,7 @@ def _warn_if_shared_label(
             if (
                 # The same image again, which never shares a label with itself.
                 first_image == image_path
-                # The recorded file identity can be reused by a new file after the
-                # first label is removed, so the two paths must still be one file.
+                # A removed label's file identity can be reused, so confirm one file.
                 # Last because it asks the filesystem.
                 or not _is_same_label_file(first_label, annotation_path)
             ):
@@ -970,8 +966,7 @@ def load_yolo_annotations(
             lines = _drop_keypoints(lines=lines, pose_value_count=pose_value_count)
         resolution_wh = (w, h)
 
-        # OBB rows never become masks (their nine tokens would otherwise look like a
-        # polygon); other rows do when forced or when any row is a polygon.
+        # No masks for OBB (nine tokens mimic a polygon); else if forced or a polygon.
         with_masks = not is_obb and (force_masks or _with_seg_mask(lines=lines))
         try:
             annotation = yolo_annotations_to_detections(

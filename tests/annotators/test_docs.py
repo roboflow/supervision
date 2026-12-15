@@ -133,8 +133,7 @@ def test_annotator_code_examples_have_no_tuple_assignment() -> None:
             continue
 
         for node in ast.walk(tree):
-            # Catch the paren-comma typo `annotated_frame = (call(),)`, which assigns a
-            # tuple instead of the annotated frame.
+            # Catch the typo `annotated_frame = (call(),)`, which assigns a tuple.
             if (
                 # An assignment statement, so `targets` and `value` exist below.
                 isinstance(node, ast.Assign)

@@ -74,8 +74,7 @@ def _direct_cv2_imports(root: Path, excluded: set[Path] | None = None) -> list[s
             is_direct_import = isinstance(node, ast.Import) and any(
                 alias.name == "cv2" for alias in node.names
             )
-            # A `from cv2 import ...` statement; `from cv2.x import ...` has another
-            # module name and does not match.
+            # A `from cv2 import ...`; `from cv2.x import ...` has another module name.
             is_direct_from_import = (
                 isinstance(node, ast.ImportFrom) and node.module == "cv2"
             )

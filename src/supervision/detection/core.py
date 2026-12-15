@@ -466,8 +466,7 @@ class Detections:
                 class_id=np.zeros(len(masks), dtype=int),
             )
 
-        # A detection result with populated boxes. A mask-only result (`boxes` is
-        # `None`) returned above, and an object without `boxes` gets the empty result.
+        # Populated boxes; mask-only results returned above, other objects get empty.
         if (
             # The result exposes `boxes` at all, which the next operand reads.
             hasattr(ultralytics_results, "boxes")
@@ -997,8 +996,7 @@ class Detections:
         # Every other task returns a list (or, for multi-label classification, a
         # dict keyed by class name), so only a semantic result holds this field.
         if (
-            # Predictions is a dict, not the list most tasks return, or `None` when
-            # the response is not a dict.
+            # A dict, not the list most tasks return; `None` marks a non-dict response.
             isinstance(semantic_predictions, dict)
             # A semantic result carries its class map under this key.
             and "segmentation_mask" in semantic_predictions
@@ -3706,42 +3704,34 @@ class Detections:
             self, class_agnostic, threshold, overlap_metric
         )
 
-        # Fast path: assemble all groups from row selections when every column is a
-        # plain array the per-group merge would return unchanged; anything else
-        # merges group by group below.
+        # Fast path: select rows when the per-group merge would not alter any column.
         if (
-            # The base class without masks: a subclass or mask merge needs the
-            # per-group path.
+            # Base class, no masks: subclasses and mask merges take the per-group path.
             type(self) is Detections
             and self.mask is None
-            # Plain containers without oriented boxes, because the row path only
-            # unions axis-aligned boxes.
+            # Plain containers, no oriented boxes; the row path is axis-aligned only.
             and type(self.metadata) is dict
             and type(self.data) is dict
             and ORIENTED_BOX_COORDINATES not in self.data
             and NATIVE_OBB_DATA_FIELD not in self.data
-            # Exact float arrays for boxes and scores, so the in-place union and
-            # area weighting keep the dtypes the per-group merge produces.
+            # Float box and score arrays keep the dtypes the per-group merge returns.
             and type(self.xyxy) is np.ndarray
             and type(self.confidence) is np.ndarray
             and self.xyxy.dtype in (np.float32, np.float64)
             and self.confidence.dtype in (np.float32, np.float64)
-            # Optional id columns as native-byte-order arrays, which a row
-            # selection copies without conversion.
+            # Id arrays, if any, in native byte order; row selection copies them as is.
             and all(
                 type(a) is np.ndarray and a.dtype.isnative
                 for a in (self.class_id, self.tracker_id)
                 if a is not None
             )
-            # Data columns that a row selection can index: lists, or non-scalar
-            # native-byte-order arrays.
+            # Row-selectable data: lists, or non-scalar native-byte-order arrays.
             and all(
                 type(a) is list
                 or (type(a) is np.ndarray and a.ndim > 0 and a.dtype.isnative)
                 for a in self.data.values()
             )
-            # Full scans, so they run last: the row path takes each group's first
-            # member as winner, which matches argmax only for finite scores, and
+            # Full scans, run last: first member matches argmax only for finite scores;
             # non-finite boxes would poison the area weights.
             and np.isfinite(self.confidence).all()
             and np.isfinite(self.xyxy).all()
@@ -4413,14 +4403,11 @@ class Detections:
             result = without_mask.select(winner_rows)
         else:
             result = self.select(winner_rows)
-        # Fast path: unite dense boolean masks into the selected winners in place.
-        # Anything else takes the general union below.
+        # Fast path: unite dense boolean masks into the winners in place; else below.
         if (
             # The base class only; a subclass's selection may behave differently.
             type(self) is Detections
-            # Dense boolean input masks, because the in-place `logical_or` needs a
-            # boolean array; deprecated non-boolean masks keep their dtype rules in
-            # the general path. The type check runs before `.dtype`.
+            # Dense boolean masks, since in-place `logical_or` needs a boolean array.
             and isinstance(mask, np.ndarray)
             and mask.dtype == np.bool_
             # The selection produced a dense array that it owns and can be written to.
@@ -4766,8 +4753,7 @@ def _draw_degenerate_polygon(
     # One vertex: mark that single pixel.
     if polygon.shape[0] == 1:
         x, y = polygon[0]
-        # Only a vertex inside the frame; a negative or too large index would wrap
-        # or fail.
+        # Only a vertex inside the frame; a negative index wraps and a large one fails.
         if 0 <= x < width and 0 <= y < height:
             full_mask[y, x] = True
     # Two vertices: draw the line between them.

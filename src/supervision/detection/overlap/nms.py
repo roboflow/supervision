@@ -483,25 +483,18 @@ def _box_non_max_suppression_from_arrays(
     block_size = 64
     # Skipping comparisons must not hide a floating-point exception for a
     # discarded pair. Large coordinates can overflow even the sum of two areas.
-    # Take the blocked path, which drops suppressed rows before comparing them, only
-    # when that cannot hide a floating-point error; every other input compares all
-    # pairs through the dense or the block loop below.
+    # Blocked path (drops suppressed rows) only if that hides no floating-point error.
     if (
-        # Exact NumPy arrays; subclasses such as masked arrays keep the original
-        # dispatch below.
+        # Exact NumPy arrays; subclasses such as masked arrays keep the dispatch below.
         type(sorted_boxes) is np.ndarray
         and type(sorted_categories) is np.ndarray
         # More rows than one block; up to one block the dense overlap matrix is used.
         and rows > block_size
-        # Underflow is ignored, so skipping a pair cannot hide an underflow error
-        # that the full comparison would raise.
+        # Underflow is ignored, so a skipped pair cannot hide an underflow error.
         and np.geterr()["under"] == "ignore"
-        # Signed, unsigned or float coordinates; any other dtype takes the loops
-        # below.
+        # Signed, unsigned or float coordinates; other dtypes take the loops below.
         and sorted_boxes.dtype.kind in "iuf"
-        # The sum of two box areas stays finite in float64. Integer and narrower
-        # float coordinates are always far below the overflow range, so only
-        # float64 coordinates need the size check.
+        # The area sum stays finite; only float64 coordinates need the size check.
         and (
             sorted_boxes.dtype.kind != "f"
             or sorted_boxes.itemsize < 8
@@ -1019,14 +1012,11 @@ def _group_overlapping_box_arrays(
     max_rows = 32 if np.geterr()["under"] == "ignore" else 1
     # A speculative self-comparison can overflow even when all distinct pairs
     # fit. Two box areas are bounded by eight times the largest coordinate squared.
-    # Compare one winner at a time, with no speculative batch, when the coordinates
-    # are large enough for that overflow.
+    # For coordinates large enough to overflow, compare one winner at a time.
     if (
-        # More than two boxes; with two the block is already a single row, so
-        # batching changes nothing.
+        # More than two boxes; with two, the block is one row, so batching is moot.
         len(order) > 2
-        # Float or complex coordinates at least 8 bytes wide; narrower floats and
-        # integers are far below the overflow range.
+        # Float or complex coordinates of 8+ bytes; others are far below overflow.
         and boxes.dtype.kind in ("f", "c")
         and boxes.itemsize >= 8
         # Match the real coordinates used by box_iou_batch after its float64 cast.
