@@ -1974,3 +1974,145 @@ class TestKeyPointsFromDetections:
         result = key_points.select((slice(None), [2]))
 
         np.testing.assert_array_equal(result.data["keypoints_class_name"], [["tail"]])
+
+
+#: Object and key point counts the round trips run on, including no objects.
+_ROUND_TRIP_SHAPES = [
+    pytest.param(0, 3, id="no-objects"),
+    pytest.param(1, 1, id="one-object-one-joint"),
+    pytest.param(4, 5, id="several-objects"),
+    pytest.param(3, 17, id="coco-width"),
+    pytest.param(2, 40, id="wide-skeleton"),
+]
+
+
+def _random_boxes(rng: np.random.Generator, count: int) -> np.ndarray:
+    """Draw `count` valid float32 boxes."""
+    corner = rng.uniform(0, 50, size=(count, 2))
+    size = rng.uniform(1, 50, size=(count, 2))
+    return np.concatenate([corner, corner + size], axis=1).astype(np.float32)
+
+
+def _random_key_points(seed: int, count: int, width: int) -> KeyPoints:
+    """Draw key points that carry every value the conversion writes back.
+
+    Missing joints are `[0, 0]` with zero score, `False` visibility and an empty name,
+    so a trip through `Detections` has nothing to fill in or to drop.
+    """
+    rng = np.random.default_rng(seed)
+    present = rng.random((count, width)) < 0.6
+    xy = np.where(present[..., np.newaxis], rng.uniform(1, 100, (count, width, 2)), 0)
+    scores = np.where(present, rng.uniform(0.1, 1, (count, width)), 0)
+    joint_names = np.array([f"joint_{j}" for j in range(width)], dtype=object)
+    names = np.where(present, joint_names[np.newaxis, :], "").astype(object)
+    with_visible = seed % 2 == 1
+    with_class_id = seed // 2 % 2 == 1
+    return KeyPoints(
+        xy=xy.astype(np.float32),
+        class_id=rng.integers(0, 5, size=count) if with_class_id else None,
+        keypoint_confidence=scores.astype(np.float32),
+        detection_confidence=rng.uniform(0.1, 1, count).astype(np.float32),
+        visible=present & (rng.random((count, width)) < 0.8) if with_visible else None,
+        data={
+            "xyxy": _random_boxes(rng, count),
+            "keypoints_class_name": names,
+            "class_name": np.array([f"object_{i}" for i in range(count)], dtype=object),
+        },
+    )
+
+
+def _random_detections(seed: int, count: int, width: int) -> Detections:
+    """Draw detections in the packed layout, which `KeyPoints` keeps as it is.
+
+    Each row leads with its joints in skeleton order, its ids are the skeleton slots,
+    and its padding has zeros and the name `""`.
+    """
+    rng = np.random.default_rng(seed)
+    joints = rng.integers(0, width + 1, size=count)
+    valid = np.arange(width) < joints[:, np.newaxis]
+    slots = np.zeros((count, width), dtype=int)
+    for row in range(count):
+        chosen = rng.choice(width, size=joints[row], replace=False)
+        slots[row, : joints[row]] = np.sort(chosen)
+    names = np.array([f"joint_{j}" for j in range(width)], dtype=object)[slots]
+    data: dict[str, Any] = {
+        "keypoints_xy": np.where(
+            valid[..., np.newaxis], rng.uniform(1, 100, (count, width, 2)), 0
+        ).astype(np.float32),
+        "keypoints_confidence": np.where(
+            valid, rng.uniform(0.1, 1, (count, width)), 0
+        ).astype(np.float32),
+        "keypoints_class_id": slots,
+        "keypoints_class_name": np.where(valid, names, "").astype(object),
+        "class_name": np.array([f"object_{i}" for i in range(count)], dtype=object),
+    }
+    if seed % 2 == 1:
+        data["keypoints_visible"] = valid & (rng.random((count, width)) < 0.8)
+    return Detections(
+        xyxy=_random_boxes(rng, count),
+        confidence=rng.uniform(0.1, 1, count).astype(np.float32),
+        class_id=rng.integers(0, 5, size=count),
+        data=data,
+    )
+
+
+def _random_loose_key_points(seed: int, count: int, width: int) -> KeyPoints:
+    """Draw key points the conversion has to complete: depth, stray scores, no names."""
+    rng = np.random.default_rng(seed)
+    present = rng.random((count, width)) < 0.6
+    xy = np.where(present[..., np.newaxis], rng.uniform(1, 100, (count, width, 3)), 0)
+    return KeyPoints(
+        xy=xy.astype(np.float32),
+        keypoint_confidence=(
+            rng.uniform(0, 1, (count, width)).astype(np.float32) if seed % 2 else None
+        ),
+        visible=rng.random((count, width)) < 0.8 if seed // 2 % 2 else None,
+    )
+
+
+class TestKeyPointsDetectionsRoundTrip:
+    """Round trips between `KeyPoints` and `Detections` on random inputs."""
+
+    @pytest.mark.parametrize("seed", range(4))
+    @pytest.mark.parametrize(("count", "width"), _ROUND_TRIP_SHAPES)
+    def test_key_points_survive_a_trip_through_detections(
+        self, seed: int, count: int, width: int
+    ) -> None:
+        """Key points that hold every converted value come back equal."""
+        key_points = _random_key_points(seed, count, width)
+
+        result = KeyPoints.from_detections(Detections.from_key_points(key_points))
+
+        assert result == key_points
+
+    @pytest.mark.parametrize("seed", range(4))
+    @pytest.mark.parametrize(("count", "width"), _ROUND_TRIP_SHAPES)
+    def test_detections_survive_a_trip_through_key_points(
+        self, seed: int, count: int, width: int
+    ) -> None:
+        """Packed detections come back equal."""
+        detections = _random_detections(seed, count, width)
+
+        result = Detections.from_key_points(KeyPoints.from_detections(detections))
+
+        assert result == detections
+
+    @pytest.mark.parametrize("seed", range(4))
+    @pytest.mark.parametrize(("count", "width"), _ROUND_TRIP_SHAPES)
+    def test_incomplete_key_points_settle_after_two_trips(
+        self, seed: int, count: int, width: int
+    ) -> None:
+        """Filled-in and dropped values stop changing once converted twice.
+
+        A first trip writes default key point scores that a second trip turns into a box
+        confidence, so the first two results can differ.
+        """
+        loose = _random_loose_key_points(seed, count, width)
+        first = Detections.from_key_points(loose)
+        second = Detections.from_key_points(KeyPoints.from_detections(first))
+
+        key_points = KeyPoints.from_detections(second)
+        result = Detections.from_key_points(key_points)
+
+        assert result == second
+        assert KeyPoints.from_detections(result) == key_points
