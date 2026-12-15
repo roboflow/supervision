@@ -1,12 +1,17 @@
 import logging
 import warnings
 from itertools import chain
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 import numpy as np
 import numpy.typing as npt
 
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
+from supervision.utils.internal import (
+    DeprecatedProperty,
+    SupervisionWarnings,
+    deprecated_parameter,
+)
 from supervision.validators import _validate_data
 
 logger = logging.getLogger(__name__)
@@ -446,3 +451,111 @@ def set_data_item(
         value = as_array_unless_ragged(value)
     _validate_data({key: value}, count)
     data[key] = value
+
+
+_ContainerType = TypeVar("_ContainerType")
+
+_DATA_DEPRECATION = "deprecated in `0.34.0`, removed in `0.37.0`"
+
+
+def accept_deprecated_data_keyword(cls: type[_ContainerType]) -> type[_ContainerType]:
+    """Let a class that renamed `data` to `payload` still take `data=` in `__init__`.
+
+    The keyword is forwarded to `payload` with a deprecation warning. When both are
+    given, `data` wins, so `dataclasses.replace(obj, data=...)` keeps working: it
+    passes the current `payload` together with the new `data`.
+
+    Args:
+        cls: A class whose `__init__` has a `payload` parameter.
+
+    Returns:
+        The same class, with its `__init__` accepting `data=`.
+
+    Examples:
+        ```pycon
+        >>> import warnings
+        >>> class Box:
+        ...     def __init__(self, payload=None):
+        ...         self.payload = payload
+        >>> Box = accept_deprecated_data_keyword(Box)
+        >>> with warnings.catch_warnings(record=True):
+        ...     Box(data={"a": 1}).payload
+        {'a': 1}
+
+        ```
+    """
+    # Setting `__init__` on the class keeps the dataclass-generated signature.
+    cls.__init__ = deprecated_parameter(  # type: ignore[method-assign]
+        old_parameter="data",
+        new_parameter="payload",
+        warning_message=(
+            "Warning: '{old_parameter}' in '{function_name}' is "
+            f"{_DATA_DEPRECATION}: use '{{new_parameter}}' instead."
+        ),
+    )(cls.__init__)
+    return cls
+
+
+def deprecated_data_property(class_name: str) -> DeprecatedProperty:
+    """Build the `data` property that forwards to `payload`.
+
+    Args:
+        class_name: Name of the owning class, used in the warning text.
+
+    Returns:
+        A :class:`~supervision.utils.internal.DeprecatedProperty` whose getter and
+        setter read and assign `payload`, each warning that `data` is deprecated.
+
+    Examples:
+        ```pycon
+        >>> import warnings
+        >>> class Box:
+        ...     payload = {"a": 1}
+        ...     data = deprecated_data_property("Box")
+        >>> with warnings.catch_warnings(record=True):
+        ...     Box().data
+        {'a': 1}
+
+        ```
+    """
+    message = (
+        f"'{class_name}.data' {_DATA_DEPRECATION}. Use '{class_name}.payload' instead."
+    )
+
+    def getter(self: Any) -> _DetectionDataType:
+        """Return `payload` and warn that `data` is deprecated."""
+        warnings.warn(message, category=SupervisionWarnings, stacklevel=2)
+        return cast(_DetectionDataType, self.payload)
+
+    def setter(self: Any, value: _DetectionDataType) -> None:
+        """Assign `payload` and warn that `data` is deprecated."""
+        warnings.warn(message, category=SupervisionWarnings, stacklevel=2)
+        self.payload = value
+
+    return DeprecatedProperty(
+        getter, setter, doc=f"Deprecated: use `{class_name}.payload`."
+    )
+
+
+def migrate_data_state(state: dict[str, Any]) -> dict[str, Any]:
+    """Move the `data` entry of an instance state saved before the rename to `payload`.
+
+    Args:
+        state: Instance `__dict__` restored from a pickle or a copy.
+
+    Returns:
+        The state with `data` stored under `payload`; a state without `data`, or one
+        that already has `payload`, is returned unchanged.
+
+    Examples:
+        ```pycon
+        >>> migrate_data_state({"xyxy": 1, "data": {"a": 1}})
+        {'xyxy': 1, 'payload': {'a': 1}}
+        >>> migrate_data_state({"payload": {}})
+        {'payload': {}}
+
+        ```
+    """
+    if "data" in state and "payload" not in state:
+        state = {("payload" if key == "data" else key): v for key, v in state.items()}
+    return state

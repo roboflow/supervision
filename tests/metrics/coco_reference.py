@@ -82,13 +82,13 @@ def evaluate_detections(
                 else:
                     record["bbox"] = [x1, y1, x2 - x1, y2 - y1]
                 if is_target:
-                    if "area" in detections.data:
-                        area = float(detections.data["area"][index])
+                    if "area" in detections.payload:
+                        area = float(detections.payload["area"][index])
                     record.update(
                         id=len(annotations) + 1,
                         area=float(area),
                         iscrowd=int(
-                            detections.data.get(
+                            detections.payload.get(
                                 ISCROWD_DATA_FIELD, np.zeros(len(detections))
                             )[index]
                         ),
@@ -98,8 +98,8 @@ def evaluate_detections(
                     record["score"] = float(detections.confidence[index])
                     # Passed on so that `loadRes`, not this helper, decides how
                     # a result's area metadata is used.
-                    if "area" in detections.data:
-                        record["area"] = float(detections.data["area"][index])
+                    if "area" in detections.payload:
+                        record["area"] = float(detections.payload["area"][index])
                 records.append(record)
     dataset = {
         "images": images,

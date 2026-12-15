@@ -1747,13 +1747,13 @@ class TestAnnotatorRoiAndStripOptimizations:
             xyxy=np.array([[0, 0, 10, 10], [30, 20, 90, 80]], dtype=np.float32),
             class_id=np.array([0, 0]),
             tracker_id=np.array([-1, 7]),
-            data={ORIENTED_BOX_COORDINATES: obb_corners},
+            payload={ORIENTED_BOX_COORDINATES: obb_corners},
         )
         confirmed_only = Detections(
             xyxy=np.array([[30, 20, 90, 80]], dtype=np.float32),
             class_id=np.array([0]),
             tracker_id=np.array([7]),
-            data={ORIENTED_BOX_COORDINATES: obb_corners[1:2]},
+            payload={ORIENTED_BOX_COORDINATES: obb_corners[1:2]},
         )
         mixed_annotator = TraceAnnotator(position=Position.TOP_LEFT)
         clean_annotator = TraceAnnotator(position=Position.TOP_LEFT)

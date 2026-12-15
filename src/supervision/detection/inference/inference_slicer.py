@@ -154,7 +154,7 @@ def move_detections(
     moved_xyxy = move_boxes(xyxy=detections.xyxy.copy(), offset=offset)
     moved_data = {
         key: value.copy() if isinstance(value, np.ndarray) else list(value)
-        for key, value in detections.data.items()
+        for key, value in detections.payload.items()
     }
     # Copy before updating so the caller's metadata dict is never mutated.
     moved_metadata = dict(detections.metadata)
@@ -198,7 +198,7 @@ def move_detections(
         tracker_id=(
             detections.tracker_id.copy() if detections.tracker_id is not None else None
         ),
-        data=moved_data,
+        payload=moved_data,
         metadata=moved_metadata,
     )
 
@@ -501,7 +501,7 @@ class InferenceSlicer:
                 batch_results = self._run_callback_batch(image, offset_batch)
                 detections_list.extend(batch_results)
                 obb_detected = any(
-                    ORIENTED_BOX_COORDINATES in det.data for det in batch_results
+                    ORIENTED_BOX_COORDINATES in det.payload for det in batch_results
                 )
                 if obb_detected or any(len(det) > 0 for det in batch_results):
                     break
@@ -528,7 +528,7 @@ class InferenceSlicer:
         detections_list.append(first_detections)
 
         remaining_offsets = offsets[1:]
-        obb_detected = ORIENTED_BOX_COORDINATES in first_detections.data
+        obb_detected = ORIENTED_BOX_COORDINATES in first_detections.payload
         should_run_sequentially = self.thread_workers <= 1 or obb_detected
 
         probe_index = 0
@@ -539,7 +539,7 @@ class InferenceSlicer:
                 detections_list.append(probe_detections)
                 probe_index += 1
 
-                if ORIENTED_BOX_COORDINATES in probe_detections.data:
+                if ORIENTED_BOX_COORDINATES in probe_detections.payload:
                     obb_detected = True
                     should_run_sequentially = True
                     break
@@ -705,7 +705,7 @@ class InferenceSlicer:
                 "InferenceSlicer dropped metadata keys that were not identical "
                 f"across all slices: {keys}. Metadata must agree on every slice to "
                 "survive merging. If the value is genuinely per-detection, store it "
-                "in `Detections.data` instead, which is merged per detection.",
+                "in `Detections.payload` instead, which is merged per detection.",
                 category=SupervisionWarnings,
                 stacklevel=2,
             )

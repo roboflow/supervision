@@ -214,7 +214,7 @@ def test_preserves_unlabeled_and_remaps_labeled_annotations() -> None:
     unlabeled = Detections(
         xyxy=np.array([[0, 0, 10, 10]]),
         confidence=np.array([0.75]),
-        data={"source": np.array(["camera"])},
+        payload={"source": np.array(["camera"])},
     )
     first = DetectionDataset(
         classes=["cat"],
@@ -240,7 +240,7 @@ def test_preserves_unlabeled_and_remaps_labeled_annotations() -> None:
         merged.annotations["unlabeled.png"].confidence, [0.75]
     )
     np.testing.assert_array_equal(
-        merged.annotations["unlabeled.png"].data["source"], ["camera"]
+        merged.annotations["unlabeled.png"].payload["source"], ["camera"]
     )
     assert not np.shares_memory(
         merged.annotations["unlabeled.png"].xyxy,
@@ -490,9 +490,9 @@ class TestClassNamePopulation:
             },
         )
         annotation = dataset.annotations["img1.png"]
-        assert CLASS_NAME_DATA_FIELD in annotation.data
+        assert CLASS_NAME_DATA_FIELD in annotation.payload
         np.testing.assert_array_equal(
-            annotation.data[CLASS_NAME_DATA_FIELD],
+            annotation.payload[CLASS_NAME_DATA_FIELD],
             np.array(["dog", "cat"]),
         )
 
@@ -504,8 +504,8 @@ class TestClassNamePopulation:
             annotations={"img1.png": Detections.empty()},
         )
         annotation = dataset.annotations["img1.png"]
-        assert CLASS_NAME_DATA_FIELD in annotation.data
-        assert len(annotation.data[CLASS_NAME_DATA_FIELD]) == 0
+        assert CLASS_NAME_DATA_FIELD in annotation.payload
+        assert len(annotation.payload[CLASS_NAME_DATA_FIELD]) == 0
 
     def test_class_name_with_empty_classes(self) -> None:
         """When classes is empty, class_name should not be populated."""
@@ -537,15 +537,15 @@ class TestClassNamePopulation:
         # merged.classes is ["cat", "dog", "person"]
         # ds1's dog (0) -> dog (1), ds2's cat (0) -> cat (0)
         ann1 = merged.annotations["img1.png"]
-        assert CLASS_NAME_DATA_FIELD in ann1.data
+        assert CLASS_NAME_DATA_FIELD in ann1.payload
         np.testing.assert_array_equal(
-            ann1.data[CLASS_NAME_DATA_FIELD], np.array(["dog"])
+            ann1.payload[CLASS_NAME_DATA_FIELD], np.array(["dog"])
         )
 
         ann2 = merged.annotations["img2.png"]
-        assert CLASS_NAME_DATA_FIELD in ann2.data
+        assert CLASS_NAME_DATA_FIELD in ann2.payload
         np.testing.assert_array_equal(
-            ann2.data[CLASS_NAME_DATA_FIELD], np.array(["cat"])
+            ann2.payload[CLASS_NAME_DATA_FIELD], np.array(["cat"])
         )
 
     def test_class_name_from_yolo(self, tmp_path: Path) -> None:
@@ -561,10 +561,10 @@ class TestClassNamePopulation:
 
         for _, annotation in dataset.annotations.items():
             if annotation.class_id is not None and len(annotation.class_id) > 0:
-                assert CLASS_NAME_DATA_FIELD in annotation.data
+                assert CLASS_NAME_DATA_FIELD in annotation.payload
                 expected_names = np.array(dataset.classes)[annotation.class_id]
                 np.testing.assert_array_equal(
-                    annotation.data[CLASS_NAME_DATA_FIELD], expected_names
+                    annotation.payload[CLASS_NAME_DATA_FIELD], expected_names
                 )
 
     def test_constructor_does_not_mutate_input_annotations(self) -> None:
@@ -577,8 +577,8 @@ class TestClassNamePopulation:
             annotations={"img1.png": annotation},
         )
 
-        assert CLASS_NAME_DATA_FIELD not in annotation.data
-        assert CLASS_NAME_DATA_FIELD in dataset.annotations["img1.png"].data
+        assert CLASS_NAME_DATA_FIELD not in annotation.payload
+        assert CLASS_NAME_DATA_FIELD in dataset.annotations["img1.png"].payload
 
     @pytest.mark.parametrize(
         ("annotation", "match"),
@@ -684,7 +684,7 @@ class TestDetectionDatasetAdd:
         )
 
         np.testing.assert_array_equal(
-            dataset.annotations["img1.png"].data[CLASS_NAME_DATA_FIELD],
+            dataset.annotations["img1.png"].payload[CLASS_NAME_DATA_FIELD],
             np.array(["person", "dog"]),
         )
 
@@ -696,7 +696,7 @@ class TestDetectionDatasetAdd:
 
         stored = dataset.annotations["img1.png"]
         assert stored.class_id is None
-        assert CLASS_NAME_DATA_FIELD not in stored.data
+        assert CLASS_NAME_DATA_FIELD not in stored.payload
         np.testing.assert_array_equal(stored.xyxy, np.array([[0, 0, 10, 10]]))
 
     def test_add_does_not_mutate_input_annotation(self) -> None:
@@ -706,8 +706,8 @@ class TestDetectionDatasetAdd:
 
         dataset.add("img1.png", annotation)
 
-        assert CLASS_NAME_DATA_FIELD not in annotation.data
-        assert CLASS_NAME_DATA_FIELD in dataset.annotations["img1.png"].data
+        assert CLASS_NAME_DATA_FIELD not in annotation.payload
+        assert CLASS_NAME_DATA_FIELD in dataset.annotations["img1.png"].payload
 
     def test_add_stores_independent_copy(self) -> None:
         """Changing the passed Detections after adding it leaves the dataset intact."""

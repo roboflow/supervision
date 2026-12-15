@@ -88,7 +88,7 @@ class DepthKind(Enum):
         raise ValueError(f"Invalid depth kind: {value!r}. Must be one of {cls.list()}.")
 
 
-#: The `detections.data` key `DepthMap.measure_detections` writes for each kind.
+#: The `detections.payload` key `DepthMap.measure_detections` writes for each kind.
 _DATA_FIELD_BY_KIND: dict[DepthKind, str] = {
     DepthKind.DEPTH_M: DEPTH_M_DATA_FIELD,
     DepthKind.DISPARITY_PX: DISPARITY_PX_DATA_FIELD,
@@ -510,7 +510,7 @@ class DepthMap:
     connectors. It belongs to the whole frame, so it is not a
     :class:`~supervision.detection.core.Detections` field;
     :meth:`~supervision.depth.core.DepthMap.measure_detections` brings the depth
-    under each object into `detections.data`.
+    under each object into `detections.payload`.
 
     `values` are float32 in the kind's unit. For `disparity_px` and `depth_m`,
     non-finite values and values `<= 0` are no depth; for `relative_inverse`,
@@ -1208,9 +1208,9 @@ class DepthMap:
             ...     xyxy=np.array([[20, 20, 40, 40], [60, 60, 90, 90]], dtype=float)
             ... )
             >>> detections = depth_map.measure_detections(detections)
-            >>> detections.data["depth_m"]
+            >>> detections.payload["depth_m"]
             array([ 4., 20.], dtype=float32)
-            >>> labels = [f"{d:.1f} m" for d in detections.data["depth_m"]]
+            >>> labels = [f"{d:.1f} m" for d in detections.payload["depth_m"]]
 
             ```
         """
@@ -1254,7 +1254,7 @@ class DepthMap:
             if depths.size:
                 medians[index] = np.median(depths)
         field = _DATA_FIELD_BY_KIND[kind]
-        return replace(detections, data={**detections.data, field: medians})
+        return replace(detections, payload={**detections.payload, field: medians})
 
 
 def _decode_normalized_png(payload: str) -> npt.NDArray[np.float32]:

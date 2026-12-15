@@ -206,7 +206,7 @@ def artifact_path(source: str) -> Path:
 
 def detection_labels(detections: sv.Detections) -> list[str]:
     """Return compact class/confidence labels for validation artifacts."""
-    raw_class_names = detections.get_data(CLASS_NAME_DATA_FIELD)
+    raw_class_names = detections.get_payload(CLASS_NAME_DATA_FIELD)
     class_names = (
         raw_class_names.astype(str).tolist()
         if isinstance(raw_class_names, np.ndarray)

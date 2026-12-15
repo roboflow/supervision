@@ -256,9 +256,9 @@ class TestNativeOBBInference:
             "stone": False,
         }
         assert result.metadata[SOURCE_IMAGE_METADATA_FIELD] is image
-        corners = result.data[ORIENTED_BOX_COORDINATES]
-        headings = result.data[HEADING_DATA_FIELD]
-        detection_ids = result.data[DETECTION_ID_DATA_FIELD]
+        corners = result.payload[ORIENTED_BOX_COORDINATES]
+        headings = result.payload[HEADING_DATA_FIELD]
+        detection_ids = result.payload[DETECTION_ID_DATA_FIELD]
         assert isinstance(corners, np.ndarray)
         assert isinstance(headings, np.ndarray)
         assert isinstance(detection_ids, np.ndarray)
@@ -311,7 +311,7 @@ class TestNativeOBBInference:
         with pytest.warns(SupervisionWarnings, match="oriented bounding boxes"):
             result = slicer(image)
 
-        corners = result.data[ORIENTED_BOX_COORDINATES]
+        corners = result.payload[ORIENTED_BOX_COORDINATES]
         assert isinstance(corners, np.ndarray)
         assert corners.dtype == np.float64
         expected_corners = np.array([[4.25, 1], [4.25, 5], [2.25, 5], [2.25, 1]])
@@ -325,8 +325,8 @@ class TestNativeOBBInference:
             "plane": True,
             "stone": False,
         }
-        np.testing.assert_array_equal(result.data[HEADING_DATA_FIELD], True)
-        np.testing.assert_array_equal(result.data[DETECTION_ID_DATA_FIELD], "first")
+        np.testing.assert_array_equal(result.payload[HEADING_DATA_FIELD], True)
+        np.testing.assert_array_equal(result.payload[DETECTION_ID_DATA_FIELD], "first")
         assert tile_results[0].metadata[IMAGE_DIMENSIONS_METADATA_FIELD] == [64, 64]
 
     @pytest.mark.parametrize("heading", [False, True])
@@ -343,7 +343,7 @@ class TestNativeOBBInference:
 
         detections = sv.Detections.from_inference(response)
 
-        corners = detections.data[ORIENTED_BOX_COORDINATES]
+        corners = detections.payload[ORIENTED_BOX_COORDINATES]
         assert isinstance(corners, np.ndarray)
         edge = corners[0, 1] - corners[0, 0]
         np.testing.assert_allclose(
@@ -355,7 +355,7 @@ class TestNativeOBBInference:
         )
         assert corners.dtype == np.float64
         np.testing.assert_array_equal(
-            detections.data[HEADING_DATA_FIELD], [heading, heading]
+            detections.payload[HEADING_DATA_FIELD], [heading, heading]
         )
         assert (
             detections.metadata[CLASS_HEADING_METADATA_FIELD]
@@ -387,7 +387,7 @@ class TestNativeOBBInference:
         np.testing.assert_array_equal(
             detections.xyxy, [[40.0, 35.0, 60.0, 45.0], [26.0, 18.0, 34.0, 22.0]]
         )
-        assert detections.data.keys() == {CLASS_NAME_DATA_FIELD}
+        assert detections.payload.keys() == {CLASS_NAME_DATA_FIELD}
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
@@ -441,7 +441,7 @@ class TestNativeOBBInference:
         detections = sv.Detections.from_inference(response)
 
         assert len(detections) == 0
-        assert np.asarray(detections.data[CLASS_NAME_DATA_FIELD]).shape == (0,)
+        assert np.asarray(detections.payload[CLASS_NAME_DATA_FIELD]).shape == (0,)
         assert response == {"task_type": "oriented-object-detection"}
 
     @pytest.mark.filterwarnings(
@@ -493,7 +493,7 @@ class TestNativeOBBInference:
         assert len(detections) == len(response["predictions"])
         assert IMAGE_DIMENSIONS_METADATA_FIELD not in detections.metadata
         assert detections.metadata.get(NATIVE_OBB_DATA_FIELD) is native
-        corners = np.asarray(detections.data.get(ORIENTED_BOX_COORDINATES))
+        corners = np.asarray(detections.payload.get(ORIENTED_BOX_COORDINATES))
         assert corners.shape == corners_shape
         np.testing.assert_equal(detections.tracker_id, tracker_id)
         assert detections.mask is None
@@ -578,7 +578,7 @@ class TestNativeOBBInference:
         np.testing.assert_array_equal(detections.xyxy, expected.xyxy)
         np.testing.assert_array_equal(detections.class_id, expected.class_id)
         np.testing.assert_array_equal(detections.confidence, expected.confidence)
-        np.testing.assert_equal(detections.data, expected.data)
+        np.testing.assert_equal(detections.payload, expected.payload)
         assert detections.metadata == expected.metadata
 
     @pytest.mark.filterwarnings(
@@ -829,7 +829,7 @@ class TestNativeOBBInference:
             detections = sv.Detections.from_inference(response)
 
         assert detections.metadata[IMAGE_DIMENSIONS_METADATA_FIELD] == [79, 101]
-        assert np.shape(detections.data[ORIENTED_BOX_COORDINATES]) == (2, 4, 2)
+        assert np.shape(detections.payload[ORIENTED_BOX_COORDINATES]) == (2, 4, 2)
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
@@ -940,7 +940,7 @@ class TestNativeOBBInference:
         np.testing.assert_array_equal(detections.xyxy, expected.xyxy)
         np.testing.assert_equal(detections.tracker_id, tracker_id)
         np.testing.assert_array_equal(detections.confidence, [confidence])
-        assert detections.data.keys() == {CLASS_NAME_DATA_FIELD}
+        assert detections.payload.keys() == {CLASS_NAME_DATA_FIELD}
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
@@ -1035,7 +1035,7 @@ class TestNativeOBBInference:
 
         detections = sv.Detections.from_inference(response)
 
-        corners = detections.data[ORIENTED_BOX_COORDINATES]
+        corners = detections.payload[ORIENTED_BOX_COORDINATES]
         assert isinstance(corners, np.ndarray)
         assert corners.shape == (0, 4, 2)
         assert detections.xyxy.shape == (0, 4)
@@ -1065,15 +1065,15 @@ class TestNativeOBBInference:
 
         result = source.with_nms(threshold=0.5)
 
-        source_corners = source.data[ORIENTED_BOX_COORDINATES]
-        source_ids = source.data[DETECTION_ID_DATA_FIELD]
+        source_corners = source.payload[ORIENTED_BOX_COORDINATES]
+        source_ids = source.payload[DETECTION_ID_DATA_FIELD]
         assert isinstance(source_corners, np.ndarray)
         assert isinstance(source_ids, np.ndarray)
         np.testing.assert_array_equal(
-            result.data[ORIENTED_BOX_COORDINATES], source_corners[[winner]]
+            result.payload[ORIENTED_BOX_COORDINATES], source_corners[[winner]]
         )
         np.testing.assert_array_equal(
-            result.data[DETECTION_ID_DATA_FIELD], source_ids[[winner]]
+            result.payload[DETECTION_ID_DATA_FIELD], source_ids[[winner]]
         )
 
     @pytest.mark.parametrize(
@@ -1095,15 +1095,15 @@ class TestNativeOBBInference:
 
         result = source.with_nmm(threshold=0.5)
 
-        source_corners = source.data[ORIENTED_BOX_COORDINATES]
-        source_ids = source.data[DETECTION_ID_DATA_FIELD]
+        source_corners = source.payload[ORIENTED_BOX_COORDINATES]
+        source_ids = source.payload[DETECTION_ID_DATA_FIELD]
         assert isinstance(source_corners, np.ndarray)
         assert isinstance(source_ids, np.ndarray)
         np.testing.assert_array_equal(
-            result.data[ORIENTED_BOX_COORDINATES], source_corners[[winner]]
+            result.payload[ORIENTED_BOX_COORDINATES], source_corners[[winner]]
         )
         np.testing.assert_array_equal(
-            result.data[DETECTION_ID_DATA_FIELD], source_ids[[winner]]
+            result.payload[DETECTION_ID_DATA_FIELD], source_ids[[winner]]
         )
         np.testing.assert_array_equal(result.confidence, [confidences[winner]])
 
@@ -1134,13 +1134,13 @@ class TestNativeOBBInference:
         result = getattr(source, method)(threshold=0.5)
 
         assert len(result) == 1
-        survivor = list(source.data["detection_id"]).index(
-            result.data["detection_id"][0]
+        survivor = list(source.payload["detection_id"]).index(
+            result.payload["detection_id"][0]
         )
-        source_corners = source.data[ORIENTED_BOX_COORDINATES]
+        source_corners = source.payload[ORIENTED_BOX_COORDINATES]
         assert isinstance(source_corners, np.ndarray)
         np.testing.assert_array_equal(
-            result.data[ORIENTED_BOX_COORDINATES], source_corners[[survivor]]
+            result.payload[ORIENTED_BOX_COORDINATES], source_corners[[survivor]]
         )
         np.testing.assert_array_equal(result.confidence, [0.8])
 
@@ -1164,7 +1164,7 @@ class TestNativeOBBInference:
 
         result = getattr(source, method)(threshold=0.5, class_agnostic=class_agnostic)
 
-        assert sorted(result.data["detection_id"]) == expected_ids
+        assert sorted(result.payload["detection_id"]) == expected_ids
 
     @pytest.mark.parametrize(
         ("state", "message"),
@@ -1192,15 +1192,15 @@ class TestNativeOBBInference:
         """Public container edits cannot merge mixed or incomplete native semantics."""
         source = sv.Detections.from_inference(_response())
         if state == "mixed":
-            source.data[NATIVE_OBB_DATA_FIELD] = np.array([True, False])
+            source.payload[NATIVE_OBB_DATA_FIELD] = np.array([True, False])
         elif state == "corners":
-            del source.data[ORIENTED_BOX_COORDINATES]
+            del source.payload[ORIENTED_BOX_COORDINATES]
         elif state == "heading":
-            del source.data[HEADING_DATA_FIELD]
+            del source.payload[HEADING_DATA_FIELD]
         elif state == "classes":
             source.class_id = None
         else:
-            source.data[HEADING_DATA_FIELD] = np.array([True, False])
+            source.payload[HEADING_DATA_FIELD] = np.array([True, False])
 
         with pytest.raises(ValueError, match=message):
             source.with_nmm(threshold=0.5, class_agnostic=True)
@@ -1604,9 +1604,9 @@ class TestNativeOBBInferenceSlicer:
         assert result.metadata[NATIVE_OBB_DATA_FIELD] is True
         assert result.metadata[CLASS_HEADING_METADATA_FIELD] == class_heading
         assert result.metadata[IMAGE_DIMENSIONS_METADATA_FIELD] == [128, 128]
-        corners = result.data[ORIENTED_BOX_COORDINATES]
-        headings = result.data[HEADING_DATA_FIELD]
-        detection_ids = result.data[DETECTION_ID_DATA_FIELD]
+        corners = result.payload[ORIENTED_BOX_COORDINATES]
+        headings = result.payload[HEADING_DATA_FIELD]
+        detection_ids = result.payload[DETECTION_ID_DATA_FIELD]
         assert isinstance(corners, np.ndarray)
         assert isinstance(headings, np.ndarray)
         assert isinstance(detection_ids, np.ndarray)
@@ -1698,7 +1698,7 @@ def test_unmarked_obb_extension_keeps_ordinary_detection_contract() -> None:
     detections = sv.Detections.from_inference(response)
 
     np.testing.assert_array_equal(detections.xyxy, [[15, 26, 25, 34]])
-    assert ORIENTED_BOX_COORDINATES not in detections.data
+    assert ORIENTED_BOX_COORDINATES not in detections.payload
 
 
 def test_ordinary_response_ignores_reserved_looking_bounds_key() -> None:

@@ -127,7 +127,7 @@ class TestYoloPoseAnnotationsToKeyPoints:
         )
 
         np.testing.assert_allclose(
-            np.asarray(result.data[XYXY_DATA_FIELD]), [[60.0, 20.0, 140.0, 80.0]]
+            np.asarray(result.payload[XYXY_DATA_FIELD]), [[60.0, 20.0, 140.0, 80.0]]
         )
 
     def test_reads_visibility_as_visible_and_raw_flags(self) -> None:
@@ -140,7 +140,7 @@ class TestYoloPoseAnnotationsToKeyPoints:
 
         np.testing.assert_array_equal(result.visible, [[True, True, False]])
         np.testing.assert_array_equal(
-            result.data[KEYPOINT_VISIBILITY_DATA_FIELD], [[2, 1, 0]]
+            result.payload[KEYPOINT_VISIBILITY_DATA_FIELD], [[2, 1, 0]]
         )
 
     def test_omits_visibility_for_two_value_keypoints(self) -> None:
@@ -152,7 +152,7 @@ class TestYoloPoseAnnotationsToKeyPoints:
         )
 
         assert result.visible is None
-        assert KEYPOINT_VISIBILITY_DATA_FIELD not in result.data
+        assert KEYPOINT_VISIBILITY_DATA_FIELD not in result.payload
 
     def test_returns_empty_for_no_lines(self) -> None:
         """An image with no annotation line yields empty key points."""
@@ -202,7 +202,7 @@ class TestKeyPointsToYoloPoseAnnotations:
                     xy=np.array([[[50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
                     class_id=np.array([0]),
                     visible=np.array([[True, False]]),
-                    data={XYXY_DATA_FIELD: np.array([[0.0, 0.0, 200.0, 100.0]])},
+                    payload={XYXY_DATA_FIELD: np.array([[0.0, 0.0, 200.0, 100.0]])},
                 ),
                 3,
                 ["0 0.5 0.5 1 1 0.25 0.3 2 0.5 0.7 0"],
@@ -215,7 +215,7 @@ class TestKeyPointsToYoloPoseAnnotations:
                 KeyPoints(
                     xy=np.array([[[50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
                     class_id=np.array([0]),
-                    data={XYXY_DATA_FIELD: np.array([[150.0, 80.0, 50.0, 20.0]])},
+                    payload={XYXY_DATA_FIELD: np.array([[150.0, 80.0, 50.0, 20.0]])},
                 ),
                 2,
                 ["0 0.5 0.5 0.5 0.6 0.25 0.3 0.5 0.7"],
@@ -226,7 +226,7 @@ class TestKeyPointsToYoloPoseAnnotations:
                 KeyPoints(
                     xy=np.array([[[10.0, 20.0], [50.0, 60.0]]], dtype=np.float32),
                     class_id=np.array([0]),
-                    data={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([[0, 0]])},
+                    payload={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([[0, 0]])},
                 ),
                 3,
                 ["0 0.15 0.4 0.2 0.4 0.05 0.2 0 0.25 0.6 0"],
@@ -358,7 +358,7 @@ class TestKeyPointsToYoloPoseAfterEdits:
             value_dim=3,
         )
         key_points.xy[0, 1] = [150.0, 80.0]
-        key_points.data.pop(XYXY_DATA_FIELD)
+        key_points.payload.pop(XYXY_DATA_FIELD)
 
         result = key_points_to_yolo_pose_annotations(
             key_points=key_points,
@@ -912,12 +912,12 @@ class TestYoloPoseRoundTrip:
         restored = reloaded.annotations[str(out / "images" / "a.png")]
         np.testing.assert_allclose(restored.xy, original.xy)
         np.testing.assert_array_equal(
-            restored.data[KEYPOINT_VISIBILITY_DATA_FIELD],
-            original.data[KEYPOINT_VISIBILITY_DATA_FIELD],
+            restored.payload[KEYPOINT_VISIBILITY_DATA_FIELD],
+            original.payload[KEYPOINT_VISIBILITY_DATA_FIELD],
         )
         np.testing.assert_allclose(
-            np.asarray(restored.data[XYXY_DATA_FIELD]),
-            np.asarray(original.data[XYXY_DATA_FIELD]),
+            np.asarray(restored.payload[XYXY_DATA_FIELD]),
+            np.asarray(original.payload[XYXY_DATA_FIELD]),
             rtol=1e-5,
         )
 
@@ -990,7 +990,7 @@ class TestYoloPoseKeyPointValidation:
 
         np.testing.assert_array_equal(result.visible, [[True, False]])
         np.testing.assert_array_equal(
-            result.data[KEYPOINT_VISIBILITY_DATA_FIELD],
+            result.payload[KEYPOINT_VISIBILITY_DATA_FIELD],
             np.array([[0.83, 0.0]], dtype=np.float64),
         )
 
@@ -1062,7 +1062,7 @@ class TestKeyPointsToYoloPoseBoxHandling:
         key_points = KeyPoints(
             xy=np.zeros((1, 2, 2), dtype=np.float32),
             class_id=np.array([0]),
-            data={XYXY_DATA_FIELD: np.array([[1e308, 0.0, 1.1e308, 2.0]])},
+            payload={XYXY_DATA_FIELD: np.array([[1e308, 0.0, 1.1e308, 2.0]])},
         )
 
         result = key_points_to_yolo_pose_annotations(
@@ -1081,7 +1081,7 @@ class TestKeyPointsToYoloPoseBoxHandling:
                 KeyPoints(
                     xy=np.zeros((1, 2, 2), dtype=np.float32),
                     class_id=np.array([0]),
-                    data={XYXY_DATA_FIELD: np.array([[-1e308, 0.0, 1e308, 2.0]])},
+                    payload={XYXY_DATA_FIELD: np.array([[-1e308, 0.0, 1e308, 2.0]])},
                 ),
                 id="stored-box",
             ),
@@ -1112,7 +1112,7 @@ class TestKeyPointsToYoloPoseBoxHandling:
             keypoint_count=2,
             value_dim=3,
         )
-        del key_points.data[XYXY_DATA_FIELD]
+        del key_points.payload[XYXY_DATA_FIELD]
 
         result = key_points_to_yolo_pose_annotations(
             key_points=key_points,
@@ -1206,7 +1206,7 @@ class TestKeyPointsToYoloPoseBoxHandling:
         key_points = KeyPoints(
             xy=np.array([[[50.0, 30.0], [100.0, 70.0]]], dtype=np.float32),
             class_id=np.array([0]),
-            data=data,
+            payload=data,
         )
 
         with pytest.raises(ValueError, match=match):
@@ -1230,7 +1230,7 @@ def test_writes_no_label_when_later_annotation_is_malformed(tmp_path: Path) -> N
     malformed = KeyPoints(
         xy=np.array([[[50.0, 30.0]]], dtype=np.float32),
         class_id=np.array([0]),
-        data={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([2.0])},
+        payload={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([2.0])},
     )
     dataset = KeyPointsDataset(
         classes=["person"],

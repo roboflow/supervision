@@ -46,9 +46,9 @@ class F1Score(_ConfusionMatrixMetric["F1ScoreResult"]):
 
     `F1 = 2 * (precision * recall) / (precision + recall)`
 
-    Targets marked as crowd regions in `targets.data["iscrowd"]`, loaded by
+    Targets marked as crowd regions in `targets.payload["iscrowd"]`, loaded by
     :meth:`~supervision.dataset.core.DetectionDataset.from_coco`, or marked in
-    `targets.data["ignore"]` are COCO ignore regions, as in
+    `targets.payload["ignore"]` are COCO ignore regions, as in
     :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`: they
     are not counted as missed objects, and a prediction matched to one is neither a
     true nor a false positive. A crowd region can absorb any number of predictions,

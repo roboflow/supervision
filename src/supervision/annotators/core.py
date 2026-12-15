@@ -547,7 +547,7 @@ class OrientedBoxAnnotator(BaseAnnotator):
             >>> detections = sv.Detections(
             ...     xyxy=np.array([[20, 20, 80, 80]]),
             ...     class_id=np.array([0]),
-            ...     data={ORIENTED_BOX_COORDINATES: obb},
+            ...     payload={ORIENTED_BOX_COORDINATES: obb},
             ... )
             >>> oriented_box_annotator = sv.OrientedBoxAnnotator()
             >>> annotated_frame = oriented_box_annotator.annotate(
@@ -559,9 +559,12 @@ class OrientedBoxAnnotator(BaseAnnotator):
         """
         if not isinstance(scene, np.ndarray):
             return scene
-        if detections.data is None or ORIENTED_BOX_COORDINATES not in detections.data:
+        if (
+            detections.payload is None
+            or ORIENTED_BOX_COORDINATES not in detections.payload
+        ):
             return scene
-        obb_boxes = np.array(detections.data[ORIENTED_BOX_COORDINATES]).astype(int)
+        obb_boxes = np.array(detections.payload[ORIENTED_BOX_COORDINATES]).astype(int)
 
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
@@ -2450,7 +2453,7 @@ class LabelAnnotator(_BaseLabelAnnotator):
             ...     xyxy=np.array([[20, 20, 80, 80]]),
             ...     confidence=np.array([0.9]),
             ...     class_id=np.array([0]),
-            ...     data={'class_name': np.array(['person'])}
+            ...     payload={'class_name': np.array(['person'])}
             ... )
             >>> labels = [
             ...     f"{class_name} {confidence:.2f}"
@@ -2940,7 +2943,7 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
             ...     xyxy=np.array([[20, 20, 80, 80]]),
             ...     confidence=np.array([0.9]),
             ...     class_id=np.array([0]),
-            ...     data={'class_name': np.array(['person'])}
+            ...     payload={'class_name': np.array(['person'])}
             ... )
             >>> labels = [
             ...     f"{class_name} {confidence:.2f}"
@@ -3663,8 +3666,8 @@ class TraceAnnotator(BaseAnnotator):
             filtered_detections = detections[is_confirmed]  # type: ignore
         else:
             confirmed_data: dict[str, npt.NDArray[Any] | list[Any]] = {}
-            if ORIENTED_BOX_COORDINATES in detections.data:
-                obb_raw = detections.data[ORIENTED_BOX_COORDINATES]
+            if ORIENTED_BOX_COORDINATES in detections.payload:
+                obb_raw = detections.payload[ORIENTED_BOX_COORDINATES]
                 # Arrays take the boolean mask directly; lists need a per-item filter.
                 if isinstance(obb_raw, np.ndarray):
                     confirmed_data[ORIENTED_BOX_COORDINATES] = obb_raw[is_confirmed]
@@ -3686,7 +3689,7 @@ class TraceAnnotator(BaseAnnotator):
                     else None
                 ),
                 tracker_id=tracker_ids[is_confirmed],
-                data=confirmed_data,
+                payload=confirmed_data,
             )
 
         self.trace.put(filtered_detections)
@@ -5161,8 +5164,8 @@ class ComparisonAnnotator:
     @staticmethod
     def _use_obb(detections_1: Detections, detections_2: Detections) -> bool:
         assert not detections_1.is_empty() or not detections_2.is_empty()
-        is_obb_1 = ORIENTED_BOX_COORDINATES in detections_1.data
-        is_obb_2 = ORIENTED_BOX_COORDINATES in detections_2.data
+        is_obb_1 = ORIENTED_BOX_COORDINATES in detections_1.payload
+        is_obb_2 = ORIENTED_BOX_COORDINATES in detections_2.payload
         # Draw oriented boxes when every non-empty set has them; empty sets don't count.
         return (
             # Both sets non-empty: each must carry oriented boxes.
@@ -5214,7 +5217,7 @@ class ComparisonAnnotator:
 
         resolution_wh = scene.shape[1], scene.shape[0]
 
-        for polygon in detections.data[ORIENTED_BOX_COORDINATES]:
+        for polygon in detections.payload[ORIENTED_BOX_COORDINATES]:
             polygon_mask = polygon_to_mask(polygon, resolution_wh=resolution_wh)
             mask |= polygon_mask.astype(np.bool_)
         return mask

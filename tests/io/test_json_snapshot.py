@@ -20,7 +20,7 @@ class TestJSONSinkSnapshot:
         detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]]))
         custom_data = None
         if source == "detections_data":
-            detections.data["embedding"] = embedding
+            detections.payload["embedding"] = embedding
         else:
             custom_data = {"embedding": embedding}
 

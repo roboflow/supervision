@@ -701,7 +701,7 @@ def _disjoint_grid_detections(count: int, geometry: str) -> Detections:
     )
     if geometry == "oriented":
         corners = xyxy[:, [0, 1, 2, 1, 2, 3, 0, 3]].reshape(count, 4, 2)
-        detections.data[ORIENTED_BOX_COORDINATES] = corners
+        detections.payload[ORIENTED_BOX_COORDINATES] = corners
     if geometry == "mask":
         detections.mask = CompactMask(
             [np.array([0, 4], dtype=np.int32)] * count,
@@ -758,8 +758,8 @@ def test_one_seed_fusion_keeps_membership_table_small(
         None if expected.mask is None else np.asarray(expected.mask),
     )
     np.testing.assert_equal(
-        result.data.get(ORIENTED_BOX_COORDINATES),
-        expected.data.get(ORIENTED_BOX_COORDINATES),
+        result.payload.get(ORIENTED_BOX_COORDINATES),
+        expected.payload.get(ORIENTED_BOX_COORDINATES),
     )
 
 

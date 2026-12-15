@@ -544,7 +544,7 @@ class TestCompactMaskNmmUnion:
             class_id=np.array([0, 0, 0, 1, 1, 0]),
             tracker_id=np.arange(6),
             mask=dense,
-            data={"label": np.array(["a", "b", "c", "d", "e", "all-background"])},
+            payload={"label": np.array(["a", "b", "c", "d", "e", "all-background"])},
             metadata={"camera": "north"},
         )
         expected = detections.with_nmm(
@@ -567,7 +567,9 @@ class TestCompactMaskNmmUnion:
         np.testing.assert_array_equal(result.class_id, expected.class_id)
         np.testing.assert_array_equal(result.tracker_id, expected.tracker_id)
         np.testing.assert_array_equal(result.confidence, expected.confidence)
-        np.testing.assert_array_equal(result.data["label"], expected.data["label"])
+        np.testing.assert_array_equal(
+            result.payload["label"], expected.payload["label"]
+        )
         assert result.metadata == expected.metadata
         assert isinstance(compact.mask, CompactMask)
         np.testing.assert_array_equal(compact.mask.to_dense(), dense)

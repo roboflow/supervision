@@ -527,18 +527,18 @@ def get_labels_text(
 
     Raises:
         ValueError: If `class_name` or `class_id` is present but its length
-            does not match the number of detections (e.g. `detections.data`
+            does not match the number of detections (e.g. `detections.payload`
             was mutated directly, bypassing
             :class:`~supervision.detection.core.Detections` alignment checks).
     """
     if custom_labels is not None:
         return custom_labels
 
-    if CLASS_NAME_DATA_FIELD in detections.data:
-        class_names = detections.data[CLASS_NAME_DATA_FIELD]
-        # `Detections.data` is normally kept aligned with `xyxy` by the
+    if CLASS_NAME_DATA_FIELD in detections.payload:
+        class_names = detections.payload[CLASS_NAME_DATA_FIELD]
+        # `Detections.payload` is normally kept aligned with `xyxy` by the
         # dataclass's own validation, but a caller can bypass it by mutating
-        # `detections.data` directly. Fail loudly rather than silently
+        # `detections.payload` directly. Fail loudly rather than silently
         # dropping or duplicating labels.
         if len(class_names) != len(detections):
             raise ValueError(

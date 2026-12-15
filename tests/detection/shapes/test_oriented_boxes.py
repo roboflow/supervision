@@ -770,7 +770,7 @@ def test_detections_obb_overlap_filter_large_origin_duplicates_deduplicate(
         xyxy=xyxyxyxy_to_xyxy(oriented_boxes),
         confidence=np.array([0.9, 0.8], dtype=np.float32),
         class_id=np.array([0, 0]),
-        data={ORIENTED_BOX_COORDINATES: oriented_boxes},
+        payload={ORIENTED_BOX_COORDINATES: oriented_boxes},
     )
 
     result = getattr(detections, method)(threshold=0.5)

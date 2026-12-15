@@ -163,7 +163,7 @@ def _validate_and_name_class_ids(
                 f"range {valid_range} for {len(classes)} classes."
             )
 
-        annotation.data[CLASS_NAME_DATA_FIELD] = np_classes[class_ids]
+        annotation.payload[CLASS_NAME_DATA_FIELD] = np_classes[class_ids]
 
 
 def _check_detections_carry_class_id(
@@ -783,13 +783,13 @@ class DetectionDataset(BaseDataset):
             ... )
             >>> len(ds)
             1
-            >>> ds.annotations['img1.jpg'].data['class_name']
+            >>> ds.annotations['img1.jpg'].payload['class_name']
             array(['person'], dtype='<U6')
             >>> ds.add(
             ...     image_path='img2.jpg',
             ...     annotation=sv.Detections(xyxy=np.array([[10, 10, 20, 20]])),
             ... )
-            >>> 'class_name' in ds.annotations['img2.jpg'].data
+            >>> 'class_name' in ds.annotations['img2.jpg'].payload
             False
 
             ```
@@ -1154,12 +1154,12 @@ class DetectionDataset(BaseDataset):
                 Argument is used only for segmentation datasets.
             is_obb: If True, exports annotations in OBB format
                 (`class_id x1 y1 x2 y2 x3 y3 x4 y4`) using the oriented
-                corners stored in `detections.data["xyxyxyxy"]`. Mirrors
+                corners stored in `detections.payload["xyxyxyxy"]`. Mirrors
                 `from_yolo(..., is_obb=True)`. Masks are ignored when
                 `is_obb=True`.
             show_progress: If True, display a progress bar during saving.
             ignore_crowd: When True (default), detections marked with a non-zero
-                `iscrowd` flag in `detections.data` are omitted from the export.
+                `iscrowd` flag in `detections.payload` are omitted from the export.
                 This includes single pixels and one-row or one-column masks that
                 :meth:`~supervision.dataset.core.DetectionDataset.as_coco` saved
                 as crowd annotations and the default COCO loader restored.
@@ -1523,7 +1523,7 @@ class DetectionDataset(BaseDataset):
                 regardless of whether they are present.
             show_progress: If True, display a progress bar during loading.
             use_iscrowd: If True, includes COCO ``iscrowd`` and ``area``
-                annotation fields in ``Detections.data``.
+                annotation fields in ``Detections.payload``.
             mask_rasterizer: ``"supervision"`` uses rounded vertices with
                 inclusive integer fill. ``"pycocotools"`` uses COCO's reference
                 polygon rasterization with continuous vertices. Install the
@@ -1628,7 +1628,7 @@ class DetectionDataset(BaseDataset):
             will be encoded as a polygon, preserving the outline of the object.
             A region that lies in one row or column of pixels, such as a straight
             line one pixel thick, has no polygon outline and is saved as RLE instead.
-            - If `detections.data` holds `iscrowd`, as it does after
+            - If `detections.payload` holds `iscrowd`, as it does after
             :meth:`~supervision.dataset.core.DetectionDataset.from_coco`, a mask with
             `iscrowd=0` is always encoded as polygons, with holes joined to their
             outline along zero-width seams where a seam is found.
@@ -1639,7 +1639,7 @@ class DetectionDataset(BaseDataset):
 
         !!! note
 
-            When `detections.data` has no `iscrowd` field, the RLE fallback for
+            When `detections.payload` has no `iscrowd` field, the RLE fallback for
             a single pixel or a line in one row or column sets `iscrowd=1`, even
             for a single instance. By default,
             :meth:`~supervision.dataset.core.DetectionDataset.from_coco` restores
@@ -1662,7 +1662,7 @@ class DetectionDataset(BaseDataset):
                 to the mask's height times width. Parts are filtered one by one, so
                 an object written with several parts can exceed this limit in total.
                 Neither limit filters a mask written as RLE, such as a mask with
-                holes or several disconnected parts when `detections.data` holds no
+                holes or several disconnected parts when `detections.payload` holds no
                 `iscrowd`. A mask whose contours are all filtered out keeps a
                 box-only annotation, with an empty `segmentation` and a warning.
                 Argument is used only for segmentation datasets.
@@ -1788,7 +1788,7 @@ class KeyPointsDataset(BaseDataset):
     confidence, matching how
     :class:`~supervision.metrics.keypoint_mean_average_precision.KeyPointMeanAveragePrecision`
     and COCO evaluation count keypoints. To draw only the keypoints flagged
-    ``2``, set ``key_points.visible = key_points.data['keypoint_visibility'] == 2``
+    ``2``, set ``key_points.visible = key_points.payload['keypoint_visibility'] == 2``
     on a copy: :meth:`~supervision.dataset.core.KeyPointsDataset.as_yolo` reads
     ``visible`` as the source of truth and writes a cleared keypoint as flag
     ``0``.

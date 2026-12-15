@@ -138,7 +138,9 @@ class TestVlmFiniteBoxes:
         )
 
         np.testing.assert_allclose(detections.xyxy, expected)
-        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+        np.testing.assert_array_equal(
+            detections.payload[CLASS_NAME_DATA_FIELD], ["cat"]
+        )
 
     @pytest.mark.parametrize(
         ("vlm", "resolution_wh", "kwargs", "expected"),
@@ -198,7 +200,7 @@ class TestVlmFiniteBoxes:
         np.testing.assert_allclose(detections.xyxy, expected)
         np.testing.assert_array_equal(detections.class_id, [0, 1])
         np.testing.assert_array_equal(
-            detections.data[CLASS_NAME_DATA_FIELD], ["cat", "bird"]
+            detections.payload[CLASS_NAME_DATA_FIELD], ["cat", "bird"]
         )
         assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
 
@@ -217,7 +219,9 @@ class TestVlmFiniteBoxes:
         )
 
         assert detections.xyxy.dtype == np.dtype(float)
-        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+        np.testing.assert_array_equal(
+            detections.payload[CLASS_NAME_DATA_FIELD], ["cat"]
+        )
 
     @pytest.mark.parametrize(
         "vlm", [pytest.param(vlm, id=vlm.value) for vlm in _QWEN_MODELS]
@@ -231,7 +235,7 @@ class TestVlmFiniteBoxes:
             vlm, result, resolution_wh=(10000, 10000), **kwargs
         )
 
-        labels = detections.data[CLASS_NAME_DATA_FIELD]
+        labels = detections.payload[CLASS_NAME_DATA_FIELD]
         assert detections.xyxy.shape == (0, 4)
         assert detections.xyxy.dtype == np.dtype(float)
         assert detections.class_id is not None
@@ -279,7 +283,7 @@ def test_vlm_class_ids_class_ids_follow_selected_order(
     assert np.issubdtype(detections.class_id.dtype, np.integer)
     np.testing.assert_array_equal(detections.class_id, expected_ids)
     np.testing.assert_array_equal(
-        detections.data[CLASS_NAME_DATA_FIELD],
+        detections.payload[CLASS_NAME_DATA_FIELD],
         np.asarray(expected_labels, dtype=str),
     )
 

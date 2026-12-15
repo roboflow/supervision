@@ -1698,7 +1698,7 @@ class TestPolygonZoneOccupancyRatio:
         )
         detections = sv.Detections(
             xyxy=np.array([[corner, corner, corner + 99, corner + 99]]),
-            data={ORIENTED_BOX_COORDINATES: polygons},
+            payload={ORIENTED_BOX_COORDINATES: polygons},
         )
 
         with pytest.raises(ValueError, match="int32"):
@@ -1836,7 +1836,7 @@ class TestPolygonZoneOccupancyRatio:
         )
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 50, 100], [25, 0, 75, 100]], dtype=np.float32),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
 
         ratio = zone.occupancy_ratio(detections)
@@ -1922,7 +1922,7 @@ class TestPolygonZoneOccupancyRatio:
         zone = sv.PolygonZone(OCCUPANCY_ZONE)
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 50, 100]], dtype=np.float32),
-            data={ORIENTED_BOX_COORDINATES: np.ones(shape, dtype=np.float32)},
+            payload={ORIENTED_BOX_COORDINATES: np.ones(shape, dtype=np.float32)},
         )
         expected = rf"shape \(1, 4, 2\); got shape {re.escape(str(shape))}"
 
@@ -1948,7 +1948,7 @@ class TestPolygonZoneOccupancyRatio:
         corners = np.array([[[0, top], [5, top], [5, 5], [0, 5]]], dtype=float)
         detections = sv.Detections(
             xyxy=np.array([[0, top, 5, 5]], dtype=float),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
         fill_poly = mock.Mock(wraps=_cv2.fillPoly)
         monkeypatch.setattr(_cv2, "fillPoly", fill_poly)
@@ -2005,7 +2005,7 @@ class TestPolygonZoneOccupancyRatio:
         diamond = np.array([[50, 0], [99, 50], [50, 99], [0, 50]], dtype=np.float32)
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
-            data={ORIENTED_BOX_COORDINATES: diamond[np.newaxis]},
+            payload={ORIENTED_BOX_COORDINATES: diamond[np.newaxis]},
         )
         expected = np.count_nonzero(sv.polygon_to_mask(diamond, (101, 101))) / 10_000
 
@@ -2149,7 +2149,7 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
         corners = np.array([[[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]]])
         detections = sv.Detections(
             xyxy=np.array([[0.0, 0.0, side, side]]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
 
         ratio = zone.occupancy_ratio(
@@ -2239,7 +2239,7 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
         )
         detections = sv.Detections(
             xyxy=np.array([[100.0, 0.0, 149.0, 99.0]]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
 
         ratio = zone.occupancy_ratio(
@@ -2330,7 +2330,7 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
         zone = sv.PolygonZone(OCCUPANCY_ZONE)
         detections = sv.Detections(
             xyxy=np.array([[0.0, 0.0, 50.0, 50.0]]),
-            data={ORIENTED_BOX_COORDINATES: np.array([corners])},
+            payload={ORIENTED_BOX_COORDINATES: np.array([corners])},
         )
 
         with pytest.raises(ValueError, match="int32"):

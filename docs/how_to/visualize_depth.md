@@ -160,7 +160,7 @@ The first pass reads one map at a time, so memory stays bounded however long the
 
 ## Label Objects with Their Distance
 
-[measure_detections][supervision.depth.core.DepthMap.measure_detections] stores the median depth inside each mask, or each box without masks, in `detections.data["depth_m"]`. This example uses the same stereo map to colour the image and measure the objects. For your own data, use the left camera image, its disparity map and detections from that image. Pass the image size as `resolution_wh` so measurements line up with the overlay even when the map has a different resolution.
+[measure_detections][supervision.depth.core.DepthMap.measure_detections] stores the median depth inside each mask, or each box without masks, in `detections.payload["depth_m"]`. This example uses the same stereo map to colour the image and measure the objects. For your own data, use the left camera image, its disparity map and detections from that image. Pass the image size as `resolution_wh` so measurements line up with the overlay even when the map has a different resolution.
 
 ```python
 import numpy as np
@@ -178,14 +178,16 @@ stereo_map = sv.DepthMap(
 detections = sv.Detections(
     xyxy=np.array([[20, 60, 120, 180], [180, 60, 280, 180]]),
     class_id=np.array([0, 0]),
-    data={"class_name": np.array(["car", "car"])},
+    payload={"class_name": np.array(["car", "car"])},
 )
 height, width = stereo_image.shape[:2]
 detections = stereo_map.measure_detections(detections, resolution_wh=(width, height))
 
 labels = [
     f"{name} {depth:.1f} m" if np.isfinite(depth) else f"{name} no depth"
-    for name, depth in zip(detections.data["class_name"], detections.data["depth_m"])
+    for name, depth in zip(
+        detections.payload["class_name"], detections.payload["depth_m"]
+    )
 ]
 depth_annotator = sv.DepthAnnotator(opacity=0.65)
 annotated_image = depth_annotator.annotate(stereo_image.copy(), stereo_map)
@@ -194,7 +196,7 @@ annotated_image = sv.LabelAnnotator().annotate(annotated_image, detections, labe
 
 An object whose region holds no depth gets `NaN`, so the labels above check `np.isfinite` instead of printing `nan m`.
 
-`measure_detections` names its column after what the map can give: `"depth_m"` for a `depth_m` map or a disparity map with a camera, and the map's own kind otherwise, `"disparity_px"` for a disparity map without a camera. A relative map has no metres, so it fills `detections.data["relative_inverse"]` instead: useful to sort objects from near to far within one image, not to compare images. A column of the same name already in `detections.data` is replaced.
+`measure_detections` names its column after what the map can give: `"depth_m"` for a `depth_m` map or a disparity map with a camera, and the map's own kind otherwise, `"disparity_px"` for a disparity map without a camera. A relative map has no metres, so it fills `detections.payload["relative_inverse"]` instead: useful to sort objects from near to far within one image, not to compare images. A column of the same name already in `detections.payload` is replaced.
 
 For one pixel, `depth_map.value_at(x, y)` returns the value in the map's own unit, not in metres unless the map is `depth_m`: pixels for a disparity map, so call `depth_map.to_depth().value_at(x, y)` for metres, and `None` where there is no depth.
 

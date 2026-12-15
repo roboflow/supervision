@@ -414,8 +414,8 @@ def test_key_points_get_data_returns_data_value() -> None:
     )
     key_points["custom_data"] = ["value1"]
 
-    assert key_points.get_data("custom_data") == ["value1"]
-    assert key_points.get_data("missing") is None
+    assert key_points.get_payload("custom_data") == ["value1"]
+    assert key_points.get_payload("missing") is None
 
 
 KEY_POINTS_WITH_DET_CONF = _create_key_points(
@@ -627,8 +627,8 @@ class TestKeyPointsSetItem:
         with pytest.raises(ValueError, match=r"key 'name' must be \(2,\)"):
             key_points["name"] = np.array(["x"])
 
-        assert list(key_points.data) == ["name"]
-        np.testing.assert_array_equal(key_points.data["name"], np.array(["a", "b"]))
+        assert list(key_points.payload) == ["name"]
+        np.testing.assert_array_equal(key_points.payload["name"], np.array(["a", "b"]))
 
     @pytest.mark.parametrize(
         "value",
@@ -645,7 +645,7 @@ class TestKeyPointsSetItem:
 
         key_points["name"] = value
 
-        np.testing.assert_array_equal(key_points.data["name"], np.asarray(value))
+        np.testing.assert_array_equal(key_points.payload["name"], np.asarray(value))
 
     @pytest.mark.skipif(
         np.lib.NumpyVersion(np.__version__) < "1.24.0",
@@ -658,8 +658,8 @@ class TestKeyPointsSetItem:
 
         key_points["tags"] = value
 
-        assert isinstance(key_points.data["tags"], list)
-        assert key_points.data["tags"] == value
+        assert isinstance(key_points.payload["tags"], list)
+        assert key_points.payload["tags"] == value
         assert key_points == key_points
         assert key_points == deepcopy(key_points)
 
@@ -684,7 +684,7 @@ class TestKeyPointsSetItem:
 
         key_points["name"] = []
 
-        assert len(key_points.data["name"]) == 0
+        assert len(key_points.payload["name"]) == 0
         with pytest.raises(ValueError, match=r"must be \(0,\)"):
             key_points["other"] = ["a"]
 
@@ -781,7 +781,7 @@ class TestKeyPointsSelect:
             visible=visible,
             class_id=np.array([2, 3]),
             detection_confidence=np.array([0.7, 0.8]),
-            data={"names": ["first", "second"], "id": np.array([10, 20])},
+            payload={"names": ["first", "second"], "id": np.array([10, 20])},
         )
 
         result = getattr(key_points, method)((np.array(row), anchors))
@@ -795,8 +795,8 @@ class TestKeyPointsSelect:
         np.testing.assert_array_equal(
             result.detection_confidence, [0.7 if row == 0 else 0.8]
         )
-        np.testing.assert_array_equal(result.data["id"], [10 if row == 0 else 20])
-        assert result.data["names"] == ["first" if row == 0 else "second"]
+        np.testing.assert_array_equal(result.payload["id"], [10 if row == 0 else 20])
+        assert result.payload["names"] == ["first" if row == 0 else "second"]
 
     @pytest.mark.parametrize(
         "anchor_index",
@@ -865,7 +865,7 @@ class TestKeyPointsSelect:
                 detection_confidence=np.array([0.7, 0.8]),
                 visible=np.array([[True, False, True], [False, True, False]]),
                 class_id=np.array([2, 3]),
-                data={"names": ["first", "second"], "id": np.array([10, 20])},
+                payload={"names": ["first", "second"], "id": np.array([10, 20])},
             )
         select = getattr(key_points, method)
 
@@ -879,14 +879,14 @@ class TestKeyPointsSelect:
             np.testing.assert_array_equal(result.detection_confidence, [0.8])
             np.testing.assert_array_equal(result.visible, [[True]])
             np.testing.assert_array_equal(result.class_id, [3])
-            np.testing.assert_array_equal(result.data["id"], [20])
-            assert result.data["names"] == ["second"]
+            np.testing.assert_array_equal(result.payload["id"], [20])
+            assert result.payload["names"] == ["second"]
         else:
             assert result.keypoint_confidence is None
             assert result.detection_confidence is None
             assert result.visible is None
             assert result.class_id is None
-            assert result.data == {}
+            assert result.payload == {}
 
 
 class TestKeyPointsSelectKeypointAlignedData:
@@ -921,14 +921,14 @@ class TestKeyPointsSelectKeypointAlignedData:
         key_points = KeyPoints(
             xy=np.arange(12, dtype=np.float32).reshape(2, 3, 2),
             visible=flags > 0,
-            data={KEYPOINT_VISIBILITY_DATA_FIELD: flags},
+            payload={KEYPOINT_VISIBILITY_DATA_FIELD: flags},
         )
 
         result = key_points[index]
 
         assert isinstance(result, KeyPoints)
         np.testing.assert_array_equal(
-            result.data[KEYPOINT_VISIBILITY_DATA_FIELD], expected
+            result.payload[KEYPOINT_VISIBILITY_DATA_FIELD], expected
         )
 
     def test_two_dimensional_mask_selects_visibility_per_skeleton(self) -> None:
@@ -936,7 +936,7 @@ class TestKeyPointsSelectKeypointAlignedData:
         flags = np.array([[2, 1, 0], [0, 2, 1]], dtype=np.float32)
         key_points = KeyPoints(
             xy=np.arange(12, dtype=np.float32).reshape(2, 3, 2),
-            data={KEYPOINT_VISIBILITY_DATA_FIELD: flags},
+            payload={KEYPOINT_VISIBILITY_DATA_FIELD: flags},
         )
         mask = np.array([[True, False, True], [False, True, True]])
 
@@ -944,7 +944,7 @@ class TestKeyPointsSelectKeypointAlignedData:
 
         assert isinstance(result, KeyPoints)
         np.testing.assert_array_equal(
-            result.data[KEYPOINT_VISIBILITY_DATA_FIELD], [[2, 0], [2, 1]]
+            result.payload[KEYPOINT_VISIBILITY_DATA_FIELD], [[2, 0], [2, 1]]
         )
 
     def test_keeps_other_data_fields_row_aligned(self) -> None:
@@ -955,13 +955,13 @@ class TestKeyPointsSelectKeypointAlignedData:
         """
         boxes = np.array([[0, 0, 4, 4], [1, 1, 5, 5]], dtype=np.float32)
         key_points = KeyPoints(
-            xy=np.zeros((2, 4, 2), dtype=np.float32), data={"xyxy": boxes}
+            xy=np.zeros((2, 4, 2), dtype=np.float32), payload={"xyxy": boxes}
         )
 
         result = key_points[:, [3, 2, 1, 0]]
 
         assert isinstance(result, KeyPoints)
-        np.testing.assert_array_equal(result.data["xyxy"], boxes)
+        np.testing.assert_array_equal(result.payload["xyxy"], boxes)
 
 
 class TestKeyPointsVisible:
@@ -1158,8 +1158,8 @@ def test_key_points_setitem() -> None:
     )
 
     key_points["custom_data"] = ["value1"]
-    assert "custom_data" in key_points.data
-    assert np.array_equal(key_points.data["custom_data"], np.array(["value1"]))
+    assert "custom_data" in key_points.payload
+    assert np.array_equal(key_points.payload["custom_data"], np.array(["value1"]))
 
     with pytest.raises(TypeError, match=r"Value must be a np\.ndarray or a list"):
         key_points["invalid_data"] = 123  # type: ignore[assignment]
@@ -1383,11 +1383,11 @@ def test_key_points_merge_mixed_assigned_data() -> None:
 
     merged = KeyPoints.merge([ragged, uniform])
 
-    assert isinstance(merged.data["tags"], list)
-    np.testing.assert_array_equal(merged.data["tags"][0], [1])
-    np.testing.assert_array_equal(merged.data["tags"][1], [2, 3])
-    np.testing.assert_array_equal(merged.data["tags"][2], [4])
-    np.testing.assert_array_equal(merged.data["tags"][3], [5])
+    assert isinstance(merged.payload["tags"], list)
+    np.testing.assert_array_equal(merged.payload["tags"][0], [1])
+    np.testing.assert_array_equal(merged.payload["tags"][1], [2, 3])
+    np.testing.assert_array_equal(merged.payload["tags"][2], [4])
+    np.testing.assert_array_equal(merged.payload["tags"][3], [5])
 
 
 def test_key_points_iteration() -> None:
@@ -1494,14 +1494,14 @@ class TestKeyPointsConstructor:
             kp = KeyPoints(xy=xy, keypoint_confidence=kp_conf)
 
         np.testing.assert_array_equal(kp.keypoint_confidence, kp_conf)
-        assert kp.data == {}
+        assert kp.payload == {}
 
     def test_constructor_data_none_defaults_to_empty_dict(self) -> None:
         """Explicit data=None normalizes to empty dict, not None."""
         xy = np.array([[[1.0, 2.0]]], dtype=np.float32)
 
-        assert KeyPoints(xy=xy).data == {}
-        assert KeyPoints(xy=xy, data=None).data == {}
+        assert KeyPoints(xy=xy).payload == {}
+        assert KeyPoints(xy=xy, payload=None).payload == {}
 
     def test_keypoints_init_covers_all_dataclass_fields(self) -> None:
         """Custom __init__ must assign every dataclass field — guards against drift."""
@@ -1515,7 +1515,7 @@ class TestKeyPointsConstructor:
             "keypoint_confidence": np.array([[0.25, 0.5]], dtype=np.float32),
             "detection_confidence": np.array([0.75], dtype=np.float32),
             "visible": np.array([[True, False]]),
-            "data": {"tag": np.array(["sentinel"])},
+            "payload": {"tag": np.array(["sentinel"])},
         }
 
         key_points = KeyPoints(**sentinels)
@@ -1555,25 +1555,25 @@ class TestCovarianceSelection:
         covariance = np.arange(8, dtype=np.float32).reshape(2, 2, 2)
         key_points = KeyPoints(
             xy=np.zeros((2, keypoint_count, 2)),
-            data={KEYPOINT_COVARIANCE_DATA_FIELD: covariance},
+            payload={KEYPOINT_COVARIANCE_DATA_FIELD: covariance},
         )
 
         selected = key_points.select(index)
 
         np.testing.assert_array_equal(
-            selected.data[KEYPOINT_COVARIANCE_DATA_FIELD], covariance[rows]
+            selected.payload[KEYPOINT_COVARIANCE_DATA_FIELD], covariance[rows]
         )
 
     def test_preserves_ragged_per_object_covariance_list(self) -> None:
         """Ragged per-object list values remain valid metadata."""
         covariance = [[1, 2], [3]]
         key_points = KeyPoints(
-            xy=np.zeros((2, 3, 2)), data={KEYPOINT_COVARIANCE_DATA_FIELD: covariance}
+            xy=np.zeros((2, 3, 2)), payload={KEYPOINT_COVARIANCE_DATA_FIELD: covariance}
         )
 
         selected = key_points.select([1])
 
-        assert selected.data[KEYPOINT_COVARIANCE_DATA_FIELD] == [[3]]
+        assert selected.payload[KEYPOINT_COVARIANCE_DATA_FIELD] == [[3]]
 
     @pytest.mark.parametrize(
         ("index", "rows", "joints"),
@@ -1603,7 +1603,7 @@ class TestCovarianceSelection:
         covariance = np.arange(24, dtype=np.float32).reshape(2, 3, 2, 2)
         boxes = np.arange(8, dtype=np.float32).reshape(2, 4)
         key_points = KeyPoints(
-            xy=xy, data={KEYPOINT_COVARIANCE_DATA_FIELD: covariance, "xyxy": boxes}
+            xy=xy, payload={KEYPOINT_COVARIANCE_DATA_FIELD: covariance, "xyxy": boxes}
         )
 
         selected = key_points.select(index)
@@ -1612,12 +1612,12 @@ class TestCovarianceSelection:
         joint_index = np.array(joints, dtype=int)
         np.testing.assert_array_equal(selected.xy, xy[row_index, joint_index])
         np.testing.assert_array_equal(
-            selected.data[KEYPOINT_COVARIANCE_DATA_FIELD],
+            selected.payload[KEYPOINT_COVARIANCE_DATA_FIELD],
             covariance[row_index, joint_index],
         )
-        np.testing.assert_array_equal(selected.data["xyxy"], boxes[rows])
+        np.testing.assert_array_equal(selected.payload["xyxy"], boxes[rows])
         np.testing.assert_array_equal(
-            key_points.data[KEYPOINT_COVARIANCE_DATA_FIELD], covariance
+            key_points.payload[KEYPOINT_COVARIANCE_DATA_FIELD], covariance
         )
 
 
@@ -1672,7 +1672,7 @@ def _partial_key_points() -> KeyPoints:
         detection_confidence=np.array([0.8, 0.3], np.float32),
         class_id=np.array([0, 0]),
         visible=np.array([[True, False, False], [True, True, True]]),
-        data={"class_name": np.array(["a", "b"])},
+        payload={"class_name": np.array(["a", "b"])},
     )
 
 
@@ -1684,7 +1684,7 @@ def _packed_detections(**data: Any) -> Detections:
         "keypoints_class_id": np.array([[0, 2]]),
     }
     fields.update(data)
-    return Detections(xyxy=np.array([[0, 0, 50, 50]], np.float32), data=fields)
+    return Detections(xyxy=np.array([[0, 0, 50, 50]], np.float32), payload=fields)
 
 
 class TestKeyPointsFromDetections:
@@ -1709,7 +1709,7 @@ class TestKeyPointsFromDetections:
         )
         np.testing.assert_array_equal(result.class_id, source.class_id)
         np.testing.assert_array_equal(
-            result.data["class_name"], source.data["class_name"]
+            result.payload["class_name"], source.payload["class_name"]
         )
 
     def test_round_trip_adds_box_names_and_default_scores(self) -> None:
@@ -1722,9 +1722,9 @@ class TestKeyPointsFromDetections:
 
         np.testing.assert_array_equal(result.xy, [[[10, 20], [0, 0], [30, 40]]])
         np.testing.assert_array_equal(result.keypoint_confidence, [[1.0, 0.0, 1.0]])
-        np.testing.assert_array_equal(result.data["xyxy"], [[10, 20, 30, 40]])
+        np.testing.assert_array_equal(result.payload["xyxy"], [[10, 20, 30, 40]])
         np.testing.assert_array_equal(
-            result.data["keypoints_class_name"], [["0", "", "2"]]
+            result.payload["keypoints_class_name"], [["0", "", "2"]]
         )
         assert result.visible is None
 
@@ -1818,7 +1818,7 @@ class TestKeyPointsFromDetections:
         """Data holding only coordinates keeps each joint in its column."""
         detections = Detections(
             xyxy=np.zeros((1, 4), np.float32),
-            data={"keypoints_xy": np.array([[[0, 0], [3, 4]]])},
+            payload={"keypoints_xy": np.array([[[0, 0], [3, 4]]])},
         )
 
         result = KeyPoints.from_detections(detections)
@@ -1849,7 +1849,7 @@ class TestKeyPointsFromDetections:
         detections = Detections.from_key_points(source)
         result = KeyPoints.from_detections(detections)
 
-        np.testing.assert_array_equal(detections.data["keypoints_xy"], source.xy)
+        np.testing.assert_array_equal(detections.payload["keypoints_xy"], source.xy)
         np.testing.assert_array_equal(result.xy, source.xy)
 
     def test_large_integer_coordinates_are_not_rounded(self) -> None:
@@ -1861,7 +1861,7 @@ class TestKeyPointsFromDetections:
         result = KeyPoints.from_detections(detections)
 
         # `.item()` returns a Python float, so a float32 value cannot equal `value`.
-        assert np.asarray(detections.data["keypoints_xy"])[0, 0, 0].item() == value
+        assert np.asarray(detections.payload["keypoints_xy"])[0, 0, 0].item() == value
         assert result.xy[0, 0, 0].item() == value
 
     def test_aligned_selection_with_scalar_row_keeps_names(self) -> None:
@@ -1871,24 +1871,26 @@ class TestKeyPointsFromDetections:
         by_numpy = key_points.select((np.int64(0), 2))
         by_python = key_points.select((0, 2))
 
-        np.testing.assert_array_equal(by_numpy.data["keypoints_class_name"], [["tail"]])
         np.testing.assert_array_equal(
-            by_numpy.data["keypoints_class_name"],
-            by_python.data["keypoints_class_name"],
+            by_numpy.payload["keypoints_class_name"], [["tail"]]
+        )
+        np.testing.assert_array_equal(
+            by_numpy.payload["keypoints_class_name"],
+            by_python.payload["keypoints_class_name"],
         )
 
     def test_uncopyable_data_survives_conversion(self) -> None:
         """Entries that cannot be deep copied do not block either direction."""
         lock = threading.Lock()
         source = KeyPoints(
-            xy=np.array([[[10, 20], [30, 40]]], np.float32), data={"state": [lock]}
+            xy=np.array([[[10, 20], [30, 40]]], np.float32), payload={"state": [lock]}
         )
 
         detections = Detections.from_key_points(source)
         result = KeyPoints.from_detections(detections)
 
-        assert detections.data["state"][0] is lock
-        assert result.data["state"][0] is lock
+        assert detections.payload["state"][0] is lock
+        assert result.payload["state"][0] is lock
 
     def test_converted_key_points_give_boxes_of_present_joints(self) -> None:
         """`as_detections` bounds the joints that survived a round trip."""
@@ -2002,28 +2004,28 @@ class TestKeyPointsFromDetections:
         covariance = np.arange(1, 13, dtype=np.float32).reshape(1, 3, 2, 2)
         source = KeyPoints(
             xy=np.array([[[10, 20], [0, 0], [30, 40]]], np.float32),
-            data={"keypoint_visibility": visibility, "covariance": covariance},
+            payload={"keypoint_visibility": visibility, "covariance": covariance},
         )
 
         detections = Detections.from_key_points(source)
         result = KeyPoints.from_detections(detections)
 
         np.testing.assert_array_equal(
-            detections.data["keypoint_visibility"], [[2.0, 1.0, 0.0]]
+            detections.payload["keypoint_visibility"], [[2.0, 1.0, 0.0]]
         )
         expected_packed = covariance[:, [0, 2, 1]].copy()
         expected_packed[0, 2] = 0.0  # the padding slot is zeroed
-        np.testing.assert_array_equal(detections.data["covariance"], expected_packed)
-        np.testing.assert_array_equal(result.data["keypoint_visibility"], visibility)
+        np.testing.assert_array_equal(detections.payload["covariance"], expected_packed)
+        np.testing.assert_array_equal(result.payload["keypoint_visibility"], visibility)
         expected_covariance = covariance.copy()
         expected_covariance[0, 1] = 0.0
-        np.testing.assert_array_equal(result.data["covariance"], expected_covariance)
+        np.testing.assert_array_equal(result.payload["covariance"], expected_covariance)
 
     def test_coco_named_prefix_comes_back_with_all_slots(self) -> None:
         """Stored COCO names widen a short skeleton to 17 columns."""
         source = KeyPoints(
             xy=np.array([[[10, 20], [30, 40]]], np.float32),
-            data={"keypoints_class_name": np.array([["nose", "left_eye"]])},
+            payload={"keypoints_class_name": np.array([["nose", "left_eye"]])},
         )
 
         result = KeyPoints.from_detections(Detections.from_key_points(source))
@@ -2034,7 +2036,7 @@ class TestKeyPointsFromDetections:
         expected_names[0, :2] = ["nose", "left_eye"]
         np.testing.assert_array_equal(result.xy, expected_xy)
         np.testing.assert_array_equal(
-            result.data["keypoints_class_name"], expected_names
+            result.payload["keypoints_class_name"], expected_names
         )
 
     def test_wide_skeleton_round_trips(self) -> None:
@@ -2050,12 +2052,14 @@ class TestKeyPointsFromDetections:
         """A names entry without a joint axis is left as it is."""
         key_points = KeyPoints(
             xy=np.ones((2, 3, 2), np.float32),
-            data={"keypoints_class_name": np.array(["a", "b"])},
+            payload={"keypoints_class_name": np.array(["a", "b"])},
         )
 
         result = key_points.select((slice(None), [2]))
 
-        np.testing.assert_array_equal(result.data["keypoints_class_name"], ["a", "b"])
+        np.testing.assert_array_equal(
+            result.payload["keypoints_class_name"], ["a", "b"]
+        )
 
     @pytest.mark.parametrize(
         ("index", "expected"),
@@ -2072,7 +2076,7 @@ class TestKeyPointsFromDetections:
 
         result = key_points.select(index)
 
-        np.testing.assert_array_equal(result.data["keypoints_class_name"], expected)
+        np.testing.assert_array_equal(result.payload["keypoints_class_name"], expected)
 
 
 #: Object and key point counts the round trips run on, including no objects.
@@ -2112,7 +2116,7 @@ def _random_key_points(seed: int, count: int, width: int) -> KeyPoints:
         keypoint_confidence=scores.astype(np.float32),
         detection_confidence=rng.uniform(0.1, 1, count).astype(np.float32),
         visible=present & (rng.random((count, width)) < 0.8) if with_visible else None,
-        data={
+        payload={
             "xyxy": _random_boxes(rng, count),
             "keypoints_class_name": names,
             "class_name": np.array([f"object_{i}" for i in range(count)], dtype=object),
@@ -2151,7 +2155,7 @@ def _random_detections(seed: int, count: int, width: int) -> Detections:
         xyxy=_random_boxes(rng, count),
         confidence=rng.uniform(0.1, 1, count).astype(np.float32),
         class_id=rng.integers(0, 5, size=count),
-        data=data,
+        payload=data,
     )
 
 

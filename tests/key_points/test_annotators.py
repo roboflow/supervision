@@ -80,10 +80,10 @@ class TestThreeCoordinateKeyPointAnnotators:
         points = sv.KeyPoints(
             xy=xyz.copy(),
             visible=visible.copy(),
-            data={"covariance": covariance.copy()},
+            payload={"covariance": covariance.copy()},
         )
         reference = sv.KeyPoints(
-            xy=xy, visible=visible, data={"covariance": covariance}
+            xy=xy, visible=visible, payload={"covariance": covariance}
         )
         annotator = getattr(sv, annotator_name)()
         expected = annotator.annotate(scene.copy(), reference)
@@ -94,7 +94,7 @@ class TestThreeCoordinateKeyPointAnnotators:
         assert bool(np.any(actual)) is not hidden
         np.testing.assert_array_equal(points.xy, xyz)
         np.testing.assert_array_equal(points.visible, visible)
-        np.testing.assert_array_equal(points.data["covariance"], covariance)
+        np.testing.assert_array_equal(points.payload["covariance"], covariance)
 
 
 class TestVertexAnnotator:
@@ -315,7 +315,9 @@ class TestVertexEllipseAnnotator:
 
         Expected: Clear shape validation error.
         """
-        sample_key_points.data["covariance"] = np.zeros((1, 1, 2, 2), dtype=np.float32)
+        sample_key_points.payload["covariance"] = np.zeros(
+            (1, 1, 2, 2), dtype=np.float32
+        )
         annotator = sv.VertexEllipseAnnotator()
 
         with pytest.raises(ValueError, match="Expected covariance shape"):
@@ -326,7 +328,7 @@ class TestVertexEllipseAnnotator:
         large_cov = np.array([[[[1e6, 0.0], [0.0, 1e6]]]], dtype=np.float32)
         key_points = sv.KeyPoints(
             xy=np.array([[[50.0, 50.0]]], dtype=np.float32),
-            data={"covariance": large_cov},
+            payload={"covariance": large_cov},
         )
         annotator = sv.VertexEllipseAnnotator(max_axis=10.0)
 
@@ -384,7 +386,7 @@ class TestVertexEllipseAnnotator:
         scene = Image.new("La", (width, height), (0, 0))
         key_points = sv.KeyPoints(
             xy=np.array([[[100.0, 100.0], [400.0, 300.0], [700.0, 500.0]]]),
-            data={"covariance": np.tile(np.diag([25.0, 16.0]), (1, 3, 1, 1))},
+            payload={"covariance": np.tile(np.diag([25.0, 16.0]), (1, 3, 1, 1))},
         )
         growth: list[int] = []
         draw_ellipse = _cv2.ellipse
@@ -422,7 +424,7 @@ def _wide_covariance_point(x: int, y: int) -> sv.KeyPoints:
     """
     return sv.KeyPoints(
         xy=np.array([[[x, y]]], dtype=np.float32),
-        data={"covariance": np.array([[[[49.0, 0.0], [0.0, 16.0]]]])},
+        payload={"covariance": np.array([[[[49.0, 0.0], [0.0, 16.0]]]])},
     )
 
 
@@ -528,7 +530,7 @@ class TestCovarianceEllipseAnnotators:
         )
         covariance[..., 0, 0] = 25.0
         covariance[..., 1, 1] = 9.0
-        sample_key_points.data["covariance"] = covariance
+        sample_key_points.payload["covariance"] = covariance
 
         annotator = annotator_class(
             sigma=[1.0, 2.0], color=[sv.Color.GREEN, sv.Color.RED], **extra_kwargs
@@ -547,12 +549,12 @@ class TestCovarianceEllipseAnnotators:
         key_points_hidden = sv.KeyPoints(
             xy=np.array([[[20.0, 20.0]]], dtype=np.float32),
             visible=np.array([[False]]),
-            data={"covariance": cov},
+            payload={"covariance": cov},
         )
         key_points_visible = sv.KeyPoints(
             xy=np.array([[[20.0, 20.0]]], dtype=np.float32),
             visible=np.array([[True]]),
-            data={"covariance": cov},
+            payload={"covariance": cov},
         )
         annotator = annotator_class()
 
@@ -577,7 +579,7 @@ class TestCovarianceEllipseAnnotators:
         """Ellipse anchored to non-finite keypoint is skipped, not drawn."""
         key_points = sv.KeyPoints(
             xy=np.array([[[missing_coordinate, missing_coordinate]]], dtype=np.float32),
-            data={
+            payload={
                 "covariance": np.tile(np.eye(2, dtype=np.float32) * 25, (1, 1, 1, 1))
             },
         )
@@ -590,7 +592,7 @@ def _halo_key_points() -> sv.KeyPoints:
     """Return three key points for an 80x60 scene, one clipped by its corner."""
     return sv.KeyPoints(
         xy=np.array([[[30.0, 20.0], [50.0, 40.0], [78.0, 3.0]]], dtype=np.float32),
-        data={
+        payload={
             "covariance": np.array(
                 [
                     [
@@ -614,7 +616,7 @@ class TestVertexEllipseHaloAnnotator:
         scene = np.tile(background, (12, 12, 1))
         key_points = sv.KeyPoints(
             xy=np.array([[[1.0, 1.0]]]),
-            data={"covariance": np.array([[[[16.0, 0.0], [0.0, 16.0]]]])},
+            payload={"covariance": np.array([[[[16.0, 0.0], [0.0, 16.0]]]])},
         )
         annotator = sv.VertexEllipseHaloAnnotator(
             sigma=1.0, color=sv.Color(r=240, g=180, b=120), opacity=0.5
@@ -630,7 +632,7 @@ class TestVertexEllipseHaloAnnotator:
         scene = np.tile(np.array([120, 180, 240, 96], dtype=np.uint8), (12, 12, 1))
         key_points = sv.KeyPoints(
             xy=np.array([[[5.0, 5.0]]]),
-            data={"covariance": np.array([[[[16.0, 0.0], [0.0, 16.0]]]])},
+            payload={"covariance": np.array([[[[16.0, 0.0], [0.0, 16.0]]]])},
         )
         annotator = sv.VertexEllipseHaloAnnotator(
             sigma=1.0, color=sv.Color(r=240, g=180, b=120), opacity=0.5
@@ -646,7 +648,7 @@ class TestVertexEllipseHaloAnnotator:
         scene = np.tile(background, (12, 12, 1))
         key_points = sv.KeyPoints(
             xy=np.array([[[5.0, 5.0]]]),
-            data={"covariance": np.array([[[[16.0, 0.0], [0.0, 16.0]]]])},
+            payload={"covariance": np.array([[[[16.0, 0.0], [0.0, 16.0]]]])},
         )
         color = sv.Color(r=240, g=180, b=120)
         annotator = sv.VertexEllipseHaloAnnotator(sigma=1.0, color=color, opacity=0.5)
@@ -732,7 +734,7 @@ class TestVertexEllipseHaloAnnotator:
         """A thin 20 x 1 px halo is drawn along its major axis whatever its angle."""
         key_points = sv.KeyPoints(
             xy=np.array([[[50.0, 50.0]]], dtype=np.float32),
-            data={"covariance": np.array([[covariance]], dtype=np.float32)},
+            payload={"covariance": np.array([[covariance]], dtype=np.float32)},
         )
         annotator = sv.VertexEllipseHaloAnnotator(
             sigma=1.0, color=sv.Color.WHITE, opacity=1.0
@@ -1970,7 +1972,7 @@ class TestBgraSceneKeyPointAnnotators:
         return sv.KeyPoints(
             xy=np.array([[[20.0, 20.0], [50.0, 30.0], [40.0, 60.0]]], dtype=np.float32),
             class_id=np.array([0]),
-            data={
+            payload={
                 "covariance": np.tile(np.eye(2, dtype=np.float32) * 25, (1, 3, 1, 1))
             },
         )

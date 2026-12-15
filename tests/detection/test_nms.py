@@ -635,7 +635,7 @@ def _make_rectangle_detections(kind: str, rectangles: list[list[int]]) -> Detect
         return detections
     if kind == "obb":
         x1, y1, x2, y2 = boxes.T
-        detections.data[ORIENTED_BOX_COORDINATES] = np.stack(
+        detections.payload[ORIENTED_BOX_COORDINATES] = np.stack(
             [
                 np.stack([x1, y1], axis=1),
                 np.stack([x2, y1], axis=1),
@@ -776,7 +776,7 @@ class TestDetectionsWithNMM:
             confidence=scores[:count],
             class_id=np.arange(count),
             tracker_id=np.arange(count) + 20,
-            data={"name": ["a", "b", "c"][:count], "vec": vectors[:count]},
+            payload={"name": ["a", "b", "c"][:count], "vec": vectors[:count]},
             metadata={"frame": 7},
         )
         expected_scores = np.array(
@@ -793,10 +793,10 @@ class TestDetectionsWithNMM:
         np.testing.assert_array_equal(actual.tracker_id, np.arange(1, count) + 20)
         np.testing.assert_array_equal(actual.class_id, np.arange(1, count))
         assert actual.metadata == {"frame": 7}
-        assert actual.data["name"] == ["b", "c"][: count - 1]
-        np.testing.assert_array_equal(actual.data["vec"], vectors[1:count])
+        assert actual.payload["name"] == ["b", "c"][: count - 1]
+        np.testing.assert_array_equal(actual.payload["vec"], vectors[1:count])
         assert not np.shares_memory(actual.xyxy, boxes)
-        assert not np.shares_memory(actual.data["vec"], vectors)
+        assert not np.shares_memory(actual.payload["vec"], vectors)
 
     @pytest.mark.parametrize(
         "origin",
@@ -1117,7 +1117,7 @@ class TestDetectionsWithNMM:
             xyxy=sv.xyxyxyxy_to_xyxy(input_corners.reshape(-1, 4, 2)),
             confidence=np.array(confidence, dtype=np.float32),
             class_id=np.array(class_ids),
-            data={ORIENTED_BOX_COORDINATES: input_corners},
+            payload={ORIENTED_BOX_COORDINATES: input_corners},
         )
         overlap_on = "box" if input_corners.ndim == 2 else None
 
@@ -1133,7 +1133,7 @@ class TestDetectionsWithNMM:
         np.testing.assert_allclose(
             result.confidence, expected_confidence, rtol=0, atol=1e-3
         )
-        result_corners = result.data[ORIENTED_BOX_COORDINATES]
+        result_corners = result.payload[ORIENTED_BOX_COORDINATES]
         expected_corner_array = np.array(expected_corners, dtype=np.float32)
         assert isinstance(result_corners, np.ndarray)
         assert result_corners.shape == expected_corner_array.shape
@@ -1201,7 +1201,7 @@ class TestDetectionsWithNMM:
             xyxy=np.empty((0, 4), dtype=np.float32),
             confidence=np.array([], dtype=np.float32),
             class_id=np.array([], dtype=int),
-            data={ORIENTED_BOX_COORDINATES: np.empty((0, 4, 2), dtype=np.float32)},
+            payload={ORIENTED_BOX_COORDINATES: np.empty((0, 4, 2), dtype=np.float32)},
         )
 
         result = dets.with_nmm(threshold=0.5)

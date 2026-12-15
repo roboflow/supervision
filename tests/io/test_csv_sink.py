@@ -30,7 +30,7 @@ def test_preserves_unicode_with_non_utf8_default(
     )
     detections = sv.Detections(
         xyxy=np.array([[1, 2, 3, 4]]),
-        data={"class_name": np.array([label])},
+        payload={"class_name": np.array([label])},
     )
 
     with sv.CSVSink(str(path)) as sink:
@@ -294,12 +294,12 @@ def test_preserves_unicode_with_non_utf8_default(
         (
             sv.Detections(
                 xyxy=np.array([[10, 20, 30, 40], [50, 60, 70, 80]]),
-                data={"labels": ["person", "car"]},
+                payload={"labels": ["person", "car"]},
             ),
             None,
             sv.Detections(
                 xyxy=np.array([[15, 25, 35, 45]]),
-                data={"labels": ["bus"]},
+                payload={"labels": ["bus"]},
             ),
             None,
             "test_detections_plain_list_data.csv",
@@ -318,7 +318,7 @@ def test_preserves_unicode_with_non_utf8_default(
                 ["50", "60", "70", "80", "", "", "", "car"],
                 ["15", "25", "35", "45", "", "", "", "bus"],
             ],
-        ),  # plain Python list in detections.data is sliced per row without custom_data
+        ),  # plain list in detections.payload is sliced per row, no custom_data
     ],
 )
 def test_csv_sink(
@@ -589,11 +589,11 @@ def test_reopening_starts_fresh_output_session(tmp_path: Any) -> None:
     second_path = tmp_path / "second.csv"
     first_detections = sv.Detections(
         xyxy=np.array([[0, 0, 10, 10]]),
-        data={"first_label": ["first"]},
+        payload={"first_label": ["first"]},
     )
     second_detections = sv.Detections(
         xyxy=np.array([[20, 20, 30, 30]]),
-        data={"second_label": ["second"]},
+        payload={"second_label": ["second"]},
     )
     sink = sv.CSVSink(str(first_path))
 
@@ -722,7 +722,7 @@ class TestCSVSinkEmptyBatches:
         path = tmp_path / "empty_first.csv"
         detections = sv.Detections(
             xyxy=np.array([[10, 20, 30, 40]]),
-            data={"class_name": np.array(["person"])},
+            payload={"class_name": np.array(["person"])},
         )
 
         with sv.CSVSink(str(path)) as sink:
@@ -758,7 +758,7 @@ class TestCSVSinkEmptyBatches:
         path = tmp_path / "empty_second.csv"
         detections = sv.Detections(
             xyxy=np.array([[10, 20, 30, 40]]),
-            data={"class_name": np.array(["person"])},
+            payload={"class_name": np.array(["person"])},
         )
         warnings: list[tuple[Any, ...]] = []
         monkeypatch.setattr(
@@ -889,7 +889,7 @@ class TestCSVSinkEmptyBatches:
         path = tmp_path / "reopen_after_empty.csv"
         populated_detections = sv.Detections(
             xyxy=np.array([[10, 20, 30, 40]]),
-            data={"class_name": np.array(["person"])},
+            payload={"class_name": np.array(["person"])},
         )
         sink = sv.CSVSink(str(path))
 
@@ -933,7 +933,7 @@ class TestCSVSinkArrayData:
         embedding = np.random.default_rng(0).random((2, 1536), dtype=np.float32)
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]]),
-            data={"embedding": embedding},
+            payload={"embedding": embedding},
         )
 
         rows = self._write_rows(tmp_path / "embedding.csv", detections)
@@ -954,7 +954,7 @@ class TestCSVSinkArrayData:
         )
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 10, 5], [1, 1, 2, 2]]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
 
         rows = self._write_rows(tmp_path / "obb.csv", detections)
@@ -991,7 +991,7 @@ class TestCSVSinkArrayData:
         """Integer, boolean, string and empty per-detection arrays become JSON."""
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]]),
-            data={"values": array},
+            payload={"values": array},
         )
 
         rows = self._write_rows(tmp_path / "values.csv", detections)
@@ -1002,13 +1002,13 @@ class TestCSVSinkArrayData:
         """NaN and infinities are written as JSON tokens and parse back."""
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 10, 10]]),
-            data={"values": np.array([[np.nan, np.inf, -np.inf, 1.5]])},
+            payload={"values": np.array([[np.nan, np.inf, -np.inf, 1.5]])},
         )
 
         rows = self._write_rows(tmp_path / "non_finite.csv", detections)
 
         restored = np.array(json.loads(rows[0]["values"]))
-        np.testing.assert_array_equal(restored, detections.data["values"][0])
+        np.testing.assert_array_equal(restored, detections.payload["values"][0])
 
     def test_broadcast_array_written_in_full_to_every_row(self, tmp_path: Path) -> None:
         """A custom array whose length differs from the batch size is not sliced."""
@@ -1028,7 +1028,7 @@ class TestCSVSinkArrayData:
         """An array JSON cannot represent falls back to its string form."""
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 10, 10]]),
-            data={"values": np.array([[1 + 2j, 3 + 4j]])},
+            payload={"values": np.array([[1 + 2j, 3 + 4j]])},
         )
 
         rows = self._write_rows(tmp_path / "complex.csv", detections)
@@ -1039,7 +1039,7 @@ class TestCSVSinkArrayData:
         """Per-detection scalars and strings keep their plain str() output."""
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 10, 10]]),
-            data={
+            payload={
                 "class_name": np.array(["person"]),
                 "score": np.array([0.85], dtype=np.float32),
                 "flag": np.array([True]),
@@ -1060,7 +1060,7 @@ class TestCSVSinkArrayData:
         """Array cells parse to the same values JSONSink writes for them."""
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]]),
-            data={
+            payload={
                 "embedding": np.random.default_rng(1).random((2, 8), dtype=np.float32),
                 ORIENTED_BOX_COORDINATES: np.arange(16.0).reshape(2, 4, 2),
             },
@@ -1121,7 +1121,7 @@ class TestCSVSinkReservedColumns:
         detections = sv.Detections(
             xyxy=np.array([[2.0, 3.0, 7.0, 8.0]])[:count],
             confidence=np.full(count, 0.75),
-            data={} if from_custom_data else {field_name: np.full(count, 42)},
+            payload={} if from_custom_data else {field_name: np.full(count, 42)},
         )
 
         with CSVSink(str(path)) as sink:
@@ -1139,7 +1139,7 @@ class TestCSVSinkReservedColumns:
         """The public row and header helpers share the reserved-name policy."""
         detections = sv.Detections(
             xyxy=np.array([[2.0, 3.0, 7.0, 8.0]]),
-            data={"x_min": np.array([42])},
+            payload={"x_min": np.array([42])},
         )
 
         with pytest.raises(
@@ -1155,7 +1155,7 @@ class TestCSVSinkReservedColumns:
         detections = sv.Detections(
             xyxy=np.array([[2.0, 3.0, 7.0, 8.0]]),
             confidence=np.array([0.75]),
-            data={"frame": np.array([0])},
+            payload={"frame": np.array([0])},
         )
 
         with CSVSink(str(path)) as sink:

@@ -202,7 +202,7 @@ class TestFloatingBoxSizeCategory:
         pytest.param(
             Detections(
                 xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
-                data={
+                payload={
                     ORIENTED_BOX_COORDINATES: np.array(
                         [[[0, 0], [100, 0], [100, 100], [0, 100]]], dtype=np.int64
                     )
@@ -216,7 +216,7 @@ class TestFloatingBoxSizeCategory:
         pytest.param(
             Detections(
                 xyxy=np.array([[0, 0, 2**60, 2**60]], dtype=np.int64),
-                data={
+                payload={
                     ORIENTED_BOX_COORDINATES: np.array(
                         [[[0, 0], [2**60, 2**60], [2**60 - 1, 2**60 + 1], [-1, 1]]],
                         dtype=np.int64,
@@ -231,7 +231,7 @@ class TestFloatingBoxSizeCategory:
         pytest.param(
             Detections(
                 xyxy=np.array([[100, 100, 200, 200]], dtype=np.float32),
-                data={
+                payload={
                     ORIENTED_BOX_COORDINATES: np.array(
                         [[[100, 100], [200, 100], [200, 200], [100, 200]]],
                         dtype=np.float16,
@@ -246,7 +246,7 @@ class TestFloatingBoxSizeCategory:
         pytest.param(
             Detections(
                 xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-                data={AREA_DATA_FIELD: np.array([2500.0], dtype=np.float32)},
+                payload={AREA_DATA_FIELD: np.array([2500.0], dtype=np.float32)},
             ),
             MetricTarget.BOXES,
             ObjectSizeCategory.MEDIUM,
@@ -304,7 +304,7 @@ def test_preserves_rectangle_area_and_category(
     )
     detections = Detections(
         xyxy=np.array([[0, 0, width, height]], dtype=np.float64),
-        data={ORIENTED_BOX_COORDINATES: corners},
+        payload={ORIENTED_BOX_COORDINATES: corners},
     )
     expected_area = (corners[0, 1, 0] - corners[0, 0, 0]) * (
         corners[0, 3, 1] - corners[0, 0, 1]
@@ -325,7 +325,7 @@ def _box_detection_areas(xyxy: np.ndarray) -> np.ndarray:
 def _oriented_box_detection_areas(corners: np.ndarray) -> np.ndarray:
     """Return the areas of detections built from the oriented box `corners`."""
     detections = Detections(
-        xyxy=np.zeros((len(corners), 4)), data={ORIENTED_BOX_COORDINATES: corners}
+        xyxy=np.zeros((len(corners), 4)), payload={ORIENTED_BOX_COORDINATES: corners}
     )
     return get_detection_areas(detections, MetricTarget.ORIENTED_BOUNDING_BOXES)
 
@@ -375,7 +375,7 @@ def test_detection_size_category_rejects_invalid_area_metadata(
     """Invalid area metadata is rejected instead of misaligning detections."""
     detections = Detections(
         xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
-        data={AREA_DATA_FIELD: area_data},
+        payload={AREA_DATA_FIELD: area_data},
     )
 
     with pytest.raises(ValueError, match="area metadata"):

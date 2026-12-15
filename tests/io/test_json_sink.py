@@ -334,12 +334,12 @@ from tests.helpers import _create_detections, peak_traced_bytes
         (
             sv.Detections(
                 xyxy=np.array([[10, 20, 30, 40], [50, 60, 70, 80]]),
-                data={"labels": ["person", "car"]},
+                payload={"labels": ["person", "car"]},
             ),
             None,
             sv.Detections(
                 xyxy=np.array([[15, 25, 35, 45]]),
-                data={"labels": ["bus"]},
+                payload={"labels": ["bus"]},
             ),
             None,
             "test_detections_plain_list_data.json",
@@ -375,7 +375,7 @@ from tests.helpers import _create_detections, peak_traced_bytes
                     "labels": "bus",
                 },
             ],
-        ),  # plain Python list in detections.data is sliced per row without custom_data
+        ),  # plain list in detections.payload is sliced per row, no custom_data
     ],
 )
 def test_json_sink(
@@ -477,7 +477,7 @@ def test_json_sink_serializes_matching_ndarray_rows_as_json_arrays(
     file_name = str(tmp_path / "test_matching_array_rows.json")
     detections = sv.Detections(
         xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]]),
-        data={"embedding": np.array([[1, 2], [3, 4]])},
+        payload={"embedding": np.array([[1, 2], [3, 4]])},
     )
 
     with sv.JSONSink(file_name) as sink:
@@ -623,7 +623,7 @@ class TestJSONSinkReservedFields:
         values = np.full(len(incoming), 999)
         extra = {field: values}
         if source == "detections":
-            incoming = sv.Detections(xyxy=incoming.xyxy.copy(), data={field: values})
+            incoming = sv.Detections(xyxy=incoming.xyxy.copy(), payload={field: values})
         custom_data = extra if source == "custom" else None
 
         with sv.JSONSink(str(path)) as sink:
@@ -648,7 +648,9 @@ class TestJSONSinkReservedFields:
     def test_parser_reports_all_conflicting_names(self, empty: bool) -> None:
         """The public parser rejects collisions across both extra-data sources."""
         xyxy = np.zeros((0 if empty else 1, 4))
-        detections = sv.Detections(xyxy=xyxy, data={"confidence": np.zeros(len(xyxy))})
+        detections = sv.Detections(
+            xyxy=xyxy, payload={"confidence": np.zeros(len(xyxy))}
+        )
 
         with pytest.raises(ValueError, match="confidence, x_min"):
             sv.JSONSink.parse_detection_data(detections, {"x_min": 999})
@@ -657,7 +659,7 @@ class TestJSONSinkReservedFields:
         """Custom values retain precedence for non-reserved metadata fields."""
         path = tmp_path / "metadata.json"
         detections = sv.Detections(
-            xyxy=np.array([[10.0, 20.0, 30.0, 40.0]]), data={"frame_id": [1]}
+            xyxy=np.array([[10.0, 20.0, 30.0, 40.0]]), payload={"frame_id": [1]}
         )
 
         with sv.JSONSink(str(path)) as sink:
@@ -1103,7 +1105,7 @@ class TestJSONSinkNonFiniteValues:
         file_name = str(tmp_path / "output.json")
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32),
-            data={"angle": np.array([np.nan, 87.5])},
+            payload={"angle": np.array([np.nan, 87.5])},
         )
 
         with sv.JSONSink(file_name) as sink:

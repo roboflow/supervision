@@ -178,7 +178,7 @@ def _create_detections(
         tracker_id=(
             tracker_id if tracker_id is None else np.array(tracker_id, dtype=int)
         ),
-        data=convert_data(data) if data else {},
+        payload=convert_data(data) if data else {},
     )
 
 
@@ -403,7 +403,7 @@ def _create_key_points(
         ),
         visible=(visible if visible is None else np.array(visible, dtype=bool)),
         class_id=(class_id if class_id is None else np.array(class_id, dtype=int)),
-        data=convert_data(data) if data else {},
+        payload=convert_data(data) if data else {},
     )
 
 

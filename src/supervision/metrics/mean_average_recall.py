@@ -289,9 +289,9 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
     the `maxDets` limit of COCO evaluation, so with a single class the limit
     applies to the whole image.
 
-    Targets marked as crowd regions in `targets.data["iscrowd"]`, loaded by
+    Targets marked as crowd regions in `targets.payload["iscrowd"]`, loaded by
     :meth:`~supervision.dataset.core.DetectionDataset.from_coco`, or marked in
-    `targets.data["ignore"]` are COCO ignore regions: they are not counted as
+    `targets.payload["ignore"]` are COCO ignore regions: they are not counted as
     missed objects.
 
     Examples:

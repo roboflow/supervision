@@ -179,7 +179,7 @@ To save detections to a `.CSV` file, open our [`sv.CSVSink`](https://supervision
 
 Besides regular fields in [`sv.Detections`](https://supervision.roboflow.com/latest/detection/core/#supervision.detection.core.Detections), [`sv.CSVSink`](https://supervision.roboflow.com/latest/detection/tools/save_detections/#supervision.io.csv_sink.CSVSink) also allows you to add custom information to each row, which can be passed via the `custom_data` dictionary. Let's utilize this feature to save information about the frame index from which the detections originate.
 
-The CSV columns are fixed by the first appended batch that contains detections. A `custom_data` or `detections.data` field that first appears in a later batch is not written, and the sink logs a warning; a column that a later batch lacks is left empty. Pass the same fields on every `append` call.
+The CSV columns are fixed by the first appended batch that contains detections. A `custom_data` or `detections.payload` field that first appears in a later batch is not written, and the sink logs a warning; a column that a later batch lacks is left empty. Pass the same fields on every `append` call.
 
 === "RF-DETR"
 
@@ -351,11 +351,11 @@ If you prefer to save the result in a `.JSON` file instead of a `.CSV` file, all
 
 ### How do I save detections to CSV with supervision?
 
-Open `sv.CSVSink("output.csv")` as a context manager and call `sink.append(detections)` for each frame. The CSV includes box coordinates, confidence, class ID, tracker ID, and any fields stored in `detections.data`. The first batch that contains detections fixes the columns, so fields added by later batches are not written. A field in `detections.data` named like a built-in column, such as `confidence` or `x_min`, raises `ValueError`; rename it first.
+Open `sv.CSVSink("output.csv")` as a context manager and call `sink.append(detections)` for each frame. The CSV includes box coordinates, confidence, class ID, tracker ID, and any fields stored in `detections.payload`. The first batch that contains detections fixes the columns, so fields added by later batches are not written. A field in `detections.payload` named like a built-in column, such as `confidence` or `x_min`, raises `ValueError`; rename it first.
 
 ### Can I save detections to JSON instead?
 
-Yes. Open `sv.JSONSink("output.json")` as a context manager and call `sink.append(detections)` for each frame. The file is written as a JSON array when the context exits. As with CSV, a field in `detections.data` named like a built-in field, such as `confidence` or `x_min`, raises `ValueError`.
+Yes. Open `sv.JSONSink("output.json")` as a context manager and call `sink.append(detections)` for each frame. The file is written as a JSON array when the context exits. As with CSV, a field in `detections.payload` named like a built-in field, such as `confidence` or `x_min`, raises `ValueError`.
 
 ### Can I add custom fields to the saved output?
 

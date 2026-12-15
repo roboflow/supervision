@@ -16,7 +16,7 @@ def animals() -> Detections:
         class_id=np.array([0, 1, 2, 3]),
         confidence=np.array([0.9, 0.8, 0.7, 0.6]),
         tracker_id=np.array([10, 11, 12, 13]),
-        data={"class_name": np.array(["dog", "cat", "eagle", "car"])},
+        payload={"class_name": np.array(["dog", "cat", "eagle", "car"])},
     )
 
 
@@ -26,13 +26,13 @@ class TestRemapClasses:
     def test_remaps_column_shaped_class_names(self, animals: Detections) -> None:
         """A column of class names maps one name per detection."""
         # Arrange
-        animals.data["class_name"] = np.array([["dog"], ["cat"], ["eagle"], ["car"]])
+        animals.payload["class_name"] = np.array([["dog"], ["cat"], ["eagle"], ["car"]])
 
         # Act
         result = animals.remap_classes(["animal", "car"], {"dog": "animal"})
 
         # Assert
-        class_names = result.data["class_name"]
+        class_names = result.payload["class_name"]
         assert isinstance(class_names, np.ndarray)
         assert result.class_id is not None
         assert result.tracker_id is not None
@@ -45,7 +45,7 @@ class TestRemapClasses:
     ) -> None:
         """Multiple names per row cannot be assigned a single class ID."""
         # Arrange
-        animals.data["class_name"] = np.full((4, 2), "dog")
+        animals.payload["class_name"] = np.full((4, 2), "dog")
 
         # Act / Assert
         with pytest.raises(ValueError, match="class_name must have shape"):
@@ -61,7 +61,7 @@ class TestRemapClasses:
         result = animals.remap_classes(classes, class_name_mapping=mapping)
 
         # Assert
-        class_names = result.data["class_name"]
+        class_names = result.payload["class_name"]
         assert isinstance(class_names, np.ndarray)
         assert result.class_id is not None
         assert class_names.tolist() == ["animal", "animal", "bird", "car"]
@@ -73,7 +73,7 @@ class TestRemapClasses:
         result = animals.remap_classes(["car"])
 
         # Assert
-        class_names = result.data["class_name"]
+        class_names = result.payload["class_name"]
         assert isinstance(class_names, np.ndarray)
         assert result.class_id is not None
         assert class_names.tolist() == ["car"]
@@ -113,7 +113,7 @@ class TestRemapClasses:
         animals.remap_classes(["animal"], class_name_mapping={"dog": "animal"})
 
         # Assert
-        class_names = animals.data["class_name"]
+        class_names = animals.payload["class_name"]
         assert isinstance(class_names, np.ndarray)
         assert animals.class_id is not None
         assert animals.class_id.tolist() == [0, 1, 2, 3]
@@ -122,26 +122,26 @@ class TestRemapClasses:
     def test_keeps_list_valued_data_of_kept_rows(self, animals: Detections) -> None:
         """Per-detection lists, ragged ones included, are filtered, not coerced."""
         # Arrange
-        animals.data["tag"] = ["a", "b", "c", "d"]
-        animals.data["ragged"] = [[1], [1, 2], [], [3, 4, 5]]
+        animals.payload["tag"] = ["a", "b", "c", "d"]
+        animals.payload["ragged"] = [[1], [1, 2], [], [3, 4, 5]]
 
         # Act
         result = animals.remap_classes(["car", "dog"])
 
         # Assert
-        assert result.data["tag"] == ["a", "d"]
-        assert result.data["ragged"] == [[1], [3, 4, 5]]
+        assert result.payload["tag"] == ["a", "d"]
+        assert result.payload["ragged"] == [[1], [3, 4, 5]]
 
     def test_keeps_zero_dimensional_data(self, animals: Detections) -> None:
         """A scalar data entry is not per-detection and is carried over unchanged."""
         # Arrange
-        animals.data["scale"] = np.array(5)
+        animals.payload["scale"] = np.array(5)
 
         # Act
         result = animals.remap_classes(["car"])
 
         # Assert
-        assert result.data["scale"] == 5
+        assert result.payload["scale"] == 5
 
     def test_returns_integer_ids_when_nothing_is_kept(
         self, animals: Detections
@@ -159,7 +159,7 @@ class TestRemapClasses:
         """Empty input stays empty and its class ids are integers."""
         # Arrange
         detections = Detections.empty()
-        detections.data["class_name"] = np.array([], dtype=str)
+        detections.payload["class_name"] = np.array([], dtype=str)
 
         # Act
         result = detections.remap_classes(["car"])
@@ -172,7 +172,7 @@ class TestRemapClasses:
     def test_raises_without_class_name(self) -> None:
         """Detections without a class_name entry cannot be remapped."""
         # Arrange
-        detections = Detections(xyxy=np.array([[0, 0, 1, 1]]), data={})
+        detections = Detections(xyxy=np.array([[0, 0, 1, 1]]), payload={})
 
         # Act / Assert
         with pytest.raises(ValueError, match="class_name"):

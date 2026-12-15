@@ -105,7 +105,7 @@ _ARRAY_KERNEL_DEPRECATED_DETAILS: dict[str, Any] = {
 #: Recipe appended to the NMS kernels' warning, which returned a keep mask that
 #: callers used to recover the surviving row indices.
 _KEEP_INDICES_NOTE = (
-    "To keep row indices, set `detections.data['index'] = "
+    "To keep row indices, set `detections.payload['index'] = "
     "np.arange(len(detections))` before `with_nms` and read `data['index']` "
     "afterwards."
 )
@@ -1249,7 +1249,7 @@ def _oriented_box_non_max_suppression(
     **_ARRAY_KERNEL_DEPRECATED_DETAILS,
     **{
         _DEPRECATION_TEMPLATE_KEYWORD: _array_kernel_deprecation(
-            "`sv.Detections(..., data={'xyxyxyxy': corners}).with_nms("
+            "`sv.Detections(..., payload={'xyxyxyxy': corners}).with_nms("
             "threshold=..., overlap_metric=..., overlap_on='box')`",
             _KEEP_INDICES_NOTE,
         )
@@ -1313,7 +1313,7 @@ def _oriented_box_soft_non_max_suppression(
     **_ARRAY_KERNEL_DEPRECATED_DETAILS,
     **{
         _DEPRECATION_TEMPLATE_KEYWORD: _array_kernel_deprecation(
-            "`sv.Detections(..., data={'xyxyxyxy': corners}).with_soft_nms("
+            "`sv.Detections(..., payload={'xyxyxyxy': corners}).with_soft_nms("
             "sigma=..., overlap_metric=..., overlap_on='box')`"
         )
     },

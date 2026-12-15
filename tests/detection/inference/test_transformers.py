@@ -141,7 +141,7 @@ class TestProcessTransformersDetectionResult:
         assert len(out["confidence"]) == n_boxes
         assert len(out["class_id"]) == n_boxes
         if with_id2label and n_boxes > 0:
-            assert CLASS_NAME_DATA_FIELD in out["data"]
+            assert CLASS_NAME_DATA_FIELD in out["payload"]
 
     @pytest.mark.parametrize(
         "phrases",
@@ -161,8 +161,8 @@ class TestProcessTransformersDetectionResult:
             out = process_transformers_detection_result(result, None)
 
         assert out["class_id"] is None
-        assert out["data"][CLASS_NAME_DATA_FIELD].shape == (len(phrases),)
-        assert out["data"][CLASS_NAME_DATA_FIELD].tolist() == phrases
+        assert out["payload"][CLASS_NAME_DATA_FIELD].shape == (len(phrases),)
+        assert out["payload"][CLASS_NAME_DATA_FIELD].tolist() == phrases
 
     def test_phrase_labels_without_text_labels_become_class_names(self) -> None:
         """Phrase `labels` from releases without `text_labels` still name detections."""
@@ -175,7 +175,7 @@ class TestProcessTransformersDetectionResult:
         out = process_transformers_detection_result(result, None)
 
         assert out["class_id"] is None
-        np.testing.assert_array_equal(out["data"][CLASS_NAME_DATA_FIELD], ["a cat"])
+        np.testing.assert_array_equal(out["payload"][CLASS_NAME_DATA_FIELD], ["a cat"])
 
     @pytest.mark.parametrize(
         "id2label",
@@ -199,7 +199,7 @@ class TestProcessTransformersDetectionResult:
 
         np.testing.assert_array_equal(out["class_id"], [1, 0])
         np.testing.assert_array_equal(
-            out["data"][CLASS_NAME_DATA_FIELD], ["a dog", "a cat"]
+            out["payload"][CLASS_NAME_DATA_FIELD], ["a dog", "a cat"]
         )
 
     @pytest.mark.parametrize(
@@ -224,7 +224,7 @@ class TestProcessTransformersDetectionResult:
         np.testing.assert_array_equal(out["xyxy"], [[1, 2, 3, 4]])
         np.testing.assert_array_equal(out["confidence"], [0.5])
         assert out["class_id"] is None
-        assert out["data"] == {}
+        assert out["payload"] == {}
 
     def test_grounding_dino_result_builds_detections(self) -> None:
         """Detections.from_transformers accepts a Grounding DINO result."""
@@ -235,7 +235,7 @@ class TestProcessTransformersDetectionResult:
         assert len(detections) == 2
         assert detections.class_id is None
         np.testing.assert_array_equal(
-            detections.data[CLASS_NAME_DATA_FIELD], ["a cat", "a dog"]
+            detections.payload[CLASS_NAME_DATA_FIELD], ["a cat", "a dog"]
         )
 
 
@@ -386,7 +386,7 @@ class TestProcessTransformersV4PanopticSegmentationResult:
         )
 
         np.testing.assert_array_equal(
-            out["data"][CLASS_NAME_DATA_FIELD], ["background"]
+            out["payload"][CLASS_NAME_DATA_FIELD], ["background"]
         )
 
     def test_empty_segments_info_returns_zero_detections(self) -> None:
@@ -461,7 +461,7 @@ class TestProcessTransformersV5PanopticSegmentationResult:
         )
 
         np.testing.assert_array_equal(
-            out["data"][CLASS_NAME_DATA_FIELD], ["tree", "sky"]
+            out["payload"][CLASS_NAME_DATA_FIELD], ["tree", "sky"]
         )
 
     def test_with_id2label_preserves_zero_class_name(self) -> None:
@@ -474,7 +474,7 @@ class TestProcessTransformersV5PanopticSegmentationResult:
 
         np.testing.assert_array_equal(out["class_id"], [0, 1])
         np.testing.assert_array_equal(
-            out["data"][CLASS_NAME_DATA_FIELD], ["class-zero", "class-one"]
+            out["payload"][CLASS_NAME_DATA_FIELD], ["class-zero", "class-one"]
         )
 
 
@@ -568,7 +568,7 @@ class TestProcessTransformersV5SemanticOrInstanceSegmentationResult:
 
         assert len(detections) == 2
         np.testing.assert_array_equal(
-            detections.data[CLASS_NAME_DATA_FIELD], ["cat", "dog"]
+            detections.payload[CLASS_NAME_DATA_FIELD], ["cat", "dog"]
         )
 
 

@@ -1249,7 +1249,7 @@ class TestDepthMapMeasureDetections:
         measured = self._depth_map().measure_detections(detections)
 
         np.testing.assert_array_equal(
-            measured.data[DEPTH_M_DATA_FIELD], [2.0, 10.0, np.nan]
+            measured.payload[DEPTH_M_DATA_FIELD], [2.0, 10.0, np.nan]
         )
 
     @pytest.mark.parametrize(
@@ -1278,7 +1278,7 @@ class TestDepthMapMeasureDetections:
 
         measured = self._depth_map().measure_detections(detections)
 
-        values = measured.data[DEPTH_M_DATA_FIELD]
+        values = measured.payload[DEPTH_M_DATA_FIELD]
         assert isinstance(values, np.ndarray)
         np.testing.assert_array_equal(values, [expected])
 
@@ -1312,7 +1312,7 @@ class TestDepthMapMeasureDetections:
 
         measured = self._depth_map().measure_detections(detections)
 
-        values = measured.data[DEPTH_M_DATA_FIELD]
+        values = measured.payload[DEPTH_M_DATA_FIELD]
         assert isinstance(values, np.ndarray)
         assert values.tolist() == [
             2.0,
@@ -1344,13 +1344,13 @@ class TestDepthMapMeasureDetections:
 
         measured = self._depth_map().measure_detections(detections)
 
-        assert np.isnan(measured.data[DEPTH_M_DATA_FIELD]).tolist() == [True]
+        assert np.isnan(measured.payload[DEPTH_M_DATA_FIELD]).tolist() == [True]
 
     def test_measures_no_detections_as_empty_column(self) -> None:
         """Empty detections get an empty float32 column rather than an error."""
         measured = self._depth_map().measure_detections(sv.Detections.empty())
 
-        values = measured.data[DEPTH_M_DATA_FIELD]
+        values = measured.payload[DEPTH_M_DATA_FIELD]
         assert isinstance(values, np.ndarray)
         assert values.shape == (0,)
         assert values.dtype == np.float32
@@ -1412,7 +1412,7 @@ class TestDepthMapMeasureDetections:
 
         measured = depth_map.measure_detections(detections, resolution_wh=resolution_wh)
 
-        values = measured.data[field]
+        values = measured.payload[field]
         assert isinstance(values, np.ndarray)
         assert values.tolist() == [expected]
 
@@ -1436,9 +1436,9 @@ class TestDepthMapMeasureDetections:
         measured = depth_map.measure_detections(detections)
 
         np.testing.assert_array_equal(
-            measured.data[DEPTH_M_DATA_FIELD], expected.data[DEPTH_M_DATA_FIELD]
+            measured.payload[DEPTH_M_DATA_FIELD], expected.payload[DEPTH_M_DATA_FIELD]
         )
-        assert np.isnan(measured.data[DEPTH_M_DATA_FIELD][1])
+        assert np.isnan(measured.payload[DEPTH_M_DATA_FIELD][1])
 
     def test_stretches_map_over_larger_image(self) -> None:
         """Boxes in a 2x larger image measure what the map resized to it gives.
@@ -1456,23 +1456,23 @@ class TestDepthMapMeasureDetections:
         )
 
         np.testing.assert_array_equal(
-            measured.data[DEPTH_M_DATA_FIELD], resized.data[DEPTH_M_DATA_FIELD]
+            measured.payload[DEPTH_M_DATA_FIELD], resized.payload[DEPTH_M_DATA_FIELD]
         )
         np.testing.assert_array_equal(
-            measured.data[DEPTH_M_DATA_FIELD], [2.0, 2.0, np.nan]
+            measured.payload[DEPTH_M_DATA_FIELD], [2.0, 2.0, np.nan]
         )
 
     def test_keeps_detections_and_existing_data(self) -> None:
         """The input is not modified and existing data columns stay."""
         detections = sv.Detections(
             xyxy=np.array([[2, 2, 6, 6]], float),
-            data={"class_name": np.array(["car"])},
+            payload={"class_name": np.array(["car"])},
         )
 
         measured = self._depth_map().measure_detections(detections)
 
-        assert DEPTH_M_DATA_FIELD not in detections.data
-        class_names = measured.data["class_name"]
+        assert DEPTH_M_DATA_FIELD not in detections.payload
+        class_names = measured.payload["class_name"]
         assert isinstance(class_names, np.ndarray)
         assert class_names.tolist() == ["car"]
 

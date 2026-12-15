@@ -58,7 +58,7 @@ class TestKeyPointsDatasetInit:
         """Each annotation gains the class name matching its class id."""
         dataset = _dataset(["a.png"], classes=["cat", "dog"], class_ids=[1])
 
-        names = dataset.annotations["a.png"].data[CLASS_NAME_DATA_FIELD]
+        names = dataset.annotations["a.png"].payload[CLASS_NAME_DATA_FIELD]
 
         np.testing.assert_array_equal(names, np.array(["dog"]))
 
@@ -72,7 +72,7 @@ class TestKeyPointsDatasetInit:
             keypoint_count=2,
         )
 
-        assert CLASS_NAME_DATA_FIELD not in annotation.data
+        assert CLASS_NAME_DATA_FIELD not in annotation.payload
 
     def test_drops_duplicate_image_paths(self) -> None:
         """A repeated image path is kept once, in its first position."""
@@ -531,7 +531,7 @@ class TestKeyPointsDatasetExport:
                 KeyPoints(
                     xy=np.zeros((1, 2, 2), dtype=np.float32),
                     class_id=np.array([0]),
-                    data={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([2.0])},
+                    payload={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([2.0])},
                 ),
                 r"b\.png",
                 id="one-dimensional-visibility",
@@ -540,7 +540,7 @@ class TestKeyPointsDatasetExport:
                 KeyPoints(
                     xy=np.zeros((1, 2, 2), dtype=np.float32),
                     class_id=np.array([0]),
-                    data={XYXY_DATA_FIELD: np.array([[np.nan, 0.0, 2.0, 2.0]])},
+                    payload={XYXY_DATA_FIELD: np.array([[np.nan, 0.0, 2.0, 2.0]])},
                 ),
                 r"b\.png",
                 id="nan-box",
@@ -549,7 +549,7 @@ class TestKeyPointsDatasetExport:
                 KeyPoints(
                     xy=np.zeros((1, 2, 2), dtype=np.float32),
                     class_id=np.array([0]),
-                    data={XYXY_DATA_FIELD: np.array([[-1e308, 0.0, 1e308, 2.0]])},
+                    payload={XYXY_DATA_FIELD: np.array([[-1e308, 0.0, 1e308, 2.0]])},
                 ),
                 r"b\.png",
                 id="overflowing-box-extent",
@@ -615,7 +615,7 @@ class TestKeyPointsDatasetExport:
         replacement = KeyPoints(
             xy=np.array([[coordinates, [4.0, 5.0]]], dtype=np.float32),
             class_id=np.array([0]),
-            data={XYXY_DATA_FIELD: np.array([[0.0, 0.0, 10.0, 8.0]])},
+            payload={XYXY_DATA_FIELD: np.array([[0.0, 0.0, 10.0, 8.0]])},
         )
         replacement.class_id = class_id
         dataset.annotations[str(second_image)] = replacement

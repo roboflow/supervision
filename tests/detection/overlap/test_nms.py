@@ -483,7 +483,7 @@ class TestBoxNonMaxSuppressionBlocks:
         detections = Detections(
             xyxy=boxes,
             confidence=np.linspace(1.0, 0.0, count),
-            data={"index": np.arange(count)},
+            payload={"index": np.arange(count)},
         )
         expected = np.arange(count)
         if not keep_second:
@@ -495,7 +495,7 @@ class TestBoxNonMaxSuppressionBlocks:
             overlap_metric=overlap_metric,
         )
 
-        np.testing.assert_array_equal(result.data["index"], expected)
+        np.testing.assert_array_equal(result.payload["index"], expected)
 
     @pytest.mark.parametrize("count", [129, 257])
     def test_bounds_pairwise_allocation(self, count: int) -> None:
@@ -553,13 +553,13 @@ class TestBoxNonMaxSuppressionBlocks:
             xyxy=boxes,
             confidence=np.linspace(1.0, 0.0, count),
             class_id=class_id,
-            data={"index": np.arange(count)},
+            payload={"index": np.arange(count)},
         )
         expected = _nms_loop_from_iou_matrix(box_iou_batch(boxes, boxes), class_id, 0.5)
 
         result = detections.with_nms(threshold=0.5)
 
-        np.testing.assert_array_equal(result.data["index"], np.flatnonzero(expected))
+        np.testing.assert_array_equal(result.payload["index"], np.flatnonzero(expected))
 
 
 def test_box_soft_non_max_suppression_preserves_agnostic_score_precision() -> None:

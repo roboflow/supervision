@@ -27,7 +27,7 @@ def _rectangle_detections(
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
         corners = xyxy[:, [0, 1, 2, 1, 2, 3, 0, 3]].reshape(-1, 4, 2)
         return Detections(
-            xyxy=xyxy, data={ORIENTED_BOX_COORDINATES: corners.astype(np.float16)}
+            xyxy=xyxy, payload={ORIENTED_BOX_COORDINATES: corners.astype(np.float16)}
         )
     return Detections(xyxy=xyxy)
 

@@ -313,7 +313,7 @@ def detections_to_tensor(
         ValueError: If `detections.class_id` is `None`.
         ValueError: If `with_confidence=True` and `detections.confidence` is `None`.
         ValueError: If `metric_target` is `MetricTarget.ORIENTED_BOUNDING_BOXES`
-            and `detections.data` does not contain `ORIENTED_BOX_COORDINATES`.
+            and `detections.payload` does not contain `ORIENTED_BOX_COORDINATES`.
         ValueError: If `metric_target` is `MetricTarget.ORIENTED_BOUNDING_BOXES`
             and the stored array does not have exactly `N * 8` elements.
 
@@ -335,7 +335,7 @@ def detections_to_tensor(
         >>> det_obb = sv.Detections(
         ...     xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
         ...     class_id=np.array([0]),
-        ...     data={ORIENTED_BOX_COORDINATES: obb_coords},
+        ...     payload={ORIENTED_BOX_COORDINATES: obb_coords},
         ... )
         >>> tensor_obb = detections_to_tensor(
         ...     det_obb, metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
@@ -354,13 +354,13 @@ def detections_to_tensor(
 
     box_data: npt.NDArray[np.float32]
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-        obb = detections.data.get(ORIENTED_BOX_COORDINATES)
+        obb = detections.payload.get(ORIENTED_BOX_COORDINATES)
         if obb is None:
             # Rows without corners cannot be scored; an empty input has none to miss.
             if len(detections) > 0:
                 raise ValueError(
                     "ORIENTED_BOUNDING_BOXES requested, but "
-                    f"{ORIENTED_BOX_COORDINATES} is missing from detections.data"
+                    f"{ORIENTED_BOX_COORDINATES} is missing from detections.payload"
                 )
             box_data = np.empty((0, 8), dtype=np.float32)
         else:
@@ -526,10 +526,10 @@ def _split_detections_by_outcome(
     elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
         iou_matrix = oriented_box_iou_batch(
             boxes_true=np.asarray(
-                targets.data[ORIENTED_BOX_COORDINATES], dtype=np.float32
+                targets.payload[ORIENTED_BOX_COORDINATES], dtype=np.float32
             ).reshape(len(targets), 8),
             boxes_detection=np.asarray(
-                filtered_predictions.data[ORIENTED_BOX_COORDINATES], dtype=np.float32
+                filtered_predictions.payload[ORIENTED_BOX_COORDINATES], dtype=np.float32
             ).reshape(len(filtered_predictions), 8),
         )
     else:
@@ -946,7 +946,7 @@ class ConfusionMatrix:
                 When using `MetricTarget.ORIENTED_BOUNDING_BOXES`, each
                 :class:`~supervision.detection.core.Detections` object must
                 include OBB coordinates in
-                `detections.data[ORIENTED_BOX_COORDINATES]` as a float32
+                `detections.payload[ORIENTED_BOX_COORDINATES]` as a float32
                 array of shape `(N, 8)` (flat) or `(N, 4, 2)` (as stored by
                 :meth:`~supervision.detection.core.Detections.from_ultralytics`);
                 both are normalised to `(N, 8)` internally.

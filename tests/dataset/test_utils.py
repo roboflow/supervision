@@ -895,7 +895,7 @@ class TestMapKeyPointsClassId:
         key_points = KeyPoints(
             xy=np.array([[[1.0, 2.0]]], dtype=np.float32),
             class_id=np.array([0]),
-            data={CLASS_NAME_DATA_FIELD: np.array(["cat"])},
+            payload={CLASS_NAME_DATA_FIELD: np.array(["cat"])},
         )
 
         result = map_key_points_class_id(
@@ -903,7 +903,7 @@ class TestMapKeyPointsClassId:
         )
 
         np.testing.assert_array_equal(result.class_id, np.array([3]))
-        assert CLASS_NAME_DATA_FIELD not in result.data
+        assert CLASS_NAME_DATA_FIELD not in result.payload
 
     def test_does_not_mutate_input(self) -> None:
         """The source key points keep their original class ids."""

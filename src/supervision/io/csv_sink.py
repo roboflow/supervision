@@ -42,7 +42,7 @@ class CSVSink:
         CSVSink allows passing custom data alongside detection fields, providing
         flexibility for logging various types of information.
         When a NumPy array, list, or tuple value in custom_data (or
-        detections.data) has the same length as the detection count, each
+        detections.payload) has the same length as the detection count, each
         element is written to the corresponding detection row; any other value
         is broadcast to all rows. A NumPy array that remains in a cell (for
         example an embedding or the corners of an oriented box) is written as a
@@ -55,7 +55,7 @@ class CSVSink:
         Built-in columns (`x_min`, `y_min`, `x_max`, `y_max`, `class_id`,
         `confidence`, and `tracker_id`) are reserved. Rename additional fields
         that use these names. For other names, `custom_data` takes precedence
-        over `detections.data` when both define the same field.
+        over `detections.payload` when both define the same field.
 
     Args:
         file_name: The name of the CSV file where the detections will be stored.
@@ -185,7 +185,7 @@ class CSVSink:
         """Convert detections and optional custom data into per-detection rows.
 
         Builds one dictionary per detection containing bounding box coordinates,
-        detection attributes, and any values from ``detections.data`` or
+        detection attributes, and any values from ``detections.payload`` or
         ``custom_data``. NumPy array, list, and tuple values in
         ``custom_data`` with length equal to ``len(detections.xyxy)`` are
         sliced one element per row; all other values are broadcast to every row.
@@ -197,7 +197,7 @@ class CSVSink:
         Returns:
             A list of dictionaries, one per detection, containing ``xyxy``
             coordinates, ``class_id``, ``confidence``, ``tracker_id``, and any
-            values from ``detections.data`` or ``custom_data``.
+            values from ``detections.payload`` or ``custom_data``.
 
         Raises:
             ValueError: If additional data uses a built-in column name.
@@ -227,8 +227,8 @@ class CSVSink:
                 else str(detections.tracker_id[i]),
             }
 
-            if hasattr(detections, "data"):
-                for key, value in detections.data.items():
+            if hasattr(detections, "payload"):
+                for key, value in detections.payload.items():
                     row[key] = _slice_value(value, i, n)
 
             if custom_data:

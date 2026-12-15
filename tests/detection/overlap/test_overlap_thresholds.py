@@ -73,7 +73,7 @@ def _detection_pair(geometry: str, second_span: tuple[float, float]) -> Detectio
         tracker_id=np.arange(2),
     )
     if geometry == "obb":
-        detections.data[ORIENTED_BOX_COORDINATES] = boxes[
+        detections.payload[ORIENTED_BOX_COORDINATES] = boxes[
             :, [[0, 1], [2, 1], [2, 3], [0, 3]]
         ]
         if left == 3:

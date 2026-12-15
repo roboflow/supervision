@@ -55,7 +55,7 @@ def _detections_from_quads(
         xyxy = xyxyxyxy_to_xyxy(corners).astype(np.float32)
     return Detections(
         xyxy=xyxy,
-        data={ORIENTED_BOX_COORDINATES: corners},
+        payload={ORIENTED_BOX_COORDINATES: corners},
     )
 
 
@@ -79,7 +79,7 @@ class TestDetectionArea:
         detections = Detections(
             xyxy=np.array([[0, 0, 20, 20]], dtype=np.float32),
             mask=mask,
-            data={ORIENTED_BOX_COORDINATES: quad[np.newaxis]},
+            payload={ORIENTED_BOX_COORDINATES: quad[np.newaxis]},
         )
 
         area = detection_area(detections)
@@ -157,7 +157,7 @@ class TestDetectionArea:
             pytest.param(
                 Detections(
                     xyxy=np.empty((0, 4), dtype=np.float32),
-                    data={
+                    payload={
                         ORIENTED_BOX_COORDINATES: np.empty((0, 4, 2), dtype=np.float32)
                     },
                 ),

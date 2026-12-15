@@ -531,7 +531,7 @@ class LineZone:
         counted under `None` and leave the mapping unchanged, even when they carry class
         names. Class IDs are stored as plain `int` keys, matching the per-class counts.
         """
-        class_names = detections.data.get(CLASS_NAME_DATA_FIELD)
+        class_names = detections.payload.get(CLASS_NAME_DATA_FIELD)
 
         if detections.class_id is None:
             return

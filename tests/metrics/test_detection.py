@@ -269,7 +269,7 @@ class TestDetectionMetrics:
                     xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
                     class_id=np.array([0]),
                     confidence=np.array([0.5], dtype=np.float32),
-                    data={
+                    payload={
                         "xyxyxyxy": np.array(
                             [[[0, 0], [10, 0], [10, 10], [0, 10]]], dtype=np.float32
                         )
@@ -285,7 +285,7 @@ class TestDetectionMetrics:
                     xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
                     class_id=np.array([0]),
                     confidence=np.array([0.5], dtype=np.float32),
-                    data={
+                    payload={
                         "xyxyxyxy": np.array(
                             [[[0, 0], [10, 0], [10, 10], [0, 10]]], dtype=np.float32
                         )
@@ -346,7 +346,7 @@ class TestDetectionMetrics:
                 Detections(
                     xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
                     class_id=np.array([0]),
-                    data={"xyxyxyxy": np.zeros((1, 4), dtype=np.float32)},
+                    payload={"xyxyxyxy": np.zeros((1, 4), dtype=np.float32)},
                 ),
                 False,
                 MetricTarget.ORIENTED_BOUNDING_BOXES,
@@ -358,7 +358,7 @@ class TestDetectionMetrics:
                 Detections(
                     xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
                     class_id=np.array([0]),
-                    data={
+                    payload={
                         "xyxyxyxy": np.array(
                             [[0, 0, 10, 0, 10, 10, 0, 10]], dtype=np.float32
                         )
@@ -374,7 +374,7 @@ class TestDetectionMetrics:
                 Detections(
                     xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
                     class_id=None,
-                    data={
+                    payload={
                         "xyxyxyxy": np.array(
                             [[0, 0, 10, 0, 10, 10, 0, 10]], dtype=np.float32
                         )
@@ -1369,7 +1369,7 @@ class TestDetectionMetrics:
             Detections(
                 xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
                 class_id=np.array([0]),
-                data={"xyxyxyxy": obb_coords},
+                payload={"xyxyxyxy": obb_coords},
             )
         ]
         pred = [
@@ -1377,7 +1377,7 @@ class TestDetectionMetrics:
                 xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
                 class_id=np.array([0]),
                 confidence=np.array([0.9]),
-                data={"xyxyxyxy": obb_coords},
+                payload={"xyxyxyxy": obb_coords},
             )
         ]
 
@@ -1399,7 +1399,7 @@ class TestDetectionMetrics:
                 xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
                 class_id=np.array([0]),
                 confidence=np.array([0.9]),
-                data={"xyxyxyxy": aabb_coords},
+                payload={"xyxyxyxy": aabb_coords},
             )
         ]
 
@@ -1484,7 +1484,7 @@ class TestDetectionMetrics:
             Detections(
                 xyxy=shared_xyxy,
                 class_id=np.array([0]),
-                data={"xyxyxyxy": bar_45[np.newaxis]},
+                payload={"xyxyxyxy": bar_45[np.newaxis]},
             )
         ]
         pred = [
@@ -1492,7 +1492,7 @@ class TestDetectionMetrics:
                 xyxy=shared_xyxy,
                 class_id=np.array([0]),
                 confidence=np.array([0.9], dtype=np.float32),
-                data={"xyxyxyxy": bar_neg45[np.newaxis]},
+                payload={"xyxyxyxy": bar_neg45[np.newaxis]},
             )
         ]
 
@@ -1596,7 +1596,7 @@ class TestDetectionMetrics:
             Detections(
                 xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32),
                 class_id=np.array([0, 1]),
-                data={
+                payload={
                     "xyxyxyxy": np.array(
                         [
                             [[5, 0], [10, 5], [5, 10], [0, 5]],
@@ -1614,7 +1614,7 @@ class TestDetectionMetrics:
                 xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32),
                 class_id=np.array([0, 1]),
                 confidence=np.array([0.9, 0.8], dtype=np.float32),
-                data={
+                payload={
                     "xyxyxyxy": np.array(
                         [
                             [[5, 0], [10, 5], [5, 10], [0, 5]],

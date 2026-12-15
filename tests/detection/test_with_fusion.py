@@ -244,7 +244,7 @@ class TestWithFusion:
 
         assert fused.tracker_id is not None
         assert fused.tracker_id.tolist() == [8]
-        class_names = fused.data["class_name"]
+        class_names = fused.payload["class_name"]
         assert isinstance(class_names, np.ndarray)
         assert class_names.tolist() == ["high"]
 
@@ -257,7 +257,7 @@ class TestWithFusion:
 
         fused = detections.with_fusion()
 
-        class_names = fused.data["class_name"]
+        class_names = fused.payload["class_name"]
         assert isinstance(class_names, np.ndarray)
         assert class_names.tolist() == ["first"]
 
@@ -382,7 +382,7 @@ class TestWithFusionGeometry:
         """Carrying both geometries is ambiguous and always rejected."""
         corners = np.zeros((2, 4, 2), dtype=np.float64)
         detections = _masked_pair()
-        detections.data[ORIENTED_BOX_COORDINATES] = corners
+        detections.payload[ORIENTED_BOX_COORDINATES] = corners
 
         with pytest.raises(ValueError, match="both masks and oriented boxes"):
             detections.with_fusion(overlap_on="box")
@@ -549,7 +549,7 @@ class TestWithFusionOrientedBoxes:
 
         assert len(result) == 1
         np.testing.assert_allclose(
-            result.data[ORIENTED_BOX_COORDINATES][0], expected, atol=1e-9
+            result.payload[ORIENTED_BOX_COORDINATES][0], expected, atol=1e-9
         )
         assert result.confidence is not None
         np.testing.assert_allclose(result.confidence, [0.75])
@@ -570,7 +570,7 @@ class TestWithFusionOrientedBoxes:
         result = detections.with_fusion()
 
         assert len(result) == 1
-        fused = result.data[ORIENTED_BOX_COORDINATES][0]
+        fused = result.payload[ORIENTED_BOX_COORDINATES][0]
         assert not np.allclose(fused, corners[0])
         edges = np.roll(fused, -1, axis=0) - fused
         dots = (edges * np.roll(edges, -1, axis=0)).sum(axis=1)
@@ -597,7 +597,9 @@ class TestWithFusionOrientedBoxes:
 
         result = detections.with_fusion()
 
-        np.testing.assert_array_equal(result.data[ORIENTED_BOX_COORDINATES][0], corners)
+        np.testing.assert_array_equal(
+            result.payload[ORIENTED_BOX_COORDINATES][0], corners
+        )
         np.testing.assert_array_equal(result.xyxy[0], detections.xyxy[0])
 
     @pytest.mark.parametrize(
@@ -620,12 +622,12 @@ class TestWithFusionOrientedBoxes:
             xyxy=xyxy.astype(np.float64),
             confidence=np.array([0.9]),
             class_id=np.array([0]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            payload={ORIENTED_BOX_COORDINATES: corners},
         )
 
         result = detections.with_fusion()
 
-        fused = result.data[ORIENTED_BOX_COORDINATES]
+        fused = result.payload[ORIENTED_BOX_COORDINATES]
         assert isinstance(fused, np.ndarray)
         assert fused.dtype == np.float64
         np.testing.assert_array_equal(fused, corners.astype(np.float64))
@@ -650,7 +652,7 @@ class TestWithFusionOrientedBoxes:
 
         result = detections.with_fusion()
 
-        fused = result.data[ORIENTED_BOX_COORDINATES]
+        fused = result.payload[ORIENTED_BOX_COORDINATES]
         assert isinstance(fused, np.ndarray)
         assert fused.shape == (2, *shape)
 
@@ -663,8 +665,8 @@ class TestWithFusionOrientedBoxes:
 
         far = _oriented(local + 1e9, [0.9, 0.8]).with_fusion()
 
-        fused = far.data[ORIENTED_BOX_COORDINATES]
-        expected = near_origin.data[ORIENTED_BOX_COORDINATES]
+        fused = far.payload[ORIENTED_BOX_COORDINATES]
+        expected = near_origin.payload[ORIENTED_BOX_COORDINATES]
         assert isinstance(fused, np.ndarray)
         assert isinstance(expected, np.ndarray)
         assert np.isfinite(fused).all()
@@ -691,7 +693,7 @@ class TestWithFusionOrientedBoxes:
             class_id=np.array([3, 7]),
             tracker_id=np.array([11, 22]),
         )
-        detections.data["name"] = np.array(["low", "high"])
+        detections.payload["name"] = np.array(["low", "high"])
 
         class_agnostic = detections.with_fusion(class_agnostic=True)
         class_aware = detections.with_fusion()
@@ -700,7 +702,7 @@ class TestWithFusionOrientedBoxes:
         assert class_agnostic.class_id.tolist() == [7]
         assert class_agnostic.tracker_id is not None
         assert class_agnostic.tracker_id.tolist() == [22]
-        names = class_agnostic.data["name"]
+        names = class_agnostic.payload["name"]
         assert isinstance(names, np.ndarray)
         assert names.tolist() == ["high"]
         assert len(class_aware) == 2
@@ -728,8 +730,8 @@ class TestWithFusionOrientedBoxes:
         explicit = detections.with_fusion(overlap_on="box")
 
         np.testing.assert_array_equal(
-            default.data[ORIENTED_BOX_COORDINATES],
-            explicit.data[ORIENTED_BOX_COORDINATES],
+            default.payload[ORIENTED_BOX_COORDINATES],
+            explicit.payload[ORIENTED_BOX_COORDINATES],
         )
 
     @pytest.mark.parametrize(
@@ -809,7 +811,7 @@ class TestWithFusionOrientedBoxes:
         merged = pair.with_nmm()
 
         np.testing.assert_array_equal(fused.xyxy, xyxy)
-        np.testing.assert_array_equal(merged.data[ORIENTED_BOX_COORDINATES], corners)
+        np.testing.assert_array_equal(merged.payload[ORIENTED_BOX_COORDINATES], corners)
 
     @pytest.mark.parametrize(
         ("winner", "extent", "expected"),
@@ -837,7 +839,7 @@ class TestWithFusionOrientedBoxes:
 
         assert len(result) == 1
         np.testing.assert_allclose(
-            result.data[ORIENTED_BOX_COORDINATES][0], expected, atol=1e-12
+            result.payload[ORIENTED_BOX_COORDINATES][0], expected, atol=1e-12
         )
         np.testing.assert_allclose(result.xyxy, [[-extent, -extent, extent, extent]])
 
@@ -1669,8 +1671,8 @@ class TestDetectionsFuse:
         result = Detections.fuse(model_a, model_b)
 
         assert result.tracker_id is None
-        assert list(result.data) == ["name"]
-        names = result.data["name"]
+        assert list(result.payload) == ["name"]
+        names = result.payload["name"]
         assert isinstance(names, np.ndarray)
         assert names.tolist() == ["a"]
 
@@ -1691,10 +1693,10 @@ class TestDetectionsFuse:
 
         result = Detections.fuse(*inputs)
 
-        assert len(result.data["tags"]) == 3
-        np.testing.assert_array_equal(result.data["tags"][0], [1])
-        np.testing.assert_array_equal(result.data["tags"][1], [2, 3])
-        np.testing.assert_array_equal(result.data["tags"][2], [5])
+        assert len(result.payload["tags"]) == 3
+        np.testing.assert_array_equal(result.payload["tags"][0], [1])
+        np.testing.assert_array_equal(result.payload["tags"][1], [2, 3])
+        np.testing.assert_array_equal(result.payload["tags"][2], [5])
 
     def test_masks_are_fused_when_every_input_has_them(self) -> None:
         """Mask detections fuse by mask overlap."""
@@ -1738,10 +1740,10 @@ class TestDetectionsFuse:
 
         result = Detections.fuse(a, b)
 
-        actual_corners = np.asarray(result.data[ORIENTED_BOX_COORDINATES])
+        actual_corners = np.asarray(result.payload[ORIENTED_BOX_COORDINATES])
         assert actual_corners.shape == first.shape
         np.testing.assert_allclose(actual_corners, first, atol=1e-12)
-        np.testing.assert_array_equal(result.data["name"], ["a"])
+        np.testing.assert_array_equal(result.payload["name"], ["a"])
 
     def test_fuse_retains_only_shared_equal_collection_metadata(self) -> None:
         """Unequal or one-sided metadata is dropped without modifying the inputs."""
@@ -1858,9 +1860,9 @@ def _assert_same_detections(first: Detections, second: Detections) -> None:
     np.testing.assert_array_equal(first.class_id, second.class_id)
     if first.mask is not None or second.mask is not None:
         np.testing.assert_array_equal(np.asarray(first.mask), np.asarray(second.mask))
-    assert first.data.keys() == second.data.keys()
-    for key in first.data:
-        np.testing.assert_array_equal(first.data[key], second.data[key])
+    assert first.payload.keys() == second.payload.keys()
+    for key in first.payload:
+        np.testing.assert_array_equal(first.payload[key], second.payload[key])
 
 
 class TestReturnGroups:
@@ -2115,19 +2117,19 @@ class TestCanSeed:
     ) -> None:
         """With no row allowed to seed, nothing remains and the schema stays."""
         detections = _fusion_detections(kind, _SEEDED_RECTANGLES, _SEEDED_CONFIDENCE)
-        detections.data["name"] = np.array(["a", "b", "c", "d"])
+        detections.payload["name"] = np.array(["a", "b", "c", "d"])
         nothing = np.zeros(4, dtype=bool)
 
         fused = detections.with_fusion(can_seed=nothing, overlap_on=overlap_on)
 
         assert len(fused) == 0
         assert fused.xyxy.shape == (0, 4)
-        assert fused.data.keys() == detections.data.keys()
+        assert fused.payload.keys() == detections.payload.keys()
         if kind == "mask":
             assert fused.mask is not None
             assert fused.mask.shape == (0, 30, 30)
         if kind == "oriented":
-            assert np.shape(fused.data[ORIENTED_BOX_COORDINATES]) == (0, 4, 2)
+            assert np.shape(fused.payload[ORIENTED_BOX_COORDINATES]) == (0, 4, 2)
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
     @pytest.mark.parametrize("overlap_on", [None, "box"])

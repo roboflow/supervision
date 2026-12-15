@@ -1031,7 +1031,7 @@ class TestBgraSceneAnnotators:
             class_id=np.array([0]),
             confidence=np.array([0.5]),
             tracker_id=np.array([1]),
-            data={
+            payload={
                 ORIENTED_BOX_COORDINATES: np.array(
                     [[[10, 10], [50, 10], [50, 45], [10, 45]]], dtype=np.float32
                 )

@@ -112,14 +112,14 @@ class TestMeanAveragePrecisionArea:
             class_id=np.array([0]),
         )
         # Override with custom area
-        gt.data = {"area": np.array([3000.0])}
+        gt.payload = {"area": np.array([3000.0])}
 
         pred = Detections(
             xyxy=gt.xyxy.copy(),
             class_id=np.array([0]),
             confidence=np.array([0.9]),
         )
-        pred.data = {"area": np.array([3000.0])}
+        pred.payload = {"area": np.array([3000.0])}
 
         map_metric = MeanAveragePrecision()
         map_metric.update([pred], [gt])
@@ -265,7 +265,7 @@ def test_size_bucket_scores_match_dense_masks(
         xyxy=target_boxes,
         mask=target_masks,
         class_id=np.array([0]),
-        data=target_data,
+        payload=target_data,
     )
     predictions = Detections(
         xyxy=prediction_boxes,

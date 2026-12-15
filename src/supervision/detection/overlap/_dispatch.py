@@ -73,9 +73,9 @@ def detection_area(detections: Detections) -> npt.NDArray[np.generic]:
         if isinstance(detections.mask, CompactMask):
             return detections.mask.area
         return count_mask_pixels(detections.mask)
-    if ORIENTED_BOX_COORDINATES in detections.data:
+    if ORIENTED_BOX_COORDINATES in detections.payload:
         return obb_polygon_area(
-            cast(npt.NDArray[np.number], detections.data[ORIENTED_BOX_COORDINATES])
+            cast(npt.NDArray[np.number], detections.payload[ORIENTED_BOX_COORDINATES])
         )
     return detections.box_area
 
@@ -132,17 +132,17 @@ def detection_iou(
     # Oriented-box IoU if both operands carry oriented boxes; else axis-aligned below.
     if (
         # Corners on both sides: the pairwise IoU needs both.
-        ORIENTED_BOX_COORDINATES in detections_a.data
-        and ORIENTED_BOX_COORDINATES in detections_b.data
+        ORIENTED_BOX_COORDINATES in detections_a.payload
+        and ORIENTED_BOX_COORDINATES in detections_b.payload
     ):
         return oriented_box_iou_batch(
             cast(
                 npt.NDArray[np.number],
-                detections_a.data[ORIENTED_BOX_COORDINATES],
+                detections_a.payload[ORIENTED_BOX_COORDINATES],
             ),
             cast(
                 npt.NDArray[np.number],
-                detections_b.data[ORIENTED_BOX_COORDINATES],
+                detections_b.payload[ORIENTED_BOX_COORDINATES],
             ),
             overlap_metric=overlap_metric,
         )
@@ -192,7 +192,7 @@ def _oriented_box_operands(
         "predictions": detections._build_nms_predictions(
             class_agnostic, operation_name
         ),
-        "oriented_boxes": np.asarray(detections.data[ORIENTED_BOX_COORDINATES]),
+        "oriented_boxes": np.asarray(detections.payload[ORIENTED_BOX_COORDINATES]),
     }
 
 
@@ -234,7 +234,7 @@ def _oriented_box_fusion_operands(
             as `(n, 4, 2)`; flat `(n, 8)` corners are reshaped.
     """
     _validate_fusion_boxes(detections.xyxy)
-    corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+    corners = np.asarray(detections.payload[ORIENTED_BOX_COORDINATES])
     if corners.ndim == 2 and corners.shape[1] == 8:
         corners = corners.reshape(-1, 4, 2)
     return {
@@ -458,7 +458,7 @@ _OVERLAP_STRATEGIES: tuple[OverlapStrategy, ...] = (
     OverlapStrategy(
         name="oriented_box",
         family=OverlapOn.BOX,
-        is_available=lambda detections: ORIENTED_BOX_COORDINATES in detections.data,
+        is_available=lambda detections: ORIENTED_BOX_COORDINATES in detections.payload,
         operands=_oriented_box_operands,
         nms_kernel=_oriented_box_non_max_suppression,
         soft_nms_kernel=_oriented_box_soft_non_max_suppression,

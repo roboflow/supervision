@@ -275,7 +275,7 @@ def _pack_keypoints(
     visible: npt.NDArray[np.bool_] | None,
     data: _DetectionDataType,
 ) -> _DetectionDataType:
-    """Build `Detections.data` from skeleton-slot key point arrays.
+    """Build `Detections.payload` from skeleton-slot key point arrays.
 
     A joint is missing when its x/y is `[0, 0]` or not finite; missing joints are
     left out and the others move to the front of their row.
@@ -456,7 +456,7 @@ def _unpack_keypoints(
     npt.NDArray[np.bool_] | None,
     _DetectionDataType,
 ]:
-    """Rebuild skeleton-slot key point arrays from packed `Detections.data`.
+    """Rebuild skeleton-slot key point arrays from packed `Detections.payload`.
 
     A cell is a joint when its class name is not `""`; without names, when its x/y
     is not `[0, 0]`.

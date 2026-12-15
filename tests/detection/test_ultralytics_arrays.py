@@ -167,7 +167,7 @@ class TestUltralyticsArrayResults:
         np.testing.assert_array_equal(actual.confidence, np.full(count, 0.75))
         np.testing.assert_array_equal(actual.class_id, np.zeros(count, dtype=int))
         np.testing.assert_array_equal(
-            actual.data[CLASS_NAME_DATA_FIELD], ["person"] * count
+            actual.payload[CLASS_NAME_DATA_FIELD], ["person"] * count
         )
         if tracked:
             assert actual.tracker_id is not None
@@ -177,7 +177,7 @@ class TestUltralyticsArrayResults:
             assert actual.tracker_id is None
         if oriented:
             np.testing.assert_array_equal(
-                actual.data[ORIENTED_BOX_COORDINATES], corners
+                actual.payload[ORIENTED_BOX_COORDINATES], corners
             )
 
     @pytest.mark.parametrize("backend", ["numpy", "tensor"])

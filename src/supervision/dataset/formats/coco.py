@@ -491,7 +491,7 @@ def coco_annotations_to_detections(
         resolution_wh: ``(width, height)`` of the image, used for mask decoding.
         with_masks: Whether to decode segmentation fields into binary masks.
         use_iscrowd: When ``True``, store ``iscrowd`` and ``area`` in
-            ``Detections.data``.
+            ``Detections.payload``.
         mask_rasterizer: Polygon rasterization convention; see
             :func:`~supervision.dataset.formats.coco.coco_annotations_to_masks`.
 
@@ -499,7 +499,7 @@ def coco_annotations_to_detections(
         Detections with ``class_id`` set to raw COCO ``category_id`` values.
         Call :func:`~supervision.dataset.utils.map_detections_class_id` on the
         result before use.
-        When ``with_masks=False``, ``detections.data[COCO_RAW_SEGMENTATION]`` is
+        When ``with_masks=False``, ``detections.payload[COCO_RAW_SEGMENTATION]`` is
         populated as an object array (shape ``(N,)``) holding the raw polygon list or
         RLE dict per annotation; consumed by
         :func:`~supervision.dataset.formats.coco.detections_to_coco_annotations`
@@ -568,7 +568,7 @@ def coco_annotations_to_detections(
         data[COCO_RAW_SEGMENTATION] = raw_segs
 
     return Detections(
-        class_id=np.asarray(class_ids, dtype=int), xyxy=xyxy, mask=mask, data=data
+        class_id=np.asarray(class_ids, dtype=int), xyxy=xyxy, mask=mask, payload=data
     )
 
 
@@ -621,18 +621,18 @@ def detections_to_coco_annotations(
         If no seam is found, a warning is issued and the hole stays a
         separate part.
 
-        When ``iscrowd`` is not in ``detections.data``, masks with holes
+        When ``iscrowd`` is not in ``detections.payload``, masks with holes
         or multiple disjoint segments are auto-encoded as RLE
         (``iscrowd=1``); simple single-region masks use polygon format
         (``iscrowd=0``). A nonempty mask whose pixels lie in one row or
         column, such as a straight line one pixel thick, traces no polygon
         and is also encoded as RLE (``iscrowd=1``). Supply
-        ``data={"iscrowd": np.array([0])}`` to force polygon output
+        ``payload={"iscrowd": np.array([0])}`` to force polygon output
         regardless of mask topology.
 
         The area limits filter only masks written as polygons: a mask with
         holes or multiple disjoint segments, written as RLE when ``iscrowd`` is
-        not in ``detections.data``, is not filtered. A mask whose contours are
+        not in ``detections.payload``, is not filtered. A mask whose contours are
         all filtered out keeps a box-only annotation, with an empty
         ``segmentation`` and a warning.
 

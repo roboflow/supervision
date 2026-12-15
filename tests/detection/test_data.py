@@ -1,3 +1,4 @@
+import dataclasses
 import tracemalloc
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -6,6 +7,7 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
+from supervision import Detections, KeyPoints
 from supervision.detection._data import (
     array_equal_or_none,
     get_data_item,
@@ -936,3 +938,85 @@ class TestSetDataItem:
             set_data_item(data, "name", ["a"], 2)
 
         assert data == {}
+
+
+def _detections_with(payload: dict[str, Any]) -> Detections:
+    """Build one :class:`Detections` holding ``payload``, via the current keyword."""
+    return Detections(xyxy=np.array([[0.0, 0.0, 1.0, 1.0]]), payload=payload)
+
+
+def _key_points_with(payload: dict[str, Any]) -> KeyPoints:
+    """Build one :class:`KeyPoints` holding ``payload``, via the current keyword."""
+    return KeyPoints(xy=np.zeros((1, 2, 2)), payload=payload)
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+@pytest.mark.parametrize(
+    ("owner", "make"),
+    [
+        pytest.param(Detections, _detections_with, id="detections"),
+        pytest.param(KeyPoints, _key_points_with, id="key-points"),
+    ],
+)
+class TestDeprecatedDataName:
+    """The names `data=`, `.data` and `get_data` still reach `payload`."""
+
+    @staticmethod
+    def _bare(owner: type[Any]) -> dict[str, Any]:
+        """Return the required `xy`/`xyxy` keyword of ``owner``."""
+        if owner is Detections:
+            return {"xyxy": np.array([[0.0, 0.0, 1.0, 1.0]])}
+        return {"xy": np.zeros((1, 2, 2))}
+
+    def test_data_keyword_fills_payload(self, owner: type[Any], make: Any) -> None:
+        """`data=` given to the constructor is stored as `payload`."""
+        value = {"tag": np.array(["x"])}
+
+        obj = owner(**self._bare(owner), data=value)
+
+        assert obj.payload is value
+
+    def test_data_attribute_reads_and_writes_payload(
+        self, owner: type[Any], make: Any
+    ) -> None:
+        """Reading `.data` returns `payload`; assigning it replaces `payload`."""
+        obj = make({"tag": np.array(["x"])})
+        replacement = {"other": np.array([1])}
+
+        assert obj.data is obj.payload
+        obj.data = replacement
+
+        assert obj.payload is replacement
+
+    def test_get_data_matches_get_payload(self, owner: type[Any], make: Any) -> None:
+        """`get_data` returns what `get_payload` returns."""
+        obj = make({"tag": np.array(["x"])})
+
+        assert obj.get_data("tag") is obj.get_payload("tag")
+        assert obj.get_data("missing") is None
+
+    def test_state_saved_with_data_restores_payload(
+        self, owner: type[Any], make: Any
+    ) -> None:
+        """An instance state written before the rename restores into `payload`."""
+        obj = make({"tag": np.array(["x"])})
+        old_state = {
+            ("data" if key == "payload" else key): value
+            for key, value in vars(obj).items()
+        }
+        restored = object.__new__(owner)
+
+        restored.__setstate__(old_state)
+
+        assert restored.payload is obj.payload
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+def test_replace_with_data_keyword_swaps_payload() -> None:
+    """`dataclasses.replace(..., data=...)` replaces `payload`, as it did before."""
+    detections = _detections_with({"old": np.array([1])})
+    value = {"new": np.array([2])}
+
+    replaced = dataclasses.replace(detections, data=value)  # type: ignore[call-arg]
+
+    assert replaced.payload is value

@@ -258,7 +258,7 @@ def yolo_pose_annotations_to_key_points(
         xy=xy,
         class_id=np.array(class_ids, dtype=int),
         visible=visible,
-        data=data,
+        payload=data,
     )
 
 
@@ -428,7 +428,7 @@ def _export_data_field(
         ValueError: If the field does not have ``expected_shape``.
         ValueError: If the field holds a non-finite value.
     """
-    stored = key_points.data.get(key)
+    stored = key_points.payload.get(key)
     if stored is None:
         return None
     try:

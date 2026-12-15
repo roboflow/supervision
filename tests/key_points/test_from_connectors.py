@@ -390,7 +390,7 @@ class TestFromUltralytics:
         assert key_points.keypoint_confidence is not None
         np.testing.assert_allclose(key_points.keypoint_confidence, [[0.9, 0.4]])
         np.testing.assert_array_equal(key_points.class_id, [0])
-        np.testing.assert_array_equal(key_points.data["class_name"], ["person"])
+        np.testing.assert_array_equal(key_points.payload["class_name"], ["person"])
 
     def test_keypoints_without_visibility_load_without_confidence(self) -> None:
         """A `(N, K, 2)` result, whose `conf` is `None`, loads with no confidence."""
@@ -411,7 +411,7 @@ class TestFromUltralytics:
         assert key_points.keypoint_confidence is None
         np.testing.assert_array_equal(key_points.class_id, [0, 0])
         np.testing.assert_array_equal(
-            key_points.data["class_name"], ["person", "person"]
+            key_points.payload["class_name"], ["person", "person"]
         )
 
     def test_box_scores_become_detection_confidence(self) -> None:
@@ -982,8 +982,8 @@ class TestFromMediapipeHandedness:
 
         assert key_points == legacy_key_points
         np.testing.assert_array_equal(key_points.class_id, np.array([0, 1]))
-        handedness_score = key_points.data[HANDEDNESS_SCORE_DATA_FIELD]
-        legacy_score = legacy_key_points.data[HANDEDNESS_SCORE_DATA_FIELD]
+        handedness_score = key_points.payload[HANDEDNESS_SCORE_DATA_FIELD]
+        legacy_score = legacy_key_points.payload[HANDEDNESS_SCORE_DATA_FIELD]
         assert isinstance(handedness_score, np.ndarray)
         assert isinstance(legacy_score, np.ndarray)
         assert handedness_score.dtype == np.float32
@@ -1047,4 +1047,4 @@ class TestFromMediapipeHandedness:
         )
 
         assert key_points.class_id is None
-        assert HANDEDNESS_SCORE_DATA_FIELD not in key_points.data
+        assert HANDEDNESS_SCORE_DATA_FIELD not in key_points.payload

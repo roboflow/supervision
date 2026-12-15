@@ -125,7 +125,7 @@ class TestFiltering:
             mask=masks.copy(),
             confidence=np.array([0.9, 0.8, 0.7, 0.6], dtype=np.float32),
             class_id=np.array([0, 1, 2, 3]),
-            data={"score": np.array([10, 20, 30, 40])},
+            payload={"score": np.array([10, 20, 30, 40])},
         )
         subset = source[selector]
         assert isinstance(subset, Detections)
@@ -133,12 +133,12 @@ class TestFiltering:
 
         subset.xyxy[:] = -1.0
         subset.mask[:] = False
-        subset_scores = subset.data["score"]
+        subset_scores = subset.payload["score"]
         assert isinstance(subset_scores, np.ndarray)
         subset_scores[:] = -99
 
         assert source.mask is not None
-        source_scores = source.data["score"]
+        source_scores = source.payload["score"]
         assert isinstance(source_scores, np.ndarray)
         np.testing.assert_array_equal(source.mask, masks)
         assert source.xyxy[0, 0] == 1.0
@@ -158,16 +158,16 @@ class TestFiltering:
         """Mutating a 0-D data array on a selection leaves the source unchanged."""
         source = Detections(
             xyxy=np.array([[0, 0, 4, 4], [5, 5, 9, 9]], dtype=np.float32),
-            data={"tag": np.array("orig")},
+            payload={"tag": np.array("orig")},
         )
         subset = source[selector]
         assert isinstance(subset, Detections)
-        subset_tag = subset.data["tag"]
+        subset_tag = subset.payload["tag"]
         assert isinstance(subset_tag, np.ndarray)
 
         subset_tag[...] = "edit"
 
-        source_tag = source.data["tag"]
+        source_tag = source.payload["tag"]
         assert isinstance(source_tag, np.ndarray)
         assert source_tag.item() == "orig"
 

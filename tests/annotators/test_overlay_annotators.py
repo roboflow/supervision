@@ -1697,7 +1697,7 @@ class TestSingleChannelComparisonAnnotator:
             if geometry == "mask":
                 detections.mask = xyxy_to_mask(boxes, resolution_wh=(40, 30))
             elif geometry == "oriented_box":
-                detections.data[ORIENTED_BOX_COORDINATES] = xyxy_to_polygons(boxes)
+                detections.payload[ORIENTED_BOX_COORDINATES] = xyxy_to_polygons(boxes)
             detection_pair.append(detections)
         return detection_pair[0], detection_pair[1]
 

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, cast
 
 import numpy as np
 import numpy.typing as npt
+from deprecate import deprecated, void
 
 from supervision.config import (
     CLASS_NAME_DATA_FIELD,
@@ -16,10 +17,13 @@ from supervision.config import (
     XYXY_DATA_FIELD,
 )
 from supervision.detection._data import (
+    accept_deprecated_data_keyword,
     array_equal_or_none,
+    deprecated_data_property,
     get_data_item,
     is_data_equal,
     merge_data,
+    migrate_data_state,
     set_data_item,
     stack_optional,
 )
@@ -37,7 +41,11 @@ from supervision.detection.shapes._typing import (
     _is_bool_list,
     _is_scalar_row_index,
 )
-from supervision.utils.internal import _to_numpy, warn_deprecated
+from supervision.utils.internal import (
+    _DEPRECATION_WARNING_STREAM,
+    _to_numpy,
+    warn_deprecated,
+)
 from supervision.validators import _validate_keypoints_fields
 
 logger = logging.getLogger(__name__)
@@ -179,6 +187,7 @@ def _normalize_row_index(
     return cast(_NormalizedRowIndex, i)
 
 
+@accept_deprecated_data_keyword
 @dataclass(init=False)
 class KeyPoints:
     """The :class:`~supervision.key_points.core.KeyPoints` class standardizes results
@@ -341,7 +350,7 @@ class KeyPoints:
             `(n, m)` indicating which keypoints are visible. When ``None``,
             all keypoints are treated as visible. Set this to filter anchors
             without removing data: ``key_points.visible = key_points.keypoint_confidence > 0.3``.
-        data: A dictionary containing additional
+        payload: A dictionary containing additional
             data where each key is a string representing the data type, and the value
             is either a NumPy array or a list of corresponding data of length `n`
             (one entry per detected object), or a zero-dimensional NumPy array
@@ -353,7 +362,9 @@ class KeyPoints:
             box, `iscrowd` and `area` its COCO annotation values. The keys in
             `supervision.config.KEYPOINT_ALIGNED_DATA_FIELDS`, such as
             `keypoints_class_name`, follow key point selection when the value has
-            the `(n, m)` joint grid of `xy`; other shapes are indexed per object.
+            the `(n, m)` joint grid of `xy`; other shapes are indexed per object. The
+            keyword `data` and the attribute `data` are deprecated in `0.34.0` and
+            removed in `0.37.0`; use `payload`.
     """  # noqa: E501 // docs
 
     xy: npt.NDArray[np.floating[Any]]
@@ -361,7 +372,8 @@ class KeyPoints:
     keypoint_confidence: npt.NDArray[np.float32] | None = None
     detection_confidence: npt.NDArray[np.float32] | None = None
     visible: npt.NDArray[np.bool_] | None = None
-    data: _DetectionDataType = field(default_factory=dict)
+    payload: _DetectionDataType = field(default_factory=dict)
+    data = deprecated_data_property("KeyPoints")
 
     def __init__(
         self,
@@ -370,7 +382,7 @@ class KeyPoints:
         keypoint_confidence: npt.NDArray[np.float32] | None = None,
         detection_confidence: npt.NDArray[np.float32] | None = None,
         visible: npt.NDArray[np.bool_] | None = None,
-        data: _DetectionDataType | None = None,
+        payload: _DetectionDataType | None = None,
     ) -> None:
         """Initialize KeyPoints.
 
@@ -383,7 +395,7 @@ class KeyPoints:
                 confidence scores. Defaults to None.
             visible: Boolean array of shape `(n, m)` indicating visible
                 keypoints. Defaults to None.
-            data: Dictionary of additional per-detection data arrays.
+            payload: Dictionary of additional per-detection data arrays.
                 Defaults to an empty dict.
         """
         self.xy = xy
@@ -391,7 +403,7 @@ class KeyPoints:
         self.keypoint_confidence = keypoint_confidence
         self.detection_confidence = detection_confidence
         self.visible = visible
-        self.data = data if data is not None else {}
+        self.payload = payload if payload is not None else {}
         self.__post_init__()
 
     def __post_init__(self) -> None:
@@ -401,8 +413,12 @@ class KeyPoints:
             confidence=self.keypoint_confidence,
             detection_confidence=self.detection_confidence,
             visible=self.visible,
-            data=self.data,
+            data=self.payload,
         )
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Restore an instance, moving `data` saved before the rename to `payload`."""
+        self.__dict__.update(migrate_data_state(state))
 
     def __setattr__(self, name: str, value: Any) -> None:
         """Assign an attribute, rejecting the ``confidence`` name removed in `0.32.0`.
@@ -466,7 +482,7 @@ class KeyPoints:
                 if self.keypoint_confidence is not None
                 else None,
                 self.class_id[i] if self.class_id is not None else None,
-                get_data_item(self.data, i),
+                get_data_item(self.payload, i),
             )
 
     def __eq__(self, other: object) -> bool:
@@ -483,7 +499,7 @@ class KeyPoints:
                     self.detection_confidence, other.detection_confidence
                 ),
                 array_equal_or_none(self.visible, other.visible),
-                is_data_equal(self.data, other.data),
+                is_data_equal(self.payload, other.payload),
             ]
         )
 
@@ -530,7 +546,7 @@ class KeyPoints:
             >>> import supervision as sv
             >>> detections = sv.Detections(
             ...     xyxy=np.array([[0, 0, 50, 50]], dtype=np.float32),
-            ...     data={
+            ...     payload={
             ...         "keypoints_xy": np.array([[[10, 20], [30, 40]]]),
             ...         "keypoints_class_id": np.array([[0, 2]]),
             ...     },
@@ -541,10 +557,10 @@ class KeyPoints:
 
             ```
         """
-        if len(detections) == 0 and KEYPOINTS_XY_DATA_FIELD not in detections.data:
+        if len(detections) == 0 and KEYPOINTS_XY_DATA_FIELD not in detections.payload:
             return cls.empty()
 
-        xy, keypoint_confidence, visible, data = _unpack_keypoints(detections.data)
+        xy, keypoint_confidence, visible, data = _unpack_keypoints(detections.payload)
         data[XYXY_DATA_FIELD] = detections.xyxy.copy()
         class_id = None
         if detections.class_id is not None:
@@ -559,7 +575,7 @@ class KeyPoints:
             keypoint_confidence=keypoint_confidence,
             detection_confidence=detection_confidence,
             visible=visible,
-            data=data,
+            payload=data,
         )
 
     @classmethod
@@ -699,7 +715,7 @@ class KeyPoints:
             keypoint_confidence=confidence,
             detection_confidence=detection_confidence,
             class_id=class_id.astype(int),
-            data=data,
+            payload=data,
         )
 
     @classmethod
@@ -923,7 +939,7 @@ class KeyPoints:
             xy=np.array(xy, dtype=np.float32),
             keypoint_confidence=np.array(confidence, dtype=np.float32),
             class_id=class_id,
-            data=data,
+            payload=data,
         )
 
     @classmethod
@@ -972,7 +988,7 @@ class KeyPoints:
             class_id=class_id,
             keypoint_confidence=confidence,
             detection_confidence=detection_confidence,
-            data=data,
+            payload=data,
         )
 
     @classmethod
@@ -1034,7 +1050,7 @@ class KeyPoints:
             keypoint_confidence=confidence,
             detection_confidence=detection_confidence,
             class_id=class_id,
-            data=data,
+            payload=data,
         )
 
     @classmethod
@@ -1321,16 +1337,16 @@ class KeyPoints:
         if self.class_id is not None:
             class_id_selected = self.class_id.copy()
 
-        data_selected = get_data_item(self.data, slice(None))
+        data_selected = get_data_item(self.payload, slice(None))
         # Every row selects the same number of keypoints, so the selected
         # columns form an (n, k) grid that indexes keypoint-aligned fields.
         columns = np.nonzero(mask)[1].reshape(n, k)
         rows = np.arange(n)[:, np.newaxis]
         for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
             # Keypoint-aligned fields take both axes; per-object entries are skipped.
-            if not _has_joint_axis(key, self.data[key], self.xy.shape[:2]):
+            if not _has_joint_axis(key, self.payload[key], self.xy.shape[:2]):
                 continue
-            data_selected[key] = np.asarray(self.data[key])[rows, columns]
+            data_selected[key] = np.asarray(self.payload[key])[rows, columns]
 
         return KeyPoints(
             xy=xy_selected,
@@ -1338,13 +1354,13 @@ class KeyPoints:
             detection_confidence=detection_confidence_selected,
             visible=visible_selected,
             class_id=class_id_selected,
-            data={
+            payload={
                 key: _own_selected_array(value) for key, value in data_selected.items()
             },
         )
 
-    def get_data(self, key: str) -> _DetectionDataValueType | None:
-        """Get a value from the keypoint data dictionary.
+    def get_payload(self, key: str) -> _DetectionDataValueType | None:
+        """Get a value from the keypoint payload dictionary.
 
         Args:
             key: Data field name.
@@ -1358,14 +1374,25 @@ class KeyPoints:
             >>> from supervision import KeyPoints
             >>> key_points = KeyPoints(
             ...     xy=np.array([[[0, 0]]]),
-            ...     data={"class_name": np.array(["person"])},
+            ...     payload={"class_name": np.array(["person"])},
             ... )
-            >>> key_points.get_data("class_name").tolist()
+            >>> key_points.get_payload("class_name").tolist()
             ['person']
 
             ```
         """
-        return self.data.get(key)
+        return self.payload.get(key)
+
+    @deprecated(  # type: ignore[untyped-decorator]
+        target=get_payload,
+        deprecated_in="0.34.0",
+        remove_in="0.37.0",
+        stream=_DEPRECATION_WARNING_STREAM,
+    )
+    def get_data(self, key: str) -> _DetectionDataValueType | None:
+        """Deprecated: use
+        :meth:`~supervision.key_points.core.KeyPoints.get_payload`."""
+        return void(key)  # type: ignore[no-any-return]
 
     def select(
         self,
@@ -1486,7 +1513,7 @@ class KeyPoints:
 
         class_id_selected = self.class_id[row_i] if self.class_id is not None else None
 
-        data_selected = get_data_item(self.data, cast(Any, row_i))
+        data_selected = get_data_item(self.payload, cast(Any, row_i))
 
         if xy_selected.ndim == 1:
             xy_selected = xy_selected.reshape(1, 1, self.xy.shape[2])
@@ -1531,9 +1558,9 @@ class KeyPoints:
         # reshaping to the leading axes of `xy` restores them here as well.
         for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
             # Keypoint-aligned fields take both axes; per-object entries are skipped.
-            if not _has_joint_axis(key, self.data[key], self.xy.shape[:2]):
+            if not _has_joint_axis(key, self.payload[key], self.xy.shape[:2]):
                 continue
-            value = np.asarray(self.data[key])
+            value = np.asarray(self.payload[key])
             # An object array returns a bare Python value for scalar indices.
             data_selected[key] = np.asarray(value[i, j]).reshape(
                 xy_selected.shape[:2] + value.shape[2:]
@@ -1545,7 +1572,7 @@ class KeyPoints:
             detection_confidence=_own_selected_array(detection_confidence_selected),
             visible=_own_selected_array(visible_selected),
             class_id=_own_selected_array(class_id_selected),
-            data={
+            payload={
                 key: _own_selected_array(value) for key, value in data_selected.items()
             },
         )
@@ -1599,7 +1626,7 @@ class KeyPoints:
             ...     keypoint_confidence=np.array(
             ...         [[0.9, 0.9, 0.2], [0.8, 0.8, 0.1], [0.7, 0.7, 0.2]]
             ...     ),
-            ...     data={'class_name': np.array(['person', 'person', 'dog'])},
+            ...     payload={'class_name': np.array(['person', 'person', 'dog'])},
             ... )
 
             Detection-level filtering returns a
@@ -1641,7 +1668,7 @@ class KeyPoints:
             ```
         """
         if isinstance(index, str):
-            return self.get_data(index)
+            return self.get_payload(index)
         return self.select(index)
 
     def __setitem__(self, key: str, value: npt.NDArray[np.generic] | list[Any]) -> None:
@@ -1698,7 +1725,7 @@ class KeyPoints:
                 dimension does not match the number of objects in the
                 :class:`~supervision.key_points.core.KeyPoints` object.
         """
-        set_data_item(self.data, key, value, len(self))
+        set_data_item(self.payload, key, value, len(self))
 
     @classmethod
     def empty(cls) -> KeyPoints:
@@ -1785,19 +1812,19 @@ class KeyPoints:
             >>> key_points_1 = sv.KeyPoints(
             ...     xy=np.array([[[10, 10], [20, 20]]], dtype=np.float32),
             ...     class_id=np.array([0]),
-            ...     data={'class_name': np.array(['person'])},
+            ...     payload={'class_name': np.array(['person'])},
             ... )
             >>> key_points_2 = sv.KeyPoints(
             ...     xy=np.array([[[30, 30], [40, 40]]], dtype=np.float32),
             ...     class_id=np.array([1]),
-            ...     data={'class_name': np.array(['dog'])},
+            ...     payload={'class_name': np.array(['dog'])},
             ... )
             >>> merged = sv.KeyPoints.merge([key_points_1, key_points_2])
             >>> len(merged)
             2
             >>> merged.class_id
             array([0, 1])
-            >>> merged.data['class_name']
+            >>> merged.payload['class_name']
             array(['person', 'dog'], dtype='<U6')
 
             ```
@@ -1816,7 +1843,7 @@ class KeyPoints:
                 confidence=key_points.keypoint_confidence,
                 detection_confidence=key_points.detection_confidence,
                 visible=key_points.visible,
-                data=key_points.data,
+                data=key_points.payload,
             )
 
         keypoint_counts = {key_points.xy.shape[1] for key_points in key_points_list}
@@ -1849,7 +1876,7 @@ class KeyPoints:
         )
         visible = cast(npt.NDArray[np.bool_] | None, stack_or_none("visible"))
 
-        data = merge_data([key_points.data for key_points in key_points_list])
+        data = merge_data([key_points.payload for key_points in key_points_list])
 
         return cls(
             xy=xy,
@@ -1857,7 +1884,7 @@ class KeyPoints:
             keypoint_confidence=keypoint_confidence,
             detection_confidence=detection_confidence,
             visible=visible,
-            data=data,
+            payload=data,
         )
 
     def _usable_mask(
@@ -2079,7 +2106,7 @@ class KeyPoints:
                 xyxy=np.zeros((count, 4), dtype=np.float32),
                 confidence=np.zeros(count, dtype=np.float32),
                 class_id=class_id,
-                data=self.data,
+                payload=self.payload,
             )
             return detections.select(np.zeros(count, dtype=bool))
 
@@ -2103,7 +2130,7 @@ class KeyPoints:
 
         detections = Detections(xyxy=xyxy, confidence=confidence)
         detections.class_id = self.class_id
-        detections.data = self.data
+        detections.payload = self.payload
         detections = detections.select(has_valid)
 
         return detections
