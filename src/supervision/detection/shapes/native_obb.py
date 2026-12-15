@@ -190,7 +190,7 @@ def _frozen_class_heading(result: Mapping[str, Any]) -> dict[Any, bool]:
     class_heading = result.get(CLASS_HEADING_METADATA_FIELD)
     # Reject a capability map that is not a dict of str to bool; type check first.
     if not isinstance(class_heading, dict) or any(
-        # A bad entry: a non-string name, or a capability that is not exactly a bool.
+        # One bad entry rejects the map; `type(v) is bool` also refuses 0 and 1.
         not isinstance(k, str) or type(v) is not bool
         for k, v in class_heading.items()
     ):
@@ -255,7 +255,7 @@ def _is_strict_obb(payload: Any) -> bool:
     return (
         # A plain sequence, so `len()` and iteration below are safe.
         isinstance(payload, (list, tuple))
-        # Exactly the five oriented-box values.
+        # Five values: cx, cy, width, height and theta.
         and len(payload) == 5
         # Each a real number, which rules out strings, booleans and time deltas.
         and all(_is_real_number(value) for value in payload)
@@ -902,7 +902,7 @@ def _read_rows_once(result: dict[str, Any]) -> dict[str, Any]:
         ```
     """
     rows = result.get("predictions")
-    # Wrap only a list or tuple of mappings; native validation rejects the rest later.
+    # Wrap only a list or tuple of mappings; native validation handles the rest.
     if _is_mapping_rows(rows):
         return {**result, "predictions": [_ReadOncePrediction(row) for row in rows]}
     return result

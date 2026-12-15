@@ -835,7 +835,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             prediction_boxes = np.asarray(prediction_contents)
             # Exact crowd overlaps when a coordinate is beyond float64's integer range.
             if (
-                # Either box set has a 64-bit integer that float64 cannot hold exactly.
+                # Either box set has a 64-bit integer that float64 may not hold exactly.
                 (
                     _has_coordinates_beyond_float64_exact_int(crowd_boxes)
                     or _has_coordinates_beyond_float64_exact_int(prediction_boxes)

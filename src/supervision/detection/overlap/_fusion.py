@@ -1333,7 +1333,7 @@ def _fuse_single_class_oriented_boxes(
     corners_float = corners.astype(np.float64)
     # At this scale even float64 spacing reaches one pixel. Match in each
     # seed's translated coordinate system so absolute rounding cannot change IoU.
-    # Only integer corners can lose exactness in the cast to float64.
+    # Integer corners only: they are exact before the cast to float64.
     use_local_overlap = np.issubdtype(corners.dtype, np.integer) and (
         # Any corner at or beyond +/-2**52, where float64 spacing reaches one pixel.
         np.any(corners >= 2**52) or np.any(corners <= -(2**52))

@@ -1143,7 +1143,7 @@ class KeyPoints:
                 default=0,
             )
             if num_keypoints is not None:
-                # A count below the highest joint label would drop detected joints.
+                # Fewer slots than the highest joint label + 1 would drop joints.
                 if keypoint_count > num_keypoints:
                     raise ValueError("num_keypoints must include all retained joints.")
                 keypoint_count = num_keypoints
@@ -1258,7 +1258,7 @@ class KeyPoints:
         columns = np.nonzero(mask)[1].reshape(n, k)
         rows = np.arange(n)[:, np.newaxis]
         for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
-            # Per-joint covariance indexes both axes; others keep the row selection.
+            # Keypoint-aligned fields take both axes; per-object covariance is skipped.
             if key == KEYPOINT_COVARIANCE_DATA_FIELD and not (
                 # Judged by shape (objects, keypoints); the field name cannot tell.
                 _is_joint_aligned_covariance(self.data[key], self.xy.shape[:2])
@@ -1392,7 +1392,11 @@ class KeyPoints:
         # Take the rows-by-keypoints outer product via `np.ix_`, not element-wise pairs.
         if (
             # Both selectors are lists or arrays, the sequences `np.ix_` combines.
-            isinstance(i, (list, np.ndarray)) and isinstance(j, (list, np.ndarray))
+            isinstance(i, (list, np.ndarray))
+            and isinstance(j, (list, np.ndarray))
+            # A subclass registered as a scalar number keeps paired indexing.
+            and not np.isscalar(i)
+            and not np.isscalar(j)
         ):
             i_ix, j_ix = np.ix_(cast(Any, i), cast(Any, j))
             i = cast(Any, i_ix)
@@ -1460,7 +1464,7 @@ class KeyPoints:
         # fix-ups above only restore size-1 axes a scalar index dropped, so
         # reshaping to the leading axes of `xy` restores them here as well.
         for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
-            # Per-joint covariance indexes both axes; others keep the row selection.
+            # Keypoint-aligned fields take both axes; per-object covariance is skipped.
             if key == KEYPOINT_COVARIANCE_DATA_FIELD and not (
                 # Judged by shape (objects, keypoints); the field name cannot tell.
                 _is_joint_aligned_covariance(self.data[key], self.xy.shape[:2])

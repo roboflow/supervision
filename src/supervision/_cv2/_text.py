@@ -184,7 +184,7 @@ def _get_text_size(
     times the font ascent) for each line after the first, so ``baseline`` reaches below
     the last line.
     """
-    # Cache only plain keys (exact `int`, `str`, `np.str_`); subclasses may hash oddly.
+    # Cache only an exact `int` thickness and `str` text; subclasses may hash oddly.
     sizes = (
         _SIZES.get()
         if type(thickness) is int and (type(text) is str or type(text) is np.str_)

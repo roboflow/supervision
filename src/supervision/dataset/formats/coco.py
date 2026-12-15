@@ -743,15 +743,16 @@ def detections_to_coco_annotations(
             # polygon/RLE stored in data["segmentation"] for a lossless round-trip.
             raw_seg = data.get(COCO_RAW_SEGMENTATION)
             # A missing or empty stored segmentation keeps the empty default.
-            if raw_seg:
+            if raw_seg is not None and bool(raw_seg):
                 if isinstance(raw_seg, dict):
                     # RLE format — pass through unchanged
                     segmentation = raw_seg
                 # Case: one polygon of bare coordinates, not a list of polygons.
-                # The outer check made it non-empty, so `raw_seg[0]` exists.
                 elif (
                     # A plain list; any other container takes the generic copy below.
                     isinstance(raw_seg, list)
+                    # Non-empty, so `raw_seg[0]` below exists.
+                    and raw_seg
                     # Its first item is a number, not a nested polygon.
                     and not isinstance(raw_seg[0], (list, tuple))
                 ):

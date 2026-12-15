@@ -274,7 +274,7 @@ def _check_names_keys_unique(
             # A scalar key resolved as a YAML string, the kind the `names` key is.
             if isinstance(key, yaml.ScalarNode)
             and key.tag == _YAML_STR_TAG
-            # Spelled exactly `names`.
+            # The `names` key, which holds the class list.
             and key.value == "names"
         ]
         if len(values) > 1:

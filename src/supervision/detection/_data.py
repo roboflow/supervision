@@ -94,7 +94,7 @@ def is_metadata_equal(metadata_a: _MetadataType, metadata_b: _MetadataType) -> b
         True if the metadata payloads are equal, False otherwise.
     """
     # Same keys first, so the loop never reads a key `metadata_b` lacks; then values.
-    return metadata_a.keys() == metadata_b.keys() and all(
+    return set(metadata_a.keys()) == set(metadata_b.keys()) and all(
         metadata_values_equal(metadata_a[key], metadata_b[key]) for key in metadata_a
     )
 

@@ -869,6 +869,7 @@ class InferenceSlicer:
             # Compact output requested; otherwise masks pass through as returned.
             self.compact_masks
             # Only a dense NumPy mask; `CompactMask` is compact, `None` has nothing.
+            and detections.mask is not None
             and isinstance(detections.mask, np.ndarray)
         ):
             slice_w, slice_h = get_image_resolution_wh(image_slice)
@@ -943,7 +944,7 @@ class InferenceSlicer:
             for index, (det, image_slice) in enumerate(
                 zip(detections_in_slices, slices)
             ):
-                if isinstance(det.mask, np.ndarray):
+                if det.mask is not None and isinstance(det.mask, np.ndarray):
                     slice_w, slice_h = get_image_resolution_wh(image_slice)
                     compact_mask = CompactMask._from_dense_tight(
                         det.mask,

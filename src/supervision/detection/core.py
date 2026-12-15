@@ -3704,7 +3704,7 @@ class Detections:
             self, class_agnostic, threshold, overlap_metric
         )
 
-        # Fast path: select rows when the per-group merge would not alter any column.
+        # Fast path: assemble merged rows from selections when every column is plain.
         if (
             # Base class, no masks: subclasses and mask merges take the per-group path.
             type(self) is Detections
@@ -4407,7 +4407,7 @@ class Detections:
         if (
             # The base class only; a subclass's selection may behave differently.
             type(self) is Detections
-            # Dense boolean masks, since in-place `logical_or` needs a boolean array.
+            # Dense boolean masks; other dtypes keep their legacy promotion below.
             and isinstance(mask, np.ndarray)
             and mask.dtype == np.bool_
             # The selection produced a dense array that it owns and can be written to.

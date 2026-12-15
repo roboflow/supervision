@@ -47,7 +47,7 @@ def _class_ids(detections: Detections) -> list[int]:
 
 def are_xml_elements_equal(elem1: Element, elem2: Element) -> bool:
     """Compare two XML elements recursively by tag, attributes, text and children."""
-    # Differ if any own field differs; checked before comparing children one by one.
+    # Differ on tag, attributes, text or child count; then compare children.
     if (
         elem1.tag != elem2.tag
         or elem1.attrib != elem2.attrib

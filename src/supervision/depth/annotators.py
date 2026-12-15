@@ -763,10 +763,10 @@ def _check_gradient_display_range(
     span = high - low
     # Reject a range unless it has finite bounds in order and a finite span.
     if not (
-        # Both bounds are finite numbers.
+        # Finite bounds; NaN or infinity cannot anchor the color scale.
         math.isfinite(low)
         and math.isfinite(high)
-        # Not reversed.
+        # Ordered, since a reversed range has no valid span.
         and low <= high
         # `high - low` can overflow to infinity even when both bounds are finite.
         and math.isfinite(span)

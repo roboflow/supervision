@@ -182,7 +182,7 @@ def _is_segment_inside_mask(
         return False
     # True when every pixel cell each sample touches is foreground.
     return bool(
-        # The four cells around a sample: all four on a cell border, one inside.
+        # Cells around a sample: four at a grid corner, two on an edge, one inside.
         mask[low_y, low_x].all()
         and mask[low_y, high_x].all()
         and mask[high_y, high_x].all()

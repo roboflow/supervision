@@ -1150,7 +1150,7 @@ def _decode_png_16bit_color(data: bytes) -> npt.NDArray[np.uint16] | None:
     # dominates long, thin images, and unfiltered rows skip the sweep.
     # Decline, so Pillow decodes at 8 bits, when unfiltering costs too much.
     if (
-        # Some row is filtered, since unfiltered rows skip the diagonal sweep.
+        # Some row is filtered; only an all-unfiltered image skips the sweep.
         np.any(filters)
         # Many diagonals, hence many Python iterations of the sweep.
         and width + height - 1 > _PNG_MAX_UNFILTER_DIAGONALS

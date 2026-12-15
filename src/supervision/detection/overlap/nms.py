@@ -494,7 +494,7 @@ def _box_non_max_suppression_from_arrays(
         and np.geterr()["under"] == "ignore"
         # Signed, unsigned or float coordinates; other dtypes take the loops below.
         and sorted_boxes.dtype.kind in "iuf"
-        # The area sum stays finite; only float64 coordinates need the size check.
+        # The area sum stays finite; only floats of 8+ bytes need the size check.
         and (
             sorted_boxes.dtype.kind != "f"
             or sorted_boxes.itemsize < 8

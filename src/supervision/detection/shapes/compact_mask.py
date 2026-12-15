@@ -880,7 +880,7 @@ def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
             int32_info = np.iinfo(np.int32)
             # Reject counts outside int32; an empty array skips it (`.max()` needs one).
             if counts_arr64.size and (
-                # Some count lies above the int32 maximum or below its minimum.
+                # Either bound breaks the `astype(np.int32)` below, which would wrap.
                 counts_arr64.max() > int32_info.max
                 or counts_arr64.min() < int32_info.min
             ):
@@ -2207,7 +2207,7 @@ class CompactMask:
             # A list of sequences (list-of-lists style); only lists are scanned.
             isinstance(index, list)
             and any(
-                # A plain sequence item.
+                # A list, tuple or range item would index a second axis.
                 isinstance(item, (list, tuple, range))
                 # Or a non-0-d array item; a 0-d array is a scalar, not nested.
                 or (isinstance(item, np.ndarray) and item.ndim > 0)

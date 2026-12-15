@@ -285,7 +285,7 @@ def load_labelme_annotations(
                 "annotation files. All annotation files must reference unique "
                 "image basenames."
             )
-        # If forced or a polygon exists, all shapes (rectangles too) get masks.
+        # If forced or a polygon exists, every supported shape gets a mask.
         with_masks = (
             # Forced for every file, so the shape scan is skipped.
             force_masks

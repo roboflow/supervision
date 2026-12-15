@@ -104,7 +104,7 @@ def _validate_detection_vector(name: str, value: Any, n: int) -> None:
     is_valid = (
         # Omitted, which is allowed.
         value is None
-        # A real NumPy array, checked first so `.shape` is only read from an array.
+        # A real NumPy array, checked before its `.shape` is compared.
         or (isinstance(value, np.ndarray) and value.shape == (n,))
     )
     if not is_valid:

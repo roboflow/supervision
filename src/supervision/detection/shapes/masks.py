@@ -716,12 +716,12 @@ def _masks_to_roi(
             # Return box bounds only when all true pixels fall within the box.
             # Slice-based checks avoid allocating a full-frame copy.
             if (
-                # The box region itself holds a true pixel.
+                # Some foreground inside the box, so the crop is not empty.
                 union[y1:y2, x1:x2].any()
-                # No true pixel in the rows above or below the box region.
+                # None in the rows above or below, so cropping to the box loses nothing.
                 and not union[:y1].any()
                 and not union[y2:].any()
-                # Nothing true left or right of the box: its bounds are the exact ROI.
+                # None left or right either; the box may still be looser than the mask.
                 and not union[y1:y2, :x1].any()
                 and not union[y1:y2, x2:].any()
             ):

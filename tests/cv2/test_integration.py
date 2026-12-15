@@ -80,7 +80,7 @@ def _direct_cv2_imports(root: Path, excluded: set[Path] | None = None) -> list[s
             )
             # Record an import node only when it is one of the two direct forms.
             if isinstance(node, (ast.Import, ast.ImportFrom)) and (
-                # Either form of direct `cv2` import.
+                # Either direct form; a `cv2.x` submodule import does not count.
                 is_direct_import or is_direct_from_import
             ):
                 relative_path = path.relative_to(PROJECT_ROOT).as_posix()

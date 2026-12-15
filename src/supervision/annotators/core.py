@@ -1084,7 +1084,7 @@ def _blend_sparse_masks(
         region.size < 256**2
         # A crop box with no extent along an axis.
         or np.any(sizes <= 0)
-        # Crowded: the crop boxes together cover more than half of the region.
+        # Crowded: summed crop areas, overlaps counted twice, exceed half the region.
         or np.sum(sizes[:, 0] * sizes[:, 1]) * 2 > region.shape[0] * region.shape[1]
     ):
         return False
@@ -3729,7 +3729,7 @@ class TraceAnnotator(BaseAnnotator):
                             ([True], np.any(np.diff(xy, axis=0) != 0, axis=1))
                         )
                     ]
-                    # A cubic spline needs 4+ distinct points; fewer stay as they are.
+                    # A cubic spline needs 4+ points after consecutive repeats drop.
                     if len(unique_xy) > 3:
                         try:
                             x, y = unique_xy[:, 0], unique_xy[:, 1]
@@ -5165,11 +5165,11 @@ class ComparisonAnnotator:
         is_obb_2 = ORIENTED_BOX_COORDINATES in detections_2.data
         # Draw oriented boxes when every non-empty set has them; empty sets don't count.
         return (
-            # Both sets carry oriented boxes.
+            # Both sets non-empty: each must carry oriented boxes.
             (is_obb_1 and is_obb_2)
-            # Only the first carries them; the second has nothing to draw.
+            # Second set empty: the first alone decides.
             or (is_obb_1 and detections_2.is_empty())
-            # Only the second carries them; the first has nothing to draw.
+            # First set empty: the second alone decides.
             or (detections_1.is_empty() and is_obb_2)
         )
 
@@ -5180,11 +5180,11 @@ class ComparisonAnnotator:
         is_mask_2 = detections_2.mask is not None
         # Draw masks when every non-empty set has them; empty sets don't count.
         return (
-            # Both sets carry masks.
+            # Both sets non-empty: each must carry masks.
             (is_mask_1 and is_mask_2)
-            # Only the first carries them; the second has nothing to draw.
+            # Second set empty: the first alone decides.
             or (is_mask_1 and detections_2.is_empty())
-            # Only the second carries them; the first has nothing to draw.
+            # First set empty: the second alone decides.
             or (detections_1.is_empty() and is_mask_2)
         )
 

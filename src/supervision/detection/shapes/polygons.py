@@ -218,7 +218,7 @@ def _find_min_distance_indices(
         p2 = np.asarray(p2_local, dtype=np.float64)
     else:
         for polygon in (polygon1, polygon2):
-            # An integer polygon beyond float64's exact range would silently round.
+            # An integer polygon beyond float64's exact range may silently round.
             if np.issubdtype(polygon.dtype, np.integer) and (
                 # A coordinate outside the exact range [-2**53, 2**53].
                 int(polygon.min()) < -(2**53) or int(polygon.max()) > 2**53
