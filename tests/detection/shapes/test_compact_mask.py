@@ -2472,7 +2472,10 @@ class TestResizeCrop:
 
         assert result_rle.tolist() == [30]
 
-    @pytest.mark.parametrize("pixels_per_run", [0, 10**9], ids=["runs", "pixels"])
+    @pytest.mark.parametrize(
+        "pixels_per_run",
+        [pytest.param(0, id="runs"), pytest.param(10**9, id="pixels")],
+    )
     @pytest.mark.parametrize("density", [0.02, 0.5, 1.0])
     @pytest.mark.parametrize("target", [(5, 4), (13, 40), (60, 70)])
     def test_both_routes_match_indexing(
