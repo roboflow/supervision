@@ -30,6 +30,16 @@
 
 https://user-images.githubusercontent.com/26109316/207858600-ee862b22-0353-440b-ad85-caa0c4777904.mp4
 
+### Why Supervision?
+
+- **Works with your model.** Keep the detector you already use: RF-DETR, Ultralytics, Transformers, SAM, Roboflow Inference, and more all convert into the same `sv.Detections`, so switching models does not mean rewriting your pipeline.
+- **Small building blocks that compose.** Annotators, zones, filters, and dataset tools each do one thing and chain together, so a prototype grows into an application without a rewrite.
+- **Light to install.** The core package needs no deep learning framework, only NumPy, SciPy, Pillow, Matplotlib, PyAV, and a few small utilities.
+- **Fast and typed.** Operations are vectorized with NumPy, and the package ships type hints for your editor and type checker.
+- **Open source.** MIT licensed and developed in the open with a large community of contributors.
+
+Want to try it before installing? Open the [demo notebook in Colab](https://colab.research.google.com/github/roboflow/supervision/blob/main/demo.ipynb).
+
 ## 💻 Install
 
 Pip install the supervision package in a [**Python>=3.10**](https://www.python.org/) environment.
@@ -80,17 +90,19 @@ model = YOLO("yolov8n.pt")
 detections = sv.Detections.from_ultralytics(model(image)[0])
 ```
 
-Running with [Inference](https://github.com/roboflow/inference) requires a [Roboflow API KEY](https://docs.roboflow.com/api-reference/authentication#retrieve-an-api-key).
+Running with [Inference](https://github.com/roboflow/inference) requires a [Roboflow API KEY](https://docs.roboflow.com/api-reference/authentication#retrieve-an-api-key), read here from the `ROBOFLOW_API_KEY` environment variable.
 
 <!--phmdoctest-skip-->
 
 ```python
+import os
+
 import supervision as sv
 from PIL import Image
 from inference import get_model
 
 image = Image.open("path/to/image.jpg")
-model = get_model(model_id="rfdetr-small", api_key="ROBOFLOW_API_KEY")
+model = get_model(model_id="rfdetr-small", api_key=os.environ["ROBOFLOW_API_KEY"])
 detections = sv.Detections.from_inference(model.infer(image)[0])
 ```
 
@@ -133,6 +145,8 @@ Load, split, merge, and convert datasets between YOLO, COCO, and Pascal VOC. Ima
 <!--phmdoctest-skip-->
 
 ```python
+import tempfile
+
 import supervision as sv
 
 dataset = sv.DetectionDataset.from_yolo(
@@ -145,9 +159,10 @@ train_dataset, valid_dataset = dataset.split(split_ratio=0.8)
 for path, image, detections in train_dataset:
     ...
 
+output_dir = tempfile.mkdtemp()
 train_dataset.as_coco(
-    images_directory_path="coco/train",
-    annotations_path="coco/train/_annotations.coco.json",
+    images_directory_path=f"{output_dir}/train",
+    annotations_path=f"{output_dir}/train/_annotations.coco.json",
 )
 ```
 
