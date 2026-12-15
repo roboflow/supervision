@@ -17,7 +17,12 @@ from supervision.detection.overlap._fusion import (
     _box_weighted_fusion_clusters,
     _oriented_box_weighted_fusion_clusters,
 )
-from supervision.detection.overlap.iou import OverlapMetric, box_iou_batch
+from supervision.detection.overlap.iou import (
+    _HAS_BITWISE_COUNT,
+    OverlapMetric,
+    _pack_masks,
+    box_iou_batch,
+)
 from supervision.detection.overlap.nms import (
     _borrow_compact_masks,
     _box_non_max_suppression,
@@ -32,6 +37,7 @@ from supervision.detection.overlap.nms import (
     _mergeable_window,
     _nms_loop_from_iou_matrix,
     _oriented_box_soft_non_max_suppression,
+    _pack_foreground_rows,
     _ranks_near_box,
     _update_mask_candidate,
     box_non_max_merge,
@@ -3132,3 +3138,71 @@ class TestSoftNmsRescoringOrder:
 
         assert result[0] == 0.9
         assert np.all(result[1:] == -np.inf)
+
+
+def _random_masks(seed: int, shape: tuple[int, int], count: int = 8) -> np.ndarray:
+    """Return boolean masks with rectangles, speckle, an empty and a full mask."""
+    rng = np.random.default_rng(seed)
+    height, width = shape
+    masks = np.zeros((count, height, width), dtype=bool)
+    masks[1] = True
+    masks[2] = rng.random(shape) < 0.3
+    for mask in masks[3:]:
+        top, left = rng.integers(0, height), rng.integers(0, width)
+        mask[top : top + height // 2 + 1, left : left + width // 2 + 1] = True
+    return masks
+
+
+class TestCroppedMasks:
+    """Comparing masks within their boxes gives the groups of comparing them whole."""
+
+    @pytest.mark.parametrize("seed", range(3))
+    @pytest.mark.parametrize("shape", [(1, 1), (5, 7), (9, 64), (3, 200), (40, 65)])
+    def test_pack_matches_whole_masks(self, shape: tuple[int, int], seed: int) -> None:
+        """The words equal those of the whole masks, in the order of the rows."""
+        masks = _random_masks(seed, shape)
+        rows = np.array([3, 0, 1, 7, 2])
+
+        words, boxes = _pack_foreground_rows(masks, rows)
+
+        np.testing.assert_array_equal(words, _pack_masks(masks[rows]))
+        for mask, (x_min, y_min, x_max, y_max) in zip(masks[rows], boxes):
+            assert np.count_nonzero(mask[y_min:y_max, x_min:x_max]) == mask.sum()
+        assert boxes[1].tolist() == [0, 0, 0, 0]
+        assert boxes[2].tolist() == [0, 0, shape[1], shape[0]]
+
+    @pytest.mark.skipif(
+        not _HAS_BITWISE_COUNT, reason="Packed masks need NumPy >= 2.0."
+    )
+    @pytest.mark.parametrize("classes", [1, 3])
+    @pytest.mark.parametrize("threshold", [0.0, 0.2, 0.5, 1.0])
+    @pytest.mark.parametrize("metric", list(OverlapMetric))
+    def test_groups_match_whole_masks(
+        self,
+        metric: OverlapMetric,
+        threshold: float,
+        classes: int,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Both routes group the same masks, and neither changes them."""
+        for seed in range(8):
+            masks = _random_masks(seed, (40, 65), count=12)
+            before = masks.copy()
+            rng = np.random.default_rng(seed)
+            predictions = np.zeros((len(masks), 6))
+            predictions[:, 4] = rng.random(len(masks))
+            predictions[:, 5] = rng.integers(0, classes, len(masks))
+
+            groups = []
+            for max_pixels in (masks[0].size, 0):
+                monkeypatch.setattr(
+                    nms_module, "_PACK_WHOLE_MASK_MAX_PIXELS", max_pixels
+                )
+                groups.append(
+                    nms_module.mask_non_max_merge(
+                        predictions, masks, threshold, overlap_metric=metric
+                    )
+                )
+
+            assert groups[0] == groups[1]
+            np.testing.assert_array_equal(masks, before)
