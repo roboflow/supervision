@@ -225,6 +225,23 @@ if (
     return _merge_box_rows(self, merge_groups)
 ```
 
+**Complex `return` statements** follow the same rules as complex `if` tests. A `return` is complex when the returned value is a boolean expression or a conditional expression that spans more than one line, nests an `and`/`or` group inside another, or combines four or more operands. Wrap it in parentheses so each group can carry its own comment:
+
+- Put a comment directly above the `return` that says what the returned value means, such as the question a returned boolean answers or the cases a conditional expression chooses between. Do not describe the operands one by one.
+- Inside the parentheses, comment each operand group, each nested `and`/`or` group, and each branch of a multi-line `a if cond else b`, on the line above it and for the same reason: what it rules out or which later operand relies on it.
+- A `return` of a name, a call, a literal, or a short one-line expression needs no comment. Do not comment a tuple or a dict only because it spans several lines; comment it only when an element holds a complex condition.
+- The simplification and ordering rules above apply unchanged: prefer a named helper predicate or an early return, and keep operand order and short-circuit evaluation.
+
+```python
+# Whether two boxes describe the same object, so they can be merged.
+return (
+    # Boxes of different classes never describe the same object.
+    class_a == class_b
+    # The costly overlap test runs last, after the cheap class check.
+    and compute_iou(box_a, box_b) >= iou_threshold
+)
+```
+
 **Nested branches**: an `if` statement three or more levels deep inside a function gets a one-line comment that names the case it handles, either directly above the `if` or as the first line of its body. Prefer an early return or a helper that removes the nesting when it costs nothing in a hot path.
 
 ### Performance
