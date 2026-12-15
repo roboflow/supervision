@@ -9,6 +9,7 @@ import pytest
 
 from supervision import _cv2 as cv2
 from supervision.detection.core import Detections
+from supervision.detection.shapes import compact_mask
 from supervision.detection.shapes.compact_mask import (
     CompactMask,
     _coco_rle_counts_to_array,
@@ -2471,9 +2472,36 @@ class TestResizeCrop:
 
         assert result_rle.tolist() == [30]
 
+    @pytest.mark.parametrize("pixels_per_run", [0, 10**9], ids=["runs", "pixels"])
+    @pytest.mark.parametrize("density", [0.02, 0.5, 1.0])
+    @pytest.mark.parametrize("target", [(5, 4), (13, 40), (60, 70)])
+    def test_both_routes_match_indexing(
+        self,
+        target: tuple[int, int],
+        density: float,
+        pixels_per_run: int,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Sampling runs and decoding pixels both equal indexing the dense mask."""
+        monkeypatch.setattr(compact_mask, "_RESIZE_DECODE_PIXELS", 0)
+        monkeypatch.setattr(compact_mask, "_RESIZE_PIXELS_PER_RUN", pixels_per_run)
+        mask = np.random.default_rng(0).random((23, 31)) < density
+        row_idx = (np.arange(target[0]) * 23 // target[0]).astype(np.int32)
+        col_idx = (np.arange(target[1]) * 31 // target[1]).astype(np.int32)
+
+        result = _resize_crop(_mask_to_rle_counts(mask), 23, 31, row_idx, col_idx)
+
+        expected = _mask_to_rle_counts(mask[row_idx[:, None], col_idx])
+        np.testing.assert_array_equal(result, expected)
+
 
 class TestResizeParallelPath:
     """Tests for CompactMask.resize() thread-pool code path (N >= 8 masks)."""
+
+    @pytest.fixture(autouse=True)
+    def _thread_small_crops(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Let the small crops of these tests reach the thread pool."""
+        monkeypatch.setattr(compact_mask, "_RESIZE_PARALLEL_PIXELS", 0)
 
     def test_parallel_resize_correctness(self) -> None:
         """Resize() with N=10 masks exercises ThreadPoolExecutor; output is correct."""
