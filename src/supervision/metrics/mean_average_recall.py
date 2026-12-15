@@ -473,7 +473,10 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
                 "MeanAverageRecall metric requires `confidence` on predictions."
             )
         prediction_class_ids = np.asarray(predictions.class_id, dtype=np.int32)
-        prediction_confidence = np.asarray(predictions.confidence, dtype=np.float32)
+        confidence_dtype = np.result_type(np.float32, predictions.confidence.dtype)
+        prediction_confidence = np.asarray(
+            predictions.confidence, dtype=confidence_dtype
+        )
 
         # Sort predictions and compute pairwise IoU once for all size buckets.
         # Oriented targets without corners get zero IoU, so every prediction misses.

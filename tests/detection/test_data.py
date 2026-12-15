@@ -709,6 +709,12 @@ class _RaisesOnCompare:
             id="non-float-dtype-equal",
         ),
         pytest.param(
+            np.array([1, np.array([1, 2, 3])], dtype=object),
+            np.array([1, np.array([1, 2, 3])], dtype=object),
+            False,
+            id="object-ndarray-ambiguous",
+        ),
+        pytest.param(
             [np.array([1, 2])],
             [np.array([1, 2])],
             False,

@@ -1,5 +1,6 @@
 import logging
 import warnings
+from copy import deepcopy
 from itertools import chain
 from typing import Any, cast
 
@@ -165,12 +166,31 @@ def merge_data(
     return cast(_DetectionDataType, merged_data)
 
 
+def copy_or_share(value: Any) -> Any:
+    """Deep copy a value, or share it when it cannot be copied.
+
+    Metadata and data values may be of any type, including ones without copy
+    support such as locks or read-only mapping views. Those are carried over by
+    reference, so a result never fails because one value is uncopyable.
+
+    Args:
+        value: The value to copy.
+
+    Returns:
+        A deep copy of the value, or the value itself when copying raises.
+    """
+    try:
+        return deepcopy(value)
+    except Exception:
+        return value
+
+
 def metadata_values_equal(value_a: Any, value_b: Any) -> bool:
     """Check whether two metadata values can merge into one.
 
     Any value type may be passed. For non-array operands, comparisons that raise
-    `ValueError`, `RuntimeError` or `TypeError` resolve to `False`. Other
-    exceptions propagate.
+    `ValueError`, `RuntimeError` or `TypeError` resolve to `False`; so do array
+    comparisons that raise `ValueError` or `TypeError`. Other exceptions propagate.
 
     Args:
         value_a, value_b: The metadata values to compare.
@@ -185,9 +205,17 @@ def metadata_values_equal(value_a: Any, value_b: Any) -> bool:
         both_floating = np.issubdtype(value_a.dtype, np.floating) and np.issubdtype(
             value_b.dtype, np.floating
         )
-        if both_floating:
-            return bool(np.array_equal(value_a, value_b, equal_nan=True))
-        return bool(np.array_equal(value_a, value_b))
+        try:
+            with warnings.catch_warnings():
+                # Older NumPy warns that an elementwise comparison failed, which
+                # `-W error` runs turn into an exception, before returning `False`.
+                warnings.simplefilter("ignore", DeprecationWarning)
+                if both_floating:
+                    return bool(np.array_equal(value_a, value_b, equal_nan=True))
+                return bool(np.array_equal(value_a, value_b))
+        except (ValueError, TypeError):
+            # Object arrays holding arrays compare to an ambiguous truth value.
+            return False
     if isinstance(value_a, np.ndarray) or isinstance(value_b, np.ndarray):
         return False
     try:

@@ -1,5 +1,6 @@
 import warnings
 from collections.abc import Callable
+from functools import partial
 from threading import Lock
 from typing import Any
 
@@ -1027,6 +1028,20 @@ def _tied_confidence_detections() -> tuple[Detections, Detections]:
     return predictions, targets
 
 
+def _close_confidence_detections(false_positives: int) -> tuple[Detections, Detections]:
+    """Place a higher-scoring match last with scores that tie in float32."""
+    count = false_positives + 1
+    boxes = np.tile(np.array([[20, 20, 30, 30]], dtype=np.float32), (count, 1))
+    boxes[-1] = [0, 0, 10, 10]
+    confidence = np.full(count, 0.8, dtype=np.float64)
+    confidence[-1] = 0.80000001
+    predictions = Detections(
+        xyxy=boxes, confidence=confidence, class_id=np.zeros(count, dtype=np.int32)
+    )
+    targets = Detections(xyxy=boxes[-1:], class_id=np.array([0]))
+    return predictions, targets
+
+
 def _confidence_against_iou_detections() -> tuple[Detections, Detections]:
     """Scenario: confidence order disagrees with IoU order.
 
@@ -1064,6 +1079,11 @@ def _confidence_against_iou_detections() -> tuple[Detections, Detections]:
         ),
         pytest.param(
             _tied_confidence_detections, {}, id="tied-confidences-in-input-order"
+        ),
+        pytest.param(partial(_close_confidence_detections, 1), {}, id="float64-at-1"),
+        pytest.param(partial(_close_confidence_detections, 10), {}, id="float64-at-10"),
+        pytest.param(
+            partial(_close_confidence_detections, 100), {}, id="float64-at-100"
         ),
         pytest.param(
             _confidence_against_iou_detections,

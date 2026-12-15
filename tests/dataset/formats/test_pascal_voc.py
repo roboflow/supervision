@@ -180,16 +180,21 @@ def test_detections_to_pascal_voc_does_not_mutate_detections() -> None:
     assert first == second
 
 
-@pytest.mark.parametrize("class_id", [-1, 2])
-def test_detections_to_pascal_voc_rejects_out_of_range_class_id(class_id: int) -> None:
-    """An out-of-range class_id raises instead of exporting a wrong name.
+@pytest.mark.parametrize(
+    ("class_id", "match"),
+    [
+        pytest.param(None, "must include class_id for Pascal VOC export", id="missing"),
+        pytest.param([-1], "out of range", id="negative"),
+        pytest.param([2], "out of range", id="past-last-class"),
+    ],
+)
+def test_detections_to_pascal_voc_rejects_invalid_class_id(
+    class_id: list[int] | None, match: str
+) -> None:
+    """The serializer rejects missing or out-of-range IDs even when called directly."""
+    detections = _create_detections(xyxy=[[10, 20, 30, 40]], class_id=class_id)
 
-    A negative id used to index ``classes`` from the end, so -1 was silently written as
-    the last class.
-    """
-    detections = _create_detections(xyxy=[[10, 20, 30, 40]], class_id=[class_id])
-
-    with pytest.raises(ValueError, match="out of range"):
+    with pytest.raises(ValueError, match=match):
         detections_to_pascal_voc(
             detections,
             classes=["cat", "dog"],

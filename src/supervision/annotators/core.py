@@ -70,6 +70,7 @@ from supervision.image.conversion import (
 )
 from supervision.image.ops import (
     _color_for_canvas,
+    _composite_bands_over_bgra,
     _composite_coverage_over_bgra,
     _composite_masked_over_bgra,
     _composite_over_bgra,
@@ -4051,9 +4052,12 @@ class HeatMapAnnotator(BaseAnnotator):
         mask2d_roi = mask2d[hy1:hy2, hx1:hx2]
 
         if _is_bgra(scene):
-            alpha = _opacity_alpha(scene_roi.shape[:2], self.opacity)
-            blended_roi = _composite_over_bgra(scene_roi, heat_bgr_roi, alpha)
-            scene_roi[mask2d_roi] = blended_roi[mask2d_roi]
+            _composite_bands_over_bgra(
+                scene_roi,
+                heat_bgr_roi,
+                mask2d_roi,
+                _opacity_alpha((1, 1), self.opacity),
+            )
             return
 
         heat_overlay_roi = _match_overlay_to_scene_channels(
@@ -4839,13 +4843,29 @@ class CropAnnotator(BaseAnnotator):
         ).astype(np.int32)
         # Snapshot before the loop so later crops are taken from the original image,
         # not a scene already annotated by earlier iterations (overlapping-box case).
-        source_scene = scene.copy()
+        # Copying only the crops is cheaper unless together they are large.
+        box_sizes = np.maximum(clipped_xyxy[:, 2:] - clipped_xyxy[:, :2], 0)
+        crops_area = int(np.prod(box_sizes, axis=1, dtype=np.int64).sum())
+        copy_crops = 2 * crops_area < image_height * image_width
+        source_scene = None if copy_crops else scene.copy()
+        crops = (
+            {
+                idx: crop_image(image=scene, xyxy=clipped_xyxy[idx]).copy()
+                for idx in np.flatnonzero(box_sizes.all(axis=1)).tolist()
+            }
+            if copy_crops
+            else {}
+        )
 
         for idx, (xyxy, anchor) in enumerate(zip(clipped_xyxy, anchors)):
             crop_x1, crop_y1, crop_x2, crop_y2 = xyxy
             if crop_x2 <= crop_x1 or crop_y2 <= crop_y1:
                 continue
-            crop = crop_image(image=source_scene, xyxy=xyxy)
+            crop = (
+                crops[idx]
+                if source_scene is None
+                else crop_image(image=source_scene, xyxy=xyxy)
+            )
             resized_crop = scale_image(image=crop, scale_factor=self.scale_factor)
             crop_wh = resized_crop.shape[1], resized_crop.shape[0]
             (x1, y1), (x2, y2) = self.calculate_crop_coordinates(
