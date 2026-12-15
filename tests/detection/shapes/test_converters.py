@@ -1412,6 +1412,18 @@ def test_counts_to_compressed_rle_matches_scalar_encoders(length: int) -> None:
     np.testing.assert_array_equal(counts, before)
 
 
+@pytest.mark.parametrize("compressed", [False, True])
+def test_mask_to_rle_reads_data_of_masked_array(compressed: bool) -> None:
+    """Foreground that a masked array hides is still encoded."""
+    pixels = np.zeros((6, 8), dtype=bool)
+    pixels[1:3, 2:5] = True
+    hidden = np.ma.array(pixels, mask=pixels)
+
+    result = mask_to_rle(hidden, compressed=compressed)
+
+    assert result == mask_to_rle(pixels, compressed=compressed)
+
+
 @pytest.mark.parametrize(
     ("rows", "columns"),
     [

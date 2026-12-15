@@ -1148,6 +1148,8 @@ def _image_mask_to_rle_counts(mask: npt.NDArray[Any]) -> npt.NDArray[np.int64]:
 
         ```
     """
+    # A masked array's reductions skip the pixels it hides; read its data instead.
+    mask = np.asarray(mask)
     height, width = mask.shape
     bounds = _true_bounds(mask)
     if bounds is None:
