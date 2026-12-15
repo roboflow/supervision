@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: Without OpenCV, video reading and writing no longer raise PyAV 19.1 deprecation warnings for stream width, height and pixel format. ([#3309](https://github.com/roboflow/supervision/pull/3309))
+
 - **Annotators**: `sv.HeatMapAnnotator` on BGRA scenes composites up to 32 rows at a time, and only the heated pixels where they are sparse, instead of the whole region around all heat. Output is identical. Scenes whose pixels share memory and array subclasses are composited in one pass, and BGR scenes are unchanged. With 10 heated spots spread over a 4K BGRA frame, a call takes about 24 ms instead of 167 ms and peak memory falls from about 353 MiB to 103 MiB. ([#3308](https://github.com/roboflow/supervision/pull/3308))
 
 - **Detections**: `sv.Detections.with_nmm` and `sv.mask_non_max_merge` can match compact masks against a decoded union of each group, reuse decoded crops between rounds and skip pairs whose crop boxes share too few pixels to reach the threshold. Merge groups are unchanged. ([#3300](https://github.com/roboflow/supervision/pull/3300))
