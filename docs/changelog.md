@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `sv.DetectionDataset.as_pascal_voc` and `sv.DetectionDataset.as_createml` now reject non-empty detections missing `class_id` before copying images or writing annotations. Image-only exports still work without class IDs.
+- **Datasets and metrics**: `sv.DetectionDataset.as_pascal_voc` and `sv.DetectionDataset.as_createml` now reject non-empty detections missing `class_id` before copying images or writing annotations. Image-only exports still work without class IDs. ([#3313](https://github.com/roboflow/supervision/pull/3313))
 
 - **Annotators**: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. ([#3289](https://github.com/roboflow/supervision/pull/3289))
 
