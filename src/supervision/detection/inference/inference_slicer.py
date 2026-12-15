@@ -58,6 +58,14 @@ class WindowedRasterDataset(Protocol):
     def read(self, window: Any) -> npt.NDArray[Any]: ...
 
 
+def _is_integer(value: object) -> TypeGuard[int | np.integer[Any]]:
+    """Return whether ``value`` is a Python or NumPy integer, excluding ``bool``.
+
+    ``bool`` is a subclass of ``int``, so ``True`` would otherwise pass as a size of 1.
+    """
+    return isinstance(value, (int, np.integer)) and not isinstance(value, bool)
+
+
 def _is_windowed_raster(image: object) -> TypeGuard[WindowedRasterDataset]:
     """Duck-type check for a rasterio-style dataset that supports windowed reads.
 
@@ -979,20 +987,27 @@ class InferenceSlicer:
     def _normalize_slice_wh(
         slice_wh: int | tuple[int, int],
     ) -> tuple[int, int]:
-        if isinstance(slice_wh, int):
+        """Return ``slice_wh`` as a ``(width, height)`` pair of positive ints.
+
+        Python and NumPy integers are accepted; floats and bools raise, because a size
+        is a pixel count.
+        """
+        if _is_integer(slice_wh):
             if slice_wh <= 0:
                 raise ValueError(
                     f"`slice_wh` must be a positive integer. Received: {slice_wh}"
                 )
-            return slice_wh, slice_wh
+            return int(slice_wh), int(slice_wh)
 
+        # A float or bool would give fractional slice origins or 1 px slices.
         if isinstance(slice_wh, tuple) and len(slice_wh) == 2:
             width, height = slice_wh
-            if width <= 0 or height <= 0:
-                raise ValueError(
-                    f"`slice_wh` values must be positive. Received: {slice_wh}"
-                )
-            return width, height
+            if _is_integer(width) and _is_integer(height):
+                if width <= 0 or height <= 0:
+                    raise ValueError(
+                        f"`slice_wh` values must be positive. Received: {slice_wh}"
+                    )
+                return int(width), int(height)
 
         raise ValueError(
             "`slice_wh` must be an int or a tuple of two positive integers "
@@ -1004,21 +1019,29 @@ class InferenceSlicer:
     def _normalize_overlap_wh(
         overlap_wh: int | tuple[int, int],
     ) -> tuple[int, int]:
-        if isinstance(overlap_wh, int):
+        """Return ``overlap_wh`` as a ``(width, height)`` pair of non-negative ints.
+
+        Python and NumPy integers are accepted; floats and bools raise, because a size
+        is a pixel count.
+        """
+        if _is_integer(overlap_wh):
             if overlap_wh < 0:
                 raise ValueError(
                     "`overlap_wh` must be a non negative integer. "
                     f"Received: {overlap_wh}"
                 )
-            return overlap_wh, overlap_wh
+            return int(overlap_wh), int(overlap_wh)
 
+        # A float would give fractional slice origins.
         if isinstance(overlap_wh, tuple) and len(overlap_wh) == 2:
             overlap_w, overlap_h = overlap_wh
-            if overlap_w < 0 or overlap_h < 0:
-                raise ValueError(
-                    f"`overlap_wh` values must be non negative. Received: {overlap_wh}"
-                )
-            return overlap_w, overlap_h
+            if _is_integer(overlap_w) and _is_integer(overlap_h):
+                if overlap_w < 0 or overlap_h < 0:
+                    raise ValueError(
+                        "`overlap_wh` values must be non negative. "
+                        f"Received: {overlap_wh}"
+                    )
+                return int(overlap_w), int(overlap_h)
 
         raise ValueError(
             "`overlap_wh` must be an int or a tuple of two non negative integers "

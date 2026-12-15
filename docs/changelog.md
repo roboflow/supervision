@@ -101,6 +101,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.InferenceSlicer` raises `ValueError` when it is built with an `iou_threshold` outside the closed range from `0` to `1`, for every `overlap_filter`. Before, such a value raised only in the overlap filter after the callback had run on every slice, and was accepted silently with `keep_all` or when no slice had detections. ([#3311](https://github.com/roboflow/supervision/pull/3311))
 
+- **Detections**: `sv.InferenceSlicer` raises `ValueError` when `slice_wh` or `overlap_wh` holds a float or a `bool`, and accepts NumPy integers. Before, a float gave fractional slice origins: the slice was cropped at the rounded origin but its detections were moved by the fractional one, so they landed up to half a pixel off, `True` became a 1 px slice, and `np.int64(640)` was rejected. Pass whole-number sizes as `int`, for example `slice_wh=640` instead of `640.0`. ([#TBD](https://github.com/roboflow/supervision/pull/TBD))
+
 ## Releases
 
 Each release links to its GitHub release page.
