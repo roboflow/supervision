@@ -679,27 +679,27 @@ The default sweep holds twelve 64×64 crops fixed (four disjoint groups of three
 
 ### Dense versus compact
 
-Measured on an Apple M4 Max, Python 3.12.3 and NumPy 2.3.1, with `--repeats 5`. Bold marks the better value in each pair. Masks are identical in both columns, and both produce the same merged areas.
+Measured on an Apple M3 Max, Python 3.12.8 and NumPy 2.3.1, with `--repeats 5`; times are the lower of two runs. Bold marks the better value in each pair. Masks are identical in both columns, and both produce the same merged areas.
 
 | Scenario                              | Dense stored (MiB) | Dense peak (MiB) | Dense time (ms) | Compact stored (MiB) | Compact peak (MiB) | Compact time (ms) |
 | ------------------------------------- | -----------------: | ---------------: | --------------: | -------------------: | -----------------: | ----------------: |
 | **Large canvas, small masks**         |                    |                  |                 |                      |                    |                   |
-| 4096², 64² crops, solid               |            192.000 |          260.007 |            34.8 |            **0.000** |          **0.044** |          **1.30** |
-| 4096², 64² crops, checkerboard        |            192.000 |          260.007 |            29.2 |            **0.185** |          **0.552** |          **1.52** |
-| 4096², 400² crops, solid              |            192.000 |          260.007 |            39.0 |            **0.000** |          **0.482** |          **2.06** |
-| 4096², 400² crops, checkerboard       |            192.000 |          260.007 |            29.1 |            **7.306** |         **17.370** |         **17.63** |
+| 4096², 64² crops, solid               |            192.000 |          260.007 |            70.7 |            **0.000** |          **0.044** |          **0.94** |
+| 4096², 64² crops, checkerboard        |            192.000 |          260.007 |            70.1 |            **0.185** |          **0.380** |          **1.17** |
+| 4096², 400² crops, solid              |            192.000 |          260.007 |            70.0 |            **0.000** |          **0.628** |          **1.67** |
+| 4096², 400² crops, checkerboard       |            192.000 |          260.007 |            73.7 |            **7.306** |         **10.065** |          **16.1** |
 | **Many small objects**                |                    |                  |                 |                      |                    |                   |
-| 512², 32² crops, 200 objects, checker |             50.000 |           68.778 |            11.4 |            **0.761** |          **2.124** |          **8.48** |
-| 512², 32² crops, 200 objects, solid   |             50.000 |           68.778 |            11.0 |            **0.005** |          **0.149** |          **6.77** |
+| 512², 32² crops, 200 objects, checker |             50.000 |           68.778 |            16.2 |            **0.761** |          **1.338** |          **6.92** |
+| 512², 32² crops, 200 objects, solid   |             50.000 |           68.778 |            16.8 |            **0.005** |          **0.172** |          **5.90** |
 | **Masks fill the canvas**             |                    |                  |                 |                      |                    |                   |
-| 512², 200² crops, checkerboard        |              3.000 |        **4.132** |        **1.20** |            **1.822** |              4.344 |              5.67 |
-| 512², full image, checkerboard        |          **0.750** |        **1.757** |        **0.38** |                2.994 |             11.746 |              7.45 |
-| 1024², full image, mixed              |          **3.000** |        **7.007** |        **0.79** |                3.996 |             25.988 |             14.17 |
-| 8×8192, full image, solid             |              0.188 |            0.444 |        **0.32** |            **0.000** |          **0.323** |              0.72 |
+| 512², 200² crops, checkerboard        |              3.000 |            4.132 |        **1.43** |            **1.822** |          **2.523** |              4.17 |
+| 512², full image, checkerboard        |          **0.750** |        **1.758** |        **0.33** |                2.994 |             10.491 |              7.94 |
+| 1024², full image, mixed              |          **3.000** |        **7.008** |        **1.08** |                3.996 |             28.483 |              17.9 |
+| 8×8192, full image, solid             |              0.188 |            0.445 |        **0.26** |            **0.000** |          **0.260** |              0.58 |
 
 The stored column resolves the apparent paradox. Dense NMM is quicker on a small canvas, but it pays for every pixel of every mask up front: 192 MiB stored plus 260 MiB of NMM scratch at 4096², about 450 MiB in total, against well under 1 MiB for compact masks with 64² crops. Doubling the canvas side quadruples the dense cost (about 7, 113 and 452 MiB in total at 512², 2048² and 4096² for the default sweep), while compact time and peak stay flat.
 
-Use compact masks when masks are small relative to the canvas, which is the case for aerial and satellite imagery, crowds and sliced inference. On the 200-object rows the time gain is modest (1.3–1.6×), and the gain is memory: 68.8 MiB of scratch falls to 0.15–2.1 MiB. Use dense masks when masks fill a small canvas, such as a few hundred to a thousand pixels across: dense is then 5–20× faster and smaller, even in storage once the masks are fragmented, and compact NMM there is bounded rather than competitive. Choose compact in that regime only to keep one mask type across a pipeline.
+Use compact masks when masks are small relative to the canvas, which is the case for aerial and satellite imagery, crowds and sliced inference. On the 200-object rows compact masks are 2.3–2.8× faster, and 68.8 MiB of scratch falls to 0.17–1.3 MiB. Use dense masks when masks fill a small canvas, such as a few hundred to a thousand pixels across: dense is then 3–24× faster, and with full-image masks also smaller, even in storage once the masks are fragmented, and compact NMM there is bounded rather than competitive. Choose compact in that regime only to keep one mask type across a pipeline.
 
 ### How the union scales
 
@@ -708,11 +708,11 @@ These are the properties the benchmark exercises:
 1. **Independent of canvas size.** With fixed encoded crops, time and peak stay flat as the canvas grows from 512² to 4096² and beyond. `--canvas 100000` runs without allocating a full-image union.
 2. **Bounded by fragmentation.** The RLE union sorts `K` foreground column intervals, and `K` depends on mask fragmentation and the columns foreground runs cross, not on the canvas. An O(masks) check estimates this work from RLE lengths plus crop widths against the union bbox area, and a fragmented union switches to a bbox-local dense OR capped at 16 Mi pixels.
 3. **Full-image, mixed and shallow-wide groups.** Groups whose crops cover the canvas, mix solid and fragmented masks or are wide and shallow take the same bounded dense path when both their estimated interval work and their exact interval count reach the dense threshold and the union fits the cap, instead of paying per-column interval expansion.
-4. **No N-mask dense stack.** Neither path builds one, and candidate updates borrow the matched RLE buffers instead of copying them.
+4. **No N-mask dense stack.** Neither path builds one. Matching ORs each matched crop into a bbox-local union of its group and keeps up to 16 Mi pixels of decoded crops between rounds. A group whose box is over the 16 Mi-pixel cap, from its first mask or after growing, is matched on encoded masks, and those candidate updates borrow the matched RLE buffers instead of copying them.
 
 ### Limits
 
-The dense OR canvas is capped at a 16 Mi-pixel union bbox so that a few small, widely separated fragmented crops cannot force a large canvas. Each decoded input crop is allocated in addition to it. A single fragmented crop above that size takes the interval path and pays the full `K log K` sort. A single-group 4096² checkerboard, which sits at the cap, takes 644 ms and peaks at 752 MiB; at 4100², just past it, the same case takes 3,204 ms and peaks at 2,565 MiB (`--repeats 1`). NMM overlap evaluation also decodes the intersecting crops, so none of this is a universal memory bound.
+The dense OR canvas is capped at a 16 Mi-pixel union bbox so that a few small, widely separated fragmented crops cannot force a large canvas. Each decoded input crop is allocated in addition to it. A single fragmented crop above that size takes the interval path and pays the full `K log K` sort. A single-group 4096² checkerboard, which sits at the cap, takes 635 ms and peaks at 672 MiB; at 4100², just past it, the same case takes 1,911 ms and peaks at 2,501 MiB (`--repeats 1`). Matching also decodes the crops it compares and holds the union of each group, so none of this is a universal memory bound.
 
 ### Reproduce
 

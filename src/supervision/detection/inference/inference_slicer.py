@@ -26,7 +26,11 @@ from supervision.detection._data import (
     metadata_values_equal,
 )
 from supervision.detection.core import Detections
-from supervision.detection.overlap.iou import OverlapFilter, OverlapMetric
+from supervision.detection.overlap.iou import (
+    OverlapFilter,
+    OverlapMetric,
+    _validate_iou_threshold,
+)
 from supervision.detection.shapes.boxes import move_boxes, move_oriented_boxes
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.masks import move_masks
@@ -283,6 +287,8 @@ class InferenceSlicer:
     Raises:
         ValueError: If ``slice_wh`` is invalid.
         ValueError: If ``overlap_wh`` is invalid or inconsistent with ``slice_wh``.
+        ValueError: If ``iou_threshold`` is not within the closed range from
+            ``0`` to ``1``, whatever the ``overlap_filter``.
         ValueError: If ``thread_workers`` is invalid.
         ValueError: If ``batch_size < 1``.
         ValueError: If the callback returns a non-list when ``batch_size > 1``.
@@ -384,6 +390,8 @@ class InferenceSlicer:
         overlap_wh_norm = self._normalize_overlap_wh(overlap_wh)
 
         self._validate_overlap(slice_wh=slice_wh_norm, overlap_wh=overlap_wh_norm)
+        # Fail before any slice runs, not after the whole image in the overlap filter.
+        _validate_iou_threshold(iou_threshold)
 
         if thread_workers < 1:
             raise ValueError(
