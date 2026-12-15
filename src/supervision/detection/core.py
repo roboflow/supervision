@@ -3878,10 +3878,9 @@ class Detections:
 
         Fusion evaluates coordinates and scores as float64, and counts mask
         votes exactly for those scores. The fused `xyxy` and `confidence` use the dtype
-        that stacking `xyxy`, `confidence` and, unless `class_agnostic=True`,
-        `class_id` into one array would give, widened to at least float32; a
-        float32 input with `class_agnostic=True` therefore stays float32 and
-        integer boxes become floating point.
+        that stacking `xyxy` and `confidence` into one array would give, widened to
+        at least float32, whatever the dtype of `class_id`; a float32 input
+        therefore stays float32 and integer boxes become floating point.
         Axis-aligned boxes whose areas or pairwise area sums overflow `float64`
         are unsupported for box fusion and can produce unreliable overlap scores.
 
