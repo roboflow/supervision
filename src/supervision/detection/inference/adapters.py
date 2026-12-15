@@ -594,8 +594,7 @@ def process_roboflow_result(
                     _polygon_compact_map[xyxy_idx] = compact_mask
                 elif _pending is not None:
                     # Main COCO-RLE path: (h, w) == image size; defer to batch.
-                    # Pass the detector bbox so _rle_split_cols only walks
-                    # crop columns, not the full image width.
+                    # Pass the detector bbox so each mask is cropped to it.
                     _coco_rle_pending.append(
                         (
                             xyxy_idx,
