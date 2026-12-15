@@ -1470,6 +1470,8 @@ class KeyPoints:
             # A subclass registered as a scalar number keeps paired indexing.
             and not np.isscalar(i)
             and not np.isscalar(j)
+            # A 0-d integer array selects one joint directly but np.isscalar misses it.
+            and not _is_scalar_row_index(j)
         ):
             i_ix, j_ix = np.ix_(cast(Any, i), cast(Any, j))
             i = cast(Any, i_ix)

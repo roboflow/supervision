@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Masks and key points**: Selecting a joint with a zero-dimensional NumPy integer array, as in `key_points[[1, 0], np.array(1)]`, now works like `key_points[[1, 0], 1]` instead of raising `ValueError`.
+
 - **Detections**: `sv.Detections.with_nmm` and `sv.mask_non_max_merge` can match compact masks against a decoded union of each group, reuse decoded crops between rounds and skip pairs whose crop boxes share too few pixels to reach the threshold. Merge groups are unchanged. ([#3300](https://github.com/roboflow/supervision/pull/3300))
 
 - **Annotators**: `sv.CropAnnotator` copies only the crops instead of the whole scene when the boxes have a total area of less than half of it. On 8-bit BGRA scenes, crops and other overlays that are fully opaque, such as `sv.IconAnnotator` icons, can be pasted without blending when the scene has a compatible pixel layout; array subclasses such as masked arrays, non-uint8 overlays and scenes with incompatible strides are still blended. Output is identical. With 10 boxes of 160×320 pixels spread over an opaque 4K BGRA frame, a call takes about 2.5 ms instead of 43 ms and peak memory falls from about 43 MiB to 4 MiB; on BGR the time is similar and memory falls from about 25 MiB to 3 MiB. Crops that together cover half the scene or more still copy the whole scene. ([#3307](https://github.com/roboflow/supervision/pull/3307))
