@@ -1563,7 +1563,7 @@ class TestCompositeBandsOverBgra:
         # Coordinates would take 16 bytes per pixel.
         assert peaks[1] < peaks[0] + 8 * mask.size
 
-    @pytest.mark.parametrize("coverage", [0.002, 0.6], ids=["sparse", "dense"])
+    @pytest.mark.parametrize("coverage", [0.002, 0.6])
     def test_float64_alpha_composites_all_pixels_as_one_image(
         self, coverage: float
     ) -> None:
