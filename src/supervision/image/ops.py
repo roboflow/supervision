@@ -904,13 +904,17 @@ def _overlay_image(
     if _is_bgra(overlay_crop):
         alpha = overlay_crop[:, :, 3]
         overlay_crop = overlay_crop[:, :, :3]
+    # Copy only when the opaque overlay gives the same result as compositing.
     if (
+        # A plain uint8 overlay preserves the values copied into the scene.
         alpha is not None
         and type(overlay) is np.ndarray
         and overlay_crop.dtype == np.uint8
+        # The BGRA scene must have independent pixels for direct assignment.
         and roi.dtype == np.uint8
         and _is_bgra(roi)
         and _composites_pixel_by_pixel(roi, 1.0)
+        # Any translucent pixel still needs blending.
         and (alpha == 255).all()
     ):
         # An opaque overlay replaces the scene, so there is nothing to blend.
