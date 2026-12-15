@@ -366,7 +366,11 @@ def _skeleton_slots(
     # An object array is read as plain numbers first: casting it to float could
     # overflow, or round a fractional id to a whole one.
     if ids.dtype.kind == "O":
-        numbers = np.array(ids[real].tolist())
+        values = ids[real].tolist()
+        # Mixing booleans with integers would make NumPy read `False` as 0.
+        if any(isinstance(value, (bool, np.bool_)) for value in values):
+            raise ValueError(whole_numbers)
+        numbers = np.array(values)
         if numbers.dtype.kind not in "iuf":
             raise ValueError(whole_numbers)
         ids = np.zeros(real.shape, dtype=numbers.dtype)

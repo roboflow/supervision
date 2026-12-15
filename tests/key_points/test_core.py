@@ -1935,6 +1935,16 @@ class TestKeyPointsFromDetections:
                 id="boolean-object-id",
             ),
             pytest.param(
+                {"keypoints_class_id": np.array([[False, 2]], dtype=object)},
+                "whole numbers",
+                id="boolean-and-integer-object-id",
+            ),
+            pytest.param(
+                {"keypoints_class_id": np.array([[2, np.True_]], dtype=object)},
+                "whole numbers",
+                id="numpy-boolean-and-integer-object-id",
+            ),
+            pytest.param(
                 {"keypoints_class_id": np.array([[0, np.inf]])},
                 "whole numbers",
                 id="infinite-id",
