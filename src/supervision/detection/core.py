@@ -3969,6 +3969,9 @@ class Detections:
             ValueError: If `class_id` is None and `class_agnostic` is False.
             ValueError: If boxes have unordered or nonfinite coordinates, scores
                 are negative or nonfinite, or class-aware IDs are nonfinite.
+            ValueError: If the envelope of a fused oriented box is finite but
+                overflows the output dtype, for example `float32`; pass `xyxy` as
+                `float64`.
             ValueError: If `threshold` is not within the closed range from 0 to 1.
             ValueError: If `num_models` is not `None` and not a positive integer.
             ValueError: If `overlap_on` or `box_weights` is not a valid value, or
