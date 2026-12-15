@@ -3741,6 +3741,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Annotators</strong>: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. (<a href="https://github.com/roboflow/supervision/pull/3289">#3289</a>)</p>
 </li>
 <li>
+<p><strong>Annotators</strong>: <code>sv.DepthMap.measure_detections</code> now measures depth inside each oriented box when detections have corners but no masks. It raises <code>ValueError</code> if the corners have a shape other than <code>(N, 4, 2)</code> or a fully finite polygon has truncated pixel coordinates outside the <code>int32</code> range. A polygon with any non-finite corner yields <code>NaN</code>. Large finite depths no longer overflow when averaging the two middle pixels. Masks still take priority, and ordinary boxes keep their existing rounding and clipping. (<a href="https://github.com/roboflow/supervision/pull/3315">#3315</a>)</p>
+</li>
+<li>
 <p><strong>Annotators</strong>: Without OpenCV, <code>sv.MaskAnnotator</code> can blend sparse masks within their individual crops on large uint8 BGR regions. (<a href="https://github.com/roboflow/supervision/pull/3288">#3288</a>)</p>
 </li>
 <li>
@@ -3944,7 +3947,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 16:36:25 UTC">December 15, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 16:40:55 UTC">December 15, 2026</span>
   </span>
 
     
