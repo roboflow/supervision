@@ -269,6 +269,16 @@ def _write_one_image_yolo_dataset(
     return str(images_dir), str(labels_dir), str(root / "data.yaml")
 
 
+def _write_yolo_pair(
+    root: Path, names: str, with_key_points: bool
+) -> list[tuple[str, str, str]]:
+    """Create two sources sharing a mapping with one example of each class."""
+    return [
+        _write_one_image_yolo_dataset(root / stem, names, index, with_key_points)
+        for index, stem in enumerate(("first", "second"))
+    ]
+
+
 def _load_from_yolo(
     source: tuple[str, str, str], with_key_points: bool
 ) -> DetectionDataset | KeyPointsDataset:
@@ -323,7 +333,13 @@ _SHARED_SPARSE_NAMES = [
     ],
 )
 class TestMergeYoloSourceMapping:
-    """Tests that YOLO merges compare id-to-name pairs, not paths or class order."""
+    """Test source ID preservation through public YOLO round trips.
+
+    Loading records IDs in _yolo_source_mapping and merging uses
+    :func:`~supervision.dataset.core._inherit_yolo_mapping`. Partial exports exercise
+    :func:`~supervision.dataset.core._prepare_yolo_export`, and YAML-only writes also
+    exercise :func:`~supervision.dataset.core._save_source_yolo_yaml`.
+    """
 
     @pytest.mark.parametrize(
         "names",
@@ -337,12 +353,7 @@ class TestMergeYoloSourceMapping:
         self, tmp_path: Path, with_key_points: bool, names: str, export: str
     ) -> None:
         """Rewriting either half of a merged dataset keeps each image's class."""
-        sources = [
-            _write_one_image_yolo_dataset(
-                tmp_path / stem, names, index, with_key_points
-            )
-            for index, stem in enumerate(("first", "second"))
-        ]
+        sources = _write_yolo_pair(tmp_path, names, with_key_points)
         merged = _merge_from_yolo(sources, with_key_points)
         labels = str(tmp_path / "out") if export != "yaml" else None
         yaml_path = str(tmp_path / "new.yaml") if export != "labels" else None
@@ -386,6 +397,42 @@ class TestMergeYoloSourceMapping:
         merged.as_yolo(data_yaml_path=str(output))
 
         assert read_yaml_file(output)["names"] == ["cat", "dog"]
+
+    @pytest.mark.parametrize("export", ["labels", "yaml"])
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param(None, id="directory"),
+            pytest.param("names: [", id="malformed"),
+            pytest.param("names: [!!bool invalid, cat]", id="invalid-bool"),
+            pytest.param("names: [!!int '', cat]", id="empty-int"),
+            pytest.param("names: [!!timestamp invalid, cat]", id="invalid-timestamp"),
+        ],
+    )
+    def test_unreadable_source_blocks_partial_export(
+        self, tmp_path: Path, with_key_points: bool, content: str | None, export: str
+    ) -> None:
+        """A failed source read identifies the mapping before writing output."""
+        sources = _write_yolo_pair(tmp_path, "  [dog, cat]\n", with_key_points)
+        merged = _merge_from_yolo(sources, with_key_points)
+        source = Path(sources[0][2])
+        if content is None:
+            source.rename(tmp_path / "original.yaml")
+            source.mkdir()
+        else:
+            source.write_text(content)
+        labels = tmp_path / "out"
+        yaml_path = tmp_path / "out.yaml"
+
+        with pytest.raises(ValueError, match="Cannot read source YOLO") as error:
+            merged.as_yolo(
+                annotations_directory_path=str(labels) if export == "labels" else None,
+                data_yaml_path=str(yaml_path) if export == "yaml" else None,
+            )
+
+        assert str(source) in str(error.value)
+        assert not labels.exists()
+        assert not yaml_path.exists()
 
     @pytest.mark.parametrize("changed_source", [0, 1])
     def test_changed_source_blocks_partial_export(
@@ -1180,28 +1227,68 @@ class TestImageExportAliases:
         assert not (output / first.name).exists()
 
 
+class _DirectoryDependentPath(str):
+    """Model a path that becomes truthy when the image export creates it."""
+
+    def __str__(self) -> str:
+        """Keep the subclass when callers use plain string conversion."""
+        return self
+
+    def __len__(self) -> int:
+        """Return one only while the directory exists."""
+        return int(Path(str.__str__(self)).is_dir())
+
+
 class TestDetectionDatasetExportValidation:
     """Detection exports reject invalid annotations and colliding paths up front."""
 
     @pytest.mark.parametrize(
-        ("export_method", "annotation_name", "match"),
+        ("export_method", "annotation_name", "match", "path_type"),
         [
             pytest.param(
                 "as_labelme",
                 "",
                 "class_id is required for LabelMe export",
+                str,
                 id="labelme",
             ),
             pytest.param(
                 "as_coco",
                 "annotations.json",
                 "must include class_id for COCO",
+                str,
                 id="coco",
+            ),
+            pytest.param(
+                "as_pascal_voc",
+                "",
+                "must include class_id for Pascal VOC export",
+                str,
+                id="pascal-voc",
+            ),
+            pytest.param(
+                "as_pascal_voc",
+                "",
+                "must include class_id for Pascal VOC export",
+                _DirectoryDependentPath,
+                id="pascal-voc-path-changes-truth-value",
+            ),
+            pytest.param(
+                "as_createml",
+                "annotations.json",
+                "class_id is required for CreateML export",
+                str,
+                id="createml",
             ),
         ],
     )
     def test_rejects_missing_class_id_before_writing(
-        self, tmp_path: Path, export_method: str, annotation_name: str, match: str
+        self,
+        tmp_path: Path,
+        export_method: str,
+        annotation_name: str,
+        match: str,
+        path_type: type[str],
     ) -> None:
         """A missing class ID on a later image leaves no images or annotations."""
         valid_source = tmp_path / "a_valid.jpg"
@@ -1221,9 +1308,46 @@ class TestDetectionDatasetExportValidation:
         output = tmp_path / "export"
 
         with pytest.raises(ValueError, match=match):
-            getattr(dataset, export_method)(str(output), str(output / annotation_name))
+            getattr(dataset, export_method)(
+                str(output), path_type(output / annotation_name)
+            )
 
         assert not output.exists() or not any(output.iterdir())
+
+    @pytest.mark.parametrize(
+        ("export_method", "annotation_name"),
+        [
+            pytest.param("as_pascal_voc", "image.xml", id="pascal-voc"),
+            pytest.param("as_createml", "annotations.json", id="createml"),
+        ],
+    )
+    @pytest.mark.parametrize("images_only", [True, False])
+    def test_export_without_class_id_when_no_labels_are_needed(
+        self,
+        tmp_path: Path,
+        export_method: str,
+        annotation_name: str,
+        images_only: bool,
+    ) -> None:
+        """Image-only exports and empty annotations do not require class IDs."""
+        source = tmp_path / "image.jpg"
+        Image.fromarray(_create_image(0)).save(source)
+        boxes = np.array([[0, 0, 2, 2]]) if images_only else np.empty((0, 4))
+        dataset = DetectionDataset(
+            classes=["cat"],
+            images=[str(source)],
+            annotations={str(source): Detections(xyxy=boxes)},
+        )
+        output = tmp_path / "export"
+        annotation = output / annotation_name
+        destination = output if export_method == "as_pascal_voc" else annotation
+
+        getattr(dataset, export_method)(
+            str(output), None if images_only else str(destination)
+        )
+
+        assert (output / source.name).is_file()
+        assert annotation.is_file() is not images_only
 
     @pytest.mark.parametrize(
         ("export_method", "image_paths", "output_directories", "match"),
