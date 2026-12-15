@@ -19,6 +19,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Masks and key points**: `sv.CompactMask.resize` samples the stored runs of large masks instead of decoding and re-encoding their pixels, and starts threads only when there are many pixels to resize. The resized masks are identical. ([#3329](https://github.com/roboflow/supervision/pull/3329))
 
+- **Masks and key points**: `sv.KeyPoints.from_detections` now raises `ValueError` for a boolean `keypoints_class_id` array, including a boolean mixed with integers in an object array, instead of reading `False` and `True` as joint slots 0 and 1. A boolean array is a mask, not joint ids. ([#3326](https://github.com/roboflow/supervision/pull/3326))
+
 - **Masks and key points**: `sv.rle_to_mask` and `sv.CompactMask.from_coco_rle` decode compressed COCO RLE with array operations. On larger images with few runs, `sv.rle_to_mask` expands only the region that holds foreground. This also speeds up `sv.Detections.from_inference`, `sv.Detections.from_sam` and COCO dataset loading. Decoded masks are identical. `sv.rle_to_mask` now returns a C-contiguous array, and compressed counts outside the int32 range are rejected on NumPy 1.x too. ([#3323](https://github.com/roboflow/supervision/pull/3323))
 
 - **Datasets and metrics**: `sv.ConfusionMatrix` now preserves confidence scores wider than `float32`, such as `float64`, when filtering masks and preparing validation images. A score just below the threshold could previously round up and keep the prediction. ([#3320](https://github.com/roboflow/supervision/pull/3320))
