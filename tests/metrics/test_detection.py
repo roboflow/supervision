@@ -1927,6 +1927,39 @@ class TestConfusionMatrixMasks:
         predictions.mask[1, 18:28, 18:21] = True
         return predictions, targets
 
+    def test_mask_confidence_threshold_keeps_float64_precision(self) -> None:
+        """Only the prediction exactly at the cutoff should match its target."""
+        boxes = [[2, 2, 12, 12], [18, 18, 28, 28]]
+        predictions = _mask_detections(boxes, [0, 0], [0.49999999, 0.5])
+        targets = _mask_detections(boxes, [0, 0])
+
+        cm = ConfusionMatrix.from_detections(
+            predictions=[predictions],
+            targets=[targets],
+            classes=["cell"],
+            conf_threshold=0.5,
+            metric_target=MetricTarget.MASKS,
+        )
+
+        np.testing.assert_array_equal(cm.matrix, [[1, 1], [0, 0]])
+
+    @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
+    def test_split_confidence_threshold_keeps_float64_precision(
+        self, metric_target: MetricTarget
+    ) -> None:
+        """The validation panels must exclude the prediction below the cutoff."""
+        boxes = [[2, 2, 12, 12], [18, 18, 28, 28]]
+        predictions = _mask_detections(boxes, [0, 0], [0.49999999, 0.5])
+        targets = _mask_detections(boxes, [0, 0])
+
+        tp, fp, fn = _split_detections_by_outcome(
+            predictions, targets, 0.5, 0.5, metric_target=metric_target
+        )
+
+        np.testing.assert_array_equal(tp.xyxy, [boxes[1]])
+        assert len(fp) == 0
+        np.testing.assert_array_equal(fn.xyxy, [boxes[0]])
+
     def test_masks_decide_matches_where_boxes_agree(self) -> None:
         """Same boxes, different shapes: boxes see two TPs, masks see one."""
         predictions, targets = self._shared_box_pair()

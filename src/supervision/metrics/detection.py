@@ -199,6 +199,25 @@ def _confusion_matrix_from_iou(
     return result_matrix
 
 
+def _confidence_mask(
+    confidence: npt.NDArray[np.floating[Any]], threshold: float
+) -> npt.NDArray[np.bool_]:
+    """Apply the same cutoff as the box and oriented box paths.
+
+    Match the confidence dtype promotion in
+    :func:`~supervision.metrics.detection.detections_to_tensor`.
+
+    Example:
+        ```pycon
+        >>> _confidence_mask(np.array([0.49999999, 0.5]), 0.5)
+        array([False,  True])
+
+        ```
+    """
+    dtype = np.result_type(np.float32, confidence.dtype)
+    return np.asarray(confidence, dtype=dtype) >= threshold
+
+
 def _evaluate_mask_batch(
     predictions: Detections,
     targets: Detections,
@@ -238,7 +257,7 @@ def _evaluate_mask_batch(
         )
     _validate_masks(predictions, targets)
 
-    keep = np.asarray(predictions.confidence, dtype=np.float32) >= conf_threshold
+    keep = _confidence_mask(predictions.confidence, conf_threshold)
     filtered_predictions = predictions.select(keep)
 
     true_classes = _validated_class_ids(targets.class_id, num_classes, "Target")
@@ -486,10 +505,8 @@ def _split_detections_by_outcome(
     if predictions.confidence is None:
         filtered_predictions = predictions
     else:
-        prediction_confidence = np.asarray(predictions.confidence, dtype=np.float32)
-        filtered_predictions = predictions.select(
-            prediction_confidence >= conf_threshold
-        )
+        keep = _confidence_mask(predictions.confidence, conf_threshold)
+        filtered_predictions = predictions.select(keep)
 
     filtered_prediction_class_ids = filtered_predictions.class_id
     if filtered_prediction_class_ids is None:
