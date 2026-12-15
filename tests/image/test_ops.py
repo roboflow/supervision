@@ -1566,9 +1566,10 @@ class TestCompositeBandsOverBgra:
     def test_float64_alpha_composites_all_pixels_as_one_image(
         self, coverage: float
     ) -> None:
-        """At float64 every masked pixel is composited in one array, as on develop.
+        """At float64 every masked pixel is composited in one array.
 
-        OpenCV on x86-64 rounds float64 ties differently in arrays of other sizes.
+        Develop composites sparse masks the same way, and OpenCV on x86-64 rounds
+        float64 ties differently in arrays of other sizes.
         """
         rng = np.random.default_rng(0)
         scene = np.full((70, 20, 4), (30, 40, 1, 6), dtype=np.uint8)
