@@ -3801,7 +3801,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Video and utilities</strong>: On macOS arm64 with OpenCV 5.1, bilinear <code>uint8</code> resize without OpenCV does not always match <code>cv2.resize</code>. Exact halving (<code>fx=fy=0.5</code>) of some images with an odd width or height can differ widely, by more than 100 levels on some noisy images; <code>sv.PixelateAnnotator(pixel_size=2)</code> reaches this case. Halving even-sized grayscale, BGR and BGRA images matches, and other resizes we measured differ by only a few levels. (<a href="https://github.com/roboflow/supervision/pull/3207">#3207</a>)</p>
 </li>
 <li>
+<p><strong>Datasets and metrics</strong>: <code>sv.DetectionDataset.as_pascal_voc</code> and <code>sv.DetectionDataset.as_createml</code> now reject non-empty detections missing <code>class_id</code> before copying images or writing annotations. Pascal VOC checks the annotation path before creating the image directory, even for string subclasses. Image-only exports still work without class IDs. (<a href="https://github.com/roboflow/supervision/pull/3313">#3313</a>)</p>
+</li>
+<li>
 <p><strong>Datasets and metrics</strong>: Type annotations in <code>supervision.metrics.detection</code> are wider, with no change in runtime behavior. <code>detections_to_tensor</code> is annotated to return <code>npt.NDArray[np.floating[Any]]</code> instead of <code>npt.NDArray[np.float32]</code>, and its docstring now says that <code>with_confidence=True</code> keeps a wider confidence dtype such as <code>float64</code>. <code>ConfusionMatrix.from_tensors</code> accepts any <code>Sequence</code> of floating-point arrays for <code>predictions</code> and <code>targets</code> instead of only a <code>list</code> of <code>float32</code> arrays, and <code>ConfusionMatrix.evaluate_detection_batch</code> accepts floating-point arrays of any precision. If your type-checked code assigns the result of <code>detections_to_tensor</code> to a <code>float32</code> annotation, widen that annotation or convert the result with <code>.astype(np.float32)</code>. (<a href="https://github.com/roboflow/supervision/pull/3204">#3204</a>)</p>
+</li>
+<li>
+<p><strong>Datasets and metrics</strong>: <code>supervision.metrics.MeanAverageRecall</code> now preserves <code>float64</code> confidence differences when ranking predictions, so distinct scores no longer tie at the detection limit due to <code>float32</code> rounding. (<a href="https://github.com/roboflow/supervision/pull/3314">#3314</a>)</p>
 </li>
 <li>
 <p><strong>Detections</strong>: Axis-aligned box NMS computes pairwise overlaps in blocks, reducing temporary memory from quadratic to linear in the number of detections while preserving suppression results. (<a href="https://github.com/roboflow/supervision/pull/3203">#3203</a>)</p>
@@ -3938,7 +3944,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 16:33:03 UTC">December 15, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 15, 2026 16:36:25 UTC">December 15, 2026</span>
   </span>
 
     
@@ -3966,9 +3972,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/tongwentao" class="md-author" title="@tongwentao">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/51501406?v=4&size=72" alt="tongwentao">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -3976,9 +3982,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/tongwentao" class="md-author" title="@tongwentao">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/51501406?v=4&size=72" alt="tongwentao">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/panyapat-wongdee" class="md-author" title="@panyapat-wongdee">
