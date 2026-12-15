@@ -1014,6 +1014,9 @@ def mask_non_max_merge(
     """
 
     _validate_iou_threshold(iou_threshold)
+    if not isinstance(masks, CompactMask):
+        # A masked array's reductions skip the pixels it hides; read its data instead.
+        masks = np.asarray(masks)
 
     def group_within(global_indices: npt.NDArray[np.int_]) -> list[list[int]]:
         if isinstance(masks, CompactMask):

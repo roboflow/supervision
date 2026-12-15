@@ -3171,6 +3171,16 @@ class TestCroppedMasks:
         assert boxes[1].tolist() == [0, 0, 0, 0]
         assert boxes[2].tolist() == [0, 0, shape[1], shape[0]]
 
+    def test_reads_data_of_masked_array(self) -> None:
+        """Foreground that a masked array hides still overlaps."""
+        pixels = np.zeros((2, 400, 400), dtype=bool)
+        pixels[:, 10:20, 10:20] = True
+        predictions = np.array([[10, 10, 20, 20, 0.9], [10, 10, 20, 20, 0.8]])
+
+        groups = mask_non_max_merge(predictions, np.ma.array(pixels, mask=pixels))
+
+        assert groups == [[0, 1]]
+
     @pytest.mark.skipif(
         not _HAS_BITWISE_COUNT, reason="Packed masks need NumPy >= 2.0."
     )
