@@ -177,7 +177,9 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
     if type(scene) is not np.ndarray:
         return False
     # Exact scalar types only: a subclass may compare or convert differently.
+    # Reject an opacity that is neither a built-in number nor a NumPy scalar.
     if type(opacity) not in (int, float) and not (
+        # A NumPy scalar; `__module__` rules out subclasses defined elsewhere.
         isinstance(opacity, (np.integer, np.floating))
         and type(opacity).__module__ == "numpy"
     ):
@@ -191,8 +193,11 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
     # Pixels stay apart when channels are bytes, a pixel fits between columns
     # and a row fits between rows.
     return (
+        # One byte between channels, so a pixel's four bytes stay together.
         channels == 1
+        # A pixel (4 bytes) fits between columns; a single column has no step.
         and (width == 1 or cols >= 4)
+        # A row fits between rows; a single row has no step.
         and (height == 1 or rows >= row_bytes)
     )
 
@@ -231,10 +236,14 @@ def _composite_masked_over_bgra(
         ```
     """
     covered = np.count_nonzero(mask)
+    # Composite the whole scene, or only masked pixels when that is safe and cheaper.
     # A read-only scene keeps raising on the whole-scene write below.
     if (
+        # Large coverage, where indexing is no faster than compositing everything.
         covered >= _MASKED_COMPOSITE_COVERAGE * mask.size
+        # Unmasked pixels are not known to stay unchanged, so composite it all.
         or not _composites_pixel_by_pixel(scene, opacity)
+        # An empty mask on a read-only scene: the masked path would not raise.
         or (covered == 0 and not scene.flags.writeable)
     ):
         alpha = _opacity_alpha(scene.shape[:2], opacity, where=mask)
@@ -486,6 +495,7 @@ def _keep_single_channel_axis(
 
 def _is_single_channel(image: npt.NDArray[Any]) -> bool:
     """Return whether ``image`` is grayscale, shaped ``(H, W)`` or ``(H, W, 1)``."""
+    # A grayscale image is either a plain 2D array or a 3D one with one channel.
     return image.ndim == 2 or (image.ndim == 3 and image.shape[2] == 1)
 
 
@@ -503,9 +513,13 @@ def _resize_linear(
         npt.NDArray[Any], cv2.resize(image, size_wh, interpolation=cv2.INTER_LINEAR)
     )
     is_bgra = image.dtype == np.uint8 and _is_bgra(image)
+    # Keep the plain resize unless alpha-weighted interpolation can change the result.
     if (
+        # Only uint8 BGRA images have an alpha channel to weight the colors by.
         not is_bgra
+        # An identity resize, which keeps the plain result exactly.
         or size_wh == (image.shape[1], image.shape[0])
+        # Uniform alpha, where the plain result is exact; its two scans run last.
         or image[..., 3].min() == image[..., 3].max()
     ):
         # Identity and uniform-alpha resizes preserve the plain result exactly.
@@ -553,9 +567,13 @@ def _scaled_image_dimension(size: int, scale_factor: float) -> int:
     # when the multiplication rounded: an exact product such as 2 * (1 - 2**-53)
     # is genuinely fractional. Preserve multiplication and truncation for other
     # NumPy scalar precisions.
+    # Nudge the product up one step only when the float multiplication rounded.
     if (
+        # A binary64 product; other NumPy scalar precisions keep plain truncation.
         isinstance(scaled, float)
+        # A fractional product; a whole one needs no recovery.
         and not scaled.is_integer()
+        # Exact product differs from the float one, so it rounded; costliest, so last.
         and Fraction(size) * Fraction(float(scale_factor)) != Fraction(scaled)
     ):
         scaled = math.nextafter(scaled, math.inf)
@@ -886,6 +904,22 @@ def _overlay_image(
     if _is_bgra(overlay_crop):
         alpha = overlay_crop[:, :, 3]
         overlay_crop = overlay_crop[:, :, :3]
+    # Copy only when the opaque overlay gives the same result as compositing.
+    if (
+        # A plain uint8 overlay preserves the values copied into the scene.
+        alpha is not None
+        and type(overlay) is np.ndarray
+        and overlay_crop.dtype == np.uint8
+        # The BGRA scene must have independent pixels for direct assignment.
+        and roi.dtype == np.uint8
+        and _is_bgra(roi)
+        and _composites_pixel_by_pixel(roi, 1.0)
+        # Any translucent pixel still needs blending.
+        and (alpha == 255).all()
+    ):
+        # An opaque overlay replaces the scene, so there is nothing to blend.
+        roi[...] = overlay[crop_y_min:crop_y_max, crop_x_min:crop_x_max]
+        return image
     if _is_bgra(roi) and alpha is not None:
         alpha_f32 = alpha.astype(np.float32)[..., None] / 255.0
         image[y_min:y_max, x_min:x_max] = _composite_over_bgra(

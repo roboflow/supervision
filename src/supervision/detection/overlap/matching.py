@@ -235,7 +235,9 @@ def match_detections(
         ```
     """
     _validate_iou_threshold(iou_threshold)
+    # Matching within classes cannot compare classes that a side does not carry.
     if not class_agnostic and (
+        # Either side has no class ids, so the class comparison has nothing to read.
         detections_a.class_id is None or detections_b.class_id is None
     ):
         raise ValueError(

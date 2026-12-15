@@ -92,6 +92,7 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
     A deselected module is still imported during collection, and the reference packages
     some metrics tests import at module level may not import in a minimal environment.
     """
+    # Skip metrics paths when `-m` contains "not metrics"; `or ""` covers no `-m`.
     if "not metrics" in (config.option.markexpr or "") and _is_metrics_path(
         collection_path
     ):

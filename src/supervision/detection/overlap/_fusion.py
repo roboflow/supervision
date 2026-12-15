@@ -55,6 +55,7 @@ def _validate_num_models(num_models: int | None) -> None:
     """
     if num_models is None:
         return
+    # A Python or NumPy integer, with `bool` excluded because it is an `int` subclass.
     is_integer = isinstance(num_models, (int, np.integer)) and not isinstance(
         num_models, bool
     )
@@ -107,7 +108,9 @@ def _prepare_fusion_sources(
     if count:
         if not np.issubdtype(source_ids.dtype, np.integer):
             raise ValueError(f"sources must be integers, got {source_ids.dtype}.")
+        # With a model count given, every id must name one of its models.
         if num_models is not None and (
+            # An id below the first model or past the last one.
             source_ids.min() < 0 or source_ids.max() >= num_models
         ):
             raise ValueError(
@@ -486,8 +489,11 @@ def _best_matching_cluster(
     """
     if len(fused_boxes) == 0:
         return -1
+    # Few clusters under IoU: compare in Python floats; else batched NumPy below.
     if (
+        # Only IoU has a Python-float version of the overlap.
         overlap_metric == OverlapMetric.IOU
+        # Few enough clusters that the fixed cost of a NumPy call would dominate.
         and len(fused_boxes) <= _SCALAR_MATCH_MAX_CLUSTERS
     ):
         allowed = None if eligible is None else eligible.tolist()
@@ -796,8 +802,11 @@ def _fuse_single_class_boxes(
     # Uniform weights equal the source factor, which is 1 without source weights,
     # so only a small factor or the coordinate range can trigger it.
     exact_totals: dict[int, tuple[Fraction, list[Fraction]]] | None = None
+    # Switch to exact fractions when float sums could overflow or lose a weight.
     if (
+        # Coordinates so large that summing every offset could overflow.
         np.max(np.abs(boxes_float)) > limits.max / (2 * box_count)
+        # Confidence weights: a near-subnormal or zeroed score drops out of the mean.
         or (
             not uniform_boxes
             and (
@@ -805,6 +814,7 @@ def _fuse_single_class_boxes(
                 or weight_underflowed
             )
         )
+        # Uniform weights: only a near-subnormal source factor can underflow.
         or (
             uniform_boxes
             and source_factors is not None
@@ -1164,15 +1174,19 @@ def _fuse_by_class(
             can_seed=None if can_seed is None else can_seed[in_class],
         )
         joined = local_clusters >= 0
+        # Weight scores by member sources when in play; else model-count rescale below.
         if (
+            # Source weights in play; the body uses all three, so none may be `None`.
             class_factors is not None
             and source_weights is not None
             and class_sources is not None
+            # At least one cluster; `class_scores.max()` below fails on an empty array.
             and len(fused_scores)
         ):
             class_scores = scores[in_class][joined].astype(np.float64)
             contributions = class_scores * (class_factors[joined] / factor_total)
             limits = np.finfo(np.float64)
+            # Exact fractions if a score can overflow the sum or a term vanishes.
             if class_scores.max() > limits.max / 2 or np.any(
                 (class_scores > 0) & (contributions <= limits.tiny)
             ):
@@ -1319,7 +1333,9 @@ def _fuse_single_class_oriented_boxes(
     corners_float = corners.astype(np.float64)
     # At this scale even float64 spacing reaches one pixel. Match in each
     # seed's translated coordinate system so absolute rounding cannot change IoU.
+    # Integer corners only: they are exact before the cast to float64.
     use_local_overlap = np.issubdtype(corners.dtype, np.integer) and (
+        # Any corner at or beyond +/-2**52, where float64 spacing reaches one pixel.
         np.any(corners >= 2**52) or np.any(corners <= -(2**52))
     )
     scores_float = scores.astype(np.float64)

@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Mapping, Sequence
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, TypeGuard
 
 import numpy as np
 import numpy.typing as npt
@@ -81,18 +81,46 @@ def _is_native_obb_result(result: Mapping[str, Any]) -> bool:
     return False
 
 
+def _is_mapping_rows(
+    rows: object,
+) -> TypeGuard[list[Mapping[str, Any]] | tuple[Mapping[str, Any], ...]]:
+    """Return whether `rows` is a list or tuple whose every item is a mapping.
+
+    The type check runs first, so the row scan never iterates another type.
+
+    Args:
+        rows: The `predictions` value of a native OBB response, of any type.
+
+    Returns:
+        True for a list or tuple of mappings, including an empty one; False for
+        any other container or for a sequence holding a non-mapping item.
+
+    Example:
+        ```pycon
+        >>> _is_mapping_rows([{"x": 1.0}, {"x": 2.0}])
+        True
+        >>> _is_mapping_rows([{"x": 1.0}, 2.0])
+        False
+        >>> _is_mapping_rows({"x": 1.0})
+        False
+
+        ```
+    """
+    # A list or tuple first, so the row scan never iterates a mapping or a string.
+    return isinstance(rows, (list, tuple)) and all(
+        isinstance(row, Mapping) for row in rows
+    )
+
+
 def _native_rows(result: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """Return native prediction rows; absent or `None` predictions are empty."""
     rows = result.get("predictions")
     if rows is None:
         return []
-    if not isinstance(rows, (list, tuple)) or not all(
-        isinstance(row, Mapping) for row in rows
-    ):
-        raise ValueError(
-            "Native OBB 'predictions' must be a list of prediction objects"
-        )
-    return list(rows)
+    # Accept only a list or tuple of prediction objects.
+    if _is_mapping_rows(rows):
+        return list(rows)
+    raise ValueError("Native OBB 'predictions' must be a list of prediction objects")
 
 
 def _required_values(rows: Sequence[Mapping[str, Any]], field: str) -> list[Any]:
@@ -119,6 +147,7 @@ def _is_real_number(value: Any) -> bool:
 
         ```
     """
+    # Int or float, minus `bool` (an `int`) and `np.timedelta64` (a `np.integer`).
     return isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
         value, (bool, np.bool_, np.timedelta64)
     )
@@ -160,8 +189,11 @@ def _integer(value: Any, field: str, lenient: bool = False) -> int:
 def _frozen_class_heading(result: Mapping[str, Any]) -> dict[Any, bool]:
     """Return the frozen map of string class names to boolean front capabilities."""
     class_heading = result.get(CLASS_HEADING_METADATA_FIELD)
+    # Reject a capability map that is not a dict of str to bool; type check first.
     if not isinstance(class_heading, dict) or any(
-        not isinstance(k, str) or type(v) is not bool for k, v in class_heading.items()
+        # One bad entry rejects the map; `type(v) is bool` also refuses 0 and 1.
+        not isinstance(k, str) or type(v) is not bool
+        for k, v in class_heading.items()
     ):
         raise ValueError(
             "Native OBB responses require frozen class_heading capabilities"
@@ -220,9 +252,13 @@ def _is_strict_obb(payload: Any) -> bool:
     """
     if isinstance(payload, np.ndarray):
         return payload.dtype.kind in "iuf" and payload.shape == (5,)
+    # A list or tuple of exactly five real numbers (the array case returned above).
     return (
+        # A plain sequence, so `len()` and iteration below are safe.
         isinstance(payload, (list, tuple))
+        # Five values: cx, cy, width, height and theta.
         and len(payload) == 5
+        # Each a real number, which rules out strings, booleans and time deltas.
         and all(_is_real_number(value) for value in payload)
     )
 
@@ -867,11 +903,10 @@ def _read_rows_once(result: dict[str, Any]) -> dict[str, Any]:
         ```
     """
     rows = result.get("predictions")
-    if not isinstance(rows, (list, tuple)) or not all(
-        isinstance(row, Mapping) for row in rows
-    ):
-        return result
-    return {**result, "predictions": [_ReadOncePrediction(row) for row in rows]}
+    # Wrap only a list or tuple of mappings; native validation handles the rest.
+    if _is_mapping_rows(rows):
+        return {**result, "predictions": [_ReadOncePrediction(row) for row in rows]}
+    return result
 
 
 def _try_parse_native_obb_result(
