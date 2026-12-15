@@ -1032,6 +1032,8 @@ class TestMaskIouBatch:
             return original(left, right, overlap_metric)
 
         monkeypatch.setattr(iou, "compact_mask_iou_batch", record_crops)
+        # The crop encoding serves NumPy versions that cannot count set bits.
+        monkeypatch.setattr(iou, "_HAS_BITWISE_COUNT", False)
 
         result = mask_iou_batch(masks, other, metric)
 
@@ -1524,6 +1526,108 @@ def _naive_overlap(
     return result
 
 
+def _mixed_masks(count: int, height: int, width: int, seed: int) -> np.ndarray:
+    """Speckled rectangles of every size, with an empty, a full and a corner mask."""
+    rng = np.random.default_rng(seed)
+    masks = np.zeros((count, height, width), dtype=bool)
+    for mask in masks:
+        top, bottom = np.sort(rng.integers(0, height + 1, 2))
+        left, right = np.sort(rng.integers(0, width + 1, 2))
+        mask[top:bottom, left:right] = rng.random((bottom - top, right - left)) < 0.7
+    masks[0] = False
+    masks[1] = True
+    masks[2] = False
+    masks[2, -1, -1] = True
+    return masks
+
+
+@pytest.mark.skipif(
+    not hasattr(np, "bitwise_count"), reason="bit-packed path needs NumPy >= 2.0"
+)
+class TestBoxedMaskOverlap:
+    """Overlap counted inside the mask boxes equals the float matmul path."""
+
+    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    @pytest.mark.parametrize("symmetric", [False, True])
+    @pytest.mark.parametrize("block_bytes", [1, 256 * 1024])
+    @pytest.mark.parametrize(
+        ("height", "width"), [(1, 1), (5, 7), (9, 64), (64, 9), (33, 41)]
+    )
+    def test_matches_matrix_product(
+        self,
+        height: int,
+        width: int,
+        block_bytes: int,
+        symmetric: bool,
+        metric: OverlapMetric,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Every image width and block size gives the same matrix."""
+        monkeypatch.setattr(iou, "_CONVERTED_PIXELS_PER_WORD", 0)
+        monkeypatch.setattr(iou, "_BOXED_BLOCK_BYTES", block_bytes)
+        masks = _mixed_masks(12, height, width, seed=0)
+        other = masks if symmetric else _mixed_masks(7, height, width, seed=1)
+
+        result = iou._try_boxed_mask_iou(masks, other, metric)
+
+        expected = iou._mask_iou_batch_split(masks, other, metric)
+        assert result is not None
+        assert result.dtype == expected.dtype
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize("order", ["reversed", "fortran"])
+    def test_accepts_any_memory_layout(self, order: str) -> None:
+        """Views and column-ordered arrays are read pixel by pixel."""
+        masks = _mixed_masks(12, 33, 41, seed=0)
+        view = (
+            masks[::-1, ::-1, ::-1] if order == "reversed" else np.asfortranarray(masks)
+        )
+
+        result = iou._try_boxed_mask_iou(view, view, OverlapMetric.IOU)
+
+        np.testing.assert_array_equal(result, iou._mask_iou_batch_split(view, view))
+
+    @pytest.mark.parametrize(
+        ("count", "side", "expected_calls"),
+        [
+            pytest.param(3, 511, 0, id="small-batch-below-size"),
+            pytest.param(3, 512, 1, id="small-batch"),
+            pytest.param(33, 255, 0, id="large-batch-below-size"),
+            pytest.param(33, 256, 1, id="large-batch"),
+        ],
+    )
+    def test_runs_from_the_size_where_it_pays_off(
+        self,
+        count: int,
+        side: int,
+        expected_calls: int,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Small images keep the routes that skip the box search."""
+        masks = np.zeros((count, side, side), dtype=bool)
+        masks[:, 3:9, 4:8] = True
+        boxed = Mock(wraps=iou._try_boxed_mask_iou)
+        monkeypatch.setattr(iou, "_try_boxed_mask_iou", boxed)
+
+        result = mask_iou_batch(masks, masks)
+
+        assert boxed.call_count == expected_calls
+        np.testing.assert_array_equal(result, np.ones((count, count)))
+
+    def test_many_large_masks_use_matrix_product(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Full masks that all intersect cost more words than converted pixels."""
+        masks = np.ones((80, 256, 256), dtype=bool)
+        product = Mock(wraps=iou._mask_iou_batch_split)
+        monkeypatch.setattr(iou, "_mask_iou_batch_split", product)
+
+        result = mask_iou_batch(masks, masks)
+
+        product.assert_called_once()
+        np.testing.assert_array_equal(result, np.ones((80, 80)))
+
+
 # One uint64 word, an integer sum and its float32 conversion just exceed 1 MiB.
 _AREA_CAST_COUNT = (1 << 20) // (8 + np.dtype(np.uintp).itemsize + 4) + 1
 
@@ -1562,18 +1666,18 @@ class TestBitPackedMaskOverlap:
         ("count", "expected_calls"),
         [
             pytest.param(3, [(3, 2)], id="small-batch-packed"),
-            pytest.param(33, [], id="large-batch-matmul"),
+            pytest.param(33, [], id="large-batch-boxed"),
         ],
     )
-    def test_high_resolution_dispatch(
+    def test_mid_resolution_dispatch(
         self,
         count: int,
         expected_calls: list[tuple[int, int]],
         metric: OverlapMetric,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Only small batches of wide masks prefer packed words by default."""
-        masks = np.zeros((count, 512, 513), dtype=bool)
+        """Only small batches of mid-size masks pack every word by default."""
+        masks = np.zeros((count, 300, 301), dtype=bool)
         masks[0, -4:, -7:] = True
         other = masks[:2].copy()
         other[0, 0, 0] = True
