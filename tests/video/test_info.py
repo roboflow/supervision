@@ -71,9 +71,9 @@ def test_video_info_and_frames_follow_display_rotation(tmp_path: Path) -> None:
     video_path = str(tmp_path / "portrait.mp4")
     container = av.open(video_path, mode="w")
     stream = container.add_stream("mpeg4", rate=5)
-    stream.width = 32
-    stream.height = 16
-    stream.pix_fmt = "yuv420p"
+    stream.codec_context.width = 32
+    stream.codec_context.height = 16
+    stream.codec_context.pix_fmt = "yuv420p"
     stream.set_display_rotation(90)
     stored_frame = np.zeros((16, 32, 3), dtype=np.uint8)
     for _ in range(3):
@@ -341,9 +341,9 @@ def _write_constant_rate_video(path: Path, frames: int, max_b_frames: int = 0) -
     """Write a 25 fps MPEG-4 video, optionally delaying frames with B-frames."""
     with av.open(str(path), mode="w") as container:
         stream = container.add_stream("mpeg4", rate=25)
-        stream.width = 64
-        stream.height = 48
-        stream.pix_fmt = "yuv420p"
+        stream.codec_context.width = 64
+        stream.codec_context.height = 48
+        stream.codec_context.pix_fmt = "yuv420p"
         stream.codec_context.max_b_frames = max_b_frames
         for _ in range(frames):
             frame = av.VideoFrame.from_ndarray(
@@ -362,9 +362,9 @@ def _write_webm_with_invisible_frame(directory: Path) -> str:
     result = directory / "invisible.webm"
     with av.open(str(original), mode="w") as container:
         stream = container.add_stream("libvpx", rate=25)
-        stream.width = 64
-        stream.height = 48
-        stream.pix_fmt = "yuv420p"
+        stream.codec_context.width = 64
+        stream.codec_context.height = 48
+        stream.codec_context.pix_fmt = "yuv420p"
         for index in range(10):
             pixels = np.full((48, 64, 3), index * 20, dtype=np.uint8)
             for packet in stream.encode(

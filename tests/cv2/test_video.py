@@ -34,9 +34,9 @@ def _write_video(path: Path, values: list[int], fps: int = 5) -> None:
     """Write a small deterministic MPEG-4 video for fallback tests."""
     container = av.open(str(path), mode="w")
     stream = container.add_stream("mpeg4", rate=fps)
-    stream.width = 16
-    stream.height = 16
-    stream.pix_fmt = "yuv420p"
+    stream.codec_context.width = 16
+    stream.codec_context.height = 16
+    stream.codec_context.pix_fmt = "yuv420p"
     try:
         for value in values:
             frame = av.VideoFrame.from_ndarray(
@@ -66,12 +66,12 @@ def _write_video_with_audio(
         container.add_stream(audio_codec, rate=8_000) if audio_first else None
     )
     video_stream = container.add_stream("mpeg4", rate=fps)
-    video_stream.width = 16
-    video_stream.height = 16
-    video_stream.pix_fmt = "yuv420p"
+    video_stream.codec_context.width = 16
+    video_stream.codec_context.height = 16
+    video_stream.codec_context.pix_fmt = "yuv420p"
     if audio_stream is None:
         audio_stream = container.add_stream(audio_codec, rate=8_000)
-    audio_stream.layout = "mono"
+    audio_stream.codec_context.layout = "mono"
     try:
         for value in range(frame_count):
             frame = av.VideoFrame.from_ndarray(
@@ -281,9 +281,9 @@ def _write_rotated_video(path: Path, rotation: int) -> np.ndarray:
     frame[:8, :16] = 255
     container = av.open(str(path), mode="w")
     stream = container.add_stream("mpeg4", rate=5)
-    stream.width = 32
-    stream.height = 16
-    stream.pix_fmt = "yuv420p"
+    stream.codec_context.width = 32
+    stream.codec_context.height = 16
+    stream.codec_context.pix_fmt = "yuv420p"
     stream.set_display_rotation(rotation)
     try:
         for _ in range(3):

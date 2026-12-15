@@ -346,7 +346,8 @@ class _VideoCapture:
         if not self._opened:
             return 0.0
         if property_id in (_CAP_PROP_FRAME_WIDTH, _CAP_PROP_FRAME_HEIGHT):
-            width, height = self._stream.width, self._stream.height
+            codec_context = self._stream.codec_context
+            width, height = codec_context.width, codec_context.height
             if _quarter_turns(self._rotation()) % 2:
                 width, height = height, width
             return float(width if property_id == _CAP_PROP_FRAME_WIDTH else height)
@@ -470,12 +471,12 @@ class _VideoWriter:
             if codec == "mpeg4" and rate.numerator > 65_535 and fps <= 65_535:
                 rate = rate.limit_denominator(max(1, int(65_535 / fps)))
             self._stream = self._container.add_stream(codec, rate=rate)
-            self._stream.width = self._width
-            self._stream.height = self._height
-            self._stream.pix_fmt = pixel_format
+            codec_context = self._stream.codec_context
+            codec_context.width = self._width
+            codec_context.height = self._height
+            codec_context.pix_fmt = pixel_format
             encoder_options = _opencv_encoder_options(codec, fps, frame_size)
             if encoder_options:
-                codec_context = self._stream.codec_context
                 codec_context.bit_rate = encoder_options["bit_rate"]
                 codec_context.bit_rate_tolerance = encoder_options["bit_rate_tolerance"]
                 codec_context.qmin = encoder_options["qmin"]
