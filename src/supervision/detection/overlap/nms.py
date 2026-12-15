@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from enum import Enum
 from typing import Any, TypeVar, cast
 
@@ -1104,11 +1104,16 @@ def _ranks_near_box(
     """
     lefts, tops, rights, bottoms = edges
     left, top, right, bottom = box
+    # For each rank below `limit`: can it join, and does its crop box share a pixel
+    # with `box`? Edges are inclusive, so boxes that only touch share one.
     near: list[int] = (
         (
+            # A mask that has a group or an empty crop cannot join.
             joinable[:limit]
+            # Columns: two ranges overlap when each starts no later than the other ends.
             & (lefts[:limit] <= right)
             & (rights[:limit] >= left)
+            # Rows: the same test.
             & (tops[:limit] <= bottom)
             & (bottoms[:limit] >= top)
         )
@@ -1175,14 +1180,16 @@ def _grow_group_on_encoded_masks(
             _ranks_near_box(joinable, edges, rank, (left, top, right, bottom)),
             dtype=np.intp,
         )
+        # No mask is left near the union: the group is complete.
         if len(ranks) == 0:
-            return
+            break
         overlaps = mask_iou_batch(
             _borrow_compact_masks(masks, order[ranks]), candidate, overlap_metric
         )[:, 0]
         matched = _is_mergeable_overlap(overlaps, iou_threshold)
+        # None of them reaches the threshold: the group is complete.
         if not matched.any():
-            return
+            break
         joined = ranks[matched]
         group.extend(order[joined][::-1].tolist())
         grouped[joined] = True
@@ -1190,6 +1197,66 @@ def _grow_group_on_encoded_masks(
         candidate = cast(
             CompactMask, _update_mask_candidate(masks, candidate, order[joined])
         )
+
+
+def _mergeable_window(
+    box: Sequence[int],
+    pixels: int,
+    other_box: Sequence[int],
+    other_pixels: int,
+    needed: float,
+    is_iou: bool,
+) -> tuple[int, int, int, int] | None:
+    """Return the window two masks share, unless they cannot reach the threshold.
+
+    The test reads only the crop boxes and the pixel counts, so a pair it rules out
+    is never decoded. Two masks share at most the window of their boxes and at most
+    the smaller of the two, which bounds their overlap from above.
+
+    Args:
+        box: `(left, top, right, bottom)` of the first mask, inclusive.
+        pixels: Number of pixels of the first mask.
+        other_box: The same edges of the second mask. The two boxes must share a
+            pixel, as the ranks from
+            :func:`~supervision.detection.overlap.nms._ranks_near_box` do.
+        other_pixels: Number of pixels of the second mask.
+        needed: Overlap below which the pair is ruled out.
+        is_iou: True to bound the IoU, False to bound the IoS.
+
+    Returns:
+        `(x_start, x_stop, y_start, y_stop)` of the shared window in image
+        coordinates, stops exclusive, or None when the pair is ruled out.
+
+    Example:
+        ```pycon
+        >>> _mergeable_window((0, 0, 9, 9), 100, (5, 5, 14, 14), 100, 0.1, True)
+        (5, 10, 5, 10)
+        >>> _mergeable_window((0, 0, 9, 9), 100, (5, 5, 14, 14), 100, 0.5, True) is None
+        True
+
+        ```
+    """
+    left, top, right, bottom = box
+    other_left, other_top, other_right, other_bottom = other_box
+    # The window the two boxes share. Edges are inclusive, stops exclusive.
+    x_start = max(other_left, left)
+    x_stop = min(other_right, right) + 1
+    y_start = max(other_top, top)
+    y_stop = min(other_bottom, bottom) + 1
+    # The most pixels the two can share: the window, or the smaller mask.
+    most = min((x_stop - x_start) * (y_stop - y_start), other_pixels, pixels)
+    # The least the overlap can be divided by when they share `most`.
+    whole = (
+        # IoU divides by the union of the two.
+        other_pixels + pixels - most
+        if is_iou
+        # IoS divides by the smaller mask.
+        else min(other_pixels, pixels)
+    )
+    # `most / whole` is the highest overlap the pair can have.
+    if most <= 0 or most < needed * whole:
+        return None
+    return x_start, x_stop, y_start, y_stop
 
 
 def _group_overlapping_compact_masks(
@@ -1280,8 +1347,10 @@ def _group_overlapping_compact_masks(
         group = [indices[rank]]
         merge_groups.append(group)
         left, top, right, bottom = box_rows[rank]
+        # The masks the best mask is compared with in the first round.
         near = (
             _ranks_near_box(joinable, edges, rank, (left, top, right, bottom))
+            # A best mask with an empty crop overlaps nothing and stays alone.
             if joinable[rank]
             else []
         )
@@ -1293,29 +1362,22 @@ def _group_overlapping_compact_masks(
         while near:
             compared: list[int] = []
             pixels: list[int] = []
+            box = (left, top, right, bottom)
             for other in near:
-                other_left, other_top, other_right, other_bottom = box_rows[other]
-                x_start = max(other_left, left)
-                x_stop = min(other_right, right) + 1
-                y_start = max(other_top, top)
-                y_stop = min(other_bottom, bottom) + 1
-                # At most every pixel of the shared window is common to both.
-                other_pixels = area_rows[other]
-                most = min(
-                    (x_stop - x_start) * (y_stop - y_start),
-                    other_pixels,
-                    candidate_pixels,
+                other_box = box_rows[other]
+                window = _mergeable_window(
+                    box, candidate_pixels, other_box, area_rows[other], needed, is_iou
                 )
-                whole = (
-                    other_pixels + candidate_pixels - most
-                    if is_iou
-                    else min(other_pixels, candidate_pixels)
-                )
-                if most <= 0 or most < needed * whole:
+                # The pair cannot reach the threshold: skip it without decoding.
+                if window is None:
                     continue
+                x_start, x_stop, y_start, y_stop = window
+                other_left, other_top = other_box[0], other_box[1]
                 if canvas is None:
                     canvas = cache.take(indices[rank])
                 compared.append(other)
+                # Count the pixels common to both inside the window. Each array is
+                # indexed from the top-left corner of its own box.
                 pixels.append(
                     int(
                         np.count_nonzero(
@@ -1362,22 +1424,21 @@ def _group_overlapping_compact_masks(
                     cache.drop(indices[member])
                 break
             # The limit holds for the box of the best mask too, not only once it grows.
-            if (grown[3] - grown[1] + 1) * (
-                grown[2] - grown[0] + 1
-            ) > _COMPACT_NMM_CANVAS_PIXELS:
+            grown_pixels = (grown[3] - grown[1] + 1) * (grown[2] - grown[0] + 1)
+            if grown_pixels > _COMPACT_NMM_CANVAS_PIXELS:
                 for member in members:
                     cache.drop(indices[member])
                 canvas = None
                 _grow_group_on_encoded_masks(
-                    masks,
-                    order,
-                    rank,
-                    group,
-                    grouped,
-                    joinable,
-                    edges,
-                    iou_threshold,
-                    overlap_metric,
+                    masks=masks,
+                    order=order,
+                    rank=rank,
+                    group=group,
+                    grouped=grouped,
+                    joinable=joinable,
+                    edges=edges,
+                    iou_threshold=iou_threshold,
+                    overlap_metric=overlap_metric,
                 )
                 break
             assert canvas is not None

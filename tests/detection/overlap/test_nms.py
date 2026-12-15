@@ -29,6 +29,7 @@ from supervision.detection.overlap.nms import (
     _grow_group_on_encoded_masks,
     _mask_non_max_suppression,
     _mask_soft_non_max_suppression,
+    _mergeable_window,
     _nms_loop_from_iou_matrix,
     _oriented_box_soft_non_max_suppression,
     _ranks_near_box,
@@ -1529,6 +1530,39 @@ def test_ranks_near_box(
     result = _ranks_near_box(joinable, (lefts, tops, rights, bottoms), limit, box)
 
     assert result == expected
+
+
+@pytest.mark.parametrize(
+    ("other_box", "other_pixels", "needed", "is_iou", "expected"),
+    [
+        pytest.param((5, 5, 14, 14), 100, 0.1, True, (5, 10, 5, 10), id="iou-in-reach"),
+        pytest.param((5, 5, 14, 14), 100, 0.5, True, None, id="iou-out-of-reach"),
+        pytest.param(
+            (8, 8, 9, 9), 4, 0.5, False, (8, 10, 8, 10), id="ios-small-inside"
+        ),
+        pytest.param((8, 8, 9, 9), 4, 0.5, True, None, id="iou-inside"),
+        pytest.param((9, 9, 12, 12), 16, 0.0, True, (9, 10, 9, 10), id="one-pixel"),
+        pytest.param((5, 5, 14, 14), 0, 0.0, True, None, id="no-pixels"),
+    ],
+)
+def test_mergeable_window(
+    other_box: tuple[int, int, int, int],
+    other_pixels: int,
+    needed: float,
+    is_iou: bool,
+    expected: tuple[int, int, int, int] | None,
+) -> None:
+    """A pair is ruled out when its boxes and pixel counts cap the overlap too low.
+
+    The first mask fills the box `[0, 0, 9, 9]` with 100 pixels. The overlap is at most
+    the shared window, or the smaller mask, over the union for IoU and over the smaller
+    mask for IoS.
+    """
+    window = _mergeable_window(
+        (0, 0, 9, 9), 100, other_box, other_pixels, needed, is_iou
+    )
+
+    assert window == expected
 
 
 def test_grow_group_on_encoded_masks_marks_the_ranks_that_join() -> None:
