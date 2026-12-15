@@ -57,7 +57,8 @@ def _data_values_equal(a: Any, b: Any) -> bool:
     if isinstance(b, list):
         b = as_array_unless_ragged(b)
     if isinstance(a, list) and isinstance(b, list):
-        # Equal row counts first, because `zip(strict=True)` raises on unequal lengths.
+        # Equal row counts first, because `zip(strict=True)` raises on unequal lengths;
+        # then every pair of rows must match.
         return len(a) == len(b) and all(
             _data_values_equal(x, y) for x, y in zip(a, b, strict=True)
         )

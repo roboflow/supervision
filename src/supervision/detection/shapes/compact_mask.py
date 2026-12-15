@@ -400,9 +400,10 @@ def _should_union_densely(
     Crop widths bound the additional splits when a foreground run crosses columns.
     The first pass reads only RLE lengths and crop shapes, so it costs O(number of
     masks). Only when that estimate reaches the threshold does a second pass count
-    each mask's exact foreground column intervals from its run boundaries, without
-    decoding any pixels, so a loose crop with few intervals, such as one line
-    inside a wide box, is not mistaken for fragmentation.
+    exact foreground column intervals from run boundaries, mask by mask and
+    without decoding any pixels, so a loose crop with few intervals, such as one
+    line inside a wide box, is not mistaken for fragmentation. The second pass
+    stops at the first mask that brings the count to the threshold.
 
     Examples:
         ```pycon
@@ -439,8 +440,9 @@ def _should_union_densely(
         for rle, shape in zip(cm._rles, cm._crop_shapes):
             spans = _foreground_column_spans(rle, int(shape[0]))[3]
             interval_work += int(spans.sum())
-        if interval_work >= threshold:
-            return True
+            # One fragmented mask can settle it: stop before counting the rest.
+            if interval_work >= threshold:
+                return True
     return False
 
 

@@ -1948,3 +1948,125 @@ class TestDetectionsXyxyValidation:
 def test_name_is_public_function(name: str) -> None:
     """Importing the name from the core module returns the public function."""
     assert getattr(core, name) is getattr(sv, name)
+
+
+class TestDetectionsFromKeyPoints:
+    """Tests for the conversion from key points.
+
+    Covers :meth:`~supervision.detection.core.Detections.from_key_points`.
+    """
+
+    def test_present_joints_lead_each_row(self) -> None:
+        """A missing middle joint moves to the padding at the end."""
+        key_points = sv.KeyPoints(
+            xy=np.array([[[10, 20], [0, 0], [30, 40]]], np.float32),
+            keypoint_confidence=np.array([[0.9, 0.1, 0.7]], np.float32),
+            visible=np.array([[True, True, False]]),
+        )
+
+        result = sv.Detections.from_key_points(key_points)
+
+        expected = {
+            "keypoints_xy": np.array([[[10, 20], [30, 40], [0, 0]]], np.float32),
+            "keypoints_class_id": np.array([[0, 2, 0]]),
+            "keypoints_class_name": np.array([["0", "2", ""]], dtype=object),
+            "keypoints_confidence": np.array([[0.9, 0.7, 0.0]], np.float32),
+            "keypoints_visible": np.array([[True, False, False]]),
+        }
+        assert result.data.keys() == expected.keys()
+        for key, value in expected.items():
+            np.testing.assert_array_equal(result.data[key], value)
+
+    def test_stored_box_is_used_once(self) -> None:
+        """`data["xyxy"]` becomes the box and is not kept in `data`."""
+        key_points = sv.KeyPoints(
+            xy=np.ones((1, 2, 2), np.float32),
+            data={"xyxy": np.array([[1, 2, 3, 4]], np.float32)},
+        )
+
+        result = sv.Detections.from_key_points(key_points)
+
+        np.testing.assert_array_equal(result.xyxy, [[1, 2, 3, 4]])
+        assert "xyxy" not in result.data
+
+    def test_skeleton_without_joints_keeps_its_row(self) -> None:
+        """An object with no usable joint gets a zero box instead of being dropped."""
+        key_points = sv.KeyPoints(xy=np.zeros((1, 2, 2), np.float32))
+
+        result = sv.Detections.from_key_points(key_points)
+
+        np.testing.assert_array_equal(result.xyxy, [[0, 0, 0, 0]])
+
+    def test_result_owns_its_arrays(self) -> None:
+        """Editing the detections leaves the key points unchanged."""
+        key_points = sv.KeyPoints(
+            xy=np.ones((1, 2, 2), np.float32),
+            class_id=np.array([1]),
+            data={"class_name": np.array(["a"]), "crops": [np.zeros(2)]},
+        )
+
+        result = sv.Detections.from_key_points(key_points)
+
+        assert not np.shares_memory(result.class_id, key_points.class_id)
+        assert not np.shares_memory(
+            result.data["class_name"], key_points.data["class_name"]
+        )
+        assert not np.shares_memory(
+            result.data["crops"][0], key_points.data["crops"][0]
+        )
+
+    @pytest.mark.parametrize(
+        "xy_shape",
+        [
+            pytest.param((0, 3, 2), id="no-objects"),
+            pytest.param((0, 0, 2), id="no-objects-no-joints"),
+            pytest.param((2, 0, 2), id="no-joints"),
+        ],
+    )
+    def test_empty_axes_convert(self, xy_shape: tuple[int, int, int]) -> None:
+        """Zero objects or zero joints convert without errors."""
+        key_points = sv.KeyPoints(xy=np.zeros(xy_shape, np.float32))
+
+        result = sv.Detections.from_key_points(key_points)
+
+        assert result.xyxy.shape == (xy_shape[0], 4)
+        assert np.shape(result.data["keypoints_xy"]) == xy_shape
+
+    def test_frame_without_objects_merges(self) -> None:
+        """An empty conversion does not block merging with a populated one."""
+        empty = sv.KeyPoints(xy=np.zeros((0, 3, 2), np.float32))
+        full = sv.KeyPoints(
+            xy=np.ones((1, 3, 2), np.float32),
+            class_id=np.array([0]),
+            detection_confidence=np.array([0.5], np.float32),
+        )
+        frames = [sv.Detections.from_key_points(item) for item in (empty, full)]
+
+        result = sv.Detections.merge(frames)
+
+        assert frames[0].is_empty()
+        assert len(result) == 1
+
+    def test_padding_survives_select_merge_and_nms(self) -> None:
+        """Generic detection operations keep the packed rows together."""
+        weak = sv.KeyPoints(
+            xy=np.array([[[10, 20], [30, 40], [0, 0]]], np.float32),
+            detection_confidence=np.array([0.2], np.float32),
+        )
+        strong = sv.KeyPoints(
+            xy=np.array([[[11, 20], [0, 0], [30, 40]]], np.float32),
+            detection_confidence=np.array([0.9], np.float32),
+        )
+        frames = [sv.Detections.from_key_points(item) for item in (weak, strong)]
+
+        merged = sv.Detections.merge(frames)
+        result = merged.select([1, 0]).with_nms(class_agnostic=True)
+
+        np.testing.assert_array_equal(
+            result.data["keypoints_xy"], [[[11, 20], [30, 40], [0, 0]]]
+        )
+        np.testing.assert_array_equal(
+            result.data["keypoints_class_name"], [["0", "2", ""]]
+        )
+        np.testing.assert_array_equal(result.data["keypoints_class_id"], [[0, 2, 0]])
+        np.testing.assert_array_equal(result.data["keypoints_confidence"], [[1, 1, 0]])

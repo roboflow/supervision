@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from copy import copy, deepcopy
 from dataclasses import dataclass, field
 from itertools import chain
-from typing import Any, Literal, cast, overload
+from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -16,6 +16,7 @@ from supervision.config import (
     HEADING_DATA_FIELD,
     NATIVE_OBB_DATA_FIELD,
     ORIENTED_BOX_COORDINATES,
+    XYXY_DATA_FIELD,
 )
 from supervision.detection._data import (
     as_array_unless_ragged,
@@ -26,6 +27,7 @@ from supervision.detection._data import (
     merge_metadata,
     merge_metadata_lenient,
 )
+from supervision.detection._keypoints import _keypoint_boxes, _pack_keypoints
 from supervision.detection.inference.adapters import (
     extract_ultralytics_masks,
     extract_ultralytics_semantic_masks,
@@ -127,6 +129,9 @@ from supervision.validators import (
     _validate_detections_fields,
     _validate_resolution,
 )
+
+if TYPE_CHECKING:
+    from supervision.key_points.core import KeyPoints
 
 #: VLM parsers taking a string result and returning `(xyxy, class_id, class_name)`.
 _VLM_BOX_PARSERS: dict[VLM, Callable[..., tuple[Any, Any, Any]]] = {
@@ -254,7 +259,17 @@ class Detections:
             detections, or `None` when tracker ids are not available.
         data: A dictionary containing additional
             data where each key is a string representing the data type, and the value
-            is either a NumPy array or a list of corresponding data.
+            is either a NumPy array or a list of corresponding data. Values are per
+            object: entry `i` describes the box `xyxy[i]`, except shared
+            zero-dimensional entries copied by
+            :meth:`~supervision.detection.core.Detections.from_key_points`. Common
+            keys are `class_name`, `iscrowd`, `area`, `xyxyxyxy` and `ignore`. Key
+            points written by that method are held under `keypoints_xy`,
+            `keypoints_confidence`, `keypoints_class_id`, `keypoints_class_name` and
+            `keypoints_visible`: the joints of an object lead its row, padding
+            trails and has the class name `""`. Detections from
+            :meth:`~supervision.key_points.core.KeyPoints.as_detections` keep
+            `keypoints_class_name` in skeleton slots instead.
         metadata: A dictionary containing collection-level metadata
             that applies to the entire set of detections. This may include information such
             as the video name, camera parameters, timestamp, or other global metadata.
@@ -2272,6 +2287,97 @@ class Detections:
         )
 
     @classmethod
+    def from_key_points(cls, key_points: KeyPoints) -> Detections:
+        """Create detections that keep the key points of each object in ``data``.
+
+        Joints at ``[0, 0]`` or at a non-finite position are missing. The others
+        move to the front of their row, so ``keypoints_xy``,
+        ``keypoints_confidence``, ``keypoints_class_id``,
+        ``keypoints_class_name`` and, when ``visible`` is set,
+        ``keypoints_visible`` follow the layout Roboflow Workflows reads. The
+        skeleton slot of each joint is in ``keypoints_class_id``; padding has the
+        class name ``""``. A third coordinate is dropped. When there is no
+        ``keypoint_confidence``, every present joint gets ``1.0``, and when
+        ``data`` holds no joint names, each joint is named after its slot.
+        :meth:`~supervision.key_points.core.KeyPoints.from_detections` puts the
+        joints back into their slots; a pose whose stored names follow the COCO
+        order comes back with all 17 columns. Scores, names and other values stored
+        for a missing joint are not kept.
+        :meth:`~supervision.detection.core.Detections.merge` needs the same number
+        of joints in every input.
+
+        The other entries of ``data`` are copied as they are, so a shared
+        zero-dimensional entry stays zero-dimensional and
+        :meth:`~supervision.detection.core.Detections.merge` rejects it. Entries
+        stored under the ``keypoints_*`` names above are rebuilt from the key
+        points and replace the ones in ``data``.
+
+        Boxes come from ``data["xyxy"]`` when present, else from the usable joints
+        as in :meth:`~supervision.key_points.core.KeyPoints.as_detections`. Unlike
+        that method, no object is dropped: one without a usable joint gets the box
+        ``[0, 0, 0, 0]``. Boxes are ``float32``, so a coordinate beyond the
+        ``float32`` range gives a non-finite box and a tiny one underflows to ``0``.
+        ``confidence`` is ``detection_confidence``, else the mean
+        ``keypoint_confidence``.
+
+        Args:
+            key_points: Key points to convert.
+
+        Returns:
+            The detections, one per skeleton, owning their arrays.
+
+        Raises:
+            ValueError: If ``data["keypoints_class_name"]`` or ``data["xyxy"]``
+                does not match the shape of ``xy``, or a box is not finite.
+
+        Examples:
+            ```pycon
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> key_points = sv.KeyPoints(
+            ...     xy=np.array([[[10, 20], [0, 0], [30, 40]]], dtype=np.float32)
+            ... )
+            >>> detections = sv.Detections.from_key_points(key_points)
+            >>> detections.xyxy.tolist()
+            [[10.0, 20.0, 30.0, 40.0]]
+            >>> detections.data["keypoints_class_id"].tolist()
+            [[0, 2, 0]]
+            >>> detections.data["keypoints_class_name"].tolist()
+            [['0', '2', '']]
+
+            ```
+        """
+        data = _pack_keypoints(
+            xy=key_points.xy,
+            confidence=key_points.keypoint_confidence,
+            visible=key_points.visible,
+            data=key_points.data,
+        )
+        xyxy = data.pop(XYXY_DATA_FIELD, None)
+        if xyxy is None:
+            xyxy = _keypoint_boxes(key_points.xy[..., :2], key_points._usable_mask())
+
+        confidence = None
+        if key_points.detection_confidence is not None:
+            confidence = key_points.detection_confidence.astype(np.float32)
+        elif key_points.keypoint_confidence is not None:
+            scores = key_points.keypoint_confidence
+            # A skeleton without joint columns has no score to average.
+            joint_count = max(scores.shape[1], 1)
+            confidence = (scores.sum(axis=1) / joint_count).astype(np.float32)
+
+        class_id = None
+        if key_points.class_id is not None:
+            class_id = key_points.class_id.copy()
+
+        return cls(
+            xyxy=np.asarray(xyxy),
+            confidence=confidence,
+            class_id=class_id,
+            data=data,
+        )
+
+    @classmethod
     def empty(cls) -> Detections:
         """Create an empty Detections object with no bounding boxes, confidences, or
         class IDs.
@@ -3057,8 +3163,11 @@ class Detections:
 
         def _own(arr: npt.NDArray[Any]) -> npt.NDArray[Any]:
             """Return an owning copy when slicing, viewing, or forwarding 0-D data."""
+            # Copy only when the result would otherwise share memory with `self`.
             return (
                 arr.copy()
+                # Slices are views, 0-D data is forwarded as-is, and a non-None `base`
+                # means `arr` already views another buffer; only then is a copy needed.
                 if (needs_copy or arr.ndim == 0 or arr.base is not None)
                 else arr
             )
@@ -3735,9 +3844,10 @@ class Detections:
 
         # Fast path: assemble merged rows from selections when every column is plain.
         if (
-            # Base class, no masks: subclasses and mask merges take the per-group path.
+            # Base class with no mask or a row-mergeable one: subclasses and other
+            # mask layouts take the per-group path.
             type(self) is Detections
-            and self.mask is None
+            and _has_row_mergeable_mask(self.mask)
             # Plain containers, no oriented boxes; the row path is axis-aligned only.
             and type(self.metadata) is dict
             and type(self.data) is dict
@@ -4688,18 +4798,60 @@ def _merge_obb_corners(
     return cast(npt.NDArray[np.floating], merged.astype(output_dtype))
 
 
+def _has_row_mergeable_mask(mask: npt.NDArray[np.bool_] | CompactMask | None) -> bool:
+    """Tell whether merge groups with these masks can be assembled as rows.
+
+    :func:`~supervision.detection.core._merge_box_rows` unions the masks of a
+    group into the row of its winner, which it can do for the layouts below.
+
+    Args:
+        mask: The masks of the detections, if any.
+
+    Returns:
+        `True` when there are no masks, when `mask` is a boolean array of
+        exactly the `np.ndarray` type, and when it is exactly a
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask` with
+        int32 crop shapes and offsets. For these, a union written into the
+        selected rows keeps their dtype. `False` for array subclasses, other
+        dtypes and other crop geometry dtypes.
+
+    Example:
+        ```pycon
+        >>> _has_row_mergeable_mask(np.zeros((1, 2, 2), dtype=bool))
+        True
+        >>> _has_row_mergeable_mask(np.zeros((1, 2, 2), dtype=np.uint8))
+        False
+
+        ```
+    """
+    if mask is None:
+        return True
+    if type(mask) is np.ndarray:
+        return mask.dtype == np.bool_
+    return (
+        type(mask) is CompactMask
+        and mask._crop_shapes.dtype == np.int32
+        and mask._offsets.dtype == np.int32
+    )
+
+
 def _merge_box_rows(detections: Detections, groups: list[list[int]]) -> Detections:
     """Assemble ordinary floating-point box groups with one winner selection.
 
-    The greedy box kernel puts the highest-scoring member first, including ties.
-    Preserve the original confidence rounding for area-weighted groups.
+    The greedy kernels put the highest-scoring member first, including ties.
+    Preserve the original confidence rounding for area-weighted groups. Masks
+    accepted by :func:`~supervision.detection.core._has_row_mergeable_mask` are
+    unioned per group into the winner's row, with no single-row
+    :class:`~supervision.detection.core.Detections` built on the way.
 
     Args:
-        detections: Axis-aligned boxes with finite scores and coordinates.
+        detections: Axis-aligned boxes with finite scores and coordinates,
+            with or without masks.
         groups: Non-empty lists of member indices in greedy order.
 
     Returns:
-        One row per group with the winner's data and the union of its boxes.
+        One row per group with the winner's data, the union of its boxes and
+        the union of its masks.
 
     Raises:
         ValueError: If a multi-member group has no confidence scores.
@@ -4756,6 +4908,33 @@ def _merge_box_rows(detections: Detections, groups: list[list[int]]) -> Detectio
             all_weighted = False
     if all_weighted:
         result.confidence = result.confidence.astype(np.float32, copy=False)
+    source, target = detections.mask, result.mask
+    if isinstance(source, CompactMask) and isinstance(target, CompactMask):
+        for pos, start, end in zip(merged, starts, ends):
+            members = indices[start:end]
+            # The union only reads its inputs, so the run lengths are borrowed.
+            union = _compact_mask_union(
+                [
+                    CompactMask(
+                        rles=[source._rles[int(member)] for member in members],
+                        crop_shapes=source._crop_shapes[members],
+                        offsets=source._offsets[members],
+                        image_shape=source.image_shape,
+                    )
+                ]
+            )
+            target._rles[pos] = union._rles[0]
+            target._crop_shapes[pos] = union._crop_shapes[0]
+            target._offsets[pos] = union._offsets[0]
+        # Cached crops would still describe the rows as selected.
+        target._cached_crops = None
+    elif source is not None and target is not None:
+        dense_source = cast(npt.NDArray[np.bool_], source)
+        dense_target = cast(npt.NDArray[np.bool_], target)
+        for pos, start, end in zip(merged, starts, ends):
+            # The winner's own mask is already in its row.
+            for member in indices[start + 1 : end]:
+                dense_target[pos] |= dense_source[member]
     return result
 
 
