@@ -1481,6 +1481,8 @@ class ColorAnnotator(BaseAnnotator):
             if (
                 # Other dtypes can change when converted through uint8.
                 scene.dtype == np.uint8
+                # A later underflow must not leave earlier bands painted.
+                and np.geterr()["under"] == "ignore"
                 # Exclude shared pixels, array subclasses and unsafe opacities.
                 and _composites_pixel_by_pixel(scene, self.opacity)
             ):

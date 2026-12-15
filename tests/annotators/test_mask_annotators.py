@@ -1111,6 +1111,28 @@ class TestBgraSceneAnnotators:
         assert result[6, 12, 3] == 255
 
 
+    def test_underflow_leaves_the_entire_scene_unchanged(self) -> None:
+        """A failure below the first band leaves transparent pixels intact."""
+        scene = np.zeros((64, 1, 4), dtype=np.uint8)
+        scene[:32] = (10, 90, 210, 0)
+        scene[32:, 0, 3] = 1
+        original = scene.copy()
+        detections = Detections(
+            xyxy=np.array([[0, 0, 0, 63]], dtype=float),
+            class_id=np.array([0]),
+        )
+        # Box coverage divides opacity by 255 before scaling it back.
+        opacity = 255 * 2.0**-149
+        annotator = ColorAnnotator(color=Color(r=131, g=1, b=27), opacity=opacity)
+
+        with (
+            np.errstate(under="raise"),
+            pytest.raises(FloatingPointError, match="underflow"),
+        ):
+            annotator.annotate(scene=scene, detections=detections)
+
+        np.testing.assert_array_equal(scene, original)
+
 class TestBgraColorAnnotator:
     """Verify boxes that `ColorAnnotator` fills on BGRA scenes."""
 
