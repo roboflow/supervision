@@ -126,6 +126,7 @@ def download_assets(
                 check_target=check_target,
             )
         else:
+            # Case: the file exists, so keep it unless its checksum differs.
             if not is_md5_hash_matching(check_target, original_md5_hash):
                 logger.warning("File corrupted. Re-downloading...")
                 os.remove(check_target)

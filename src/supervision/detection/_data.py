@@ -57,6 +57,8 @@ def _data_values_equal(a: Any, b: Any) -> bool:
     if isinstance(b, list):
         b = as_array_unless_ragged(b)
     if isinstance(a, list) and isinstance(b, list):
+        # Equal row counts first, because `zip(strict=True)` raises on unequal lengths;
+        # then every pair of rows must match.
         return len(a) == len(b) and all(
             _data_values_equal(x, y) for x, y in zip(a, b, strict=True)
         )
@@ -77,6 +79,7 @@ def is_data_equal(
     Returns:
         True if the data payloads are equal, False otherwise.
     """
+    # Same keys first, so the loop never reads a key `data_b` lacks; then equal values.
     return data_a.keys() == data_b.keys() and all(
         _data_values_equal(data_a[key], data_b[key]) for key in data_a
     )
@@ -91,6 +94,7 @@ def is_metadata_equal(metadata_a: _MetadataType, metadata_b: _MetadataType) -> b
     Returns:
         True if the metadata payloads are equal, False otherwise.
     """
+    # Same keys first, so the loop never reads a key `metadata_b` lacks; then values.
     return set(metadata_a.keys()) == set(metadata_b.keys()) and all(
         metadata_values_equal(metadata_a[key], metadata_b[key]) for key in metadata_a
     )
@@ -326,6 +330,7 @@ def get_data_item(
                     positions = np.arange(len(value))[positions]
                 subset_data[key] = [value[i] for i in positions]
             elif isinstance(index, np.ndarray):
+                # Boolean mask array: keep the rows where it is True.
                 if index.dtype == bool:
                     subset_data[key] = [
                         value[i] for i, index_value in enumerate(index) if index_value

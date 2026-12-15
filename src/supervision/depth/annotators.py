@@ -382,6 +382,7 @@ class DepthClipRange:
         low, high = _display_range_pair(self.display_range)
         object.__setattr__(self, "display_range", (low, high))
         finite = math.isfinite(low) and math.isfinite(high)
+        # Reject non-finite, reversed or float32-overflowing ranges; flat is allowed.
         if not (finite and (low == high or _has_usable_span(low, high))):
             raise ValueError(
                 "DepthClipRange display_range must be two finite numbers with "
@@ -543,6 +544,7 @@ def _convert_display_range(
     # A reciprocal sends low + inner_offset <= 0 to infinity or flips its sign, so
     # it bounds nothing.
     converted = None
+    # Skip a reciprocal kind whose low end is not positive (see above); error follows.
     if not (conversion.reciprocal and low + conversion.inner_offset <= 0):
         converted = conversion.apply_range(display_range)
     if converted is not None:
@@ -722,6 +724,7 @@ def _gradient_map_values(
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
     """Read scalar magnitudes or x/y derivatives and return magnitudes with a mask."""
     values = _real_numeric_map(gradient_map, "gradient_map")
+    # Accept `(H, W)` magnitudes or `(H, W, 2)` x/y derivatives; reject other channels.
     if values.ndim not in (2, 3) or (values.ndim == 3 and values.shape[2] != 2):
         raise ValueError(
             "gradient_map must have shape (height, width) for magnitudes or "
@@ -758,10 +761,14 @@ def _check_gradient_display_range(
             f"got {display_range!r}."
         ) from error
     span = high - low
+    # Reject a range unless it has finite bounds in order and a finite span.
     if not (
+        # Finite bounds; NaN or infinity cannot anchor the color scale.
         math.isfinite(low)
         and math.isfinite(high)
+        # Ordered, since a reversed range has no valid span.
         and low <= high
+        # `high - low` can overflow to infinity even when both bounds are finite.
         and math.isfinite(span)
     ):
         raise ValueError(

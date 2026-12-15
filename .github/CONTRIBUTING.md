@@ -202,6 +202,57 @@ Type hints are required on all new code. mypy runs in the pre-commit hooks, so y
 
 Avoid multi-branch conditional expressions inside function or constructor arguments. If an argument needs more than a simple `a if condition else b`, assign it to a named local variable before the call.
 
+**Complex conditions** need plain-English inline comments. A boolean expression is complex when it spans more than one line, nests an `and`/`or` group inside another, or combines four or more operands. It need not contain `and` or `or`: comparisons (also chained ones such as `a < b <= c`), `not`, `in`, and the `&`, `|`, `^` and `~` operators on boolean arrays or masks all count, and each comparison or mask counts as one operand. This applies to `if`, `elif` and `while` tests, conditional expressions, `assert` statements, comprehension filters, and `and`/`or` chains in `return` statements or assignments. Many of these conditions are fast-path guards that stay in one expression for speed, so the comments must say what the structure no longer shows:
+
+- Put a comment directly above the statement that says what the whole condition decides, for example which inputs take the fast path.
+- Inside the parentheses, give each group of operands its own comment on the line above the group. A group is a run of operands that checks one thing, such as "plain NumPy arrays with native byte order". Every nested `and`/`or` group gets its own comment as well. A condition without enclosing parentheses, such as `x = a and any(...)`, may instead explain each group in the comment above the statement.
+- Explain why the group is there: what it rules out, or which later operand relies on it. Do not restate the operands in words.
+- Keep each comment to one line. Shorten a sentence that overflows the line length instead of wrapping it. Use a second line only when one line cannot carry a non-obvious reason, such as an invariant a later operand depends on or the origin of a numeric bound.
+- Before you comment, check whether the condition can be simpler: a named helper predicate, an early return, or an inner `if` for an operand that does real work. Keep the operand order and the short-circuit evaluation. Operands often guard later ones (a type check before `.dtype`, cheap checks before a full-array scan), so never reorder them or move them into local variables that are evaluated before the condition.
+
+```python
+# Fast path: merge plain box rows directly instead of building one Detections per group.
+if (
+    # The base class with boxes only; masks and oriented boxes need the general merge.
+    type(self) is Detections
+    and self.mask is None
+    # Exact NumPy arrays, so the dtype checks below see the real buffers.
+    and type(self.xyxy) is np.ndarray
+    and self.xyxy.dtype in (np.float32, np.float64)
+    # A full scan, so it runs last: non-finite boxes would corrupt the averages.
+    and np.isfinite(self.xyxy).all()
+):
+    return _merge_box_rows(self, merge_groups)
+```
+
+**Complex `return` statements and assignments** follow the same rules as complex `if` tests. A `return` or an assignment (`x = ...`, `self.x = ...`, `x[i] = ...`, an annotated or augmented assignment) is complex when the returned or assigned value is a boolean expression or a conditional expression (`a if cond else b`) that spans more than one line, nests an `and`/`or` group or another conditional inside it, or combines four or more operands. A chained `a if c1 else b if c2 else d` is always complex. A boolean on its own can be complex too: `return a < b <= c`, `return (x & y) | ~z` on masks, or a comparison of computed values such as `return abs(a - b) <= tol * max(abs(a), abs(b))` is returned or assigned with no `and`/`or` at all, and still hides what it decides, so it follows the same rules by the operand count and line span above. The condition of a conditional expression counts as well: a complex condition makes the whole expression complex, even on one line. Wrap the value in parentheses so each group and each branch can carry its own comment:
+
+- Put a comment directly above the `return` or assignment that says what the value means, such as the question a boolean answers or the cases a conditional expression chooses between. Do not describe the operands one by one.
+- Inside the parentheses, comment each operand group, each nested `and`/`or` group, the condition, and each branch of a multi-line `a if cond else b`, on the line above it and for the same reason: what it rules out, which case the branch handles, or which later operand relies on it.
+- A `return` or assignment of a name, a call, a literal, or a short one-line expression, including a one-line `a if x is None else b` with a plain test or a single comparison such as `return a == b`, needs no comment. Do not comment a tuple or a dict only because it spans several lines; comment it only when an element holds a complex condition.
+- A conditional expression passed as an argument stays under the argument rule at the top of this section: assign it to a named local variable first, then comment that assignment.
+- The simplification and ordering rules above apply unchanged: prefer a named helper predicate, an early return, or an `if`/`else` statement, and keep operand order and short-circuit evaluation.
+
+```python
+# Whether two boxes describe the same object, so they can be merged.
+return (
+    # Boxes of different classes never describe the same object.
+    class_a == class_b
+    # The costly overlap test runs last, after the cheap class check.
+    and compute_iou(box_a, box_b) >= iou_threshold
+)
+
+# Own the data when the result would otherwise share memory with `self`.
+owned = (
+    values.copy()
+    # A slice is a view, and a non-None `base` means `values` already views another buffer.
+    if (is_slice or values.base is not None)
+    else values
+)
+```
+
+**Nested branches**: an `if` statement three or more levels deep inside a function gets a one-line comment that names the case it handles, either directly above the `if` or as the first line of its body. Prefer an early return or a helper that removes the nesting when it costs nothing in a hot path.
+
 ### Performance
 
 - Avoid unnecessary copies of NumPy arrays.
