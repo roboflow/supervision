@@ -79,6 +79,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Datasets and metrics**: Type annotations in `supervision.metrics.detection` are wider, with no change in runtime behavior. `detections_to_tensor` is annotated to return `npt.NDArray[np.floating[Any]]` instead of `npt.NDArray[np.float32]`, and its docstring now says that `with_confidence=True` keeps a wider confidence dtype such as `float64`. `ConfusionMatrix.from_tensors` accepts any `Sequence` of floating-point arrays for `predictions` and `targets` instead of only a `list` of `float32` arrays, and `ConfusionMatrix.evaluate_detection_batch` accepts floating-point arrays of any precision. If your type-checked code assigns the result of `detections_to_tensor` to a `float32` annotation, widen that annotation or convert the result with `.astype(np.float32)`. ([#3204](https://github.com/roboflow/supervision/pull/3204))
 
+- **Datasets and metrics**: `supervision.metrics.MeanAverageRecall` now preserves `float64` confidence differences when ranking predictions, so distinct scores no longer tie at the detection limit due to `float32` rounding. ([#3314](https://github.com/roboflow/supervision/pull/3314))
+
 - **Detections**: Axis-aligned box NMS computes pairwise overlaps in blocks, reducing temporary memory from quadratic to linear in the number of detections while preserving suppression results. ([#3203](https://github.com/roboflow/supervision/pull/3203))
 
 - **Masks and key points**: `calculate_masks_centroids` computes `CompactMask` centroids directly from foreground run endpoints, avoiding dense crops and per-column expansion of long runs. ([#3201](https://github.com/roboflow/supervision/pull/3201), [#3282](https://github.com/roboflow/supervision/pull/3282))
