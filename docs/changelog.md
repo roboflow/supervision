@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: `sv.InferenceSlicer` raises `ValueError` when it is built with an `iou_threshold` outside the closed range from `0` to `1`, for every `overlap_filter`. Before, such a value raised only in the overlap filter after the callback had run on every slice, and was accepted silently with `keep_all` or when no slice had detections. ([#PR_NUMBER](https://github.com/roboflow/supervision/pull/PR_NUMBER))
+- **Detections**: `sv.InferenceSlicer` raises `ValueError` when it is built with an `iou_threshold` outside the closed range from `0` to `1`, for every `overlap_filter`. Before, such a value raised only in the overlap filter after the callback had run on every slice, and was accepted silently with `keep_all` or when no slice had detections. ([#3311](https://github.com/roboflow/supervision/pull/3311))
 
 - **Annotators**: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. ([#3289](https://github.com/roboflow/supervision/pull/3289))
 
