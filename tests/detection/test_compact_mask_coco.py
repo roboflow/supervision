@@ -12,6 +12,7 @@ import supervision as sv
 from supervision import _cv2 as cv2
 from supervision.detection.inference import adapters
 from supervision.detection.shapes import compact_mask
+from supervision.detection.shapes.converters import _base48_encode, _delta_encode
 
 
 def _mask(shape: tuple[int, int], pattern: str) -> np.ndarray:
@@ -398,6 +399,22 @@ class TestCompactMaskToCocoRle:
         np.testing.assert_array_equal(
             sv.rle_to_mask(encoded["counts"], (16, 12)), expected
         )
+
+    @pytest.mark.parametrize("stripes", [10, 47, 48, 400])
+    def test_text_matches_scalar_encoder(self, stripes: int) -> None:
+        """Short and long run lists export as the scalar encoder writes them."""
+        mask = np.zeros((20, 900), dtype=bool)
+        # One pixel per stripe gives two run lengths, plus the trailing background.
+        mask[3, 1 : 2 * stripes : 2] = True
+        box = np.array([[0, 0, 899, 19]])
+        compact = sv.CompactMask.from_dense(mask[None], box, (20, 900))
+
+        text = compact.to_coco_rle()[0]["counts"]
+        counts = compact.to_coco_rle(compressed=False)[0]["counts"]
+
+        assert counts == _rle(mask, "list")["counts"]
+        assert len(counts) == 2 * stripes + 1
+        assert text == _base48_encode(_delta_encode(counts))
 
     def test_preserves_sliced_detection_order(self) -> None:
         """Filtering and reordering masks keeps exports aligned with detections."""
