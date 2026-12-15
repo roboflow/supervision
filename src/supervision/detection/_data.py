@@ -206,9 +206,13 @@ def metadata_values_equal(value_a: Any, value_b: Any) -> bool:
             value_b.dtype, np.floating
         )
         try:
-            if both_floating:
-                return bool(np.array_equal(value_a, value_b, equal_nan=True))
-            return bool(np.array_equal(value_a, value_b))
+            with warnings.catch_warnings():
+                # Older NumPy warns that an elementwise comparison failed, which
+                # `-W error` runs turn into an exception, before returning `False`.
+                warnings.simplefilter("ignore", DeprecationWarning)
+                if both_floating:
+                    return bool(np.array_equal(value_a, value_b, equal_nan=True))
+                return bool(np.array_equal(value_a, value_b))
         except (ValueError, TypeError):
             # Object arrays holding arrays compare to an ambiguous truth value.
             return False
