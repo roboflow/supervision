@@ -108,6 +108,37 @@ def test_inference_slicer_tracker_ids(
     np.testing.assert_array_equal(first.tracker_id, [11])
 
 
+class TestInferenceSlicerIouThreshold:
+    """The IoU threshold is checked when the slicer is built, for every filter."""
+
+    @pytest.mark.parametrize("overlap_filter", list(OverlapFilter))
+    @pytest.mark.parametrize("iou_threshold", [-0.1, 1.5, float("nan")])
+    def test_raises_before_any_slice_runs(
+        self, overlap_filter: OverlapFilter, iou_threshold: float
+    ) -> None:
+        """An out-of-range threshold raises at construction."""
+        with pytest.raises(ValueError, match="iou_threshold"):
+            InferenceSlicer(
+                callback=lambda _: Detections.empty(),
+                overlap_filter=overlap_filter,
+                iou_threshold=iou_threshold,
+            )
+
+    @pytest.mark.parametrize("overlap_filter", list(OverlapFilter))
+    @pytest.mark.parametrize("iou_threshold", [0.0, 1.0])
+    def test_accepts_closed_range_bounds(
+        self, overlap_filter: OverlapFilter, iou_threshold: float
+    ) -> None:
+        """Thresholds of exactly 0 and 1 are valid."""
+        slicer = InferenceSlicer(
+            callback=lambda _: Detections.empty(),
+            overlap_filter=overlap_filter,
+            iou_threshold=iou_threshold,
+        )
+
+        assert slicer.iou_threshold == iou_threshold
+
+
 @pytest.fixture
 def mock_callback() -> Callable[[np.ndarray], Detections]:
     """Mock callback function for testing."""

@@ -998,16 +998,16 @@ def write_browser_recorded_webm(
 
     with av.open(path, mode="w", format="webm") as container:
         stream = container.add_stream("libvpx")
-        stream.width = 64
-        stream.height = 48
-        stream.pix_fmt = "yuv420p"
+        stream.codec_context.width = 64
+        stream.codec_context.height = 48
+        stream.codec_context.pix_fmt = "yuv420p"
         stream.codec_context.framerate = Fraction(0, 1)
         stream.time_base = Fraction(1, 1000)
         # Every stream must exist before the first packet writes the header.
         audio_stream = None
         if audio_seconds > 0:
             audio_stream = container.add_stream("libopus", rate=48000)
-            audio_stream.layout = "mono"
+            audio_stream.codec_context.layout = "mono"
             audio_stream.time_base = Fraction(1, 48000)
         for index in range(frame_count):
             frame = av.VideoFrame.from_ndarray(

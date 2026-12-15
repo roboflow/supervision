@@ -20,6 +20,8 @@ from supervision.image.ops import (
     _blend_colors_inside_mask,
     _clip_xyxy_to_size,
     _color_for_canvas,
+    _composite_bands_over_bgra,
+    _composite_over_bgra,
     _keep_single_channel_axis,
     _match_overlay_to_scene_channels,
     _opacity_alpha,
@@ -36,6 +38,7 @@ from supervision.image.ops import (
     tint_image,
 )
 from supervision.image.types import _is_bgra
+from tests.helpers import peak_traced_bytes
 
 
 @pytest.mark.parametrize(
@@ -1409,6 +1412,193 @@ def test_color_for_canvas_matches_canvas_channels(
     result = _color_for_canvas((10, 20, 30), canvas)
 
     assert result == expected
+
+
+class TestCompositeBandsOverBgra:
+    """Verify compositing masked pixels over a BGRA scene band by band."""
+
+    @pytest.mark.parametrize("height", [0, 1, 32, 33, 70])
+    @pytest.mark.parametrize(
+        "share",
+        [
+            pytest.param(0.0, id="nothing"),
+            pytest.param(0.05, id="sparse"),
+            pytest.param(0.6, id="dense"),
+            pytest.param(1.0, id="everything"),
+        ],
+    )
+    @pytest.mark.parametrize("opacity", [0.0, 0.2, 1.0])
+    def test_matches_compositing_the_whole_scene(
+        self, height: int, share: float, opacity: float
+    ) -> None:
+        """Masked pixels get the whole-scene composite and others keep their values."""
+        rng = np.random.default_rng(0)
+        scene = rng.integers(0, 256, (height, 50, 4), dtype=np.uint8)
+        scene[:, ::3, 3] = 0
+        overlay = rng.integers(0, 256, (height, 50, 3), dtype=np.uint8)
+        mask = rng.random((height, 50)) < share
+        alpha = _opacity_alpha((1, 1), opacity)
+        expected = np.where(
+            mask[..., None], _composite_over_bgra(scene, overlay, alpha), scene
+        )
+
+        _composite_bands_over_bgra(scene, overlay, mask, alpha)
+
+        np.testing.assert_array_equal(scene, expected)
+
+    @pytest.mark.parametrize(
+        "make_scene",
+        [
+            pytest.param(lambda pixels: pixels[:, :0], id="zero-width"),
+            pytest.param(lambda pixels: pixels.view(np.ma.MaskedArray), id="masked"),
+            pytest.param(lambda pixels: pixels[::-1, ::2], id="strided"),
+        ],
+    )
+    def test_other_scenes_match_compositing_the_whole_scene(
+        self, make_scene: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]]
+    ) -> None:
+        """Empty, masked and strided scenes get the whole-scene composite."""
+        rng = np.random.default_rng(0)
+        scene = make_scene(rng.integers(0, 256, (70, 100, 4), dtype=np.uint8))
+        overlay = rng.integers(0, 256, (*scene.shape[:2], 3), dtype=np.uint8)
+        mask = rng.random(scene.shape[:2]) < 0.3
+        alpha = _opacity_alpha((1, 1), 0.5)
+        expected = np.where(
+            mask[..., None], _composite_over_bgra(scene, overlay, alpha), scene
+        )
+
+        _composite_bands_over_bgra(scene, overlay, mask, alpha)
+
+        np.testing.assert_array_equal(np.asarray(scene), expected)
+
+    def test_hidden_pixels_of_a_masked_scene_are_kept(self) -> None:
+        """A masked scene ends with the data and mask of the whole-scene composite."""
+        rng = np.random.default_rng(0)
+        pixels = rng.integers(0, 256, (70, 100, 4), dtype=np.uint8)
+        hidden = rng.random(pixels.shape) < 0.2
+        scene = np.ma.MaskedArray(pixels.copy(), mask=hidden.copy())
+        expected = np.ma.MaskedArray(pixels.copy(), mask=hidden.copy())
+        overlay = rng.integers(0, 256, (70, 100, 3), dtype=np.uint8)
+        mask = rng.random((70, 100)) < 0.3
+        alpha = _opacity_alpha((1, 1), 0.5)
+        expected[mask] = _composite_over_bgra(expected, overlay, alpha)[mask]
+
+        _composite_bands_over_bgra(scene, overlay, mask, alpha)
+
+        np.testing.assert_array_equal(scene.data, expected.data)
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(scene), np.ma.getmaskarray(expected)
+        )
+
+    @pytest.mark.parametrize(
+        ("step", "expected"),
+        [
+            pytest.param(1, [(32, 10, 4), (8, 10, 4)], id="dense"),
+            pytest.param(3, [(44, 1, 4), (12, 1, 4)], id="sparse"),
+        ],
+    )
+    def test_only_masked_parts_are_composited(
+        self, step: int, expected: list[tuple[int, ...]]
+    ) -> None:
+        """Only the rows and columns, or pixels, that are masked are composited."""
+        scene = np.full((100, 60, 4), 200, dtype=np.uint8)
+        overlay = np.zeros((100, 60, 3), dtype=np.uint8)
+        mask = np.zeros((100, 60), dtype=bool)
+        mask[40:80:step, 20:30:step] = True
+        shapes = []
+
+        def record(scene: Any, overlay: Any, alpha: Any) -> Any:
+            shapes.append(scene.shape)
+            return _composite_over_bgra(scene, overlay, alpha)
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("supervision.image.ops._composite_over_bgra", record)
+            _composite_bands_over_bgra(
+                scene, overlay, mask, _opacity_alpha((1, 1), 0.5)
+            )
+
+        assert shapes == expected
+        assert (scene[mask] != 200).any(axis=1).all()
+        assert (scene[~mask] == 200).all()
+
+    @pytest.mark.parametrize("share", [0.05, 1.0])
+    def test_pixels_sharing_memory_are_read_before_any_is_written(
+        self, share: float
+    ) -> None:
+        """A view whose rows overlap gets the result of one whole-scene composite."""
+        memory = np.random.default_rng(0).integers(0, 256, (120, 4), dtype=np.uint8)
+        expected_memory = memory.copy()
+        scene, expected = (
+            np.lib.stride_tricks.as_strided(pixels, (65, 41, 4), (4, 4, 1))
+            for pixels in (memory, expected_memory)
+        )
+        overlay = np.full((65, 41, 3), 30, dtype=np.uint8)
+        mask = np.random.default_rng(1).random((65, 41)) < share
+        alpha = _opacity_alpha((1, 1), 0.5)
+        expected[mask] = _composite_over_bgra(expected, overlay, alpha)[mask]
+
+        _composite_bands_over_bgra(scene, overlay, mask, alpha)
+
+        np.testing.assert_array_equal(memory, expected_memory)
+
+    def test_dense_single_pass_does_not_index_every_pixel(self) -> None:
+        """A fully covered float64 composite allocates no coordinate arrays."""
+        scene = np.full((300, 400, 4), 200, dtype=np.uint8)
+        overlay = np.zeros((300, 400, 3), dtype=np.uint8)
+        mask = np.ones((300, 400), dtype=bool)
+        alpha = np.full((1, 1, 1), 0.5, dtype=np.float64)
+
+        def composite_once() -> None:
+            pixels, colors = scene[mask][:, None], overlay[mask][:, None]
+            scene[mask] = _composite_over_bgra(pixels, colors, alpha)[:, 0]
+
+        peaks = []
+        for composite in (
+            composite_once,
+            partial(_composite_bands_over_bgra, scene, overlay, mask, alpha),
+        ):
+            composite()
+            peaks.append(peak_traced_bytes(composite)[1])
+
+        # Coordinates would take 16 bytes per pixel.
+        assert peaks[1] < peaks[0] + 8 * mask.size
+
+    @pytest.mark.parametrize("coverage", [0.002, 0.6])
+    def test_float64_alpha_composites_all_pixels_as_one_image(
+        self, coverage: float
+    ) -> None:
+        """At float64 every masked pixel is composited in one array.
+
+        Develop composites sparse masks the same way, and OpenCV on x86-64 rounds
+        float64 ties differently in arrays of other sizes.
+        """
+        rng = np.random.default_rng(0)
+        scene = np.full((70, 20, 4), (30, 40, 1, 6), dtype=np.uint8)
+        overlay = rng.integers(0, 256, (70, 20, 3), dtype=np.uint8)
+        mask = rng.random((70, 20)) < coverage
+        mask[[2, 60], [3, 15]] = True
+        alpha = np.full((1, 1, 1), 0.5, dtype=np.float64)
+        rows, cols = np.nonzero(mask)
+        expected = scene.copy()
+        expected[rows, cols] = _composite_over_bgra(
+            scene[rows, cols][:, None], overlay[rows, cols][:, None], alpha
+        )[:, 0]
+        shapes = []
+
+        def record(
+            scene: npt.NDArray[np.uint8],
+            overlay: npt.NDArray[np.uint8],
+            alpha: npt.NDArray[np.floating[Any]],
+        ) -> npt.NDArray[np.uint8]:
+            shapes.append(scene.shape)
+            return _composite_over_bgra(scene, overlay, alpha)
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("supervision.image.ops._composite_over_bgra", record)
+            _composite_bands_over_bgra(scene, overlay, mask, alpha)
+
+        assert shapes == [(rows.size, 1, 4)]
+        np.testing.assert_array_equal(scene, expected)
 
 
 class TestOverlayImageOpaque:
