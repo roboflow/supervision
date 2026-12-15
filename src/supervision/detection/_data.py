@@ -1,17 +1,14 @@
+import inspect
 import logging
 import warnings
 from itertools import chain
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
 
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
-from supervision.utils.internal import (
-    DeprecatedProperty,
-    SupervisionWarnings,
-    deprecated_parameter,
-)
+from supervision.utils.internal import DeprecatedProperty, SupervisionWarnings
 from supervision.validators import _validate_data
 
 logger = logging.getLogger(__name__)
@@ -454,47 +451,49 @@ def set_data_item(
     data[key] = value
 
 
-_ContainerType = TypeVar("_ContainerType")
-
 _DATA_DEPRECATION = "deprecated in `0.34.0`, removed in `0.37.0`"
 
 
-def accept_deprecated_data_keyword(cls: type[_ContainerType]) -> type[_ContainerType]:
-    """Let a class that renamed `data` to `payload` still take `data=` in `__init__`.
+class AcceptsDeprecatedData(type):
+    """Metaclass that lets a class renamed from `data` to `payload` still take `data=`.
 
-    The keyword is forwarded to `payload` with a deprecation warning. When both are
-    given, `data` wins, so `dataclasses.replace(obj, data=...)` keeps working: it
-    passes the current `payload` together with the new `data`.
-
-    Args:
-        cls: A class whose `__init__` has a `payload` parameter.
-
-    Returns:
-        The same class, with its `__init__` accepting `data=`.
+    The keyword is forwarded to `payload` with a deprecation warning before
+    `__init__` runs, so it also reaches a subclass whose `__init__` a new
+    `@dataclass` decoration generated again. When both are given, `data` wins, so
+    `dataclasses.replace(obj, data=...)` keeps working: it passes the current
+    `payload` together with the new `data`.
 
     Examples:
         ```pycon
         >>> import warnings
-        >>> class Box:
+        >>> class Box(metaclass=AcceptsDeprecatedData):
         ...     def __init__(self, payload=None):
         ...         self.payload = payload
-        >>> Box = accept_deprecated_data_keyword(Box)
         >>> with warnings.catch_warnings(record=True):
         ...     Box(data={"a": 1}).payload
         {'a': 1}
 
         ```
     """
-    # Setting `__init__` on the class keeps the dataclass-generated signature.
-    cls.__init__ = deprecated_parameter(  # type: ignore[method-assign]
-        old_parameter="data",
-        new_parameter="payload",
-        warning_message=(
-            "Warning: '{old_parameter}' in '{function_name}' is "
-            f"{_DATA_DEPRECATION}: use '{{new_parameter}}' instead."
-        ),
-    )(cls.__init__)
-    return cls
+
+    def __call__(cls, *args: Any, **kwargs: Any) -> Any:
+        """Create an instance, mapping a `data` keyword onto `payload`."""
+        if "data" in kwargs:
+            warnings.warn(
+                f"Warning: 'data' in '{cls.__name__}.__init__' is "
+                f"{_DATA_DEPRECATION}: use 'payload' instead.",
+                category=SupervisionWarnings,
+                stacklevel=2,
+            )
+            kwargs["payload"] = kwargs.pop("data")
+        return super().__call__(*args, **kwargs)
+
+    @property
+    def __signature__(cls) -> inspect.Signature:
+        """Report the signature of `__init__` without `self`, as for a plain class."""
+        init = cls.__init__  # type: ignore[misc]
+        parameters = list(inspect.signature(init).parameters.values())[1:]
+        return inspect.Signature(parameters)
 
 
 def deprecated_data_property(class_name: str) -> DeprecatedProperty:

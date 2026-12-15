@@ -20,7 +20,7 @@ from supervision.config import (
     XYXY_DATA_FIELD,
 )
 from supervision.detection._data import (
-    accept_deprecated_data_keyword,
+    AcceptsDeprecatedData,
     array_equal_or_none,
     as_array_unless_ragged,
     deprecated_data_property,
@@ -163,9 +163,8 @@ _VLM_SEGMENTATION_PARSERS: dict[VLM, Callable[..., tuple[Any, Any, Any, Any, Any
 _VLM_UNIT_CONFIDENCE: frozenset[VLM] = frozenset({VLM.QWEN_2_5_VL, VLM.QWEN_3_VL})
 
 
-@accept_deprecated_data_keyword
 @dataclass
-class Detections:
+class Detections(metaclass=AcceptsDeprecatedData):
     """The :class:`~supervision.detection.core.Detections` class standardizes
     results from
     various object detection and segmentation models into a consistent format. This

@@ -1012,6 +1012,24 @@ class TestDeprecatedDataName:
 
 
 @pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+def test_dataclass_subclass_still_accepts_data_keyword() -> None:
+    """A subclass decorated with `@dataclasses.dataclass` still takes `data=`."""
+
+    @dataclasses.dataclass
+    class Tagged(Detections):
+        """A `Detections` with one extra field."""
+
+        tag: int = 0
+
+    value = {"name": np.array(["x"])}
+
+    tagged = Tagged(xyxy=np.zeros((1, 4)), data=value, tag=3)  # type: ignore[call-arg]
+
+    assert tagged.payload is value
+    assert tagged.tag == 3
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
 def test_replace_with_data_keyword_swaps_payload() -> None:
     """`dataclasses.replace(..., data=...)` replaces `payload`, as it did before."""
     detections = _detections_with({"old": np.array([1])})

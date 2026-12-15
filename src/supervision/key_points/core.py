@@ -17,7 +17,7 @@ from supervision.config import (
     XYXY_DATA_FIELD,
 )
 from supervision.detection._data import (
-    accept_deprecated_data_keyword,
+    AcceptsDeprecatedData,
     array_equal_or_none,
     deprecated_data_property,
     get_data_item,
@@ -187,9 +187,8 @@ def _normalize_row_index(
     return cast(_NormalizedRowIndex, i)
 
 
-@accept_deprecated_data_keyword
 @dataclass(init=False)
-class KeyPoints:
+class KeyPoints(metaclass=AcceptsDeprecatedData):
     """The :class:`~supervision.key_points.core.KeyPoints` class standardizes results
     from various keypoint detection and pose estimation models into a consistent format.
     This class simplifies data manipulation and filtering, providing a uniform API for
