@@ -4567,10 +4567,14 @@ class Detections:
             envelope = wide_envelope.astype(output_dtype)
         unfused = np.bincount(labels[labels >= 0], minlength=len(fused_corners)) == 1
         envelope[unfused] = self.xyxy[winner_rows[unfused]]
-        # A finite envelope overflowing the output dtype would be an invalid `xyxy`.
-        overflowed = np.isfinite(wide_envelope).all(axis=1) & ~np.isfinite(
-            envelope
-        ).all(axis=1)
+        # Marks clusters whose finite envelope overflowed the output dtype, which
+        # would leave an invalid `xyxy`.
+        overflowed = (
+            # The envelope was finite before the cast.
+            np.isfinite(wide_envelope).all(axis=1)
+            # The cast to the output dtype made it infinite.
+            & ~np.isfinite(envelope).all(axis=1)
+        )
         if overflowed.any():
             raise ValueError(
                 f"The envelope of a fused oriented box does not fit in "
