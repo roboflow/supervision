@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.ColorAnnotator` on 8-bit BGRA scenes composites its boxes 32 rows at a time instead of the whole region around them. A NumPy `float64` opacity, other dtypes, array subclasses and scenes whose pixels share memory keep the previous path, and BGR scenes are unchanged. Output is identical. With 10 boxes spread over a 4K BGRA frame, a call takes about 48 ms instead of 158 ms and peak memory falls from about 385 MiB to 36 MiB; with 2 large boxes, about 97 ms instead of 126 ms. Hundreds of small boxes crowding a 1080p frame can take up to about 10% longer.
+- **Annotators**: On plain `uint8` BGRA arrays with compatible strides, `sv.ColorAnnotator` composites boxes in bands of up to 32 rows when NumPy ignores underflow and the scalar opacity in `[0, 1]` produces float32 alpha (built-in `int` or `float`, or NumPy integer or floating scalar). Other inputs keep the previous compositing path. With 10 boxes spread across a 4K BGRA frame at opacity 0.5 on macOS, peak traced allocations fell from about 475 MiB to 38 MiB per call.
 
 - **Masks and key points**: `sv.mask_iou_batch` compares dense boolean masks on larger images only where their boxes intersect, which speeds up `sv.Detections.with_nms` on masks, most of all above 32 masks. Requires NumPy 2.0 or later; the overlaps are identical. ([#3332](https://github.com/roboflow/supervision/pull/3332))
 
