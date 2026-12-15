@@ -33,6 +33,7 @@ from supervision.detection.shapes.masks import (
     contains_multiple_segments,
     move_masks,
 )
+from tests.helpers import peak_traced_bytes
 
 _INT32_LIMIT = np.iinfo(np.int32).max
 
@@ -691,6 +692,20 @@ class TestCocoRleCountsToArray:
 
 class TestCropCocoRleCounts:
     """Tests for _crop_coco_rle_counts cropping full-image runs to a box."""
+
+    def test_tiny_box_limits_memory_to_run_boundaries(self) -> None:
+        """A two-pixel crop needs only one full array of cumulative run ends."""
+        counts = np.ones(1024 * 1024, dtype=np.int32)
+        box = np.array([100, 101, 101, 101])
+
+        (runs, shape, offset), peak = peak_traced_bytes(
+            lambda: _crop_coco_rle_counts(counts, box, (1024, 1024))
+        )
+
+        assert runs.tolist() == [0, 2]
+        assert shape == (1, 2)
+        assert offset == (100, 101)
+        assert peak < 3 * counts.nbytes
 
     @pytest.mark.parametrize(
         ("mask", "box"),
@@ -2082,6 +2097,24 @@ class TestCompactMaskResize:
     collections, invalid dimensions, and dense parity with cv2.
     """
 
+    @pytest.mark.parametrize("foreground", [True, False])
+    def test_split_runs_preserve_pixels_beyond_int32(self, foreground: bool) -> None:
+        """A uniform crop keeps its value on both sides of an int32 run split."""
+        source = _make_cm(np.full((1, 1, 1), foreground), (1, 1))
+        shape = (30_000, 80_000)
+        pixels = shape[0] * shape[1]
+        probes = [0, _INT32_LIMIT - 1, _INT32_LIMIT, pixels - 1]
+
+        result = source.resize(shape)
+
+        counts = result._rles[0]
+        assert counts.dtype == np.int32
+        assert np.all(counts >= 0)
+        ends = counts.cumsum(dtype=np.int64)
+        assert ends[-1] == pixels
+        assert result.area.tolist() == [pixels * foreground]
+        assert np.all(ends.searchsorted(probes, side="right") % 2 == foreground)
+
     @pytest.mark.parametrize("num_masks", [1, 8])
     @pytest.mark.parametrize("pattern", ["solid", "checkerboard"])
     @pytest.mark.parametrize(
@@ -2447,6 +2480,14 @@ class TestNearestSourceIndex:
 
 class TestResizeCrop:
     """Tests for _resize_crop, which gathers source rows and columns of one crop."""
+
+    def test_fragmented_source_cannot_force_oversized_dense_resize(self) -> None:
+        """A large source run count cannot bypass the int32 output limit."""
+        runs = np.broadcast_to(np.int32(1), (2**27,))
+
+        decode = compact_mask._decodes_to_resize(runs, target_area=46_341**2)
+
+        assert not decode
 
     def test_gathers_rows_and_columns(self) -> None:
         """Output pixel (r, c) copies source pixel (row_idx[r], col_idx[c])."""

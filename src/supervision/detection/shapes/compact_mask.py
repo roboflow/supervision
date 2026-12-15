@@ -71,7 +71,7 @@ def _rle_area(rle: npt.NDArray[np.int32]) -> int:
 
         ```
     """
-    return int(np.sum(rle[1::2]))
+    return int(np.sum(rle[1::2], dtype=np.int64))
 
 
 def _foreground_column_spans(
@@ -927,7 +927,10 @@ def _sample_rle_counts(
     first = np.searchsorted(columns, col_src, side="left")
     sizes = np.searchsorted(columns, col_src, side="right") - first
     ends = np.cumsum(sizes)
-    resized = _RleCountsWriter(2 * int(ends[-1]) + target_w + 1)
+    # Each foreground interval adds at most two runs. Splitting a long run adds
+    # two more counts per int32-sized piece, including the zero between pieces.
+    splits = target_h * target_w // np.iinfo(np.int32).max
+    resized = _RleCountsWriter(2 * int(ends[-1]) + 1 + 2 * splits)
     block_start = 0
     while block_start < target_w:
         done = int(ends[block_start - 1]) if block_start else 0
@@ -962,7 +965,7 @@ class _RleCountsWriter:
     Every appended part starts with a background run, possibly empty, and covers the
     pixels right after the previous part. A run that continues across the seam is
     held open in :attr:`last` until the next part shows whether it grows, so the
-    result has no empty interior run. Each run must fit int32.
+    only empty interior runs separate pieces of an oversized run.
 
     Examples:
         ```pycon
@@ -981,8 +984,7 @@ class _RleCountsWriter:
         """Allocate room for at most ``capacity`` counts.
 
         Args:
-            capacity: Upper bound on the joined counts; the sum over parts of their
-                lengths, plus one, always suffices.
+            capacity: Upper bound on the joined counts, including run splits.
         """
         self.counts = np.empty(capacity, dtype=np.int32)
         self.size = 0
@@ -1024,7 +1026,12 @@ class _RleCountsWriter:
         return joined if 2 * self.size >= len(self.counts) else joined.copy()
 
     def _write_last(self) -> None:
-        """Write the held run to the buffer."""
+        """Split a run that grew past int32 across block boundaries."""
+        if self.last > np.iinfo(np.int32).max:
+            parts = _rle_counts_int32(np.array([self.last], dtype=np.int64))
+            self.counts[self.size : self.size + len(parts)] = parts
+            self.size += len(parts)
+            return
         self.counts[self.size] = self.last
         self.size += 1
 
@@ -1037,8 +1044,8 @@ def _decodes_to_resize(rle: npt.NDArray[np.int32], target_area: int) -> bool:
         target_area: Number of pixels of the resampled crop.
 
     Returns:
-        ``True`` when the resampled crop is small, or the source has many runs for
-            the pixels to produce.
+        ``True`` when the target area fits int32 and the resampled crop is small
+            or has many source runs per output pixel.
 
     Examples:
         ```pycon
@@ -1051,6 +1058,9 @@ def _decodes_to_resize(rle: npt.NDArray[np.int32], target_area: int) -> bool:
 
         ```
     """
+    # Only the run-based resizer splits output runs that exceed int32.
+    if target_area > np.iinfo(np.int32).max:
+        return False
     return target_area <= _RESIZE_DECODE_PIXELS + _RESIZE_PIXELS_PER_RUN * len(rle)
 
 
@@ -1078,10 +1088,11 @@ def _resize_crop(
     Returns:
         int32 RLE array for the resampled crop.
     """
+    target_area = len(row_idx) * len(col_idx)
     if _rle_area(rle) == 0:
-        return np.array([len(row_idx) * len(col_idx)], dtype=np.int32)
+        return _rle_counts_int32(np.array([target_area], dtype=np.int64))
 
-    if not _decodes_to_resize(rle, len(row_idx) * len(col_idx)):
+    if not _decodes_to_resize(rle, target_area):
         return _sample_rle_counts(rle, crop_h, row_idx, col_idx)
     crop = _rle_counts_to_mask(rle, crop_h, crop_w)
     return _mask_to_rle_counts(crop[row_idx[:, np.newaxis], col_idx])
@@ -1185,16 +1196,22 @@ def _crop_coco_rle_counts(
     crop_h = y2c - y1c + 1
     crop_w = x2c - x1c + 1
 
-    # Clip the foreground column intervals to the box, then number their pixels
-    # in the F-order of the crop.
-    intervals = _rle_to_column_intervals(counts, img_h, np.zeros(2, dtype=np.int32))
-    columns = intervals[:, 0]
-    row_starts = np.maximum(intervals[:, 1], y1c)
-    row_stops = np.minimum(intervals[:, 2], y2c + 1)
-    inside = (columns >= x1c) & (columns <= x2c) & (row_stops > row_starts)
-    origins = (columns[inside] - x1c) * crop_h - y1c
+    # Keep complete foreground start/stop pairs touching the selected columns.
+    ends = counts.astype(np.int64)
+    ends.cumsum(out=ends)
+    left, right = x1c * img_h, (x2c + 1) * img_h
+    first = int(ends.searchsorted(left, side="right"))
+    last = int(ends.searchsorted(right, side="left"))
+    pairs = ends[first // 2 * 2 : (last + 1) // 2 * 2]
+
+    # Map each boundary to the number of crop pixels preceding it. Rows outside
+    # the box collapse to the nearest edge, even for runs spanning many columns.
+    columns, rows = np.divmod(np.clip(pairs, left, right) - left, img_h)
+    projected = columns * crop_h + np.clip(rows - y1c, 0, crop_h)
+    starts, stops = projected[::2], projected[1::2]
+    inside = starts < stops
     crop_rle_arr = _intervals_to_rle_counts(
-        origins + row_starts[inside], origins + row_stops[inside], crop_h * crop_w
+        starts[inside], stops[inside], crop_h * crop_w
     )
 
     return crop_rle_arr, (crop_h, crop_w), (x1c, y1c)
@@ -2081,9 +2098,10 @@ class CompactMask:
 
         Indexing with a Python boolean scalar is deprecated in 0.34.0 and will
         raise `TypeError` in 0.37.0. Use an integer row index instead.
-        A one-dimensional boolean mask whose length differs from the mask count is
+        A nonempty 1D boolean mask whose length differs from the mask count is
         deprecated in 0.34.0 and will raise `IndexError` in 0.37.0. Supply one
-        boolean per mask or use integer row indices.
+        boolean per mask or use integer row indices. An empty boolean mask
+        selects no rows.
 
         Args:
             index: An integer or 0-d integer array returns a dense ``(H, W)``
@@ -2180,7 +2198,7 @@ class CompactMask:
                 f"Boolean mask length {bool_length} differs from the CompactMask row "
                 f"count {len(self)}. This is deprecated in 0.34.0 and will raise "
                 "IndexError in 0.37.0. Supply one boolean per mask or use integer "
-                "row indices."
+                "row indices. An empty boolean mask selects no rows."
             )
         return result_mask
 
@@ -2554,8 +2572,9 @@ class CompactMask:
         Performance notes:
 
         * Crop boxes are computed for all masks at once with ``searchsorted``.
-        * A crop is resampled from its runs, or by indexing its decoded pixels if it
-          is small or fragmented; the full image mask is never materialised.
+        * Crops are resampled from runs or, for small or fragmented crops, by
+          indexing decoded pixels. Decoding a full-frame crop materialises the
+          entire image mask.
         * All-``False`` crops skip both.
         * Eight or more crops resampled from pixels use a thread pool if they are
           large.
