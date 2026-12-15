@@ -17,6 +17,10 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `sv.BlurAnnotator` and `sv.PixelateAnnotator` with `use_mask=True` treat hidden entries of a NumPy masked-array region as background, and no longer mix hidden scene values or hidden channels into the result. A very large `kernel_size` on a mask no longer allocates padded images in proportion to its area. `sv.LabelMapAnnotator` leaves the pixels of masked label entries unpainted and keeps the mask of a masked-array scene. Painting a few pixels onto a BGRA scene with a float64 NumPy opacity rounds like painting the whole image. ([#3339](https://github.com/roboflow/supervision/pull/3339))
+
+- **Masks and key points**: `sv.mask_iou_batch`, and with it `sv.mask_non_max_merge` and mask non-maximum suppression, count the masked pixels of a NumPy masked array as background instead of reading their hidden values. ([#3339](https://github.com/roboflow/supervision/pull/3339))
+
 - **Masks and key points**: `sv.mask_iou_batch` compares dense boolean masks on larger images only where their boxes intersect, which speeds up `sv.Detections.with_nms` on masks, most of all above 32 masks. Requires NumPy 2.0 or later; the overlaps are identical. ([#3332](https://github.com/roboflow/supervision/pull/3332))
 
 - **Video and utilities**: without OpenCV, video reading decodes several frames at once, as OpenCV does. Frames of intact files are identical; reading uses more memory, and the first frame can arrive later. ([#3330](https://github.com/roboflow/supervision/pull/3330))

@@ -1936,6 +1936,13 @@ def _try_compact_mask_iou(
     return compact_mask_iou_batch(compact_true, compact_detection, overlap_metric)
 
 
+def _as_dense_masks(masks: npt.NDArray[Any] | CompactMask) -> npt.NDArray[Any]:
+    """Treat masked pixels as background before dropping ndarray subclasses."""
+    if isinstance(masks, np.ma.MaskedArray):
+        masks = masks.filled(False)
+    return np.asarray(masks)
+
+
 def mask_iou_batch(
     masks_true: npt.NDArray[Any] | CompactMask,
     masks_detection: npt.NDArray[Any] | CompactMask,
@@ -1949,7 +1956,8 @@ def mask_iou_batch(
     :class:`~supervision.detection.shapes.compact_mask.CompactMask` objects. When both
     inputs are :class:`~supervision.detection.shapes.compact_mask.CompactMask`, the
     computation uses :func:`~supervision.detection.overlap.iou.compact_mask_iou_batch`
-    to avoid materialising full ``(N, H, W)`` arrays.
+    to avoid materialising full ``(N, H, W)`` arrays. Masked pixels in NumPy
+    masked arrays count as background.
 
     Args:
         masks_true: 3D `np.ndarray` representing ground-truth masks.
@@ -2006,11 +2014,10 @@ def mask_iou_batch(
     if isinstance(masks_true, CompactMask) and isinstance(masks_detection, CompactMask):
         return compact_mask_iou_batch(masks_true, masks_detection, overlap_metric)
 
-    # Read the same underlying pixels for ndarray subclasses in all kernels.
     # Preserve identity so self-overlap can reuse the encoding.
     symmetric = masks_true is masks_detection
-    masks_true = np.asarray(masks_true)
-    masks_detection = masks_true if symmetric else np.asarray(masks_detection)
+    masks_true = _as_dense_masks(masks_true)
+    masks_detection = masks_true if symmetric else _as_dense_masks(masks_detection)
 
     if masks_true.ndim != 3 or masks_detection.ndim != 3:
         raise ValueError(

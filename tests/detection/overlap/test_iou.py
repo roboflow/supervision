@@ -1073,16 +1073,32 @@ class TestMaskIouBatch:
         assert not calls
         np.testing.assert_array_equal(result, iou._mask_iou_batch_split(masks, other))
 
-    @pytest.mark.parametrize("memory_limit", [1, 5120])
-    def test_masked_array_pixels_match_dense_data(self, memory_limit: int) -> None:
-        """Tight crops and memory-limited overlap read the same underlying pixels."""
-        pixels = np.zeros((1, 512, 512), dtype=bool)
-        pixels[0, 12:17, 14:19] = True
-        masks = np.ma.array(pixels, mask=pixels)
+    @pytest.mark.parametrize("memory_limit", [0, 5120])
+    def test_masked_pixels_are_background(self, memory_limit: int) -> None:
+        """Crops and memory-limited overlap count only visible foreground."""
+        pixels = np.zeros((3, 512, 512), dtype=bool)
+        pixels[:, 12:16, 14:18] = True
+        hidden = np.zeros_like(pixels)
+        hidden[0] = True
+        hidden[1, 12:14] = True
+        masks = np.ma.array(pixels, mask=hidden)
 
         result = mask_iou_batch(masks, masks, memory_limit=memory_limit)
 
-        np.testing.assert_array_equal(result, [[1.0]])
+        np.testing.assert_array_equal(result, [[0, 0, 0], [0, 1, 0.5], [0, 0.5, 1]])
+        np.testing.assert_array_equal(pixels[:, 12:16, 14:18], True)
+
+    @pytest.mark.parametrize("masked_first", [False, True])
+    def test_masked_pixels_against_compact_masks(self, masked_first: bool) -> None:
+        """A masked array on either side contributes only its visible pixels."""
+        pixels = np.ones((1, 2, 2), dtype=bool)
+        compact = CompactMask.from_dense(pixels, mask_to_xyxy(pixels), (2, 2))
+        masked = np.ma.array(pixels, mask=[[[True, True], [False, False]]])
+        inputs = (masked, compact) if masked_first else (compact, masked)
+
+        result = mask_iou_batch(*inputs)
+
+        np.testing.assert_array_equal(result, [[0.5]])
 
     def test_chunking_matches_single_pass(self) -> None:
         """A tiny memory_limit forces chunking yet returns the same matrix."""
@@ -1508,6 +1524,26 @@ def _record_packed_calls(
     return calls
 
 
+@pytest.fixture
+def boxed_results(monkeypatch: pytest.MonkeyPatch) -> list[np.ndarray | None]:
+    """Capture real boxed results so a fallback cannot silently replace them."""
+    results: list[np.ndarray | None] = []
+    original = iou._try_boxed_mask_iou
+
+    def recording(
+        masks_true: np.ndarray,
+        masks_detection: np.ndarray,
+        overlap_metric: OverlapMetric,
+    ) -> np.ndarray | None:
+        """Record and return the actual boxed overlap matrix."""
+        result = original(masks_true, masks_detection, overlap_metric)
+        results.append(result)
+        return result
+
+    monkeypatch.setattr(iou, "_try_boxed_mask_iou", recording)
+    return results
+
+
 def _naive_overlap(
     masks_true: np.ndarray,
     masks_detection: np.ndarray,
@@ -1601,17 +1637,16 @@ class TestBoxedMaskOverlap:
         count: int,
         side: int,
         expected_calls: int,
-        monkeypatch: pytest.MonkeyPatch,
+        boxed_results: list[np.ndarray | None],
     ) -> None:
         """Small images keep the routes that skip the box search."""
         masks = np.zeros((count, side, side), dtype=bool)
         masks[:, 3:9, 4:8] = True
-        boxed = Mock(wraps=iou._try_boxed_mask_iou)
-        monkeypatch.setattr(iou, "_try_boxed_mask_iou", boxed)
 
         result = mask_iou_batch(masks, masks)
 
-        assert boxed.call_count == expected_calls
+        assert len(boxed_results) == expected_calls
+        assert all(result is boxed for boxed in boxed_results)
         np.testing.assert_array_equal(result, np.ones((count, count)))
 
     def test_many_large_masks_use_matrix_product(
@@ -1663,16 +1698,18 @@ class TestBitPackedMaskOverlap:
 
     @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
     @pytest.mark.parametrize(
-        ("count", "expected_calls"),
+        ("count", "expected_calls", "expected_boxed_calls"),
         [
-            pytest.param(3, [(3, 2)], id="small-batch-packed"),
-            pytest.param(33, [], id="large-batch-boxed"),
+            pytest.param(3, [(3, 2)], 0, id="small-batch-packed"),
+            pytest.param(33, [], 1, id="large-batch-boxed"),
         ],
     )
     def test_mid_resolution_dispatch(
         self,
         count: int,
         expected_calls: list[tuple[int, int]],
+        expected_boxed_calls: int,
+        boxed_results: list[np.ndarray | None],
         metric: OverlapMetric,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -1687,6 +1724,8 @@ class TestBitPackedMaskOverlap:
         result = mask_iou_batch(masks, other, metric)
 
         assert calls == expected_calls
+        assert len(boxed_results) == expected_boxed_calls
+        assert all(result is boxed for boxed in boxed_results)
         np.testing.assert_array_equal(
             result, iou._mask_iou_batch_split(masks, other, metric)
         )

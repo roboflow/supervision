@@ -13,6 +13,7 @@ from deprecate import deprecated, void
 from supervision.detection.overlap._fusion import _box_weighted_box_fusion
 from supervision.detection.overlap.iou import (
     OverlapMetric,
+    _as_dense_masks,
     _count_dtype,
     _count_pixels,
     _foreground_boxes,
@@ -928,6 +929,8 @@ def mask_non_max_merge(
 ) -> list[list[int]]:
     """Perform Non-Maximum Merging (NMM) on segmentation predictions.
 
+    Masked pixels in NumPy masked arrays count as background.
+
     Args:
         predictions: A 2D array of object detection predictions in
             the format of `(x_min, y_min, x_max, y_max, score)`
@@ -975,8 +978,7 @@ def mask_non_max_merge(
 
     _validate_iou_threshold(iou_threshold)
     if not isinstance(masks, CompactMask):
-        # A masked array's reductions skip the pixels it hides; read its data instead.
-        masks = np.asarray(masks)
+        masks = _as_dense_masks(masks)
 
     def group_within(global_indices: npt.NDArray[np.int_]) -> list[list[int]]:
         if isinstance(masks, CompactMask):

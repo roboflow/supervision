@@ -21,6 +21,7 @@ from supervision.image.ops import (
     _clip_xyxy_to_size,
     _color_for_canvas,
     _composite_bands_over_bgra,
+    _composite_masked_over_bgra,
     _composite_over_bgra,
     _keep_single_channel_axis,
     _match_overlay_to_scene_channels,
@@ -223,6 +224,31 @@ def test_blend_colors_inside_mask_writes_masked_pixels_through_scene_layout(
 
     assert np.array_equal(scene, expected_scene)
     assert np.array_equal(backing, expected_backing)
+
+
+@pytest.mark.parametrize("scene_alpha", [0, 6, 127, 130, 255])
+@pytest.mark.parametrize("opacity", [0.0, 0.1, 0.5, 0.75, 1.0])
+def test_sparse_bgra_matches_full_region_rounding(
+    scene_alpha: int, opacity: float
+) -> None:
+    """A lone covered pixel rounds like the full BGRA image at float64 opacity."""
+    scene = np.full((1, 16, 4), (30, 40, 1, scene_alpha), dtype=np.uint8)
+    overlay = np.full((1, 16, 3), (150, 100, 50), dtype=np.uint8)
+    mask = np.zeros((1, 16), dtype=bool)
+    mask[0, 0] = True
+    coverage = np.float64(opacity)
+    alpha = mask[..., None].astype(np.float32) * coverage
+    weight = (1 - alpha) * (scene[..., 3:].astype(np.float32) / 255.0)
+    combined = alpha + weight
+    colors = scene[..., :3].astype(np.float32)
+    np.divide(
+        alpha * overlay + weight * colors, combined, out=colors, where=combined > 0
+    )
+    expected = cv2.convertScaleAbs(np.dstack([colors, combined * 255.0]))
+
+    _composite_masked_over_bgra(scene, overlay, mask, coverage)
+
+    np.testing.assert_array_equal(scene, expected)
 
 
 def test_uint16_to_uint8_keeps_high_byte_across_full_range() -> None:

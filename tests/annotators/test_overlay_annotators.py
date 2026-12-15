@@ -14,6 +14,10 @@ from PIL import Image
 
 import supervision.annotators.core as annotators_core
 from supervision import _cv2 as cv2
+from supervision.annotators._masked_regions import (
+    blur_inside_mask,
+    pixelate_inside_mask,
+)
 from supervision.annotators.core import (
     BackgroundOverlayAnnotator,
     BlurAnnotator,
@@ -1261,6 +1265,25 @@ class TestMaskedBlurAndPixelate:
         )
         np.testing.assert_array_equal(result[~inside], scene[~inside])
 
+    def test_huge_blur_on_complement_uses_image_sized_buffers(self) -> None:
+        """A saturated window needs no padding proportional to its area."""
+        scene = np.random.default_rng(42).integers(
+            0, 256, (128, 192, 3), dtype=np.uint8
+        )
+        objects = Detections(xyxy=np.array([[30, 40, 100, 90]], dtype=np.float32))
+        background = objects.complement(resolution_wh=(192, 128))
+        clamped = BlurAnnotator(kernel_size=2 * max(scene.shape[:2]), use_mask=True)
+        expected = clamped.annotate(scene.copy(), background)
+        annotator = BlurAnnotator(kernel_size=10_000, use_mask=True)
+
+        result, peak = peak_traced_bytes(
+            lambda: annotator.annotate(scene.copy(), background)
+        )
+
+        np.testing.assert_array_equal(result, expected)
+        # The fallback holds float32 pixels plus float64 filter output during the cast.
+        assert peak < 20 * scene.nbytes
+
     @pytest.mark.parametrize(
         ("annotator", "scene", "region", "xyxy", "expected"),
         [
@@ -1343,22 +1366,78 @@ class TestMaskedBlurAndPixelate:
 
         assert result[0, :, 3].tolist() == [50, 100, 150]
 
-    @pytest.mark.parametrize("annotator", _blur_and_pixelate(5, 4))
-    def test_masked_array_hidden_values_do_not_leak(
+    @pytest.mark.parametrize("annotator", _MASKED_ANNOTATORS)
+    def test_adjacent_detections_share_one_mean(
         self, annotator: Callable[..., Any]
     ) -> None:
-        """A value hidden by a masked array and outside the region never contributes."""
+        """Adjacent single-pixel detections contribute to the same window or block."""
+        scene = np.array([[10, 30, 200]], dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 1, 1], [1, 0, 2, 1]], dtype=np.float32),
+            mask=np.array([[[True, False, False]], [[False, True, False]]]),
+        )
+
+        result = annotator().annotate(scene.copy(), detections)
+
+        np.testing.assert_array_equal(result, [[20, 20, 200]])
+
+    @pytest.mark.parametrize(
+        "effect",
+        [
+            pytest.param(blur_inside_mask, id="blur"),
+            pytest.param(pixelate_inside_mask, id="pixelate"),
+        ],
+    )
+    def test_hidden_region_entries_are_background(
+        self, effect: Callable[..., None]
+    ) -> None:
+        """A hidden true entry neither contributes to nor receives the mean."""
+        scene = np.array([[10, 100, 30]], dtype=np.uint8)
+        region = np.ma.array([[True, True, True]], mask=[[False, True, False]])
+
+        effect(scene, region, 5)
+
+        np.testing.assert_array_equal(scene, [[20, 100, 20]])
+
+    @pytest.mark.parametrize("annotator", _blur_and_pixelate(5, 4))
+    @pytest.mark.parametrize("include_hidden", [False, True])
+    def test_masked_array_hidden_values_do_not_leak(
+        self, annotator: Callable[..., Any], include_hidden: bool
+    ) -> None:
+        """Hidden scene values never contribute, even inside the detection."""
         scene = np.ma.masked_array(
             np.array([[10, 100, 30]], dtype=np.uint8), mask=[[False, True, False]]
         )
         detections = Detections(
             xyxy=np.array([[0, 0, 3, 1]], dtype=np.float32),
-            mask=np.array([[[True, False, True]]]),
+            mask=np.array([[[True, include_hidden, True]]]),
         )
 
         result = annotator(use_mask=True).annotate(scene, detections)
 
         assert np.asarray(result).tolist() == [[20, 100, 20]]
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(result), [[False, True, False]]
+        )
+
+    @pytest.mark.parametrize("annotator", _blur_and_pixelate(5, 4, use_mask=True))
+    def test_hidden_channels_are_excluded_individually(
+        self, annotator: Callable[..., Any]
+    ) -> None:
+        """Visible channels at a partly hidden pixel still enter their own means."""
+        pixels = np.array([[[10, 20, 30], [100, 40, 50]]], dtype=np.uint8)
+        hidden = np.array([[[False, False, False], [True, False, False]]])
+        scene = np.ma.array(pixels, mask=hidden.copy())
+        detections = Detections(
+            xyxy=np.array([[0, 0, 2, 1]]), mask=np.ones((1, 1, 2), dtype=bool)
+        )
+
+        result = annotator().annotate(scene, detections)
+
+        np.testing.assert_array_equal(
+            np.asarray(result), [[[10, 30, 40], [100, 30, 40]]]
+        )
+        np.testing.assert_array_equal(np.ma.getmaskarray(result), hidden)
 
     def test_overlapping_scene_pixels_are_rejected(self) -> None:
         """Pixels sharing memory would be rewritten through one another."""
@@ -1471,19 +1550,28 @@ class TestAnnotatorsOnComplement:
 
         np.testing.assert_array_equal(result, expected)
 
-    @pytest.mark.parametrize("annotator_class", [HaloAnnotator, PolygonAnnotator])
+    @pytest.mark.parametrize(
+        ("annotator_class", "painted_pixel"),
+        [
+            pytest.param(partial(HaloAnnotator, kernel_size=5), (5, 10), id="halo"),
+            pytest.param(PolygonAnnotator, (0, 0), id="polygon"),
+        ],
+    )
     def test_other_mask_annotators_accept_complement(
-        self, annotator_class: type[HaloAnnotator] | type[PolygonAnnotator]
+        self,
+        annotator_class: Callable[[], HaloAnnotator | PolygonAnnotator],
+        painted_pixel: tuple[int, int],
     ) -> None:
-        """Default color lookup works on the complement, which has a class."""
+        """Drawing the complement leaves the object beyond the stroke or halo intact."""
         scene = np.zeros((40, 60, 3), dtype=np.uint8)
         detections = _create_detections(xyxy=[[5, 5, 25, 30]], class_id=[1])
 
         result = annotator_class().annotate(
-            scene, detections.complement(resolution_wh=(60, 40))
+            scene.copy(), detections.complement(resolution_wh=(60, 40))
         )
 
-        assert result.shape == (40, 60, 3)
+        np.testing.assert_array_equal(result[8:27, 8:22], scene[8:27, 8:22])
+        assert result[painted_pixel].any()
 
 
 class TestBackgroundOverlayAnnotator:

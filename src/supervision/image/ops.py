@@ -148,9 +148,10 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
     """Tell whether compositing only masked pixels gives the whole-scene result.
 
     That holds for a plain array whose pixels do not share memory, at a built-in
-    or NumPy scalar opacity in `[0, 1]`. Zero alpha then leaves unmasked pixels
-    unchanged, while a subclass, an opacity that overflows or is NaN, or pixels
-    written twice through overlapping strides can change them.
+    or NumPy scalar opacity in `[0, 1]` that keeps alpha in float32. Zero alpha
+    then leaves unmasked pixels unchanged, while a subclass, an opacity that
+    overflows or is NaN, or pixels written twice through overlapping strides can
+    change them.
 
     Args:
         scene: BGRA scene of shape `(H, W, 4)`.
@@ -185,6 +186,9 @@ def _composites_pixel_by_pixel(scene: npt.NDArray[np.uint8], opacity: Any) -> bo
     ):
         return False
     if not 0 <= opacity <= 1:
+        return False
+    # OpenCV can round float64 ties differently for one pixel and a full row.
+    if np.result_type(np.float32, opacity) != np.float32:
         return False
     rows, cols, channels = (abs(stride) for stride in scene.strides)
     height, width = scene.shape[:2]
@@ -383,9 +387,8 @@ def _blend_colors_inside_mask(
 
     `colors` has the scene's `(H, W, 3)` shape. The blend is `addWeighted`, as in the
     other annotators. Blending the whole image and copying it through the mask is
-    several times faster than gathering and scattering the masked pixels. A scene or
-    mask that is an array subclass, such as a masked array, always goes through
-    `np.copyto`, so the pixels and mask entries it hides are left as they were.
+    several times faster than gathering and scattering the masked pixels. Hidden
+    mask entries and hidden scene channels are left as they were.
 
     Args:
         scene: 3-channel `uint8` image, changed in place.
@@ -405,6 +408,7 @@ def _blend_colors_inside_mask(
 
         ```
     """
+    where = np.ma.filled(where, False)
     if opacity <= 0 or not where.any():
         return
     painted: npt.NDArray[np.uint8]
@@ -412,14 +416,15 @@ def _blend_colors_inside_mask(
         painted = colors
     else:
         painted = cv2.addWeighted(colors, opacity, scene, 1 - opacity, 0)
-    # Plain arrays only: assigning through `[...]` would write hidden pixels and clear
-    # the mask of a masked array, which `np.copyto` respects.
+    # A full assignment would clear the mask on a masked scene.
     if type(scene) is np.ndarray and type(where) is np.ndarray and where.all():
         scene[...] = painted
         return
     # `np.copyto` runs faster with a mask spelled out per channel than with a
     # broadcast `(H, W, 1)` one, so the mask is repeated over the channels.
     channel_mask = np.repeat(where[..., np.newaxis], scene.shape[2], axis=2)
+    if isinstance(scene, np.ma.MaskedArray):
+        channel_mask &= ~np.ma.getmaskarray(scene)
     np.copyto(scene, painted, where=channel_mask)
 
 

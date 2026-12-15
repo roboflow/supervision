@@ -115,24 +115,33 @@ class TestLabelMapAnnotator:
         assert result is scene
         assert scene.any()
 
-    def test_leaves_pixels_of_masked_label_entries_unpainted(self) -> None:
-        """A label hidden by a masked array stays unpainted, even at full opacity."""
-        label_map = np.ma.array([[0, -1]], mask=[[False, True]])
-        annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=1.0, background_id=None)
+    @pytest.mark.parametrize("opacity", [0.5, 1.0])
+    def test_leaves_pixels_of_masked_label_entries_unpainted(
+        self, opacity: float
+    ) -> None:
+        """Only the visible copy of the same nonnegative label is painted."""
+        label_map = np.ma.array([[0, 0]], mask=[[False, True]])
+        annotator = sv.LabelMapAnnotator(
+            color=PALETTE, opacity=opacity, background_id=None
+        )
 
         result = annotator.annotate(make_scene(1, 2), label_map)
 
         assert result[0, 0].any()
         assert not result[0, 1].any()
 
-    def test_keeps_mask_of_masked_array_scene(self) -> None:
-        """Painting into a masked-array scene leaves which pixels it hides unchanged."""
-        scene = np.ma.array(make_scene(1, 1), mask=True)
-        annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=1.0)
+    @pytest.mark.parametrize("opacity", [0.5, 1.0])
+    def test_keeps_mask_of_masked_array_scene(self, opacity: float) -> None:
+        """Painting preserves both hidden channels and their underlying values."""
+        hidden = np.array([[[False, True, False], [False, False, False]]])
+        scene = np.ma.array(make_scene(1, 2), mask=hidden.copy())
+        annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=opacity)
 
-        result = annotator.annotate(scene, np.array([[1]]))
+        result = annotator.annotate(scene, np.array([[1, 1]]))
 
-        assert np.ma.getmaskarray(result).all()
+        np.testing.assert_array_equal(np.ma.getmaskarray(result), hidden)
+        assert np.asarray(result)[0, 0, 1] == 0
+        assert result[0, 1, 1] > 0
 
     def test_leaves_label_map_unchanged(self) -> None:
         """Annotating reads the label map and never writes to it."""
