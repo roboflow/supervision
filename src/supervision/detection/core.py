@@ -2639,7 +2639,9 @@ class Detections:
         only the fields that every nonempty input has and drops the others: if some
         input has no mask, `tracker_id`, `class_id` or `confidence`, that field is
         dropped from all of them. Only `data` keys present in every nonempty input
-        are kept. Compatible list and array values are combined as arrays; ragged
+        are kept. When every input is empty, the same rules apply to all inputs and
+        the result is empty, with the first input's dtypes, mask shape and layout.
+        Compatible list and array values are combined as arrays; ragged
         lists remain lists. Oriented corners use the first nonempty input's layout.
         When dense and
         compact masks are mixed, the output uses compact masks without discarding
@@ -2715,26 +2717,27 @@ class Detections:
         sources = np.repeat(np.arange(len(detections)), lengths)
 
         nonempty = [item for item in detections if len(item)]
-        keep_mask = all(item.mask is not None for item in nonempty)
-        keep_confidence = all(d.confidence is not None for d in nonempty)
-        keep_class_id = all(d.class_id is not None for d in nonempty)
-        keep_tracker_id = all(d.tracker_id is not None for d in nonempty)
-        shared_keys: set[str] = set()
-        if nonempty:
-            shared_keys = set.intersection(*(set(d.data) for d in nonempty))
+        # With no rows anywhere, the empty inputs themselves set the shared schema.
+        contributors = nonempty or list(detections)
+        keep_mask = all(item.mask is not None for item in contributors)
+        keep_confidence = all(d.confidence is not None for d in contributors)
+        keep_class_id = all(d.class_id is not None for d in contributors)
+        keep_tracker_id = all(d.tracker_id is not None for d in contributors)
+        shared_keys = set.intersection(*(set(d.data) for d in contributors))
         array_keys = {
             key
             for key in shared_keys
-            if any(isinstance(d.data[key], np.ndarray) for d in nonempty)
+            if any(isinstance(d.data[key], np.ndarray) for d in contributors)
         }
         oriented_shape = None
-        if ORIENTED_BOX_COORDINATES in shared_keys:
+        # Empty corners may have any shape, so only rows give a layout to follow.
+        if nonempty and ORIENTED_BOX_COORDINATES in shared_keys:
             oriented_shape = np.asarray(
                 nonempty[0].data[ORIENTED_BOX_COORDINATES]
             ).shape[1:]
-        metadata, _ = merge_metadata_lenient([d.metadata for d in nonempty])
+        metadata, _ = merge_metadata_lenient([d.metadata for d in contributors])
         aligned = []
-        for item in nonempty:
+        for item in contributors:
             aligned_detections = copy(item)
             if not keep_mask:
                 aligned_detections.mask = None
@@ -2769,9 +2772,10 @@ class Detections:
             options["can_seed"] = can_seed
         if return_groups:
             options["return_groups"] = True
-        result: Detections | tuple[Detections, list[list[int]]] = cls.merge(
-            aligned
-        ).with_fusion(
+        # `merge` ignores empty inputs and would drop their fields; with no rows,
+        # the first aligned input already is the empty result.
+        merged = cls.merge(aligned) if nonempty else aligned[0]
+        result: Detections | tuple[Detections, list[list[int]]] = merged.with_fusion(
             threshold,
             class_agnostic,
             overlap_metric,

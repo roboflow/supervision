@@ -1170,6 +1170,18 @@ def _fusion_detections(
     return Detections(**fields)  # type: ignore[arg-type]
 
 
+def _typed_empty(kind: str) -> Detections:
+    """Empty detections of one geometry that carry every optional field."""
+    detections = _fusion_detections(
+        kind, [(0, 0, 10, 10)], [0.9], tracker_id=np.array([1])
+    )
+    detections.data["class_name"] = np.array(["a"])
+    detections.metadata = {"source": "a"}
+    empty = detections[:0]
+    assert isinstance(empty, Detections)
+    return empty
+
+
 _GEOMETRIES = [
     pytest.param("box", id="box"),
     pytest.param("oriented", id="oriented"),
@@ -1754,11 +1766,36 @@ class TestDetectionsFuse:
         assert a.metadata == {"image": "scene", "model": "a", "extra": 1}
         assert b.metadata == {"image": "scene", "model": "b"}
 
-    def test_all_empty_inputs_give_empty_detections(self) -> None:
-        """Nothing to fuse is empty, after the arguments were validated."""
-        result = Detections.fuse(Detections.empty(), Detections.empty())
+    @pytest.mark.parametrize("kind", ["plain", "box", "oriented", "mask"])
+    def test_all_empty_inputs_keep_their_shared_schema(self, kind: str) -> None:
+        """Nothing to fuse is empty, but keeps the fields every input has."""
+        empty = Detections.empty() if kind == "plain" else _typed_empty(kind)
+
+        result = Detections.fuse(empty, empty)
 
         assert len(result) == 0
+        _assert_same_detections(result, empty)
+        assert (result.tracker_id is None) == (empty.tracker_id is None)
+        assert result.metadata == empty.metadata
+
+    def test_all_empty_inputs_drop_fields_one_input_lacks(self) -> None:
+        """A key or field missing from one empty input is missing from the result."""
+        typed = _typed_empty("box")
+
+        result = Detections.fuse(typed, Detections.empty())
+
+        assert result.data == {}
+        assert result.tracker_id is None
+        assert result.metadata == {}
+
+    def test_all_empty_inputs_accept_flat_empty_corners(self) -> None:
+        """Empty corners of shape `(0,)` need no reshape and raise no error."""
+        empty = _typed_empty("box")
+        empty.data[ORIENTED_BOX_COORDINATES] = np.empty(0, dtype=np.float32)
+
+        result = Detections.fuse(empty, empty)
+
+        assert np.shape(result.data[ORIENTED_BOX_COORDINATES]) == (0,)
 
     @pytest.mark.parametrize(
         ("inputs", "match"),
