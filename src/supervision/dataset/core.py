@@ -15,6 +15,7 @@ import numpy as np
 import numpy.typing as npt
 from deprecate import deprecated, void
 from tqdm.auto import tqdm
+from yaml import YAMLError
 
 from supervision import _cv2 as cv2
 from supervision.classification.core import Classifications
@@ -270,7 +271,7 @@ def _yolo_source_mapping(
 def _prepare_yolo_export(
     dataset: DetectionDataset | KeyPointsDataset,
 ) -> DetectionDataset | KeyPointsDataset:
-    """Prepare annotation-only export against the original YOLO class mapping."""
+    """Prepare a partial export against the original YOLO class mapping."""
     if dataset._yolo_mapping_ambiguous:
         raise ValueError("Merged YOLO mappings differ; export a new data.yaml.")
     mapping = dataset._yolo_source_mapping
@@ -282,9 +283,17 @@ def _prepare_yolo_export(
     if tuple(dataset.classes) != names:
         raise ValueError("YOLO classes changed; export a new data.yaml.")
     for source_path in dataset._yolo_source_paths:
-        if not Path(source_path).exists():
+        try:
+            source_data = _read_data_yaml(source_path)
+        except FileNotFoundError:
+            # A removed source leaves the mapping captured at load time authoritative.
             continue
-        source_data = _read_data_yaml(source_path)
+        except (OSError, YAMLError, UnicodeError, LookupError, AttributeError) as error:
+            # PyYAML can raise lookup or attribute errors for invalid tagged scalars.
+            raise ValueError(
+                f"Cannot read source YOLO class mapping from '{source_path}'. "
+                "Export annotations and a new data.yaml together."
+            ) from error
         current_names = _extract_class_names_from_data(source_data, source_path)
         current_ids = _extract_class_ids_from_data(source_data)
         # Compare id-to-name pairs, since a merged mapping follows merged class order.
@@ -340,7 +349,7 @@ def _inherit_yolo_mapping(
     merged: DetectionDataset | KeyPointsDataset,
     datasets: Sequence[DetectionDataset] | Sequence[KeyPointsDataset],
 ) -> None:
-    """Preserve compatible source mappings or require a fresh YAML after merging.
+    """Keep shared source IDs and flag incompatible sparse mappings after merging.
 
     Compatibility compares id-to-name pairs, never the ``data.yaml`` path or the class-
     list order, so equal mappings stay reusable after merge sorts the classes.
@@ -1146,8 +1155,9 @@ class DetectionDataset(BaseDataset):
                 If not provided, the file will not be saved. For a dataset loaded
                 from YOLO, writing only annotations or only YAML preserves sparse
                 source IDs. A merge also preserves shared IDs when class names
-                are unique. Writing both normalizes IDs. If names changed, repeat
-                in the source, or mappings differ, export both files together.
+                are unique. Incompatible consecutive mappings use the merged
+                class order. Write both files to normalize IDs and keep them
+                aligned when names or mappings differ.
             min_image_area_percentage: Minimum area of each mask contour, relative
                 to the mask's height times width. This limit is skipped when the
                 mask yields just one valid contour.
@@ -1189,8 +1199,11 @@ class DetectionDataset(BaseDataset):
             ValueError: If two image paths share the same annotation
                 file name (when annotations_directory_path is set),
                 which would cause one output file to overwrite another.
-            ValueError: If source class mapping cannot be safely reused
-                without a new YAML.
+            ValueError: If a partial export has incompatible sparse mappings
+                or cannot validate remapped IDs. Validation checks the class
+                mapping in each existing source YAML and fails if the mapping
+                changed or the file is unreadable. Missing files use the saved
+                mapping.
         """
         export_dataset = self
         if (data_yaml_path is None) != (annotations_directory_path is None):
@@ -2249,8 +2262,9 @@ class KeyPointsDataset(BaseDataset):
             data_yaml_path: Path for the data.yaml file; skipped when ``None``.
                 Annotation-only and YAML-only exports retain sparse source IDs.
                 A merge also preserves shared IDs when class names are unique.
-                Writing both normalizes IDs. If names changed, repeat in the
-                source, or mappings differ, export both files together.
+                Incompatible consecutive mappings use the merged class order.
+                Write both files to normalize IDs and keep them aligned when
+                names or mappings differ.
             show_progress: If ``True``, display a progress bar while saving.
 
         Raises:
@@ -2272,8 +2286,11 @@ class KeyPointsDataset(BaseDataset):
                 non-empty annotation carries non-finite box coordinates or visibility.
             ValueError: Before any file is written, if labels are requested and a
                 non-empty annotation carries a negative visibility value.
-            ValueError: If a partial export cannot reuse the source class mapping,
-                for example because it changed after a merge reordered classes.
+            ValueError: If a partial export has incompatible sparse mappings
+                or cannot validate remapped IDs. Validation checks the class
+                mapping in each existing source YAML and fails if the mapping
+                changed or the file is unreadable. Missing files use the saved
+                mapping.
 
         Examples:
             ```pycon
