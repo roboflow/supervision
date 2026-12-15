@@ -1477,20 +1477,30 @@ class ColorAnnotator(BaseAnnotator):
                 cv2.rectangle(coverage, (x1, y1), (x2, y2), 1, -1)
             if not coverage.any():
                 return scene
-            # The same float steps as `_composite_coverage_over_bgra` takes for a
-            # coverage of 255, so the results match it bit for bit.
-            alpha = np.full((1, 1, 1), 255, dtype=np.float32) * (self.opacity / 255.0)
+            # Use bands only when leaving uncovered pixels untouched is safe.
             if (
-                scene.dtype != np.uint8
-                or alpha.dtype != np.float32
-                or not _composites_pixel_by_pixel(scene, self.opacity)
+                # Other dtypes can change when converted through uint8.
+                scene.dtype == np.uint8
+                # Exclude shared pixels, array subclasses and unsafe opacities.
+                and _composites_pixel_by_pixel(scene, self.opacity)
             ):
-                coverage *= 255
-                return _composite_coverage_over_bgra(
-                    scene, box_colors, coverage, self.opacity
+                # Match the rounding of 255 times the coverage scale.
+                alpha = np.full((1, 1, 1), 255, dtype=np.float32) * (
+                    self.opacity / 255.0
                 )
-            _composite_bands_over_bgra(scene, box_colors, coverage.view(bool), alpha)
-            return scene
+                # Higher precision can round a lone pixel differently in a band.
+                if alpha.dtype == np.float32:
+                    _composite_bands_over_bgra(
+                        scene=scene,
+                        overlay=box_colors,
+                        mask=coverage.view(bool),
+                        alpha=alpha,
+                    )
+                    return scene
+            coverage *= 255
+            return _composite_coverage_over_bgra(
+                scene=scene, colors=box_colors, coverage=coverage, opacity=self.opacity
+            )
 
         resolved = list(
             _iter_resolved_colors(
