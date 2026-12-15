@@ -4447,11 +4447,22 @@ class Detections:
             output_dtype: Floating dtype of the result's `xyxy`.
         """
         input_corners = np.asarray(self.data[ORIENTED_BOX_COORDINATES])
-        envelope = np.concatenate(
+        wide_envelope = np.concatenate(
             [fused_corners.min(axis=1), fused_corners.max(axis=1)], axis=1
-        ).astype(output_dtype)
+        )
+        with np.errstate(over="ignore"):
+            envelope = wide_envelope.astype(output_dtype)
         unfused = np.bincount(labels[labels >= 0], minlength=len(fused_corners)) == 1
         envelope[unfused] = self.xyxy[winner_rows[unfused]]
+        # A finite envelope overflowing the output dtype would be an invalid `xyxy`.
+        overflowed = np.isfinite(wide_envelope).all(axis=1) & ~np.isfinite(
+            envelope
+        ).all(axis=1)
+        if overflowed.any():
+            raise ValueError(
+                f"The envelope of a fused oriented box does not fit in "
+                f"{np.dtype(output_dtype)}. Pass `xyxy` as float64."
+            )
         result.xyxy = envelope
         if input_corners.ndim == 2:
             fused_corners = fused_corners.reshape(len(fused_corners), 8)

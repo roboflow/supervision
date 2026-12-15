@@ -340,6 +340,26 @@ class TestWithFusion:
         assert fused.confidence is not None
         assert fused.confidence.dtype == expected_dtype
 
+    def test_oriented_envelope_beyond_float32_raises(self) -> None:
+        """A fused oriented envelope that float32 cannot hold raises, not `inf`."""
+        scale = 2.0**123
+        diamond = np.array([(0, -1), (1, 0), (0, 1), (-1, 0)], dtype=np.float64)
+        square = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)], dtype=np.float64)
+        corners = (np.stack([diamond, square]) + np.array([30.75, 0])) * scale
+        xyxy = np.concatenate([corners.min(axis=1), corners.max(axis=1)], axis=1)
+        detections = Detections(
+            xyxy=xyxy.astype(np.float32),
+            confidence=np.ones(2, dtype=np.float32),
+            class_id=np.zeros(2, dtype=int),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        with pytest.raises(ValueError, match="does not fit in float32"):
+            detections.with_fusion(0.25)
+
+        detections.xyxy = detections.xyxy.astype(np.float64)
+        assert np.isfinite(detections.with_fusion(0.25).xyxy).all()
+
     def test_integer_boxes_become_floating_point(self) -> None:
         """Fused coordinates are averages, so integer input widens to float."""
         detections = _pair(xyxy=np.array([[0, 0, 10, 10], [1, 1, 11, 11]]))
