@@ -396,9 +396,9 @@ class OverlapStrategy:
         """Run Weighted Box Fusion clustering and return the fused rows.
 
         The fused scores, and the fused boxes of an axis-aligned fusion, use the
-        dtype that stacking `xyxy`, `confidence` and, unless `class_agnostic`,
-        `class_id` into one predictions array would give, widened to at least
-        float32. An oriented fusion returns its fused corners as float64.
+        dtype that stacking `xyxy` and `confidence` into one array would give,
+        widened to at least float32; the class ids do not take part. An oriented
+        fusion returns its fused corners as float64.
 
         Args:
             detections: Detections with `confidence` set.
@@ -424,15 +424,14 @@ class OverlapStrategy:
         overlap_metric = OverlapMetric.from_value(overlap_metric)
         build_operands = self.fusion_operands or self.operands
         operands = build_operands(detections, class_agnostic, "Fusion")
-        dtypes = [detections.xyxy.dtype, operands["scores"].dtype]
-        if operands["categories"] is not None:
-            dtypes.append(operands["categories"].dtype)
         fused = self.fusion_kernel(
             **operands,
             iou_threshold=iou_threshold,
             overlap_metric=overlap_metric,
             num_models=num_models,
-            output_dtype=np.result_type(*dtypes, np.float32),
+            output_dtype=np.result_type(
+                detections.xyxy.dtype, operands["scores"].dtype, np.float32
+            ),
             sources=sources,
             box_weights=FusionBoxWeights.from_value(box_weights).value,
             source_weights=source_weights,

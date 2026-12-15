@@ -314,17 +314,23 @@ class TestWithFusion:
                 True, np.array([0, 0]), np.float32, id="agnostic-float32-stays-float32"
             ),
             pytest.param(
-                False, np.array([0, 0]), np.float64, id="class-aware-int-class-id"
+                False, np.array([0, 0]), np.float32, id="class-aware-int64-class-id"
+            ),
+            pytest.param(
+                False,
+                np.array([0, 0], dtype=np.int16),
+                np.float32,
+                id="class-aware-int16-class-id",
             ),
         ],
     )
-    def test_output_dtype_follows_stacked_predictions(
+    def test_output_dtype_ignores_class_id(
         self,
         class_agnostic: bool,
         class_id: np.ndarray,
         expected_dtype: type[np.floating],
     ) -> None:
-        """`xyxy` and `confidence` use the dtype stacking the inputs would give."""
+        """`xyxy` and `confidence` keep their float32 dtype whatever `class_id` is."""
         detections = _pair(
             xyxy=np.array([[0, 0, 10, 10], [1, 1, 11, 11]], dtype=np.float32),
             confidence=np.array([0.9, 0.8], dtype=np.float32),
@@ -336,6 +342,26 @@ class TestWithFusion:
         assert fused.xyxy.dtype == expected_dtype
         assert fused.confidence is not None
         assert fused.confidence.dtype == expected_dtype
+
+    def test_oriented_envelope_beyond_float32_raises(self) -> None:
+        """A fused oriented envelope that float32 cannot hold raises, not `inf`."""
+        scale = 2.0**123
+        diamond = np.array([(0, -1), (1, 0), (0, 1), (-1, 0)], dtype=np.float64)
+        square = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)], dtype=np.float64)
+        corners = (np.stack([diamond, square]) + np.array([30.75, 0])) * scale
+        xyxy = np.concatenate([corners.min(axis=1), corners.max(axis=1)], axis=1)
+        detections = Detections(
+            xyxy=xyxy.astype(np.float32),
+            confidence=np.ones(2, dtype=np.float32),
+            class_id=np.zeros(2, dtype=int),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        with pytest.raises(ValueError, match="does not fit in float32"):
+            detections.with_fusion(0.25)
+
+        detections.xyxy = detections.xyxy.astype(np.float64)
+        assert np.isfinite(detections.with_fusion(0.25).xyxy).all()
 
     def test_integer_boxes_become_floating_point(self) -> None:
         """Fused coordinates are averages, so integer input widens to float."""

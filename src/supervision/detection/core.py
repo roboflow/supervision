@@ -4024,10 +4024,9 @@ class Detections:
 
         Fusion evaluates coordinates and scores as float64, and counts mask
         votes exactly for those scores. The fused `xyxy` and `confidence` use the dtype
-        that stacking `xyxy`, `confidence` and, unless `class_agnostic=True`,
-        `class_id` into one array would give, widened to at least float32; a
-        float32 input with `class_agnostic=True` therefore stays float32 and
-        integer boxes become floating point.
+        that stacking `xyxy` and `confidence` into one array would give, widened to
+        at least float32, whatever the dtype of `class_id`; a float32 input
+        therefore stays float32 and integer boxes become floating point.
         Axis-aligned boxes whose areas or pairwise area sums overflow `float64`
         are unsupported for box fusion and can produce unreliable overlap scores.
 
@@ -4116,6 +4115,9 @@ class Detections:
             ValueError: If `class_id` is None and `class_agnostic` is False.
             ValueError: If boxes have unordered or nonfinite coordinates, scores
                 are negative or nonfinite, or class-aware IDs are nonfinite.
+            ValueError: If the envelope of a fused oriented box is finite but
+                overflows the output dtype, for example `float32`; pass `xyxy` as
+                `float64`.
             ValueError: If `threshold` is not within the closed range from 0 to 1.
             ValueError: If `num_models` is not `None` and not a positive integer.
             ValueError: If `overlap_on` or `box_weights` is not a valid value, or
@@ -4594,11 +4596,26 @@ class Detections:
             output_dtype: Floating dtype of the result's `xyxy`.
         """
         input_corners = np.asarray(self.data[ORIENTED_BOX_COORDINATES])
-        envelope = np.concatenate(
+        wide_envelope = np.concatenate(
             [fused_corners.min(axis=1), fused_corners.max(axis=1)], axis=1
-        ).astype(output_dtype)
+        )
+        with np.errstate(over="ignore"):
+            envelope = wide_envelope.astype(output_dtype)
         unfused = np.bincount(labels[labels >= 0], minlength=len(fused_corners)) == 1
         envelope[unfused] = self.xyxy[winner_rows[unfused]]
+        # Marks clusters whose finite envelope overflowed the output dtype, which
+        # would leave an invalid `xyxy`.
+        overflowed = (
+            # The envelope was finite before the cast.
+            np.isfinite(wide_envelope).all(axis=1)
+            # The cast to the output dtype made it infinite.
+            & ~np.isfinite(envelope).all(axis=1)
+        )
+        if overflowed.any():
+            raise ValueError(
+                f"The envelope of a fused oriented box does not fit in "
+                f"{np.dtype(output_dtype)}. Pass `xyxy` as float64."
+            )
         result.xyxy = envelope
         if input_corners.ndim == 2:
             fused_corners = fused_corners.reshape(len(fused_corners), 8)
