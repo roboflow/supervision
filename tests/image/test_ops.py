@@ -1562,16 +1562,38 @@ class TestCompositeBandsOverBgra:
         # Coordinates would take 16 bytes per pixel.
         assert peaks[1] < peaks[0] + 8 * mask.size
 
-    def test_float64_alpha_rounds_like_the_whole_scene(self) -> None:
-        """OpenCV rounds a lone pixel's float64 ties unlike those in larger arrays."""
+    @pytest.mark.parametrize("coverage", [0.002, 0.6], ids=["sparse", "dense"])
+    def test_float64_alpha_composites_all_pixels_as_one_image(
+        self, coverage: float
+    ) -> None:
+        """At float64 every masked pixel is composited in one array, as on develop.
+
+        OpenCV on x86-64 rounds float64 ties differently in arrays of other sizes.
+        """
+        rng = np.random.default_rng(0)
         scene = np.full((70, 20, 4), (30, 40, 1, 6), dtype=np.uint8)
-        overlay = np.zeros((70, 20, 3), dtype=np.uint8)
-        mask = np.zeros((70, 20), dtype=bool)
+        overlay = rng.integers(0, 256, (70, 20, 3), dtype=np.uint8)
+        mask = rng.random((70, 20)) < coverage
         mask[[2, 60], [3, 15]] = True
         alpha = np.full((1, 1, 1), 0.5, dtype=np.float64)
+        rows, cols = np.nonzero(mask)
         expected = scene.copy()
-        expected[mask] = _composite_over_bgra(scene, overlay, alpha)[mask]
+        expected[rows, cols] = _composite_over_bgra(
+            scene[rows, cols][:, None], overlay[rows, cols][:, None], alpha
+        )[:, 0]
+        shapes = []
 
-        _composite_bands_over_bgra(scene, overlay, mask, alpha)
+        def record(
+            scene: npt.NDArray[np.uint8],
+            overlay: npt.NDArray[np.uint8],
+            alpha: npt.NDArray[np.floating[Any]],
+        ) -> npt.NDArray[np.uint8]:
+            shapes.append(scene.shape)
+            return _composite_over_bgra(scene, overlay, alpha)
 
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("supervision.image.ops._composite_over_bgra", record)
+            _composite_bands_over_bgra(scene, overlay, mask, alpha)
+
+        assert shapes == [(rows.size, 1, 4)]
         np.testing.assert_array_equal(scene, expected)
