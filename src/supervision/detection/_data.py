@@ -168,8 +168,8 @@ def metadata_values_equal(value_a: Any, value_b: Any) -> bool:
     """Check whether two metadata values can merge into one.
 
     Any value type may be passed. For non-array operands, comparisons that raise
-    `ValueError`, `RuntimeError` or `TypeError` resolve to `False`. Other
-    exceptions propagate.
+    `ValueError`, `RuntimeError` or `TypeError` resolve to `False`; so do array
+    comparisons that raise `ValueError` or `TypeError`. Other exceptions propagate.
 
     Args:
         value_a, value_b: The metadata values to compare.
@@ -184,9 +184,13 @@ def metadata_values_equal(value_a: Any, value_b: Any) -> bool:
         both_floating = np.issubdtype(value_a.dtype, np.floating) and np.issubdtype(
             value_b.dtype, np.floating
         )
-        if both_floating:
-            return bool(np.array_equal(value_a, value_b, equal_nan=True))
-        return bool(np.array_equal(value_a, value_b))
+        try:
+            if both_floating:
+                return bool(np.array_equal(value_a, value_b, equal_nan=True))
+            return bool(np.array_equal(value_a, value_b))
+        except (ValueError, TypeError):
+            # Object arrays holding arrays compare to an ambiguous truth value.
+            return False
     if isinstance(value_a, np.ndarray) or isinstance(value_b, np.ndarray):
         return False
     try:

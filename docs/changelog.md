@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: `sv.Detections.fuse` keeps the fields that every input has when all inputs are empty. Before, fusing only empty inputs returned a result without `data`, `metadata`, `mask` and `tracker_id`, as `sv.Detections.empty()` does; now the empty result keeps them, with the first input's dtypes and mask shape. Fusion of inputs with rows is unchanged. ([#3316](https://github.com/roboflow/supervision/pull/3316))
+- **Detections**: `sv.Detections.fuse` keeps the fields that every input has when all inputs are empty. Before, fusing only empty inputs returned a result without `data`, `metadata`, `mask` and `tracker_id`, as `sv.Detections.empty()` does; now the empty result keeps them, with the first input's dtypes and mask shape. A plain `sv.Detections.empty()` among the inputs has none of these fields, so the result then has none either. Metadata values that cannot be compared, such as object arrays holding arrays, now count as conflicting instead of raising `ValueError`, so `merge` reports a conflict and `fuse` drops that key. Fusion of inputs with rows is unchanged. ([#3316](https://github.com/roboflow/supervision/pull/3316))
 
 - **Annotators**: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. ([#3289](https://github.com/roboflow/supervision/pull/3289))
 

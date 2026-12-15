@@ -1862,6 +1862,17 @@ class TestDetectionsFuse:
         assert result.tracker_id is None
         assert result.metadata == {}
 
+    def test_uncomparable_metadata_is_dropped_not_raised(self) -> None:
+        """Object-array metadata that cannot be compared drops its key in `fuse`."""
+        first = Detections.empty()
+        first.metadata = {"calib": np.array([1, np.array([1, 2, 3])], dtype=object)}
+        second = Detections.empty()
+        second.metadata = {"calib": np.array([1, np.array([1, 2, 3])], dtype=object)}
+
+        result = Detections.fuse(first, second)
+
+        assert result.metadata == {}
+
     def test_all_empty_inputs_accept_flat_empty_corners(self) -> None:
         """Empty corners of shape `(0,)` need no reshape and raise no error."""
         empty = _typed_empty("box")
