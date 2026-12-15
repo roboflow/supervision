@@ -243,7 +243,11 @@ class TestBgraLabelText:
             "label", (30, 40), Color.RED, image, (0, 0), ((30, 70), (25, 40), 10)
         )
 
-        assert (image[25:41, 30:70] == (0, 0, 255, 255)).all(axis=-1).any()
+        text = image[25:41, 30:70]
+        drawn = text[..., 3] > 0
+        # Anti-aliased glyphs reach full opacity on OpenCV 5 but not on 4.x.
+        assert drawn.sum() > 50
+        assert (text[drawn][:, :3] == (0, 0, 255)).all()
 
     @pytest.mark.parametrize(
         ("text", "scale"),
