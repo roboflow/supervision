@@ -1,7 +1,7 @@
 import importlib
 import numbers
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from fractions import Fraction
 from functools import lru_cache, partial
 from math import sqrt
@@ -53,6 +53,7 @@ from supervision.draw.primitives import (
     _draw_antialiased,
     _draw_shapes,
     _Shape,
+    _touched_region,
     draw_polygon,
     draw_rounded_rectangle,
     draw_text,
@@ -801,6 +802,7 @@ def _halo_regions(
             merged = False
             kept = []
             for (hx1, hy1, hx2, hy2), hit_members in regions:
+                # Overlap on both axes; half-open boxes that only touch stay separate.
                 if x1 < hx2 and hx1 < x2 and y1 < hy2 and hy1 < y2:
                     x1, y1 = min(x1, hx1), min(y1, hy1)
                     x2, y2 = max(x2, hx2), max(y2, hy2)
@@ -825,11 +827,15 @@ def _is_builtin_color(color: Color | ColorPalette) -> bool:
     """
     if type(color) is Color:
         return True
+    # Built in: exact library palette and entries; custom colors keep the whole frame.
     # Only an exact list is iterated: a list subclass may support only indexing,
     # which the whole-frame path keeps using.
     return (
+        # The exact palette class; a subclass counts as a custom color.
         type(color) is ColorPalette
+        # The exact list, so the scan below can iterate it.
         and type(color.colors) is list
+        # Every entry is a plain `Color`; one custom entry makes the palette custom.
         and all(type(entry) is Color for entry in color.colors)
     )
 
@@ -862,12 +868,16 @@ def _plan_halo_regions(
     height, width = image_shape
     whole_frame: list[_HaloRegion] = [((0, 0, width, height), None)]
     masks = detections.mask
+    # Blur the whole frame, skipping planning, when masks or kernel size are unusable.
     # A kernel_size that is not a positive integer reaches the blur as before, which
     # rejects it only after every color was looked up.
     if (
+        # No masks or too many to scan; tested first as the shape read needs masks.
         masks is None
         or len(detections) > _HALO_MAX_REGION_MASKS
+        # Masks whose size differs from the image cannot be boxed against it.
         or masks.shape[1:] != (height, width)
+        # Invalid kernel size, left to the blur; the type check guards the comparison.
         or not isinstance(kernel_size, (int, np.integer))
         or kernel_size < 1
     ):
@@ -1064,13 +1074,18 @@ def _blend_sparse_masks(
         return False
     left, top = active[:, :2].min(axis=0)
     right, bottom = active[:, 2:].max(axis=0)
+    # A crop reaching past a scene edge is clipped, which the general path handles.
     if left < 0 or top < 0 or right > scene.shape[1] or bottom > scene.shape[0]:
         return False
     sizes = active[:, 2:] - active[:, :2]
     region = scene[top:bottom, left:right]
+    # Leave small, degenerate or crowded regions to the general path.
     if (
+        # A small region, where the crop blend is not worth taking.
         region.size < 256**2
+        # A crop box with no extent along an axis.
         or np.any(sizes <= 0)
+        # Crowded: summed crop areas, overlaps counted twice, exceed half the region.
         or np.sum(sizes[:, 0] * sizes[:, 1]) * 2 > region.shape[0] * region.shape[1]
     ):
         return False
@@ -1209,17 +1224,24 @@ class MaskAnnotator(BaseAnnotator):
                 detection_idx=0,
                 color_lookup=effective_lookup,
             )
+        # NumPy crop blend; False means scene untouched, so the ROI blend runs instead.
         if (
+            # Crop blend matches the NumPy backend only; OpenCV takes the ROI blend.
             not cv2._IS_CV2_AVAILABLE
+            # A large plain uint8 BGR frame, where skipping the empty ROI pays off.
             and type(scene) is np.ndarray
             and scene.ndim == 3
             and scene.shape[2] == 3
             and scene.dtype == np.uint8
             and scene.size >= 256**2
+            # No coverage recording, as the crop blend does not track changed pixels.
             and _annotation_coverage_for(scene) is None
+            # The table also evaluates absent value pairs; underflow errors would raise.
             and np.geterr()["under"] == "ignore"
+            # A plain numeric opacity within the range the lookup table covers.
             and type(self.opacity) in (float, int)
             and 0 <= self.opacity <= 1
+            # Does the work: True only when every crop was blended.
             and _blend_sparse_masks(
                 scene=scene,
                 detections=detections,
@@ -1774,6 +1796,7 @@ class HaloAnnotator(BaseAnnotator):
         # Regions change when and in which order colors are looked up, so custom
         # colors and lookup arrays, which may depend on that, keep the whole frame.
         lookups = (custom_color_lookup, detections.class_id, detections.tracker_id)
+        # Plan regions only for built-in colors and absent or exact-ndarray lookups.
         if _is_builtin_color(self.color) and all(
             lookup is None or type(lookup) is np.ndarray for lookup in lookups
         ):
@@ -2648,9 +2671,16 @@ class LabelAnnotator(_BaseLabelAnnotator):
                 # OpenCV 5.1 draws non-ASCII text, such as stacked combining marks,
                 # beyond its reported size, so like mirrored text it is not bounded.
                 bounded = self.text_scale >= 0 and line.isascii()
+                extent = (*region, margin) if bounded else None
                 yield (
-                    (*region, margin, False) if bounded else None,
-                    partial(self._draw_text_line, line, (text_x, text_y), text_color),
+                    (*extent, False) if extent is not None else None,
+                    partial(
+                        self._draw_text_line,
+                        line,
+                        (text_x, text_y),
+                        text_color,
+                        extent=extent,
+                    ),
                 )
 
                 current_y += text_h + self.text_padding  # Move to next line position
@@ -2691,8 +2721,15 @@ class LabelAnnotator(_BaseLabelAnnotator):
         color: Color,
         image: npt.NDArray[np.uint8],
         offset: tuple[int, int],
+        extent: tuple[Iterable[float], Iterable[float], int] | None = None,
     ) -> None:
         """Draw one text line on `image`, whose top-left pixel is at `offset`.
+
+        On a BGRA image the text is composited through a coverage buffer. `extent`,
+        the scene x and y coordinates the glyphs span and the margin around them,
+        keeps that buffer to the part of the image they can touch, and nothing is
+        drawn if that part lies outside the image. None means the whole image, as
+        does an extent too large for 32-bit coordinates.
 
         Example:
             ```pycon
@@ -2700,16 +2737,37 @@ class LabelAnnotator(_BaseLabelAnnotator):
             >>> LabelAnnotator()._draw_text_line("A", (1, 20), Color.RED, image, (0, 0))
             >>> bool(image.any())
             True
+            >>> bgra = np.zeros((32, 32, 4), dtype=np.uint8)
+            >>> extent = ((1, 12), (8, 20), 1)
+            >>> LabelAnnotator()._draw_text_line(
+            ...     "A", (1, 20), Color.RED, bgra, (0, 0), extent=extent
+            ... )
+            >>> bool(bgra[..., 3].any()), bool(bgra[22:, :, 3].any())
+            (True, False)
 
             ```
         """
+        x_offset, y_offset = offset
+        touched = None
+        if extent is not None and _is_bgra(image):
+            touched = _touched_region(*extent)
+        if touched is not None:
+            height, width = image.shape[:2]
+            x_min = max(touched[0] - x_offset, 0)
+            y_min = max(touched[1] - y_offset, 0)
+            x_max = min(touched[2] - x_offset, width)
+            y_max = min(touched[3] - y_offset, height)
+            if x_min >= x_max or y_min >= y_max:
+                return
+            image = image[y_min:y_max, x_min:x_max]
+            x_offset, y_offset = x_offset + x_min, y_offset + y_min
         _draw_antialiased(
             image,
             color.as_bgr(),
             lambda canvas, bgr: cv2.putText(
                 canvas,
                 line,
-                (origin[0] - offset[0], origin[1] - offset[1]),
+                (origin[0] - x_offset, origin[1] - y_offset),
                 CV2_FONT,
                 self.text_scale,
                 bgr,
@@ -3353,9 +3411,13 @@ class BlurAnnotator(BaseAnnotator):
         if not isinstance(scene, np.ndarray):
             return scene
         image_height, image_width = scene.shape[:2]
+        # Blur inside the masks in one pass over their union, not box by box.
         if (
+            # Mask blurring was requested.
             self.use_mask
+            # Fixed size: the dynamic size needs a box, so the constructor requires one.
             and self.kernel_size is not None
+            # The detections carry masks; those without are blurred by box as usual.
             and detections.mask is not None
         ):
             _reject_overlapping_pixels(scene)
@@ -3584,6 +3646,7 @@ class TraceAnnotator(BaseAnnotator):
             if existing_cache:
                 active_ids = set(self.trace.tracker_id.tolist())
                 for stale_id in list(existing_cache):
+                    # A track the trace no longer holds: drop its cached spline.
                     if stale_id not in active_ids:
                         del existing_cache[stale_id]
             return scene
@@ -3619,7 +3682,9 @@ class TraceAnnotator(BaseAnnotator):
         active_lookup = (
             self.color_lookup if custom_color_lookup is None else custom_color_lookup
         )
+        # Only INDEX depends on row positions, so only it needs the confirmed rows.
         if (
+            # A strategy, not an array, whose element-wise `==` cannot be a condition.
             isinstance(active_lookup, ColorLookup)
             and active_lookup == ColorLookup.INDEX
         ):
@@ -3636,6 +3701,7 @@ class TraceAnnotator(BaseAnnotator):
             confirmed_data: dict[str, npt.NDArray[Any] | list[Any]] = {}
             if ORIENTED_BOX_COORDINATES in detections.data:
                 obb_raw = detections.data[ORIENTED_BOX_COORDINATES]
+                # Arrays take the boolean mask directly; lists need a per-item filter.
                 if isinstance(obb_raw, np.ndarray):
                     confirmed_data[ORIENTED_BOX_COORDINATES] = obb_raw[is_confirmed]
                 else:
@@ -3669,6 +3735,7 @@ class TraceAnnotator(BaseAnnotator):
             elif spline_cache:
                 active_ids = set(self.trace.tracker_id.tolist())
                 for stale_id in list(spline_cache):
+                    # A track the trace no longer holds: drop its cached spline.
                     if stale_id not in active_ids:
                         del spline_cache[stale_id]
 
@@ -3698,6 +3765,7 @@ class TraceAnnotator(BaseAnnotator):
                             ([True], np.any(np.diff(xy, axis=0) != 0, axis=1))
                         )
                     ]
+                    # A cubic spline needs 4+ points after consecutive repeats drop.
                     if len(unique_xy) > 3:
                         try:
                             x, y = unique_xy[:, 0], unique_xy[:, 1]
@@ -4106,9 +4174,13 @@ class PixelateAnnotator(BaseAnnotator):
         if not isinstance(scene, np.ndarray):
             return scene
         image_height, image_width = scene.shape[:2]
+        # Pixelate inside the masks in one pass over their union, not box by box.
         if (
+            # Mask pixelation was requested.
             self.use_mask
+            # Fixed size: the dynamic size needs a box, so the constructor requires one.
             and self.pixel_size is not None
+            # The detections carry masks; those without are pixelated by box as usual.
             and detections.mask is not None
         ):
             _reject_overlapping_pixels(scene)
@@ -5143,9 +5215,13 @@ class ComparisonAnnotator:
         assert not detections_1.is_empty() or not detections_2.is_empty()
         is_obb_1 = ORIENTED_BOX_COORDINATES in detections_1.data
         is_obb_2 = ORIENTED_BOX_COORDINATES in detections_2.data
+        # Draw oriented boxes when every non-empty set has them; empty sets don't count.
         return (
+            # Both sets non-empty: each must carry oriented boxes.
             (is_obb_1 and is_obb_2)
+            # Second set empty: the first alone decides.
             or (is_obb_1 and detections_2.is_empty())
+            # First set empty: the second alone decides.
             or (detections_1.is_empty() and is_obb_2)
         )
 
@@ -5154,9 +5230,13 @@ class ComparisonAnnotator:
         assert not detections_1.is_empty() or not detections_2.is_empty()
         is_mask_1 = detections_1.mask is not None
         is_mask_2 = detections_2.mask is not None
+        # Draw masks when every non-empty set has them; empty sets don't count.
         return (
+            # Both sets non-empty: each must carry masks.
             (is_mask_1 and is_mask_2)
+            # Second set empty: the first alone decides.
             or (is_mask_1 and detections_2.is_empty())
+            # First set empty: the second alone decides.
             or (detections_1.is_empty() and is_mask_2)
         )
 

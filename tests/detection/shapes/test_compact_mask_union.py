@@ -1,5 +1,6 @@
 """Exact compact unions and NMM without full-frame mask materialization."""
 
+from collections.abc import Callable
 from typing import NoReturn
 from unittest.mock import Mock, patch
 
@@ -12,6 +13,7 @@ from supervision.detection.shapes.compact_mask import (
     CompactMask,
     _compact_mask_union,
     _dense_union,
+    _foreground_column_spans,
     _should_union_densely,
 )
 from supervision.detection.shapes.converters import _rle_counts_to_mask, mask_to_xyxy
@@ -352,6 +354,53 @@ class TestUnionDenseFallback:
         result = _should_union_densely([compact], bbox_width=64, bbox_height=64)
 
         assert result is False
+
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            pytest.param(list, id="one-per-compact-mask"),
+            pytest.param(lambda masks: [CompactMask.merge(masks)], id="rows-of-one"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("patterns", "expected", "exact_counts"),
+        [
+            pytest.param(("solid", "solid"), False, 0, id="estimate-stays-below"),
+            pytest.param(("solid", "solid", "solid"), True, 3, id="settled-by-last"),
+            pytest.param(
+                ("solid", "checkerboard", "solid"), True, 2, id="settled-by-second"
+            ),
+            pytest.param(
+                ("checkerboard", "checkerboard", "checkerboard"),
+                True,
+                1,
+                id="settled-by-first",
+            ),
+        ],
+    )
+    def test_should_union_densely_stops_at_the_mask_that_settles_it(
+        self,
+        patterns: tuple[str, ...],
+        expected: bool,
+        exact_counts: int,
+        layout: Callable[[list[CompactMask]], list[CompactMask]],
+    ) -> None:
+        """The exact count ends with the first mask that reaches the threshold.
+
+        A 40x40 bbox allows 100 intervals. A solid crop adds 40 and a checkerboard 800,
+        counted in list order, whether each mask is its own CompactMask or all of them
+        are the rows of one.
+        """
+        masks = layout([self._make_compact(pattern, size=40) for pattern in patterns])
+
+        with patch(
+            "supervision.detection.shapes.compact_mask._foreground_column_spans",
+            wraps=_foreground_column_spans,
+        ) as spans:
+            result = _should_union_densely(masks, bbox_width=40, bbox_height=40)
+
+        assert result is expected
+        assert spans.call_count == exact_counts
 
     def test_should_union_densely_sums_crop_widths_without_overflow(self) -> None:
         """128 crops of width 2**24 reach dense even where int32 sums would wrap."""

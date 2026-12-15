@@ -1462,6 +1462,7 @@ class TestMaskIouWithJaccard:
             masks: object, *args: Any, **kwargs: Any
         ) -> np.ndarray:
             """Record each materialized ground-truth chunk."""
+            # Only non-empty ground-truth mask lists; `np.asarray` has other callers.
             if (
                 isinstance(masks, list)
                 and masks

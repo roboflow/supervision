@@ -716,7 +716,9 @@ class LineZoneAnnotator:
             # A centered label of a horizontal line keeps the plain path. A label
             # anchored near the end takes the oriented path even when the line is
             # level, so it does not jump to the center when the line levels out.
+            # Plain label: text not oriented to the line, or centered on a 0° line.
             if not self.text_orient_to_line or (
+                # A left-to-right 0° line; 180° or an end-anchored label is oriented.
                 line_angle_degrees == 0 and self.text_centered
             ):
                 self._draw_basic_label(
