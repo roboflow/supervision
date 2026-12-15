@@ -56,6 +56,7 @@ from supervision.dataset.formats.yolo_pose import (
     save_yolo_pose_annotations,
 )
 from supervision.dataset.utils import (
+    _check_image_destinations,
     _validate_flip_idx,
     build_class_index_mapping,
     check_no_basename_collisions,
@@ -224,8 +225,14 @@ def _in_memory_images_equal(
     Returns:
         `True` if both hold the same paths with equal pixels, `False` otherwise.
     """
-    return images_a.keys() == images_b.keys() and all(
-        np.array_equal(image, images_b[path]) for path, image in images_a.items()
+    # Equal when both hold the same image paths and every path's pixels match.
+    return (
+        # The same set of paths, so each lookup in `images_b` below finds a pair.
+        images_a.keys() == images_b.keys()
+        # Compared pair by pair, so images of different shapes need not stack.
+        and all(
+            np.array_equal(image, images_b[path]) for path, image in images_a.items()
+        )
     )
 
 
@@ -289,8 +296,12 @@ def _prepare_yolo_export(
         ids = annotation.class_id
         if ids is None:
             continue
-        if not np.issubdtype(ids.dtype, np.integer) or np.any(
-            (ids < 0) | (ids >= len(source_ids))
+        # Reject class ids with no entry in the source id list the export maps through.
+        if (
+            # Whole-number ids only, because each one is a position in that list.
+            not np.issubdtype(ids.dtype, np.integer)
+            # A negative id or one past the end of the list has no source id.
+            or np.any((ids < 0) | (ids >= len(source_ids)))
         ):
             raise ValueError(f"Invalid class ids for YOLO export in '{image_path}'.")
     export_dataset = copy(dataset)
@@ -925,7 +936,12 @@ class DetectionDataset(BaseDataset):
                 the loaded images and annotations.
 
         Raises:
-            ValueError: If matching an XML file to an image is ambiguous.
+            ValueError: If a matching XML entry in the directory listing is
+                not a regular file or the match is ambiguous. Within a normalized
+                stem group, XML symlinks to the same file are ambiguous. Without
+                inode IDs, the loader detects shared targets only when the links
+                resolve to the same path. If listing is also denied, it rejects
+                two exact ``<stem>.xml`` matches in that group.
 
         Examples:
             ```python
@@ -1173,7 +1189,9 @@ class DetectionDataset(BaseDataset):
         elif data_yaml_path is not None:
             export_dataset = copy(self)
             export_dataset._yolo_normalized_export = True
+        # Warn on polygon options with OBB export, which writes corners directly.
         if is_obb and (
+            # Any polygon filtering or simplification option moved off its default.
             min_image_area_percentage != 0.0
             or max_image_area_percentage != 1.0
             or approximation_percentage != 0.0
@@ -1957,12 +1975,16 @@ class KeyPointsDataset(BaseDataset):
         """
         if not isinstance(other, KeyPointsDataset):
             return False
+        # Equal when labels, keypoint layout and every image's key points match.
         return (
+            # The same classes and the same images in the same order.
             self.classes == other.classes
             and self.image_paths == other.image_paths
+            # Same skeleton layout: point count, values per point, flip table.
             and self.keypoint_count == other.keypoint_count
             and self.value_dim == other.value_dim
             and self.flip_idx == other.flip_idx
+            # Last: it compares every image's arrays; the checks above are cheap.
             and self.annotations == other.annotations
         )
 
@@ -2504,7 +2526,9 @@ class ClassificationDataset(BaseDataset):
         for multiple classes. It cannot detect aliases from bind mounts.
         Keep files and links unchanged during export. For file-backed images,
         an existing destination without an inode ID can only be reused if it
-        resolves to the source path.
+        resolves to the source path. This cannot detect hard links between
+        distinct in-place paths. For in-memory images, at most one existing
+        destination per device may lack an inode ID.
         Image files are copied unchanged; images held in memory are encoded to the
         format their name's extension selects.
 
@@ -2515,9 +2539,11 @@ class ClassificationDataset(BaseDataset):
 
         Raises:
             ValueError: If two class-relative output paths match ignoring case,
-                a file-backed export would overwrite another source image,
-                or an existing destination has no inode ID and resolves to a
-                different path from its source.
+                a destination is a dangling link, or two destinations have
+                the same resolved path or file identity.
+            ValueError: If a file-backed export could overwrite another source
+                or two in-memory images have existing destinations on the
+                same device without inode IDs.
             ValueError: If a class name is not a single path component or an output
                 path resolves outside `root_directory_path`.
             ValueError: If class directory IDs collide or the fallback check fails.
@@ -2525,17 +2551,23 @@ class ClassificationDataset(BaseDataset):
         """
         root_directory = Path(root_directory_path)
         resolved_root = root_directory.resolve()
+        class_directories = []
         for class_name in self.classes:
+            # Reject any name that is not a single folder name under the output root.
             if (
+                # Empty, or a dot name that points at the root or its parent.
                 not class_name
                 or class_name in {".", ".."}
+                # A path separator on this platform.
                 or Path(class_name).name != class_name
+                # Windows separator or drive prefix, which POSIX accepts in a name.
                 or PureWindowsPath(class_name).name != class_name
             ):
                 raise ValueError(
                     f"Class names must be single path components, got {class_name!r}."
                 )
             resolved_class_directory = (root_directory / class_name).resolve()
+            class_directories.append(resolved_class_directory)
             if not resolved_class_directory.is_relative_to(resolved_root):
                 raise ValueError(
                     "Classification output path resolves outside the requested "
@@ -2543,6 +2575,8 @@ class ClassificationDataset(BaseDataset):
                 )
 
         output_paths = {}
+        destinations = {}
+        resolved_outputs = set()
         for image_path in self.image_paths:
             annotation = self.annotations[image_path]
             class_id = (
@@ -2550,50 +2584,33 @@ class ClassificationDataset(BaseDataset):
                 if annotation.confidence is None
                 else annotation.get_top_k(1)[0][0]
             )
-            output_paths[image_path] = os.path.join(
-                self.classes[class_id], Path(image_path).name
-            )
-
-        resolved_outputs = {}
-        for image_path, relative_path in output_paths.items():
-            resolved_output_path = (root_directory / relative_path).resolve()
-            resolved_outputs[image_path] = resolved_output_path
+            name = Path(image_path).name
+            relative_path = os.path.join(self.classes[class_id], name)
+            output_paths[image_path] = relative_path
+            # Resolve directory aliases but keep the final link visible to stat.
+            destination = class_directories[class_id] / name
+            destinations[image_path] = destination
+            resolved_output_path = destination.resolve()
             if not resolved_output_path.is_relative_to(resolved_root):
                 raise ValueError(
                     "Classification output path resolves outside the requested "
                     f"root directory: {relative_path!r}."
                 )
+            resolved_outputs.add(resolved_output_path.parts)
 
         check_no_basename_collisions(
             image_paths=self.image_paths,
             key=lambda path: output_paths[path],
             output_kind="classification image",
         )
-        # Distinct destinations can still overwrite a source before it is copied.
-        # Compare file identities so hard links and symlinks count as aliases.
-        if not self._images_in_memory and resolved_root.exists():
-            sources = set()
-            for image_path in self.image_paths:
-                source = os.stat(image_path)
-                sources.add((source.st_dev, source.st_ino))
-            for image_path, target in resolved_outputs.items():
-                try:
-                    existing = target.stat()
-                except FileNotFoundError:
-                    continue
-                # Without an inode, only an exact in-place copy is known to be safe.
-                if not existing.st_ino:
-                    if target == Path(image_path).resolve():
-                        continue
-                elif (
-                    existing.st_dev,
-                    existing.st_ino,
-                ) not in sources or target.samefile(image_path):
-                    continue
-                raise ValueError(
-                    "Export would overwrite another source image or cannot "
-                    f"verify its identity: {target}."
-                )
+        if resolved_root.exists():
+            _check_image_destinations(
+                image_paths=self.image_paths,
+                destination=destinations.__getitem__,
+                file_backed=not self._images_in_memory,
+            )
+        if len(resolved_outputs) != len(output_paths):
+            raise ValueError("Two images share the same destination.")
 
         os.makedirs(root_directory_path, exist_ok=True)
 
@@ -2617,10 +2634,13 @@ class ClassificationDataset(BaseDataset):
             # Compare exact components: Windows path equality folds case even
             # when the directory supports distinct names such as A and a.
             classes = set(self.classes)
+            # Class directories that exist under their own exact name.
             names = {
                 entry.name
                 for entry in root_directory.iterdir()
+                # An entry named like a class, checked first as it is cheap.
                 if entry.name in classes
+                # Not a link or case alias that would count one folder as two classes.
                 and entry.resolve().parts == (resolved_root / entry.name).parts
             }
             if len(names) != len(self.classes):

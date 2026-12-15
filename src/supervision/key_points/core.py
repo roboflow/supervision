@@ -90,6 +90,7 @@ def _own_selected_array(value: _SelectionValue) -> _SelectionValue:
 
         ```
     """
+    # Copy views and 0-d arrays, which selection forwards as the source's own object.
     if isinstance(value, np.ndarray) and (value.ndim == 0 or not value.flags.owndata):
         return cast(_SelectionValue, value.copy())
     return value
@@ -829,12 +830,16 @@ class KeyPoints:
         # rather than filled with a guessed value for the offending hand.
         class_id: npt.NDArray[np.int_] | None = None
         data: _DetectionDataType = {}
+        # Handedness read and every label is a MediaPipe one, so each has a class id.
         labels_are_known = handedness_pairs is not None and all(
             label in _HAND_CLASS_ID_BY_LABEL for label, _ in handedness_pairs
         )
+        # Fill `class_id` and the score only when every hand has a known label.
         if (
+            # Handedness was read, and every label has a class id to map to.
             handedness_pairs is not None
             and labels_are_known
+            # One pair per detected hand, so `class_id` stays aligned with `xy`.
             and len(handedness_pairs) == len(results)
         ):
             class_id = np.array(
@@ -1138,6 +1143,7 @@ class KeyPoints:
                 default=0,
             )
             if num_keypoints is not None:
+                # Fewer slots than the highest joint label + 1 would drop joints.
                 if keypoint_count > num_keypoints:
                     raise ValueError("num_keypoints must include all retained joints.")
                 keypoint_count = num_keypoints
@@ -1227,7 +1233,9 @@ class KeyPoints:
         for row in range(n):
             row_indices = np.flatnonzero(mask[row])
             xy_selected[row] = self.xy[row, row_indices]
+            # Copy this row's keypoint confidences only when the source carries them.
             if (
+                # Buffer exists only with source confidences; the read needs the array.
                 keypoint_confidence_selected is not None
                 and self.keypoint_confidence is not None
             ):
@@ -1250,7 +1258,9 @@ class KeyPoints:
         columns = np.nonzero(mask)[1].reshape(n, k)
         rows = np.arange(n)[:, np.newaxis]
         for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
+            # Keypoint-aligned fields take both axes; per-object covariance is skipped.
             if key == KEYPOINT_COVARIANCE_DATA_FIELD and not (
+                # Judged by shape (objects, keypoints); the field name cannot tell.
                 _is_joint_aligned_covariance(self.data[key], self.xy.shape[:2])
             ):
                 continue
@@ -1339,7 +1349,9 @@ class KeyPoints:
 
         i, j = index
         # Recorded before `i` is normalized into an integer array below.
+        # True for a lone boolean row selector, the deprecated form warned about later.
         is_bool_scalar_row = isinstance(i, (bool, np.bool_)) or (
+            # A zero-dimensional boolean array is the array form of the same scalar.
             isinstance(i, np.ndarray) and i.ndim == 0 and i.dtype == bool
         )
 
@@ -1377,9 +1389,12 @@ class KeyPoints:
 
         raw_i = i
 
+        # Take the rows-by-keypoints outer product via `np.ix_`, not element-wise pairs.
         if (
+            # Both selectors are lists or arrays, the sequences `np.ix_` combines.
             isinstance(i, (list, np.ndarray))
             and isinstance(j, (list, np.ndarray))
+            # A subclass registered as a scalar number keeps paired indexing.
             and not np.isscalar(i)
             and not np.isscalar(j)
         ):
@@ -1416,24 +1431,32 @@ class KeyPoints:
             if visible_selected is not None:
                 visible_selected = visible_selected.reshape(1, 1)
         elif xy_selected.ndim == 2:
+            # A scalar row selector picks one object; restore the leading size-1 axis.
             if np.isscalar(index[0]) or (
+                # A 0-d array selects like a scalar, though `np.isscalar` rejects it.
                 isinstance(index[0], np.ndarray) and index[0].ndim == 0
             ):
                 xy_selected = xy_selected[np.newaxis, ...]
+                # The optional confidences take the same size-1 axis as `xy`.
                 if keypoint_confidence_selected is not None:
                     keypoint_confidence_selected = keypoint_confidence_selected[
                         np.newaxis, ...
                     ]
+                # The optional visibility flags take the same size-1 axis as `xy`.
                 if visible_selected is not None:
                     visible_selected = visible_selected[np.newaxis, ...]
+            # A scalar keypoint selector picks one keypoint; restore its size-1 axis.
             elif np.isscalar(index[1]) or (
+                # A 0-d array selects like a scalar, though `np.isscalar` rejects it.
                 isinstance(index[1], np.ndarray) and index[1].ndim == 0
             ):
                 xy_selected = xy_selected[:, np.newaxis, :]
+                # The optional confidences take the same size-1 axis as `xy`.
                 if keypoint_confidence_selected is not None:
                     keypoint_confidence_selected = keypoint_confidence_selected[
                         :, np.newaxis
                     ]
+                # The optional visibility flags take the same size-1 axis as `xy`.
                 if visible_selected is not None:
                     visible_selected = visible_selected[:, np.newaxis]
 
@@ -1441,7 +1464,9 @@ class KeyPoints:
         # fix-ups above only restore size-1 axes a scalar index dropped, so
         # reshaping to the leading axes of `xy` restores them here as well.
         for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
+            # Keypoint-aligned fields take both axes; per-object covariance is skipped.
             if key == KEYPOINT_COVARIANCE_DATA_FIELD and not (
+                # Judged by shape (objects, keypoints); the field name cannot tell.
                 _is_joint_aligned_covariance(self.data[key], self.xy.shape[:2])
             ):
                 continue

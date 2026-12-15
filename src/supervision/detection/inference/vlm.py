@@ -390,8 +390,12 @@ def _find_qwen_detection_array(text: str) -> int:
             continue
         except RecursionError:
             break
-        if isinstance(decoded, list) and any(
-            isinstance(item, dict) and "bbox_2d" in item for item in decoded
+        # The leftmost `[` decoding to a list with a detection object opens the array.
+        if (
+            # A decoded list, which is what `any` below walks item by item.
+            isinstance(decoded, list)
+            # An item with a `bbox_2d` box; plain number lists or prose do not qualify.
+            and any(isinstance(item, dict) and "bbox_2d" in item for item in decoded)
         ):
             return bracket.start()
 
@@ -407,9 +411,16 @@ def _find_qwen_detection_array(text: str) -> int:
         elif symbol in ("]", "}"):
             if open_brackets:
                 open_brackets.pop()
-        elif symbol.rstrip().endswith(":") and symbol.rstrip()[:-1].rstrip() in (
-            '"bbox_2d"',
-            "'bbox_2d'",
+        # A `bbox_2d` key: the innermost `[` open before its object marks the array.
+        elif (
+            # A quoted token followed by a colon is an object key, not a string value.
+            symbol.rstrip().endswith(":")
+            # The key is `bbox_2d`, quoted for JSON or for a Python literal.
+            and symbol.rstrip()[:-1].rstrip()
+            in (
+                '"bbox_2d"',
+                "'bbox_2d'",
+            )
         ):
             past_object = all(opened.group() != "{" for opened in open_brackets)
             for opened in reversed(open_brackets):
@@ -831,10 +842,14 @@ def _valid_gemini_items(
         ```
     """
     for item in data:
+        # Keep a labeled item whose box stays finite after scaling to the image.
         if (
+            # Only objects carry the keys; other entries would break the lookups below.
             isinstance(item, dict)
+            # The two fields a detection needs: where it is and what it is.
             and "box_2d" in item
             and "label" in item
+            # Four finite numbers once scaled; it scales the box, so it runs last.
             and _is_valid_gemini_box(item["box_2d"], resolution_wh)
         ):
             yield item
@@ -888,6 +903,7 @@ def _recover_gemini_json_objects(text: str) -> list[Any]:
                     parsed = json.loads(text[start : index + 1])
                 except json.JSONDecodeError:
                     parsed = None
+                # Keep the span only when it decoded as a JSON object.
                 if isinstance(parsed, dict):
                     objects.append(parsed)
                 start = None
@@ -1195,8 +1211,12 @@ def from_google_gemini_2_5(
         # is what keeps `masks_list` index aligned with `xyxy`.
         for absolute_bbox, item in zip(xyxy, kept_items):
             png_str = item["mask"]
-            if not isinstance(png_str, str) or not png_str.startswith(
-                "data:image/png;base64,"
+            # Not a base64 PNG data URI: an empty mask keeps `masks_list` aligned.
+            if (
+                # A non-string payload has no prefix to test and nothing to decode.
+                not isinstance(png_str, str)
+                # A string in another format (a different image type or no data URI).
+                or not png_str.startswith("data:image/png;base64,")
             ):
                 masks_list.append(np.zeros((h, w), dtype=bool))
                 continue
@@ -1370,10 +1390,14 @@ def from_google_gemini_3_6(
         except (TypeError, ValueError):
             polygon = np.empty((0, 2), dtype=np.float64)
 
+        # Not a polygon of finite `[x, y]` points: an empty mask keeps lists aligned.
         if (
+            # Not a 2-D array, which the `shape` lookups below need.
             polygon.ndim != 2
+            # Under three vertices enclose no area; points must be `[x, y]` pairs.
             or polygon.shape[0] < 3
             or polygon.shape[1] != 2
+            # A full scan, so it runs last: NaN and infinite coordinates are invalid.
             or not np.isfinite(polygon).all()
         ):
             masks_list.append(np.zeros((h, w), dtype=bool))

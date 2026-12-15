@@ -114,9 +114,11 @@ class LineZone:
 
     Example:
         For a horizontal line drawn from left to right, a confirmed upward
-        crossing counts as "in". Reversing the endpoints swaps the
-        directions. If the tracker assigns a new ID
-        above the line, the two observations no longer form a crossing.
+        crossing counts as "in". Reversing the endpoints swaps the directions
+        when no anchor lies exactly on the line in either observation. An anchor
+        on the line counts as being on one fixed side, so a crossing can count
+        in only one orientation. If the tracker assigns a new ID above the line, the two
+        observations no longer form a crossing.
 
         ```pycon
         >>> import numpy as np
@@ -714,7 +716,9 @@ class LineZoneAnnotator:
             # A centered label of a horizontal line keeps the plain path. A label
             # anchored near the end takes the oriented path even when the line is
             # level, so it does not jump to the center when the line levels out.
+            # Plain label: text not oriented to the line, or centered on a 0° line.
             if not self.text_orient_to_line or (
+                # A left-to-right 0° line; 180° or an end-anchored label is oriented.
                 line_angle_degrees == 0 and self.text_centered
             ):
                 self._draw_basic_label(

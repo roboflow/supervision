@@ -885,10 +885,11 @@ class TestMergeMaskRows:
 class TestDetectionsWithNMM:
     """NMM-specific behaviour tests for `Detections.with_nmm`."""
 
-    def test_large_complex_coordinates_skip_unused_self_overlap(self) -> None:
+    @pytest.mark.parametrize("dtype", [np.float64, np.complex128])
+    def test_large_coordinates_skip_unused_self_overlap(self, dtype: type) -> None:
         """A finite union of distinct boxes must not overflow on the diagonal."""
-        boxes = np.array(
-            [[0, 0, 1, 1], [0, 0, 1e154, 1e154], [2, 2, 3, 3]], dtype=np.complex128
+        boxes: npt.NDArray[np.number] = np.array(
+            [[0, 0, 1, 1], [0, 0, 1e154, 1e154], [2, 2, 3, 3]], dtype=dtype
         )
         detections = Detections(xyxy=boxes, confidence=np.array([0.9, 0.8, 0.7]))
 

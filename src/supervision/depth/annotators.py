@@ -8,7 +8,6 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from supervision import _cv2 as cv2
 from supervision.depth.colormaps import DepthColormap, _colorize
 from supervision.depth.core import (
     DepthKind,
@@ -20,6 +19,7 @@ from supervision.depth.core import (
     _resolve_conversion,
 )
 from supervision.image.conversion import ensure_cv2_image_for_class_method
+from supervision.image.ops import _blend_colors_inside_mask
 from supervision.image.types import ImageType
 
 #: Colour range, in the coloured scale's unit, for a map that holds no depth.
@@ -382,6 +382,7 @@ class DepthClipRange:
         low, high = _display_range_pair(self.display_range)
         object.__setattr__(self, "display_range", (low, high))
         finite = math.isfinite(low) and math.isfinite(high)
+        # Reject non-finite, reversed or float32-overflowing ranges; flat is allowed.
         if not (finite and (low == high or _has_usable_span(low, high))):
             raise ValueError(
                 "DepthClipRange display_range must be two finite numbers with "
@@ -543,6 +544,7 @@ def _convert_display_range(
     # A reciprocal sends low + inner_offset <= 0 to infinity or flips its sign, so
     # it bounds nothing.
     converted = None
+    # Skip a reciprocal kind whose low end is not positive (see above); error follows.
     if not (conversion.reciprocal and low + conversion.inner_offset <= 0):
         converted = conversion.apply_range(display_range)
     if converted is not None:
@@ -663,7 +665,7 @@ def _annotate_map_colors(
         # `[rows[:, None], columns]` fancy index and samples the same pixels.
         colors = colors.take(rows, axis=0).take(columns, axis=1)
         valid = valid.take(rows, axis=0).take(columns, axis=1)
-    _blend(scene, valid, colors, opacity)
+    _blend_colors_inside_mask(scene, valid, colors, opacity)
     return scene
 
 
@@ -722,6 +724,7 @@ def _gradient_map_values(
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
     """Read scalar magnitudes or x/y derivatives and return magnitudes with a mask."""
     values = _real_numeric_map(gradient_map, "gradient_map")
+    # Accept `(H, W)` magnitudes or `(H, W, 2)` x/y derivatives; reject other channels.
     if values.ndim not in (2, 3) or (values.ndim == 3 and values.shape[2] != 2):
         raise ValueError(
             "gradient_map must have shape (height, width) for magnitudes or "
@@ -758,10 +761,14 @@ def _check_gradient_display_range(
             f"got {display_range!r}."
         ) from error
     span = high - low
+    # Reject a range unless it has finite bounds in order and a finite span.
     if not (
+        # Finite bounds; NaN or infinity cannot anchor the color scale.
         math.isfinite(low)
         and math.isfinite(high)
+        # Ordered, since a reversed range has no valid span.
         and low <= high
+        # `high - low` can overflow to infinity even when both bounds are finite.
         and math.isfinite(span)
     ):
         raise ValueError(
@@ -839,31 +846,3 @@ def _color_coordinates(
         np.subtract(1.0, coordinates, out=coordinates)
     coordinates[~valid] = 0.0
     return coordinates
-
-
-def _blend(
-    scene: npt.NDArray[np.uint8],
-    where: npt.NDArray[np.bool_],
-    colors: npt.NDArray[np.uint8],
-    opacity: float,
-) -> None:
-    """Blend `colors` into `scene` at `opacity`, only where `where` is set.
-
-    `colors` is `(H, W, 3)`. The blend is `addWeighted`, as in the other annotators.
-    Blending the whole image and copying it through the mask is several times faster
-    than gathering and scattering the masked pixels.
-    """
-    if opacity <= 0 or not where.any():
-        return
-    painted: npt.NDArray[np.uint8]
-    if opacity >= 1:
-        painted = colors
-    else:
-        painted = cv2.addWeighted(colors, opacity, scene, 1 - opacity, 0)
-    if where.all():
-        scene[...] = painted
-        return
-    # `np.copyto` runs faster with a mask spelled out per channel than with a
-    # broadcast `(H, W, 1)` one, so the mask is repeated over the channels.
-    channel_mask = np.repeat(where[..., np.newaxis], scene.shape[2], axis=2)
-    np.copyto(scene, painted, where=channel_mask)

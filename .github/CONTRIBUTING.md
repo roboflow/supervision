@@ -202,6 +202,31 @@ Type hints are required on all new code. mypy runs in the pre-commit hooks, so y
 
 Avoid multi-branch conditional expressions inside function or constructor arguments. If an argument needs more than a simple `a if condition else b`, assign it to a named local variable before the call.
 
+**Complex conditions** need plain-English inline comments. A boolean expression is complex when it spans more than one line, nests an `and`/`or` group inside another, or combines four or more operands. This applies to `if`, `elif` and `while` tests, conditional expressions, `assert` statements, comprehension filters, and `and`/`or` chains in `return` statements or assignments. Many of these conditions are fast-path guards that stay in one expression for speed, so the comments must say what the structure no longer shows:
+
+- Put a comment directly above the statement that says what the whole condition decides, for example which inputs take the fast path.
+- Inside the parentheses, give each group of operands its own comment on the line above the group. A group is a run of operands that checks one thing, such as "plain NumPy arrays with native byte order". Every nested `and`/`or` group gets its own comment as well. A condition without enclosing parentheses, such as `x = a and any(...)`, may instead explain each group in the comment above the statement.
+- Explain why the group is there: what it rules out, or which later operand relies on it. Do not restate the operands in words.
+- Keep each comment to one line. Shorten a sentence that overflows the line length instead of wrapping it. Use a second line only when one line cannot carry a non-obvious reason, such as an invariant a later operand depends on or the origin of a numeric bound.
+- Before you comment, check whether the condition can be simpler: a named helper predicate, an early return, or an inner `if` for an operand that does real work. Keep the operand order and the short-circuit evaluation. Operands often guard later ones (a type check before `.dtype`, cheap checks before a full-array scan), so never reorder them or move them into local variables that are evaluated before the condition.
+
+```python
+# Fast path: merge plain box rows directly instead of building one Detections per group.
+if (
+    # The base class with boxes only; masks and oriented boxes need the general merge.
+    type(self) is Detections
+    and self.mask is None
+    # Exact NumPy arrays, so the dtype checks below see the real buffers.
+    and type(self.xyxy) is np.ndarray
+    and self.xyxy.dtype in (np.float32, np.float64)
+    # A full scan, so it runs last: non-finite boxes would corrupt the averages.
+    and np.isfinite(self.xyxy).all()
+):
+    return _merge_box_rows(self, merge_groups)
+```
+
+**Nested branches**: an `if` statement three or more levels deep inside a function gets a one-line comment that names the case it handles, either directly above the `if` or as the first line of its body. Prefer an early return or a helper that removes the nesting when it costs nothing in a hot path.
+
 ### Performance
 
 - Avoid unnecessary copies of NumPy arrays.

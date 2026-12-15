@@ -7,8 +7,6 @@ import importlib.util
 import os
 import subprocess
 import sys
-import tracemalloc
-from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
@@ -18,6 +16,7 @@ from PIL import Image
 
 from supervision import ClassificationDataset, Classifications, _cv2
 from supervision._cv2._image import _add_weighted, _flip, _imwrite
+from tests.helpers import peak_traced_bytes
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SOURCE_ROOT = PROJECT_ROOT / "src" / "supervision"
@@ -43,21 +42,6 @@ def _fake_imdecode(buffer: np.ndarray, flags: int) -> tuple[bytes, int] | None:
     if bytes(buffer[: len(_FAKE_IMAGE_SIGNATURE)]) != _FAKE_IMAGE_SIGNATURE:
         return None
     return bytes(buffer), flags
-
-
-def _peak_traced_bytes(function: Callable[[], object]) -> tuple[object, int]:
-    """Run a call and return its result with the peak memory it allocated."""
-    was_tracing = tracemalloc.is_tracing()
-    tracemalloc.start()
-    baseline, _ = tracemalloc.get_traced_memory()
-    tracemalloc.reset_peak()
-    try:
-        result = function()
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        if not was_tracing:
-            tracemalloc.stop()
-    return result, peak - baseline
 
 
 @pytest.fixture
@@ -86,13 +70,17 @@ def _direct_cv2_imports(root: Path, excluded: set[Path] | None = None) -> list[s
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
+            # An `import cv2` statement; it may list other modules in the same line.
             is_direct_import = isinstance(node, ast.Import) and any(
                 alias.name == "cv2" for alias in node.names
             )
+            # A `from cv2 import ...`; `from cv2.x import ...` has another module name.
             is_direct_from_import = (
                 isinstance(node, ast.ImportFrom) and node.module == "cv2"
             )
+            # Record an import node only when it is one of the two direct forms.
             if isinstance(node, (ast.Import, ast.ImportFrom)) and (
+                # Either direct form; a `cv2.x` submodule import does not count.
                 is_direct_import or is_direct_from_import
             ):
                 relative_path = path.relative_to(PROJECT_ROOT).as_posix()
@@ -331,7 +319,7 @@ class TestWindowsNonAsciiImread:
         with path.open("wb") as file:
             file.truncate(_LARGE_FILE_BYTES)
 
-        result, peak = _peak_traced_bytes(
+        result, peak = peak_traced_bytes(
             lambda: windows_opencv_facade.imread(str(path), 1)
         )
 
