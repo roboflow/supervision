@@ -268,29 +268,37 @@ def test_box_non_max_suppression(
         assert np.array_equal(result, expected_result)
 
 
-class TestBoxSuppressionBlocks:
-    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
-    @pytest.mark.parametrize("class_agnostic", [False, True])
-    @pytest.mark.parametrize("threshold", [0.0, 0.5, 1.0])
-    def test_preserves_greedy_winners(
-        self, metric: OverlapMetric, class_agnostic: bool, threshold: float
-    ) -> None:
-        """Match square NMS across blocks, including ties and zero-area boxes."""
-        rng = np.random.default_rng(42)
-        xy = rng.integers(0, 100, size=(193, 2))
-        boxes = np.column_stack((xy, xy + rng.integers(0, 35, size=xy.shape)))
-        scores = rng.integers(0, 8, size=len(xy))
-        categories = None if class_agnostic else rng.integers(0, 3, size=len(xy))
-        order, labels = nms_module._sort_for_nms(scores, categories)
-        overlaps = box_iou_batch(boxes[order], boxes[order], metric)
-        expected = nms_module._nms_loop_from_iou_matrix(overlaps, labels, threshold)
+def _boxes_with_masked_first_block(count: int, dtype: type) -> np.ma.MaskedArray:
+    """Build disjoint 64-bit integer boxes whose first 64 rows are fully masked."""
+    starts = np.arange(count) * 20
+    boxes: npt.NDArray[np.integer] = np.column_stack(
+        (starts, np.zeros(count), starts + 10, np.full(count, 10))
+    ).astype(dtype)
+    mask = np.zeros((count, 4), dtype=bool)
+    mask[:64] = True
+    return np.ma.array(boxes, mask=mask)
 
-        actual = nms_module._box_non_max_suppression_from_arrays(
-            boxes, scores, categories, threshold, metric
-        )
 
-        np.testing.assert_array_equal(actual[order], expected)
+def _assert_masked_equal(result: np.ndarray, expected: np.ndarray) -> None:
+    """Compare data and mask separately, since plain equality skips masked entries."""
+    np.testing.assert_array_equal(np.ma.getdata(result), np.ma.getdata(expected))
+    np.testing.assert_array_equal(
+        np.ma.getmaskarray(result), np.ma.getmaskarray(expected)
+    )
 
+
+def _overlap_call_shapes(
+    boxes: np.ndarray, scores: np.ndarray
+) -> tuple[np.ndarray, list[tuple[int, int]]]:
+    """Run array NMS and return its keep mask and the row counts of each overlap
+    call."""
+    with patch.object(nms_module, "box_iou_batch", wraps=box_iou_batch) as overlap:
+        keep = _box_non_max_suppression_from_arrays(boxes, scores, None)
+    shapes = [(len(call.args[0]), len(call.args[1])) for call in overlap.call_args_list]
+    return keep, shapes
+
+
+class TestBoxNonMaxSuppressionBlocks:
     def test_uses_only_winners_across_block_boundary(self) -> None:
         """A suppressed middle box must leave its lower-scoring neighbor alive."""
         boxes = np.zeros((66, 4), dtype=int)
@@ -304,31 +312,18 @@ class TestBoxSuppressionBlocks:
 
         np.testing.assert_array_equal(keep, expected)
 
-    def test_compares_float32_overlap_to_unrounded_threshold(self) -> None:
-        """Retain the strict comparison when the threshold rounds up to the overlap."""
-        boxes = np.tile([0, 0, 2, 1], (65, 1))
-        boxes[-1, 2] = 1
-        scores = np.arange(65, 0, -1)
-        threshold = float(np.nextafter(0.5, 0.0))
-
-        keep = nms_module._box_non_max_suppression_from_arrays(
-            boxes, scores, None, threshold
-        )
-
-        np.testing.assert_array_equal(np.flatnonzero(keep), [0])
-
     def test_discards_duplicates_before_building_the_next_block(self) -> None:
         """Bound the overlap work when one box suppresses every other box."""
         boxes = np.tile([0, 0, 4, 4], (513, 1))
         scores = np.arange(len(boxes))
-        with patch.object(nms_module, "box_iou_batch", wraps=box_iou_batch) as overlap:
-            keep = nms_module._box_non_max_suppression_from_arrays(boxes, scores, None)
+
+        keep, shapes = _overlap_call_shapes(boxes, scores)
 
         np.testing.assert_array_equal(np.flatnonzero(keep), [512])
-        overlap.assert_called_once()
-        first, second, _ = overlap.call_args.args
-        assert first.shape[0] <= 64
-        assert len(second) == len(boxes)
+        assert len(shapes) == 1
+        first_rows, second_rows = shapes[0]
+        assert first_rows <= 64
+        assert second_rows == len(boxes)
 
     def test_subclasses_keep_the_original_array_dispatch(self) -> None:
         """Keep masked arrays on the bounded fallback without pruning candidates."""
@@ -352,34 +347,37 @@ class TestBoxSuppressionBlocks:
                 boxes, scores, None, 0.5, OverlapMetric.IOS
             )
 
-
-def _boxes_with_masked_first_block(count: int, dtype: type) -> np.ma.MaskedArray:
-    """Build disjoint 64-bit integer boxes whose first 64 rows are fully masked."""
-    starts = np.arange(count) * 20
-    boxes: npt.NDArray[np.integer] = np.column_stack(
-        (starts, np.zeros(count), starts + 10, np.full(count, 10))
-    ).astype(dtype)
-    mask = np.zeros((count, 4), dtype=bool)
-    mask[:64] = True
-    return np.ma.array(boxes, mask=mask)
-
-
-class TestBoxNonMaxSuppressionBlocks:
-    @pytest.mark.parametrize("count", [0, 1, 63, 64, 65, 129])
-    @pytest.mark.parametrize("overlap_metric", [OverlapMetric.IOU, OverlapMetric.IOS])
-    @pytest.mark.parametrize("class_agnostic", [False, True])
     @pytest.mark.parametrize("dtype", [np.float32, np.float64, np.int64])
+    @pytest.mark.parametrize("class_agnostic", [False, True])
+    @pytest.mark.parametrize("overlap_metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    @pytest.mark.parametrize(
+        ("count", "start_limit", "size_limit", "threshold"),
+        [
+            pytest.param(0, 20, 20, 0.3, id="empty"),
+            pytest.param(1, 20, 20, 0.3, id="single-box"),
+            pytest.param(63, 20, 20, 0.3, id="below-block"),
+            pytest.param(64, 20, 20, 0.3, id="one-block"),
+            pytest.param(65, 20, 20, 0.3, id="past-block"),
+            pytest.param(129, 20, 20, 0.3, id="multiple-blocks"),
+            pytest.param(193, 100, 35, 0.0, id="sparse-zero-threshold"),
+            pytest.param(193, 100, 35, 0.5, id="sparse-half-threshold"),
+            pytest.param(193, 100, 35, 1.0, id="sparse-unit-threshold"),
+        ],
+    )
     def test_matches_dense_suppression(
         self,
         count: int,
+        start_limit: int,
+        size_limit: int,
+        threshold: float,
         overlap_metric: OverlapMetric,
         class_agnostic: bool,
         dtype: type,
     ) -> None:
         """Preserve dense results across block boundaries, ties and degenerate boxes."""
         rng = np.random.default_rng(42)
-        starts = rng.integers(0, 20, size=(count, 2))
-        sizes = rng.integers(0, 20, size=(count, 2))
+        starts = rng.integers(0, start_limit, size=(count, 2))
+        sizes = rng.integers(0, size_limit, size=(count, 2))
         boxes: npt.NDArray[np.number] = np.concatenate(
             (starts, starts + sizes), axis=1
         ).astype(dtype)
@@ -396,17 +394,63 @@ class TestBoxNonMaxSuppressionBlocks:
         expected = _nms_loop_from_iou_matrix(
             box_iou_batch(boxes[order], boxes[order], overlap_metric),
             sorted_categories,
-            0.3,
+            threshold,
         )[order.argsort()]
 
         result = _box_non_max_suppression_from_arrays(
-            boxes, scores, categories, iou_threshold=0.3, overlap_metric=overlap_metric
+            boxes,
+            scores,
+            categories,
+            iou_threshold=threshold,
+            overlap_metric=overlap_metric,
         )
 
         np.testing.assert_array_equal(result, expected)
         assert result.dtype == np.bool_
 
-    @pytest.mark.parametrize("count", [2, 65, 129])
+    @pytest.mark.parametrize("metric", [OverlapMetric.IOU, OverlapMetric.IOS])
+    @pytest.mark.parametrize("class_agnostic", [False, True])
+    @pytest.mark.parametrize("threshold", [0.0, 0.5, 1.0])
+    def test_matches_dense_suppression_for_integer_scores(
+        self, metric: OverlapMetric, class_agnostic: bool, threshold: float
+    ) -> None:
+        """Match square NMS for small integer boxes, scores and class IDs."""
+        rng = np.random.default_rng(42)
+        xy = rng.integers(0, 100, size=(193, 2))
+        boxes = np.column_stack((xy, xy + rng.integers(0, 35, size=xy.shape)))
+        scores = rng.integers(0, 8, size=len(xy))
+        categories = None if class_agnostic else rng.integers(0, 3, size=len(xy))
+        order, labels = nms_module._sort_for_nms(scores, categories)
+        overlaps = box_iou_batch(boxes[order], boxes[order], metric)
+        expected = _nms_loop_from_iou_matrix(overlaps, labels, threshold)
+
+        actual = _box_non_max_suppression_from_arrays(
+            boxes, scores, categories, threshold, metric
+        )
+
+        np.testing.assert_array_equal(actual[order], expected)
+
+    def test_compares_float32_overlap_to_unrounded_threshold(self) -> None:
+        """Retain the strict comparison when the threshold rounds up to the overlap."""
+        boxes = np.tile([0, 0, 2, 1], (65, 1))
+        boxes[-1, 2] = 1
+        scores = np.arange(65, 0, -1)
+        threshold = float(np.nextafter(0.5, 0.0))
+
+        keep = _box_non_max_suppression_from_arrays(boxes, scores, None, threshold)
+
+        np.testing.assert_array_equal(np.flatnonzero(keep), [0])
+
+    @pytest.mark.parametrize(
+        ("count", "second_index"),
+        [
+            pytest.param(2, 1, id="two-boxes"),
+            pytest.param(65, 1, id="second-in-first-block"),
+            pytest.param(65, 64, id="second-in-next-block"),
+            pytest.param(129, 1, id="many-blocks-second-in-first"),
+            pytest.param(129, 128, id="many-blocks-second-in-last"),
+        ],
+    )
     @pytest.mark.parametrize(
         ("overlap_metric", "second_box"),
         [
@@ -426,6 +470,7 @@ class TestBoxNonMaxSuppressionBlocks:
     def test_preserves_threshold_boundaries(
         self,
         count: int,
+        second_index: int,
         overlap_metric: OverlapMetric,
         second_box: list[int],
         threshold: float,
@@ -434,13 +479,15 @@ class TestBoxNonMaxSuppressionBlocks:
         """Compare rounded overlaps in float64 while keeping disjoint boxes at zero."""
         starts = np.arange(count) * 4
         boxes = np.column_stack((starts, np.zeros(count), starts + 2, np.ones(count)))
-        boxes[1] = second_box
+        boxes[second_index] = second_box
         detections = Detections(
             xyxy=boxes,
             confidence=np.linspace(1.0, 0.0, count),
             data={"index": np.arange(count)},
         )
-        expected = np.arange(count) if keep_second else np.r_[0, np.arange(2, count)]
+        expected = np.arange(count)
+        if not keep_second:
+            expected = np.delete(expected, second_index)
 
         result = detections.with_nms(
             threshold=threshold,
@@ -456,16 +503,12 @@ class TestBoxNonMaxSuppressionBlocks:
         starts = np.arange(count) * 2
         boxes = np.column_stack((starts, starts, starts + 1, starts + 1))
         scores = np.linspace(1.0, 0.0, count)
-
-        with patch.object(nms_module, "box_iou_batch", wraps=box_iou_batch) as overlap:
-            result = _box_non_max_suppression_from_arrays(boxes, scores, None)
-
-        assert result.all()
-        actual = [
-            (len(call.args[0]), len(call.args[1])) for call in overlap.call_args_list
-        ]
         expected = [(min(64, left), left) for left in range(count, 0, -64)]
-        assert actual == expected
+
+        keep, shapes = _overlap_call_shapes(boxes, scores)
+
+        assert keep.all()
+        assert shapes == expected
 
     @pytest.mark.parametrize("count", [64, 65, 129])
     def test_keeps_numpy_mask_from_masked_category(self, count: int) -> None:
@@ -479,11 +522,7 @@ class TestBoxNonMaxSuppressionBlocks:
 
         result = _box_non_max_suppression_from_arrays(boxes, scores, categories)
 
-        # Plain array equality skips masked entries, so compare both parts.
-        np.testing.assert_array_equal(np.ma.getdata(result), np.ma.getdata(expected))
-        np.testing.assert_array_equal(
-            np.ma.getmaskarray(result), np.ma.getmaskarray(expected)
-        )
+        _assert_masked_equal(result, expected)
 
     @pytest.mark.parametrize("count", [65, 129])
     @pytest.mark.parametrize("dtype", [np.int64, np.uint64])
@@ -500,11 +539,7 @@ class TestBoxNonMaxSuppressionBlocks:
 
         result = _box_non_max_suppression_from_arrays(boxes, scores, categories)
 
-        # Plain array equality skips masked entries, so compare both parts.
-        np.testing.assert_array_equal(np.ma.getdata(result), np.ma.getdata(expected))
-        np.testing.assert_array_equal(
-            np.ma.getmaskarray(result), np.ma.getmaskarray(expected)
-        )
+        _assert_masked_equal(result, expected)
 
     @pytest.mark.parametrize("count", [65, 129])
     @pytest.mark.parametrize("dtype", [np.int64, np.uint64])
