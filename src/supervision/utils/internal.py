@@ -158,15 +158,6 @@ def deprecated_parameter(
     return decorator
 
 
-class DeprecatedProperty(property):
-    """A property that only forwards an old name to its replacement.
-
-    The subclass marks the alias, so helpers such as
-    :func:`~supervision.utils.internal.get_instance_variables` can skip it without
-    reading it and triggering its deprecation warning.
-    """
-
-
 T = TypeVar("T")
 
 
@@ -239,8 +230,9 @@ def get_instance_variables(instance: Any, include_properties: bool = False) -> s
     fields = set()
     for name in names:
         attribute = class_attributes[name]
-        # A deprecated alias repeats another field, so it never counts as one.
-        if isinstance(attribute, DeprecatedProperty):
+        # A property marked by `@deprecated` is an alias of another field, so it
+        # never counts as one and reading it would warn.
+        if hasattr(getattr(attribute, "fget", None), "__deprecation_config__"):
             continue
         if isinstance(attribute, property) and not include_properties:
             continue

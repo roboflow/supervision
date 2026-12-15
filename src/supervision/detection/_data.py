@@ -8,7 +8,7 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
-from supervision.utils.internal import DeprecatedProperty, SupervisionWarnings
+from supervision.utils.internal import SupervisionWarnings
 from supervision.validators import _validate_data
 
 logger = logging.getLogger(__name__)
@@ -453,6 +453,12 @@ def set_data_item(
 
 _DATA_DEPRECATION = "deprecated in `0.34.0`, removed in `0.37.0`"
 
+#: Template for the `data` property warning, in pydeprecate's `message_template` form.
+DATA_DEPRECATION_MESSAGE = (
+    "`%(source_name)s` is deprecated in `%(deprecated_in)s` and will be removed in "
+    "`%(remove_in)s`. Use `payload` instead."
+)
+
 
 class AcceptsDeprecatedData(type):
     """Metaclass that lets a class renamed from `data` to `payload` still take `data=`.
@@ -494,47 +500,6 @@ class AcceptsDeprecatedData(type):
         init = cls.__init__  # type: ignore[misc]
         parameters = list(inspect.signature(init).parameters.values())[1:]
         return inspect.Signature(parameters)
-
-
-def deprecated_data_property(class_name: str) -> DeprecatedProperty:
-    """Build the `data` property that forwards to `payload`.
-
-    Args:
-        class_name: Name of the owning class, used in the warning text.
-
-    Returns:
-        A :class:`~supervision.utils.internal.DeprecatedProperty` whose getter and
-        setter read and assign `payload`, each warning that `data` is deprecated.
-
-    Examples:
-        ```pycon
-        >>> import warnings
-        >>> class Box:
-        ...     payload = {"a": 1}
-        ...     data = deprecated_data_property("Box")
-        >>> with warnings.catch_warnings(record=True):
-        ...     Box().data
-        {'a': 1}
-
-        ```
-    """
-    message = (
-        f"'{class_name}.data' {_DATA_DEPRECATION}. Use '{class_name}.payload' instead."
-    )
-
-    def getter(self: Any) -> _DetectionDataType:
-        """Return `payload` and warn that `data` is deprecated."""
-        warnings.warn(message, category=SupervisionWarnings, stacklevel=2)
-        return cast(_DetectionDataType, self.payload)
-
-    def setter(self: Any, value: _DetectionDataType) -> None:
-        """Assign `payload` and warn that `data` is deprecated."""
-        warnings.warn(message, category=SupervisionWarnings, stacklevel=2)
-        self.payload = value
-
-    return DeprecatedProperty(
-        getter, setter, doc=f"Deprecated: use `{class_name}.payload`."
-    )
 
 
 def migrate_data_state(state: dict[str, Any]) -> dict[str, Any]:

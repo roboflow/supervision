@@ -20,10 +20,10 @@ from supervision.config import (
     XYXY_DATA_FIELD,
 )
 from supervision.detection._data import (
+    DATA_DEPRECATION_MESSAGE,
     AcceptsDeprecatedData,
     array_equal_or_none,
     as_array_unless_ragged,
-    deprecated_data_property,
     get_data_item,
     is_data_equal,
     is_metadata_equal,
@@ -126,6 +126,7 @@ from supervision.detection.shapes.native_obb import (
 )
 from supervision.geometry.core import Position
 from supervision.utils.internal import (
+    _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,
     SupervisionWarnings,
     _to_numpy,
@@ -291,7 +292,22 @@ class Detections(metaclass=AcceptsDeprecatedData):
     tracker_id: npt.NDArray[np.integer] | None = None
     payload: _DetectionDataType = field(default_factory=dict)
     metadata: _MetadataType = field(default_factory=dict)
-    data = deprecated_data_property("Detections")
+
+    @deprecated(  # type: ignore[untyped-decorator, prop-decorator]
+        deprecated_in="0.34.0",
+        remove_in="0.37.0",
+        stream=_DEPRECATION_WARNING_STREAM,
+        **{_DEPRECATION_TEMPLATE_KEYWORD: DATA_DEPRECATION_MESSAGE},
+    )
+    @property
+    def data(self) -> _DetectionDataType:
+        """Deprecated: use :attr:`~supervision.detection.core.Detections.payload`."""
+        return self.payload
+
+    @data.setter
+    def data(self, value: _DetectionDataType) -> None:
+        """Deprecated: assign :attr:`~supervision.detection.core.Detections.payload`."""
+        self.payload = value
 
     def __post_init__(self) -> None:
         _validate_detections_fields(
