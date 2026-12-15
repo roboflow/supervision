@@ -359,7 +359,8 @@ class KeyPoints:
             describes the skeleton `xy[i]`; `class_name` holds its class, `xyxy` its
             box, `iscrowd` and `area` its COCO annotation values. The keys in
             `supervision.config.KEYPOINT_ALIGNED_DATA_FIELDS`, such as
-            `keypoints_class_name`, follow key point selection.
+            `keypoints_class_name`, follow key point selection when the value has
+            the `(n, m)` joint grid of `xy`; other shapes are indexed per object.
     """  # noqa: E501 // docs
 
     xy: npt.NDArray[np.floating[Any]]
@@ -510,7 +511,10 @@ class KeyPoints:
         ``xyxy`` goes to ``data["xyxy"]`` and ``confidence`` to
         ``detection_confidence``. ``mask``, ``tracker_id`` and ``metadata`` have
         no place in :class:`~supervision.key_points.core.KeyPoints` and are dropped.
-        So are the coordinates, scores and names of padding cells.
+        So are the coordinates, scores, names, visibility flags and other aligned
+        values of padding cells. Detections without objects and without a
+        ``keypoints_xy`` entry become empty key points, and their other ``data``
+        entries are dropped.
 
         Args:
             detections: Detections holding at least ``data["keypoints_xy"]`` of
@@ -1537,7 +1541,8 @@ class KeyPoints:
             if not _has_joint_axis(key, self.data[key], self.xy.shape[:2]):
                 continue
             value = np.asarray(self.data[key])
-            data_selected[key] = value[i, j].reshape(
+            # An object array returns a bare Python value for scalar indices.
+            data_selected[key] = np.asarray(value[i, j]).reshape(
                 xy_selected.shape[:2] + value.shape[2:]
             )
 

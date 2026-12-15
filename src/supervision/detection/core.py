@@ -260,12 +260,16 @@ class Detections:
         data: A dictionary containing additional
             data where each key is a string representing the data type, and the value
             is either a NumPy array or a list of corresponding data. Values are per
-            object: entry `i` describes the box `xyxy[i]`. Common keys are
-            `class_name`, `iscrowd`, `area`, `xyxyxyxy` and `ignore`. Key points are
-            held under `keypoints_xy`, `keypoints_confidence`, `keypoints_class_id`,
-            `keypoints_class_name` and `keypoints_visible`: the joints of an object
-            lead its row, padding trails and has the class name `""`. See
-            :meth:`~supervision.detection.core.Detections.from_key_points`.
+            object: entry `i` describes the box `xyxy[i]`, except shared
+            zero-dimensional entries copied by
+            :meth:`~supervision.detection.core.Detections.from_key_points`. Common
+            keys are `class_name`, `iscrowd`, `area`, `xyxyxyxy` and `ignore`. Key
+            points written by that method are held under `keypoints_xy`,
+            `keypoints_confidence`, `keypoints_class_id`, `keypoints_class_name` and
+            `keypoints_visible`: the joints of an object lead its row, padding
+            trails and has the class name `""`. Detections from
+            :meth:`~supervision.key_points.core.KeyPoints.as_detections` keep
+            `keypoints_class_name` in skeleton slots instead.
         metadata: A dictionary containing collection-level metadata
             that applies to the entire set of detections. This may include information such
             as the video name, camera parameters, timestamp, or other global metadata.
@@ -2311,7 +2315,9 @@ class Detections:
         Boxes come from ``data["xyxy"]`` when present, else from the usable joints
         as in :meth:`~supervision.key_points.core.KeyPoints.as_detections`. Unlike
         that method, no object is dropped: one without a usable joint gets the box
-        ``[0, 0, 0, 0]``. ``confidence`` is ``detection_confidence``, else the mean
+        ``[0, 0, 0, 0]``. Boxes are ``float32``, so a coordinate beyond the
+        ``float32`` range gives a non-finite box and a tiny one underflows to ``0``.
+        ``confidence`` is ``detection_confidence``, else the mean
         ``keypoint_confidence``.
 
         Args:
@@ -2322,7 +2328,7 @@ class Detections:
 
         Raises:
             ValueError: If ``data["keypoints_class_name"]`` or ``data["xyxy"]``
-                does not match the shape of ``xy``.
+                does not match the shape of ``xy``, or a box is not finite.
 
         Examples:
             ```pycon

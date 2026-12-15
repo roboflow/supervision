@@ -45,7 +45,9 @@ KEYPOINTS_VISIBLE_DATA_FIELD: str = "keypoints_visible"
 #: Each such value has shape ``(N, K, ...)``, one entry per keypoint of each
 #: skeleton, so :meth:`~supervision.key_points.core.KeyPoints.select` indexes it
 #: along both axes and it stays aligned with ``xy`` when keypoints are
-#: reordered or subset. Every other ``data`` key is indexed by skeleton only; the
+#: reordered or subset. Covariance and class names count only with that grid; a
+#: per-object entry under the same key is indexed by skeleton only. Every other
+#: ``data`` key is indexed by skeleton only; the
 #: width of a value never decides it, since a per-skeleton ``(N, 4)`` box has
 #: the width of a 4-keypoint skeleton.
 KEYPOINT_ALIGNED_DATA_FIELDS: frozenset[str] = frozenset(

@@ -14,7 +14,7 @@ can import it without a cycle.
 
 from __future__ import annotations
 
-from copy import deepcopy
+from copy import copy, deepcopy
 from typing import Any
 
 import numpy as np
@@ -189,10 +189,12 @@ def _float_coordinates(values: npt.ArrayLike) -> npt.NDArray[np.floating[Any]]:
 def _copy_object_data(
     data: _DetectionDataType, exclude: list[str]
 ) -> _DetectionDataType:
-    """Deep copy the entries of `data`, leaving out the keys in `exclude`.
+    """Copy the entries of `data`, leaving out the keys in `exclude`.
 
     List entries and object arrays can hold arrays, which a shallow copy would leave
-    shared between the two containers.
+    shared between the two containers, so entries are deep copied. An entry that
+    cannot be deep copied, such as a list holding a lock, is copied one level deep
+    instead, and its items stay shared.
 
     Examples:
         ```pycon
@@ -200,10 +202,23 @@ def _copy_object_data(
         >>> copy = _copy_object_data(source, exclude=["keypoints_xy"])
         >>> sorted(copy), copy["area"][0] is source["area"][0]
         (['area'], False)
+        >>> import threading
+        >>> lock = threading.Lock()
+        >>> _copy_object_data({"state": [lock]}, exclude=[])["state"][0] is lock
+        True
 
         ```
     """
-    return {key: deepcopy(value) for key, value in data.items() if key not in exclude}
+    copied = {}
+    for key, value in data.items():
+        if key in exclude:
+            continue
+        try:
+            copied[key] = deepcopy(value)
+        except TypeError:
+            # Locks, buffers and similar items cannot be copied; copy the container.
+            copied[key] = copy(value) if isinstance(value, list | np.ndarray) else value
+    return copied
 
 
 def _keypoint_boxes(
@@ -356,10 +371,13 @@ def _skeleton_slots(
             raise ValueError(whole_numbers)
         ids = np.zeros(real.shape, dtype=numbers.dtype)
         ids[real] = numbers
+    # Complex, text and time ids would lose information or meaning in a cast.
+    if ids.dtype.kind not in "biuf":
+        raise ValueError(whole_numbers)
     # Numeric ids are checked in their own dtype: converting first could round a
     # fractional id to a whole one.
-    if ids.dtype.kind not in "iuf":
-        ids = ids.astype(np.float64)
+    if ids.dtype.kind == "b":
+        ids = ids.astype(np.intp)
     real_ids = ids[real]
     if not (np.isfinite(real_ids).all() and (real_ids % 1 == 0).all()):
         raise ValueError(whole_numbers)

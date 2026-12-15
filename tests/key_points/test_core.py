@@ -1,5 +1,6 @@
 import dataclasses
 import inspect
+import threading
 import warnings
 from contextlib import AbstractContextManager
 from contextlib import nullcontext as DoesNotRaise
@@ -1852,19 +1853,74 @@ class TestKeyPointsFromDetections:
         np.testing.assert_array_equal(result.xy, source.xy)
 
     def test_large_integer_coordinates_are_not_rounded(self) -> None:
-        """An integer above `2**24` survives both directions unchanged."""
+        """An integer up to `2**53` survives both directions unchanged."""
         value = 2**25 + 1  # float32 would round it to 2**25
         source = KeyPoints(xy=np.array([[[value, 2]]], dtype=np.int64))
 
         detections = Detections.from_key_points(source)
         result = KeyPoints.from_detections(detections)
 
-        assert np.asarray(detections.data["keypoints_xy"])[0, 0, 0] == value
-        assert result.xy[0, 0, 0] == value
+        # `.item()` returns a Python float, so a float32 value cannot equal `value`.
+        assert np.asarray(detections.data["keypoints_xy"])[0, 0, 0].item() == value
+        assert result.xy[0, 0, 0].item() == value
+
+    def test_aligned_selection_with_scalar_row_keeps_names(self) -> None:
+        """A NumPy integer row selects names like a Python integer row."""
+        key_points = KeyPoints.from_detections(_packed_detections())
+
+        by_numpy = key_points.select((np.int64(0), 2))
+        by_python = key_points.select((0, 2))
+
+        np.testing.assert_array_equal(by_numpy.data["keypoints_class_name"], [["tail"]])
+        np.testing.assert_array_equal(
+            by_numpy.data["keypoints_class_name"],
+            by_python.data["keypoints_class_name"],
+        )
+
+    def test_uncopyable_data_survives_conversion(self) -> None:
+        """Entries that cannot be deep copied do not block either direction."""
+        lock = threading.Lock()
+        source = KeyPoints(
+            xy=np.array([[[10, 20], [30, 40]]], np.float32), data={"state": [lock]}
+        )
+
+        detections = Detections.from_key_points(source)
+        result = KeyPoints.from_detections(detections)
+
+        assert detections.data["state"][0] is lock
+        assert result.data["state"][0] is lock
+
+    def test_converted_key_points_give_boxes_of_present_joints(self) -> None:
+        """`as_detections` bounds the joints that survived a round trip."""
+        source = KeyPoints(xy=np.array([[[10, 20], [0, 0], [30, 40]]], np.float32))
+
+        result = KeyPoints.from_detections(Detections.from_key_points(source))
+
+        np.testing.assert_array_equal(result.as_detections().xyxy, [[10, 20, 30, 40]])
 
     @pytest.mark.parametrize(
         ("data", "message"),
         [
+            pytest.param(
+                {"keypoints_class_id": np.array([[0, 1 + 5j]])},
+                "whole numbers",
+                id="complex-id",
+            ),
+            pytest.param(
+                {"keypoints_class_id": np.array([["0", "1.00000000000000001"]])},
+                "whole numbers",
+                id="text-id",
+            ),
+            pytest.param(
+                {"keypoints_class_id": np.array([[0, 1]], dtype="datetime64[D]")},
+                "whole numbers",
+                id="datetime-id",
+            ),
+            pytest.param(
+                {"keypoints_class_id": np.array([[0, None]], dtype=object)},
+                "whole numbers",
+                id="none-object-id",
+            ),
             pytest.param(
                 {"keypoints_class_id": np.array([[0, np.inf]])},
                 "whole numbers",
@@ -1955,9 +2011,9 @@ class TestKeyPointsFromDetections:
         np.testing.assert_array_equal(
             detections.data["keypoint_visibility"], [[2.0, 1.0, 0.0]]
         )
-        np.testing.assert_array_equal(
-            np.asarray(detections.data["covariance"])[0, 1], covariance[0, 2]
-        )
+        expected_packed = covariance[:, [0, 2, 1]].copy()
+        expected_packed[0, 2] = 0.0  # the padding slot is zeroed
+        np.testing.assert_array_equal(detections.data["covariance"], expected_packed)
         np.testing.assert_array_equal(result.data["keypoint_visibility"], visibility)
         expected_covariance = covariance.copy()
         expected_covariance[0, 1] = 0.0
@@ -1966,14 +2022,20 @@ class TestKeyPointsFromDetections:
     def test_coco_named_prefix_comes_back_with_all_slots(self) -> None:
         """Stored COCO names widen a short skeleton to 17 columns."""
         source = KeyPoints(
-            xy=np.ones((1, 2, 2), np.float32),
+            xy=np.array([[[10, 20], [30, 40]]], np.float32),
             data={"keypoints_class_name": np.array([["nose", "left_eye"]])},
         )
 
         result = KeyPoints.from_detections(Detections.from_key_points(source))
 
-        assert result.xy.shape == (1, 17, 2)
-        np.testing.assert_array_equal(result.xy[:, :2], source.xy)
+        expected_xy = np.zeros((1, 17, 2), np.float32)
+        expected_xy[0, :2] = source.xy[0]
+        expected_names = np.full((1, 17), "", dtype=object)
+        expected_names[0, :2] = ["nose", "left_eye"]
+        np.testing.assert_array_equal(result.xy, expected_xy)
+        np.testing.assert_array_equal(
+            result.data["keypoints_class_name"], expected_names
+        )
 
     def test_wide_skeleton_round_trips(self) -> None:
         """A skeleton wider than the id limit reads back what was written."""
