@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.HeatMapAnnotator` on 8-bit BGRA scenes composites up to 32 rows at a time, and only the heated pixels where they are sparse, instead of the whole region around all heat. Output is identical. With 10 heated spots spread over a 4K BGRA frame, a call takes about 28 ms instead of 193 ms and peak memory falls from about 359 MiB to 71 MiB; with the whole frame heated it takes about 183 ms instead of 470 ms.
+- **Annotators**: `sv.HeatMapAnnotator` on BGRA scenes composites up to 32 rows at a time, and only the heated pixels where they are sparse, instead of the whole region around all heat. Output is identical. Scenes whose pixels share memory and array subclasses are composited in one pass, and BGR scenes are unchanged. With 10 heated spots spread over a 4K BGRA frame, a call takes about 26 ms instead of 189 ms and peak memory falls from about 353 MiB to 103 MiB.
 
 - **Annotators**: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. ([#3289](https://github.com/roboflow/supervision/pull/3289))
 
