@@ -1135,6 +1135,18 @@ class TestDetectionDatasetExportValidation:
                 "must include class_id for COCO",
                 id="coco",
             ),
+            pytest.param(
+                "as_pascal_voc",
+                "",
+                "must include class_id for Pascal VOC export",
+                id="pascal-voc",
+            ),
+            pytest.param(
+                "as_createml",
+                "annotations.json",
+                "class_id is required for CreateML export",
+                id="createml",
+            ),
         ],
     )
     def test_rejects_missing_class_id_before_writing(
@@ -1161,6 +1173,41 @@ class TestDetectionDatasetExportValidation:
             getattr(dataset, export_method)(str(output), str(output / annotation_name))
 
         assert not output.exists() or not any(output.iterdir())
+
+    @pytest.mark.parametrize(
+        ("export_method", "annotation_name"),
+        [
+            pytest.param("as_pascal_voc", "image.xml", id="pascal-voc"),
+            pytest.param("as_createml", "annotations.json", id="createml"),
+        ],
+    )
+    @pytest.mark.parametrize("images_only", [True, False])
+    def test_export_without_class_id_when_no_labels_are_needed(
+        self,
+        tmp_path: Path,
+        export_method: str,
+        annotation_name: str,
+        images_only: bool,
+    ) -> None:
+        """Image-only exports and empty annotations do not require class IDs."""
+        source = tmp_path / "image.jpg"
+        Image.fromarray(_create_image(0)).save(source)
+        boxes = np.array([[0, 0, 2, 2]]) if images_only else np.empty((0, 4))
+        dataset = DetectionDataset(
+            classes=["cat"],
+            images=[str(source)],
+            annotations={str(source): Detections(xyxy=boxes)},
+        )
+        output = tmp_path / "export"
+        annotation = output / annotation_name
+        destination = output if export_method == "as_pascal_voc" else annotation
+
+        getattr(dataset, export_method)(
+            str(output), None if images_only else str(destination)
+        )
+
+        assert (output / source.name).is_file()
+        assert annotation.is_file() is not images_only
 
     @pytest.mark.parametrize(
         ("export_method", "image_paths", "output_directories", "match"),

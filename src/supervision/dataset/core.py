@@ -29,6 +29,7 @@ from supervision.dataset.formats.coco import (
     load_coco_annotations as _load_coco_annotations_public,
 )
 from supervision.dataset.formats.createml import (
+    _CREATEML_MISSING_CLASS_ID,
     load_createml_annotations,
     save_createml_annotations,
 )
@@ -38,6 +39,7 @@ from supervision.dataset.formats.labelme import (
     save_labelme_annotations,
 )
 from supervision.dataset.formats.pascal_voc import (
+    _PASCAL_VOC_MISSING_CLASS_ID,
     load_pascal_voc_annotations,
     save_pascal_voc_annotations,
 )
@@ -875,6 +877,8 @@ class DetectionDataset(BaseDataset):
                 annotations_directory_path is set), which would cause one
                 output file to overwrite another. Rename images to ensure
                 unique basenames before exporting a merged dataset.
+            ValueError: Before any file is written, if annotations are requested
+                and a non-empty detection set lacks ``class_id``.
         """
         if images_directory_path:
             check_no_basename_collisions(
@@ -887,6 +891,9 @@ class DetectionDataset(BaseDataset):
                 image_paths=self.image_paths,
                 key=lambda image_path: f"{Path(image_path).stem}.xml",
                 output_kind="Pascal VOC annotation",
+            )
+            _check_detections_carry_class_id(
+                annotations=self.annotations, error_message=_PASCAL_VOC_MISSING_CLASS_ID
             )
 
         if images_directory_path:
@@ -1460,6 +1467,8 @@ class DetectionDataset(BaseDataset):
             None. Side-effects only: writes images and/or annotation file.
 
         Raises:
+            ValueError: Before any file is written, if annotations are requested
+                and a non-empty detection set lacks ``class_id``.
             ValueError: If an existing image destination is a dangling link, would
                 overwrite another source or share a file with another copy,
                 or lacks a file ID outside an in-place export.
@@ -1489,6 +1498,10 @@ class DetectionDataset(BaseDataset):
 
             ```
         """
+        if annotations_path is not None:
+            _check_detections_carry_class_id(
+                annotations=self.annotations, error_message=_CREATEML_MISSING_CLASS_ID
+            )
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self,
