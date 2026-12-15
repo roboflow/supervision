@@ -3,7 +3,6 @@
 import json
 import os
 import sys
-import tracemalloc
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, SupportsIndex
@@ -13,7 +12,7 @@ import pytest
 
 import supervision as sv
 from supervision.io import json_sink as json_sink_module
-from tests.helpers import _create_detections
+from tests.helpers import _create_detections, peak_traced_bytes
 
 
 @pytest.mark.parametrize(
@@ -1236,7 +1235,7 @@ class TestJSONSinkNonFiniteValues:
             sink.append(detections, custom_data={"frame": frame})
 
         # when
-        write_bytes = _peak_traced_bytes(sink.write_and_close)
+        _, write_bytes = peak_traced_bytes(sink.write_and_close)
 
         # then
         # A sanitized copy of every row would take more memory than the file text.
@@ -1311,22 +1310,6 @@ def _many_detections() -> sv.Detections:
         class_id=rng.integers(0, 3, size=100),
         tracker_id=np.arange(100),
     )
-
-
-def _peak_traced_bytes(function: Callable[[], object]) -> int:
-    """Return the peak traced allocation, in bytes, while `function` runs."""
-    # Keep a tracing session started outside the test, e.g. `-X tracemalloc`.
-    was_tracing = tracemalloc.is_tracing()
-    if not was_tracing:
-        tracemalloc.start()
-    tracemalloc.reset_peak()
-    start_bytes = tracemalloc.get_traced_memory()[0]
-    try:
-        function()
-        return tracemalloc.get_traced_memory()[1] - start_bytes
-    finally:
-        if not was_tracing:
-            tracemalloc.stop()
 
 
 def assert_json_equal(file_name: str, expected_rows: list[dict[str, Any]]) -> None:

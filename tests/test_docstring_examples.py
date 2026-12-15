@@ -44,7 +44,7 @@ def _iter_definitions(node: ast.AST, qualname: str) -> Iterator[tuple[str, Defin
 def _collect_python_examples() -> list[tuple[str, str]]:
     """Return ``(id, code)`` for every fenced ``python`` block in a docstring.
 
-    These blocks are not run as doctests, so nothing else checks that they parse.
+    These blocks are not run as doctests, so only the name check reads them.
     """
     examples = []
     for path in sorted(PACKAGE_ROOT.rglob("*.py")):
@@ -173,18 +173,6 @@ def _missing_names(example: str, bare_modules: AbstractSet[str]) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    "example",
-    [
-        pytest.param(code, id=example_id)
-        for example_id, code in _collect_python_examples()
-    ],
-)
-def test_docstring_python_example_parses(example: str) -> None:
-    """A fenced ``python`` example in a docstring must be valid Python syntax."""
-    ast.parse(example)
-
-
-@pytest.mark.parametrize(
     ("markdown", "expected"),
     [
         pytest.param("```python\nx = 1\n```\n", "x = 1\n", id="plain"),
@@ -258,7 +246,7 @@ def test_name_resolution(example: str, expected: bool) -> None:
     ],
 )
 def test_python_example_names_resolve(example: str) -> None:
-    """``sv.`` names in an example, run or not, exist as far as is known statically."""
+    """An example, run or not, parses and its ``sv.`` names exist, as far as known."""
     missing = _missing_names(example, _bare_import_modules())
 
     assert missing == []
