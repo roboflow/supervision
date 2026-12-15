@@ -24,6 +24,22 @@ XYXY_DATA_FIELD: str = "xyxy"
 KEYPOINT_VISIBILITY_DATA_FIELD: str = "keypoint_visibility"
 #: Key for per-keypoint covariance matrices of shape ``(N, K, 2, 2)``.
 KEYPOINT_COVARIANCE_DATA_FIELD: str = "covariance"
+#: Key for ``(N, K, 2)`` key point coordinates in ``Detections.data``. The
+#: ``keypoints_*`` entries are packed: the present joints lead each row, padding
+#: trails and only padding has the class name ``""``. They are written by
+#: :meth:`~supervision.detection.core.Detections.from_key_points` and read by
+#: :meth:`~supervision.key_points.core.KeyPoints.from_detections`.
+KEYPOINTS_XY_DATA_FIELD: str = "keypoints_xy"
+#: Key for ``(N, K)`` key point confidence in ``Detections.data``.
+KEYPOINTS_CONFIDENCE_DATA_FIELD: str = "keypoints_confidence"
+#: Key for the ``(N, K)`` skeleton slot of each key point in ``Detections.data``.
+KEYPOINTS_CLASS_ID_DATA_FIELD: str = "keypoints_class_id"
+#: Key for ``(N, K)`` key point names, in ``Detections.data`` and, per skeleton
+#: slot, in ``KeyPoints.data``.
+KEYPOINTS_CLASS_NAME_DATA_FIELD: str = "keypoints_class_name"
+#: Key for ``(N, K)`` boolean ``KeyPoints.visible`` flags in ``Detections.data``.
+#: Unlike ``keypoint_visibility``, which holds the raw values of a label file.
+KEYPOINTS_VISIBLE_DATA_FIELD: str = "keypoints_visible"
 #: ``KeyPoints.data`` keys whose values are aligned with the keypoint axis.
 #:
 #: Each such value has shape ``(N, K, ...)``, one entry per keypoint of each
@@ -33,7 +49,11 @@ KEYPOINT_COVARIANCE_DATA_FIELD: str = "covariance"
 #: width of a value never decides it, since a per-skeleton ``(N, 4)`` box has
 #: the width of a 4-keypoint skeleton.
 KEYPOINT_ALIGNED_DATA_FIELDS: frozenset[str] = frozenset(
-    {KEYPOINT_VISIBILITY_DATA_FIELD, KEYPOINT_COVARIANCE_DATA_FIELD}
+    {
+        KEYPOINT_VISIBILITY_DATA_FIELD,
+        KEYPOINT_COVARIANCE_DATA_FIELD,
+        KEYPOINTS_CLASS_NAME_DATA_FIELD,
+    }
 )
 #: Key for per-target COCO crowd flags in ``Detections.data`` or ``KeyPoints.data``.
 #:
