@@ -1,6 +1,5 @@
 """Tests for overlay, effect, crop, icon and comparison annotators."""
 
-import tracemalloc
 import warnings
 from collections.abc import Callable
 from functools import partial
@@ -207,12 +206,9 @@ class TestHeatMapAnnotator:
         annotator = HeatMapAnnotator(radius=12)
         annotator.annotate(scene=scene, detections=detections)
 
-        tracemalloc.start()
-        try:
-            annotator.annotate(scene=scene, detections=detections)
-            peak = tracemalloc.get_traced_memory()[1]
-        finally:
-            tracemalloc.stop()
+        _, peak = peak_traced_bytes(
+            lambda: annotator.annotate(scene=scene, detections=detections)
+        )
 
         assert annotator.heat_mask is not None
         # The colors of the whole region in float32 alone would take this much.

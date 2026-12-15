@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import tracemalloc
 from collections.abc import Callable
 from functools import partial
 from inspect import unwrap
@@ -38,6 +37,7 @@ from supervision.image.ops import (
     tint_image,
 )
 from supervision.image.types import _is_bgra
+from tests.helpers import peak_traced_bytes
 
 
 @pytest.mark.parametrize(
@@ -1416,7 +1416,7 @@ def test_color_for_canvas_matches_canvas_channels(
 class TestCompositeBandsOverBgra:
     """Verify compositing masked pixels over a BGRA scene band by band."""
 
-    @pytest.mark.parametrize("height", [1, 32, 33, 70])
+    @pytest.mark.parametrize("height", [0, 1, 32, 33, 70])
     @pytest.mark.parametrize(
         "share",
         [
@@ -1446,6 +1446,31 @@ class TestCompositeBandsOverBgra:
         np.testing.assert_array_equal(scene, expected)
 
     @pytest.mark.parametrize(
+        "make_scene",
+        [
+            pytest.param(lambda pixels: pixels[:, :0], id="zero-width"),
+            pytest.param(lambda pixels: pixels.view(np.ma.MaskedArray), id="masked"),
+            pytest.param(lambda pixels: pixels[::-1, ::2], id="strided"),
+        ],
+    )
+    def test_other_scenes_match_compositing_the_whole_scene(
+        self, make_scene: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]]
+    ) -> None:
+        """Empty, masked and strided scenes get the whole-scene composite."""
+        rng = np.random.default_rng(0)
+        scene = make_scene(rng.integers(0, 256, (70, 100, 4), dtype=np.uint8))
+        overlay = rng.integers(0, 256, (*scene.shape[:2], 3), dtype=np.uint8)
+        mask = rng.random(scene.shape[:2]) < 0.3
+        alpha = _opacity_alpha((1, 1), 0.5)
+        expected = np.where(
+            mask[..., None], _composite_over_bgra(scene, overlay, alpha), scene
+        )
+
+        _composite_bands_over_bgra(scene, overlay, mask, alpha)
+
+        np.testing.assert_array_equal(np.asarray(scene), expected)
+
+    @pytest.mark.parametrize(
         ("step", "expected"),
         [
             pytest.param(1, [(32, 10, 4), (8, 10, 4)], id="dense"),
@@ -1466,8 +1491,8 @@ class TestCompositeBandsOverBgra:
             shapes.append(scene.shape)
             return _composite_over_bgra(scene, overlay, alpha)
 
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr("supervision.image.ops._composite_over_bgra", record)
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("supervision.image.ops._composite_over_bgra", record)
             _composite_bands_over_bgra(
                 scene, overlay, mask, _opacity_alpha((1, 1), 0.5)
             )
@@ -1513,12 +1538,7 @@ class TestCompositeBandsOverBgra:
             partial(_composite_bands_over_bgra, scene, overlay, mask, alpha),
         ):
             composite()
-            tracemalloc.start()
-            try:
-                composite()
-                peaks.append(tracemalloc.get_traced_memory()[1])
-            finally:
-                tracemalloc.stop()
+            peaks.append(peak_traced_bytes(composite)[1])
 
         # Coordinates would take 16 bytes per pixel.
         assert peaks[1] < peaks[0] + 8 * mask.size
