@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Masks and key points**: `sv.Detections.with_nmm` and `sv.mask_non_max_merge` compare dense boolean masks on larger images only where their boxes intersect, and no longer copy them per class. Requires NumPy 2.0 or later; the merge groups are identical. ([#3328](https://github.com/roboflow/supervision/pull/3328))
+
 - **Masks and key points**: `sv.KeyPoints.from_detections` now raises `ValueError` for a boolean `keypoints_class_id` array, including a boolean mixed with integers in an object array, instead of reading `False` and `True` as joint slots 0 and 1. A boolean array is a mask, not joint ids. ([#3326](https://github.com/roboflow/supervision/pull/3326))
 
 - **Masks and key points**: `sv.rle_to_mask` and `sv.CompactMask.from_coco_rle` decode compressed COCO RLE with array operations. On larger images with few runs, `sv.rle_to_mask` expands only the region that holds foreground. This also speeds up `sv.Detections.from_inference`, `sv.Detections.from_sam` and COCO dataset loading. Decoded masks are identical. `sv.rle_to_mask` now returns a C-contiguous array, and compressed counts outside the int32 range are rejected on NumPy 1.x too. ([#3323](https://github.com/roboflow/supervision/pull/3323))
