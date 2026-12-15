@@ -12,6 +12,7 @@ from supervision.config import (
     CLASS_NAME_DATA_FIELD,
     HANDEDNESS_SCORE_DATA_FIELD,
     KEYPOINT_ALIGNED_DATA_FIELDS,
+    KEYPOINTS_XY_DATA_FIELD,
     XYXY_DATA_FIELD,
 )
 from supervision.detection._data import (
@@ -501,8 +502,9 @@ class KeyPoints:
         ``keypoints_class_id``; without that entry the columns stay as they are.
         A cell is a joint when its ``keypoints_class_name`` is not ``""``, or,
         without names, when it is not at ``[0, 0]``. When every joint has its COCO
-        name at its COCO slot, the skeletons get all 17 columns, even if the last
-        joints are missing everywhere.
+        name and ``keypoints_class_id`` gives its COCO slot, the skeletons get all
+        17 columns, even if the last joints are missing everywhere. Without that
+        entry nothing is widened.
 
         ``xyxy`` goes to ``data["xyxy"]`` and ``confidence`` to
         ``detection_confidence``. ``mask``, ``tracker_id`` and ``metadata`` have
@@ -511,7 +513,8 @@ class KeyPoints:
 
         Args:
             detections: Detections holding at least ``data["keypoints_xy"]`` of
-                shape `(n, m, 2)`. Empty detections need no entry.
+                shape `(n, m, 2)`. Empty detections need no entry; those that have
+                one keep its key point count.
 
         Returns:
             The key points, one skeleton per detection, owning their arrays.
@@ -539,7 +542,7 @@ class KeyPoints:
 
             ```
         """
-        if len(detections) == 0:
+        if len(detections) == 0 and KEYPOINTS_XY_DATA_FIELD not in detections.data:
             return cls.empty()
 
         xy, keypoint_confidence, visible, data = _unpack_keypoints(detections.data)

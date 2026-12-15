@@ -1686,7 +1686,10 @@ def _packed_detections(**data: Any) -> Detections:
 
 
 class TestKeyPointsFromDetections:
-    """Tests for `KeyPoints.from_detections` and its round trip."""
+    """Tests for the conversion from detections and its round trip.
+
+    Covers :meth:`~supervision.key_points.core.KeyPoints.from_detections`.
+    """
 
     def test_round_trip_restores_skeleton_slots(self) -> None:
         """Joints return to their own columns after being packed."""
@@ -1734,8 +1737,9 @@ class TestKeyPointsFromDetections:
 
         assert result.detection_confidence == pytest.approx(0.4)
 
-    def test_packed_layout_matches_from_inference(self) -> None:
-        """A left-packed layout gives the columns `from_inference` gives."""
+    @pytest.mark.parametrize("id_dtype", [np.int64, np.uint8])
+    def test_packed_layout_matches_from_inference(self, id_dtype: type) -> None:
+        """Matches :meth:`~supervision.key_points.core.KeyPoints.from_inference`."""
         inference_result = {
             "image": {"width": 100, "height": 100},
             "predictions": [
@@ -1767,7 +1771,11 @@ class TestKeyPointsFromDetections:
             ],
         }
 
-        result = KeyPoints.from_detections(_packed_detections())
+        detections = _packed_detections(
+            keypoints_class_id=np.array([[0, 2]], dtype=id_dtype)
+        )
+
+        result = KeyPoints.from_detections(detections)
 
         np.testing.assert_array_equal(
             result.xy, KeyPoints.from_inference(inference_result).xy
@@ -1822,6 +1830,25 @@ class TestKeyPointsFromDetections:
 
         assert result.is_empty()
 
+    @pytest.mark.parametrize("width", [0, 3])
+    def test_empty_frame_keeps_skeleton_width(self, width: int) -> None:
+        """A converted frame without objects keeps its key point count."""
+        source = KeyPoints(xy=np.zeros((0, width, 2), np.float32))
+
+        result = KeyPoints.from_detections(Detections.from_key_points(source))
+
+        assert result.xy.shape == (0, width, 2)
+
+    def test_tiny_coordinates_are_not_read_as_missing(self) -> None:
+        """A double precision coordinate survives both directions unchanged."""
+        source = KeyPoints(xy=np.full((1, 1, 2), 1e-50))  # zero as float32
+
+        detections = Detections.from_key_points(source)
+        result = KeyPoints.from_detections(detections)
+
+        np.testing.assert_array_equal(detections.data["keypoints_xy"], source.xy)
+        np.testing.assert_array_equal(result.xy, source.xy)
+
     @pytest.mark.parametrize(
         ("data", "message"),
         [
@@ -1844,6 +1871,15 @@ class TestKeyPointsFromDetections:
                 {"keypoints_class_id": np.array([[0, 1.7]])},
                 "whole numbers",
                 id="fractional-id",
+            ),
+            pytest.param(
+                {
+                    "keypoints_class_id": np.array(
+                        [[0, 1 + np.finfo(np.longdouble).eps]], dtype=np.longdouble
+                    )
+                },
+                "whole numbers",
+                id="fractional-long-double-id",
             ),
             pytest.param(
                 {"keypoints_class_id": np.array([[0, np.nan]])},
@@ -1913,7 +1949,8 @@ class TestKeyPointsFromDetections:
 
     def test_wide_skeleton_round_trips(self) -> None:
         """A skeleton wider than the id limit reads back what was written."""
-        source = KeyPoints(xy=np.ones((1, 1100, 2), np.float32))
+        xy = np.arange(1, 2201, dtype=np.float32).reshape(1, 1100, 2)
+        source = KeyPoints(xy=xy)
 
         result = KeyPoints.from_detections(Detections.from_key_points(source))
 

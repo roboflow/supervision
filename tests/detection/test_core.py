@@ -1951,7 +1951,10 @@ def test_name_is_public_function(name: str) -> None:
 
 
 class TestDetectionsFromKeyPoints:
-    """Tests for `Detections.from_key_points`."""
+    """Tests for the conversion from key points.
+
+    Covers :meth:`~supervision.detection.core.Detections.from_key_points`.
+    """
 
     def test_present_joints_lead_each_row(self) -> None:
         """A missing middle joint moves to the padding at the end."""

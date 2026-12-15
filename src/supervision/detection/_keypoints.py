@@ -123,6 +123,17 @@ def _joint_array(
     return array
 
 
+def _float_coordinates(values: npt.ArrayLike) -> npt.NDArray[np.floating[Any]]:
+    """Read coordinates as floats without narrowing a floating dtype.
+
+    Narrowing would turn a tiny coordinate into `[0, 0]`, which means missing.
+    """
+    array = np.asarray(values)
+    if array.dtype.kind == "f":
+        return array
+    return array.astype(np.float32)
+
+
 def _copy_object_data(
     data: _DetectionDataType, exclude: list[str]
 ) -> _DetectionDataType:
@@ -208,7 +219,7 @@ def _pack_keypoints(
         packed[KEYPOINTS_VISIBLE_DATA_FIELD] = _take_joints(visible, columns, valid)
 
     points = _take_joints(xy[..., :2], columns, valid)
-    packed[KEYPOINTS_XY_DATA_FIELD] = points.astype(np.float32)
+    packed[KEYPOINTS_XY_DATA_FIELD] = _float_coordinates(points)
     packed[KEYPOINTS_CONFIDENCE_DATA_FIELD] = scores
     packed[KEYPOINTS_CLASS_ID_DATA_FIELD] = np.where(valid, columns, 0).astype(int)
     packed[KEYPOINTS_CLASS_NAME_DATA_FIELD] = names
@@ -216,7 +227,7 @@ def _pack_keypoints(
 
 
 def _skeleton_slots(
-    ids: npt.NDArray[np.float64] | None, real: npt.NDArray[np.bool_]
+    ids: npt.NDArray[Any] | None, real: npt.NDArray[np.bool_]
 ) -> tuple[npt.NDArray[np.intp], int]:
     """Resolve the skeleton column of every cell and the width that holds them.
 
@@ -231,6 +242,10 @@ def _skeleton_slots(
     if ids is None:
         return np.broadcast_to(np.arange(width), real.shape), width
 
+    # Numeric ids are checked in their own dtype: converting first could round a
+    # fractional id to a whole one.
+    if ids.dtype.kind not in "iuf":
+        ids = ids.astype(np.float64)
     real_ids = ids[real]
     if not (np.isfinite(real_ids).all() and (real_ids % 1 == 0).all()):
         raise ValueError(
@@ -238,7 +253,9 @@ def _skeleton_slots(
         )
     if (real_ids < 0).any():
         raise ValueError(f"data['{KEYPOINTS_CLASS_ID_DATA_FIELD}'] must not be < 0.")
-    slots = max(width, int(real_ids.max(initial=-1)) + 1)
+    # `max(initial=-1)` would overflow on unsigned ids.
+    needed = int(real_ids.max()) + 1 if real_ids.size else 0
+    slots = max(width, needed)
     # The stored width is already allocated, so only ids that widen it are limited.
     if slots > max(width, _MAX_KEYPOINT_SLOTS):
         raise ValueError(
@@ -284,7 +301,7 @@ def _scatter_joints(
 def _unpack_keypoints(
     data: _DetectionDataType,
 ) -> tuple[
-    npt.NDArray[np.float32],
+    npt.NDArray[np.floating[Any]],
     npt.NDArray[np.float32] | None,
     npt.NDArray[np.bool_] | None,
     _DetectionDataType,
@@ -310,7 +327,7 @@ def _unpack_keypoints(
             f"Detections hold no key points: data['{KEYPOINTS_XY_DATA_FIELD}'] "
             "is missing."
         )
-    xy = np.asarray(data[KEYPOINTS_XY_DATA_FIELD], dtype=np.float32)
+    xy = _float_coordinates(data[KEYPOINTS_XY_DATA_FIELD])
     if xy.ndim != 3 or xy.shape[2] != 2:
         raise ValueError(
             f"data['{KEYPOINTS_XY_DATA_FIELD}'] must have shape (n, m, 2), "
@@ -321,7 +338,7 @@ def _unpack_keypoints(
     real = ~(xy == 0).all(axis=-1)
     if names is not None:
         real = names.astype(str) != _PADDING_CLASS_NAME
-    ids = _joint_array(data, KEYPOINTS_CLASS_ID_DATA_FIELD, shape, np.float64)
+    ids = _joint_array(data, KEYPOINTS_CLASS_ID_DATA_FIELD, shape, None)
     columns, slots = _skeleton_slots(ids, real)
     # Trailing joints missing from every object would hide that the pose is COCO,
     # whose default skeleton is looked up by the key point count.
