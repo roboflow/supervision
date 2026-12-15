@@ -1,3 +1,4 @@
+import os
 import re
 import warnings
 from collections.abc import Callable
@@ -392,11 +393,12 @@ class TestLoadYoloPoseAnnotations:
         assert kpt_shape == (2, 3)
         assert len(loaded[image_paths[0]]) == 1
 
+    @pytest.mark.usefixtures("inodes_hidden")
     @pytest.mark.parametrize("alias", ["same-stem", "hard-link"])
     def test_warns_when_images_share_an_identifiable_pose_label(
-        self, tmp_path: Path, alias: str
+        self, tmp_path: Path, alias: str, recwarn: pytest.WarningsRecorder
     ) -> None:
-        """Warn for an identifiable shared label and load both images' keypoints."""
+        """Load both images' keypoints and warn only for identifiable shared labels."""
         paths = _write_dataset(
             root=tmp_path,
             label_lines={"frame": ["0 0.5 0.5 0.4 0.6 0.25 0.3 2"]},
@@ -411,14 +413,18 @@ class TestLoadYoloPoseAnnotations:
             except OSError as error:
                 pytest.skip(f"Hard links are unavailable: {error}")
 
-        with pytest.warns(
-            UserWarning, match="annotation file .* is shared by images"
-        ) as caught:
-            dataset = KeyPointsDataset.from_yolo(*paths)
+        with (labels / "frame.txt").open("rb") as label:
+            identifiable = os.fstat(label.fileno()).st_ino != 0
 
-        assert len(caught) == 1
-        message = str(caught[0].message)
-        assert all(name in message for name in ("frame.txt", "frame.png", other.name))
+        dataset = KeyPointsDataset.from_yolo(*paths)
+
+        assert len(recwarn) == int(identifiable)
+        assert all(issubclass(w.category, UserWarning) for w in recwarn)
+        messages = [str(w.message) for w in recwarn]
+        pattern = "annotation file .* is shared by images"
+        assert all(re.search(pattern, message) for message in messages)
+        names = ("frame.txt", "frame.png", other.name)
+        assert all(name in message for message in messages for name in names)
         np.testing.assert_allclose(dataset.annotations[str(other)].xy, [[[100, 60]]])
         np.testing.assert_allclose(
             dataset.annotations[str(images / "frame.png")].xy, [[[50, 30]]]

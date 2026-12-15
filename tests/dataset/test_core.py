@@ -26,6 +26,30 @@ from tests.dataset.conftest import report_zero_inodes
 from tests.helpers import _create_detections, create_yolo_dataset
 
 
+def _can_create_link(*, symbolic: bool) -> bool:
+    """Check whether the temporary filesystem allows the requested link."""
+    with TemporaryDirectory() as directory:
+        target = Path(directory) / "target"
+        target.touch()
+        try:
+            link = target.parent / "link"
+            if symbolic:
+                link.symlink_to(target)
+            else:
+                link.hardlink_to(target)
+        except (NotImplementedError, OSError):
+            return False
+        return True
+
+
+_requires_hard_links = pytest.mark.skipif(
+    not _can_create_link(symbolic=False), reason="Hard links unavailable"
+)
+_requires_symlinks = pytest.mark.skipif(
+    not _can_create_link(symbolic=True), reason="File symlinks unavailable"
+)
+
+
 def _create_image(fill_value: int) -> npt.NDArray[np.uint8]:
     return np.full((4, 4, 3), fill_value, dtype=np.uint8)
 
@@ -431,6 +455,33 @@ class TestMergeYoloSourceMapping:
             )
 
         assert str(source) in str(error.value)
+        assert not labels.exists()
+        assert not yaml_path.exists()
+
+    @_requires_symlinks
+    @pytest.mark.parametrize("export", ["labels", "yaml"])
+    def test_retargeted_source_blocks_partial_export(
+        self, tmp_path: Path, with_key_points: bool, export: str
+    ) -> None:
+        """Retargeting a YAML link to reversed class names invalidates remapped IDs."""
+        sources = _write_yolo_pair(tmp_path, "  [dog, cat]\n", with_key_points)
+        source = Path(sources[0][2])
+        original = source.rename(tmp_path / "original.yaml")
+        source.symlink_to(original)
+        merged = _merge_from_yolo(sources, with_key_points)
+        replacement = tmp_path / "replacement.yaml"
+        replacement.write_text(original.read_text().replace("dog, cat", "cat, dog"))
+        source.unlink()
+        source.symlink_to(replacement)
+        labels = tmp_path / "out"
+        yaml_path = tmp_path / "out.yaml"
+
+        with pytest.raises(ValueError, match="Source YOLO class mapping changed"):
+            merged.as_yolo(
+                annotations_directory_path=str(labels) if export == "labels" else None,
+                data_yaml_path=str(yaml_path) if export == "yaml" else None,
+            )
+
         assert not labels.exists()
         assert not yaml_path.exists()
 
@@ -1127,6 +1178,7 @@ class TestImageExportAliases:
             annotations={path: Detections.empty() for path in paths},
         )
 
+    @_requires_hard_links
     @pytest.mark.usefixtures("inodes_hidden")
     def test_protects_later_source(
         self, images: list[Path], dataset: DetectionDataset
@@ -1144,6 +1196,7 @@ class TestImageExportAliases:
         assert not (output / first.name).exists()
         assert [path.read_bytes() for path in images] == original
 
+    @_requires_hard_links
     def test_rejects_linked_outputs(self, images: list[Path]) -> None:
         """Two pose images cannot be copied onto the same destination file."""
         first, second, third = images
@@ -1166,6 +1219,7 @@ class TestImageExportAliases:
         assert not (output / first.name).exists()
         assert target.read_bytes() == b"previous"
 
+    @_requires_hard_links
     @pytest.mark.parametrize(
         "method", ["as_yolo", "as_coco", "as_labelme", "as_createml", "as_pascal_voc"]
     )
@@ -1178,12 +1232,13 @@ class TestImageExportAliases:
         output.mkdir()
         (output / first.name).hardlink_to(first)
         (output / second.name).write_bytes(b"previous")
+        original = [path.read_bytes() for path in images]
 
         getattr(dataset, method)(images_directory_path=str(output))
 
         assert (output / first.name).samefile(first)
-        for path in images:
-            assert (output / path.name).read_bytes() == path.read_bytes()
+        assert [path.read_bytes() for path in images] == original
+        assert [(output / path.name).read_bytes() for path in images] == original
 
     @pytest.mark.usefixtures("hide_path_inodes")
     def test_allows_in_place_without_inode(
@@ -1312,7 +1367,7 @@ class TestDetectionDatasetExportValidation:
                 str(output), path_type(output / annotation_name)
             )
 
-        assert not output.exists() or not any(output.iterdir())
+        assert not output.exists()
 
     @pytest.mark.parametrize(
         ("export_method", "annotation_name"),
@@ -1358,6 +1413,13 @@ class TestDetectionDatasetExportValidation:
                 {"images_directory_path": "images"},
                 "both map to image file",
                 id="yolo-same-basename-images",
+            ),
+            pytest.param(
+                "as_yolo",
+                ("dir_a/café.jpg", "dir_b/cafe\u0301.png"),
+                {"annotations_directory_path": "labels"},
+                "both map to YOLO annotation file",
+                id="yolo-unicode-equivalent-stems",
             ),
             pytest.param(
                 "as_yolo",
@@ -1641,30 +1703,6 @@ class TestClassificationDatasetSplit:
 # ---------------------------------------------------------------------------
 
 
-def _can_create_link(*, symbolic: bool) -> bool:
-    """Check whether the temporary filesystem allows the requested link."""
-    with TemporaryDirectory() as directory:
-        target = Path(directory) / "target"
-        target.touch()
-        try:
-            link = target.parent / "link"
-            if symbolic:
-                link.symlink_to(target)
-            else:
-                link.hardlink_to(target)
-        except (NotImplementedError, OSError):
-            return False
-        return True
-
-
-_requires_hard_links = pytest.mark.skipif(
-    not _can_create_link(symbolic=False), reason="Hard links unavailable"
-)
-_requires_symlinks = pytest.mark.skipif(
-    not _can_create_link(symbolic=True), reason="File symlinks unavailable"
-)
-
-
 class TestClassificationDatasetExportCollisions:
     """Folder exports must not overwrite images assigned to the same class."""
 
@@ -1921,13 +1959,21 @@ class TestClassificationDatasetExportCollisions:
         with pytest.raises(ValueError, match="source image"):
             dataset.as_folder_structure(str(tmp_path))
 
-    @pytest.mark.parametrize("second_name", ["image.png", "IMAGE.png"])
+    @pytest.mark.parametrize(
+        ("first_name", "second_name"),
+        [
+            pytest.param("image.png", "image.png", id="identical"),
+            pytest.param("image.png", "IMAGE.png", id="case"),
+            pytest.param("café.png", "cafe\u0301.png", id="unicode"),
+            pytest.param("CAFÉ.png", "cafe\u0301.png", id="case-and-unicode"),
+        ],
+    )
     @pytest.mark.parametrize("with_confidence", [False, True])
     def test_rejects_collisions_before_writing(
-        self, tmp_path: Path, second_name: str, with_confidence: bool
+        self, tmp_path: Path, first_name: str, second_name: str, with_confidence: bool
     ) -> None:
         """Resolve the winning class and reject duplicate output paths up front."""
-        paths = ["first/image.png", f"second/{second_name}"]
+        paths = [f"first/{first_name}", f"second/{second_name}"]
         annotations = {p: Classifications(class_id=np.array([0])) for p in paths}
         if with_confidence:
             annotations = {
