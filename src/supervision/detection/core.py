@@ -2777,17 +2777,28 @@ class Detections:
         if nonempty:
             merged = cls.merge(aligned)
         else:
-            # `merge` would drop the fields of empty inputs. Copy the first one into
-            # a plain `Detections`, as `merge` returns, so legacy overrides still bind.
-            first = deepcopy(aligned[0])
+            # `merge` would drop the fields of empty inputs. Copy only the retained
+            # fields of the first one into a plain `Detections`, as `merge` returns,
+            # so legacy overrides still bind and subclass attributes are not copied.
+            first = aligned[0]
+            xyxy, mask, confidence, class_id, tracker_id, data = deepcopy(
+                (
+                    first.xyxy,
+                    first.mask,
+                    first.confidence,
+                    first.class_id,
+                    first.tracker_id,
+                    first.data,
+                )
+            )
             merged = Detections(
-                xyxy=first.xyxy,
-                mask=first.mask,
-                confidence=first.confidence,
-                class_id=first.class_id,
-                tracker_id=first.tracker_id,
-                data=first.data,
-                metadata=first.metadata,
+                xyxy=xyxy,
+                mask=mask,
+                confidence=confidence,
+                class_id=class_id,
+                tracker_id=tracker_id,
+                data=data,
+                metadata=dict(first.metadata),
             )
         result: Detections | tuple[Detections, list[list[int]]] = merged.with_fusion(
             threshold,

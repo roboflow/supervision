@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import threading
 from copy import deepcopy
+from types import MappingProxyType
 from typing import Any
 
 import numpy as np
@@ -1798,35 +1800,45 @@ class TestDetectionsFuse:
     def test_all_empty_inputs_keep_their_shared_schema(self, kind: str) -> None:
         """Nothing to fuse is empty, but keeps the first input's shared fields."""
         first = Detections.empty() if kind == "plain" else _typed_empty(kind)
+        first.xyxy = first.xyxy.astype(np.float32)
+        first.confidence = np.asarray(first.confidence, dtype=np.float32)
         second = deepcopy(first)
         second.xyxy = second.xyxy.astype(np.float64)
         second.confidence = np.asarray(second.confidence, dtype=np.float64)
 
         result = Detections.fuse(first, second)
 
+        assert type(result) is Detections
         assert len(result) == 0
         _assert_same_detections(result, first)
-        assert result.xyxy.dtype == first.xyxy.dtype
+        assert result.xyxy.dtype == np.float32
         assert result.confidence is not None
-        assert first.confidence is not None
-        assert result.confidence.dtype == first.confidence.dtype
+        assert result.confidence.dtype == np.float32
         assert getattr(result.tracker_id, "dtype", None) == getattr(
             first.tracker_id, "dtype", None
         )
         assert result.metadata == first.metadata
-        assert not np.shares_memory(result.xyxy, first.xyxy)
+        assert result.xyxy is not first.xyxy
+        assert result.data is not first.data
+        assert result.metadata is not first.metadata
 
-    def test_all_empty_inputs_take_the_first_mask_type(self) -> None:
-        """A dense empty mask first stays dense when a compact one follows."""
+    @pytest.mark.parametrize("first_is_compact", [False, True])
+    def test_all_empty_inputs_take_the_first_mask_type(
+        self, first_is_compact: bool
+    ) -> None:
+        """The empty result keeps the mask type of the first input."""
         dense = _typed_empty("mask")
         compact = deepcopy(dense)
         compact.mask = CompactMask.from_dense(
             np.zeros((0, 30, 30), dtype=bool), compact.xyxy, image_shape=(30, 30)
         )
+        inputs = (compact, dense) if first_is_compact else (dense, compact)
 
-        result = Detections.fuse(dense, compact)
+        result = Detections.fuse(*inputs)
 
-        assert isinstance(result.mask, np.ndarray)
+        assert result.mask is not None
+        assert type(result.mask) is type(inputs[0].mask)
+        assert result.mask is not inputs[0].mask
         assert result.mask.shape == (0, 30, 30)
 
     def test_all_empty_inputs_keep_the_first_data_container(self) -> None:
@@ -2051,13 +2063,33 @@ class TestCanSeed:
         np.testing.assert_array_equal(fused.confidence, [0.75])
 
     def test_all_empty_fuse_supports_previous_override_signature(self) -> None:
-        """An empty inherited fuse call still binds to an override without groups."""
+        """An all-empty fuse with groups needs no `return_groups` in the override."""
         empty = _LegacyDetections.empty()
 
         fused, groups = _LegacyDetections.fuse(empty, return_groups=True)
 
+        assert type(fused) is Detections
         assert len(fused) == 0
         assert groups == []
+
+    def test_all_empty_fuse_ignores_subclass_attributes(self) -> None:
+        """Attributes a subclass adds are not copied, so they cannot break the copy."""
+        empty = _LegacyDetections.empty()
+        empty.lock = threading.Lock()  # type: ignore[attr-defined]
+
+        fused = _LegacyDetections.fuse(empty)
+
+        assert len(fused) == 0
+
+    def test_all_empty_fuse_shares_metadata_values_only(self) -> None:
+        """Metadata values that cannot be deep-copied are carried over by reference."""
+        empty = Detections.empty()
+        camera = MappingProxyType({"fx": 500})
+        empty.metadata = {"camera": camera}
+
+        fused = Detections.fuse(empty)
+
+        assert fused.metadata["camera"] is camera
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
     def test_non_seeds_count_in_confidence_only_when_matched(self, kind: str) -> None:
