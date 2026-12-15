@@ -245,6 +245,9 @@ class _VideoCapture:
             if not self._container.streams.video:
                 raise ValueError(f"Video source has no video stream: {source}")
             self._stream = self._container.streams.video[0]
+            # Decode several frames at once, as OpenCV does. PyAV's default splits
+            # only single frames, which most videos do not allow.
+            self._stream.thread_type = "AUTO"
             # PyAV's video selector indexes video streams, not all container streams.
             self._frames = iter(self._container.decode(video=0))
             self._opened = True
@@ -284,6 +287,7 @@ class _VideoCapture:
 
             container = av.open(str(self._source), mode="r")
             try:
+                container.streams.video[0].thread_type = "AUTO"
                 count = sum(1 for _ in container.decode(video=0))
             finally:
                 container.close()
