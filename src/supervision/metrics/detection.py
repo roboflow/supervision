@@ -202,7 +202,7 @@ def _confusion_matrix_from_iou(
 def _confidence_mask(
     confidence: npt.NDArray[np.floating[Any]], threshold: float
 ) -> npt.NDArray[np.bool_]:
-    """Apply the same cutoff as the box and oriented box paths.
+    """Compare confidence scores at float32 precision or higher.
 
     Match the confidence dtype promotion in
     :func:`~supervision.metrics.detection.detections_to_tensor`.
@@ -433,7 +433,7 @@ def _validate_input_tensors(
             targets[0], np.ndarray
         ):
             raise ValueError(
-                "Predictions and targets must be lists of numpy arrays. "
+                "Predictions and targets must be sequences of NumPy arrays. "
                 f"Got {type(predictions[0])} and {type(targets[0])} instead."
             )
 
@@ -1117,15 +1117,15 @@ class ConfusionMatrix:
         """Calculate confusion matrix based on predicted and ground-truth detections.
 
         Args:
-            predictions: Each element of the list describes a single
-                image and has `shape = (M, 6)` or `shape = (M, 10)` depending on
+            predictions: A sequence (such as a list or tuple) of arrays, one per
+                image, with shape `(M, 6)` or `(M, 10)` depending on
                 `metric_target`.
                 If `MetricTarget.BOXES`, each row is in
                 `(x_min, y_min, x_max, y_max, class, conf)` format.
                 If `MetricTarget.ORIENTED_BOUNDING_BOXES`, each row is in
                 `(x1, y1, x2, y2, x3, y3, x4, y4, class, conf)` format.
-            targets: Each element of the list describes a single
-                image and has `shape = (N, 5)` or `shape = (N, 9)` depending on
+            targets: A sequence (such as a list or tuple) of arrays, one per
+                image, with shape `(N, 5)` or `(N, 9)` depending on
                 `metric_target`.
                 If `MetricTarget.BOXES`, each row is in
                 `(x_min, y_min, x_max, y_max, class)` format.
@@ -1273,8 +1273,8 @@ class ConfusionMatrix:
         class_id_idx = coords_dim
         conf_idx = coords_dim + 1
 
-        confidence = predictions[:, conf_idx]
-        detection_batch_filtered = predictions[confidence >= conf_threshold]
+        keep = _confidence_mask(predictions[:, conf_idx], conf_threshold)
+        detection_batch_filtered = predictions[keep]
 
         if len(detection_batch_filtered) == 0:
             true_classes = _validated_class_ids(

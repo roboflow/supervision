@@ -128,8 +128,8 @@ def _rle_centroid(
     height: int,
     width: int,
     offset: npt.NDArray[np.int32],
-) -> tuple[float, float]:
-    """Compute a centroid from prefix sums at the two ends of each foreground run.
+) -> tuple[int, int]:
+    """Compute an integer centroid from prefix sums at foreground run boundaries.
 
     Args:
         counts: Column-major run lengths, starting with background.
@@ -138,7 +138,7 @@ def _rle_centroid(
         offset: Crop origin in image coordinates, in (x, y) order.
 
     Returns:
-        Mean pixel center in image coordinates, or (0, 0) for an empty mask.
+        Mean pixel center rounded down in image coordinates, or (0, 0) if empty.
 
     Raises:
         ValueError: If any run has a negative length.
@@ -149,14 +149,14 @@ def _rle_centroid(
         >>> from supervision.detection.shapes.masks import _rle_centroid
         >>> counts = np.array([1, 4, 1], dtype=np.int32)
         >>> _rle_centroid(counts, 3, 2, np.array([4, 5], dtype=np.int32))
-        (5.0, 6.5)
+        (5, 6)
 
         ```
     """
     if counts.min(initial=0) < 0:
         raise ValueError("Run lengths must be non-negative.")
     if height == 0 or width == 0:
-        return 0.0, 0.0
+        return 0, 0
     size = height * width
     wide = size * max(height, width) > np.iinfo(np.int64).max
     area = x_sum = y_sum = position = 0
@@ -187,8 +187,9 @@ def _rle_centroid(
         y_sum += int((y[1::2] - y[::2]).sum())
 
     if not area:
-        return 0.0, 0.0
-    return x_sum / (2 * area) + int(offset[0]), y_sum / (2 * area) + int(offset[1])
+        return 0, 0
+    # Float division can round a center just below a pixel boundary up to it.
+    return x_sum // (2 * area) + int(offset[0]), y_sum // (2 * area) + int(offset[1])
 
 
 def calculate_masks_centroids(
@@ -220,7 +221,7 @@ def calculate_masks_centroids(
         ```
     """
     if isinstance(masks, CompactMask):
-        centroids = np.empty((len(masks), 2), dtype=np.float64)
+        centroids = np.empty((len(masks), 2), dtype=np.int_)
         shapes = np.asarray(masks._crop_shapes)
         offsets = np.asarray(masks.offsets)
         for i in range(len(masks)):
@@ -232,7 +233,7 @@ def calculate_masks_centroids(
                 offset=offsets[i],
             )
 
-        return cast(npt.NDArray[np.int_], centroids.astype(int))
+        return centroids
 
     # Use the underlying pixels for ndarray subclasses such as masked arrays.
     masks = np.asarray(masks)

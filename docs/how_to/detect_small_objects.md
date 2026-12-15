@@ -419,7 +419,11 @@ Use `sv.InferenceSlicer` to split a high-resolution image into overlapping tiles
 
 ### Can I use InferenceSlicer with any detection model?
 
-Yes. Wrap any model or converter path that can produce `sv.Detections` in a callback, pass that callback to `sv.InferenceSlicer(callback=...)`, and then call the slicer with your image. For native oriented-box results, every tile, including empty ones, must report the same `class_heading` map, so use one model for all tiles.
+Wrap your model in a callback that accepts a NumPy tile and returns `sv.Detections`. Pass it to `sv.InferenceSlicer(callback=...)` and call the slicer with your image. The slicer converts Pillow color tiles to BGR arrays and grayscale tiles to two-dimensional arrays.
+
+The default non-maximum suppression and non-maximum merging both require a confidence score for each detection. If your model returns boxes without scores, use `sv.InferenceSlicer(callback=callback, overlap_filter=sv.OverlapFilter.KEEP_ALL)`. This keeps all detections, including duplicates from overlapping tiles.
+
+For native oriented-box results, every tile, including empty ones, must report the same `class_heading` map, so use one model for all tiles.
 
 ## Author
 

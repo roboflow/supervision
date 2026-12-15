@@ -582,11 +582,21 @@ def test_fallback_linear_resize_preserves_rgba_channels() -> None:
 # this fallback reproduces.
 _OPENCV_HAS_ARM_BACKEND = platform.machine().lower() in {"arm64", "aarch64"}
 
-# An exact 2x reduction rounds by channel count, so widening cannot give a reference.
-_SKIP_ARM_ODD_HALF = pytest.mark.skipif(
-    _OPENCV_HAS_ARM_BACKEND,
-    reason="arm64 OpenCV 5.1 halves these odd sizes by size ratio, not exactly 2",
-)
+_ODD_BGR_SHAPE = (23, 27, 3)
+_ODD_RGBA_SHAPE = (19, 38, 4)
+
+
+def _skip_size_ratio_halving(shape: tuple[int, int, int]) -> pytest.MarkDecorator:
+    """Check whether OpenCV uses the rounded output size to rescale odd rows."""
+    # Widening changes 2x rounding, so probe with the original channel count.
+    # Only size-based scaling mixes the penultimate row into the last row.
+    source = np.zeros(shape, dtype=np.uint8)
+    source[-2] = 255
+    half = cv2.resize(source, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_LINEAR)
+    return pytest.mark.skipif(
+        _OPENCV_HAS_ARM_BACKEND and bool(half[-1, 0, 0]),
+        reason="arm64 OpenCV halves this odd size by size ratio, not exactly 2",
+    )
 
 
 def _generic_linear_resize(
@@ -622,15 +632,20 @@ _NON_HALVING_RESIZE_CASES = [
         *_NON_HALVING_RESIZE_CASES,
         pytest.param((3, 3), None, 0.5, 0.5, id="half-gray-odd"),
         pytest.param(
-            (23, 27, 3), None, 0.5, 0.5, id="half-bgr-odd", marks=_SKIP_ARM_ODD_HALF
+            _ODD_BGR_SHAPE,
+            None,
+            0.5,
+            0.5,
+            id="half-bgr-odd",
+            marks=_skip_size_ratio_halving(_ODD_BGR_SHAPE),
         ),
         pytest.param(
-            (19, 38, 4),
+            _ODD_RGBA_SHAPE,
             None,
             0.5,
             0.5,
             id="half-rgba-odd-rows",
-            marks=_SKIP_ARM_ODD_HALF,
+            marks=_skip_size_ratio_halving(_ODD_RGBA_SHAPE),
         ),
         pytest.param((6, 5, 2), None, 0.5, 0.5, id="half-two-channel"),
         pytest.param((5, 7, 3), None, 0.5, 0.5, id="half-drops-last-pixel"),

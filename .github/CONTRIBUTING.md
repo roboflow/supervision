@@ -211,16 +211,19 @@ Avoid multi-branch conditional expressions inside function or constructor argume
 - Before you comment, check whether the condition can be simpler: a named helper predicate, an early return, or an inner `if` for an operand that does real work. Keep the operand order and the short-circuit evaluation. Operands often guard later ones (a type check before `.dtype`, cheap checks before a full-array scan), so never reorder them or move them into local variables that are evaluated before the condition.
 
 ```python
-# Fast path: merge plain box rows directly instead of building one Detections per group.
+# Fast path in Detections.with_nmm (excerpt): assemble axis-aligned rows directly.
 if (
-    # The base class with boxes only; masks and oriented boxes need the general merge.
+    # Subclasses need the per-group merge to preserve their behavior.
     type(self) is Detections
-    and self.mask is None
-    # Exact NumPy arrays, so the dtype checks below see the real buffers.
-    and type(self.xyxy) is np.ndarray
-    and self.xyxy.dtype in (np.float32, np.float64)
-    # A full scan, so it runs last: non-finite boxes would corrupt the averages.
-    and np.isfinite(self.xyxy).all()
+    # Rows support no mask, dense boolean masks and CompactMask with int32 geometry.
+    and _has_row_mergeable_mask(self.mask)
+    # Plain dictionaries let the row assembler select the winner's data.
+    and type(self.metadata) is dict
+    and type(self.data) is dict
+    # Oriented boxes and native OBB rows need specialized merge rules.
+    and ORIENTED_BOX_COORDINATES not in self.data
+    and NATIVE_OBB_DATA_FIELD not in self.data
+    # Remaining column, finiteness and nonempty group checks omitted.
 ):
     return _merge_box_rows(self, merge_groups)
 ```

@@ -727,6 +727,32 @@ class TestMoveMasksIntegerOffsets:
             DoesNotRaise(),
             id="compact-runs-past-crop-ignored",
         ),
+        pytest.param(
+            CompactMask(
+                # Omit one pixel just right of center. Split runs to fit int32.
+                rles=[
+                    np.array(
+                        [
+                            0,
+                            1_600_000_000,
+                            0,
+                            1_600_000_000,
+                            1,
+                            1_600_000_000,
+                            0,
+                            1_599_999_999,
+                        ],
+                        dtype=np.int32,
+                    )
+                ],
+                crop_shapes=np.array([[4, 1_600_000_000]], dtype=np.int32),
+                offsets=np.array([[0, 0]], dtype=np.int32),
+                image_shape=(4, 1_600_000_000),
+            ),
+            np.array([[799_999_999, 2]]),
+            DoesNotRaise(),
+            id="compact-centroid-just-below-integer",
+        ),
     ],
 )
 def test_calculate_masks_centroids(

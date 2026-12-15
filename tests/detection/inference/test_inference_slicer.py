@@ -21,6 +21,7 @@ from supervision.detection.inference.inference_slicer import (
     move_detections,
 )
 from supervision.detection.overlap.iou import OverlapFilter
+from supervision.image.types import ImageType
 from supervision.utils.internal import SupervisionWarnings
 
 
@@ -103,7 +104,16 @@ def test_inference_slicer_tracker_ids(
     assert [result.metadata.get(NATIVE_OBB_DATA_FIELD) for result in results] == [
         first.metadata.get(NATIVE_OBB_DATA_FIELD)
     ] * 2
-    observed_warnings = [(item.category, str(item.message)) for item in recorded]
+    obb_warnings = [
+        item for item in recorded if "oriented bounding boxes" in str(item.message)
+    ]
+    expected_obb_warnings = 2 if ORIENTED_BOX_COORDINATES in first.data else 0
+    assert len(obb_warnings) == expected_obb_warnings
+    observed_warnings = [
+        (item.category, str(item.message))
+        for item in recorded
+        if item not in obb_warnings
+    ]
     assert observed_warnings == expected_warnings
     np.testing.assert_array_equal(first.tracker_id, [11])
 
@@ -494,8 +504,9 @@ def test_run_callback_does_not_rewarn_on_second_call() -> None:
     assert len(out_of_bounds_warnings) == 1
 
 
-def test_obb_callbacks_run_sequentially_even_with_multiple_workers() -> None:
-    """Test that OBB callbacks are serialized even when thread_workers > 1."""
+@pytest.mark.parametrize("thread_workers", [1, 4])
+def test_obb_callbacks_run_sequentially_and_warn_per_call(thread_workers: int) -> None:
+    """Oriented boxes serialize inference and warn once per image."""
     active_calls = 0
     max_active_calls = 0
     concurrent_callbacks = 0
@@ -529,15 +540,16 @@ def test_obb_callbacks_run_sequentially_even_with_multiple_workers() -> None:
         callback=obb_callback,
         slice_wh=64,
         overlap_wh=0,
-        thread_workers=4,
+        thread_workers=thread_workers,
     )
 
-    with pytest.warns(SupervisionWarnings, match="oriented bounding boxes"):
-        detections = slicer(image)
+    with pytest.warns(SupervisionWarnings, match="oriented bounding boxes") as record:
+        results = [slicer(image) for _ in range(2)]
 
+    assert len(record) == 2
     assert max_active_calls == 1
     assert concurrent_callbacks == 0
-    assert len(detections) == 4
+    assert [len(result) for result in results] == [4, 4]
 
 
 def _rotated_rect(
@@ -639,6 +651,53 @@ def test_inference_slicer_filters_detections_without_class_id(
     assert np.array_equal(detections.xyxy, [[90, 40, 110, 60]])
 
 
+class TestInferenceSlicerMissingConfidence:
+    """Scoreless callbacks require an explicit choice to keep all detections."""
+
+    @pytest.mark.parametrize(
+        "overlap_filter",
+        [OverlapFilter.NON_MAX_SUPPRESSION, OverlapFilter.NON_MAX_MERGE],
+    )
+    def test_error_names_missing_scores_and_remedy(
+        self,
+        mock_callback: Callable[[np.ndarray], Detections],
+        overlap_filter: OverlapFilter,
+    ) -> None:
+        """Explain how a callback without scores can opt out of filtering."""
+        slicer = InferenceSlicer(callback=mock_callback, overlap_filter=overlap_filter)
+        image = np.zeros((32, 32, 3), dtype=np.uint8)
+
+        with pytest.raises(ValueError, match=r"confidence.*OverlapFilter\.KEEP_ALL"):
+            slicer(image)
+
+    def test_keep_all_preserves_unscored_boxes(
+        self, mock_callback: Callable[[np.ndarray], Detections]
+    ) -> None:
+        """Keeping all slices leaves confidence absent and moves every box."""
+        image = np.zeros((32, 64, 3), dtype=np.uint8)
+        slicer = InferenceSlicer(
+            callback=mock_callback,
+            slice_wh=32,
+            overlap_wh=0,
+            overlap_filter=OverlapFilter.KEEP_ALL,
+        )
+
+        detections = slicer(image)
+
+        assert detections.confidence is None
+        np.testing.assert_array_equal(
+            detections.xyxy, [[0, 0, 10, 10], [32, 0, 42, 10]]
+        )
+
+
+@pytest.fixture(params=["numpy", "pillow"])
+def color_image(request: pytest.FixtureRequest) -> np.ndarray | Image.Image:
+    """Provide equivalent OpenCV and Pillow images with distinct color channels."""
+    if request.param == "pillow":
+        return Image.new("RGB", (128, 128), (30, 20, 10))
+    return np.full((128, 128, 3), (10, 20, 30), dtype=np.uint8)
+
+
 class TestInferenceSlicerBatch:
     """Tests for InferenceSlicer batch_size > 1 path."""
 
@@ -710,40 +769,50 @@ class TestInferenceSlicerBatch:
                 callback=lambda x: Detections.empty(), batch_size=batch_size
             )
 
-    def test_batch_size_one_callback_receives_ndarray(self) -> None:
-        """batch_size=1 delivers np.ndarray to callback, not list."""
-        received_types: list[type] = []
+    def test_batch_size_one_callback_receives_ndarray(
+        self, color_image: ImageType
+    ) -> None:
+        """Single-image callbacks receive one BGR array per tile."""
+        received: list[np.ndarray] = []
 
         def callback(tile: np.ndarray) -> Detections:
-            received_types.append(type(tile))
+            """Record each tile before returning an empty result."""
+            received.append(tile)
             return Detections.empty()
 
-        image = np.zeros((128, 128, 3), dtype=np.uint8)
         slicer = InferenceSlicer(
             callback=callback, slice_wh=64, overlap_wh=0, batch_size=1
         )
-        slicer(image)
 
-        assert all(t is np.ndarray for t in received_types)
+        slicer(color_image)
 
-    def test_batch_callback_receives_list_of_ndarrays(self) -> None:
-        """batch_size > 1 delivers list[np.ndarray] to callback."""
+        assert len(received) == 4
+        assert all(isinstance(tile, np.ndarray) for tile in received)
+        assert [tile[0, 0].tolist() for tile in received] == [[10, 20, 30]] * 4
+
+    def test_batch_callback_receives_list_of_ndarrays(
+        self, color_image: ImageType
+    ) -> None:
+        """Batched callbacks receive lists of BGR arrays."""
         received: list[list[np.ndarray]] = []
 
         def callback(tiles: list[np.ndarray]) -> list[Detections]:
+            """Record each batch before returning empty results."""
             received.append(tiles)
             return [Detections.empty() for _ in tiles]
 
         # 128x128, slice_wh=64, overlap=0 → 4 slices → 2 batches of 2
-        image = np.zeros((128, 128, 3), dtype=np.uint8)
         slicer = InferenceSlicer(
             callback=callback, slice_wh=64, overlap_wh=0, batch_size=2
         )
-        slicer(image)
+
+        slicer(color_image)
 
         assert len(received) == 2
         assert all(isinstance(batch, list) for batch in received)
-        assert all(isinstance(tile, np.ndarray) for batch in received for tile in batch)
+        tiles = [tile for batch in received for tile in batch]
+        assert all(isinstance(tile, np.ndarray) for tile in tiles)
+        assert [tile[0, 0].tolist() for tile in tiles] == [[10, 20, 30]] * 4
 
     @pytest.mark.parametrize(
         ("image_wh", "batch_size", "expected_batch_sizes"),
@@ -835,8 +904,9 @@ class TestInferenceSlicerBatch:
         assert call_count == 2
         assert len(detections) == 4
 
-    def test_batch_obb_forces_sequential_and_warns(self) -> None:
-        """OBB in first batch forces sequential execution and emits one warning."""
+    @pytest.mark.parametrize("thread_workers", [1, 4])
+    def test_batch_obb_forces_sequential_and_warns(self, thread_workers: int) -> None:
+        """An oriented batch forces sequential execution and warns once per image."""
         active_calls = 0
         max_active_calls = 0
         lock = threading.Lock()
@@ -867,15 +937,16 @@ class TestInferenceSlicerBatch:
             slice_wh=64,
             overlap_wh=0,
             batch_size=2,
-            thread_workers=4,
+            thread_workers=thread_workers,
             overlap_filter=OverlapFilter.KEEP_ALL,
         )
 
-        with pytest.warns(SupervisionWarnings, match="oriented bounding boxes"):
-            detections = slicer(image)
+        with pytest.warns(SupervisionWarnings, match="oriented bounding boxes") as seen:
+            results = [slicer(image) for _ in range(2)]
 
+        assert len(seen) == 2
         assert max_active_calls == 1
-        assert len(detections) == 9
+        assert [len(result) for result in results] == [9, 9]
 
     def test_batch_warns_out_of_bounds_once(self) -> None:
         """Out-of-slice-bounds warning fires exactly once in batch path."""
