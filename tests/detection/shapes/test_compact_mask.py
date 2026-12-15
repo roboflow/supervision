@@ -9,17 +9,17 @@ import pytest
 
 from supervision import _cv2 as cv2
 from supervision.detection.core import Detections
+from supervision.detection.shapes import compact_mask
 from supervision.detection.shapes.compact_mask import (
     CompactMask,
     _coco_rle_counts_to_array,
+    _crop_coco_rle_counts,
     _foreground_column_spans,
     _nearest_source_index,
     _resize_crop,
     _rle_area,
     _rle_counts_int32,
-    _rle_join_cols,
     _rle_split_cols,
-    _rle_trim_col_runs,
 )
 from supervision.detection.shapes.converters import (
     _mask_to_rle_counts,
@@ -625,12 +625,9 @@ class TestFromCocoRle:
 
         assert compact.shape == (1, 4, 4)
 
-    def test_large_image_column_split_path(self) -> None:
-        """from_coco_rle hits column-split path on large images (H*W > 307200)."""
+    def test_large_fragmented_image_matches_from_dense(self) -> None:
+        """from_coco_rle equals from_dense on a large image with a run per pixel."""
         H, W = 720, 1280
-        assert H * W > 640 * 480, (
-            "test must use image above _SMALL_IMAGE_DENSE_THRESHOLD"
-        )
         rng = np.random.default_rng(42)
         mask = rng.integers(0, 2, (H, W), dtype=np.uint8).astype(bool)
         xyxy = np.array([[0, 0, W - 1, H - 1]], dtype=np.float32)
@@ -692,36 +689,124 @@ class TestCocoRleCountsToArray:
             _coco_rle_counts_to_array(counts)
 
 
-class TestRleTrimColRuns:
-    """Tests for _rle_trim_col_runs row-crop behavior."""
+class TestCropCocoRleCounts:
+    """Tests for _crop_coco_rle_counts cropping full-image runs to a box."""
 
     @pytest.mark.parametrize(
-        ("col_runs", "height", "y1", "y2"),
+        ("mask", "box"),
         [
-            pytest.param([0, 2, 3], 5, 0, 2, id="starts-at-row-zero"),
-            pytest.param([2, 1, 2], 5, 2, 2, id="single-row-crop"),
-            pytest.param([1, 3, 2], 6, 2, 4, id="straddles-both-bounds"),
-            pytest.param([3, 2, 1], 6, 4, 5, id="starts-inside-true-run"),
-            pytest.param([0, 6], 6, 1, 4, id="all-true-col-interior-crop"),
+            pytest.param(
+                np.array([[1, 1, 0], [1, 0, 0], [0, 0, 1]], dtype=bool),
+                (0, 0, 2, 2),
+                id="whole-image",
+            ),
+            pytest.param(
+                np.array([[1], [1], [0], [0], [0]], dtype=bool),
+                (0, 0, 0, 2),
+                id="starts-at-row-zero",
+            ),
+            pytest.param(
+                np.array([[0], [0], [1], [0], [0]], dtype=bool),
+                (0, 2, 0, 2),
+                id="single-row-crop",
+            ),
+            pytest.param(
+                np.array([[0], [1], [1], [1], [0], [0]], dtype=bool),
+                (0, 2, 0, 4),
+                id="straddles-both-bounds",
+            ),
+            pytest.param(
+                np.array([[0], [0], [0], [1], [1], [0]], dtype=bool),
+                (0, 4, 0, 5),
+                id="starts-inside-true-run",
+            ),
+            pytest.param(
+                np.ones((6, 1), dtype=bool), (0, 1, 0, 4), id="all-true-interior-crop"
+            ),
+            pytest.param(
+                np.array([[0, 1, 1, 0], [1, 1, 0, 0], [0, 1, 1, 1]], dtype=bool),
+                (1, 0, 2, 1),
+                id="inner-columns-and-rows",
+            ),
+            pytest.param(
+                np.array([[0, 1, 1, 0], [1, 1, 0, 0], [0, 1, 1, 1]], dtype=bool),
+                (3, 0, 3, 1),
+                id="no-foreground-in-box",
+            ),
+            pytest.param(
+                np.array([[0, 1, 1, 0], [1, 1, 0, 0], [0, 1, 1, 1]], dtype=bool),
+                (-2, -1, 9, 7),
+                id="box-larger-than-image",
+            ),
         ],
     )
     def test_matches_decode_slice_encode(
-        self, col_runs: list[int], height: int, y1: int, y2: int
+        self, mask: np.ndarray, box: tuple[int, int, int, int]
     ) -> None:
-        """Trimmed column runs match dense slice then encode."""
-        column = _rle_counts_to_mask(np.array(col_runs, dtype=np.int32), height, 1)
-        expected = _mask_to_rle_counts(column[y1 : y2 + 1, :]).tolist()
+        """Cropped runs equal the encoding of the dense mask sliced to the box."""
+        height, width = mask.shape
+        x1, y1 = max(box[0], 0), max(box[1], 0)
+        x2, y2 = min(box[2], width - 1), min(box[3], height - 1)
+        expected = _mask_to_rle_counts(mask[y1 : y2 + 1, x1 : x2 + 1])
 
-        result = _rle_trim_col_runs(col_runs, y1, y2)
+        counts, crop_shape, offset = _crop_coco_rle_counts(
+            _mask_to_rle_counts(mask), np.array(box), (height, width)
+        )
 
-        assert result == expected
-        assert sum(result) == y2 - y1 + 1
+        assert counts.dtype == np.int32
+        assert counts.tolist() == expected.tolist()
+        assert crop_shape == (y2 - y1 + 1, x2 - x1 + 1)
+        assert offset == (x1, y1)
 
-    def test_returns_all_false_when_no_runs_reach_crop(self) -> None:
-        """Truncated input before y1 returns an all-False crop."""
-        result = _rle_trim_col_runs([2], y1=3, y2=4)
+    @pytest.mark.parametrize("seed", list(range(20)))
+    def test_matches_decode_slice_encode_random(self, seed: int) -> None:
+        """Random masks and boxes crop to the encoding of the dense slice."""
+        rng = np.random.default_rng(seed + 9000)
+        height, width = int(rng.integers(1, 30)), int(rng.integers(1, 30))
+        mask = rng.random((height, width)) < rng.choice([0.1, 0.5, 0.9])
+        x1, x2 = sorted(int(x) for x in rng.integers(0, width, 2))
+        y1, y2 = sorted(int(y) for y in rng.integers(0, height, 2))
+        expected = _mask_to_rle_counts(mask[y1 : y2 + 1, x1 : x2 + 1])
 
-        assert result == [2]
+        counts, crop_shape, offset = _crop_coco_rle_counts(
+            _mask_to_rle_counts(mask), np.array([x1, y1, x2, y2]), (height, width)
+        )
+
+        assert counts.tolist() == expected.tolist()
+        assert crop_shape == (y2 - y1 + 1, x2 - x1 + 1)
+        assert offset == (x1, y1)
+
+    def test_columns_of_foreground_merge_into_one_run(self) -> None:
+        """Foreground that continues into the next column stays one run.
+
+        A zero-length background run at the column junction would inflate the run count
+        that later density-based dispatch reads.
+        """
+        counts, _, _ = _crop_coco_rle_counts(
+            np.array([0, 6], dtype=np.int32), np.array([0, 0, 1, 2]), (3, 2)
+        )
+
+        assert counts.tolist() == [0, 6]
+
+    def test_zero_length_runs_in_source_are_merged(self) -> None:
+        """Empty runs in the source counts leave no empty run inside the crop."""
+        counts, _, _ = _crop_coco_rle_counts(
+            np.array([1, 2, 0, 1, 0, 0, 2], dtype=np.int32),
+            np.array([0, 0, 1, 2]),
+            (3, 2),
+        )
+
+        assert counts.tolist() == [1, 3, 2]
+
+    def test_box_outside_image_is_an_empty_pixel(self) -> None:
+        """A box that covers no pixel yields an all-background 1x1 crop."""
+        counts, crop_shape, offset = _crop_coco_rle_counts(
+            np.array([0, 6], dtype=np.int32), np.array([5, 0, 7, 2]), (3, 2)
+        )
+
+        assert counts.tolist() == [1]
+        assert crop_shape == (1, 1)
+        assert offset == (1, 0)
 
 
 class TestGetItem:
@@ -1964,7 +2049,7 @@ class TestRleSplitCols:
 
     @pytest.mark.parametrize("seed", list(range(20)))
     def test_round_trip_random(self, seed: int) -> None:
-        """Split then rejoin must reconstruct original mask for random inputs."""
+        """Split columns must reconstruct the original mask for random inputs."""
         rng = np.random.default_rng(seed + 8000)
         crop_h = int(rng.integers(1, 30))
         crop_w = int(rng.integers(1, 30))
@@ -1976,33 +2061,18 @@ class TestRleSplitCols:
         for c in range(crop_w):
             assert sum(per_col[c]) == crop_h, f"col {c} sum mismatch"
 
-        # Rejoin and verify pixel equality.
-        rejoined = _rle_join_cols(per_col, crop_h * crop_w)
-        decoded = _rle_counts_to_mask(rejoined, crop_h, crop_w)
+        # Decode each column and verify pixel equality.
+        decoded = np.column_stack(
+            [
+                _rle_counts_to_mask(np.array(col, dtype=np.int32), crop_h, 1)
+                for col in per_col
+            ]
+        )
         np.testing.assert_array_equal(
             decoded,
             mask,
-            err_msg=f"Split→join round-trip failed for seed={seed}",
+            err_msg=f"Split round-trip failed for seed={seed}",
         )
-
-    def test_join_true_true_junction_no_zero_run(self) -> None:
-        """_rle_join_cols merges True/True boundary; no zero-length False run inserted.
-
-        When column A ends True and column B starts True (leading False count = 0), the
-        junction must produce a single merged True run, not a zero-length False run
-        between two True runs.  A zero-length run would inflate len(rle) and misroute
-        density-based dispatch in _resize_crop.
-        """
-        # col A: [0, 3] → T=3 (height=3, all True)
-        # col B: [0, 3] → T=3 (height=3, all True)
-        # Merged: should be [0, 6], NOT [0, 3, 0, 3].
-        cols = [[0, 3], [0, 3]]
-        result = _rle_join_cols(cols, 6).tolist()
-        assert result == [0, 6], (
-            f"Expected [0, 6] (merged True runs), got {result}; "
-            "zero-length False run would inflate density metric"
-        )
-        assert 0 not in result[1:], "Zero-length run found after junction merge"
 
 
 class TestCompactMaskResize:
@@ -2402,9 +2472,39 @@ class TestResizeCrop:
 
         assert result_rle.tolist() == [30]
 
+    @pytest.mark.parametrize(
+        "pixels_per_run",
+        [pytest.param(0, id="runs"), pytest.param(10**9, id="pixels")],
+    )
+    @pytest.mark.parametrize("density", [0.02, 0.5, 1.0])
+    @pytest.mark.parametrize("target", [(5, 4), (13, 40), (60, 70)])
+    def test_both_routes_match_indexing(
+        self,
+        target: tuple[int, int],
+        density: float,
+        pixels_per_run: int,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Sampling runs and decoding pixels both equal indexing the dense mask."""
+        monkeypatch.setattr(compact_mask, "_RESIZE_DECODE_PIXELS", 0)
+        monkeypatch.setattr(compact_mask, "_RESIZE_PIXELS_PER_RUN", pixels_per_run)
+        mask = np.random.default_rng(0).random((23, 31)) < density
+        row_idx = (np.arange(target[0]) * 23 // target[0]).astype(np.int32)
+        col_idx = (np.arange(target[1]) * 31 // target[1]).astype(np.int32)
+
+        result = _resize_crop(_mask_to_rle_counts(mask), 23, 31, row_idx, col_idx)
+
+        expected = _mask_to_rle_counts(mask[row_idx[:, None], col_idx])
+        np.testing.assert_array_equal(result, expected)
+
 
 class TestResizeParallelPath:
     """Tests for CompactMask.resize() thread-pool code path (N >= 8 masks)."""
+
+    @pytest.fixture(autouse=True)
+    def _thread_small_crops(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Let the small crops of these tests reach the thread pool."""
+        monkeypatch.setattr(compact_mask, "_RESIZE_PARALLEL_PIXELS", 0)
 
     def test_parallel_resize_correctness(self) -> None:
         """Resize() with N=10 masks exercises ThreadPoolExecutor; output is correct."""

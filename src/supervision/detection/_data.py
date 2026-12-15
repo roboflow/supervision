@@ -1,5 +1,6 @@
 import logging
 import warnings
+from copy import deepcopy
 from itertools import chain
 from typing import Any, cast
 
@@ -7,6 +8,7 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.detection.shapes._typing import _DetectionDataType, _MetadataType
+from supervision.validators import _validate_data
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,8 @@ def _data_values_equal(a: Any, b: Any) -> bool:
     if isinstance(b, list):
         b = as_array_unless_ragged(b)
     if isinstance(a, list) and isinstance(b, list):
+        # Equal row counts first, because `zip(strict=True)` raises on unequal lengths;
+        # then every pair of rows must match.
         return len(a) == len(b) and all(
             _data_values_equal(x, y) for x, y in zip(a, b, strict=True)
         )
@@ -77,6 +81,7 @@ def is_data_equal(
     Returns:
         True if the data payloads are equal, False otherwise.
     """
+    # Same keys first, so the loop never reads a key `data_b` lacks; then equal values.
     return data_a.keys() == data_b.keys() and all(
         _data_values_equal(data_a[key], data_b[key]) for key in data_a
     )
@@ -91,6 +96,7 @@ def is_metadata_equal(metadata_a: _MetadataType, metadata_b: _MetadataType) -> b
     Returns:
         True if the metadata payloads are equal, False otherwise.
     """
+    # Same keys first, so the loop never reads a key `metadata_b` lacks; then values.
     return set(metadata_a.keys()) == set(metadata_b.keys()) and all(
         metadata_values_equal(metadata_a[key], metadata_b[key]) for key in metadata_a
     )
@@ -161,12 +167,31 @@ def merge_data(
     return cast(_DetectionDataType, merged_data)
 
 
+def copy_or_share(value: Any) -> Any:
+    """Deep copy a value, or share it when it cannot be copied.
+
+    Metadata and data values may be of any type, including ones without copy
+    support such as locks or read-only mapping views. Those are carried over by
+    reference, so a result never fails because one value is uncopyable.
+
+    Args:
+        value: The value to copy.
+
+    Returns:
+        A deep copy of the value, or the value itself when copying raises.
+    """
+    try:
+        return deepcopy(value)
+    except Exception:
+        return value
+
+
 def metadata_values_equal(value_a: Any, value_b: Any) -> bool:
     """Check whether two metadata values can merge into one.
 
     Any value type may be passed. For non-array operands, comparisons that raise
-    `ValueError`, `RuntimeError` or `TypeError` resolve to `False`. Other
-    exceptions propagate.
+    `ValueError`, `RuntimeError` or `TypeError` resolve to `False`; so do array
+    comparisons that raise `ValueError` or `TypeError`. Other exceptions propagate.
 
     Args:
         value_a, value_b: The metadata values to compare.
@@ -181,9 +206,17 @@ def metadata_values_equal(value_a: Any, value_b: Any) -> bool:
         both_floating = np.issubdtype(value_a.dtype, np.floating) and np.issubdtype(
             value_b.dtype, np.floating
         )
-        if both_floating:
-            return bool(np.array_equal(value_a, value_b, equal_nan=True))
-        return bool(np.array_equal(value_a, value_b))
+        try:
+            with warnings.catch_warnings():
+                # Older NumPy warns that an elementwise comparison failed, which
+                # `-W error` runs turn into an exception, before returning `False`.
+                warnings.simplefilter("ignore", DeprecationWarning)
+                if both_floating:
+                    return bool(np.array_equal(value_a, value_b, equal_nan=True))
+                return bool(np.array_equal(value_a, value_b))
+        except (ValueError, TypeError):
+            # Object arrays holding arrays compare to an ambiguous truth value.
+            return False
     if isinstance(value_a, np.ndarray) or isinstance(value_b, np.ndarray):
         return False
     try:
@@ -326,6 +359,7 @@ def get_data_item(
                     positions = np.arange(len(value))[positions]
                 subset_data[key] = [value[i] for i in positions]
             elif isinstance(index, np.ndarray):
+                # Boolean mask array: keep the rows where it is True.
                 if index.dtype == bool:
                     subset_data[key] = [
                         value[i] for i, index_value in enumerate(index) if index_value
@@ -340,3 +374,104 @@ def get_data_item(
             raise TypeError(f"Unsupported data type for key '{key}': {type(value)}")
 
     return subset_data
+
+
+def stack_optional(
+    values: list[npt.NDArray[np.generic] | None], name: str
+) -> npt.NDArray[np.generic] | None:
+    """Stack the optional per-object arrays of several objects along axis 0.
+
+    Args:
+        values: One array or `None` per object being merged.
+        name: Field name, used in the error message.
+
+    Returns:
+        `None` when every value is `None`, otherwise the concatenated arrays.
+
+    Raises:
+        ValueError: If only some of the values are `None`.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> stack_optional([np.array([1, 2]), np.array([3])], "class_id").tolist()
+        [1, 2, 3]
+        >>> stack_optional([None, None], "class_id") is None
+        True
+
+        ```
+    """
+    if all(value is None for value in values):
+        return None
+    if any(value is None for value in values):
+        raise ValueError(f"All or none of the '{name}' fields must be None")
+    return cast(
+        npt.NDArray[np.generic],
+        np.concatenate(cast(list[npt.NDArray[np.generic]], values), axis=0),
+    )
+
+
+def array_equal_or_none(
+    first: npt.NDArray[np.generic] | None, second: npt.NDArray[np.generic] | None
+) -> bool:
+    """Compare two optional arrays, where `None` equals only `None`.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> array_equal_or_none(np.array([1, 2]), np.array([1, 2]))
+        True
+        >>> array_equal_or_none(np.array([1, 2]), None)
+        False
+        >>> array_equal_or_none(None, None)
+        True
+
+        ```
+    """
+    if first is None or second is None:
+        return first is None and second is None
+    return bool(np.array_equal(first, second))
+
+
+def set_data_item(
+    data: _DetectionDataType,
+    key: str,
+    value: npt.NDArray[np.generic] | list[Any],
+    count: int,
+) -> None:
+    """Validate a value and store it under `key` in a data dictionary.
+
+    A list is stored as an array, unless NumPy cannot build one array from it, as
+    with entries of different shapes; such a list is stored as given.
+
+    Args:
+        data: The data dictionary to update in place.
+        key: The key to set.
+        value: A list or array with one entry per object, or a zero-dimensional array.
+        count: The number of objects the entry has to match.
+
+    Raises:
+        TypeError: If `value` is not a `np.ndarray` or `list`.
+        ValueError: If `value` does not match `count`.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> data = {}
+        >>> set_data_item(data, "name", ["a", "b"], 2)
+        >>> data["name"].tolist()
+        ['a', 'b']
+        >>> set_data_item(data, "name", ["a"], 2)
+        Traceback (most recent call last):
+        ...
+        ValueError: Shape of np.ndarray for key 'name' must be (2,)
+
+        ```
+    """
+    if not isinstance(value, (np.ndarray, list)):
+        raise TypeError("Value must be a np.ndarray or a list")
+    if isinstance(value, list):
+        # Keep a list of items with different shapes as the constructors do.
+        value = as_array_unless_ragged(value)
+    _validate_data({key: value}, count)
+    data[key] = value

@@ -199,6 +199,25 @@ def _confusion_matrix_from_iou(
     return result_matrix
 
 
+def _confidence_mask(
+    confidence: npt.NDArray[np.floating[Any]], threshold: float
+) -> npt.NDArray[np.bool_]:
+    """Apply the same cutoff as the box and oriented box paths.
+
+    Match the confidence dtype promotion in
+    :func:`~supervision.metrics.detection.detections_to_tensor`.
+
+    Example:
+        ```pycon
+        >>> _confidence_mask(np.array([0.49999999, 0.5]), 0.5)
+        array([False,  True])
+
+        ```
+    """
+    dtype = np.result_type(np.float32, confidence.dtype)
+    return np.asarray(confidence, dtype=dtype) >= threshold
+
+
 def _evaluate_mask_batch(
     predictions: Detections,
     targets: Detections,
@@ -238,7 +257,7 @@ def _evaluate_mask_batch(
         )
     _validate_masks(predictions, targets)
 
-    keep = np.asarray(predictions.confidence, dtype=np.float32) >= conf_threshold
+    keep = _confidence_mask(predictions.confidence, conf_threshold)
     filtered_predictions = predictions.select(keep)
 
     true_classes = _validated_class_ids(targets.class_id, num_classes, "Target")
@@ -356,6 +375,7 @@ def detections_to_tensor(
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
         obb = detections.data.get(ORIENTED_BOX_COORDINATES)
         if obb is None:
+            # Rows without corners cannot be scored; an empty input has none to miss.
             if len(detections) > 0:
                 raise ValueError(
                     "ORIENTED_BOUNDING_BOXES requested, but "
@@ -367,6 +387,7 @@ def detections_to_tensor(
             # Normalize (N, 4, 2) → (N, 8) as produced by from_ultralytics.
             if obb_arr.ndim == 3 and obb_arr.shape[1:] == (4, 2):
                 obb_arr = obb_arr.reshape(-1, 8)
+            # Not eight coordinates per detection, so rows cannot match the detections.
             if obb_arr.size != len(detections) * 8:
                 raise ValueError(
                     f"Expected {ORIENTED_BOX_COORDINATES} to contain "
@@ -407,6 +428,7 @@ def _validate_input_tensors(
             f"targets ({len(targets)}) must be equal."
         )
     if len(predictions) > 0:
+        # Reject a non-array first prediction or target; later checks read its `shape`.
         if not isinstance(predictions[0], np.ndarray) or not isinstance(
             targets[0], np.ndarray
         ):
@@ -483,10 +505,8 @@ def _split_detections_by_outcome(
     if predictions.confidence is None:
         filtered_predictions = predictions
     else:
-        prediction_confidence = np.asarray(predictions.confidence, dtype=np.float32)
-        filtered_predictions = predictions.select(
-            prediction_confidence >= conf_threshold
-        )
+        keep = _confidence_mask(predictions.confidence, conf_threshold)
+        filtered_predictions = predictions.select(keep)
 
     filtered_prediction_class_ids = filtered_predictions.class_id
     if filtered_prediction_class_ids is None:
@@ -904,9 +924,13 @@ class ConfusionMatrix:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, ConfusionMatrix):
             return NotImplemented
+        # Equal when matrix, classes and thresholds agree; `metric_target` is left out.
         return (
+            # `np.array_equal` gives one bool for the matrix; `==` would give an array.
             np.array_equal(self.matrix, other.matrix)
+            # The same counts under other class names mean something else.
             and self.classes == other.classes
+            # Counts taken at other thresholds are a different result.
             and self.conf_threshold == other.conf_threshold
             and self.iou_threshold == other.iou_threshold
         )
@@ -1403,6 +1427,7 @@ class ConfusionMatrix:
 
                 if Path(image_filename).suffix == "":
                     # Reserve original filenames even when the JPEG comes later.
+                    # Built lazily: no paths are read when every image has an extension.
                     if original_names is None:
                         original_names = {Path(p).name for p in dataset.image_paths}
                     stem = image_filename

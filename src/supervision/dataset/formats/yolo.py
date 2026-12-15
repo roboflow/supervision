@@ -245,8 +245,11 @@ def _check_names_keys_unique(
         visited.add(id(node))
         seen: set[Any] = set()
         for key_node, _ in node.value:
+            # Explicit keys only; `<<` merges are visited by the `merged_mappings` loop.
             if (
+                # A scalar key, which can be built into a plain value to compare.
                 isinstance(key_node, yaml.ScalarNode)
+                # Not the merge key, whose value is a mapping to merge, not a class.
                 and key_node.tag != _YAML_MERGE_TAG
             ):
                 key = loader.construct_object(key_node)
@@ -264,11 +267,14 @@ def _check_names_keys_unique(
         if id(node) in seen:
             return None
         seen.add(id(node))
+        # Each `names` value written directly here; more than one means a repeated key.
         values = [
             value
             for key, value in node.value
+            # A scalar key resolved as a YAML string, the kind the `names` key is.
             if isinstance(key, yaml.ScalarNode)
             and key.tag == _YAML_STR_TAG
+            # The `names` key, which holds the class list.
             and key.value == "names"
         ]
         if len(values) > 1:
@@ -436,6 +442,7 @@ def _extract_class_names_from_data(data: dict[str, Any], file_path: str) -> list
             sorted_keys = sorted(keys, key=lambda k: int(k))
             numeric_ids = [int(key) for key in sorted_keys]
             for left, right in pairwise(numeric_ids):
+                # Case: keys `1` and `"1"` give one number, so one id names two classes.
                 if left == right:
                     raise ValueError(
                         f"Found duplicate class id {left} in 'names' at '{file_path}'."
@@ -504,10 +511,15 @@ def _extract_pose_value_count_from_data(data: dict[str, Any], file_path: str) ->
     if "kpt_shape" not in data:
         return 0
     kpt_shape = data["kpt_shape"]
+    # Reject a `kpt_shape` that is not `[K, 2]` or `[K, 3]` with a positive whole `K`.
     if not (
+        # A list, so its length and items can be read safely.
         isinstance(kpt_shape, list)
+        # Exactly the two entries `[K, D]`.
         and len(kpt_shape) == 2
+        # Both are positive whole numbers; booleans are refused and `17.0` accepted.
         and all(_is_positive_whole_number(value) for value in kpt_shape)
+        # The values per keypoint, `D`, are 2 or 3 and nothing else.
         and kpt_shape[1] in (2, 3)
     ):
         raise ValueError(
@@ -817,8 +829,13 @@ def _warn_if_shared_label(
     aliases = label_images.setdefault(label_identity, [])
     if not aliases or _has_label_identity(annotation_path, label_identity):
         for first_image, first_label in aliases:
-            if first_image == image_path or not _is_same_label_file(
-                first_label, annotation_path
+            # Skip an entry that is not a different image still sharing this label file.
+            if (
+                # The same image again, which never shares a label with itself.
+                first_image == image_path
+                # A removed label's file identity can be reused, so confirm one file.
+                # Last because it asks the filesystem.
+                or not _is_same_label_file(first_label, annotation_path)
             ):
                 continue
             warnings.warn(
@@ -949,6 +966,7 @@ def load_yolo_annotations(
             lines = _drop_keypoints(lines=lines, pose_value_count=pose_value_count)
         resolution_wh = (w, h)
 
+        # No masks for OBB (nine tokens mimic a polygon); else if forced or a polygon.
         with_masks = not is_obb and (force_masks or _with_seg_mask(lines=lines))
         try:
             annotation = yolo_annotations_to_detections(
@@ -1100,9 +1118,13 @@ def detections_to_yolo_annotations(
 
         ```
     """
+    # OBB export writes corner coordinates, so reject detections that lack them.
     if (
+        # Oriented-box export was requested.
         is_obb
+        # Not empty, since an empty set writes no rows and needs no corners.
         and len(detections) > 0
+        # The corner coordinates are absent from the per-detection data.
         and ORIENTED_BOX_COORDINATES not in detections.data
     ):
         raise ValueError(

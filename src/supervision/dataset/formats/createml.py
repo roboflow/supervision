@@ -19,6 +19,11 @@ if TYPE_CHECKING:
 
 CreateMLDict = dict[str, Any]
 
+_CREATEML_MISSING_CLASS_ID = (
+    "class_id is required for CreateML export, but the provided "
+    "Detections has class_id=None."
+)
+
 
 def _resolve_image_path(images_directory_path: str, image_name: str) -> str:
     """Resolve and validate an image path against the images directory.
@@ -280,10 +285,7 @@ def detections_to_createml_annotations(
         return []
     class_ids = detections.class_id
     if class_ids is None:
-        raise ValueError(
-            "class_id is required for CreateML export, but the provided "
-            "Detections has class_id=None."
-        )
+        raise ValueError(_CREATEML_MISSING_CLASS_ID)
     annotations: list[CreateMLDict] = []
     for index, (xyxy, class_id) in enumerate(zip(detections.xyxy, class_ids)):
         class_index = int(class_id)

@@ -12,13 +12,21 @@ from supervision.config import (
     CLASS_NAME_DATA_FIELD,
     HANDEDNESS_SCORE_DATA_FIELD,
     KEYPOINT_ALIGNED_DATA_FIELDS,
-    KEYPOINT_COVARIANCE_DATA_FIELD,
+    KEYPOINTS_XY_DATA_FIELD,
+    XYXY_DATA_FIELD,
 )
 from supervision.detection._data import (
-    as_array_unless_ragged,
+    array_equal_or_none,
     get_data_item,
     is_data_equal,
     merge_data,
+    set_data_item,
+    stack_optional,
+)
+from supervision.detection._keypoints import (
+    _has_joint_axis,
+    _keypoint_boxes,
+    _unpack_keypoints,
 )
 from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import OverlapMetric
@@ -30,7 +38,7 @@ from supervision.detection.shapes._typing import (
     _is_scalar_row_index,
 )
 from supervision.utils.internal import _to_numpy, warn_deprecated
-from supervision.validators import _validate_data, _validate_keypoints_fields
+from supervision.validators import _validate_keypoints_fields
 
 logger = logging.getLogger(__name__)
 
@@ -41,16 +49,6 @@ else:
         _AnyInteger = np.integer[Any]
     except TypeError:  # NumPy < 1.22 cannot subscript scalar types.
         _AnyInteger = np.integer
-
-
-def _is_joint_aligned_covariance(
-    value: _DetectionDataValueType, shape: tuple[int, int]
-) -> bool:
-    """Recognize per-joint covariance without reinterpreting per-object metadata."""
-    try:
-        return np.asarray(value).shape == (*shape, 2, 2)
-    except ValueError:
-        return False
 
 
 Index1D = (
@@ -90,18 +88,10 @@ def _own_selected_array(value: _SelectionValue) -> _SelectionValue:
 
         ```
     """
+    # Copy views and 0-d arrays, which selection forwards as the source's own object.
     if isinstance(value, np.ndarray) and (value.ndim == 0 or not value.flags.owndata):
         return cast(_SelectionValue, value.copy())
     return value
-
-
-def _optional_array_equal(
-    first: npt.NDArray[np.generic] | None,
-    second: npt.NDArray[np.generic] | None,
-) -> bool:
-    if first is None or second is None:
-        return first is None and second is None
-    return np.array_equal(first, second)
 
 
 #: Stable `class_id` assigned to each MediaPipe handedness label. The labels are the
@@ -358,7 +348,12 @@ class KeyPoints:
             containing data shared across objects. Scalar arrays are preserved by
             object selection, but :meth:`~supervision.key_points.core.KeyPoints.merge`
             does not support them. Keypoint-aligned data fields require an array with
-            both object and keypoint dimensions.
+            both object and keypoint dimensions. Entry `i` of a per-object value
+            describes the skeleton `xy[i]`; `class_name` holds its class, `xyxy` its
+            box, `iscrowd` and `area` its COCO annotation values. The keys in
+            `supervision.config.KEYPOINT_ALIGNED_DATA_FIELDS`, such as
+            `keypoints_class_name`, follow key point selection when the value has
+            the `(n, m)` joint grid of `xy`; other shapes are indexed per object.
     """  # noqa: E501 // docs
 
     xy: npt.NDArray[np.floating[Any]]
@@ -480,16 +475,91 @@ class KeyPoints:
         return all(
             [
                 np.array_equal(self.xy, other.xy),
-                _optional_array_equal(self.class_id, other.class_id),
-                _optional_array_equal(
+                array_equal_or_none(self.class_id, other.class_id),
+                array_equal_or_none(
                     self.keypoint_confidence, other.keypoint_confidence
                 ),
-                _optional_array_equal(
+                array_equal_or_none(
                     self.detection_confidence, other.detection_confidence
                 ),
-                _optional_array_equal(self.visible, other.visible),
+                array_equal_or_none(self.visible, other.visible),
                 is_data_equal(self.data, other.data),
             ]
+        )
+
+    @classmethod
+    def from_detections(cls, detections: Detections) -> KeyPoints:
+        """Create key points from the ``keypoints_*`` entries of detections.
+
+        Reads the layout written by
+        :meth:`~supervision.detection.core.Detections.from_key_points` and by
+        Roboflow Workflows. Each joint moves to the column given by
+        ``keypoints_class_id``; without that entry the columns stay as they are.
+        A cell is a joint when its ``keypoints_class_name`` is not ``""``, or,
+        without names, when it is not at ``[0, 0]``. When every joint has its COCO
+        name and ``keypoints_class_id`` gives its COCO slot, the skeletons get all
+        17 columns, even if the last joints are missing everywhere. Without that
+        entry nothing is widened.
+
+        ``xyxy`` goes to ``data["xyxy"]`` and ``confidence`` to
+        ``detection_confidence``. ``mask``, ``tracker_id`` and ``metadata`` have
+        no place in :class:`~supervision.key_points.core.KeyPoints` and are dropped.
+        So are the coordinates, scores, names, visibility flags and other aligned
+        values of padding cells. Detections without objects and without a
+        ``keypoints_xy`` entry become empty key points, and their other ``data``
+        entries are dropped.
+
+        Args:
+            detections: Detections holding at least ``data["keypoints_xy"]`` of
+                shape `(n, m, 2)`. Empty detections need no entry; those that have
+                one keep its key point count.
+
+        Returns:
+            The key points, one skeleton per detection, owning their arrays.
+
+        Raises:
+            ValueError: If ``keypoints_xy`` is missing, a ``keypoints_*`` entry has
+                the wrong shape, or ``keypoints_class_id`` holds an id that is not
+                a finite whole number of at least 0, an id repeated within one
+                object, or one that widens the rows beyond 1024 columns. Integer
+                coordinates are read as ``float64``.
+
+        Examples:
+            ```pycon
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> detections = sv.Detections(
+            ...     xyxy=np.array([[0, 0, 50, 50]], dtype=np.float32),
+            ...     data={
+            ...         "keypoints_xy": np.array([[[10, 20], [30, 40]]]),
+            ...         "keypoints_class_id": np.array([[0, 2]]),
+            ...     },
+            ... )
+            >>> key_points = sv.KeyPoints.from_detections(detections)
+            >>> key_points.xy.tolist()
+            [[[10.0, 20.0], [0.0, 0.0], [30.0, 40.0]]]
+
+            ```
+        """
+        if len(detections) == 0 and KEYPOINTS_XY_DATA_FIELD not in detections.data:
+            return cls.empty()
+
+        xy, keypoint_confidence, visible, data = _unpack_keypoints(detections.data)
+        data[XYXY_DATA_FIELD] = detections.xyxy.copy()
+        class_id = None
+        if detections.class_id is not None:
+            class_id = detections.class_id.copy()
+        detection_confidence = None
+        if detections.confidence is not None:
+            detection_confidence = detections.confidence.astype(np.float32)
+
+        return cls(
+            xy=xy,
+            class_id=class_id,
+            keypoint_confidence=keypoint_confidence,
+            detection_confidence=detection_confidence,
+            visible=visible,
+            data=data,
         )
 
     @classmethod
@@ -829,12 +899,16 @@ class KeyPoints:
         # rather than filled with a guessed value for the offending hand.
         class_id: npt.NDArray[np.int_] | None = None
         data: _DetectionDataType = {}
+        # Handedness read and every label is a MediaPipe one, so each has a class id.
         labels_are_known = handedness_pairs is not None and all(
             label in _HAND_CLASS_ID_BY_LABEL for label, _ in handedness_pairs
         )
+        # Fill `class_id` and the score only when every hand has a known label.
         if (
+            # Handedness was read, and every label has a class id to map to.
             handedness_pairs is not None
             and labels_are_known
+            # One pair per detected hand, so `class_id` stays aligned with `xy`.
             and len(handedness_pairs) == len(results)
         ):
             class_id = np.array(
@@ -1138,6 +1212,7 @@ class KeyPoints:
                 default=0,
             )
             if num_keypoints is not None:
+                # Fewer slots than the highest joint label + 1 would drop joints.
                 if keypoint_count > num_keypoints:
                     raise ValueError("num_keypoints must include all retained joints.")
                 keypoint_count = num_keypoints
@@ -1227,7 +1302,9 @@ class KeyPoints:
         for row in range(n):
             row_indices = np.flatnonzero(mask[row])
             xy_selected[row] = self.xy[row, row_indices]
+            # Copy this row's keypoint confidences only when the source carries them.
             if (
+                # Buffer exists only with source confidences; the read needs the array.
                 keypoint_confidence_selected is not None
                 and self.keypoint_confidence is not None
             ):
@@ -1250,9 +1327,8 @@ class KeyPoints:
         columns = np.nonzero(mask)[1].reshape(n, k)
         rows = np.arange(n)[:, np.newaxis]
         for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
-            if key == KEYPOINT_COVARIANCE_DATA_FIELD and not (
-                _is_joint_aligned_covariance(self.data[key], self.xy.shape[:2])
-            ):
+            # Keypoint-aligned fields take both axes; per-object entries are skipped.
+            if not _has_joint_axis(key, self.data[key], self.xy.shape[:2]):
                 continue
             data_selected[key] = np.asarray(self.data[key])[rows, columns]
 
@@ -1339,7 +1415,9 @@ class KeyPoints:
 
         i, j = index
         # Recorded before `i` is normalized into an integer array below.
+        # True for a lone boolean row selector, the deprecated form warned about later.
         is_bool_scalar_row = isinstance(i, (bool, np.bool_)) or (
+            # A zero-dimensional boolean array is the array form of the same scalar.
             isinstance(i, np.ndarray) and i.ndim == 0 and i.dtype == bool
         )
 
@@ -1377,11 +1455,16 @@ class KeyPoints:
 
         raw_i = i
 
+        # Take the rows-by-keypoints outer product via `np.ix_`, not element-wise pairs.
         if (
+            # Both selectors are lists or arrays, the sequences `np.ix_` combines.
             isinstance(i, (list, np.ndarray))
             and isinstance(j, (list, np.ndarray))
+            # A subclass registered as a scalar number keeps paired indexing.
             and not np.isscalar(i)
             and not np.isscalar(j)
+            # A 0-d integer array selects one joint directly but np.isscalar misses it.
+            and not _is_scalar_row_index(j)
         ):
             i_ix, j_ix = np.ix_(cast(Any, i), cast(Any, j))
             i = cast(Any, i_ix)
@@ -1416,24 +1499,32 @@ class KeyPoints:
             if visible_selected is not None:
                 visible_selected = visible_selected.reshape(1, 1)
         elif xy_selected.ndim == 2:
+            # A scalar row selector picks one object; restore the leading size-1 axis.
             if np.isscalar(index[0]) or (
+                # A 0-d array selects like a scalar, though `np.isscalar` rejects it.
                 isinstance(index[0], np.ndarray) and index[0].ndim == 0
             ):
                 xy_selected = xy_selected[np.newaxis, ...]
+                # The optional confidences take the same size-1 axis as `xy`.
                 if keypoint_confidence_selected is not None:
                     keypoint_confidence_selected = keypoint_confidence_selected[
                         np.newaxis, ...
                     ]
+                # The optional visibility flags take the same size-1 axis as `xy`.
                 if visible_selected is not None:
                     visible_selected = visible_selected[np.newaxis, ...]
+            # A scalar keypoint selector picks one keypoint; restore its size-1 axis.
             elif np.isscalar(index[1]) or (
+                # A 0-d array selects like a scalar, though `np.isscalar` rejects it.
                 isinstance(index[1], np.ndarray) and index[1].ndim == 0
             ):
                 xy_selected = xy_selected[:, np.newaxis, :]
+                # The optional confidences take the same size-1 axis as `xy`.
                 if keypoint_confidence_selected is not None:
                     keypoint_confidence_selected = keypoint_confidence_selected[
                         :, np.newaxis
                     ]
+                # The optional visibility flags take the same size-1 axis as `xy`.
                 if visible_selected is not None:
                     visible_selected = visible_selected[:, np.newaxis]
 
@@ -1441,12 +1532,12 @@ class KeyPoints:
         # fix-ups above only restore size-1 axes a scalar index dropped, so
         # reshaping to the leading axes of `xy` restores them here as well.
         for key in KEYPOINT_ALIGNED_DATA_FIELDS & data_selected.keys():
-            if key == KEYPOINT_COVARIANCE_DATA_FIELD and not (
-                _is_joint_aligned_covariance(self.data[key], self.xy.shape[:2])
-            ):
+            # Keypoint-aligned fields take both axes; per-object entries are skipped.
+            if not _has_joint_axis(key, self.data[key], self.xy.shape[:2]):
                 continue
             value = np.asarray(self.data[key])
-            data_selected[key] = value[i, j].reshape(
+            # An object array returns a bare Python value for scalar indices.
+            data_selected[key] = np.asarray(value[i, j]).reshape(
                 xy_selected.shape[:2] + value.shape[2:]
             )
 
@@ -1609,15 +1700,7 @@ class KeyPoints:
                 dimension does not match the number of objects in the
                 :class:`~supervision.key_points.core.KeyPoints` object.
         """
-        if not isinstance(value, (np.ndarray, list)):
-            raise TypeError("Value must be a np.ndarray or a list")
-
-        if isinstance(value, list):
-            # Keep a list of entries with different shapes, as the constructor does.
-            value = as_array_unless_ragged(value)
-
-        _validate_data({key: value}, len(self))
-        self.data[key] = value
+        set_data_item(self.data, key, value, len(self))
 
     @classmethod
     def empty(cls) -> KeyPoints:
@@ -1755,12 +1838,9 @@ class KeyPoints:
         xy = np.vstack([key_points.xy for key_points in key_points_list])
 
         def stack_or_none(name: str) -> npt.NDArray[np.generic] | None:
-            values = [getattr(key_points, name) for key_points in key_points_list]
-            if all(value is None for value in values):
-                return None
-            if any(value is None for value in values):
-                raise ValueError(f"All or none of the '{name}' fields must be None")
-            return cast(npt.NDArray[np.generic], np.concatenate(values, axis=0))
+            return stack_optional(
+                [getattr(key_points, name) for key_points in key_points_list], name
+            )
 
         class_id = cast(npt.NDArray[np.int_] | None, stack_or_none("class_id"))
         keypoint_confidence = cast(
@@ -2011,15 +2091,7 @@ class KeyPoints:
             xy = xy[:, indices, :]
         has_valid = cast(npt.NDArray[np.bool_], valid.any(axis=1))  # (N,)
 
-        x, y = xy[:, :, 0], xy[:, :, 1]
-        x_min = np.where(valid, x, np.inf).min(axis=1)
-        y_min = np.where(valid, y, np.inf).min(axis=1)
-        x_max = np.where(valid, x, -np.inf).max(axis=1)
-        y_max = np.where(valid, y, -np.inf).max(axis=1)
-
-        xyxy = np.stack((x_min, y_min, x_max, y_max), axis=1).astype(np.float32)
-        # Skeletons with no valid keypoints keep the original empty [0, 0, 0, 0] box.
-        xyxy[~has_valid] = 0.0
+        xyxy = _keypoint_boxes(xy, valid)
 
         if self.detection_confidence is not None:
             confidence = self.detection_confidence.astype(np.float32)

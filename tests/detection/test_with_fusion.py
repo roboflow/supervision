@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+from copy import deepcopy
+from types import MappingProxyType
 from typing import Any
 
 import numpy as np
@@ -311,17 +314,23 @@ class TestWithFusion:
                 True, np.array([0, 0]), np.float32, id="agnostic-float32-stays-float32"
             ),
             pytest.param(
-                False, np.array([0, 0]), np.float64, id="class-aware-int-class-id"
+                False, np.array([0, 0]), np.float32, id="class-aware-int64-class-id"
+            ),
+            pytest.param(
+                False,
+                np.array([0, 0], dtype=np.int16),
+                np.float32,
+                id="class-aware-int16-class-id",
             ),
         ],
     )
-    def test_output_dtype_follows_stacked_predictions(
+    def test_output_dtype_ignores_class_id(
         self,
         class_agnostic: bool,
         class_id: np.ndarray,
         expected_dtype: type[np.floating],
     ) -> None:
-        """`xyxy` and `confidence` use the dtype stacking the inputs would give."""
+        """`xyxy` and `confidence` keep their float32 dtype whatever `class_id` is."""
         detections = _pair(
             xyxy=np.array([[0, 0, 10, 10], [1, 1, 11, 11]], dtype=np.float32),
             confidence=np.array([0.9, 0.8], dtype=np.float32),
@@ -333,6 +342,26 @@ class TestWithFusion:
         assert fused.xyxy.dtype == expected_dtype
         assert fused.confidence is not None
         assert fused.confidence.dtype == expected_dtype
+
+    def test_oriented_envelope_beyond_float32_raises(self) -> None:
+        """A fused oriented envelope that float32 cannot hold raises, not `inf`."""
+        scale = 2.0**123
+        diamond = np.array([(0, -1), (1, 0), (0, 1), (-1, 0)], dtype=np.float64)
+        square = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)], dtype=np.float64)
+        corners = (np.stack([diamond, square]) + np.array([30.75, 0])) * scale
+        xyxy = np.concatenate([corners.min(axis=1), corners.max(axis=1)], axis=1)
+        detections = Detections(
+            xyxy=xyxy.astype(np.float32),
+            confidence=np.ones(2, dtype=np.float32),
+            class_id=np.zeros(2, dtype=int),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        with pytest.raises(ValueError, match="does not fit in float32"):
+            detections.with_fusion(0.25)
+
+        detections.xyxy = detections.xyxy.astype(np.float64)
+        assert np.isfinite(detections.with_fusion(0.25).xyxy).all()
 
     def test_integer_boxes_become_floating_point(self) -> None:
         """Fused coordinates are averages, so integer input widens to float."""
@@ -1170,6 +1199,45 @@ def _fusion_detections(
     return Detections(**fields)  # type: ignore[arg-type]
 
 
+class _LegacyDetections(Detections):
+    """Use the `with_fusion` signature from before `can_seed` was added."""
+
+    def with_fusion(  # type: ignore[override]
+        self,
+        threshold: float = 0.5,
+        class_agnostic: bool = False,
+        overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
+        overlap_on: OverlapOn | str | None = None,
+        num_models: int | None = None,
+        sources: npt.ArrayLike | None = None,
+        box_weights: FusionBoxWeights | str = FusionBoxWeights.CONFIDENCE,
+        source_weights: npt.ArrayLike | None = None,
+    ) -> Detections:
+        """Delegate using the previous positional argument layout."""
+        return super().with_fusion(
+            threshold,
+            class_agnostic,
+            overlap_metric,
+            overlap_on,
+            num_models,
+            sources,
+            box_weights,
+            source_weights,
+        )
+
+
+def _typed_empty(kind: str) -> Detections:
+    """Empty detections of one geometry that carry every optional field."""
+    detections = _fusion_detections(
+        kind, [(0, 0, 10, 10)], [0.9], tracker_id=np.array([1])
+    )
+    detections.data["class_name"] = np.array(["a"])
+    detections.metadata = {"source": "a"}
+    empty = detections[:0]
+    assert isinstance(empty, Detections)
+    return empty
+
+
 _GEOMETRIES = [
     pytest.param("box", id="box"),
     pytest.param("oriented", id="oriented"),
@@ -1754,11 +1822,91 @@ class TestDetectionsFuse:
         assert a.metadata == {"image": "scene", "model": "a", "extra": 1}
         assert b.metadata == {"image": "scene", "model": "b"}
 
-    def test_all_empty_inputs_give_empty_detections(self) -> None:
-        """Nothing to fuse is empty, after the arguments were validated."""
-        result = Detections.fuse(Detections.empty(), Detections.empty())
+    @pytest.mark.parametrize("kind", ["plain", "box", "oriented", "mask"])
+    def test_all_empty_inputs_keep_their_shared_schema(self, kind: str) -> None:
+        """Nothing to fuse is empty, but keeps the first input's shared fields."""
+        first = Detections.empty() if kind == "plain" else _typed_empty(kind)
+        first.xyxy = first.xyxy.astype(np.float32)
+        first.confidence = np.asarray(first.confidence, dtype=np.float32)
+        second = deepcopy(first)
+        second.xyxy = second.xyxy.astype(np.float64)
+        second.confidence = np.asarray(second.confidence, dtype=np.float64)
 
+        result = Detections.fuse(first, second)
+
+        assert type(result) is Detections
         assert len(result) == 0
+        _assert_same_detections(result, first)
+        assert result.xyxy.dtype == np.float32
+        assert result.confidence is not None
+        assert result.confidence.dtype == np.float32
+        assert getattr(result.tracker_id, "dtype", None) == getattr(
+            first.tracker_id, "dtype", None
+        )
+        assert result.metadata == first.metadata
+        assert result.xyxy is not first.xyxy
+        assert result.data is not first.data
+        assert result.metadata is not first.metadata
+
+    @pytest.mark.parametrize("first_is_compact", [False, True])
+    def test_all_empty_inputs_take_the_first_mask_type(
+        self, first_is_compact: bool
+    ) -> None:
+        """The empty result keeps the mask type of the first input."""
+        dense = _typed_empty("mask")
+        compact = deepcopy(dense)
+        compact.mask = CompactMask.from_dense(
+            np.zeros((0, 30, 30), dtype=bool), compact.xyxy, image_shape=(30, 30)
+        )
+        inputs = (compact, dense) if first_is_compact else (dense, compact)
+
+        result = Detections.fuse(*inputs)
+
+        assert result.mask is not None
+        assert type(result.mask) is type(inputs[0].mask)
+        assert result.mask is not inputs[0].mask
+        assert result.mask.shape == (0, 30, 30)
+
+    def test_all_empty_inputs_keep_the_first_data_container(self) -> None:
+        """An empty list stays a list when an empty array follows."""
+        first = _typed_empty("box")
+        first.data["tags"] = []
+        second = _typed_empty("box")
+        second.data["tags"] = np.empty((0, 3), dtype=np.int32)
+
+        result = Detections.fuse(first, second)
+
+        assert result.data["tags"] == []
+
+    def test_all_empty_inputs_drop_fields_one_input_lacks(self) -> None:
+        """A key or field missing from one empty input is missing from the result."""
+        typed = _typed_empty("box")
+
+        result = Detections.fuse(typed, Detections.empty())
+
+        assert result.data == {}
+        assert result.tracker_id is None
+        assert result.metadata == {}
+
+    def test_uncomparable_metadata_is_dropped_not_raised(self) -> None:
+        """Object-array metadata that cannot be compared drops its key in `fuse`."""
+        first = Detections.empty()
+        first.metadata = {"calib": np.array([1, np.array([1, 2, 3])], dtype=object)}
+        second = Detections.empty()
+        second.metadata = {"calib": np.array([1, np.array([1, 2, 3])], dtype=object)}
+
+        result = Detections.fuse(first, second)
+
+        assert result.metadata == {}
+
+    def test_all_empty_inputs_accept_flat_empty_corners(self) -> None:
+        """Empty corners of shape `(0,)` need no reshape and raise no error."""
+        empty = _typed_empty("box")
+        empty.data[ORIENTED_BOX_COORDINATES] = np.empty(0, dtype=np.float32)
+
+        result = Detections.fuse(empty, empty)
+
+        assert np.shape(result.data[ORIENTED_BOX_COORDINATES]) == (0,)
 
     @pytest.mark.parametrize(
         ("inputs", "match"),
@@ -1941,42 +2089,54 @@ class TestCanSeed:
 
     def test_fuse_without_mask_supports_previous_override_signature(self) -> None:
         """An inherited fuse call binds to an override written before can_seed."""
-
-        class LegacyDetections(Detections):
-            """Use the with_fusion signature from before can_seed was added."""
-
-            def with_fusion(  # type: ignore[override]
-                self,
-                threshold: float = 0.5,
-                class_agnostic: bool = False,
-                overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
-                overlap_on: OverlapOn | str | None = None,
-                num_models: int | None = None,
-                sources: npt.ArrayLike | None = None,
-                box_weights: FusionBoxWeights | str = FusionBoxWeights.CONFIDENCE,
-                source_weights: npt.ArrayLike | None = None,
-            ) -> Detections:
-                """Delegate using the previous positional argument layout."""
-                return super().with_fusion(
-                    threshold,
-                    class_agnostic,
-                    overlap_metric,
-                    overlap_on,
-                    num_models,
-                    sources,
-                    box_weights,
-                    source_weights,
-                )
-
-        detections = LegacyDetections(
+        detections = _LegacyDetections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=float),
             confidence=np.array([0.75]),
             class_id=np.array([0]),
         )
 
-        fused = LegacyDetections.fuse(detections)
+        fused = _LegacyDetections.fuse(detections)
 
         np.testing.assert_array_equal(fused.confidence, [0.75])
+
+    def test_all_empty_fuse_supports_previous_override_signature(self) -> None:
+        """An all-empty fuse with groups needs no `return_groups` in the override."""
+        empty = _LegacyDetections.empty()
+
+        fused, groups = _LegacyDetections.fuse(empty, return_groups=True)
+
+        assert type(fused) is Detections
+        assert len(fused) == 0
+        assert groups == []
+
+    def test_all_empty_fuse_ignores_subclass_attributes(self) -> None:
+        """Attributes a subclass adds are not copied, so they cannot break the copy."""
+        empty = _LegacyDetections.empty()
+        empty.lock = threading.Lock()  # type: ignore[attr-defined]
+
+        fused = _LegacyDetections.fuse(empty)
+
+        assert len(fused) == 0
+
+    def test_all_empty_fuse_copies_mutable_metadata_values(self) -> None:
+        """Changing a nested metadata value of the result leaves the input alone."""
+        empty = Detections.empty()
+        empty.metadata = {"camera": {"fx": 500}}
+
+        fused = Detections.fuse(empty)
+        fused.metadata["camera"]["fx"] = 1
+
+        assert empty.metadata["camera"]["fx"] == 500
+
+    def test_all_empty_fuse_shares_metadata_values_only(self) -> None:
+        """Metadata values that cannot be deep-copied are carried over by reference."""
+        empty = Detections.empty()
+        camera = MappingProxyType({"fx": 500})
+        empty.metadata = {"camera": camera}
+
+        fused = Detections.fuse(empty)
+
+        assert fused.metadata["camera"] is camera
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
     def test_non_seeds_count_in_confidence_only_when_matched(self, kind: str) -> None:

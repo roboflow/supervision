@@ -245,6 +245,9 @@ class _VideoCapture:
             if not self._container.streams.video:
                 raise ValueError(f"Video source has no video stream: {source}")
             self._stream = self._container.streams.video[0]
+            # Decode several frames at once, as OpenCV does. PyAV's default splits
+            # only single frames, which most videos do not allow.
+            self._stream.codec_context.thread_type = "AUTO"
             # PyAV's video selector indexes video streams, not all container streams.
             self._frames = iter(self._container.decode(video=0))
             self._opened = True
@@ -284,6 +287,7 @@ class _VideoCapture:
 
             container = av.open(str(self._source), mode="r")
             try:
+                container.streams.video[0].codec_context.thread_type = "AUTO"
                 count = sum(1 for _ in container.decode(video=0))
             finally:
                 container.close()
@@ -346,7 +350,8 @@ class _VideoCapture:
         if not self._opened:
             return 0.0
         if property_id in (_CAP_PROP_FRAME_WIDTH, _CAP_PROP_FRAME_HEIGHT):
-            width, height = self._stream.width, self._stream.height
+            codec_context = self._stream.codec_context
+            width, height = codec_context.width, codec_context.height
             if _quarter_turns(self._rotation()) % 2:
                 width, height = height, width
             return float(width if property_id == _CAP_PROP_FRAME_WIDTH else height)
@@ -470,12 +475,12 @@ class _VideoWriter:
             if codec == "mpeg4" and rate.numerator > 65_535 and fps <= 65_535:
                 rate = rate.limit_denominator(max(1, int(65_535 / fps)))
             self._stream = self._container.add_stream(codec, rate=rate)
-            self._stream.width = self._width
-            self._stream.height = self._height
-            self._stream.pix_fmt = pixel_format
+            codec_context = self._stream.codec_context
+            codec_context.width = self._width
+            codec_context.height = self._height
+            codec_context.pix_fmt = pixel_format
             encoder_options = _opencv_encoder_options(codec, fps, frame_size)
             if encoder_options:
-                codec_context = self._stream.codec_context
                 codec_context.bit_rate = encoder_options["bit_rate"]
                 codec_context.bit_rate_tolerance = encoder_options["bit_rate_tolerance"]
                 codec_context.qmin = encoder_options["qmin"]
@@ -611,9 +616,12 @@ def _mux_audio(source_path: str, video_path: str) -> None:
                 continue
             relative_pts = None if packet.pts is None else packet.pts - audio_base
             relative_seconds = _timestamp_seconds(relative_pts, source_audio.time_base)
+            # Stop copying audio at the video's end, like ffmpeg's `-shortest`.
             if (
+                # Both times are known; a missing timestamp never stops the copy.
                 video_duration is not None
                 and relative_seconds is not None
+                # The packet starts at or after the end of the video.
                 and relative_seconds >= video_duration
             ):
                 break

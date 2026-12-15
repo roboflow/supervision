@@ -30,14 +30,11 @@ import numpy.typing as npt
 
 from supervision.detection.shapes._typing import _is_bool_list, _is_scalar_row_index
 
-# _base48_decode and _delta_decode are private to the COCO RLE codec. They
-# live in converters.py and are shared by public conversion helpers here and
-# in that module.
+# The COCO RLE codec helpers are private. They live in converters.py and are
+# shared by public conversion helpers here and in that module.
 from supervision.detection.shapes.converters import (
-    _base48_decode,
-    _base48_encode,
-    _delta_decode,
-    _delta_encode,
+    _compressed_rle_to_counts,
+    _counts_to_compressed_rle,
     _mask_to_rle_counts,
     _require_whole_rle_counts,
     _rle_counts_to_mask,
@@ -400,9 +397,10 @@ def _should_union_densely(
     Crop widths bound the additional splits when a foreground run crosses columns.
     The first pass reads only RLE lengths and crop shapes, so it costs O(number of
     masks). Only when that estimate reaches the threshold does a second pass count
-    each mask's exact foreground column intervals from its run boundaries, without
-    decoding any pixels, so a loose crop with few intervals, such as one line
-    inside a wide box, is not mistaken for fragmentation.
+    exact foreground column intervals from run boundaries, mask by mask and
+    without decoding any pixels, so a loose crop with few intervals, such as one
+    line inside a wide box, is not mistaken for fragmentation. The second pass
+    stops at the first mask that brings the count to the threshold.
 
     Examples:
         ```pycon
@@ -439,8 +437,9 @@ def _should_union_densely(
         for rle, shape in zip(cm._rles, cm._crop_shapes):
             spans = _foreground_column_spans(rle, int(shape[0]))[3]
             interval_work += int(spans.sum())
-        if interval_work >= threshold:
-            return True
+            # One fragmented mask can settle it: stop before counting the rest.
+            if interval_work >= threshold:
+                return True
     return False
 
 
@@ -699,6 +698,7 @@ def _rle_split_cols(
             if col >= x_start:
                 local_col = col - x_start
                 if len(per_col[local_col]) == 0:
+                    # Foreground first: runs begin with background; add an empty count.
                     if is_true:
                         per_col[local_col].append(0)  # leading False count = 0
                 # Check if last run has same parity (True/False) as current chunk.
@@ -707,6 +707,7 @@ def _rle_split_cols(
                     per_col[local_col][-1] += take
                     remaining -= take
                     row += take
+                    # Column full: continue at the top of the next one.
                     if row >= crop_h:
                         row = 0
                         col += 1
@@ -726,116 +727,6 @@ def _rle_split_cols(
             per_col[c] = [crop_h]
 
     return per_col
-
-
-def _rle_join_cols(
-    scaled_cols: list[list[int]],
-    new_total: int,
-) -> npt.NDArray[np.int32]:
-    """Concatenate per-column run lists into a flat RLE, merging junctions.
-
-    Each column run list starts with a ``False``-run count. Two junction types
-    can be merged across column boundaries:
-
-    * ``False``/``False``: the trailing False run merges with the leading False
-      run of the next column (leading count may be zero).
-    * ``True``/``True``: when the accumulated output ends on a True run and the
-      next column's leading False count is zero (column starts with True), the
-      two True runs are merged to avoid inserting a zero-length False run.
-
-    Args:
-        scaled_cols: List of per-column run lists, each starting with a
-            ``False``-run count.
-        new_total: Total pixel count of the output (fallback for empty input).
-
-    Returns:
-        Flat int32 RLE array starting with a ``False``-run count.
-
-    Examples:
-        ```pycon
-        >>> import numpy as np
-        >>> from supervision.detection.shapes.compact_mask import _rle_join_cols
-        >>> cols = [[1, 2], [1, 2]]  # each col: F=1, T=2
-        >>> _rle_join_cols(cols, 6).tolist()
-        [1, 2, 1, 2]
-
-        ```
-    """
-    output_runs: list[int] = []
-    for col_runs in scaled_cols:
-        if not output_runs:
-            output_runs.extend(col_runs)
-        else:
-            last_is_true = (len(output_runs) - 1) % 2 == 1
-            # col_runs always starts with a False count → first_is_true=False
-            if not last_is_true:  # last == False == first → merge
-                output_runs[-1] += col_runs[0]
-                output_runs.extend(col_runs[1:])
-            elif col_runs[0] == 0 and len(col_runs) > 1:
-                # last run = True; column also starts True (leading False = 0)
-                # → merge to avoid a zero-length False run at the junction.
-                output_runs[-1] += col_runs[1]
-                output_runs.extend(col_runs[2:])
-            else:
-                output_runs.extend(col_runs)
-
-    return np.array(output_runs if output_runs else [new_total], dtype=np.int32)
-
-
-def _rle_trim_col_runs(col_runs: Sequence[int], y1: int, y2: int) -> list[int]:
-    """Restrict one full-height column RLE to inclusive rows ``[y1, y2]``.
-
-    Args:
-        col_runs: Run lengths for one full-height column, starting with a
-            ``False`` run.
-        y1: Inclusive top row of the crop.
-        y2: Inclusive bottom row of the crop.
-
-    Returns:
-        Run lengths for the cropped column, also starting with a ``False`` run.
-
-    Examples:
-        ```pycon
-        >>> from supervision.detection.shapes.compact_mask import _rle_trim_col_runs
-        >>> # Full column F=2, T=2, F=2 (height 6); crop to rows 1..4 inclusive
-        >>> # yields rows [F, T, T, F] → F=1, T=2, F=1.
-        >>> _rle_trim_col_runs([2, 2, 2], y1=1, y2=4)
-        [1, 2, 1]
-
-        ```
-    """
-    target_height = y2 - y1 + 1
-    # Sum invariant: returned list sums to target_height.  Correctness depends
-    # on the caller (from_coco_rle) having already validated that counts sum
-    # equals img_h * img_w; no re-validation here.
-    collected: list[tuple[bool, int]] = []
-    row = 0
-    for run_idx, run_len in enumerate(col_runs):
-        is_true = run_idx % 2 == 1
-        start = row
-        end = row + int(run_len)
-        row = end
-
-        crop_start = max(start, y1)
-        crop_end = min(end, y2 + 1)
-        if crop_end > crop_start:
-            collected.append((is_true, crop_end - crop_start))
-        if row > y2:
-            break
-
-    if not collected:
-        return [target_height]
-
-    result: list[int] = []
-    if collected[0][0]:
-        result.append(0)
-    for is_true, length in collected:
-        last_is_true = bool(result) and (len(result) - 1) % 2 == 1
-        if result and last_is_true == is_true:
-            result[-1] += length
-        else:
-            result.append(length)
-    return result
 
 
 def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
@@ -865,8 +756,7 @@ def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
         if isinstance(counts, bytes):
             counts = counts.decode("utf-8")
         if isinstance(counts, str):
-            decoded_counts = _delta_decode(_base48_decode(counts))
-            counts_arr = np.array(decoded_counts, dtype=np.int32)
+            counts_arr = _compressed_rle_to_counts(counts)
         else:
             # Validate floats before an integer cast can truncate them.
             _require_whole_rle_counts(counts)
@@ -876,7 +766,9 @@ def _coco_rle_counts_to_array(counts: Any) -> npt.NDArray[np.int32]:
             # and raises on others; this makes overflow detection deterministic.
             counts_arr64 = np.asarray(counts, dtype=np.int64)
             int32_info = np.iinfo(np.int32)
+            # Reject counts outside int32; an empty array skips it (`.max()` needs one).
             if counts_arr64.size and (
+                # Either bound breaks the `astype(np.int32)` below, which would wrap.
                 counts_arr64.max() > int32_info.max
                 or counts_arr64.min() < int32_info.min
             ):
@@ -899,14 +791,19 @@ _PARALLEL_THRESHOLD: int = 8
 # Hard ceiling on each image dimension accepted by from_coco_rle, guarding
 # against crafted payloads that allocate O(H x W) column lists.
 _MAX_IMAGE_DIMENSION: int = 32768
-# Images at or below this pixel count use a fully-vectorised numpy dense-decode
-# path inside from_coco_rle instead of the pure-Python column-split loop.
-# Crossover measured at ~8-16 K px (128x128); threshold set at 128x128 = 16 384.
-_SMALL_IMAGE_DENSE_THRESHOLD: int = 128 * 128
 #: Foreground intervals one block of a run-space resize expands at once. Each
 #: interval holds about ten int64 temporaries, so a block stays near 5 MiB beside
 #: the int32 output, however fragmented the resized mask is.
 _RESIZE_BLOCK_INTERVALS: int = 1 << 16
+
+#: Size of a resized crop up to which
+#: :meth:`~supervision.detection.shapes.compact_mask.CompactMask.resize` decodes the
+#: crop instead of sampling its runs: a fixed number of pixels, for the fixed cost of
+#: the sampling calls, and a number of pixels per run of the source.
+_RESIZE_DECODE_PIXELS: int = 1 << 14
+_RESIZE_PIXELS_PER_RUN: int = 16
+#: Fewest pixels, over all crops that are decoded, to resize them in a thread pool.
+_RESIZE_PARALLEL_PIXELS: int = 1 << 22
 
 
 def _nearest_source_index(src_size: int, dst_size: int) -> npt.NDArray[np.int32]:
@@ -970,8 +867,44 @@ def _resize_rle_counts(
     """
     source_h, source_w = source_shape
     target_h, target_w = target_shape
-    row_src = _nearest_source_index(source_h, target_h)
-    col_src = _nearest_source_index(source_w, target_w)
+    return _sample_rle_counts(
+        counts,
+        source_h,
+        _nearest_source_index(source_h, target_h),
+        _nearest_source_index(source_w, target_w),
+    )
+
+
+def _sample_rle_counts(
+    counts: npt.NDArray[np.int32],
+    source_h: int,
+    row_src: npt.NDArray[np.int32],
+    col_src: npt.NDArray[np.int32],
+) -> npt.NDArray[np.int32]:
+    """Gather source rows and columns of an F-order RLE without decoding pixels.
+
+    Args:
+        counts: F-order run lengths covering the whole source grid.
+        source_h: Height of the source grid.
+        row_src: Source row of each target row, non-decreasing.
+        col_src: Source column of each target column, non-decreasing.
+
+    Returns:
+        Canonical int32 F-order run lengths covering the whole target grid.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.compact_mask import _sample_rle_counts
+        >>> top_left = np.array([0, 1, 3], dtype=np.int32)
+        >>> every_row_twice = np.array([0, 0, 1, 1], dtype=np.int32)
+        >>> first_column = np.array([0], dtype=np.int32)
+        >>> _sample_rle_counts(top_left, 2, every_row_twice, first_column).tolist()
+        [0, 2, 2]
+
+        ```
+    """
+    target_h, target_w = len(row_src), len(col_src)
     intervals = _rle_to_column_intervals(counts, source_h, np.zeros(2, np.int32))
 
     # The row map is non-decreasing, so the target rows sampling the source rows
@@ -1096,6 +1029,31 @@ class _RleCountsWriter:
         self.size += 1
 
 
+def _decodes_to_resize(rle: npt.NDArray[np.int32], target_area: int) -> bool:
+    """Tell whether resampling a crop by decoding it beats sampling its runs.
+
+    Args:
+        rle: int32 run-length array for the source crop.
+        target_area: Number of pixels of the resampled crop.
+
+    Returns:
+        ``True`` when the resampled crop is small, or the source has many runs for
+            the pixels to produce.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.compact_mask import _decodes_to_resize
+        >>> _decodes_to_resize(np.ones(101, dtype=np.int32), target_area=100)
+        True
+        >>> _decodes_to_resize(np.ones(101, dtype=np.int32), target_area=100_000)
+        False
+
+        ```
+    """
+    return target_area <= _RESIZE_DECODE_PIXELS + _RESIZE_PIXELS_PER_RUN * len(rle)
+
+
 def _resize_crop(
     rle: npt.NDArray[np.int32],
     crop_h: int,
@@ -1105,9 +1063,10 @@ def _resize_crop(
 ) -> npt.NDArray[np.int32]:
     """Resample one RLE crop by gathering source rows and columns.
 
-    Decodes the crop, indexes it with ``row_idx`` and ``col_idx`` (crop-local source
-    indices, one per output row and column), and re-encodes. All-``False`` crops skip
-    the decode.
+    ``row_idx`` and ``col_idx`` are crop-local source indices, one per output row and
+    column, in non-decreasing order. A large crop with few runs is sampled run by
+    run. A small or fragmented one is decoded, indexed and re-encoded; see
+    :func:`~supervision.detection.shapes.compact_mask._decodes_to_resize`.
 
     Args:
         rle: int32 run-length array for the source crop.
@@ -1122,6 +1081,8 @@ def _resize_crop(
     if _rle_area(rle) == 0:
         return np.array([len(row_idx) * len(col_idx)], dtype=np.int32)
 
+    if not _decodes_to_resize(rle, len(row_idx) * len(col_idx)):
+        return _sample_rle_counts(rle, crop_h, row_idx, col_idx)
     crop = _rle_counts_to_mask(rle, crop_h, crop_w)
     return _mask_to_rle_counts(crop[row_idx[:, np.newaxis], col_idx])
 
@@ -1129,9 +1090,12 @@ def _resize_crop(
 def _validate_rle_image_shape(shape: Sequence[int]) -> tuple[int, int]:
     """Validate dimensions before allocating RLE resize tables."""
     try:
+        # Valid: two dimensions (height, width), each a positive integer within the cap.
         valid = len(shape) == 2 and all(
+            # Real integers only; `bool` is an `int`, so `True` would pass as 1.
             isinstance(value, (int, np.integer))
             and not isinstance(value, (bool, np.bool_))
+            # Positive and capped (no over-allocation); needs the type checks above.
             and 0 < value <= _MAX_IMAGE_DIMENSION
             for value in shape
         )
@@ -1212,6 +1176,7 @@ def _crop_coco_rle_counts(
     x1c = max(0, min(x1i, img_w - 1))
     y1c = max(0, min(y1i, img_h - 1))
 
+    # Box covers no pixel: inverted, before the origin, or past the right/bottom edge.
     if x2i < x1i or y2i < y1i or x2i < 0 or y2i < 0 or x1i >= img_w or y1i >= img_h:
         return np.array([1], dtype=np.int32), (1, 1), (x1c, y1c)
 
@@ -1220,36 +1185,17 @@ def _crop_coco_rle_counts(
     crop_h = y2c - y1c + 1
     crop_w = x2c - x1c + 1
 
-    if img_h * img_w <= _SMALL_IMAGE_DENSE_THRESHOLD:
-        # Small image: vectorised numpy decode avoids the O(img_w)-column
-        # Python loop. Decode RLE to flat F-order bool, extract crop, and
-        # re-encode directly.
-        ends = np.cumsum(counts, dtype=np.int64)
-        starts = ends - counts.astype(np.int64)
-        # Mark True runs (odd-indexed) via difference-array decode (O(R)).
-        true_starts = starts[1::2]
-        true_ends = ends[1::2]
-        if true_starts.size > 0:
-            indicator = np.zeros(img_h * img_w + 1, dtype=np.int32)
-            np.add.at(indicator, true_starts, 1)
-            np.add.at(indicator, true_ends, -1)
-            # cumsum in int32 avoids int8 overflow; cast to uint8 (0/1).
-            flat = np.cumsum(indicator[:-1], dtype=np.int32).astype(np.uint8)
-        else:
-            flat = np.zeros(img_h * img_w, dtype=np.uint8)
-        # Extract crop: reshape to (img_w, img_h) F-order view, slice.
-        flat_crop = flat.reshape(img_w, img_h)[x1c : x2c + 1, y1c : y2c + 1].ravel()
-        # RLE-encode the flat crop: find value-change positions.
-        change_pos = np.where(np.diff(flat_crop.view(np.int8)))[0] + 1
-        boundaries = np.concatenate([[0], change_pos, [len(flat_crop)]])
-        run_lens = np.diff(boundaries)
-        if flat_crop[0]:
-            run_lens = np.concatenate([[0], run_lens])
-        crop_rle_arr = run_lens.astype(np.int32)
-    else:
-        cols = _rle_split_cols(counts, img_h, img_w, x_start=x1c, x_stop=x2c)
-        selected_columns = [_rle_trim_col_runs(col, y1c, y2c) for col in cols]
-        crop_rle_arr = _rle_join_cols(selected_columns, crop_h * crop_w)
+    # Clip the foreground column intervals to the box, then number their pixels
+    # in the F-order of the crop.
+    intervals = _rle_to_column_intervals(counts, img_h, np.zeros(2, dtype=np.int32))
+    columns = intervals[:, 0]
+    row_starts = np.maximum(intervals[:, 1], y1c)
+    row_stops = np.minimum(intervals[:, 2], y2c + 1)
+    inside = (columns >= x1c) & (columns <= x2c) & (row_stops > row_starts)
+    origins = (columns[inside] - x1c) * crop_h - y1c
+    crop_rle_arr = _intervals_to_rle_counts(
+        origins + row_starts[inside], origins + row_stops[inside], crop_h * crop_w
+    )
 
     return crop_rle_arr, (crop_h, crop_w), (x1c, y1c)
 
@@ -1414,6 +1360,7 @@ class CompactMask:
             # Check bounds in Python integers before narrowing unsigned offsets.
             x, y = map(int, origins[i])
             h, w = pixels.shape
+            # Crop starts before the image origin or ends past its width or height.
             if x < 0 or y < 0 or x + w > width or y + h > height:
                 raise ValueError(f"Crop {i} must fit inside the image.")
             # A bool view can use different nonzero bytes for adjacent True
@@ -1488,11 +1435,15 @@ class CompactMask:
             crop: npt.NDArray[np.bool_]
 
             # supervision xyxy uses inclusive max coords, so slicing must add +1.
+            # Box covers no pixel of the image, so store an empty 1x1 crop.
             if (
+                # Inverted box: max before min leaves no pixels between them.
                 x2i < x1i
                 or y2i < y1i
+                # Box ends before the image origin, wholly left of or above it.
                 or x2i < 0
                 or y2i < 0
+                # Box starts at or past the right or bottom edge.
                 or x1i >= img_w
                 or y1i >= img_h
             ):
@@ -1728,11 +1679,15 @@ class CompactMask:
         for index, runs in enumerate(self._rles):
             crop_h, crop_w = map(int, self._crop_shapes[index])
             x, y = map(int, self._offsets[index])
+            # Reject an empty or off-canvas crop; the encoding needs all pixels on it.
             if (
+                # Empty crop, with no pixels.
                 crop_h <= 0
                 or crop_w <= 0
+                # Origin before the canvas top or left edge.
                 or x < 0
                 or y < 0
+                # Far edge past the canvas right or bottom edge.
                 or x + crop_w > width
                 or y + crop_h > height
             ):
@@ -1746,9 +1701,11 @@ class CompactMask:
                 column_origins + intervals[:, 1],
                 column_origins + intervals[:, 2],
                 height * width,
-            ).tolist()
+            )
 
-            payload = _base48_encode(_delta_encode(counts)) if compressed else counts
+            payload = (
+                _counts_to_compressed_rle(counts) if compressed else counts.tolist()
+            )
             output.append({"size": [height, width], "counts": payload})
         return output
 
@@ -2065,13 +2022,19 @@ class CompactMask:
             ```
         """
         # Only integer axes can use the shortcut; NumPy validates all other forms.
+        # The shortcut is the per-mask area: a bare `axis=(1, 2)` sum, nothing else.
         if (
+            # A tuple, so an array axis never reaches `==` (ambiguous truth value).
             isinstance(axis, tuple)
+            # Integers only: `(1.0, 2.0)` equals `(1, 2)`, but NumPy rejects it.
             and all(
+                # Any integer type except `bool`, which is an `int` subclass.
                 isinstance(value, (int, np.integer)) and not isinstance(value, bool)
                 for value in axis
             )
+            # Sums over rows and columns, the reduction that `area` computes.
             and axis == (1, 2)
+            # No `dtype`, `out` or other keyword, which `area` cannot honour.
             and dtype is None
             and out is None
             and not kwargs
@@ -2179,10 +2142,14 @@ class CompactMask:
             )
 
         # Reject nested selectors before boolean conversion can discard dimensions.
+        # An array with several dimensions, or a list holding sequences, is nested.
         if (isinstance(index, np.ndarray) and index.ndim > 1) or (
+            # A list of sequences (list-of-lists style); only lists are scanned.
             isinstance(index, list)
             and any(
+                # A list, tuple or range item would index a second axis.
                 isinstance(item, (list, tuple, range))
+                # Or a non-0-d array item; a 0-d array is a scalar, not nested.
                 or (isinstance(item, np.ndarray) and item.ndim > 0)
                 for item in index
             )
@@ -2587,10 +2554,11 @@ class CompactMask:
         Performance notes:
 
         * Crop boxes are computed for all masks at once with ``searchsorted``.
-        * Each crop is resampled by indexing its decoded pixels; the full image
-          mask is never materialised.
-        * All-``False`` crops skip decode entirely.
-        * For N >= 8, resize runs in a thread pool.
+        * A crop is resampled from its runs, or by indexing its decoded pixels if it
+          is small or fragmented; the full image mask is never materialised.
+        * All-``False`` crops skip both.
+        * Eight or more crops resampled from pixels use a thread pool if they are
+          large.
 
         Args:
             new_image_shape: ``(H, W)`` of the target image.
@@ -2682,13 +2650,23 @@ class CompactMask:
                 col_idx,
             )
 
-        if n >= _PARALLEL_THRESHOLD:
-            with ThreadPoolExecutor(max_workers=min(n, os.cpu_count() or 4)) as pool:
-                new_rles: list[npt.NDArray[np.int32]] = list(
-                    pool.map(resize_one, range(n))
-                )
-        else:
-            new_rles = [resize_one(i) for i in range(n)]
+        # Decoding and indexing many pixels releases the GIL, so threads help there.
+        # Sampling runs is a series of short calls, which threads only slow down.
+        new_areas = (new_crop_hs * new_crop_ws).tolist()
+        decoded = [
+            i
+            for i in np.flatnonzero(~vanished).tolist()
+            if _decodes_to_resize(self._rles[i], new_areas[i])
+        ]
+        resized: dict[int, npt.NDArray[np.int32]] = {}
+        if (
+            len(decoded) >= _PARALLEL_THRESHOLD
+            and sum(new_areas[i] for i in decoded) >= _RESIZE_PARALLEL_PIXELS
+        ):
+            workers = min(len(decoded), os.cpu_count() or 4)
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                resized = dict(zip(decoded, pool.map(resize_one, decoded)))
+        new_rles = [resized[i] if i in resized else resize_one(i) for i in range(n)]
 
         # A vanished crop keeps a valid 1x1 shape at an in-bounds offset.
         new_crop_ws = np.where(vanished, 1, new_crop_ws)
