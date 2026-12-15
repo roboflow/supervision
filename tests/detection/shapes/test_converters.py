@@ -13,16 +13,20 @@ import supervision as sv
 from supervision import _cv2 as cv2
 from supervision.detection.shapes.converters import (
     _BASE48_ARRAY_MIN_CHARS,
+    _BASE48_ARRAY_MIN_VALUES,
     _RLE_BOX_DECODE_MIN_PIXELS,
     MIN_POLYGON_POINT_COUNT,
     _base48_decode,
     _base48_decode_array,
     _base48_encode,
+    _base48_encode_array,
     _compressed_rle_to_counts,
     _contour_search_box,
+    _counts_to_compressed_rle,
     _delta_decode,
     _delta_decode_array,
     _delta_encode,
+    _image_mask_to_rle_counts,
     _mask_to_rle_counts,
     _rle_counts_to_image_mask,
     _rle_counts_to_mask,
@@ -1358,6 +1362,81 @@ def test_compressed_rle_to_counts_rejects_counts_beyond_int32(count: int) -> Non
 
     with pytest.raises(OverflowError, match="int32"):
         _compressed_rle_to_counts(text)
+
+
+# ---------------------------------------------------------------------------
+# _base48_encode_array / _counts_to_compressed_rle / _image_mask_to_rle_counts
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param([0], id="zero"),
+        pytest.param([15, 16, -16, -17], id="one-or-two-characters"),
+        pytest.param([511, 512, -512, -513], id="two-or-three-characters"),
+        pytest.param([2**31, -(2**31) - 1], id="beyond-int32"),
+        pytest.param([2**63 - 1, -(2**63)], id="int64-limits"),
+    ],
+)
+def test_base48_encode_array_matches_scalar_encoder(values: list[int]) -> None:
+    """The array encoder writes the scalar encoder's text at every length limit."""
+    text = _base48_encode_array(np.array(values, dtype=np.int64))
+
+    assert text == _base48_encode(values)
+    assert _base48_decode(text) == values
+
+
+@pytest.mark.parametrize("seed", list(range(10)))
+def test_base48_encode_array_matches_scalar_encoder_random(seed: int) -> None:
+    """Mixed signs and magnitudes encode to the scalar encoder's text."""
+    rng = np.random.default_rng(seed)
+    magnitudes = 2 ** rng.integers(0, 40, size=200)
+    values = rng.integers(-magnitudes, magnitudes + 1)
+
+    assert _base48_encode_array(values) == _base48_encode(values.tolist())
+
+
+@pytest.mark.parametrize(
+    "length",
+    [1, 2, 3, 4, _BASE48_ARRAY_MIN_VALUES - 1, _BASE48_ARRAY_MIN_VALUES, 500],
+)
+def test_counts_to_compressed_rle_matches_scalar_encoders(length: int) -> None:
+    """Counts encode to the text of the scalar pair on both sides of the floor."""
+    counts = np.random.default_rng(length).integers(0, 5000, length).astype(np.int32)
+    before = counts.copy()
+
+    text = _counts_to_compressed_rle(counts)
+
+    assert text == _base48_encode(_delta_encode(counts.tolist()))
+    np.testing.assert_array_equal(counts, before)
+
+
+@pytest.mark.parametrize(
+    ("rows", "columns"),
+    [
+        pytest.param(slice(0, 0), slice(0, 0), id="empty"),
+        pytest.param(slice(None), slice(None), id="full"),
+        pytest.param(slice(2, 5), slice(3, 6), id="inside"),
+        pytest.param(slice(0, 1), slice(0, 1), id="first-pixel"),
+        pytest.param(slice(-1, None), slice(-1, None), id="last-pixel"),
+        pytest.param(slice(-1, None), slice(3, 6), id="touches-bottom"),
+        pytest.param(slice(None), slice(3, 6), id="full-height-columns"),
+        pytest.param(slice(2, 5), slice(None, None, 4), id="separate-columns"),
+    ],
+)
+@pytest.mark.parametrize("dtype", [np.bool_, np.uint8, np.float32])
+def test_image_mask_to_rle_counts_matches_full_scan(
+    rows: slice, columns: slice, dtype: type[np.generic]
+) -> None:
+    """Scanning only the foreground columns gives the counts of the whole image."""
+    mask = np.zeros((7, 9), dtype=dtype)
+    mask[rows, columns] = 1
+
+    counts = _image_mask_to_rle_counts(mask)
+
+    assert counts.tolist() == _mask_to_rle_counts(mask).tolist()
+    assert int(counts.sum()) == mask.size
 
 
 # ---------------------------------------------------------------------------
