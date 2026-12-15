@@ -14,7 +14,7 @@ can import it without a cycle.
 
 from __future__ import annotations
 
-from copy import copy, deepcopy
+from copy import deepcopy
 from typing import Any
 
 import numpy as np
@@ -96,8 +96,7 @@ def _has_joint_axis(
 ) -> bool:
     """Check whether joint selection may index an aligned `data` entry by joint.
 
-    Covariance and key point names are also plausible per-object entries, so they must
-    have the `(n, m)` joint grid. The other aligned keys always follow it.
+    Entries without the `(n, m)` joint grid remain per-object metadata.
 
     Examples:
         ```pycon
@@ -113,7 +112,11 @@ def _has_joint_axis(
         return _is_joint_aligned_covariance(value, shape)
     if key == KEYPOINTS_CLASS_NAME_DATA_FIELD:
         return np.asarray(value, dtype=object).shape == shape
-    return True
+    try:
+        return np.asarray(value).shape[:2] == shape
+    except ValueError:
+        # Ragged lists have no rectangular joint grid.
+        return False
 
 
 def _joint_aligned_keys(data: _DetectionDataType, shape: tuple[int, int]) -> list[str]:
@@ -133,11 +136,7 @@ def _joint_aligned_keys(data: _DetectionDataType, shape: tuple[int, int]) -> lis
     for key in sorted(KEYPOINT_ALIGNED_DATA_FIELDS & data.keys()):
         if key == KEYPOINTS_CLASS_NAME_DATA_FIELD:
             continue
-        if key == KEYPOINT_COVARIANCE_DATA_FIELD:
-            aligned = _is_joint_aligned_covariance(data[key], shape)
-        else:
-            aligned = np.asarray(data[key]).shape[:2] == shape
-        if aligned:
+        if _has_joint_axis(key, data[key], shape):
             keys.append(key)
     return keys
 
@@ -215,9 +214,10 @@ def _copy_object_data(
             continue
         try:
             copied[key] = deepcopy(value)
-        except TypeError:
+        except (TypeError, RuntimeError):
             # Locks, buffers and similar items cannot be copied; copy the container.
-            copied[key] = copy(value) if isinstance(value, list | np.ndarray) else value
+            is_container = isinstance(value, list | np.ndarray)
+            copied[key] = value.copy() if is_container else value
     return copied
 
 
@@ -269,6 +269,12 @@ def _take_joints(
     return packed
 
 
+def _named_joints(names: npt.NDArray[Any]) -> npt.NDArray[np.bool_]:
+    """Distinguish joint names from text or byte padding without decoding bytes."""
+    named: npt.NDArray[np.bool_] = (names != _PADDING_CLASS_NAME) & (names != b"")
+    return named
+
+
 def _pack_keypoints(
     xy: npt.NDArray[Any],
     confidence: npt.NDArray[np.float32] | None,
@@ -287,8 +293,9 @@ def _pack_keypoints(
         data: Per-object and joint-aligned entries of the key points.
 
     Returns:
-        The packed entries together with copies of the per-object entries. Entries of
-        `data` under the five `keypoints_*` keys are replaced by the packed ones.
+        Joint-aligned visibility and covariance move with the coordinates. Per-object
+        entries are copied unchanged. The five `keypoints_*` keys are rebuilt, with
+        slot numbers replacing empty text or byte names on present joints.
 
     Examples:
         ```pycon
@@ -318,7 +325,7 @@ def _pack_keypoints(
     source_names = _joint_array(data, KEYPOINTS_CLASS_NAME_DATA_FIELD, shape, object)
     if source_names is not None:
         source_names = _take_joints(source_names, columns, valid, _PADDING_CLASS_NAME)
-        names = np.where(source_names != _PADDING_CLASS_NAME, source_names, names)
+        names = np.where(_named_joints(source_names), source_names, names)
     names[~valid] = _PADDING_CLASS_NAME
 
     scores = valid.astype(np.float32)
@@ -366,11 +373,10 @@ def _skeleton_slots(
     # An object array is read as plain numbers first: casting it to float could
     # overflow, or round a fractional id to a whole one.
     if ids.dtype.kind == "O":
-        values = ids[real].tolist()
-        # Mixing booleans with integers would make NumPy read `False` as 0.
-        if any(isinstance(value, (bool, np.bool_)) for value in values):
+        # Boolean ids are invalid even in padding, just as for a boolean array.
+        if any(isinstance(value, (bool, np.bool_)) for value in ids.flat):
             raise ValueError(whole_numbers)
-        numbers = np.array(values)
+        numbers = np.array(ids[real].tolist())
         if numbers.dtype.kind not in "iuf":
             raise ValueError(whole_numbers)
         ids = np.zeros(real.shape, dtype=numbers.dtype)
@@ -422,7 +428,8 @@ def _is_coco_skeleton(ids: npt.NDArray[np.intp], names: npt.NDArray[Any]) -> boo
     if ids.size == 0 or ids.max() >= len(_COCO_KEYPOINT_NAMES):
         return False
     expected = np.array(_COCO_KEYPOINT_NAMES)[ids]
-    return bool((expected == names.astype(str)).all())
+    # COCO names are ASCII, so compare their bytes without decoding custom names.
+    return bool(((expected == names) | (expected.astype("S") == names)).all())
 
 
 def _scatter_joints(
@@ -504,8 +511,11 @@ def _unpack_keypoints(
     names = _joint_array(data, KEYPOINTS_CLASS_NAME_DATA_FIELD, shape, object)
     real = ~(xy == 0).all(axis=-1)
     if names is not None:
-        real = names.astype(str) != _PADDING_CLASS_NAME
-    ids = _joint_array(data, KEYPOINTS_CLASS_ID_DATA_FIELD, shape, None)
+        real = _named_joints(names)
+    # Preserve booleans in mixed lists until validation, keeping numeric arrays native.
+    raw_ids = data.get(KEYPOINTS_CLASS_ID_DATA_FIELD)
+    id_dtype = object if isinstance(raw_ids, list) else None
+    ids = _joint_array(data, KEYPOINTS_CLASS_ID_DATA_FIELD, shape, id_dtype)
     columns, slots = _skeleton_slots(ids, real)
     # Trailing joints missing from every object would hide that the pose is COCO,
     # whose default skeleton is looked up by the key point count.

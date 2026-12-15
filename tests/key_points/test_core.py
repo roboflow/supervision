@@ -1,3 +1,5 @@
+"""Exercise key point construction, selection and conversion."""
+
 import dataclasses
 import inspect
 import threading
@@ -947,6 +949,32 @@ class TestKeyPointsSelectKeypointAlignedData:
             result.data[KEYPOINT_VISIBILITY_DATA_FIELD], [[2, 0], [2, 1]]
         )
 
+    @pytest.mark.parametrize(
+        ("index", "expected"),
+        [
+            pytest.param(([1, 0], [2]), [1, 2], id="reordered-rows"),
+            pytest.param(
+                np.array([[True, False, False], [False, False, True]]),
+                [2, 1],
+                id="per-row-mask",
+            ),
+        ],
+    )
+    def test_keeps_per_object_visibility(
+        self, index: Index1D | Index2D, expected: list[int]
+    ) -> None:
+        """Visibility without a joint axis follows only the selected objects."""
+        key_points = KeyPoints(
+            xy=np.zeros((2, 3, 2)),
+            data={KEYPOINT_VISIBILITY_DATA_FIELD: np.array([2, 1])},
+        )
+
+        result = key_points.select(index)
+
+        np.testing.assert_array_equal(
+            result.data[KEYPOINT_VISIBILITY_DATA_FIELD], expected
+        )
+
     def test_keeps_other_data_fields_row_aligned(self) -> None:
         """A field not registered as keypoint-aligned is indexed by skeleton only.
 
@@ -1690,6 +1718,18 @@ def _packed_detections(**data: Any) -> Detections:
     return Detections(xyxy=np.array([[0, 0, 50, 50]], np.float32), data=fields)
 
 
+class _UncopyableState(list[object]):
+    """Model a metadata list that rejects Python's copy protocol."""
+
+    def __copy__(self) -> None:
+        """Reject a shallow copy through the copy module."""
+        raise AttributeError("Cannot copy state")
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> None:
+        """Reject attempts to duplicate the item."""
+        raise RuntimeError("Cannot copy state")
+
+
 class TestKeyPointsFromDetections:
     """Tests for the conversion from detections and its round trip.
 
@@ -1730,6 +1770,30 @@ class TestKeyPointsFromDetections:
             result.data["keypoints_class_name"], [["0", "", "2"]]
         )
         assert result.visible is None
+
+    @pytest.mark.parametrize(
+        ("empty_name", "name"),
+        [
+            pytest.param(b"", b"tip", id="bytes"),
+            pytest.param(b"", b"\xc3\xa9", id="non-ascii-bytes"),
+            pytest.param("", "tip", id="text"),
+        ],
+    )
+    def test_present_joint_with_empty_name_keeps_coordinates(
+        self, empty_name: str | bytes, name: str | bytes
+    ) -> None:
+        """A present joint gets its slot name so it cannot be mistaken for padding."""
+        source = KeyPoints(
+            xy=np.array([[[0, 0], [30, 40], [10, 20]]], np.float32),
+            data={"keypoints_class_name": np.array([[empty_name, empty_name, name]])},
+        )
+
+        result = KeyPoints.from_detections(Detections.from_key_points(source))
+
+        np.testing.assert_array_equal(result.xy, source.xy)
+        np.testing.assert_array_equal(
+            result.data["keypoints_class_name"], np.array([["", "1", name]], object)
+        )
 
     def test_round_trip_fills_detection_confidence_with_mean(self) -> None:
         """A missing box score becomes the mean key point score."""
@@ -1880,26 +1944,42 @@ class TestKeyPointsFromDetections:
             by_python.data["keypoints_class_name"],
         )
 
-    def test_uncopyable_data_survives_conversion(self) -> None:
-        """Entries that cannot be deep copied do not block either direction."""
-        lock = threading.Lock()
+    @pytest.mark.parametrize(
+        "container",
+        [
+            pytest.param(list, id="lock"),
+            pytest.param(_UncopyableState, id="runtime-error"),
+        ],
+    )
+    def test_uncopyable_data_survives_conversion(
+        self, container: type[list[object]]
+    ) -> None:
+        """Uncopyable items stay shared inside independent metadata lists."""
+        state = container([threading.Lock()])
         source = KeyPoints(
-            xy=np.array([[[10, 20], [30, 40]]], np.float32), data={"state": [lock]}
+            xy=np.array([[[10, 20], [30, 40]]], np.float32), data={"state": state}
         )
 
         detections = Detections.from_key_points(source)
         result = KeyPoints.from_detections(detections)
 
-        assert detections.data["state"][0] is lock
-        assert result.data["state"][0] is lock
+        assert detections.data["state"] is not source.data["state"]
+        assert result.data["state"] is not detections.data["state"]
+        assert detections.data["state"][0] is state[0]
+        assert result.data["state"][0] is state[0]
 
     def test_converted_key_points_give_boxes_of_present_joints(self) -> None:
-        """`as_detections` bounds the joints that survived a round trip."""
-        source = KeyPoints(xy=np.array([[[10, 20], [0, 0], [30, 40]]], np.float32))
+        """Recompute bounds from surviving joints even when a wider box is stored."""
+        source = KeyPoints(
+            xy=np.array([[[10, 20], [0, 0], [30, 40]]], np.float32),
+            data={"xyxy": np.array([[1, 2, 50, 60]], np.float32)},
+        )
+        restored = KeyPoints.from_detections(Detections.from_key_points(source))
 
-        result = KeyPoints.from_detections(Detections.from_key_points(source))
+        result = restored.as_detections()
 
-        np.testing.assert_array_equal(result.as_detections().xyxy, [[10, 20, 30, 40]])
+        np.testing.assert_array_equal(restored.data["xyxy"], [[1, 2, 50, 60]])
+        np.testing.assert_array_equal(result.xyxy, [[10, 20, 30, 40]])
 
     @pytest.mark.parametrize(
         ("data", "message"),
@@ -1923,6 +2003,19 @@ class TestKeyPointsFromDetections:
                 {"keypoints_class_id": np.array([[0, None]], dtype=object)},
                 "whole numbers",
                 id="none-object-id",
+            ),
+            pytest.param(
+                {"keypoints_class_id": [[True, 2]]},
+                "whole numbers",
+                id="mixed-bool-int-list",
+            ),
+            pytest.param(
+                {
+                    "keypoints_class_id": np.array([[0, np.False_]], dtype=object),
+                    "keypoints_class_name": [["tip", ""]],
+                },
+                "whole numbers",
+                id="bool-in-padding",
             ),
             pytest.param(
                 {"keypoints_class_id": np.array([[False, True]])},

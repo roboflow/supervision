@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Masks and key points**: Several key point edge cases are fixed. `sv.KeyPoints.from_detections` raises `ValueError` for a boolean joint id mixed with integers, also in padding slots, and keeps a present joint whose name is an empty byte string, naming it by its slot instead of reading it as padding. Selecting from `sv.KeyPoints` whose `keypoint_visibility` holds one value per object no longer raises `IndexError`, and a zero-dimensional boolean row selector such as `np.array(False)` selects no objects instead of raising `ValueError`. A per-object `data` entry whose deep copy raises `RuntimeError` stays shared during conversion instead of failing it. ([#3336](https://github.com/roboflow/supervision/pull/3336))
+
 - **Masks and key points**: `sv.mask_iou_batch` compares dense boolean masks on larger images only where their boxes intersect, which speeds up `sv.Detections.with_nms` on masks, most of all above 32 masks. Requires NumPy 2.0 or later; the overlaps are identical. ([#3332](https://github.com/roboflow/supervision/pull/3332))
 
 - **Video and utilities**: without OpenCV, video reading decodes several frames at once, as OpenCV does. Frames of intact files are identical; reading uses more memory, and the first frame can arrive later. ([#3330](https://github.com/roboflow/supervision/pull/3330))
