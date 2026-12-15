@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `sv.ConfusionMatrix` now preserves confidence scores wider than `float32`, such as `float64`, when filtering masks and preparing validation images. A score just below the threshold could previously round up and keep the prediction.
+- **Datasets and metrics**: `sv.ConfusionMatrix` now preserves confidence scores wider than `float32`, such as `float64`, when filtering masks and preparing validation images. A score just below the threshold could previously round up and keep the prediction. ([#3320](https://github.com/roboflow/supervision/pull/3320))
 
 - **Detections**: `sv.Detections.with_nmm` and `sv.mask_non_max_merge` can match compact masks against a decoded union of each group, reuse decoded crops between rounds and skip pairs whose crop boxes share too few pixels to reach the threshold. Merge groups are unchanged. ([#3300](https://github.com/roboflow/supervision/pull/3300))
 
