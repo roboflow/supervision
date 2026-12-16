@@ -62,6 +62,15 @@ def _is_integer(value: object) -> TypeGuard[int | np.integer[Any]]:
     """Return whether ``value`` is a Python or NumPy integer, excluding ``bool``.
 
     ``bool`` is a subclass of ``int``, so ``True`` would otherwise pass as a size of 1.
+
+    Example:
+        ```pycon
+        >>> _is_integer(640), _is_integer(np.int64(640))
+        (True, True)
+        >>> _is_integer(True), _is_integer(640.0)
+        (False, False)
+
+        ```
     """
     return isinstance(value, (int, np.integer)) and not isinstance(value, bool)
 
