@@ -505,6 +505,35 @@ class TestDetectionsSmoother:
         assert smoothed_returned.confidence is not None
         assert_allclose(smoothed_returned.xyxy, np.array([[1, 1, 11, 11]]), atol=1e-5)
 
+    @pytest.mark.parametrize(
+        ("tracker_ids", "expected_ids"),
+        [
+            pytest.param([2, 1], [2, 1], id="known-tracks-swapped"),
+            pytest.param([3, 2, 1], [3, 2, 1], id="new-track-first"),
+            pytest.param([2, -1, 1], [2, 1, -1], id="unconfirmed-row-moves-last"),
+            pytest.param([2, 1, 2], [2, 1], id="repeated-id-keeps-first-row"),
+        ],
+    )
+    def test_confirmed_rows_follow_input_order(
+        self, tracker_ids: list[int], expected_ids: list[int]
+    ) -> None:
+        """Confirmed rows keep the frame's order, not the order tracks first appeared.
+
+        Callers pair the result with per-row values, such as labels, that they built
+        from the frame before smoothing.
+        """
+        smoother = DetectionsSmoother(length=3)
+        smoother.update_with_detections(_both_tracks())
+        frame = Detections.merge(
+            [_track(50 * (i - 1), 0.5, tracker_id=i) for i in tracker_ids]
+        )
+
+        result = smoother.update_with_detections(frame)
+
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == expected_ids
+        assert result.xyxy[:, 0].tolist() == [50 * (i - 1) for i in expected_ids]
+
     def test_smoother_keeps_current_frame_metadata_across_tracks(self) -> None:
         """Tracks first seen on different frames merge with this frame's metadata."""
         smoother = DetectionsSmoother(length=3)
