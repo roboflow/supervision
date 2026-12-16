@@ -457,8 +457,10 @@ class TestLoadLabelmeAnnotations:
 
     @pytest.mark.parametrize(
         "dimensions",
-        [{}, {"imageWidth": None, "imageHeight": None}],
-        ids=["missing", "null"],
+        [
+            pytest.param({}, id="missing"),
+            pytest.param({"imageWidth": None, "imageHeight": None}, id="null"),
+        ],
     )
     @pytest.mark.parametrize(
         ("shapes", "force_masks"),

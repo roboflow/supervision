@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `sv.DetectionDataset.from_labelme` now loads rectangle annotations as boxes when the image dimensions are null. ([#3331](https://github.com/roboflow/supervision/pull/3331))
+- **Datasets and metrics**: `sv.DetectionDataset.from_labelme` now loads rectangle annotations as boxes when the image dimensions are null and masks are not needed. ([#3331](https://github.com/roboflow/supervision/pull/3331))
 
 - **Masks and key points**: `sv.Detections.from_key_points` names a present joint by its slot when its name is `""` or `b""`. `sv.KeyPoints.from_detections` treats either empty name as padding, even at nonzero coordinates, and raises `ValueError` for boolean joint IDs mixed with integers, including in padding. If a deep copy raises `RuntimeError`, both conversions shallow-copy the affected per-object list or array. Selecting from `sv.KeyPoints` with one `keypoint_visibility` value per object no longer raises `IndexError`. Combining a zero-dimensional boolean row selector with a scalar anchor now preserves the object and joint axes. For example, `key_points[np.array(False), 1]` selects zero objects and keeps one joint column. ([#3340](https://github.com/roboflow/supervision/pull/3340))
 
