@@ -2296,8 +2296,9 @@ class Detections:
         ``keypoints_visible`` follow the layout Roboflow Workflows reads. The
         skeleton slot of each joint is in ``keypoints_class_id``; padding has the
         class name ``""``. A third coordinate is dropped. When there is no
-        ``keypoint_confidence``, every present joint gets ``1.0``, and when
-        ``data`` holds no joint names, each joint is named after its slot.
+        ``keypoint_confidence``, every present joint gets ``1.0``. A present joint
+        gets its slot number as a string when ``keypoints_class_name`` is absent
+        or its name is ``""`` or ``b""``.
         :meth:`~supervision.key_points.core.KeyPoints.from_detections` puts the
         joints back into their slots; a pose whose stored names follow the COCO
         order comes back with all 17 columns. Scores, names and other values stored
