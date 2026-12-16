@@ -6,7 +6,7 @@ from functools import partial
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import numpy.typing as npt
@@ -1635,13 +1635,27 @@ class TestAnnotatorsOnComplement:
 
 
 class TestBackgroundOverlayAnnotator:
-    """Test :class:`~supervision.annotators.core.BackgroundOverlayAnnotator`."""
+    """Tests for BackgroundOverlayAnnotator class."""
 
     @pytest.mark.parametrize(
-        "compact", [pytest.param(False, id="dense"), pytest.param(True, id="compact")]
+        "mask_factory",
+        [
+            pytest.param(np.asarray, id="dense"),
+            pytest.param(
+                lambda masks: CompactMask.from_crops(
+                    crops=[masks[0, 2:6, 1:6], masks[1, 4:, 4:], masks[2, :1, :1]],
+                    offsets=np.array([[1, 2], [4, 4], [0, 0]], dtype=np.int32),
+                    image_shape=masks.shape[1:],
+                ),
+                id="compact",
+            ),
+        ],
     )
     def test_only_foreground_keeps_original_color_and_alpha(
-        self, compact: bool
+        self,
+        mask_factory: Callable[
+            [npt.NDArray[np.bool_]], CompactMask | npt.NDArray[np.bool_]
+        ],
     ) -> None:
         """Overlaps and edges keep their pixels while holes and empty masks do not."""
         scene = np.full((9, 12, 4), (24, 50, 80, 60), dtype=np.uint8)[:, ::-1]
@@ -1651,13 +1665,7 @@ class TestBackgroundOverlayAnnotator:
         masks[1, 4:, 4:] = True
         # The boxes omit foreground pixels, including the bottom right corner.
         boxes = np.array([[1, 2, 3, 4], [4, 4, 8, 7], [0, 0, 1, 1]], dtype=float)
-        detections = Detections(xyxy=boxes, mask=masks)
-        if compact:
-            detections.mask = CompactMask.from_crops(
-                crops=[masks[0, 2:6, 1:6], masks[1, 4:, 4:], masks[2, :1, :1]],
-                offsets=np.array([[1, 2], [4, 4], [0, 0]], dtype=np.int32),
-                image_shape=scene.shape[:2],
-            )
+        detections = Detections(xyxy=boxes, mask=mask_factory(masks))
         expected = np.full_like(scene, (0, 0, 0, 255))
         expected[masks.any(axis=0)] = (24, 50, 80, 60)
         annotator = BackgroundOverlayAnnotator(opacity=1.0)
@@ -1666,6 +1674,76 @@ class TestBackgroundOverlayAnnotator:
 
         assert result is scene
         np.testing.assert_array_equal(scene, expected)
+
+    @pytest.mark.parametrize(
+        ("make_scene", "make_mask", "expected_calls"),
+        [
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8), np.asarray, 1, id="bgr"
+            ),
+            pytest.param(
+                lambda: Image.new("La", (10, 8)), np.asarray, 0, id="grayscale-alpha"
+            ),
+            pytest.param(
+                lambda: np.ma.zeros((8, 10, 3), dtype=np.uint8),
+                np.asarray,
+                0,
+                id="subclass",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: CompactMask(
+                    rles=[np.array([0, 4], dtype=np.int32)],
+                    crop_shapes=np.array([[2, 2]], dtype=np.int32),
+                    offsets=np.array([[1, 1]], dtype=np.int64),
+                    image_shape=(8, 10),
+                ),
+                0,
+                id="non-int32-offsets",
+            ),
+        ],
+    )
+    def test_only_eligible_scenes_get_bounded_restoration(
+        self,
+        make_scene: Callable[[], npt.NDArray[np.uint8] | Image.Image],
+        make_mask: Callable[
+            [npt.NDArray[np.bool_]], CompactMask | npt.NDArray[np.bool_]
+        ],
+        expected_calls: int,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Only ordinary color scenes with compatible masks use bounded restoration."""
+        scene = make_scene()
+        masks = np.zeros((1, 8, 10), dtype=bool)
+        masks[0, 1:3, 1:3] = True
+        detections = Detections(xyxy=np.array([[1, 1, 3, 3]]), mask=make_mask(masks))
+        restore = Mock(wraps=annotators_core._restore_mask_crops)
+        monkeypatch.setattr(annotators_core, "_restore_mask_crops", restore)
+        annotator = BackgroundOverlayAnnotator(color=Color.WHITE, opacity=1.0)
+
+        result = annotator.annotate(scene, detections)
+
+        assert restore.call_count == expected_calls
+        assert result is scene
+        assert np.all(np.asarray(result)[1, 1] == 0)
+        assert np.all(np.asarray(result)[0, 0] == 255)
+
+    def test_invalid_runs_raise_before_changing_scene(self) -> None:
+        """A negative run still fails even when the mask has no foreground."""
+        scene = np.full((8, 10, 3), 100, dtype=np.uint8)
+        masks = CompactMask(
+            rles=[np.array([2, -1, 2], dtype=np.int32)],
+            crop_shapes=np.array([[2, 2]], dtype=np.int32),
+            offsets=np.array([[1, 1]], dtype=np.int32),
+            image_shape=scene.shape[:2],
+        )
+        detections = Detections(xyxy=np.array([[1, 1, 3, 3]]), mask=masks)
+        annotator = BackgroundOverlayAnnotator()
+
+        with pytest.raises(ValueError, match="negative"):
+            annotator.annotate(scene, detections)
+
+        assert np.all(scene == 100)
 
     def test_invalid_crop_raises_before_changing_scene(self) -> None:
         """A second crop crossing the right edge still fails before copy-back."""
