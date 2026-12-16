@@ -1364,8 +1364,8 @@ class DetectionDataset(BaseDataset):
         cycle. Disconnected components of a mask share a ``group_id`` so they load back
         as one instance.
         Each JSON references the saved image relative to its own directory, or the
-        original image if images are not saved. Images on another Windows drive use
-        an absolute path.
+        original image if images are not saved. Images on another Windows drive and
+        exports through a symlinked annotation directory use absolute image paths.
 
         Args:
             images_directory_path: The path to the directory

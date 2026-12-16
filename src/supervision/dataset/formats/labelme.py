@@ -402,8 +402,10 @@ def save_labelme_annotations(
     ``.json`` files.
 
     Image dimensions are read from grayscale or color arrays without changing pixels.
-    Each ``imagePath`` is relative to its JSON directory, or absolute when the image
-    is on another Windows drive. Images are referenced, not copied by this function.
+    Each ``imagePath`` is relative to its JSON directory. It is absolute when the
+    image is on another Windows drive or the annotation directory resolves through
+    a symlink, so opening the JSON through either directory path finds the image.
+    Images are referenced, not copied by this function.
 
     Args:
         dataset: The :class:`~supervision.dataset.core.DetectionDataset` to write.
@@ -458,6 +460,8 @@ def save_labelme_annotations(
         try:
             image_reference = os.path.relpath(image_target, annotations_directory)
         except ValueError:
+            image_reference = str(image_target)
+        if annotations_directory != Path(os.path.abspath(annotations_directory_path)):
             image_reference = str(image_target)
         labelme_dict: LabelMeDict = {
             "version": _LABELME_EXPORT_VERSION,

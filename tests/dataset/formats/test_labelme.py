@@ -1002,7 +1002,7 @@ class TestAsLabelmeRoundTrip:
     def test_reference_through_annotation_directory_symlink(
         self, tmp_path: Path
     ) -> None:
-        """Relative image paths start at the physical annotation directory."""
+        """Opening JSON through a directory link or its target finds the same image."""
         image_path = tmp_path / "source" / "a.png"
         dataset = _dataset_with_image(image_path)
         physical_dir = tmp_path / "deep" / "nested" / "annotations"
@@ -1017,6 +1017,7 @@ class TestAsLabelmeRoundTrip:
 
         output = json.loads((annotations_dir / "a.json").read_text())
         assert (annotations_dir / output["imagePath"]).resolve() == image_path
+        assert (physical_dir / output["imagePath"]).resolve() == image_path
 
     def test_preserves_image_symlink_basename(self, tmp_path: Path) -> None:
         """An image symlink retains its name for basename-based dataset imports."""
