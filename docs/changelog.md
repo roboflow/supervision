@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: Pass `return_suppressed=True` to `Detections.with_nms()` to get both kept and suppressed detections in input order.
+- **Detections**: Pass `return_suppressed=True` to `Detections.with_nms()` to get both kept and suppressed detections in input order. [#3349](https://github.com/roboflow/supervision/pull/3349)
 
 ## Releases
 
