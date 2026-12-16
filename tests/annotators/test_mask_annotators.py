@@ -39,7 +39,11 @@ from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.draw.color import Color, ColorPalette
-from supervision.image.ops import _composite_over_bgra, _opacity_alpha
+from supervision.image.ops import (
+    _composite_coverage_over_bgra,
+    _composite_over_bgra,
+    _opacity_alpha,
+)
 from tests.helpers import (
     _create_detections,
     assert_image_mostly_same,
@@ -1115,6 +1119,183 @@ class TestBgraSceneAnnotators:
         )
 
         assert result[6, 12, 3] == 255
+
+    def test_color_underflow_leaves_scene_unchanged(self) -> None:
+        """A failure below the first band leaves transparent pixels intact."""
+        scene = np.zeros((64, 1, 4), dtype=np.uint8)
+        scene[:32] = (10, 90, 210, 0)
+        scene[32:, 0, 3] = 1
+        original = scene.copy()
+        detections = Detections(
+            xyxy=np.array([[0, 0, 0, 63]], dtype=float),
+            class_id=np.array([0]),
+        )
+        # Box coverage divides opacity by 255 before scaling it back.
+        opacity = 255 * 2.0**-149
+        annotator = ColorAnnotator(color=Color(r=131, g=1, b=27), opacity=opacity)
+
+        with (
+            np.errstate(under="raise"),
+            pytest.raises(FloatingPointError, match="underflow"),
+        ):
+            annotator.annotate(scene=scene, detections=detections)
+
+        np.testing.assert_array_equal(scene, original)
+
+    @pytest.mark.parametrize(
+        "boxes",
+        [
+            pytest.param([[5, 5, 20, 12], [70, 80, 90, 99]], id="spread-out"),
+            pytest.param([[5, 5, 60, 60], [30, 20, 90, 70]], id="overlapping"),
+            pytest.param([[30, 20, 90, 70], [40, 30, 50, 40]], id="nested"),
+            pytest.param([[-20, -5, 10, 10], [90, 60, 300, 70]], id="clipped"),
+            pytest.param([[40, 40, 20, 10], [7, 31, 7, 32]], id="reversed-and-thin"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "opacity",
+        [
+            pytest.param(0.0, id="transparent"),
+            pytest.param(0.3, id="translucent"),
+            pytest.param(1.0, id="opaque"),
+        ],
+    )
+    def test_box_colors_match_whole_scene_blend(
+        self, boxes: list[list[int]], opacity: float
+    ) -> None:
+        """Boxes get the pixels of compositing one full color layer, last box on top."""
+        rng = np.random.default_rng(0)
+        scene = rng.integers(0, 256, (100, 100, 4), dtype=np.uint8)
+        scene[:, ::4, 3] = 0
+        detections = Detections(
+            xyxy=np.array(boxes, dtype=np.float32), class_id=np.array([0, 1])
+        )
+        layer = np.zeros((100, 100, 3), dtype=np.uint8)
+        coverage = np.zeros((100, 100), dtype=np.uint8)
+        for (x1, y1, x2, y2), color in zip(boxes, [Color.RED, Color.GREEN]):
+            cv2.rectangle(layer, (x1, y1), (x2, y2), color.as_bgr(), -1)
+            cv2.rectangle(coverage, (x1, y1), (x2, y2), 255, -1)
+        expected = _composite_coverage_over_bgra(scene.copy(), layer, coverage, opacity)
+        annotator = ColorAnnotator(
+            color=ColorPalette([Color.RED, Color.GREEN]), opacity=opacity
+        )
+
+        result = annotator.annotate(scene=scene, detections=detections)
+
+        assert result is scene
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize(
+        "boxes",
+        [pytest.param([], id="empty"), pytest.param([[200, 5, 220, 12]], id="outside")],
+    )
+    def test_invisible_boxes_leave_scene_unchanged(
+        self, boxes: list[list[int]]
+    ) -> None:
+        """Empty or off-screen boxes leave the scene untouched without a blend."""
+        scene = np.full((20, 20, 4), 100, dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array(boxes, dtype=np.float32).reshape(-1, 4),
+            class_id=np.zeros(len(boxes), dtype=int),
+        )
+
+        with patch("supervision.annotators.core._composite_bands_over_bgra") as bands:
+            result = ColorAnnotator().annotate(scene, detections)
+
+        bands.assert_not_called()
+        assert (result == 100).all()
+
+    @pytest.mark.parametrize(
+        ("opacity", "pixel", "expected_pixel"),
+        [
+            # Multiplying by opacity directly rounds blue down to 164.
+            pytest.param(0.013, (197, 0, 0, 17), [165, 0, 0, 20], id="coverage-scale"),
+            # Rounding this opacity to 0.5 can change green by one.
+            pytest.param(
+                np.float64(0.5 - 1e-9), (30, 131, 1, 7), [1, 4, 0, 131], id="float64"
+            ),
+        ],
+    )
+    def test_single_pixel_boxes_preserve_color_rounding(
+        self,
+        opacity: float,
+        pixel: tuple[int, int, int, int],
+        expected_pixel: list[int],
+    ) -> None:
+        """One-pixel boxes are rounded as in a composite of the whole region."""
+        scene = np.full((70, 20, 4), pixel, dtype=np.uint8)
+        coverage = np.zeros((70, 20), dtype=np.uint8)
+        coverage[[2, 60], [3, 15]] = 255
+        expected = _composite_coverage_over_bgra(
+            scene.copy(), Color.BLACK.as_bgr(), coverage, opacity
+        )
+        detections = _create_detections(xyxy=[[3, 2, 3, 2], [15, 60, 15, 60]])
+
+        result = ColorAnnotator(
+            color=Color.BLACK, opacity=opacity, color_lookup=ColorLookup.INDEX
+        ).annotate(scene, detections)
+
+        np.testing.assert_array_equal(result, expected)
+        assert result[2, 3].tolist() == expected_pixel
+
+    def test_spread_out_boxes_use_less_memory_than_one_composite(self) -> None:
+        """Distant boxes match a single composite with a lower peak allocation."""
+        scene = np.full((480, 800, 4), (21, 50, 90, 127), dtype=np.uint8)
+        boxes = [[5, 5, 25, 25], [770, 450, 790, 470]]
+        detections = _create_detections(xyxy=boxes, class_id=[0, 0])
+        annotator = ColorAnnotator(color=Color.RED, opacity=0.5)
+
+        def whole_region() -> npt.NDArray[np.uint8]:
+            """Paint the same boxes and composite their entire bounding region."""
+            layer = np.zeros((*scene.shape[:2], 3), dtype=np.uint8)
+            coverage = np.zeros(scene.shape[:2], dtype=np.uint8)
+            for x1, y1, x2, y2 in boxes:
+                cv2.rectangle(layer, (x1, y1), (x2, y2), Color.RED.as_bgr(), -1)
+                cv2.rectangle(coverage, (x1, y1), (x2, y2), 255, -1)
+            return _composite_coverage_over_bgra(scene.copy(), layer, coverage, 0.5)
+
+        expected, reference_peak = peak_traced_bytes(whole_region)
+
+        result, peak = peak_traced_bytes(
+            lambda: annotator.annotate(scene=scene.copy(), detections=detections)
+        )
+
+        np.testing.assert_array_equal(result, expected)
+        assert not np.array_equal(result, scene)
+        assert peak < reference_peak
+
+    @pytest.mark.parametrize(
+        ("dtype", "opacity"),
+        [
+            pytest.param(np.int8, 0.5, id="int8"),
+            pytest.param(np.uint16, 0.5, id="uint16"),
+            pytest.param(np.uint8, float("nan"), id="nan-opacity"),
+            pytest.param(np.uint8, 1.5, id="opacity-above-one"),
+        ],
+    )
+    def test_other_dtypes_and_opacities_preserve_box_colors(
+        self, dtype: type[np.generic], opacity: float
+    ) -> None:
+        """Other dtypes and out-of-range opacities retain whole-scene rounding."""
+        scene = np.full((20, 20, 4), 100, dtype=dtype)
+        detections = _create_detections(xyxy=[[2, 2, 8, 8]], class_id=[0])
+
+        coverage = np.zeros((20, 20), dtype=np.uint8)
+        coverage[2:9, 2:9] = 255
+        expected = _composite_coverage_over_bgra(
+            scene=cast(Any, scene.copy()),
+            colors=Color.RED.as_bgr(),
+            coverage=coverage,
+            opacity=opacity,
+        )
+
+        with patch("supervision.annotators.core._composite_bands_over_bgra") as bands:
+            result = ColorAnnotator(color=Color.RED, opacity=opacity).annotate(
+                scene=cast(Any, scene), detections=detections
+            )
+
+        bands.assert_not_called()
+        np.testing.assert_array_equal(result, expected)
 
 
 class TestBgraMaskAnnotators:

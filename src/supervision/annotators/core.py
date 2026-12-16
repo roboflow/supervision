@@ -74,6 +74,7 @@ from supervision.image.ops import (
     _composite_coverage_over_bgra,
     _composite_masked_over_bgra,
     _composite_over_bgra,
+    _composites_pixel_by_pixel,
     _is_single_channel,
     _keep_single_channel_axis,
     _match_overlay_to_scene_channels,
@@ -1479,9 +1480,36 @@ class ColorAnnotator(BaseAnnotator):
             ):
                 x1, y1, x2, y2 = detections.xyxy[detection_idx].astype(int)
                 cv2.rectangle(box_colors, (x1, y1), (x2, y2), color.as_bgr(), -1)
-                cv2.rectangle(coverage, (x1, y1), (x2, y2), 255, -1)
-            _composite_coverage_over_bgra(scene, box_colors, coverage, self.opacity)
-            return scene
+                # Draw 0/1 for a bool view. Only the fallback needs 0/255.
+                cv2.rectangle(coverage, (x1, y1), (x2, y2), 1, -1)
+            if not coverage.any():
+                return scene
+            # Use bands only when leaving uncovered pixels untouched is safe.
+            if (
+                # Other dtypes can change when converted through uint8.
+                scene.dtype == np.uint8
+                # A later underflow must not leave earlier bands painted.
+                and np.geterr()["under"] == "ignore"
+                # Exclude shared pixels, array subclasses and unsafe opacities.
+                and _composites_pixel_by_pixel(scene, self.opacity)
+            ):
+                # _opacity_alpha skips the rounding in 255 * (opacity / 255).
+                alpha = np.full((1, 1, 1), 255, dtype=np.float32) * (
+                    self.opacity / 255.0
+                )
+                # NumPy float64 opacity can promote alpha to float64, keeping one pass.
+                if alpha.dtype == np.float32:
+                    _composite_bands_over_bgra(
+                        scene=scene,
+                        overlay=box_colors,
+                        mask=coverage.view(bool),
+                        alpha=alpha,
+                    )
+                    return scene
+            coverage *= 255
+            return _composite_coverage_over_bgra(
+                scene=scene, colors=box_colors, coverage=coverage, opacity=self.opacity
+            )
 
         resolved = list(
             _iter_resolved_colors(
