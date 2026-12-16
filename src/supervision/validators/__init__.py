@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, TypeGuard
 
 import numpy as np
 
@@ -239,29 +239,21 @@ def _validate_keypoints_fields(
         _validate_data(data, n)
 
 
-def _as_integer_dimension(value: Any) -> int | None:
-    """Return ``value`` as an image dimension, or ``None`` if it is not an integer.
+def _is_integer(value: object) -> TypeGuard[int | np.integer[Any]]:
+    """Return whether ``value`` is a Python or NumPy integer, excluding ``bool``.
 
-    A NumPy integer becomes a Python ``int``. An ``int`` subclass is returned as is, so
-    its overrides stay untouched. ``bool`` is not a dimension: ``True`` would be read as
-    1 pixel.
+    ``bool`` is a subclass of ``int``, so ``True`` would otherwise pass as a size of 1.
 
     Example:
         ```pycon
-        >>> _as_integer_dimension(640), _as_integer_dimension(np.int64(640))
-        (640, 640)
-        >>> _as_integer_dimension(True), _as_integer_dimension(640.0)
-        (None, None)
+        >>> _is_integer(640), _is_integer(np.int64(640))
+        (True, True)
+        >>> _is_integer(True), _is_integer(640.0)
+        (False, False)
 
         ```
     """
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, np.integer):
-        return int(value)
-    if isinstance(value, int):
-        return value
-    return None
+    return isinstance(value, (int, np.integer)) and not isinstance(value, bool)
 
 
 def _validate_resolution(
@@ -288,14 +280,16 @@ def _validate_resolution(
             """
         raise ValueError(message)
     width, height = resolution
-    w = _as_integer_dimension(width)
-    h = _as_integer_dimension(height)
-    if w is None or h is None:
+    if not (_is_integer(width) and _is_integer(height)):
         message = f"""
             Both elements in resolution must be integers.
             Got types ({type(width)}, {type(height)})
             """
         raise ValueError(message)
+    # NumPy integers become Python ints; `int` subclasses stay as they are, so the
+    # overflow check below still bypasses their overrides.
+    w = int(width) if isinstance(width, np.integer) else width
+    h = int(height) if isinstance(height, np.integer) else height
     if w <= 0 or h <= 0:
         raise ValueError(
             f"Both dimensions in resolution must be positive. Got ({w}, {h})."
