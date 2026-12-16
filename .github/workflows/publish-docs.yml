@@ -38,7 +38,7 @@ jobs:
       contents: write
     name: Publish Docs
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       # No `fetch-depth: 0`: that also fetches every branch, and gh-pages alone is ~4.6 GB
       # of built-site history (all source branches together are ~0.2 GB), which blew the
@@ -220,6 +220,30 @@ jobs:
           git diff --cached --quiet || git commit -m "chore: update GEO root files"
           git push origin gh-pages
 
+      # Every release adds a full copy of the site and GitHub Pages rejects large ones,
+      # so keep each notebook page only in the versions where it changed. A run that finds
+      # nothing new changes nothing. `git add -u` matters: this checkout still holds
+      # untracked files from the source tree, and gh-pages ignores none of them.
+      - name: 🗜️ Deduplicate unchanged notebook pages
+        if: >
+          (github.event_name == 'push' && github.ref == 'refs/heads/develop') ||
+          github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/release/latest') ||
+          (github.event_name == 'release' && github.event.action == 'published' && steps.release_metadata.outputs.is_rc != 'true')
+        run: |
+          # Release deploys run on the tag, and tags cut before the script existed
+          # do not carry it.
+          if ! git cat-file -e "$GITHUB_SHA:.github/scripts/dedupe_docs_pages.py" 2>/dev/null; then
+            echo "no dedupe script in this commit"
+            exit 0
+          fi
+          git show "$GITHUB_SHA:.github/scripts/dedupe_docs_pages.py" > /tmp/dedupe_docs_pages.py
+          git checkout gh-pages
+          python /tmp/dedupe_docs_pages.py . --report "$GITHUB_STEP_SUMMARY"
+          git add -u
+          git diff --cached --quiet || git commit -m "chore(docs): deduplicate unchanged notebooks"
+          git push origin gh-pages
+
       - name: 📡 Notify IndexNow
         if: >
           (github.event_name == 'push' && github.ref == 'refs/heads/develop') ||
@@ -245,3 +269,16 @@ jobs:
                 "https://supervision.roboflow.com/latest/how_to/process_datasets/"
               ]
             }' || true
+
+      # Last, so a full budget turns the run red without blocking the publish. It
+      # measures an export of the commit: this checkout also holds `.venv` and other
+      # source-tree leftovers that Pages never serves.
+      - name: 📏 Check the docs site size
+        run: |
+          if [[ ! -f /tmp/dedupe_docs_pages.py ]]; then
+            echo "the dedupe step did not run"
+            exit 0
+          fi
+          site=$(mktemp -d)
+          git archive gh-pages | tar -x -C "$site"
+          python /tmp/dedupe_docs_pages.py "$site" --check-size-mb 900
