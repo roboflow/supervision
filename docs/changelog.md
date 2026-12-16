@@ -17,6 +17,10 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `sv.ColorAnnotator` blends boxes on eligible 8-bit BGRA scenes up to 32 rows at a time instead of the whole region around them. Output is identical; other scenes and opacities keep the previous blend. With 10 boxes spread over a 4K BGRA frame, a call takes about 35 ms instead of 165 ms and peak memory falls from about 373 MiB to 35 MiB. ([#3333](https://github.com/roboflow/supervision/pull/3333))
+
+- **Annotators**: `sv.MaskAnnotator` paints masks on a three-channel layer for 8-bit BGRA scenes and blends eligible regions up to 32 rows at a time instead of the whole region. Output is identical; other regions and opacities keep the previous blend. With two large overlapping masks on a 4K BGRA frame, a call takes about 140 ms instead of 310 ms and peak memory falls from about 483 MiB to 38 MiB. ([#3334](https://github.com/roboflow/supervision/pull/3334))
+
 - **Masks and key points**: `sv.mask_iou_batch` compares dense boolean masks on larger images only where their boxes intersect, which speeds up `sv.Detections.with_nms` on masks, most of all above 32 masks. Requires NumPy 2.0 or later; the overlaps are identical. ([#3332](https://github.com/roboflow/supervision/pull/3332))
 
 - **Video and utilities**: without OpenCV, video reading decodes several frames at once, as OpenCV does. Frames of intact files are identical; reading uses more memory, and the first frame can arrive later. ([#3330](https://github.com/roboflow/supervision/pull/3330))
@@ -116,6 +120,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 - **Detections**: `sv.InferenceSlicer` raises `ValueError` when it is built with an `iou_threshold` outside the closed range from `0` to `1`, for every `overlap_filter`. Before, such a value raised only in the overlap filter after the callback had run on every slice, and was accepted silently with `keep_all` or when no slice had detections. ([#3311](https://github.com/roboflow/supervision/pull/3311))
 
 - **Detections**: `sv.Detections.complement`, `sv.Detections.from_sam3` and `sv.Detections.from_vlm` raise `ValueError` when a `resolution_wh` dimension is a `bool`, and accept NumPy integers. Before, `True` passed as a 1 px dimension, so for example `complement(resolution_wh=(True, True))` returned a 1×1 mask, while `(np.int64(640), np.int64(480))` was rejected as not integers. ([#TBD](https://github.com/roboflow/supervision/pull/TBD))
+
+- **Detections**: `sv.InferenceSlicer` raises `ValueError` when `slice_wh` or `overlap_wh` holds a float or a `bool`, and accepts NumPy integers. Before, floats in tuples could give fractional slice origins: ordinary image crops rounded them and raster windows truncated them, while detection boxes were moved by the fractional offsets. Scalar floats were already rejected; `True` became a 1 px slice; and `np.int64(640)` was rejected. Pass whole-number sizes as `int`, for example `slice_wh=640` instead of `640.0`. ([#3336](https://github.com/roboflow/supervision/pull/3336))
 
 ## Releases
 
