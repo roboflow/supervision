@@ -292,17 +292,19 @@ def load_labelme_annotations(
             # At least one polygon in this file.
             or any(shape.get("shape_type") == "polygon" for shape in shapes)
         )
-        # Masks need the image size, so a missing or zero width or height is rejected.
-        if with_masks and not (entry.get("imageWidth") and entry.get("imageHeight")):
-            raise ValueError(
-                f"LabelMe annotation for {image_name!r} requires "
-                "'imageWidth' and 'imageHeight' to build masks, but they are "
-                "missing or zero."
+        resolution_wh = (0, 0)
+        if with_masks:
+            # Only mask rasterization needs the annotation's image dimensions.
+            if not (entry.get("imageWidth") and entry.get("imageHeight")):
+                raise ValueError(
+                    f"LabelMe annotation for {image_name!r} requires "
+                    "'imageWidth' and 'imageHeight' to build masks, but they are "
+                    "missing or zero."
+                )
+            resolution_wh = (
+                int(entry["imageWidth"]),
+                int(entry["imageHeight"]),
             )
-        resolution_wh = (
-            int(entry.get("imageWidth", 0)),
-            int(entry.get("imageHeight", 0)),
-        )
         annotations[image_path] = labelme_shapes_to_detections(
             shapes=shapes,
             class_to_index=class_to_index,
