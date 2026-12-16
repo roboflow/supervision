@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: For annotation-only or YAML-only exports that require remapping source class IDs, `sv.DetectionDataset.as_yolo` and `sv.KeyPointsDataset.as_yolo` recheck the `data.yaml` paths supplied to `from_yolo`. Retargeting a symlink to a different class mapping after loading now raises `ValueError`. The shared export guard checks for collisions after Unicode normalization and case folding. In `sv.ClassificationDataset.as_folder_structure`, equivalent image names collide only when they map to the same destination, so they remain valid in different class directories. ([#3338](https://github.com/roboflow/supervision/pull/3338))
+
 - **Masks and key points**: `sv.polygon_to_mask` scans at most one frame height of offscreen rows, however far a vertex lies above the frame. The mask matches `cv2.fillPoly`. The fallback now clips edges like OpenCV, so some edge pixels can change. ([#3337](https://github.com/roboflow/supervision/pull/3337))
 
 - **Annotators**: `sv.ColorAnnotator` blends boxes on eligible 8-bit BGRA scenes up to 32 rows at a time instead of the whole region around them. Output is identical; other scenes and opacities keep the previous blend. With 10 boxes spread over a 4K BGRA frame, a call takes about 35 ms instead of 165 ms and peak memory falls from about 373 MiB to 35 MiB. ([#3333](https://github.com/roboflow/supervision/pull/3333))
