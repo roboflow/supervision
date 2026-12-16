@@ -14,7 +14,7 @@ can import it without a cycle.
 
 from __future__ import annotations
 
-from copy import deepcopy
+import copy
 from typing import Any
 
 import numpy as np
@@ -198,8 +198,8 @@ def _copy_object_data(
     Examples:
         ```pycon
         >>> source = {"area": [np.zeros(1)], "keypoints_xy": 0}
-        >>> copy = _copy_object_data(source, exclude=["keypoints_xy"])
-        >>> sorted(copy), copy["area"][0] is source["area"][0]
+        >>> copied = _copy_object_data(source, exclude=["keypoints_xy"])
+        >>> sorted(copied), copied["area"][0] is source["area"][0]
         (['area'], False)
         >>> import threading
         >>> lock = threading.Lock()
@@ -213,11 +213,16 @@ def _copy_object_data(
         if key in exclude:
             continue
         try:
-            copied[key] = deepcopy(value)
+            copied[key] = copy.deepcopy(value)
         except (TypeError, RuntimeError):
-            # Locks, buffers and similar items cannot be copied; copy the container.
-            is_container = isinstance(value, list | np.ndarray)
-            copied[key] = value.copy() if is_container else value
+            if not isinstance(value, list | np.ndarray):
+                copied[key] = value
+                continue
+            # The copy protocol preserves subclass attributes that list.copy drops.
+            try:
+                copied[key] = copy.copy(value)
+            except (AttributeError, TypeError, RuntimeError, copy.Error):
+                copied[key] = value.copy()
     return copied
 
 
@@ -270,7 +275,15 @@ def _take_joints(
 
 
 def _named_joints(names: npt.NDArray[Any]) -> npt.NDArray[np.bool_]:
-    """Distinguish joint names from text or byte padding without decoding bytes."""
+    """Distinguish joint names from text or byte padding without decoding bytes.
+
+    Examples:
+        ```pycon
+        >>> _named_joints(np.array(["", b"", b"tip"], dtype=object)).tolist()
+        [False, False, True]
+
+        ```
+    """
     named: npt.NDArray[np.bool_] = (names != _PADDING_CLASS_NAME) & (names != b"")
     return named
 
@@ -373,9 +386,13 @@ def _skeleton_slots(
     # An object array is read as plain numbers first: casting it to float could
     # overflow, or round a fractional id to a whole one.
     if ids.dtype.kind == "O":
-        # Boolean ids are invalid even in padding, just as for a boolean array.
-        if any(isinstance(value, (bool, np.bool_)) for value in ids.flat):
-            raise ValueError(whole_numbers)
+        for value in ids.flat:
+            # Unwrap scalar arrays before NumPy can promote a boolean to an integer.
+            if isinstance(value, np.ndarray) and value.ndim == 0:
+                value = value[()]
+            # Boolean ids are invalid even in padding, as for a boolean array.
+            if isinstance(value, (bool, np.bool_)):
+                raise ValueError(whole_numbers)
         numbers = np.array(ids[real].tolist())
         if numbers.dtype.kind not in "iuf":
             raise ValueError(whole_numbers)

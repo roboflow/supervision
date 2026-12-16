@@ -1718,6 +1718,12 @@ def _packed_detections(**data: Any) -> Detections:
     return Detections(xyxy=np.array([[0, 0, 50, 50]], np.float32), data=fields)
 
 
+class _TaggedState(list[object]):
+    """Keep an instance tag alongside per-object metadata."""
+
+    tag: str
+
+
 class _UncopyableState(list[object]):
     """Model a metadata list that rejects Python's copy protocol."""
 
@@ -1869,11 +1875,16 @@ class TestKeyPointsFromDetections:
 
         assert result.xy.shape == (1, width, 2)
 
-    def test_padding_is_recognised_by_name_not_position(self) -> None:
-        """Padding shifted away from the origin is still ignored."""
+    @pytest.mark.parametrize(
+        "empty_name", [pytest.param("", id="text"), pytest.param(b"", id="bytes")]
+    )
+    def test_padding_is_recognised_by_name_not_position(
+        self, empty_name: str | bytes
+    ) -> None:
+        """Empty text and byte names mark padding even at nonzero coordinates."""
         detections = _packed_detections(
             keypoints_xy=np.array([[[10, 20], [7, 7]]], np.float32),
-            keypoints_class_name=np.array([["tip", ""]], dtype=object),
+            keypoints_class_name=np.array([["tip", empty_name]], dtype=object),
             keypoints_class_id=np.array([[0, 0]]),
         )
 
@@ -1968,6 +1979,24 @@ class TestKeyPointsFromDetections:
         assert detections.data["state"][0] is state[0]
         assert result.data["state"][0] is state[0]
 
+    def test_uncopyable_item_preserves_list_subclass_and_tag(self) -> None:
+        """Both conversions copy tagged lists while sharing their lock."""
+        state = _TaggedState([threading.Lock()])
+        state.tag = "camera"
+        source = KeyPoints(xy=np.array([[[10, 20]]], np.float32), data={"state": state})
+
+        detections = Detections.from_key_points(source)
+        result = KeyPoints.from_detections(detections)
+
+        packed = detections.data["state"]
+        restored = result.data["state"]
+        assert isinstance(packed, _TaggedState)
+        assert isinstance(restored, _TaggedState)
+        assert packed is not state
+        assert restored is not packed
+        assert packed.tag == restored.tag == state.tag
+        assert packed[0] is restored[0] is state[0]
+
     def test_converted_key_points_give_boxes_of_present_joints(self) -> None:
         """Recompute bounds from surviving joints even when a wider box is stored."""
         source = KeyPoints(
@@ -2016,6 +2045,21 @@ class TestKeyPointsFromDetections:
                 },
                 "whole numbers",
                 id="bool-in-padding",
+            ),
+            pytest.param(
+                {"keypoints_class_id": np.array([[np.array(False), 2]], dtype=object)},
+                "whole numbers",
+                id="0d-bool-with-integer",
+            ),
+            pytest.param(
+                {
+                    "keypoints_class_id": np.array(
+                        [[0, np.array(False)]], dtype=object
+                    ),
+                    "keypoints_class_name": [["tip", ""]],
+                },
+                "whole numbers",
+                id="0d-bool-in-padding",
             ),
             pytest.param(
                 {"keypoints_class_id": np.array([[False, True]])},

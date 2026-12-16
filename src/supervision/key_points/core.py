@@ -495,11 +495,11 @@ class KeyPoints:
         :meth:`~supervision.detection.core.Detections.from_key_points` and by
         Roboflow Workflows. Each joint moves to the column given by
         ``keypoints_class_id``; without that entry the columns stay as they are.
-        A cell is a joint when its ``keypoints_class_name`` is not ``""``, or,
-        without names, when it is not at ``[0, 0]``. When every joint has its COCO
-        name and ``keypoints_class_id`` gives its COCO slot, the skeletons get all
-        17 columns, even if the last joints are missing everywhere. Without that
-        entry nothing is widened.
+        In ``keypoints_class_name``, both ``""`` and ``b""`` mark padding even at
+        nonzero coordinates. Without names, only ``[0, 0]`` marks padding.
+        When every joint has its COCO name and ``keypoints_class_id`` gives its
+        COCO slot, the skeletons get all 17 columns, even if the last joints
+        are missing everywhere. Without that entry nothing is widened.
 
         ``xyxy`` goes to ``data["xyxy"]`` and ``confidence`` to
         ``detection_confidence``. ``mask``, ``tracker_id`` and ``metadata`` have
