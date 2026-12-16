@@ -270,6 +270,57 @@ def _masked_edge_touching_obb_detections() -> Detections:
     return detections
 
 
+class TestReturnSuppressed:
+    """Partition the original rows using the same NMS decision for both outputs."""
+
+    @pytest.mark.parametrize("kind", ["box", "dense-mask", "compact-mask", "obb"])
+    def test_preserves_rows_in_input_order(self, kind: str) -> None:
+        """Both subsets retain geometry, tracker IDs, data and metadata."""
+        a, b = [0, 0, 8, 8], [10, 10, 18, 18]
+        detections = _make_rectangle_detections(kind, [a, b, b, a])
+        detections.confidence = np.array([0.5, 0.8, 0.6, 0.9])
+        detections.tracker_id = np.array([10, 11, 12, 13])
+        detections.data["label"] = np.array(["a", "b", "c", "d"])
+        detections.metadata["frame"] = 5
+
+        kept, suppressed = detections.with_nms(return_suppressed=True)
+
+        assert kept == detections.select([1, 3])
+        assert suppressed == detections.select([0, 2])
+
+    @pytest.mark.parametrize(
+        ("class_agnostic", "kept_rows", "suppressed_rows"),
+        [
+            pytest.param(False, [0, 1], [], id="different-classes"),
+            pytest.param(True, [0], [1], id="ignore-classes"),
+        ],
+    )
+    def test_class_filter(
+        self, class_agnostic: bool, kept_rows: list[int], suppressed_rows: list[int]
+    ) -> None:
+        """Only class-agnostic NMS suppresses a match of a different class."""
+        box = [0, 0, 10, 10]
+        detections = _make_rectangle_detections("box", [box, box])
+        detections.class_id = np.array([0, 1])
+
+        kept, suppressed = detections.with_nms(
+            class_agnostic=class_agnostic, return_suppressed=True
+        )
+
+        assert kept == detections.select(kept_rows)
+        assert suppressed == detections.select(suppressed_rows)
+
+    def test_empty_input(self) -> None:
+        """An empty input yields two independent empty results with metadata."""
+        detections = Detections.empty()
+        detections.metadata["frame"] = 5
+
+        kept, suppressed = detections.with_nms(return_suppressed=True)
+
+        assert kept == suppressed == detections
+        assert kept is not suppressed
+
+
 class TestDetectionsWithSoftNms:
     """`Detections.with_soft_nms` — decay semantics, dispatch, non-mutation."""
 
