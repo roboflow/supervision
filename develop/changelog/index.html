@@ -3900,6 +3900,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Detections</strong>: <code>sv.InferenceSlicer</code> raises <code>ValueError</code> when it is built with an <code>iou_threshold</code> outside the closed range from <code>0</code> to <code>1</code>, for every <code>overlap_filter</code>. Before, such a value raised only in the overlap filter after the callback had run on every slice, and was accepted silently with <code>keep_all</code> or when no slice had detections. (<a href="https://github.com/roboflow/supervision/pull/3311">#3311</a>)</p>
 </li>
 <li>
+<p><strong>Detections</strong>: <code>sv.Detections.complement</code>, <code>sv.Detections.from_sam3</code> and the <code>sv.Detections.from_vlm</code> parsers that use the shared resolution check (all but Moondream and Florence-2 segmentation, including Qwen2.5-VL's <code>input_wh</code>) raise <code>ValueError</code> when a dimension is a <code>bool</code>, and accept NumPy integers other than <code>np.timedelta64</code>. <code>sv.InferenceSlicer</code> now also rejects <code>np.timedelta64</code> sizes. The validation remains compatible with the minimum supported NumPy version. Before, <code>True</code> passed as a 1 px dimension, so for example <code>complement(resolution_wh=(True, True))</code> returned a 1×1 mask, <code>(np.int64(640), np.int64(480))</code> was rejected as not integers, and <code>InferenceSlicer(slice_wh=np.timedelta64(640, "ns"))</code> was taken as 640 px. (<a href="https://github.com/roboflow/supervision/pull/3345">#3345</a>)</p>
+</li>
+<li>
 <p><strong>Detections</strong>: <code>sv.InferenceSlicer</code> raises <code>ValueError</code> when <code>slice_wh</code> or <code>overlap_wh</code> holds a float or a <code>bool</code>, and accepts NumPy integers. Before, floats in tuples could give fractional slice origins: ordinary image crops rounded them and raster windows truncated them, while detection boxes were moved by the fractional offsets. Scalar floats were already rejected; <code>True</code> became a 1 px slice; and <code>np.int64(640)</code> was rejected. Pass whole-number sizes as <code>int</code>, for example <code>slice_wh=640</code> instead of <code>640.0</code>. (<a href="https://github.com/roboflow/supervision/pull/3336">#3336</a>)</p>
 </li>
 </ul>
@@ -4022,7 +4025,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 10:33:00 UTC">December 16, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 10:55:44 UTC">December 16, 2026</span>
   </span>
 
     
@@ -4060,14 +4063,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/AhmetMert01" class="md-author" title="@AhmetMert01">
-          
-          <img src="https://avatars.githubusercontent.com/u/190357674?v=4&size=72" alt="AhmetMert01">
-        </a>
-      
         <a href="https://github.com/panyapat-wongdee" class="md-author" title="@panyapat-wongdee">
           
           <img src="https://avatars.githubusercontent.com/u/216496681?v=4&size=72" alt="panyapat-wongdee">
+        </a>
+      
+        <a href="https://github.com/AhmetMert01" class="md-author" title="@AhmetMert01">
+          
+          <img src="https://avatars.githubusercontent.com/u/190357674?v=4&size=72" alt="AhmetMert01">
         </a>
       
       
