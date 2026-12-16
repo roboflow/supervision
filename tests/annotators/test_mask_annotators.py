@@ -710,27 +710,37 @@ class TestMaskAnnotator:
             MaskAnnotator().annotate(view, detections)
         assert np.all(frame == 200)
 
-    def test_bgra_sparse_masks_stay_within_memory_budget(self) -> None:
-        """Masks spread over a BGRA frame keep float temporaries to their pixels."""
-        # given
-        scene = np.zeros((1080, 1920, 4), dtype=np.uint8)
-        masks = np.zeros((2, 1080, 1920), dtype=bool)
-        masks[0, :60, :90] = True
-        masks[1, -60:, -90:] = True
+    @pytest.mark.parametrize(
+        "dense", [pytest.param(False, id="distant"), pytest.param(True, id="dense")]
+    )
+    def test_bgra_masks_use_less_memory_than_one_composite(self, dense: bool) -> None:
+        """Dense masks save memory and sparse masks retain their existing saving."""
+        scene = np.full((480, 800, 4), (20, 90, 30, 127), dtype=np.uint8)
+        masks = np.zeros((2, 480, 800), dtype=bool)
+        height, width = (300, 500) if dense else (60, 90)
+        masks[0, :height, :width] = masks[1, -height:, -width:] = True
+        boxes = [[0, 0, width - 1, height - 1], [800 - width, 480 - height, 799, 479]]
         detections = Detections(
-            xyxy=np.array([[0, 0, 89, 59], [1830, 1020, 1919, 1079]], dtype=float),
-            mask=masks,
-            class_id=np.array([0, 1]),
+            xyxy=np.array(boxes, dtype=float), mask=masks, class_id=np.array([0, 0])
         )
-        annotator = MaskAnnotator()
+        annotator = MaskAnnotator(color=Color.RED, opacity=0.5)
 
-        # when
-        _, peak = peak_traced_bytes(lambda: annotator.annotate(scene, detections))
+        def whole_region() -> npt.NDArray[np.uint8]:
+            """Blend the same foreground over the full BGRA region."""
+            layer = scene.copy()
+            union = np.logical_or.reduce(masks, axis=0)
+            layer[union, :3] = Color.RED.as_bgr()
+            return _expected_bgra(scene.copy(), layer[..., :3], union, 0.5)
 
-        # then
-        # the BGRA copy of the region and its mask union take about 10 MiB; the
-        # float temporaries of compositing the whole region took about 85 MiB more
-        assert peak < 20 * 2**20
+        expected, reference_peak = peak_traced_bytes(whole_region)
+
+        result, peak = peak_traced_bytes(
+            lambda: annotator.annotate(scene=scene.copy(), detections=detections)
+        )
+
+        np.testing.assert_array_equal(result, expected)
+        assert not np.array_equal(result, scene)
+        assert peak < reference_peak // 2
 
 
 class TestPolygonAnnotator:
@@ -1435,6 +1445,144 @@ class TestBgraMaskAnnotators:
         darkened = np.any(result[:35, 10:100, :3] != 255, axis=2)
         assert np.any(darkened)
         assert not np.any(darkened & (result[:35, 10:100, 3] == 0))
+
+    def test_mask_underflow_leaves_scene_unchanged(self) -> None:
+        """A failure below the first band leaves transparent pixels intact."""
+        scene = np.zeros((64, 1, 4), dtype=np.uint8)
+        scene[:32] = (10, 90, 210, 0)
+        scene[32:, 0, 3] = 1
+        original = scene.copy()
+        detections = Detections(
+            xyxy=np.array([[0, 0, 0, 63]], dtype=float),
+            class_id=np.array([0]),
+            mask=np.ones((1, 64, 1), dtype=bool),
+        )
+        # The smallest positive float32 makes the second band underflow.
+        opacity = 2.0**-149
+        annotator = MaskAnnotator(color=Color(r=131, g=1, b=27), opacity=opacity)
+
+        with (
+            np.errstate(under="raise"),
+            pytest.raises(FloatingPointError, match="underflow"),
+        ):
+            annotator.annotate(scene=scene, detections=detections)
+
+        np.testing.assert_array_equal(scene, original)
+
+    @pytest.mark.parametrize(
+        "compact", [pytest.param(False, id="dense"), pytest.param(True, id="compact")]
+    )
+    @pytest.mark.parametrize(
+        "opacity",
+        [
+            pytest.param(0.0, id="transparent"),
+            pytest.param(0.3, id="translucent"),
+            pytest.param(1.0, id="opaque"),
+        ],
+    )
+    def test_overlapping_masks_match_whole_scene_blend(
+        self, compact: bool, opacity: float
+    ) -> None:
+        """Overlapping masks with holes get the pixels of one whole composite."""
+        rng = np.random.default_rng(0)
+        scene = rng.integers(0, 256, (70, 50, 4), dtype=np.uint8)
+        scene[:, ::4, 3] = 0
+        masks = np.zeros((3, 70, 50), dtype=bool)
+        masks[0, :60] = True
+        masks[0, 10:20, 10:20] = False
+        masks[1, 25:40, :30] = True
+        masks[1, 31:34, 5:8] = False
+        masks[2, 31:34, 45:] = True
+        boxes = np.array([[0, 0, 49, 59], [0, 25, 29, 39], [45, 31, 49, 33]], float)
+        layer = np.zeros((70, 50, 3), dtype=np.uint8)
+        colors = [Color.RED, Color.GREEN, Color.BLUE]
+        for mask, color in zip(masks, colors):
+            layer[mask] = color.as_bgr()
+        covered = np.logical_or.reduce(masks, axis=0)
+        expected = _expected_bgra(scene, layer, covered, opacity)
+        detections = Detections(
+            xyxy=boxes,
+            mask=CompactMask.from_dense(masks, boxes, (70, 50)) if compact else masks,
+            class_id=np.arange(3),
+        )
+
+        result = MaskAnnotator(color=ColorPalette(colors), opacity=opacity).annotate(
+            scene, detections
+        )
+
+        assert result is scene
+        np.testing.assert_array_equal(result, expected)
+
+    def test_full_mask_reaches_last_pixel_with_bounded_buffers(self) -> None:
+        """The painted layer has no alpha and no composite is taller than a band."""
+        scene = np.zeros((100, 60, 4), dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 59, 99]], dtype=np.float32),
+            mask=np.ones((1, 100, 60), dtype=bool),
+            class_id=np.array([0]),
+        )
+
+        with (
+            patch(
+                "supervision.annotators.core._paint_masks_by_area",
+                wraps=core._paint_masks_by_area,
+            ) as paint,
+            patch(
+                "supervision.image.ops._composite_over_bgra", wraps=_composite_over_bgra
+            ) as composite,
+        ):
+            MaskAnnotator(color=Color.RED, opacity=0.5).annotate(scene, detections)
+
+        assert scene[-1, -1].tolist() == [0, 0, 255, 128]
+        assert paint.call_args.args[0].shape == (100, 60, 3)
+        heights = [call.args[0].shape[0] for call in composite.call_args_list]
+        assert heights == [32, 32, 32, 4]
+
+    @pytest.mark.parametrize(
+        ("size", "preserves_sign"),
+        [pytest.param(2, True, id="sparse"), pytest.param(6, False, id="dense")],
+    )
+    def test_uncovered_signed_pixels_keep_their_sign_only_for_sparse_masks(
+        self, size: int, preserves_sign: bool
+    ) -> None:
+        """An int8 scene keeps its other pixels only where the mask is sparse."""
+        scene = np.full((8, 8, 4), (-7, -7, -7, 120), dtype=np.int8)
+        mask = np.zeros((1, 8, 8), dtype=bool)
+        mask[0, :size, :size] = True
+        # The far corner stretches the painted region over the whole scene.
+        mask[0, 7, 7] = True
+        detections = Detections(
+            xyxy=np.array([[0, 0, 7, 7]], dtype=np.float32),
+            mask=mask,
+            class_id=np.array([0]),
+        )
+
+        MaskAnnotator().annotate(cast(Any, scene), detections)
+
+        assert scene[0, 0, 3] != 120
+        # The whole composite converts through uint8, which drops the sign.
+        assert scene[7, 0].tolist() == [-7 if preserves_sign else 7] * 3 + [120]
+
+    @pytest.mark.skipif(
+        np.lib.NumpyVersion(np.__version__) < "1.24.0",
+        reason="NumPy < 1.24 does not report invalid casts",
+    )
+    def test_nan_scene_raises_before_any_mask_is_painted(self) -> None:
+        """Converting a float scene to uint8 can report NaN, so it is not skipped."""
+        scene = np.full((10, 10, 4), np.nan, dtype=np.float32)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 9, 9]], dtype=np.float32),
+            mask=np.ones((1, 10, 10), dtype=bool),
+            class_id=np.array([0]),
+        )
+
+        with (
+            np.errstate(invalid="raise"),
+            pytest.raises(FloatingPointError, match="cast"),
+        ):
+            MaskAnnotator().annotate(cast(Any, scene), detections)
+
+        assert np.isnan(scene).all()
 
 
 class TestBgraMaskAnnotatorsParity:
