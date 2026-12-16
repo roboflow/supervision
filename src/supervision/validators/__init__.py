@@ -243,17 +243,20 @@ def _is_integer(value: object) -> TypeGuard[int | np.integer[Any]]:
     """Return whether ``value`` is a Python or NumPy integer, excluding ``bool``.
 
     ``bool`` is a subclass of ``int``, so ``True`` would otherwise pass as a size of 1.
+    ``np.timedelta64`` is a subclass of ``np.integer``, but a duration is not a size.
 
     Example:
         ```pycon
         >>> _is_integer(640), _is_integer(np.int64(640))
         (True, True)
-        >>> _is_integer(True), _is_integer(640.0)
-        (False, False)
+        >>> _is_integer(True), _is_integer(640.0), _is_integer(np.timedelta64(7, "ns"))
+        (False, False, False)
 
         ```
     """
-    return isinstance(value, (int, np.integer)) and not isinstance(value, bool)
+    return isinstance(value, (int, np.integer)) and not isinstance(
+        value, (bool, np.timedelta64)
+    )
 
 
 def _validate_resolution(
@@ -270,8 +273,8 @@ def _validate_resolution(
 
     Raises:
         ValueError: If `resolution` is not a tuple of two positive integers (Python
-            or NumPy; `bool` is not accepted), or a dimension is larger than the
-            largest finite float.
+            or NumPy; `bool` and `np.timedelta64` are not accepted), or a dimension
+            overflows when converted to a float.
     """
     if not (isinstance(resolution, tuple) and len(resolution) == 2):
         message = f"""

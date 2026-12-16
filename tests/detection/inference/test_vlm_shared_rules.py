@@ -306,6 +306,12 @@ class TestVlmResolution:
             pytest.param([640, 480], "tuple", id="integer-list"),
             pytest.param((True, 480), "integers", id="bool-width"),
             pytest.param((640, True), "integers", id="bool-height"),
+            pytest.param(
+                (np.timedelta64(640, "ns"), 480), "integers", id="timedelta-ns-width"
+            ),
+            pytest.param(
+                (640, np.timedelta64(480, "D")), "integers", id="timedelta-days-height"
+            ),
         ],
     )
     def test_shared_validation_rejects_resolution(

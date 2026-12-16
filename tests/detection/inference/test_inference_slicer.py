@@ -175,6 +175,11 @@ class TestInferenceSlicerSizes:
                 {"overlap_wh": False}, "`overlap_wh` must be an int", id="bool-overlap"
             ),
             pytest.param(
+                {"slice_wh": np.timedelta64(640, "ns"), "overlap_wh": 0},
+                "`slice_wh` must be an int",
+                id="timedelta-slice",
+            ),
+            pytest.param(
                 {"slice_wh": 0},
                 "`slice_wh` must be a positive integer",
                 id="zero-slice",
