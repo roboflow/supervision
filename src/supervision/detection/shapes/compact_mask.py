@@ -33,9 +33,8 @@ from supervision.detection.shapes._typing import _is_bool_list, _is_scalar_row_i
 # The COCO RLE codec helpers are private. They live in converters.py and are
 # shared by public conversion helpers here and in that module.
 from supervision.detection.shapes.converters import (
-    _base48_encode,
     _compressed_rle_to_counts,
-    _delta_encode,
+    _counts_to_compressed_rle,
     _mask_to_rle_counts,
     _require_whole_rle_counts,
     _rle_counts_to_mask,
@@ -797,6 +796,15 @@ _MAX_IMAGE_DIMENSION: int = 32768
 #: the int32 output, however fragmented the resized mask is.
 _RESIZE_BLOCK_INTERVALS: int = 1 << 16
 
+#: Size of a resized crop up to which
+#: :meth:`~supervision.detection.shapes.compact_mask.CompactMask.resize` decodes the
+#: crop instead of sampling its runs: a fixed number of pixels, for the fixed cost of
+#: the sampling calls, and a number of pixels per run of the source.
+_RESIZE_DECODE_PIXELS: int = 1 << 14
+_RESIZE_PIXELS_PER_RUN: int = 16
+#: Fewest pixels, over all crops that are decoded, to resize them in a thread pool.
+_RESIZE_PARALLEL_PIXELS: int = 1 << 22
+
 
 def _nearest_source_index(src_size: int, dst_size: int) -> npt.NDArray[np.int32]:
     """Return the source index each output index samples in a nearest resize.
@@ -859,8 +867,44 @@ def _resize_rle_counts(
     """
     source_h, source_w = source_shape
     target_h, target_w = target_shape
-    row_src = _nearest_source_index(source_h, target_h)
-    col_src = _nearest_source_index(source_w, target_w)
+    return _sample_rle_counts(
+        counts,
+        source_h,
+        _nearest_source_index(source_h, target_h),
+        _nearest_source_index(source_w, target_w),
+    )
+
+
+def _sample_rle_counts(
+    counts: npt.NDArray[np.int32],
+    source_h: int,
+    row_src: npt.NDArray[np.int32],
+    col_src: npt.NDArray[np.int32],
+) -> npt.NDArray[np.int32]:
+    """Gather source rows and columns of an F-order RLE without decoding pixels.
+
+    Args:
+        counts: F-order run lengths covering the whole source grid.
+        source_h: Height of the source grid.
+        row_src: Source row of each target row, non-decreasing.
+        col_src: Source column of each target column, non-decreasing.
+
+    Returns:
+        Canonical int32 F-order run lengths covering the whole target grid.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.compact_mask import _sample_rle_counts
+        >>> top_left = np.array([0, 1, 3], dtype=np.int32)
+        >>> every_row_twice = np.array([0, 0, 1, 1], dtype=np.int32)
+        >>> first_column = np.array([0], dtype=np.int32)
+        >>> _sample_rle_counts(top_left, 2, every_row_twice, first_column).tolist()
+        [0, 2, 2]
+
+        ```
+    """
+    target_h, target_w = len(row_src), len(col_src)
     intervals = _rle_to_column_intervals(counts, source_h, np.zeros(2, np.int32))
 
     # The row map is non-decreasing, so the target rows sampling the source rows
@@ -985,6 +1029,31 @@ class _RleCountsWriter:
         self.size += 1
 
 
+def _decodes_to_resize(rle: npt.NDArray[np.int32], target_area: int) -> bool:
+    """Tell whether resampling a crop by decoding it beats sampling its runs.
+
+    Args:
+        rle: int32 run-length array for the source crop.
+        target_area: Number of pixels of the resampled crop.
+
+    Returns:
+        ``True`` when the resampled crop is small, or the source has many runs for
+            the pixels to produce.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.compact_mask import _decodes_to_resize
+        >>> _decodes_to_resize(np.ones(101, dtype=np.int32), target_area=100)
+        True
+        >>> _decodes_to_resize(np.ones(101, dtype=np.int32), target_area=100_000)
+        False
+
+        ```
+    """
+    return target_area <= _RESIZE_DECODE_PIXELS + _RESIZE_PIXELS_PER_RUN * len(rle)
+
+
 def _resize_crop(
     rle: npt.NDArray[np.int32],
     crop_h: int,
@@ -994,9 +1063,10 @@ def _resize_crop(
 ) -> npt.NDArray[np.int32]:
     """Resample one RLE crop by gathering source rows and columns.
 
-    Decodes the crop, indexes it with ``row_idx`` and ``col_idx`` (crop-local source
-    indices, one per output row and column), and re-encodes. All-``False`` crops skip
-    the decode.
+    ``row_idx`` and ``col_idx`` are crop-local source indices, one per output row and
+    column, in non-decreasing order. A large crop with few runs is sampled run by
+    run. A small or fragmented one is decoded, indexed and re-encoded; see
+    :func:`~supervision.detection.shapes.compact_mask._decodes_to_resize`.
 
     Args:
         rle: int32 run-length array for the source crop.
@@ -1011,6 +1081,8 @@ def _resize_crop(
     if _rle_area(rle) == 0:
         return np.array([len(row_idx) * len(col_idx)], dtype=np.int32)
 
+    if not _decodes_to_resize(rle, len(row_idx) * len(col_idx)):
+        return _sample_rle_counts(rle, crop_h, row_idx, col_idx)
     crop = _rle_counts_to_mask(rle, crop_h, crop_w)
     return _mask_to_rle_counts(crop[row_idx[:, np.newaxis], col_idx])
 
@@ -1629,9 +1701,11 @@ class CompactMask:
                 column_origins + intervals[:, 1],
                 column_origins + intervals[:, 2],
                 height * width,
-            ).tolist()
+            )
 
-            payload = _base48_encode(_delta_encode(counts)) if compressed else counts
+            payload = (
+                _counts_to_compressed_rle(counts) if compressed else counts.tolist()
+            )
             output.append({"size": [height, width], "counts": payload})
         return output
 
@@ -2480,10 +2554,11 @@ class CompactMask:
         Performance notes:
 
         * Crop boxes are computed for all masks at once with ``searchsorted``.
-        * Each crop is resampled by indexing its decoded pixels; the full image
-          mask is never materialised.
-        * All-``False`` crops skip decode entirely.
-        * For N >= 8, resize runs in a thread pool.
+        * A crop is resampled from its runs, or by indexing its decoded pixels if it
+          is small or fragmented; the full image mask is never materialised.
+        * All-``False`` crops skip both.
+        * Eight or more crops resampled from pixels use a thread pool if they are
+          large.
 
         Args:
             new_image_shape: ``(H, W)`` of the target image.
@@ -2575,13 +2650,23 @@ class CompactMask:
                 col_idx,
             )
 
-        if n >= _PARALLEL_THRESHOLD:
-            with ThreadPoolExecutor(max_workers=min(n, os.cpu_count() or 4)) as pool:
-                new_rles: list[npt.NDArray[np.int32]] = list(
-                    pool.map(resize_one, range(n))
-                )
-        else:
-            new_rles = [resize_one(i) for i in range(n)]
+        # Decoding and indexing many pixels releases the GIL, so threads help there.
+        # Sampling runs is a series of short calls, which threads only slow down.
+        new_areas = (new_crop_hs * new_crop_ws).tolist()
+        decoded = [
+            i
+            for i in np.flatnonzero(~vanished).tolist()
+            if _decodes_to_resize(self._rles[i], new_areas[i])
+        ]
+        resized: dict[int, npt.NDArray[np.int32]] = {}
+        if (
+            len(decoded) >= _PARALLEL_THRESHOLD
+            and sum(new_areas[i] for i in decoded) >= _RESIZE_PARALLEL_PIXELS
+        ):
+            workers = min(len(decoded), os.cpu_count() or 4)
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                resized = dict(zip(decoded, pool.map(resize_one, decoded)))
+        new_rles = [resized[i] if i in resized else resize_one(i) for i in range(n)]
 
         # A vanished crop keeps a valid 1x1 shape at an in-bounds offset.
         new_crop_ws = np.where(vanished, 1, new_crop_ws)

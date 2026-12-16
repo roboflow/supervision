@@ -13,16 +13,20 @@ import supervision as sv
 from supervision import _cv2 as cv2
 from supervision.detection.shapes.converters import (
     _BASE48_ARRAY_MIN_CHARS,
+    _BASE48_ARRAY_MIN_VALUES,
     _RLE_BOX_DECODE_MIN_PIXELS,
     MIN_POLYGON_POINT_COUNT,
     _base48_decode,
     _base48_decode_array,
     _base48_encode,
+    _base48_encode_array,
     _compressed_rle_to_counts,
     _contour_search_box,
+    _counts_to_compressed_rle,
     _delta_decode,
     _delta_decode_array,
     _delta_encode,
+    _image_mask_to_rle_counts,
     _mask_to_rle_counts,
     _rle_counts_to_image_mask,
     _rle_counts_to_mask,
@@ -1361,6 +1365,93 @@ def test_compressed_rle_to_counts_rejects_counts_beyond_int32(count: int) -> Non
 
 
 # ---------------------------------------------------------------------------
+# _base48_encode_array / _counts_to_compressed_rle / _image_mask_to_rle_counts
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param([0], id="zero"),
+        pytest.param([15, 16, -16, -17], id="one-or-two-characters"),
+        pytest.param([511, 512, -512, -513], id="two-or-three-characters"),
+        pytest.param([2**31, -(2**31) - 1], id="beyond-int32"),
+        pytest.param([2**63 - 1, -(2**63)], id="int64-limits"),
+    ],
+)
+def test_base48_encode_array_matches_scalar_encoder(values: list[int]) -> None:
+    """The array encoder writes the scalar encoder's text at every length limit."""
+    text = _base48_encode_array(np.array(values, dtype=np.int64))
+
+    assert text == _base48_encode(values)
+    assert _base48_decode(text) == values
+
+
+@pytest.mark.parametrize("seed", list(range(10)))
+def test_base48_encode_array_matches_scalar_encoder_random(seed: int) -> None:
+    """Mixed signs and magnitudes encode to the scalar encoder's text."""
+    rng = np.random.default_rng(seed)
+    magnitudes = 2 ** rng.integers(0, 40, size=200)
+    values = rng.integers(-magnitudes, magnitudes + 1)
+
+    assert _base48_encode_array(values) == _base48_encode(values.tolist())
+
+
+@pytest.mark.parametrize(
+    "length",
+    [1, 2, 3, 4, _BASE48_ARRAY_MIN_VALUES - 1, _BASE48_ARRAY_MIN_VALUES, 500],
+)
+def test_counts_to_compressed_rle_matches_scalar_encoders(length: int) -> None:
+    """Counts encode to the text of the scalar pair on both sides of the floor."""
+    counts = np.random.default_rng(length).integers(0, 5000, length).astype(np.int32)
+    before = counts.copy()
+
+    text = _counts_to_compressed_rle(counts)
+
+    assert text == _base48_encode(_delta_encode(counts.tolist()))
+    np.testing.assert_array_equal(counts, before)
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_mask_to_rle_reads_data_of_masked_array(compressed: bool) -> None:
+    """Foreground that a masked array hides is still encoded."""
+    pixels = np.zeros((6, 8), dtype=bool)
+    pixels[1:3, 2:5] = True
+    hidden = np.ma.array(pixels, mask=pixels)
+
+    result = mask_to_rle(hidden, compressed=compressed)
+
+    assert result == mask_to_rle(pixels, compressed=compressed)
+
+
+@pytest.mark.parametrize(
+    ("rows", "columns"),
+    [
+        pytest.param(slice(0, 0), slice(0, 0), id="empty"),
+        pytest.param(slice(None), slice(None), id="full"),
+        pytest.param(slice(2, 5), slice(3, 6), id="inside"),
+        pytest.param(slice(0, 1), slice(0, 1), id="first-pixel"),
+        pytest.param(slice(-1, None), slice(-1, None), id="last-pixel"),
+        pytest.param(slice(-1, None), slice(3, 6), id="touches-bottom"),
+        pytest.param(slice(None), slice(3, 6), id="full-height-columns"),
+        pytest.param(slice(2, 5), slice(None, None, 4), id="separate-columns"),
+    ],
+)
+@pytest.mark.parametrize("dtype", [np.bool_, np.uint8, np.float32])
+def test_image_mask_to_rle_counts_matches_full_scan(
+    rows: slice, columns: slice, dtype: type[np.generic]
+) -> None:
+    """Scanning only the foreground columns gives the counts of the whole image."""
+    mask = np.zeros((7, 9), dtype=dtype)
+    mask[rows, columns] = 1
+
+    counts = _image_mask_to_rle_counts(mask)
+
+    assert counts.tolist() == _mask_to_rle_counts(mask).tolist()
+    assert int(counts.sum()) == mask.size
+
+
+# ---------------------------------------------------------------------------
 # _mask_to_rle_counts / _rle_counts_to_mask
 # ---------------------------------------------------------------------------
 
@@ -1602,6 +1693,64 @@ def test_polygon_to_mask_clips_large_vertices(
         mask = polygon_to_mask(polygon, resolution_wh=(10, 10))
 
     np.testing.assert_array_equal(mask, expected)
+
+
+class TestPolygonToMask:
+    """Check masks for polygons that extend above the frame."""
+
+    @pytest.mark.parametrize(
+        ("top", "expected_calls"),
+        [
+            pytest.param(-32, 1, id="one-height-above"),
+            pytest.param(-33, 0, id="past-one-height"),
+            pytest.param(-(2**28), 0, id="distant"),
+            pytest.param(-(2**31), 0, id="int32-min"),
+            pytest.param(-(2**40), 0, id="below-int32-min"),
+        ],
+    )
+    @pytest.mark.parametrize("seed", [0, 1, 42])
+    def test_preserves_mask_with_bounded_offscreen_scan(
+        self, monkeypatch: pytest.MonkeyPatch, top: int, expected_calls: int, seed: int
+    ) -> None:
+        """Preserve visible pixels even when vertices lie far above the frame."""
+        rng = np.random.default_rng(seed)
+        polygon = rng.integers(-30, 70, size=(9, 2), dtype=np.int64)
+        polygon[:3] = [[5, 15], [5, top], [28, top]]
+        polygon[3] = [28, 20]
+        polygon[4, 0] = -(2**40)
+        polygon[6, 0] = 2**40
+        polygon[7, 1] = 2**40
+        limits = np.iinfo(np.int32)
+        reference = polygon.clip(limits.min, limits.max).astype(np.int32)
+        # Shortening the two vertical sides above the frame preserves every crossing.
+        reference[1:3, 1] = -32
+        expected = np.zeros((32, 40), dtype=np.uint8)
+        cv2.fillPoly(expected, [reference], color=(1,))
+        fill_poly = Mock(wraps=cv2.fillPoly if expected_calls else None)
+        monkeypatch.setattr(cv2, "fillPoly", fill_poly)
+
+        mask = polygon_to_mask(polygon, resolution_wh=(40, 32))
+
+        assert fill_poly.call_count == expected_calls
+        np.testing.assert_array_equal(mask, expected)
+
+    def test_distant_diagonal_matches_opencv(self) -> None:
+        """Match OpenCV along both edges from a distant vertex."""
+        native_cv2 = pytest.importorskip("cv2")
+        polygon = np.array([[-(2**40), -(2**40)], [30, 29], [70, 30]], dtype=np.int64)
+        limits = np.iinfo(np.int32)
+        far, left, right = polygon.clip(limits.min, limits.max).astype(np.int32)
+        frame = (0, 0, 100, 100)
+        # Preserve edge direction for rounding and fill only the visible polygon.
+        _, start, _ = native_cv2.clipLine(frame, far, left)
+        _, _, end = native_cv2.clipLine(frame, right, far)
+        cropped = np.array([start, left, right, end], dtype=np.int32)
+        expected = np.zeros((100, 100), dtype=np.uint8)
+        native_cv2.fillPoly(expected, [cropped], color=(1,))
+
+        mask = polygon_to_mask(polygon, resolution_wh=(100, 100))
+
+        np.testing.assert_array_equal(mask, expected)
 
 
 @pytest.mark.parametrize("vertex", [np.nan, np.inf, -np.inf])
