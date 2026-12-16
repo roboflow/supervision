@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 import supervision as sv
+from supervision import _cv2 as cv2
 from supervision.config import (
     CLASS_HEADING_METADATA_FIELD,
     CLASS_NAME_DATA_FIELD,
@@ -1415,10 +1416,17 @@ class TestNativeOBBInference:
     @pytest.mark.parametrize(
         "task_type", ["oriented-object-detection", "object-detection"]
     )
+    @pytest.mark.parametrize(
+        ("x", "y"),
+        [
+            pytest.param(3e9, 2.5e9, id="beyond-int32"),
+            pytest.param(65, -4096, id="far-above"),
+        ],
+    )
     def test_oversized_polygon_vertex_is_clipped(
-        self, task_type: str, compact_masks: bool
+        self, task_type: str, compact_masks: bool, x: float, y: float
     ) -> None:
-        """Both parsers retain a mask with vertices clipped to int32."""
+        """Both parsers preserve the clipped raster of a distant triangle tip."""
         response = _response()
         response["task_type"] = task_type
         response["predictions"] = response["predictions"][:1]
@@ -1426,13 +1434,14 @@ class TestNativeOBBInference:
         row.update(detection_id="", **_ORDINARY_BOX)
         row["points"] = [
             {"x": 35, "y": 25},
-            {"x": 3e9, "y": 2.5e9},
+            {"x": x, "y": y},
             {"x": 40, "y": 35},
         ]
-        expected = sv.polygon_to_mask(
-            np.array([[35, 25], [2**31 - 1, 2**31 - 1], [40, 35]]),
-            resolution_wh=(101, 79),
-        ).astype(bool)
+        limits = np.iinfo(np.int32)
+        polygon = np.array([[35, 25], [x, y], [40, 35]])
+        reference = polygon.clip(limits.min, limits.max).astype(np.int32)
+        expected = np.zeros((79, 101), dtype=np.uint8)
+        cv2.fillPoly(expected, [reference], color=(1,))
 
         detections = sv.Detections.from_inference(response, compact_masks=compact_masks)
 

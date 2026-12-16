@@ -87,7 +87,11 @@ from supervision.detection.overlap.nms import (
     oriented_box_non_max_suppression,  # noqa: F401
     oriented_box_soft_non_max_suppression,  # noqa: F401
 )
-from supervision.detection.shapes._footprints import _detections_to_union_mask
+from supervision.detection.shapes._footprints import (
+    _detections_to_union_mask,
+    _oriented_box_corners,
+    _polygons_union_mask,
+)
 from supervision.detection.shapes._obb_frame import (
     corners_to_frame,
     frame_to_corners,
@@ -2302,17 +2306,20 @@ class Detections:
         :meth:`~supervision.detection.core.Detections.merge` needs the same number
         of joints in every input.
 
-        The other entries of ``data`` are copied as they are, so a shared
-        zero-dimensional entry stays zero-dimensional and
+        Joint-aligned ``keypoint_visibility`` and ``covariance`` entries move with
+        the coordinates. The other entries of ``data`` are copied as they are, so a
+        shared zero-dimensional entry stays zero-dimensional and
         :meth:`~supervision.detection.core.Detections.merge` rejects it. Entries
         stored under the ``keypoints_*`` names above are rebuilt from the key
         points and replace the ones in ``data``.
 
-        Boxes come from ``data["xyxy"]`` when present, else from the usable joints
-        as in :meth:`~supervision.key_points.core.KeyPoints.as_detections`. Unlike
-        that method, no object is dropped: one without a usable joint gets the box
-        ``[0, 0, 0, 0]``. Boxes are ``float32``, so a coordinate beyond the
-        ``float32`` range gives a non-finite box and a tiny one underflows to ``0``.
+        Boxes stored in ``data["xyxy"]`` keep their dtype. Otherwise, boxes are
+        computed from usable joints as in
+        :meth:`~supervision.key_points.core.KeyPoints.as_detections`. An object
+        without a usable joint keeps its row with the box ``[0, 0, 0, 0]``.
+        Computed boxes use ``float32``. A coordinate just beyond its range can
+        round to the nearest finite limit. If conversion overflows to infinity,
+        construction raises ``ValueError``. Tiny coordinates can round to ``0``.
         ``confidence`` is ``detection_confidence``, else the mean
         ``keypoint_confidence``.
 
@@ -2430,7 +2437,8 @@ class Detections:
         The covered region is the union of the segmentation masks when
         :attr:`~supervision.detection.core.Detections.mask` is set, otherwise of the
         oriented boxes in ``data[ORIENTED_BOX_COORDINATES]``, otherwise of the boxes
-        in :attr:`~supervision.detection.core.Detections.xyxy`.
+        in :attr:`~supervision.detection.core.Detections.xyxy`. Oriented boxes
+        accept four ordered coordinate pairs as ``(N, 4, 2)`` or flat ``(N, 8)``.
 
         Args:
             resolution_wh: Frame width and height in pixels. Pass the size of the
@@ -2447,8 +2455,10 @@ class Detections:
 
         Raises:
             ValueError: If `resolution_wh` is not a pair of positive integers.
-            ValueError: If the dense mask or the oriented box corners do not have one
-                entry per detection.
+            ValueError: If non-empty detections have a dense mask whose shape
+                is not `(N, H, W)`, where `N` is the number of detections.
+            ValueError: If non-empty detections without masks use oriented boxes
+                whose corners have neither shape `(N, 4, 2)` nor `(N, 8)`.
 
         Examples:
             ```pycon
@@ -2466,7 +2476,13 @@ class Detections:
             ```
         """
         width, height = _validate_resolution(resolution_wh)
-        covered = _detections_to_union_mask(self, (width, height))
+        # PolygonZone also rasterizes oriented boxes and keeps its (N, 4, 2) rule.
+        if len(self) and self.mask is None and ORIENTED_BOX_COORDINATES in self.data:
+            covered = _polygons_union_mask(
+                polygons=_oriented_box_corners(self), resolution_wh=(width, height)
+            )
+        else:
+            covered = _detections_to_union_mask(self, (width, height))
         return self.__class__(
             xyxy=np.array([[0, 0, width, height]], dtype=np.float32),
             mask=~covered[np.newaxis],
@@ -2736,17 +2752,21 @@ class Detections:
         only the fields that every nonempty input has and drops the others: if some
         input has no mask, `tracker_id`, `class_id` or `confidence`, that field is
         dropped from all of them. Only `data` keys present in every nonempty input
-        are kept. When every input is empty, the same rules apply to all inputs and
-        the result is an empty, independent copy of the first input's fields, with
-        its dtypes, mask type and shape, `data` containers and corner layout; the
-        mask-mixing, list-combining and corner-layout rules in this paragraph then
-        do not apply. Compatible list and array values are combined as arrays; ragged
+        are kept. Compatible list and array values are combined as arrays; ragged
         lists remain lists. Oriented corners use the first nonempty input's layout.
         When dense and
         compact masks are mixed, the output uses compact masks without discarding
         foreground. Collection metadata is retained only when every nonempty input
         has the same value for the key. Fusion requires `confidence` and, unless
         `class_agnostic=True`, `class_id`.
+
+        When every input is empty, only fields and `data` keys present in all
+        inputs survive, and metadata values must also agree across all inputs.
+        The result copies those fields from the first input, preserving its dtypes,
+        mask type and shape, `data` containers and corner layout. Each retained
+        `data` or `metadata` value is deep-copied when possible. If that fails,
+        a shallow copy shares nested objects. If both copies fail, the value
+        itself is shared by reference.
 
         Args:
             *detections: The detections of each source, at least one.
@@ -4008,6 +4028,10 @@ class Detections:
         that stacking `xyxy` and `confidence` into one array would give, widened to
         at least float32, whatever the dtype of `class_id`; a float32 input
         therefore stays float32 and integer boxes become floating point.
+        Scores are rounded to the output dtype before sorting, so close scores
+        can tie and change which box wins in a subsequent
+        :meth:`~supervision.detection.core.Detections.with_nms` or
+        :meth:`~supervision.detection.core.Detections.with_nmm` call.
         Axis-aligned boxes whose areas or pairwise area sums overflow `float64`
         are unsupported for box fusion and can produce unreliable overlap scores.
 

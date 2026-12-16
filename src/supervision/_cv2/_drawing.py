@@ -214,7 +214,7 @@ def _point(point: Sequence[int | float]) -> _Point:
 def _trunc_div(numerator: int, denominator: int) -> int:
     """Divide integers with C++ truncation toward zero.
 
-    Polygon clipping and fixed-point edge slopes need this rounding rule to
+    Fixed-point edge slopes need this rounding rule to
     reproduce OpenCV's integer arithmetic. Python's floor division rounds negative
     results down instead, which can move a clipped endpoint or scanline intersection
     by one pixel. Dividing magnitudes first also avoids floating-point precision loss.
@@ -251,12 +251,9 @@ def _clip_polygon_line(
     off-canvas segment wastes work, and merely discarding its out-of-bounds pixels
     can produce different boundary pixels after integer rounding.
 
-    Each endpoint receives a bit code for the sides it lies beyond: left = 1,
-    right = 2, top = 4, bottom = 8. A shared bit rejects a segment whose endpoints
-    lie outside the same side. Otherwise, the algorithm clips top/bottom first,
-    recomputes the horizontal codes, then clips left/right if needed. Intersections
-    use truncation toward zero and the already updated endpoints; this ordering
-    preserves the integer clipping arithmetic used by the polygon fill path.
+    :func:`~supervision._cv2._drawing._clip_line` matches OpenCV's double-precision
+    intersections before truncation. Exact integer division can move a distant
+    diagonal's first visible pixel by one column.
 
     Args:
         width: Image width in pixels; valid x coordinates run from 0 to width - 1.
@@ -277,83 +274,8 @@ def _clip_polygon_line(
 
         ```
     """
-    if width <= 0 or height <= 0:
-        return None
-    clipped_first, clipped_second, visible = _clip_line_endpoints(
-        width, height, first, second
-    )
+    visible, clipped_first, clipped_second = _clip_line(width, height, first, second)
     return (clipped_first, clipped_second) if visible else None
-
-
-def _clip_line_endpoints(
-    width: int, height: int, first: _Point, second: _Point
-) -> tuple[_Point, _Point, bool]:
-    """Run OpenCV's integer `clipLine` and return its endpoints and verdict.
-
-    OpenCV updates the endpoints in place even when it finally rejects the
-    segment, and `fillPoly` builds its scanline edges from those partly clipped
-    endpoints, so callers that need them cannot use
-    :func:`~supervision._cv2._drawing._clip_polygon_line`, which discards a
-    rejected segment.
-
-    Args:
-        width: Positive image width in pixels.
-        height: Positive image height in pixels.
-        first: First endpoint as integer (x, y) coordinates.
-        second: Second endpoint as integer (x, y) coordinates.
-
-    Returns:
-        The possibly updated endpoints, in their original order, and whether any
-        part of the segment lies inside the image.
-
-    Example:
-        ```pycon
-        >>> _clip_line_endpoints(5, 4, (-2, 1), (7, 1))
-        ((0, 1), (4, 1), True)
-
-        ```
-    """
-    x1, y1 = first
-    x2, y2 = second
-    right = width - 1
-    bottom = height - 1
-    code_1 = (x1 < 0) + (x1 > right) * 2 + (y1 < 0) * 4 + (y1 > bottom) * 8
-    code_2 = (x2 < 0) + (x2 > right) * 2 + (y2 < 0) * 4 + (y2 > bottom) * 8
-
-    if (code_1 & code_2) == 0 and (code_1 | code_2) != 0:
-        if code_1 & 12:
-            edge = 0 if code_1 < 8 else bottom
-            # Case: the segment has height; a flat one would divide by zero.
-            if y2 != y1:
-                x1 += _trunc_div((edge - y1) * (x2 - x1), y2 - y1)
-            y1 = edge
-            code_1 = (x1 < 0) + (x1 > right) * 2
-        if code_2 & 12:
-            edge = 0 if code_2 < 8 else bottom
-            # Case: the segment has height; a flat one would divide by zero.
-            if y2 != y1:
-                x2 += _trunc_div((edge - y2) * (x2 - x1), y2 - y1)
-            y2 = edge
-            code_2 = (x2 < 0) + (x2 > right) * 2
-        if (code_1 & code_2) == 0 and (code_1 | code_2) != 0:
-            # Case: endpoint 1 is still beyond the left or right edge after the cut.
-            if code_1:
-                edge = 0 if code_1 == 1 else right
-                # Case: the segment has width; a vertical one would divide by zero.
-                if x2 != x1:
-                    y1 += _trunc_div((edge - x1) * (y2 - y1), x2 - x1)
-                x1 = edge
-                code_1 = 0
-            # Case: endpoint 2 is still beyond the left or right edge after the cut.
-            if code_2:
-                edge = 0 if code_2 == 1 else right
-                # Case: the segment has width; a vertical one would divide by zero.
-                if x2 != x1:
-                    y2 += _trunc_div((edge - x2) * (y2 - y1), x2 - x1)
-                x2 = edge
-                code_2 = 0
-
-    return (x1, y1), (x2, y2), (code_1 | code_2) == 0
 
 
 def _iter_line_points(first: _Point, second: _Point) -> Iterator[_Point]:
@@ -534,9 +456,8 @@ def _polygon_edge(
     anchor_first, anchor_second = first, second
     inside = all(0 <= x < width and 0 <= y < height for x, y in (first, second))
     if not inside:
-        clipped_first, clipped_second, _ = _clip_line_endpoints(
-            width, height, first, second
-        )
+        # Even rejected edges use the partially clipped endpoints for the fill.
+        _, clipped_first, clipped_second = _clip_line(width, height, first, second)
         if clipped_first[1] != clipped_second[1]:
             anchor_first, anchor_second = clipped_first, clipped_second
         else:
