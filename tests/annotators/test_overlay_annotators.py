@@ -1273,21 +1273,29 @@ class TestMaskedBlurAndPixelate:
         np.testing.assert_array_equal(result[~inside], scene[~inside])
 
     def test_huge_blur_on_complement_uses_image_sized_buffers(self) -> None:
-        """A saturated window needs no padding proportional to its area."""
+        """A huge window gives the complement mean at the clamped memory cost."""
         scene = np.random.default_rng(42).integers(
             0, 256, (128, 192, 3), dtype=np.uint8
         )
         objects = Detections(xyxy=np.array([[30, 40, 100, 90]], dtype=np.float32))
         background = objects.complement(resolution_wh=(192, 128))
+        outside = np.asarray(background.mask)[0]
+        expected = scene.copy()
+        expected[outside] = np.rint(scene[outside].mean(axis=0)).astype(np.uint8)
         clamped = BlurAnnotator(kernel_size=2 * max(scene.shape[:2]), use_mask=True)
-        expected = clamped.annotate(scene.copy(), background)
         annotator = BlurAnnotator(kernel_size=10_000, use_mask=True)
 
+        reference, clamped_peak = peak_traced_bytes(
+            lambda: clamped.annotate(scene.copy(), background)
+        )
         result, peak = peak_traced_bytes(
             lambda: annotator.annotate(scene.copy(), background)
         )
 
         np.testing.assert_array_equal(result, expected)
+        np.testing.assert_array_equal(result, reference)
+        # Allow tracing noise smaller than one extra copy of the scene.
+        assert peak < clamped_peak + scene.nbytes
         # The fallback holds float32 pixels plus float64 filter output during the cast.
         assert peak < 20 * scene.nbytes
 

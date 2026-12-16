@@ -1111,6 +1111,7 @@ class TestMaskIouBatch:
 
         np.testing.assert_allclose(single_pass, chunked, rtol=1e-6)
 
+    @pytest.mark.parametrize("masked", [False, True])
     @pytest.mark.parametrize(
         ("rows", "cols"),
         [
@@ -1120,17 +1121,22 @@ class TestMaskIouBatch:
         ],
     )
     def test_empty_batch_skips_pixel_conversion(
-        self, rows: int, cols: int, monkeypatch: pytest.MonkeyPatch
+        self, rows: int, cols: int, masked: bool, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Return the empty overlap matrix without converting the other stack."""
-        masks_true = np.zeros((rows, 512, 512), dtype=bool)
-        masks_detection = np.zeros((cols, 512, 512), dtype=bool)
+        """Return an empty overlap matrix without filling or converting masks."""
+        true_pixels = np.ones((rows, 512, 512), dtype=bool)
+        det_pixels = np.ones((cols, 512, 512), dtype=bool)
+        masks_true = np.ma.array(true_pixels, mask=True) if masked else true_pixels
+        masks_det = np.ma.array(det_pixels, mask=True) if masked else det_pixels
+        fill = Mock(spec=np.ma.MaskedArray.filled)
+        monkeypatch.setattr(np.ma.MaskedArray, "filled", fill)
         dense = Mock(wraps=iou._mask_iou_batch_split)
         monkeypatch.setattr(iou, "_mask_iou_batch_split", dense)
         packed_calls = _record_packed_calls(monkeypatch)
 
-        result = mask_iou_batch(masks_true, masks_detection, memory_limit=1)
+        result = mask_iou_batch(masks_true, masks_det, memory_limit=1)
 
+        fill.assert_not_called()
         dense.assert_not_called()
         assert not packed_calls
         assert result.shape == (rows, cols)

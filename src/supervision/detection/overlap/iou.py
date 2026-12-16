@@ -1983,8 +1983,10 @@ def mask_iou_batch(
             between pairs of masks (e.g., IoU, IoS), as an
             :class:`~supervision.detection.overlap.iou.OverlapMetric` or its
             case-insensitive name.
-        memory_limit: Working memory budget in MiB (default 5120). When the
-            estimated float working set fits, larger boolean masks are compared
+        memory_limit: Working memory budget in MiB (default 5120). Copies made
+            when filling masked inputs count toward the estimate. The budget
+            does not impose a hard cap on allocations. When the estimated
+            float working set fits, larger boolean masks are compared
             inside their foreground boxes on NumPy >= 2.0, unless comparing the
             rows of all intersecting boxes is estimated to cost more than a float
             matrix product. Small batches of boolean masks can otherwise use
@@ -1994,8 +1996,8 @@ def mask_iou_batch(
             budget, boolean masks use bit-packed counting on NumPy >= 2.0 and
             other arrays use chunked float copies.
             A ``UserWarning`` reports when the estimated minimum working buffers
-            for the detections and any filled copies of masked inputs exceed
-            a positive limit. A shared input is filled only once. Packed counting
+            for the detections plus any filled copies exceed a positive limit.
+            A shared input is filled only once. Packed counting
             includes the minimum intersection block in that estimate and accounts for
             temporary packing buffers separately. The output and a minimum
             one-row chunk may also exceed the limit. The budget is ignored

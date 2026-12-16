@@ -253,7 +253,7 @@ class TestBlendColorsInsideMask:
 def test_sparse_bgra_matches_full_region_rounding(
     scene_alpha: int, opacity: float
 ) -> None:
-    """A lone covered pixel rounds like the full BGRA image at float64 opacity."""
+    """A sparse mask uses the full BGRA region when alpha promotes to float64."""
     scene = np.full((1, 16, 4), (30, 40, 1, scene_alpha), dtype=np.uint8)
     overlay = np.full((1, 16, 3), (150, 100, 50), dtype=np.uint8)
     mask = np.zeros((1, 16), dtype=bool)
@@ -267,9 +267,14 @@ def test_sparse_bgra_matches_full_region_rounding(
         alpha * overlay + weight * colors, combined, out=colors, where=combined > 0
     )
     expected = cv2.convertScaleAbs(np.dstack([colors, combined * 255.0]))
+    # NumPy 1.x can keep a float64 scalar times a float32 array in float32.
+    expected_shape = scene.shape if alpha.dtype == np.float64 else (1, 1, 4)
 
-    _composite_masked_over_bgra(scene, overlay, mask, coverage)
+    with patch.object(cv2, "convertScaleAbs", wraps=cv2.convertScaleAbs) as convert:
+        _composite_masked_over_bgra(scene, overlay, mask, coverage)
 
+    convert.assert_called_once()
+    assert convert.call_args.args[0].shape == expected_shape
     np.testing.assert_array_equal(scene, expected)
 
 

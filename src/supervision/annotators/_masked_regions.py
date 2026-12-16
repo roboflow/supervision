@@ -109,10 +109,13 @@ def _weighted_pixels(
 def blur_inside_mask(
     scene: npt.NDArray[Any], region: npt.NDArray[np.bool_], kernel_size: int
 ) -> None:
-    """Replace each pixel in `region` with the mean of the region pixels around it.
+    """Blur visible scene channels inside `region` using local means.
 
-    Each window's sum is divided by its count of visible region pixels in
-    `float64`. Pixels outside `region` never contribute and stay byte-identical.
+    Masked entries in `region` count as background. For each channel, the
+    same validity mask selects only visible values inside `region` for both
+    the window sum and the count. Dividing the sum by the count gives the
+    mean in `float64`. Hidden scene channels and
+    pixels outside `region` stay unchanged.
 
     Args:
         scene: Image of shape `(H, W)`, `(H, W, 1)`, `(H, W, 3)` or `(H, W, 4)`,
@@ -158,12 +161,12 @@ def blur_inside_mask(
 def pixelate_inside_mask(
     scene: npt.NDArray[Any], region: npt.NDArray[np.bool_], pixel_size: int
 ) -> None:
-    """Replace each pixel in `region` with the mean of its block's region pixels.
+    """Pixelate visible scene channels inside `region` using block means.
 
-    Blocks are `pixel_size` pixels square and aligned to the top-left corner of the
-    scene, so the result does not depend on where `region` lies. A block takes the mean
-    of only its pixels inside `region`, so a pixel outside it never contributes, and
-    pixels outside `region` are left byte-identical.
+    Square blocks of side `pixel_size` start at the scene's top-left corner.
+    Each block averages each channel over visible values inside `region`.
+    Masked entries in `region` count as background. Hidden scene channels
+    and background pixels neither contribute to the mean nor get overwritten.
 
     Args:
         scene: Image of shape `(H, W)`, `(H, W, 1)`, `(H, W, 3)` or `(H, W, 4)`,

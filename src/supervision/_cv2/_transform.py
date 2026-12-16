@@ -17,7 +17,11 @@ _QUAD_SHAPES = ((4, 2), (4, 1, 2), (1, 4, 2))
 def _blur(
     src: npt.NDArray[Any], ksize: tuple[int, int], borderType: int = 4
 ) -> npt.NDArray[Any]:
-    """Apply a box filter with reflect-101 or a zero border for masked float images.
+    """Apply a box filter with a reflect-101 border by default.
+
+    A zero border (`BORDER_CONSTANT`) requires `float32` input and filters the
+    underlying values regardless of any NumPy mask. Other dtypes with a zero border and
+    all modes except reflect-101 and constant raise `ValueError`.
 
     Parameter names mirror `cv2.blur(src, ksize, borderType=...)` so keyword calls bind
     on both backends; keep them when editing.
