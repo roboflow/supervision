@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Masks and key points**: `sv.InferenceSlicer` now translates packed `keypoints_xy` into full-image coordinates alongside boxes in single and batched callbacks. In `0.34.0`, converted pose detections kept tile-local key points after their boxes moved, producing incorrect joint positions. Real joints now receive the box offset, including invisible joints; padding stays unchanged.
+- **Masks and key points**: `sv.InferenceSlicer` now translates packed `keypoints_xy` into full-image coordinates alongside boxes in single and batched callbacks. In `0.34.0`, converted pose detections kept tile-local key points after their boxes moved, producing incorrect joint positions. Real joints now receive the box offset, including invisible joints; padding stays unchanged. ([#3351](https://github.com/roboflow/supervision/pull/3351))
 
 ## Releases
 
