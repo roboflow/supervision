@@ -130,18 +130,29 @@ class TestLabelMapAnnotator:
         assert result[0, 0].any()
         assert not result[0, 1].any()
 
-    @pytest.mark.parametrize("opacity", [0.5, 1.0])
-    def test_keeps_mask_of_masked_array_scene(self, opacity: float) -> None:
-        """Painting preserves both hidden channels and their underlying values."""
+    @pytest.mark.parametrize(
+        ("opacity", "expected"),
+        [
+            pytest.param(0.5, [48, 32, 16], id="blend-visible-channels"),
+            pytest.param(1.0, [96, 64, 32], id="replace-visible-channels"),
+        ],
+    )
+    def test_keeps_mask_of_masked_array_scene(
+        self, opacity: float, expected: list[int]
+    ) -> None:
+        """Painting changes visible channels while preserving hidden data and masks."""
         hidden = np.array([[[False, True, False], [False, False, False]]])
         scene = np.ma.array(make_scene(1, 2), mask=hidden.copy())
-        annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=opacity)
+        scene.data[0, 0, 1] = 17
+        palette = sv.ColorPalette.from_hex(["#204060"])
+        annotator = sv.LabelMapAnnotator(color=palette, opacity=opacity)
 
         result = annotator.annotate(scene, np.array([[1, 1]]))
 
         np.testing.assert_array_equal(np.ma.getmaskarray(result), hidden)
-        assert np.asarray(result)[0, 0, 1] == 0
-        assert result[0, 1, 1] > 0
+        np.testing.assert_array_equal(
+            np.asarray(result), [[[expected[0], 17, expected[2]], expected]]
+        )
 
     def test_leaves_label_map_unchanged(self) -> None:
         """Annotating reads the label map and never writes to it."""

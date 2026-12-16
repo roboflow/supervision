@@ -111,19 +111,14 @@ def blur_inside_mask(
 ) -> None:
     """Replace each pixel in `region` with the mean of the region pixels around it.
 
-    The result at a pixel is `blur(scene * region) / blur(region)`, so a pixel
-    outside `region` never contributes, however close it is. Pixels outside `region`
-    are left byte-identical.
+    Each window's sum is divided by its count of visible region pixels in
+    `float64`. Pixels outside `region` never contribute and stay byte-identical.
 
     Args:
         scene: Image of shape `(H, W)`, `(H, W, 1)`, `(H, W, 3)` or `(H, W, 4)`,
             changed in place.
         region: Boolean array of shape `(H, W)` marking the pixels to blur.
         kernel_size: Side of the square averaging window in pixels.
-
-    Note:
-        The sums are in `float32`, so for windows of more than about 65,000 pixels the
-        mean of an 8-bit image can be off by one level.
 
     Examples:
         ```pycon
@@ -150,13 +145,13 @@ def blur_inside_mask(
     # pixel in it, so a larger one adds only zeros.
     window_x = min(kernel_size, 2 * crop_width)
     window_y = min(kernel_size, 2 * crop_height)
-    # A zero border excludes outside pixels without allocating padded images.
+    # Divide unscaled sums once so exact half ties survive integer rounding.
     window = (window_x, window_y)
-    total = cv2.blur(weighted, window, borderType=cv2.BORDER_CONSTANT)
-    count = cv2.blur(valid.astype(np.float32), window, borderType=cv2.BORDER_CONSTANT)
-    # OpenCV drops singleton channel axes. Each valid window includes its own pixel.
-    total = total.reshape(weighted.shape)
-    np.divide(total, count.reshape(valid.shape), out=total, where=valid)
+    total = cv2.box_sum(
+        src=weighted, ksize=window, integral=np.issubdtype(crop.dtype, np.integer)
+    )
+    count = cv2.box_sum(valid.astype(np.float32), window, integral=True)
+    np.divide(total, count, out=total, where=valid)
     _write_inside_mask(crop, valid, total)
 
 

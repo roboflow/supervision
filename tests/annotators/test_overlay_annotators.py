@@ -4,6 +4,7 @@ import warnings
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+from subprocess import CompletedProcess
 from typing import Any
 from unittest.mock import patch
 
@@ -38,7 +39,13 @@ from supervision.detection.shapes.converters import xyxy_to_mask, xyxy_to_polygo
 from supervision.draw.color import Color
 from supervision.geometry.core import Position
 from supervision.image.ops import _composite_over_bgra, _opacity_alpha, crop_image
-from tests.helpers import _create_detections, peak_traced_bytes, run_without_opencv
+from tests.helpers import (
+    _create_detections,
+    peak_traced_bytes,
+    requires_opencv,
+    run_python_source,
+    run_without_opencv,
+)
 
 
 @pytest.fixture
@@ -1366,6 +1373,36 @@ class TestMaskedBlurAndPixelate:
 
         assert result[0, :, 3].tolist() == [50, 100, 150]
 
+    @pytest.mark.parametrize(
+        "run",
+        [
+            pytest.param(run_python_source, marks=requires_opencv, id="opencv"),
+            pytest.param(run_without_opencv, id="fallback"),
+        ],
+    )
+    def test_blur_rounds_halfway_means_to_even(
+        self, run: Callable[[str], CompletedProcess[str]]
+    ) -> None:
+        """A clipped three-by-two window keeps exact half ties in both directions."""
+        completed = run(
+            """
+import numpy as np
+import supervision as sv
+
+scene = np.array([[3, 4, 99, 2, 3]], dtype=np.uint8)
+detections = sv.Detections(
+    xyxy=np.array([[0, 0, 5, 1]], dtype=np.float32),
+    mask=np.array([[[True, True, False, True, True]]]),
+)
+
+result = sv.BlurAnnotator(kernel_size=3, use_mask=True).annotate(scene, detections)
+
+np.testing.assert_array_equal(result, [[4, 4, 99, 2, 2]])
+"""
+        )
+
+        assert completed.returncode == 0, completed.stderr
+
     @pytest.mark.parametrize("annotator", _MASKED_ANNOTATORS)
     def test_adjacent_detections_share_one_mean(
         self, annotator: Callable[..., Any]
@@ -1398,6 +1435,21 @@ class TestMaskedBlurAndPixelate:
         effect(scene, region, 5)
 
         np.testing.assert_array_equal(scene, [[20, 100, 20]])
+
+    @pytest.mark.parametrize("annotator", _blur_and_pixelate(5, 4, use_mask=True))
+    def test_hidden_detection_mask_entries_are_background(
+        self, annotator: Callable[..., Any]
+    ) -> None:
+        """Hidden foreground entries stay outside the union of detection masks."""
+        scene = np.array([[10, 100, 30]], dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 3, 1]], dtype=np.float32),
+            mask=np.ma.array([[[True, True, True]]], mask=[[[False, True, False]]]),
+        )
+
+        result = annotator().annotate(scene, detections)
+
+        np.testing.assert_array_equal(result, [[20, 100, 20]])
 
     @pytest.mark.parametrize("annotator", _blur_and_pixelate(5, 4))
     @pytest.mark.parametrize("include_hidden", [False, True])

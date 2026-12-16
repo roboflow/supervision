@@ -26,6 +26,7 @@ from supervision.draw.color import Color, unify_to_bgr
 from supervision.image.conversion import (
     _annotation_coverage_for,
     _mark_annotation_coverage,
+    _reject_overlapping_pixels,
     ensure_cv2_image_for_standalone_function,
 )
 from supervision.image.types import ImageType, _is_bgra
@@ -396,6 +397,9 @@ def _blend_colors_inside_mask(
         colors: `uint8` colors of the same shape as `scene`.
         opacity: Weight of `colors`. `<= 0` changes nothing and `>= 1` copies `colors`.
 
+    Raises:
+        ValueError: If a masked scene has potentially overlapping pixels.
+
     Examples:
         ```pycon
         >>> scene = np.zeros((1, 3, 3), dtype=np.uint8)
@@ -424,6 +428,8 @@ def _blend_colors_inside_mask(
     # broadcast `(H, W, 1)` one, so the mask is repeated over the channels.
     channel_mask = np.repeat(where[..., np.newaxis], scene.shape[2], axis=2)
     if isinstance(scene, np.ma.MaskedArray):
+        # A visible channel could otherwise overwrite a hidden one sharing its bytes.
+        _reject_overlapping_pixels(scene)
         channel_mask &= ~np.ma.getmaskarray(scene)
     np.copyto(scene, painted, where=channel_mask)
 

@@ -1262,6 +1262,50 @@ class TestMaskIouBatch:
         np.testing.assert_allclose(mask_iou_batch(cm, masks), dense_vs_dense, rtol=1e-5)
         np.testing.assert_allclose(mask_iou_batch(masks, cm), dense_vs_dense, rtol=1e-5)
 
+    @pytest.mark.parametrize(
+        ("dtype", "side"),
+        [
+            pytest.param(np.uint8, 448, id="float-working-set"),
+            pytest.param(
+                np.bool_,
+                768,
+                marks=pytest.mark.skipif(
+                    not hasattr(np, "bitwise_count"), reason="requires packed counting"
+                ),
+                id="packed-working-set",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("share_input", "hidden", "expected_warnings"),
+        [
+            pytest.param(True, True, 0, id="one-shared-fill"),
+            pytest.param(False, True, 1, id="two-separate-fills"),
+            pytest.param(False, False, 0, id="all-visible-views"),
+        ],
+    )
+    def test_masked_copies_count_toward_memory_limit(
+        self,
+        dtype: type[np.uint8] | type[np.bool_],
+        side: int,
+        share_input: bool,
+        hidden: bool,
+        expected_warnings: int,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """One filled copy fits alongside the working buffers, but two exceed 1 MiB."""
+        pixels = np.ones((1, side, side), dtype=dtype)
+        mask = np.zeros_like(pixels, dtype=bool)
+        mask[0, 0, 0] = hidden
+        masks = np.ma.array(pixels, mask=mask)
+        other = masks if share_input else masks.copy()
+
+        result = mask_iou_batch(masks, other, memory_limit=1)
+
+        warnings_seen = sum("exceed memory_limit" in str(w.message) for w in recwarn)
+        assert warnings_seen == expected_warnings
+        np.testing.assert_array_equal(result, [[1.0]])
+
     def test_detection_exceeds_limit_warns_and_completes(self) -> None:
         """Detection > memory_limit emits UserWarning; result shape is still correct."""
         rng = np.random.default_rng(4)
@@ -1801,6 +1845,15 @@ class TestBitPackedMaskOverlap:
                 1,
                 np.zeros((1, 600)),
                 id="packed-batch-exceeds-limit",
+            ),
+            pytest.param(
+                lambda: (
+                    np.ones((1, 512, 512), dtype=bool),
+                    np.ma.array(np.ones((8, 512, 512), dtype=bool), mask=True),
+                ),
+                1,
+                np.zeros((1, 8)),
+                id="masked-fill-exceeds-limit-before-packing",
             ),
             pytest.param(
                 lambda: (
