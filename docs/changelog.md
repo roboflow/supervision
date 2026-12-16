@@ -22,7 +22,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 Each release links to its GitHub release page.
 
 - <a id="0340-dec-16-2026"></a>[0.34.0](https://github.com/roboflow/supervision/releases/tag/0.34.0) · *Dec 16, 2026* · **Key point conversion, background annotation and faster masks and annotators**
-    - **Deprecations**: Boolean row indexing and non-finite polygon vertices are deprecated and will raise in `0.37.0`.
+    - **Breaking changes and deprecations**: `sv.InferenceSlicer` passes NumPy tiles for Pillow inputs and rejects float slice sizes. Boolean row indexing and non-finite polygon vertices are deprecated and will raise in `0.37.0`.
 - <a id="0330-dec-5-2026"></a>[0.33.0](https://github.com/roboflow/supervision/releases/tag/0.33.0) · *Dec 5, 2026* · **Detection fusion and faster Inference parsing**
     - **Breaking changes, removals and deprecations**: Check native oriented-box payloads, overlap-filter values, removed arguments and deprecated APIs before upgrading.
     - <a id="0331-dec-9-2026"></a>[0.33.1](https://github.com/roboflow/supervision/releases/tag/0.33.1) · *Dec 9, 2026* · **Oriented boxes, La scenes and safer video writing**
