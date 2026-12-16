@@ -140,33 +140,67 @@ class TestInferenceSlicerIouThreshold:
 
 
 class TestInferenceSlicerSizes:
-    """Slice and overlap sizes must be integers, checked when the slicer is built."""
+    """Slice and overlap sizes must be in-range integers, checked at construction."""
 
     @pytest.mark.parametrize(
-        ("size_kwargs", "name"),
+        ("size_kwargs", "message"),
         [
-            pytest.param({"slice_wh": 640.0}, "slice_wh", id="float-slice"),
-            pytest.param({"slice_wh": (640.5, 640)}, "slice_wh", id="float-slice-pair"),
             pytest.param(
-                {"slice_wh": True, "overlap_wh": 0}, "slice_wh", id="bool-slice"
+                {"slice_wh": 640.0}, "`slice_wh` must be an int", id="float-slice"
+            ),
+            pytest.param(
+                {"slice_wh": (640.5, 640)},
+                "`slice_wh` must be an int",
+                id="float-slice-pair",
+            ),
+            pytest.param(
+                {"slice_wh": True, "overlap_wh": 0},
+                "`slice_wh` must be an int",
+                id="bool-slice",
             ),
             pytest.param(
                 {"slice_wh": (True, 640), "overlap_wh": 0},
-                "slice_wh",
+                "`slice_wh` must be an int",
                 id="bool-slice-pair",
             ),
-            pytest.param({"overlap_wh": 50.0}, "overlap_wh", id="float-overlap"),
             pytest.param(
-                {"overlap_wh": (50.2, 0)}, "overlap_wh", id="float-overlap-pair"
+                {"overlap_wh": 50.0}, "`overlap_wh` must be an int", id="float-overlap"
             ),
-            pytest.param({"overlap_wh": False}, "overlap_wh", id="bool-overlap"),
+            pytest.param(
+                {"overlap_wh": (50.2, 0)},
+                "`overlap_wh` must be an int",
+                id="float-overlap-pair",
+            ),
+            pytest.param(
+                {"overlap_wh": False}, "`overlap_wh` must be an int", id="bool-overlap"
+            ),
+            pytest.param(
+                {"slice_wh": 0},
+                "`slice_wh` must be a positive integer",
+                id="zero-slice",
+            ),
+            pytest.param(
+                {"slice_wh": (640, -1)},
+                "`slice_wh` values must be positive",
+                id="negative-slice-pair",
+            ),
+            pytest.param(
+                {"overlap_wh": -1},
+                "`overlap_wh` must be a non negative integer",
+                id="negative-overlap",
+            ),
+            pytest.param(
+                {"overlap_wh": (0, -5)},
+                "`overlap_wh` values must be non negative",
+                id="negative-overlap-pair",
+            ),
         ],
     )
-    def test_raises_on_non_integer_size(
-        self, size_kwargs: dict[str, Any], name: str
+    def test_raises_on_invalid_size(
+        self, size_kwargs: dict[str, Any], message: str
     ) -> None:
-        """A float or bool size raises instead of giving fractional or 1 px slices."""
-        with pytest.raises(ValueError, match=f"`{name}` must be an int"):
+        """A non-integer or out-of-range size raises when the slicer is built."""
+        with pytest.raises(ValueError, match=message):
             InferenceSlicer(callback=lambda _: Detections.empty(), **size_kwargs)
 
     @pytest.mark.parametrize(
