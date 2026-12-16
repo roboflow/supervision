@@ -2316,8 +2316,9 @@ class Detections:
         computed from usable joints as in
         :meth:`~supervision.key_points.core.KeyPoints.as_detections`. An object
         without a usable joint keeps its row with the box ``[0, 0, 0, 0]``.
-        Computed boxes use ``float32``, so a coordinate beyond its range gives a
-        non-finite box and a tiny one can underflow to ``0``.
+        Computed boxes use ``float32``. A coordinate just beyond its range can
+        round to the nearest finite limit. If conversion overflows to infinity,
+        construction raises ``ValueError``. Tiny coordinates can round to ``0``.
         ``confidence`` is ``detection_confidence``, else the mean
         ``keypoint_confidence``.
 
@@ -2453,8 +2454,10 @@ class Detections:
 
         Raises:
             ValueError: If `resolution_wh` is not a pair of positive integers.
-            ValueError: If the dense mask does not have one entry per detection or
-                the oriented box corners have neither shape `(N, 4, 2)` nor `(N, 8)`.
+            ValueError: If non-empty detections have a dense mask whose shape
+                is not `(N, H, W)`, where `N` is the number of detections.
+            ValueError: If non-empty detections without masks use oriented boxes
+                whose corners have neither shape `(N, 4, 2)` nor `(N, 8)`.
 
         Examples:
             ```pycon
