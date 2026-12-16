@@ -115,6 +115,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Detections**: `sv.InferenceSlicer` raises `ValueError` when it is built with an `iou_threshold` outside the closed range from `0` to `1`, for every `overlap_filter`. Before, such a value raised only in the overlap filter after the callback had run on every slice, and was accepted silently with `keep_all` or when no slice had detections. ([#3311](https://github.com/roboflow/supervision/pull/3311))
 
+- **Detections**: `sv.Detections.complement`, `sv.Detections.from_sam3` and `sv.Detections.from_vlm` raise `ValueError` when a `resolution_wh` dimension is a `bool`, and accept NumPy integers. Before, `True` passed as a 1 px dimension, so for example `complement(resolution_wh=(True, True))` returned a 1×1 mask, while `(np.int64(640), np.int64(480))` was rejected as not integers. ([#TBD](https://github.com/roboflow/supervision/pull/TBD))
+
 ## Releases
 
 Each release links to its GitHub release page.

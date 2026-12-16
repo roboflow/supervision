@@ -239,6 +239,31 @@ def _validate_keypoints_fields(
         _validate_data(data, n)
 
 
+def _as_integer_dimension(value: Any) -> int | None:
+    """Return ``value`` as an image dimension, or ``None`` if it is not an integer.
+
+    A NumPy integer becomes a Python ``int``. An ``int`` subclass is returned as is, so
+    its overrides stay untouched. ``bool`` is not a dimension: ``True`` would be read as
+    1 pixel.
+
+    Example:
+        ```pycon
+        >>> _as_integer_dimension(640), _as_integer_dimension(np.int64(640))
+        (640, 640)
+        >>> _as_integer_dimension(True), _as_integer_dimension(640.0)
+        (None, None)
+
+        ```
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    return None
+
+
 def _validate_resolution(
     resolution: Any, *, name: str = "resolution_wh"
 ) -> tuple[int, int]:
@@ -249,11 +274,12 @@ def _validate_resolution(
         name: Parameter name used in the finite-float error message.
 
     Returns:
-        The validated `(width, height)` tuple.
+        The validated `(width, height)` tuple, with NumPy integers as Python ints.
 
     Raises:
-        ValueError: If `resolution` is not a tuple of two positive integers, or a
-            dimension is larger than the largest finite float.
+        ValueError: If `resolution` is not a tuple of two positive integers (Python
+            or NumPy; `bool` is not accepted), or a dimension is larger than the
+            largest finite float.
     """
     if not (isinstance(resolution, tuple) and len(resolution) == 2):
         message = f"""
@@ -261,11 +287,13 @@ def _validate_resolution(
             {type(resolution)} with value {resolution}
             """
         raise ValueError(message)
-    w, h = resolution
-    if not (isinstance(w, int) and isinstance(h, int)):
+    width, height = resolution
+    w = _as_integer_dimension(width)
+    h = _as_integer_dimension(height)
+    if w is None or h is None:
         message = f"""
             Both elements in resolution must be integers.
-            Got types ({type(w)}, {type(h)})
+            Got types ({type(width)}, {type(height)})
             """
         raise ValueError(message)
     if w <= 0 or h <= 0:

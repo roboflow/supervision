@@ -1206,6 +1206,7 @@ class TestDetectionsComplement:
             pytest.param((0, 6), id="zero-width"),
             pytest.param((8, -1), id="negative-height"),
             pytest.param((8.0, 6.0), id="floats"),
+            pytest.param((True, 6), id="bool-width"),
         ],
     )
     def test_raises_for_invalid_resolution(
