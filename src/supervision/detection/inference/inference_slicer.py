@@ -246,10 +246,12 @@ class InferenceSlicer:
             The two signatures are **not interchangeable**: a callback written
             for ``batch_size=1`` will fail when ``batch_size > 1``, and vice
             versa.
-        slice_wh: Size of each slice `(width, height)`. If int, both width and
-            height are set to this value.
-        overlap_wh: Overlap size `(width, height)` between slices. If int, both
-            width and height are set to this value.
+        slice_wh: Size of each slice `(width, height)` in pixels. If int, both
+            width and height are set to this value. Python and NumPy integers
+            are accepted; floats and bools raise :exc:`ValueError`.
+        overlap_wh: Overlap size `(width, height)` between slices in pixels. If
+            int, both width and height are set to this value. Python and NumPy
+            integers are accepted; floats and bools raise :exc:`ValueError`.
         overlap_filter: Strategy to merge overlapping detections
             (`NON_MAX_SUPPRESSION`, `NON_MAX_MERGE`, or `KEEP_ALL`). Detections
             with `class_id` are filtered per class; detections without it are
@@ -1003,6 +1005,7 @@ class InferenceSlicer:
         if isinstance(slice_wh, tuple) and len(slice_wh) == 2:
             width, height = slice_wh
             if _is_integer(width) and _is_integer(height):
+                # Integer pair: only the sign is left to check.
                 if width <= 0 or height <= 0:
                     raise ValueError(
                         f"`slice_wh` values must be positive. Received: {slice_wh}"
@@ -1036,6 +1039,7 @@ class InferenceSlicer:
         if isinstance(overlap_wh, tuple) and len(overlap_wh) == 2:
             overlap_w, overlap_h = overlap_wh
             if _is_integer(overlap_w) and _is_integer(overlap_h):
+                # Integer pair: only the sign is left to check.
                 if overlap_w < 0 or overlap_h < 0:
                     raise ValueError(
                         "`overlap_wh` values must be non negative. "
