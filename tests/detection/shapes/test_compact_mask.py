@@ -2106,10 +2106,26 @@ class TestCompactMaskResize:
     """
 
     @pytest.mark.parametrize("foreground", [True, False])
-    def test_split_runs_preserve_pixels_beyond_int32(self, foreground: bool) -> None:
-        """A uniform crop keeps its value on both sides of an int32 run split."""
+    @pytest.mark.parametrize(
+        ("shape", "expected"),
+        [
+            pytest.param(
+                (30_000, 80_000),
+                [_INT32_LIMIT, 0, 2_400_000_000 - _INT32_LIMIT],
+                id="single-split",
+            ),
+            pytest.param(
+                (32_768, 131_072),
+                [_INT32_LIMIT, 0, _INT32_LIMIT, 0, 2],
+                id="split-across-blocks",
+            ),
+        ],
+    )
+    def test_split_runs_preserve_pixels_beyond_int32(
+        self, foreground: bool, shape: tuple[int, int], expected: list[int]
+    ) -> None:
+        """Uniform crops keep canonical counts and pixel values across int32 splits."""
         source = _make_cm(np.full((1, 1, 1), foreground), (1, 1))
-        shape = (30_000, 80_000)
         pixels = shape[0] * shape[1]
         probes = [0, _INT32_LIMIT - 1, _INT32_LIMIT, pixels - 1]
 
@@ -2117,6 +2133,7 @@ class TestCompactMaskResize:
 
         counts = result._rles[0]
         assert counts.dtype == np.int32
+        assert counts.tolist() == ([0] if foreground else []) + expected
         assert np.all(counts >= 0)
         ends = counts.cumsum(dtype=np.int64)
         assert ends[-1] == pixels

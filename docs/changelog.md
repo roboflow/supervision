@@ -33,7 +33,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Video and utilities**: without OpenCV, video reading decodes several frames at once, as OpenCV does. Frames of intact files are identical; reading uses more memory, and the first frame can arrive later. ([#3330](https://github.com/roboflow/supervision/pull/3330))
 
-- **Masks and key points**: `sv.CompactMask.resize` now splits runs longer than 2,147,483,647 pixels, preserving pixel totals without raising `OverflowError`. `sv.rle_to_mask` raises `ValueError` when uncompressed counts are nested, scalar or outside the int32 range. Decoding wide runs uses memory close to the output mask size. Cropping full-image COCO counts uses working memory proportional to the number of input run boundaries plus the boundaries in the selected columns. ([#3342](https://github.com/roboflow/supervision/pull/3342))
+- **Masks and key points**: `sv.CompactMask.resize` now splits runs longer than 2,147,483,647 pixels, preserving pixel totals without raising `OverflowError`. `sv.rle_to_mask` raises `ValueError` when uncompressed counts are nested, scalar or outside the int32 range. Decoding wide runs can use memory close to the output mask size. Cropping full-image COCO counts uses working memory proportional to the number of input run boundaries plus the boundaries in the selected columns. ([#3342](https://github.com/roboflow/supervision/pull/3342))
 
 - **Masks and key points**: `sv.mask_to_rle` and `sv.CompactMask.to_coco_rle` write compressed COCO RLE with array operations, and `sv.mask_to_rle` scans only the columns that hold foreground, which also speeds up saving COCO datasets. The encoded masks are identical. ([#3327](https://github.com/roboflow/supervision/pull/3327))
 

@@ -992,11 +992,7 @@ class _RleCountsWriter:
         self.last_is_foreground = False
 
     def append(self, part: npt.NDArray[np.int32]) -> None:
-        """Add the canonical counts of the next pixel range, merging at the seam.
-
-        Args:
-            part: Non-empty counts starting with a background run.
-        """
+        """Append counts starting with background, merging runs across the seam."""
         head, body = int(part[0]), part[1:]
         if self.last_is_foreground and head == 0:
             # The part opens with foreground, which extends the held run.
@@ -1005,6 +1001,11 @@ class _RleCountsWriter:
             self._write_last()
             self.last, self.last_is_foreground = 0, False
         self.last += head
+        # A zero separates pieces of the same oversized run. Join them before
+        # splitting so the two blocks share a single remainder.
+        while len(body) >= 2 and body[0] == 0:
+            self.last += int(body[1])
+            body = body[2:]
         if len(body) == 0:
             return
         self._write_last()
