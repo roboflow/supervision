@@ -22,8 +22,8 @@ from supervision.config import (
 )
 from supervision.depth.readers import _UINT16_MAX, _read_pfm, _read_png16
 from supervision.detection.shapes._footprints import (
+    _oriented_box_corners,
     _polygons_union_mask,
-    _validate_shape,
 )
 from supervision.detection.shapes.boxes import clip_boxes
 
@@ -1218,8 +1218,10 @@ class DepthMap:
 
         The median uses valid pixels inside each mask (dense or
         :class:`~supervision.detection.shapes.compact_mask.CompactMask`). Without
-        masks, oriented boxes in `data[ORIENTED_BOX_COORDINATES]` use the filled
-        polygon with vertices truncated to integer pixels, including its boundary.
+        masks, oriented boxes in `data[ORIENTED_BOX_COORDINATES]` can have shape
+        `(N, 4, 2)` or `(N, 8)` with four consecutive pairs of x and y coordinates.
+        The median uses the filled polygon, including its boundary, with vertices
+        truncated to integer pixels.
         Non-finite corners give `NaN`. Otherwise, axis-aligned boxes are rounded
         and clipped as in :func:`~supervision.image.ops.crop_image`. The depth is
         in metres, under `"depth_m"`, when the map can give them (a `depth_m` map, or
@@ -1258,7 +1260,8 @@ class DepthMap:
                 - If `resolution_wh` is not two positive integers.
                 - If the masks do not match the map's size or `resolution_wh`.
                 - If oriented boxes used for measurement have a shape other than
-                    `(N, 4, 2)` or their rasterized coordinates exceed `int32`.
+                    `(N, 4, 2)` or `(N, 8)`, or their rasterized coordinates exceed
+                    `int32`.
 
         Examples:
             ```pycon
@@ -1305,13 +1308,9 @@ class DepthMap:
                 for _, crop, offset in _iter_mask_crops(detections)
             )
         elif ORIENTED_BOX_COORDINATES in detections.data:
-            corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
-            _validate_shape(
-                corners.shape,
-                (len(detections), 4, 2),
-                f"data[{ORIENTED_BOX_COORDINATES!r}]",
+            regions = _values_in_oriented_boxes(
+                values=values, corners=_oriented_box_corners(detections)
             )
-            regions = _values_in_oriented_boxes(values, corners)
         else:
             regions = (
                 _values_in_box(values, box)

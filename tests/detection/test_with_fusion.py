@@ -2128,15 +2128,29 @@ class TestCanSeed:
 
         assert empty.metadata["camera"]["fx"] == 500
 
-    def test_all_empty_fuse_shares_metadata_values_only(self) -> None:
-        """Metadata values that cannot be deep-copied are carried over by reference."""
+    def test_all_empty_fuse_shallow_copies_metadata_with_lock(self) -> None:
+        """A nested lock stays shared while the containing dictionary is copied."""
+        empty = Detections.empty()
+        lock = threading.Lock()
+        empty.metadata = {"camera": {"lock": lock, "fx": 500}}
+
+        fused = Detections.fuse(empty)
+        fused.metadata["camera"]["fx"] = 1
+
+        assert empty.metadata["camera"]["fx"] == 500
+        assert fused.metadata["camera"]["lock"] is lock
+
+    def test_all_empty_fuse_shares_uncopyable_metadata(self) -> None:
+        """Values that reject both deep and shallow copying remain shared."""
         empty = Detections.empty()
         camera = MappingProxyType({"fx": 500})
-        empty.metadata = {"camera": camera}
+        lock = threading.Lock()
+        empty.metadata = {"camera": camera, "lock": lock}
 
         fused = Detections.fuse(empty)
 
         assert fused.metadata["camera"] is camera
+        assert fused.metadata["lock"] is lock
 
     @pytest.mark.parametrize("kind", _GEOMETRIES)
     def test_non_seeds_count_in_confidence_only_when_matched(self, kind: str) -> None:
