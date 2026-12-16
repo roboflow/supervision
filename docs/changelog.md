@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.ColorAnnotator` blends boxes on 8-bit BGRA scenes up to 32 rows at a time instead of the whole region around them. Output is identical; other scenes and opacities keep the previous blend. With 10 boxes spread over a 4K BGRA frame, a call takes about 35 ms instead of 165 ms and peak memory falls from about 373 MiB to 35 MiB.
+- **Annotators**: `sv.ColorAnnotator` blends boxes on 8-bit BGRA scenes up to 32 rows at a time instead of the whole region around them. Output is identical; other scenes and opacities keep the previous blend. With 10 boxes spread over a 4K BGRA frame, a call takes about 35 ms instead of 165 ms and peak memory falls from about 373 MiB to 35 MiB. ([#3333](https://github.com/roboflow/supervision/pull/3333))
 
 - **Masks and key points**: `sv.mask_iou_batch` compares dense boolean masks on larger images only where their boxes intersect, which speeds up `sv.Detections.with_nms` on masks, most of all above 32 masks. Requires NumPy 2.0 or later; the overlaps are identical. ([#3332](https://github.com/roboflow/supervision/pull/3332))
 
