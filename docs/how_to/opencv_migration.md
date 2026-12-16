@@ -22,7 +22,7 @@ The fallback keeps Supervision's documented APIs operational. Some text and anti
 
 Since `0.33.3`, the fallback draws each line of `sv.draw_text` separately, including on Pillow builds with Raqm. Leading newlines and one trailing newline add no extra lines. Blank lines between lines of text preserve their spacing.
 
-### Image output in `0.34.0`
+### Boolean images and arm64 resize
 
 - The fallback now encodes boolean images as 0 and 255, matching OpenCV 5.1. To keep 0 and 1, pass `array.astype(np.uint8)` to `sv.ImageSink.save_image` or cast in-memory images before exporting with `sv.ClassificationDataset.as_folder_structure`.
 - On macOS arm64, bilinear resizing with the fallback and OpenCV 5.1 can differ by over 100 intensity levels when halving a noisy `uint8` image with an odd width or height. This can affect `sv.PixelateAnnotator(pixel_size=2)` when the region being pixelated has an odd dimension.
