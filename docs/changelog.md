@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: On eligible 8-bit scenes, `sv.BackgroundOverlayAnnotator` restores foreground pixels within each dense mask's bounds or directly from `sv.CompactMask` crops. Output is identical. Other inputs, including grayscale scenes that track paint coverage, keep the previous path. With 10 compact masks in 192×108 crops spread over a 1080p BGR frame, a call takes about 8.4 ms instead of 96 ms and peak traced allocations fall from about 10 MiB to 6 MiB.
+
 ## Releases
 
 Each release links to its GitHub release page.

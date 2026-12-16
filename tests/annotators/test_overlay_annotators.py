@@ -1635,7 +1635,89 @@ class TestAnnotatorsOnComplement:
 
 
 class TestBackgroundOverlayAnnotator:
-    """Tests for BackgroundOverlayAnnotator class."""
+    """Test :class:`~supervision.annotators.core.BackgroundOverlayAnnotator`."""
+
+    @pytest.mark.parametrize(
+        "compact", [pytest.param(False, id="dense"), pytest.param(True, id="compact")]
+    )
+    def test_only_foreground_keeps_original_color_and_alpha(
+        self, compact: bool
+    ) -> None:
+        """Overlaps and edges keep their pixels while holes and empty masks do not."""
+        scene = np.full((9, 12, 4), (24, 50, 80, 60), dtype=np.uint8)[:, ::-1]
+        masks = np.zeros((3, 9, 12), dtype=bool)
+        masks[0, 2:6, 1:6] = True
+        masks[0, 3, 2] = False
+        masks[1, 4:, 4:] = True
+        # The boxes omit foreground pixels, including the bottom right corner.
+        boxes = np.array([[1, 2, 3, 4], [4, 4, 8, 7], [0, 0, 1, 1]], dtype=float)
+        detections = Detections(xyxy=boxes, mask=masks)
+        if compact:
+            detections.mask = CompactMask.from_crops(
+                crops=[masks[0, 2:6, 1:6], masks[1, 4:, 4:], masks[2, :1, :1]],
+                offsets=np.array([[1, 2], [4, 4], [0, 0]], dtype=np.int32),
+                image_shape=scene.shape[:2],
+            )
+        expected = np.full_like(scene, (0, 0, 0, 255))
+        expected[masks.any(axis=0)] = (24, 50, 80, 60)
+        annotator = BackgroundOverlayAnnotator(opacity=1.0)
+
+        result = annotator.annotate(scene, detections)
+
+        assert result is scene
+        np.testing.assert_array_equal(scene, expected)
+
+    def test_invalid_crop_raises_before_changing_scene(self) -> None:
+        """A second crop crossing the right edge still fails before copy-back."""
+        scene = np.full((8, 10, 3), 100, dtype=np.uint8)
+        masks = CompactMask.from_crops(
+            crops=[np.ones((3, 3), dtype=bool)] * 2,
+            offsets=np.array([[0, 0], [5, 2]], dtype=np.int32),
+            image_shape=scene.shape[:2],
+        )
+        masks.offsets[1, 0] = 8
+        detections = Detections(
+            xyxy=np.array([[0, 0, 3, 3], [8, 2, 11, 5]]), mask=masks
+        )
+        annotator = BackgroundOverlayAnnotator()
+
+        with pytest.raises(ValueError, match="broadcast"):
+            annotator.annotate(scene, detections)
+
+        assert np.all(scene == 100)
+
+    def test_distant_masks_keep_the_same_pixels_with_less_memory(self) -> None:
+        """Small compact masks match whole-frame restoration at lower peak memory."""
+        scene = np.full((480, 800, 3), 100, dtype=np.uint8)
+        masks = CompactMask.from_crops(
+            crops=[np.ones((20, 30), dtype=bool)] * 2,
+            offsets=np.array([[0, 0], [770, 460]], dtype=np.int32),
+            image_shape=scene.shape[:2],
+        )
+        detections = Detections(xyxy=masks.bbox_xyxy, mask=masks)
+        annotator = BackgroundOverlayAnnotator()
+
+        def whole_frame() -> npt.NDArray[np.uint8]:
+            """Restore each mask on a full copy of the same tinted frame."""
+            source: npt.NDArray[np.uint8] = scene.copy()
+            overlay = np.zeros_like(source)
+            cv2.addWeighted(source, 0.5, overlay, 0.5, 0, dst=overlay)
+            for mask in masks:
+                overlay[mask] = source[mask]
+            np.copyto(source, overlay)
+            return source
+
+        expected, reference_peak = peak_traced_bytes(whole_frame)
+
+        result, peak = peak_traced_bytes(
+            lambda: annotator.annotate(scene=scene.copy(), detections=detections)
+        )
+
+        np.testing.assert_array_equal(result, expected)
+        assert result[0, 0].tolist() == [100, 100, 100]
+        assert result[240, 400].tolist() == [50, 50, 50]
+        # Save at least one full boolean mask, independent of object overhead.
+        assert peak + scene.shape[0] * scene.shape[1] < reference_peak
 
     def test_background_overlay_without_detections_dims_whole_scene(self) -> None:
         """Without detections, the default overlay dims every pixel."""

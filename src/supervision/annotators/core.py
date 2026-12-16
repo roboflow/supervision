@@ -4973,6 +4973,49 @@ class CropAnnotator(BaseAnnotator):
         raise ValueError(f"Unsupported position: {position}")
 
 
+def _restore_mask_crops(
+    scene: npt.NDArray[np.uint8],
+    overlay: npt.NDArray[np.uint8],
+    detections: Detections,
+) -> None:
+    """Restore foreground pixels from the original scene into the tinted overlay.
+
+    Args:
+        scene: Original grayscale, BGR or BGRA image.
+        overlay: Tinted image of the same shape, updated in place.
+        detections: Masks at the scene resolution, one per detection.
+    """
+    source = np.atleast_3d(scene)
+    target = np.atleast_3d(overlay)
+    for index, mask, offset in _iter_mask_crops(detections):
+        if offset is None:
+            # A detection box can exclude foreground pixels, so use the mask itself.
+            mask = np.asarray(mask, dtype=bool)
+            bounds = _true_bounds(mask)
+            # Empty masks leave the entire overlay intact.
+            if bounds is None:
+                continue
+            x, y, right, bottom = bounds
+            mask = mask[y:bottom, x:right]
+        else:
+            x, y = map(int, offset)
+            right, bottom = x + mask.shape[1], y + mask.shape[0]
+            # A crop outside the scene must retain dense indexing errors.
+            if min(x, y) < 0 or source[y:bottom, x:right].shape[:2] != mask.shape:
+                assert detections.mask is not None
+                full = detections.mask[index]
+                overlay[full] = scene[full]
+                continue
+
+        # Copy each channel without gathering an array of foreground coordinates.
+        for channel in range(source.shape[2]):
+            np.copyto(
+                target[y:bottom, x:right, channel],
+                source[y:bottom, x:right, channel],
+                where=mask,
+            )
+
+
 class BackgroundOverlayAnnotator(BaseAnnotator):
     """A class for drawing a colored overlay on the background of an image outside the
     region of detections.
@@ -5076,6 +5119,37 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
                 colored_mask[y1:y2, x1:x2] = scene[y1:y2, x1:x2]
                 if painted is not None:
                     painted[y1:y2, x1:x2] = False
+        # Restore only foreground crops when a plain image needs no coverage record.
+        elif (
+            # Keep empty images and unusual layouts on the original indexing path.
+            type(scene) is np.ndarray
+            and scene.dtype == np.uint8
+            and scene.size > 0
+            and scene.ndim in (2, 3)
+            # A grayscale coverage record also needs the painted background.
+            and painted is None
+            # Subclasses may customize indexing or iteration.
+            and type(detections) is Detections
+            and type(detections.mask) in (np.ndarray, CompactMask)
+            # Boolean and integer masks convert without floating-point warnings.
+            and detections.mask.dtype.kind in "biu"
+            # Keep malformed compact offsets on the dense indexing path.
+            and (
+                # Dense masks do not use offsets.
+                not isinstance(detections.mask, CompactMask)
+                # Each compact crop needs an ordinary integer coordinate pair.
+                or (
+                    # Custom array indexing can change iteration.
+                    type(detections.mask.offsets) is np.ndarray
+                    # Each row supplies exactly two coordinates.
+                    and detections.mask.offsets.dtype == np.int32
+                    and detections.mask.offsets.shape == (len(detections), 2)
+                )
+            )
+            # A mask with a different resolution must still raise on indexing.
+            and detections.mask.shape == (len(detections), *scene.shape[:2])
+        ):
+            _restore_mask_crops(scene, colored_mask, detections)
         else:
             for mask in detections.mask:
                 mask_bool = np.asarray(mask, dtype=bool)
