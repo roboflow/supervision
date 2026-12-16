@@ -5576,15 +5576,15 @@ with identical <code>matrix</code>, <code>classes</code>, <code>conf_threshold</
 </span><span id="__span-0-1117"><a id="__codelineno-0-1117" name="__codelineno-0-1117"></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Calculate confusion matrix based on predicted and ground-truth detections.</span>
 </span><span id="__span-0-1118"><a id="__codelineno-0-1118" name="__codelineno-0-1118"></a>
 </span><span id="__span-0-1119"><a id="__codelineno-0-1119" name="__codelineno-0-1119"></a><span class="sd">        Args:</span>
-</span><span id="__span-0-1120"><a id="__codelineno-0-1120" name="__codelineno-0-1120"></a><span class="sd">            predictions: Each element of the list describes a single</span>
-</span><span id="__span-0-1121"><a id="__codelineno-0-1121" name="__codelineno-0-1121"></a><span class="sd">                image and has `shape = (M, 6)` or `shape = (M, 10)` depending on</span>
+</span><span id="__span-0-1120"><a id="__codelineno-0-1120" name="__codelineno-0-1120"></a><span class="sd">            predictions: A sequence (such as a list or tuple) of arrays, one per</span>
+</span><span id="__span-0-1121"><a id="__codelineno-0-1121" name="__codelineno-0-1121"></a><span class="sd">                image, with shape `(M, 6)` or `(M, 10)` depending on</span>
 </span><span id="__span-0-1122"><a id="__codelineno-0-1122" name="__codelineno-0-1122"></a><span class="sd">                `metric_target`.</span>
 </span><span id="__span-0-1123"><a id="__codelineno-0-1123" name="__codelineno-0-1123"></a><span class="sd">                If `MetricTarget.BOXES`, each row is in</span>
 </span><span id="__span-0-1124"><a id="__codelineno-0-1124" name="__codelineno-0-1124"></a><span class="sd">                `(x_min, y_min, x_max, y_max, class, conf)` format.</span>
 </span><span id="__span-0-1125"><a id="__codelineno-0-1125" name="__codelineno-0-1125"></a><span class="sd">                If `MetricTarget.ORIENTED_BOUNDING_BOXES`, each row is in</span>
 </span><span id="__span-0-1126"><a id="__codelineno-0-1126" name="__codelineno-0-1126"></a><span class="sd">                `(x1, y1, x2, y2, x3, y3, x4, y4, class, conf)` format.</span>
-</span><span id="__span-0-1127"><a id="__codelineno-0-1127" name="__codelineno-0-1127"></a><span class="sd">            targets: Each element of the list describes a single</span>
-</span><span id="__span-0-1128"><a id="__codelineno-0-1128" name="__codelineno-0-1128"></a><span class="sd">                image and has `shape = (N, 5)` or `shape = (N, 9)` depending on</span>
+</span><span id="__span-0-1127"><a id="__codelineno-0-1127" name="__codelineno-0-1127"></a><span class="sd">            targets: A sequence (such as a list or tuple) of arrays, one per</span>
+</span><span id="__span-0-1128"><a id="__codelineno-0-1128" name="__codelineno-0-1128"></a><span class="sd">                image, with shape `(N, 5)` or `(N, 9)` depending on</span>
 </span><span id="__span-0-1129"><a id="__codelineno-0-1129" name="__codelineno-0-1129"></a><span class="sd">                `metric_target`.</span>
 </span><span id="__span-0-1130"><a id="__codelineno-0-1130" name="__codelineno-0-1130"></a><span class="sd">                If `MetricTarget.BOXES`, each row is in</span>
 </span><span id="__span-0-1131"><a id="__codelineno-0-1131" name="__codelineno-0-1131"></a><span class="sd">                `(x_min, y_min, x_max, y_max, class)` format.</span>
@@ -5732,8 +5732,8 @@ with identical <code>matrix</code>, <code>classes</code>, <code>conf_threshold</
 </span><span id="__span-0-1273"><a id="__codelineno-0-1273" name="__codelineno-0-1273"></a>        <span class="n">class_id_idx</span> <span class="o">=</span> <span class="n">coords_dim</span>
 </span><span id="__span-0-1274"><a id="__codelineno-0-1274" name="__codelineno-0-1274"></a>        <span class="n">conf_idx</span> <span class="o">=</span> <span class="n">coords_dim</span> <span class="o">+</span> <span class="mi">1</span>
 </span><span id="__span-0-1275"><a id="__codelineno-0-1275" name="__codelineno-0-1275"></a>
-</span><span id="__span-0-1276"><a id="__codelineno-0-1276" name="__codelineno-0-1276"></a>        <span class="n">confidence</span> <span class="o">=</span> <span class="n">predictions</span><span class="p">[:,</span> <span class="n">conf_idx</span><span class="p">]</span>
-</span><span id="__span-0-1277"><a id="__codelineno-0-1277" name="__codelineno-0-1277"></a>        <span class="n">detection_batch_filtered</span> <span class="o">=</span> <span class="n">predictions</span><span class="p">[</span><span class="n">confidence</span> <span class="o">&gt;=</span> <span class="n">conf_threshold</span><span class="p">]</span>
+</span><span id="__span-0-1276"><a id="__codelineno-0-1276" name="__codelineno-0-1276"></a>        <span class="n">keep</span> <span class="o">=</span> <span class="n">_confidence_mask</span><span class="p">(</span><span class="n">predictions</span><span class="p">[:,</span> <span class="n">conf_idx</span><span class="p">],</span> <span class="n">conf_threshold</span><span class="p">)</span>
+</span><span id="__span-0-1277"><a id="__codelineno-0-1277" name="__codelineno-0-1277"></a>        <span class="n">detection_batch_filtered</span> <span class="o">=</span> <span class="n">predictions</span><span class="p">[</span><span class="n">keep</span><span class="p">]</span>
 </span><span id="__span-0-1278"><a id="__codelineno-0-1278" name="__codelineno-0-1278"></a>
 </span><span id="__span-0-1279"><a id="__codelineno-0-1279" name="__codelineno-0-1279"></a>        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">detection_batch_filtered</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
 </span><span id="__span-0-1280"><a id="__codelineno-0-1280" name="__codelineno-0-1280"></a>            <span class="n">true_classes</span> <span class="o">=</span> <span class="n">_validated_class_ids</span><span class="p">(</span>
@@ -6876,8 +6876,8 @@ for masks.</p>
 </span><span id="__span-0-1273"><a id="__codelineno-0-1273" name="__codelineno-0-1273"></a>    <span class="n">class_id_idx</span> <span class="o">=</span> <span class="n">coords_dim</span>
 </span><span id="__span-0-1274"><a id="__codelineno-0-1274" name="__codelineno-0-1274"></a>    <span class="n">conf_idx</span> <span class="o">=</span> <span class="n">coords_dim</span> <span class="o">+</span> <span class="mi">1</span>
 </span><span id="__span-0-1275"><a id="__codelineno-0-1275" name="__codelineno-0-1275"></a>
-</span><span id="__span-0-1276"><a id="__codelineno-0-1276" name="__codelineno-0-1276"></a>    <span class="n">confidence</span> <span class="o">=</span> <span class="n">predictions</span><span class="p">[:,</span> <span class="n">conf_idx</span><span class="p">]</span>
-</span><span id="__span-0-1277"><a id="__codelineno-0-1277" name="__codelineno-0-1277"></a>    <span class="n">detection_batch_filtered</span> <span class="o">=</span> <span class="n">predictions</span><span class="p">[</span><span class="n">confidence</span> <span class="o">&gt;=</span> <span class="n">conf_threshold</span><span class="p">]</span>
+</span><span id="__span-0-1276"><a id="__codelineno-0-1276" name="__codelineno-0-1276"></a>    <span class="n">keep</span> <span class="o">=</span> <span class="n">_confidence_mask</span><span class="p">(</span><span class="n">predictions</span><span class="p">[:,</span> <span class="n">conf_idx</span><span class="p">],</span> <span class="n">conf_threshold</span><span class="p">)</span>
+</span><span id="__span-0-1277"><a id="__codelineno-0-1277" name="__codelineno-0-1277"></a>    <span class="n">detection_batch_filtered</span> <span class="o">=</span> <span class="n">predictions</span><span class="p">[</span><span class="n">keep</span><span class="p">]</span>
 </span><span id="__span-0-1278"><a id="__codelineno-0-1278" name="__codelineno-0-1278"></a>
 </span><span id="__span-0-1279"><a id="__codelineno-0-1279" name="__codelineno-0-1279"></a>    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">detection_batch_filtered</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
 </span><span id="__span-0-1280"><a id="__codelineno-0-1280" name="__codelineno-0-1280"></a>        <span class="n">true_classes</span> <span class="o">=</span> <span class="n">_validated_class_ids</span><span class="p">(</span>
@@ -7617,8 +7617,8 @@ array([[1, 1],
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Each element of the list describes a single
-image and has <code>shape = (M, 6)</code> or <code>shape = (M, 10)</code> depending on
+                <p>A sequence (such as a list or tuple) of arrays, one per
+image, with shape <code>(M, 6)</code> or <code>(M, 10)</code> depending on
 <code>metric_target</code>.
 If <code>MetricTarget.BOXES</code>, each row is in
 <code>(x_min, y_min, x_max, y_max, class, conf)</code> format.
@@ -7639,8 +7639,8 @@ If <code>MetricTarget.ORIENTED_BOUNDING_BOXES</code>, each row is in
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Each element of the list describes a single
-image and has <code>shape = (N, 5)</code> or <code>shape = (N, 9)</code> depending on
+                <p>A sequence (such as a list or tuple) of arrays, one per
+image, with shape <code>(N, 5)</code> or <code>(N, 9)</code> depending on
 <code>metric_target</code>.
 If <code>MetricTarget.BOXES</code>, each row is in
 <code>(x_min, y_min, x_max, y_max, class)</code> format.
@@ -7893,15 +7893,15 @@ array([[1, 0, 1],
 </span><span id="__span-0-1117"><a id="__codelineno-0-1117" name="__codelineno-0-1117"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Calculate confusion matrix based on predicted and ground-truth detections.</span>
 </span><span id="__span-0-1118"><a id="__codelineno-0-1118" name="__codelineno-0-1118"></a>
 </span><span id="__span-0-1119"><a id="__codelineno-0-1119" name="__codelineno-0-1119"></a><span class="sd">    Args:</span>
-</span><span id="__span-0-1120"><a id="__codelineno-0-1120" name="__codelineno-0-1120"></a><span class="sd">        predictions: Each element of the list describes a single</span>
-</span><span id="__span-0-1121"><a id="__codelineno-0-1121" name="__codelineno-0-1121"></a><span class="sd">            image and has `shape = (M, 6)` or `shape = (M, 10)` depending on</span>
+</span><span id="__span-0-1120"><a id="__codelineno-0-1120" name="__codelineno-0-1120"></a><span class="sd">        predictions: A sequence (such as a list or tuple) of arrays, one per</span>
+</span><span id="__span-0-1121"><a id="__codelineno-0-1121" name="__codelineno-0-1121"></a><span class="sd">            image, with shape `(M, 6)` or `(M, 10)` depending on</span>
 </span><span id="__span-0-1122"><a id="__codelineno-0-1122" name="__codelineno-0-1122"></a><span class="sd">            `metric_target`.</span>
 </span><span id="__span-0-1123"><a id="__codelineno-0-1123" name="__codelineno-0-1123"></a><span class="sd">            If `MetricTarget.BOXES`, each row is in</span>
 </span><span id="__span-0-1124"><a id="__codelineno-0-1124" name="__codelineno-0-1124"></a><span class="sd">            `(x_min, y_min, x_max, y_max, class, conf)` format.</span>
 </span><span id="__span-0-1125"><a id="__codelineno-0-1125" name="__codelineno-0-1125"></a><span class="sd">            If `MetricTarget.ORIENTED_BOUNDING_BOXES`, each row is in</span>
 </span><span id="__span-0-1126"><a id="__codelineno-0-1126" name="__codelineno-0-1126"></a><span class="sd">            `(x1, y1, x2, y2, x3, y3, x4, y4, class, conf)` format.</span>
-</span><span id="__span-0-1127"><a id="__codelineno-0-1127" name="__codelineno-0-1127"></a><span class="sd">        targets: Each element of the list describes a single</span>
-</span><span id="__span-0-1128"><a id="__codelineno-0-1128" name="__codelineno-0-1128"></a><span class="sd">            image and has `shape = (N, 5)` or `shape = (N, 9)` depending on</span>
+</span><span id="__span-0-1127"><a id="__codelineno-0-1127" name="__codelineno-0-1127"></a><span class="sd">        targets: A sequence (such as a list or tuple) of arrays, one per</span>
+</span><span id="__span-0-1128"><a id="__codelineno-0-1128" name="__codelineno-0-1128"></a><span class="sd">            image, with shape `(N, 5)` or `(N, 9)` depending on</span>
 </span><span id="__span-0-1129"><a id="__codelineno-0-1129" name="__codelineno-0-1129"></a><span class="sd">            `metric_target`.</span>
 </span><span id="__span-0-1130"><a id="__codelineno-0-1130" name="__codelineno-0-1130"></a><span class="sd">            If `MetricTarget.BOXES`, each row is in</span>
 </span><span id="__span-0-1131"><a id="__codelineno-0-1131" name="__codelineno-0-1131"></a><span class="sd">            `(x_min, y_min, x_max, y_max, class)` format.</span>
