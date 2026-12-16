@@ -102,14 +102,45 @@ def _crop_slice(image: ImageType, offset: npt.NDArray[Any]) -> ImageType:
 
 
 def _is_size_dimension(value: object) -> bool:
-    """Accept integer pixel counts and legacy booleans or finite floats in pairs."""
+    """Check whether a value is supported in a size pair.
+
+    Args:
+        value: Candidate width or height.
+
+    Returns:
+        True for integer pixel counts, booleans and finite floats.
+
+    Example:
+        ```pycon
+        >>> _is_size_dimension(float("inf"))
+        False
+
+        ```
+    """
     if isinstance(value, (float, np.floating)):
         return bool(np.isfinite(value))
     return _is_integer(value) or isinstance(value, (bool, np.bool_))
 
 
 def _normalize_size_pair(size: tuple[int, int], *, name: str) -> tuple[int, int]:
-    """Normalize integer pairs but retain legacy values for stride arithmetic."""
+    """Normalize size pairs for stride arithmetic without rounding fractions.
+
+    Args:
+        size: Validated width and height.
+        name: Parameter name for the deprecation warning.
+
+    Returns:
+        Python integers for integer pairs. Legacy pairs retain their values
+        with NumPy booleans converted to Python booleans.
+
+    Example:
+        ```pycon
+        >>> pair = _normalize_size_pair((np.int32(4), np.int64(2)), name="slice_wh")
+        >>> pair, all(type(v) is int for v in pair)
+        ((4, 2), True)
+
+        ```
+    """
     if _is_integer(size[0]) and _is_integer(size[1]):
         return int(size[0]), int(size[1])
 
@@ -118,7 +149,12 @@ def _normalize_size_pair(size: tuple[int, int], *, name: str) -> tuple[int, int]
         "deprecated in `0.34.0` and will raise ValueError in `0.37.0`. "
         "Pass integer pixel counts instead."
     )
-    return size
+    # NumPy forbids subtracting two booleans when computing the stride.
+    width, height = size
+    return (
+        bool(width) if isinstance(width, np.bool_) else width,
+        bool(height) if isinstance(height, np.bool_) else height,
+    )
 
 
 def _differing_class_names(first: object, second: object) -> list[str]:
@@ -179,6 +215,8 @@ def move_detections(
     detections: Detections,
     offset: npt.NDArray[Any],
     resolution_wh: tuple[int, int] | None = None,
+    *,
+    _round_mask_offset: bool = False,
 ) -> Detections:
     """Translate detections by a pixel offset, repositioning boxes and masks.
 
@@ -190,6 +228,8 @@ def move_detections(
         resolution_wh: The width and height of the destination coordinate frame.
             Updates existing image-dimensions metadata and sets the desired mask
             resolution. Required for segmentation detections.
+        _round_mask_offset: Match rounded in-memory crops instead of truncating
+            to raster window coordinates. Box offsets are unchanged.
 
     Returns:
         Repositioned Detections object.
@@ -221,23 +261,26 @@ def move_detections(
             offset=offset,
         )
     moved_mask: npt.NDArray[np.bool_] | CompactMask | None
+    # Only masks follow the pixel grid. In-memory crops round, raster reads truncate.
+    mask_offset = offset
+    if detections.mask is not None and isinstance(offset[0], (float, np.floating)):
+        if _round_mask_offset:
+            mask_offset = np.asarray(offset, dtype=np.float64).round()
+        mask_offset = np.asarray(mask_offset, dtype=np.intp)
     if detections.mask is None:
         moved_mask = None
     elif isinstance(detections.mask, CompactMask):
         assert resolution_wh is not None
         # Snapshot callback-owned run arrays before the callback can reuse them.
         moved_mask = detections.mask[:].with_offset(
-            dx=int(offset[0]),
-            dy=int(offset[1]),
+            dx=int(mask_offset[0]),
+            dy=int(mask_offset[1]),
             new_image_shape=(resolution_wh[1], resolution_wh[0]),
         )
     else:
         assert resolution_wh is not None
-        # Match CompactMask's pixel origins without rounding box coordinates.
-        if isinstance(offset[0], (float, np.floating)):
-            offset = np.asarray(offset, dtype=np.intp)
         moved_mask = move_masks(
-            masks=detections.mask, offset=offset, resolution_wh=resolution_wh
+            masks=detections.mask, offset=mask_offset, resolution_wh=resolution_wh
         )
     return Detections(
         xyxy=moved_xyxy,
@@ -274,7 +317,7 @@ class InferenceSlicer:
     Args:
         callback: Inference function called for each slice (or batch of slices).
             NumPy arrays and rasters yield NumPy tiles. Pillow images yield
-            Pillow tiles in their original mode. Receiving Pillow tiles is
+            Pillow tiles. Receiving Pillow tiles is
             deprecated in ``0.34.0``. From ``0.37.0``, Pillow inputs will yield
             NumPy tiles (BGR for color images, two-dimensional for grayscale).
             To opt in now, pass the result of
@@ -923,6 +966,7 @@ class InferenceSlicer:
             Detections adjusted to the full image coordinate system.
         """
         if _is_windowed_raster(image):
+            round_mask_offset = False
             x_min, y_min, x_max, y_max = (int(v) for v in offset)
             # rasterio tuple window: ((row_start, row_stop), (col_start, col_stop))
             window = ((y_min, y_max), (x_min, x_max))
@@ -933,6 +977,7 @@ class InferenceSlicer:
             )  # -> (H, W, C)
             resolution_wh = (image.width, image.height)
         else:
+            round_mask_offset = True
             image_slice = _crop_slice(image=image, offset=offset)
             resolution_wh = get_image_resolution_wh(image)
 
@@ -967,6 +1012,7 @@ class InferenceSlicer:
             detections=detections,
             offset=offset[:2],
             resolution_wh=resolution_wh,
+            _round_mask_offset=round_mask_offset,
         )
         return detections
 
@@ -985,6 +1031,7 @@ class InferenceSlicer:
             Detections adjusted to full-image coordinates, one per offset.
         """
         if _is_windowed_raster(image):
+            round_mask_offset = False
             slices = []
             for offset in offsets:
                 x_min, y_min, x_max, y_max = (int(v) for v in offset)
@@ -994,6 +1041,7 @@ class InferenceSlicer:
                 slices.append(np.ascontiguousarray(np.transpose(bands, (1, 2, 0))))
             resolution_wh = (image.width, image.height)
         else:
+            round_mask_offset = True
             slices = [_crop_slice(image=image, offset=offset) for offset in offsets]
             resolution_wh = get_image_resolution_wh(image)
 
@@ -1037,7 +1085,10 @@ class InferenceSlicer:
 
         return [
             move_detections(
-                detections=det, offset=offset[:2], resolution_wh=resolution_wh
+                detections=det,
+                offset=offset[:2],
+                resolution_wh=resolution_wh,
+                _round_mask_offset=round_mask_offset,
             )
             for det, offset in zip(detections_in_slices, offsets)
         ]

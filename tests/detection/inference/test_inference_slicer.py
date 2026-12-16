@@ -4,6 +4,7 @@ import threading
 import warnings
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -21,6 +22,7 @@ from supervision.detection.inference.inference_slicer import (
     move_detections,
 )
 from supervision.detection.overlap.iou import OverlapFilter
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.image.types import ImageType
 from supervision.utils.internal import SupervisionWarnings
 
@@ -338,33 +340,90 @@ class TestInferenceSlicerSizes:
             np.asarray(result.data[ORIENTED_BOX_COORDINATES])[:, 0], result.xyxy[:, :2]
         )
 
-    @pytest.mark.parametrize("compact_masks", [False, True])
+    def test_numpy_boolean_pairs_produce_one_pixel_steps(self) -> None:
+        """NumPy booleans in both pairs support stride subtraction."""
+        sizes: dict[str, Any] = {
+            "slice_wh": (np.bool_(True), 2),
+            "overlap_wh": (np.bool_(False), 0),
+        }
+        slicer = InferenceSlicer(
+            callback=lambda _: Detections(xyxy=np.array([[0, 0, 1, 1]])),
+            overlap_filter=OverlapFilter.KEEP_ALL,
+            **sizes,
+        )
+
+        result = slicer(np.zeros((2, 3, 3), dtype=np.uint8))
+
+        assert slicer.slice_wh[0] is True
+        assert slicer.overlap_wh[0] is False
+        np.testing.assert_array_equal(result.xyxy[:, 0], [0, 1, 2])
+
+    @pytest.mark.parametrize(
+        ("width", "windowed", "origin"),
+        [
+            pytest.param(4.5, False, 4, id="tie-to-even"),
+            pytest.param(4.6, False, 5, id="round-up"),
+            pytest.param(4.6, True, 4, id="truncate-window"),
+        ],
+    )
+    @pytest.mark.parametrize("batch_size", [1, 2])
+    @pytest.mark.parametrize(
+        ("return_compact", "compact_masks"),
+        [
+            pytest.param(False, False, id="dense"),
+            pytest.param(True, False, id="compact"),
+            pytest.param(False, True, id="compact-on-return"),
+        ],
+    )
     def test_fractional_offsets_place_masks_on_pixels(
-        self, compact_masks: bool
+        self,
+        width: Any,
+        windowed: bool,
+        origin: int,
+        batch_size: int,
+        return_compact: bool,
+        compact_masks: bool,
     ) -> None:
-        """Only mask indices use integer offsets when the tile starts between pixels."""
+        """Full-tile masks follow crop origins while box offsets stay fractional."""
         image = np.zeros((2, 9, 3), dtype=np.uint8)
-        slice_wh: Any = (4.5, 2)
+
+        def read(window: tuple[tuple[int, int], tuple[int, int]]) -> np.ndarray:
+            """Read the requested rows and columns in raster band order."""
+            rows, cols = window
+            bands: np.ndarray = image[slice(*rows), slice(*cols)].transpose(2, 0, 1)
+            return bands
+
+        raster = SimpleNamespace(width=9, height=2, crs=None, read=read)
 
         def callback(tile: np.ndarray) -> Detections:
-            """Mark the first pixel in each tile."""
-            mask = np.zeros((1, *tile.shape[:2]), dtype=bool)
-            mask[0, 0, 0] = True
-            return Detections(xyxy=np.array([[0, 0, 1, 1]]), mask=mask)
+            """Cover the entire crop with one mask."""
+            dense = np.ones((1, *tile.shape[:2]), dtype=bool)
+            boxes = np.array([[0, 0, tile.shape[1], tile.shape[0]]])
+            if return_compact:
+                mask = CompactMask.from_dense(dense, boxes, tile.shape[:2])
+                return Detections(xyxy=boxes, mask=mask)
+            return Detections(xyxy=boxes, mask=dense)
+
+        def batch_callback(tiles: list[np.ndarray]) -> list[Detections]:
+            """Return one mask per crop in batch order."""
+            return [callback(tile) for tile in tiles]
 
         slicer = InferenceSlicer(
-            callback=callback,
-            slice_wh=slice_wh,
+            callback=callback if batch_size == 1 else batch_callback,
+            batch_size=batch_size,
+            slice_wh=(width, 2),
             overlap_wh=0,
             overlap_filter=OverlapFilter.KEEP_ALL,
             compact_masks=compact_masks,
         )
         expected = np.zeros((2, 2, 9), dtype=bool)
-        expected[0, 0, 0] = expected[1, 0, 4] = True
+        expected[0, :, :origin] = True
+        expected[1, :, origin:] = True
 
-        result = slicer(image)
+        result = slicer(raster if windowed else image)
 
-        np.testing.assert_array_equal(result.xyxy[:, 0], [0, 4.5])
+        np.testing.assert_array_equal(result.xyxy[:, 0], [0, width])
+        assert isinstance(result.mask, CompactMask) == (return_compact or compact_masks)
         np.testing.assert_array_equal(np.asarray(result.mask), expected)
 
 
