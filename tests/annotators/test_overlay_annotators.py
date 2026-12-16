@@ -5,7 +5,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from subprocess import CompletedProcess
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -1796,6 +1796,10 @@ np.testing.assert_array_equal(result, np.full((2, 2, 1, 1), 60, dtype=np.uint8))
         assert result.getpixel((2, 2)) == 100
 
 
+class _CustomColor(Color):
+    """Represent a user-defined color with ordinary channel values."""
+
+
 class TestComparisonAnnotator:
     """Tests for ComparisonAnnotator class."""
 
@@ -1868,23 +1872,54 @@ class TestComparisonAnnotator:
         assert not eligible
 
     @pytest.mark.parametrize(
-        ("make_scene", "opacity", "expected_calls"),
+        ("make_scene", "opacity", "overlap", "expected_calls"),
         [
-            pytest.param(lambda: np.zeros((7, 9, 3), np.uint8), 0.5, 1, id="bgr"),
-            pytest.param(lambda: np.zeros((7, 9, 4), np.uint8), 0.5, 1, id="bgra"),
-            pytest.param(lambda: np.zeros((7, 9), np.uint8), 0.5, 0, id="gray"),
-            pytest.param(lambda: Image.new("La", (9, 7)), 0.5, 0, id="gray-coverage"),
             pytest.param(
-                lambda: np.ma.zeros((7, 9, 3), dtype=np.uint8), 0.5, 0, id="subclass"
+                lambda: np.zeros((7, 9, 3), np.uint8), 0.5, Color.BLUE, 1, id="bgr"
+            ),
+            pytest.param(
+                lambda: np.zeros((7, 9, 4), np.uint8), 0.5, Color.BLUE, 1, id="bgra"
+            ),
+            pytest.param(
+                lambda: np.zeros((7, 9), np.uint8), 0.5, Color.BLUE, 0, id="gray"
+            ),
+            pytest.param(
+                lambda: Image.new("La", (9, 7)), 0.5, Color.BLUE, 0, id="gray-coverage"
+            ),
+            pytest.param(
+                lambda: np.ma.zeros((7, 9, 3), dtype=np.uint8),
+                0.5,
+                Color.BLUE,
+                0,
+                id="subclass",
             ),
             pytest.param(
                 lambda: np.zeros((7, 9, 3), np.uint8),
                 np.float64(0.5),
+                Color.BLUE,
                 0,
                 id="numpy-opacity",
             ),
             pytest.param(
-                lambda: np.zeros((7, 9, 3), np.uint16), 0.5, 0, id="wide-channels"
+                lambda: np.zeros((7, 9, 3), np.uint16),
+                0.5,
+                Color.BLUE,
+                0,
+                id="wide-channels",
+            ),
+            pytest.param(
+                lambda: np.zeros((7, 9, 3), np.uint8),
+                0.5,
+                _CustomColor(10, 20, 30),
+                0,
+                id="color-subclass",
+            ),
+            pytest.param(
+                lambda: np.zeros((7, 9, 3), np.uint8),
+                0.5,
+                Color(cast(int, np.int64(10)), 20, 30),
+                0,
+                id="numpy-channel",
             ),
         ],
     )
@@ -1892,18 +1927,28 @@ class TestComparisonAnnotator:
         self,
         make_scene: Callable[[], npt.NDArray[Any] | Image.Image],
         opacity: float,
+        overlap: Color,
         expected_calls: int,
         comparison_blend: Mock,
     ) -> None:
         """Only the shared region changes for identical detections."""
         scene = make_scene()
         detections = Detections(xyxy=np.array([[1, 2, 4, 5]]))
-        annotator = ComparisonAnnotator(opacity=opacity)
+        annotator = ComparisonAnnotator(opacity=opacity, color_overlap=overlap)
+        reference = make_scene()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with patch.object(
+                annotators_core, "_can_blend_comparison", return_value=False
+            ):
+                expected_result = annotator.annotate(reference, detections, detections)
 
-        result = annotator.annotate(scene, detections, detections)
+            result = annotator.annotate(scene, detections, detections)
 
         assert comparison_blend.call_count == expected_calls
+        assert expected_result is reference
         assert result is scene
+        np.testing.assert_array_equal(np.asarray(result), np.asarray(reference))
         changed = np.any(np.asarray(scene).reshape(7, 9, -1) != 0, axis=2)
         expected = np.zeros((7, 9), dtype=bool)
         expected[2:6, 1:5] = True
