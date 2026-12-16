@@ -1,13 +1,17 @@
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
 
+from supervision import _cv2 as cv2
 from supervision.classification.core import Classifications
 from supervision.config import CLASS_NAME_DATA_FIELD, ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
+from supervision.detection.inference import adapters
 from supervision.key_points.core import KeyPoints
+from tests.helpers import peak_traced_bytes
 
 
 class _Tensor:
@@ -56,6 +60,72 @@ def _boxes(backend: str, count: int, tracked: bool = False) -> SimpleNamespace:
 
 class TestUltralyticsArrayResults:
     """Keep tensor and NumPy Results equivalent across the public adapters."""
+
+    @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="Native resize only")
+    @pytest.mark.parametrize(
+        ("shape", "factory"),
+        [
+            pytest.param((6, 9), np.asarray, id="resized"),
+            pytest.param((6, 9), np.float32, id="float32"),
+            pytest.param((6, 9), np.ma.asarray, id="subclass"),
+            pytest.param((2, 3), np.asarray, id="original"),
+        ],
+    )
+    def test_masks_keep_distinct_edges_at_both_resolutions(
+        self,
+        shape: tuple[int, int],
+        factory: Callable[[np.ndarray], np.ndarray],
+    ) -> None:
+        """Distinct edges survive resizing and stacking."""
+        data = np.zeros((2, 2, 3), dtype=np.uint8)
+        data[0, 0, 0] = data[1, 1, 2] = 1
+        original = data.copy()
+        results = SimpleNamespace(
+            orig_shape=shape, masks=SimpleNamespace(data=_Tensor(factory(data)))
+        )
+        expected = np.stack(
+            [cv2.resize(m.astype(np.float32), shape[::-1]) > 0.5 for m in original]
+        )
+
+        masks = adapters.extract_ultralytics_masks(results)
+
+        assert masks is not None
+        assert masks[:, 0, 0].tolist() == [True, False]
+        assert masks[:, -1, -1].tolist() == [False, True]
+        assert not np.shares_memory(masks, data)
+        np.testing.assert_array_equal(data, original)
+        np.testing.assert_array_equal(masks, expected)
+
+    @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="Native resize only")
+    def test_resized_masks_need_less_memory_than_stacking_planes(self) -> None:
+        """Letterboxed masks match full-plane thresholding with less peak memory."""
+        data = np.zeros((20, 40, 48), dtype=np.uint8)
+        data[:, :4] = 1
+        data[::2, 12:20, 6:23] = 1
+        data[1::2, 21:31, 27:40] = 1
+        results = SimpleNamespace(
+            orig_shape=(320, 480), masks=SimpleNamespace(data=data)
+        )
+
+        def whole_stack() -> np.ndarray:
+            """Resize the cropped float planes and stack their thresholded copies."""
+            planes = [
+                cv2.resize(m[4:36].astype(np.float32), (480, 320)) > 0.5 for m in data
+            ]
+            return np.asarray(planes, dtype=bool)
+
+        expected, baseline = peak_traced_bytes(whole_stack)
+
+        masks, peak = peak_traced_bytes(
+            lambda: adapters.extract_ultralytics_masks(results)
+        )
+
+        assert masks is not None
+        np.testing.assert_array_equal(masks, expected)
+        assert masks[0, 120, 100]
+        assert not masks[1, 120, 100]
+        # One stack plus a float plane is about 60% of two stacks for 20 masks.
+        assert peak < baseline * 3 // 4
 
     @pytest.mark.parametrize("backend", ["numpy", "tensor"])
     @pytest.mark.parametrize("portrait", [False, True])

@@ -72,6 +72,38 @@ def _valid_rle_payload(prediction: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def _can_stack_resized_masks(masks: npt.NDArray[Any], shape: tuple[int, int]) -> bool:
+    """Check whether every resized plane can fill one boolean output slice.
+
+    Args:
+        masks: Model mask data before letterbox cropping.
+        shape: Requested output dimensions.
+
+    Returns:
+        Whether the native resize produces uniform two-dimensional arrays.
+
+    Example:
+        ```pycon
+        >>> _can_stack_resized_masks(np.empty((1, 2, 3, 1)), (5, 7))
+        False
+
+        ```
+    """
+    # Only standard OpenCV planes use the shared output buffer.
+    return (
+        # Match image/conversion.py's backend check to retain NumPy resize behavior.
+        cv2._IS_CV2_AVAILABLE
+        # Subclasses and extra axes can change the result of slicing a mask.
+        and type(masks) is np.ndarray
+        and masks.ndim == 3
+        # A fixed size ensures that every plane follows the same resize path.
+        and type(shape) is tuple
+        and all(type(d) is int for d in shape)
+        # Other dtypes keep the original comparison and conversion errors.
+        and masks.dtype in (np.uint8, np.float32, np.float64)
+    )
+
+
 def extract_ultralytics_masks(yolov8_results: Any) -> npt.NDArray[np.bool_] | None:
     """Extract boolean masks from Ultralytics results, cropping letterbox padding.
 
@@ -112,6 +144,8 @@ def extract_ultralytics_masks(yolov8_results: Any) -> npt.NDArray[np.bool_] | No
 
     mask_maps = []
     masks = _to_numpy(yolov8_results.masks.data)
+    can_stack = _can_stack_resized_masks(masks, orig_shape)
+    output: npt.NDArray[np.bool_] | None = None
     for i in range(masks.shape[0]):
         mask = masks[i]
         mask = mask[top:bottom, left:right]
@@ -121,11 +155,21 @@ def extract_ultralytics_masks(yolov8_results: Any) -> npt.NDArray[np.bool_] | No
             # fractional pixels before the strict threshold.
             if mask.dtype == np.uint8:
                 mask = mask.astype(np.float32)
-            mask = cv2.resize(mask, (orig_shape[1], orig_shape[0])) > 0.5
+            mask = cv2.resize(mask, (orig_shape[1], orig_shape[0]))
+            # Allocate after the first successful resize to preserve OpenCV errors.
+            if i == 0 and can_stack:
+                output = np.empty((len(masks), *mask.shape), dtype=bool)
+            # Write directly into the final plane instead of stacking a second copy.
+            if output is not None:
+                np.greater(mask, 0.5, out=output[i])
+                continue
+            mask = mask > 0.5
         # At the original resolution, the existing binary mask needs no resize.
 
         mask_maps.append(mask)
 
+    if output is not None:
+        return output
     return cast(npt.NDArray[np.bool_], np.asarray(mask_maps, dtype=bool))
 
 
