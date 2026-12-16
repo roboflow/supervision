@@ -34,6 +34,8 @@ _BASE48_ARRAY_MAX_VALUE_CHARS = 12
 _RLE_BOX_DECODE_MIN_PIXELS = 1 << 15
 #: Pixels of direct expansion that locating one run costs.
 _RLE_BOX_DECODE_PIXELS_PER_RUN = 32
+#: Limit separate column fills so Python overhead stays bounded on fragmented masks.
+_RLE_MAX_SLICE_FILLS = 8
 #: Columns copied at a time when column-ordered pixels are written into a
 #: row-ordered mask, so the columns being read stay in the processor cache.
 _COLUMN_ORDER_COPY_COLUMNS = 64
@@ -1246,9 +1248,8 @@ def _rle_counts_to_image_mask(
 ) -> npt.NDArray[np.bool_]:
     """Decode full-image COCO F-order run lengths to a row-ordered boolean mask.
 
-    Expands only the columns that hold foreground, between its first and last row,
-    and writes them into an all-``False`` image, so the work follows the size of the
-    object, not of the image. Small images and fragmented masks, as bounded by
+    Fill whole columns between run endpoints together and expand only the
+    columns containing the endpoints. Small images and fragmented masks, as bounded by
     :data:`~supervision.detection.shapes.converters._RLE_BOX_DECODE_MIN_PIXELS` and
     :data:`~supervision.detection.shapes.converters._RLE_BOX_DECODE_PIXELS_PER_RUN`,
     are expanded run by run instead.
@@ -1276,7 +1277,7 @@ def _rle_counts_to_image_mask(
 
         ```
     """
-    from supervision.detection.shapes.compact_mask import _rle_to_column_intervals
+    from supervision.detection.shapes.compact_mask import _foreground_column_spans
 
     mask = np.zeros((height, width), dtype=np.bool_)
     runs_cost = _RLE_BOX_DECODE_PIXELS_PER_RUN * len(counts)
@@ -1284,10 +1285,41 @@ def _rle_counts_to_image_mask(
         _copy_column_ordered(mask, _rle_counts_to_mask(counts, height, width))
         return mask
 
-    intervals = _rle_to_column_intervals(counts, height, np.zeros(2, dtype=np.int32))
-    if len(intervals) == 0:
+    starts, stops, columns, spans = _foreground_column_spans(counts, height)
+    if len(starts) == 0:
         return mask
-    columns, row_starts, row_stops = intervals.T
+
+    # Each run covers every row strictly between its first and last columns.
+    wide = spans > 2
+    if wide.any():
+        left = columns[wide] + 1
+        right = columns[wide] + spans[wide] - 1
+        if len(left) <= _RLE_MAX_SLICE_FILLS:
+            # Skip the gaps between distant strips on every row.
+            for start, stop in zip(left, right, strict=True):
+                mask[:, start:stop] = True
+        else:
+            # Mark disjoint ranges in the first row and copy them down together.
+            row = mask[0].view(np.uint8)
+            row[left] = 1
+            row[right] = 1
+            middle = slice(left[0], right[-1] + 1)
+            np.bitwise_xor.accumulate(row[middle], out=row[middle])
+            np.copyto(mask[1:, middle], True, where=mask[0, middle])
+
+    # Only the two edge columns can be partial. Keep a single interval for
+    # runs wholly inside one column, preserving the original column order.
+    crosses = spans > 1
+    if crosses.any():
+        repeats = 1 + crosses
+        starts = np.repeat(starts, repeats)
+        stops = np.repeat(stops, repeats)
+        columns = np.repeat(columns, repeats)
+        last = np.cumsum(repeats)[crosses] - 1
+        columns[last] = (stops[last] - 1) // height
+    origins = columns * height
+    row_starts = np.maximum(starts - origins, 0)
+    row_stops = np.minimum(stops - origins, height)
     y_min, y_max = int(row_starts.min()), int(row_stops.max())
     box_h = y_max - y_min
 
@@ -1352,9 +1384,9 @@ def rle_to_mask(
             marked with `True`'s and the rest is filled with `False`'s.
 
     Raises:
-        ValueError: If uncompressed counts are non-finite or fractional, a count
-            is negative, or the total pixel count differs from the expected mask
-            size.
+        ValueError: If uncompressed counts are not a one-dimensional sequence of
+            finite whole numbers in the int32 range, a count is negative, or the
+            total pixel count differs from the expected mask size.
         OverflowError: If a count in a compressed string is outside the int32 range.
 
     Examples:
@@ -1380,21 +1412,32 @@ def rle_to_mask(
     if isinstance(rle, bytes):
         rle = rle.decode("utf-8")
     if isinstance(rle, str):
-        counts: npt.NDArray[np.int32] = _compressed_rle_to_counts(rle)
+        values = _compressed_rle_to_counts(rle)
     else:
-        _require_whole_rle_counts(rle)
-        counts = np.asarray(rle, dtype=np.int32)
+        values = np.asarray(rle)
+        if values.ndim != 1:
+            raise ValueError("COCO RLE counts must be one-dimensional.")
+        _require_whole_rle_counts(values)
+        # Object and text arrays need numeric comparisons. Keep native integer
+        # arrays in their original dtype so even unsigned counts cannot wrap.
+        if values.dtype.kind in "OSU":
+            try:
+                values = values.astype(np.int64)
+            except OverflowError as exc:
+                raise ValueError("COCO RLE counts exceed int32 range.") from exc
 
     width, height = resolution_wh
 
-    if width * height != np.sum(counts):
+    if values.size and values.min() < 0:
+        raise ValueError("COCO RLE counts must be non-negative.")
+    if values.size and int(values.max()) > _INT32_LIMITS.max:
+        raise ValueError("COCO RLE counts exceed int32 range.")
+    counts = values.astype(np.int32, copy=False)
+    if int(width) * int(height) != np.sum(counts, dtype=np.int64):
         raise ValueError(
             "the sum of the number of pixels in the RLE must be the same "
             "as the number of pixels in the expected mask"
         )
-    if counts.size and counts.min() < 0:
-        raise ValueError("COCO RLE counts must be non-negative.")
-
     return _rle_counts_to_image_mask(counts, height, width)
 
 
