@@ -644,15 +644,14 @@ def box_iou_batch_with_jaccard(
     if len(boxes_detection) == 0 or len(boxes_true) == 0:
         return np.empty((len(boxes_detection), len(boxes_true)), dtype=np.float64)
 
-    # Smallest number to avoid division by zero.
-    eps = np.spacing(1)
     gt = np.asarray(boxes_true, dtype=np.float64)
     dt = np.asarray(boxes_detection, dtype=np.float64)
     crowd = np.asarray(is_crowd, dtype=bool)
 
-    # Boxes are [x, y, w, h]. Build the far corners as `x2 = x + w` (rather than
-    # reusing `w`) so that the area/intersection arithmetic is bit-identical to
-    # the per-pair reference it replaces.
+    # Boxes are [x, y, w, h]. Use pycocotools' `bbIou` arithmetic, so an IoU that
+    # lands exactly on a COCO threshold matches as it does there: the
+    # intersection from the far corners `x + w`, each area from `w * h`, and no
+    # epsilon in the union.
     gt_x2, gt_y2 = gt[:, 0] + gt[:, 2], gt[:, 1] + gt[:, 3]
     dt_x2, dt_y2 = dt[:, 0] + dt[:, 2], dt[:, 1] + dt[:, 3]
 
@@ -665,21 +664,28 @@ def box_iou_batch_with_jaccard(
         inter_y2 - inter_y1, 0.0
     )
 
-    area_det = np.maximum(dt_x2 - dt[:, 0], 0.0) * np.maximum(dt_y2 - dt[:, 1], 0.0)
-    area_gt = np.maximum(gt_x2 - gt[:, 0], 0.0) * np.maximum(gt_y2 - gt[:, 1], 0.0)
+    area_det = np.maximum(dt[:, 2], 0.0) * np.maximum(dt[:, 3], 0.0)
+    area_gt = np.maximum(gt[:, 2], 0.0) * np.maximum(gt[:, 3], 0.0)
 
     # For a crowd ground truth a detection may match any subregion, so its union
     # collapses to the detection area; otherwise use the standard box union.
-    iou: npt.NDArray[np.float64] = np.empty((len(dt), len(gt)), dtype=np.float64)
+    iou: npt.NDArray[np.float64] = np.zeros((len(dt), len(gt)), dtype=np.float64)
     if not np.any(crowd):
-        area_norm = area_det[:, None] + area_gt[None, :] - area_inter + eps
+        area_norm = area_det[:, None] + area_gt[None, :] - area_inter
     else:
         area_norm = np.where(
             crowd[None, :],
-            area_det[:, None] + eps,
-            area_det[:, None] + area_gt[None, :] - area_inter + eps,
+            area_det[:, None],
+            area_det[:, None] + area_gt[None, :] - area_inter,
         )
-    np.divide(area_inter, area_norm, out=iou)
+    # Divide only where the boxes overlap, as pycocotools does: disjoint and
+    # zero-area boxes keep 0 without computing 0 / 0, and a NaN coordinate,
+    # which makes the intersection NaN, still gives NaN.
+    np.divide(area_inter, area_norm, out=iou, where=area_inter != 0)
+    # `x + w - x` can differ from `w` by a rounding step, so identical boxes can
+    # score just above 1.0. Clip as `oriented_box_iou_batch` does; no COCO
+    # threshold is above 0.95, so matches are unchanged.
+    np.clip(iou, 0.0, 1.0, out=iou)
     return iou
 
 
