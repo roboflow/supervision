@@ -215,7 +215,9 @@ Fusion follows the geometry the detections carry:
 - Detections with oriented boxes (`data["xyxyxyxy"]`) are fused as rotated boxes.
 - Pass `overlap_on="box"` to cluster by box overlap instead of mask overlap. Boxes remain rotated when oriented coordinates are present; otherwise `xyxy` is used. With masks, this option unions the members' masks instead of applying weighted pixel voting.
 
-Fusion does not support a `Detections` that carries both masks and oriented boxes and raises `ValueError`; drop one of the two first. `Detections.fuse` keeps only the fields that every nonempty input has, so if one model has no masks, the masks are dropped from the result. When every input is empty, the fields that all inputs have are kept on an empty result that copies the first input, and the rules for mixing masks or corner layouts do not apply.
+`with_fusion` raises `ValueError` if nonempty detections carry both masks and oriented boxes. `Detections.fuse` first keeps only fields present in every nonempty input, so it drops masks if any nonempty input lacks them. If both masks and oriented boxes survive this step, drop one of the two before fusing.
+
+When every input is empty, the result keeps only fields and `data` keys present in all inputs. A `metadata` key must also have equal values across all inputs. The result uses the first input's dtypes, mask type and shape, `data` containers and corner layout for the retained fields. Each `data` and `metadata` value is deep-copied when possible. A shallow copy shares nested objects if deep copying fails. If neither copy works, the result shares the original value.
 
 ## Frequently Asked Questions
 

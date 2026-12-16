@@ -1171,6 +1171,45 @@ class TestDetectionsComplement:
         assert mask[0, y_min, x_min]
         assert not mask[0, 10, 10]
 
+    @pytest.mark.parametrize("method", ["with_nmm", "with_nms", "with_fusion"])
+    @pytest.mark.parametrize(
+        "layout", [pytest.param((4, 2), id="corners"), pytest.param((8,), id="flat")]
+    )
+    def test_complement_after_oriented_fusion(
+        self, method: str, layout: tuple[int, ...]
+    ) -> None:
+        """The complement excludes the off-centre diamond in either corner layout."""
+        diamond = np.array([[4, 0], [6, 2], [4, 4], [2, 2]], dtype=float) + 0.5
+        detections = _make_obb_detections(
+            quads=[diamond, diamond], scores=[0.9, 0.8], class_ids=[0, 0]
+        )
+        corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+        detections.data[ORIENTED_BOX_COORDINATES] = corners.reshape(2, *layout)
+        fused = getattr(detections, method)()
+        y, x = np.indices((7, 7))
+
+        outside = fused.complement(resolution_wh=(7, 7))
+
+        np.testing.assert_array_equal(outside.mask, (abs(x - 4) + abs(y - 2) > 2)[None])
+        assert fused.data[ORIENTED_BOX_COORDINATES].shape == (1, *layout)
+
+    @pytest.mark.skipif(
+        np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+        reason="longdouble has no extra precision beyond float64",
+    )
+    def test_truncates_flat_corners_before_narrowing(self) -> None:
+        """An edge just below column two leaves that column in the complement."""
+        right = np.nextafter(np.longdouble(2), np.longdouble(0))
+        corners = np.array([[0, 0, right, 0, right, 1, 0, 1]])
+        detections = Detections(
+            xyxy=np.array([[0, 0, right, 1]], dtype=float),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        outside = detections.complement(resolution_wh=(3, 2))
+
+        np.testing.assert_array_equal(outside.mask, [[[False, False, True]] * 2])
+
     def test_returns_one_frame_sized_row_with_class_zero(self) -> None:
         """Per-detection values are dropped; the row spans the frame as class 0."""
         detections = Detections(
@@ -1977,16 +2016,25 @@ class TestDetectionsFromKeyPoints:
         for key, value in expected.items():
             np.testing.assert_array_equal(result.data[key], value)
 
-    def test_stored_box_is_used_once(self) -> None:
-        """`data["xyxy"]` becomes the box and is not kept in `data`."""
+    @pytest.mark.parametrize(
+        "dtype",
+        [
+            pytest.param(np.float32, id="float32"),
+            pytest.param(np.float64, id="float64"),
+            pytest.param(np.int32, id="integer"),
+        ],
+    )
+    def test_stored_box_is_used_once(self, dtype: type[np.number]) -> None:
+        """Stored boxes retain their dtype and are removed from `data`."""
         key_points = sv.KeyPoints(
             xy=np.ones((1, 2, 2), np.float32),
-            data={"xyxy": np.array([[1, 2, 3, 4]], np.float32)},
+            data={"xyxy": np.array([[1, 2, 3, 4]], dtype=dtype)},
         )
 
         result = sv.Detections.from_key_points(key_points)
 
         np.testing.assert_array_equal(result.xyxy, [[1, 2, 3, 4]])
+        assert result.xyxy.dtype == dtype
         assert "xyxy" not in result.data
 
     def test_skeleton_without_joints_keeps_its_row(self) -> None:
