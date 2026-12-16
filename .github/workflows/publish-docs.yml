@@ -125,6 +125,27 @@ jobs:
             echo "is_latest_release=$is_latest_release"
           } >> "$GITHUB_OUTPUT"
 
+      # A release or post-release overwrites its own version tree, and later versions may
+      # hold loaders that read notebook pages from it. Make those real pages again first;
+      # the dedupe step below replaces the ones that still match.
+      - name: ♻️ Restore pages that load from this release
+        if: github.event_name == 'release' && github.event.action == 'published' && steps.release_metadata.outputs.is_rc != 'true'
+        env:
+          MIKE_DOCS_VERSION: ${{ steps.release_metadata.outputs.release_tag }}
+        run: |
+          if [[ ! -f .github/scripts/dedupe_docs_pages.py ]]; then
+            echo "no dedupe script in this commit"
+            exit 0
+          fi
+          cp .github/scripts/dedupe_docs_pages.py /tmp/dedupe_docs_pages.py
+          git checkout gh-pages
+          python /tmp/dedupe_docs_pages.py . --restore "$MIKE_DOCS_VERSION"
+          git add -u
+          git add -- [0-9]*
+          git diff --cached --quiet || git commit -m "chore(docs): restore pages before redeploy"
+          git push origin gh-pages
+          git checkout "$GITHUB_SHA"
+
       - name: 🚀 Deploy Release Docs
         if: github.event_name == 'release' && github.event.action == 'published' && steps.release_metadata.outputs.is_rc != 'true'
         env:
@@ -222,8 +243,9 @@ jobs:
 
       # Every release adds a full copy of the site and GitHub Pages rejects large ones,
       # so keep each notebook page only in the versions where it changed. A run that finds
-      # nothing new changes nothing. `git add -u` matters: this checkout still holds
-      # untracked files from the source tree, and gh-pages ignores none of them.
+      # nothing new changes nothing. Stage with care: this checkout still holds untracked
+      # files from the source tree and gh-pages ignores none of them, so take tracked
+      # changes plus new files in version directories only.
       - name: 🗜️ Deduplicate unchanged notebook pages
         if: >
           (github.event_name == 'push' && github.ref == 'refs/heads/develop') ||
@@ -241,6 +263,7 @@ jobs:
           git checkout gh-pages
           python /tmp/dedupe_docs_pages.py . --report "$GITHUB_STEP_SUMMARY"
           git add -u
+          git add -- [0-9]*
           git diff --cached --quiet || git commit -m "chore(docs): deduplicate unchanged notebooks"
           git push origin gh-pages
 
@@ -270,10 +293,10 @@ jobs:
               ]
             }' || true
 
-      # Last, so a full budget turns the run red without blocking the publish. It
-      # measures an export of the commit: this checkout also holds `.venv` and other
-      # source-tree leftovers that Pages never serves.
-      - name: 📏 Check the docs site size
+      # Last, so a full budget or a loader whose source changed turns the run red without
+      # blocking the publish. It reads an export of the commit: this checkout also holds
+      # `.venv` and other source-tree leftovers that Pages never serves.
+      - name: 📏 Check the docs site
         run: |
           if [[ ! -f /tmp/dedupe_docs_pages.py ]]; then
             echo "the dedupe step did not run"

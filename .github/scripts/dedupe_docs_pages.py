@@ -12,18 +12,21 @@ Scope:
     real copy. Copied ``.ipynb`` files are deleted everywhere, because no page links
     to them.
 
-    "Unchanged" compares the ``<article>`` element, the bytes of the local files it
+    "Unchanged" compares the ``<article>`` element byte for byte, the local files it
     embeds, and the header, tab and footer links. The theme hides the left menu on
-    notebook pages, so that is not compared.
-    Each loader records a hash of the source article; a source that no longer matches
-    makes the run exit nonzero.
+    notebook pages, so that is not compared. The loaded page resolves its relative
+    URLs in the requested version, so a file that version lacks is copied into it.
+    A loader records a hash of what was compared. It is only as good as its source, so
+    restore loaders before rewriting a source version, and deduplicate again after.
 Usage:
     ``python .github/scripts/dedupe_docs_pages.py <gh-pages checkout root>``. Add
     ``--dry-run`` to report without writing, ``--report PATH`` to append the
-    replaced-with table, or ``--check-size-mb N`` to only measure the compressed site
-    size and fail when it exceeds ``N``. Safe to re-run.
+    replaced-with table, ``--restore VERSION`` (or ``all``) to turn the loaders of
+    that source back into real pages, or ``--check-size-mb N`` to only verify: it
+    fails when the compressed site exceeds ``N`` or a loader's source has changed.
+    Safe to re-run.
 Used by:
-    ``.github/workflows/publish-docs.yml``.
+    ``.github/workflows/publish-docs.yml`` and ``.github/workflows/docs-backfill.yml``.
 """
 
 from __future__ import annotations
@@ -33,30 +36,38 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import zlib
 from collections import Counter
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from string import Template
+from urllib.parse import unquote
 
 from packaging.version import InvalidVersion, Version
 
-_ARTICLE_RE = re.compile(r"<article\b.*?</article>", re.DOTALL)
-_EMBED_RE = re.compile(r'\bsrc="([^"]+)"')
+# Up to the last closing tag: a notebook output can hold an article of its own.
+_ARTICLE_RE = re.compile(r"<article\b.*</article>", re.DOTALL)
 _NAVIGATION_RE = re.compile(
     r'<header\b.*?</header>|<nav class="?md-tabs\b.*?</nav>|<footer\b.*?</footer>',
     re.DOTALL,
 )
 _LINK_RE = re.compile(r'<a\b[^>]*?\bhref="?([^" >]*)[^>]*>(.*?)</a>', re.DOTALL)
 _TAG_RE = re.compile(r"<[^>]+>")
-# Everything a page loads by relative path, including Material's search worker, which
-# is named in its inline JSON config rather than in an attribute.
-_REFERENCE_RE = re.compile(r'(?:\b(?:src|href)=|"search":\s*)"([^"]+)"')
-_MARKER_RE = re.compile(r"<!-- sv:docs-dedupe source=(\S+) digest=(\w+) -->")
+# Material's search worker is named in inline JSON config rather than in an attribute.
+_SEARCH_WORKER_RE = re.compile(r'"search":\s*"([^"]+)"')
+_OUTDATED_RE = re.compile(
+    r'<aside class="md-banner md-banner--warning">.*?</aside>', re.DOTALL
+)
+# The number after the tool name is the format of the hashed content.
+_MARKER_RE = re.compile(r"<!-- sv:docs-dedupe:1 source=(\S+) digest=(\w+) -->")
+_EMBED_ATTRIBUTES = ("src", "srcset", "poster", "data")
+_LOAD_ATTRIBUTES = (*_EMBED_ATTRIBUTES, "href")
 
 _LOADER = Template("""<!DOCTYPE html>
-<!-- sv:docs-dedupe source=$source digest=$digest -->
+<!-- sv:docs-dedupe:1 source=$source digest=$digest -->
 <html>
 <head>
 <meta charset="utf-8">
@@ -65,25 +76,24 @@ _LOADER = Template("""<!DOCTYPE html>
 <script>
 (function () {
   var source = new URL($href, window.location.href);
-  var rewrites = $rewrites;
   var isCurrent = $current;
+  function render(html) {
+    document.open();
+    document.write(html);
+    document.close();
+  }
   fetch(source)
     .then(function (response) {
       if (!response.ok) { throw new Error(response.status); }
       return response.text();
     })
     .then(function (html) {
-      rewrites.forEach(function (pair) {
-        html = html.split('"' + pair[0] + '"').join('"' + pair[1] + '"');
-      });
       if (isCurrent) {
         html = html.replace(
           /<aside class="md-banner md-banner--warning">[\\s\\S]*?<\\/aside>/, "");
       }
       var hash = window.location.hash;
-      document.open();
-      document.write(html);
-      document.close();
+      render(html);
       if (hash) {
         window.addEventListener("load", function () {
           var target = document.getElementById(decodeURIComponent(hash.slice(1)));
@@ -91,26 +101,44 @@ _LOADER = Template("""<!DOCTYPE html>
         });
       }
     })
-    .catch(function () {
-      window.location.replace(
-        source.href + window.location.search + window.location.hash);
-    });
+    .catch(function () { render($fallback); });
 })();
 </script>
-<noscript><meta http-equiv="refresh" content="0; url=$link"></noscript>
 </head>
 <body>
-<noscript><a href="$link">$link</a></noscript>
+<noscript>$message</noscript>
 </body>
 </html>
 """)
 
 
+class _References(HTMLParser):
+    """Collect the values of chosen attributes from every tag of a page."""
+
+    def __init__(self, attributes: tuple[str, ...]) -> None:
+        """Remember which attributes name a file."""
+        super().__init__()
+        self.found: list[str] = []
+        self._attributes = attributes
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Keep each wanted value, one per candidate of a ``srcset``."""
+        for name, value in attrs:
+            if name not in self._attributes or not value:
+                continue
+            if name == "srcset":
+                parts = [candidate.split() for candidate in value.split(",")]
+                self.found += [part[0] for part in parts if part]
+            else:
+                self.found.append(value)
+
+
 @dataclass
 class Report:
-    """What one run replaced, removed, or could not vouch for."""
+    """What one run replaced, restored, removed, or could not vouch for."""
 
     replaced: list[tuple[str, str]] = field(default_factory=list)
+    restored: list[str] = field(default_factory=list)
     notebooks: Counter[str] = field(default_factory=Counter)
     stale: list[str] = field(default_factory=list)
 
@@ -151,14 +179,22 @@ def version_dirs(root: Path) -> list[Path]:
     return [directory for _, directory in sorted(found)]
 
 
+def _references(html: str, attributes: tuple[str, ...]) -> list[str]:
+    """List what the tags of `html` name in `attributes`."""
+    parser = _References(attributes)
+    parser.feed(html)
+    parser.close()
+    return parser.found
+
+
 def _local_target(reference: str, page: Path, version_dir: Path) -> Path | None:
     """Return the file inside `version_dir` that a relative `reference` loads."""
     path = reference.split("#")[0].split("?")[0]
     # Absolute, scheme-qualified, and anchor-only references load nothing local.
     if not path or ":" in path or path.startswith("/"):
         return None
-    target = Path(os.path.normpath(page.parent / path))
-    if version_dir not in target.parents or target.suffix == ".html":
+    target = Path(os.path.normpath(page.parent / unquote(path)))
+    if version_dir not in target.parents:
         return None
     return target if target.is_file() else None
 
@@ -174,54 +210,66 @@ def _navigation(html: str) -> str:
     return "\n".join(entries)
 
 
-def _article_digest(page: Path) -> str:
-    """Hash the article alone, so a loader stays valid if the comparison changes.
-
-    Returns an empty string for a missing page or article, which matches no marker.
-    """
-    if not page.is_file():
-        return ""
-    article = _ARTICLE_RE.search(page.read_text(encoding="utf-8"))
-    if article is None:
-        return ""
-    return hashlib.sha256(article.group(0).encode()).hexdigest()[:16]
-
-
 def page_key(page: Path, version_dir: Path) -> str | None:
-    """Fingerprint what a reader sees of a page, or return None without an article."""
+    """Hash what a reader sees of a page, or return None without an article."""
+    if not page.is_file():
+        return None
     html = page.read_text(encoding="utf-8")
     article = _ARTICLE_RE.search(html)
     if article is None:
         return None
     content = article.group(0)
-    key = hashlib.sha256(" ".join(content.split()).encode())
-    key.update(_navigation(html).encode())
+    digest = hashlib.sha256(content.encode())
+    digest.update(_navigation(html).encode())
     # The same markup can embed a different picture under the same name.
-    for reference in _EMBED_RE.findall(content):
+    for reference in _references(content, _EMBED_ATTRIBUTES):
         target = _local_target(reference, page, version_dir)
         if target is not None:
-            key.update(target.read_bytes())
-    return key.hexdigest()
+            data = target.read_bytes()
+            digest.update(f"\0{reference}\0{len(data)}\0".encode() + data)
+    return digest.hexdigest()[:16]
 
 
-def _asset_rewrites(
-    source_page: Path, source_dir: Path, page: Path, version_dir: Path
-) -> list[tuple[str, str]]:
-    """List references the loaded page must redirect into the source version.
+def _marker(page: Path) -> tuple[str, str] | None:
+    """Return the source version and hash of a loader, or None for a real page."""
+    if not page.is_file():
+        return None
+    marker = _MARKER_RE.search(page.read_text(encoding="utf-8"))
+    return (marker.group(1), marker.group(2)) if marker else None
 
-    The loaded HTML resolves relative URLs against the requested version. A file that
-    version lacks, or holds with other bytes, has to come from the source version.
+
+def _origin(root: Path, relative: Path, name: str) -> Path:
+    """Follow loaders from version `name` to the version holding the page itself.
+
+    A source turns into a loader when an older release with the same page shows up.
     """
-    rewrites: dict[str, str] = {}
-    for reference in _REFERENCE_RE.findall(source_page.read_text(encoding="utf-8")):
+    seen: set[str] = set()
+    while name not in seen:
+        seen.add(name)
+        marker = _marker(root / name / relative)
+        if marker is None:
+            break
+        name = marker[0]
+    return root / name
+
+
+def _copy_missing_files(source_page: Path, source_dir: Path, version_dir: Path) -> None:
+    """Give `version_dir` every file the source page loads that it lacks.
+
+    Theme bundles are named by content, so another release may not have them. A file the
+    version already has stays its own.
+    """
+    html = source_page.read_text(encoding="utf-8")
+    references = _references(html, _LOAD_ATTRIBUTES) + _SEARCH_WORKER_RE.findall(html)
+    for reference in references:
         target = _local_target(reference, source_page, source_dir)
-        if target is None:
+        # Links to other pages are not files the page loads.
+        if target is None or target.suffix == ".html":
             continue
         twin = version_dir / target.relative_to(source_dir)
-        if twin.is_file() and twin.read_bytes() == target.read_bytes():
-            continue
-        rewrites[reference] = Path(os.path.relpath(target, page.parent)).as_posix()
-    return sorted(rewrites.items())
+        if not twin.exists():
+            twin.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(target, twin)
 
 
 def _script_literal(value: object) -> str:
@@ -242,16 +290,23 @@ def render_loader(
     link = Path(os.path.relpath(source_page, page.parent)).as_posix()
     if source_page.name == "index.html":
         link = link.removesuffix("index.html")
+    message = (
+        f'<p>Read this page in version <a href="{link}">{source_dir.name}</a>, '
+        "where its content last changed.</p>"
+    )
     return _LOADER.substitute(
         source=source_dir.name,
         digest=digest,
         href=_script_literal(link),
-        link=link,
-        rewrites=_script_literal(
-            _asset_rewrites(source_page, source_dir, page, version_dir)
-        ),
         current=_script_literal(is_current),
+        fallback=_script_literal(f'<!DOCTYPE html><meta charset="utf-8">{message}'),
+        message=message,
     )
+
+
+def _notebook_pages(version_dir: Path) -> list[Path]:
+    """Return the rendered notebook pages of one version."""
+    return sorted(version_dir.glob("notebooks/**/*.html"))
 
 
 def dedupe(root: Path, *, dry_run: bool = False) -> Report:
@@ -266,46 +321,44 @@ def dedupe(root: Path, *, dry_run: bool = False) -> Report:
     """
     report = Report()
     directories = version_dirs(root)
-    # Page path inside a version -> (version that last changed it, its key).
-    latest_change: dict[Path, tuple[Path, str | None]] = {}
+    # Page path inside a version -> (version that holds the latest change, its hash).
+    latest_change: dict[Path, tuple[Path, str]] = {}
     for version_dir in directories:
         is_current = version_dir == directories[-1]
-        for page in sorted(version_dir.glob("notebooks/**/*.html")):
+        for page in _notebook_pages(version_dir):
             relative = page.relative_to(version_dir)
-            original = page.read_text(encoding="utf-8")
-            marker = _MARKER_RE.search(original)
-            previous = latest_change.get(relative)
+            marker = _marker(page)
             if marker:
-                source_dir = root / marker.group(1)
-                digest = marker.group(2)
-                # A redeployed source version no longer holds what this page showed.
-                if _article_digest(source_dir / relative) != digest:
+                origin_dir, key = _origin(root, relative, marker[0]), marker[1]
+                # Another page sits where the replaced content was.
+                if page_key(origin_dir / relative, origin_dir) != key:
                     report.stale.append(page.relative_to(root).as_posix())
                     continue
-                if previous is None or previous[0] != source_dir:
-                    previous = (source_dir, page_key(source_dir / relative, source_dir))
             else:
-                key = page_key(page, version_dir)
-                if key is None:
+                origin_dir, own_key = version_dir, page_key(page, version_dir)
+                if own_key is None:
                     continue
-                if previous is None or previous[1] != key:
-                    latest_change[relative] = (version_dir, key)
+                key = own_key
+            previous = latest_change.get(relative)
+            if previous is None or previous[1] != key:
+                latest_change[relative] = (origin_dir, key)
+                if not marker:
                     continue
-                source_dir = previous[0]
-                digest = _article_digest(source_dir / relative)
+            source_dir = latest_change[relative][0]
+            if not marker:
                 report.replaced.append(
                     (
                         page.relative_to(root).as_posix(),
                         (source_dir / relative).relative_to(root).as_posix(),
                     )
                 )
-            latest_change[relative] = previous
             # Existing loaders are rendered again: the newest release stops being
             # current when the next one ships, which changes its banner handling.
             loader = render_loader(
-                page, version_dir, source_dir, digest, is_current=is_current
+                page, version_dir, source_dir, key, is_current=is_current
             )
-            if loader != original and not dry_run:
+            if not dry_run:
+                _copy_missing_files(source_dir / relative, source_dir, version_dir)
                 page.write_text(loader, encoding="utf-8")
 
     # Only published trees: a CI checkout also holds untracked source leftovers.
@@ -314,6 +367,42 @@ def dedupe(root: Path, *, dry_run: bool = False) -> Report:
             report.notebooks[directory.name] += 1
             if not dry_run:
                 notebook.unlink()
+    return report
+
+
+def restore(root: Path, source: str, *, dry_run: bool = False) -> Report:
+    """Turn loaders back into real pages before their source gets rewritten.
+
+    Args:
+        root: The ``gh-pages`` checkout.
+        source: Restore the loaders of this version, or ``"all"``.
+        dry_run: Report what would change without writing anything.
+
+    Returns:
+        The pages restored, and loaders that no longer match and were left alone.
+    """
+    report = Report()
+    directories = version_dirs(root)
+    for version_dir in directories:
+        is_current = version_dir == directories[-1]
+        for page in _notebook_pages(version_dir):
+            marker = _marker(page)
+            if marker is None or source not in ("all", marker[0]):
+                continue
+            relative = page.relative_to(version_dir)
+            source_dir = _origin(root, relative, marker[0])
+            if page_key(source_dir / relative, source_dir) != marker[1]:
+                report.stale.append(page.relative_to(root).as_posix())
+                continue
+            report.restored.append(page.relative_to(root).as_posix())
+            if dry_run:
+                continue
+            html = (source_dir / relative).read_text(encoding="utf-8")
+            # An older tree calls itself outdated, which the newest release is not.
+            if is_current:
+                html = _OUTDATED_RE.sub("", html, count=1)
+            _copy_missing_files(source_dir / relative, source_dir, version_dir)
+            page.write_text(html, encoding="utf-8")
     return report
 
 
@@ -327,31 +416,48 @@ def compressed_size_mb(root: Path) -> float:
     return total / 1e6
 
 
+def _check(root: Path, max_size_mb: float) -> int:
+    """Fail on a loader with a changed source, or on a site over its size budget."""
+    stale = dedupe(root, dry_run=True).stale
+    for page in stale:
+        print(
+            f"::error::{page} shows other content than its version had. "
+            "Restore it from the gh-pages history."
+        )
+    size = compressed_size_mb(root)
+    print(f"compressed site size {size:.0f} MB, budget {max_size_mb:.0f} MB")
+    return 1 if stale or size > max_size_mb else 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Run the dedupe, or the size check, from the command line."""
+    """Run the dedupe, the restore, or the check, from the command line."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("root", type=Path)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--restore", metavar="VERSION")
     parser.add_argument("--check-size-mb", type=float)
     args = parser.parse_args(argv)
+    root = args.root.resolve()
 
     if args.check_size_mb is not None:
-        size = compressed_size_mb(args.root)
-        print(f"compressed site size {size:.0f} MB, budget {args.check_size_mb:.0f} MB")
-        return 1 if size > args.check_size_mb else 0
+        return _check(root, args.check_size_mb)
 
-    report = dedupe(args.root.resolve(), dry_run=args.dry_run)
-    if args.report:
-        with args.report.open("a", encoding="utf-8") as stream:
-            stream.write(report.markdown(dry_run=args.dry_run))
-    print(
-        f"replaced {len(report.replaced)} page(s), removed "
-        f"{sum(report.notebooks.values())} notebook copies, "
-        f"{len(report.stale)} stale loader(s)"
-    )
-    # A stale loader shows other content than its version had, so stop the publish.
-    return 1 if report.stale else 0
+    if args.restore:
+        report = restore(root, args.restore, dry_run=args.dry_run)
+        summary = f"restored {len(report.restored)} page(s)"
+    else:
+        report = dedupe(root, dry_run=args.dry_run)
+        if args.report:
+            with args.report.open("a", encoding="utf-8") as stream:
+                stream.write(report.markdown(dry_run=args.dry_run))
+        summary = (
+            f"replaced {len(report.replaced)} page(s), removed "
+            f"{sum(report.notebooks.values())} notebook copies"
+        )
+    # A stale loader must not hold back the publish; the size check turns the run red.
+    print(f"{summary}, {len(report.stale)} stale loader(s)")
+    return 0
 
 
 if __name__ == "__main__":
