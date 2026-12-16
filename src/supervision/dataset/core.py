@@ -254,6 +254,17 @@ class BaseDataset(ABC):
         pass
 
 
+def _yolo_source_path(data_yaml_path: str) -> str:
+    """Anchor the YAML path at load time so export can detect retargeted links."""
+    path = Path(data_yaml_path)
+    if path.is_absolute():
+        return str(path)
+    # Windows tracks a working directory per drive. Expand only the drive so
+    # that '..' after a symlink still follows the supplied path on POSIX.
+    base = os.path.abspath(path.drive) if path.drive else os.getcwd()
+    return str(Path(base) / path)
+
+
 def _yolo_source_mapping(
     data_before: dict[str, Any],
     data_after: dict[str, Any],
@@ -1134,8 +1145,7 @@ class DetectionDataset(BaseDataset):
             classes,
             data_yaml_path,
         )
-        # Recheck the supplied YAML path even if a symlink is retargeted after load.
-        dataset._yolo_source_paths = (str(Path(data_yaml_path).absolute()),)
+        dataset._yolo_source_paths = (_yolo_source_path(data_yaml_path),)
         return dataset
 
     def as_yolo(
@@ -2250,8 +2260,7 @@ class KeyPointsDataset(BaseDataset):
             classes,
             data_yaml_path,
         )
-        # Recheck the supplied YAML path even if a symlink is retargeted after load.
-        dataset._yolo_source_paths = (str(Path(data_yaml_path).absolute()),)
+        dataset._yolo_source_paths = (_yolo_source_path(data_yaml_path),)
         return dataset
 
     def as_yolo(

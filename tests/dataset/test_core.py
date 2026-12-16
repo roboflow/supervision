@@ -487,9 +487,13 @@ class TestMergeYoloSourceMapping:
 
     @pytest.mark.parametrize("changed_source", [0, 1])
     def test_changed_source_blocks_partial_export(
-        self, tmp_path: Path, with_key_points: bool, changed_source: int
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        with_key_points: bool,
+        changed_source: int,
     ) -> None:
-        """A changed contributing YAML blocks annotation-only export."""
+        """A changed source blocks export even after a working directory change."""
         first = _write_one_image_yolo_dataset(
             tmp_path / "first", "  1: cat\n  2: dog\n", 2, with_key_points
         )
@@ -497,8 +501,15 @@ class TestMergeYoloSourceMapping:
             tmp_path / "second", "  1: cat\n  2: dog\n", 2, with_key_points
         )
         sources = [first, second]
+        images, labels, yaml_path = sources[changed_source]
+        source = Path(yaml_path)
+        monkeypatch.chdir(source.parent)
+        # Exercise C:data.yaml on Windows drives and data.yaml elsewhere.
+        drive = source.drive if source.drive.endswith(":") else ""
+        sources[changed_source] = (images, labels, drive + source.name)
         merged = _merge_from_yolo(sources, with_key_points)
-        Path(sources[changed_source][2]).write_text("names:\n  1: cat\n  2: bird\n")
+        monkeypatch.chdir(tmp_path)
+        source.write_text("names:\n  1: cat\n  2: bird\n")
 
         with pytest.raises(ValueError, match="mapping changed"):
             merged.as_yolo(annotations_directory_path=str(tmp_path / "out"))
@@ -1966,6 +1977,9 @@ class TestClassificationDatasetExportCollisions:
             pytest.param("image.png", "IMAGE.png", id="case"),
             pytest.param("café.png", "cafe\u0301.png", id="unicode"),
             pytest.param("CAFÉ.png", "cafe\u0301.png", id="case-and-unicode"),
+            pytest.param(
+                "\u0391\u0345\u0301.png", "\u03b1\u0301\u0345.png", id="mark-order"
+            ),
         ],
     )
     @pytest.mark.parametrize("with_confidence", [False, True])
