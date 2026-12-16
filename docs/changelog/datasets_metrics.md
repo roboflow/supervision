@@ -1,11 +1,21 @@
 ---
 description: Release notes for datasets and metrics in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-14
+date_modified: 2026-12-16
 ---
 
 # Changelog: Datasets and metrics
 
 Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+
+### 0.34.0
+
+- **Changed**: Type annotations in `supervision.metrics.detection` are wider, with no change in runtime behavior. `detections_to_tensor` is annotated to return `npt.NDArray[np.floating[Any]]` instead of `npt.NDArray[np.float32]`, and its docstring now says that `with_confidence=True` keeps a wider confidence dtype such as `float64`. `ConfusionMatrix.from_tensors` accepts any `Sequence` of floating-point arrays for `predictions` and `targets` instead of only a `list` of `float32` arrays, and `ConfusionMatrix.evaluate_detection_batch` accepts floating-point arrays of any precision. If your type-checked code assigns the result of `detections_to_tensor` to a `float32` annotation, widen that annotation or convert the result with `.astype(np.float32)`. ([#3204](https://github.com/roboflow/supervision/pull/3204))
+- **Fixed**: `sv.ConfusionMatrix` preserves confidence scores wider than `float32`, such as `float64`, when filtering masks and preparing validation images, and `from_tensors` compares scores with `conf_threshold` at `float32` precision or higher. Before, a score just below the threshold could round up and be kept: a `float16` score of `0.5` passed a threshold of `0.5001`. ([#3320](https://github.com/roboflow/supervision/pull/3320), [#3341](https://github.com/roboflow/supervision/pull/3341))
+- **Fixed**: `supervision.metrics.MeanAverageRecall` preserves `float64` confidence differences when ranking predictions, so distinct scores no longer tie at the detection limit due to `float32` rounding. ([#3314](https://github.com/roboflow/supervision/pull/3314))
+- **Fixed**: `sv.DetectionDataset.as_pascal_voc` and `sv.DetectionDataset.as_createml` reject non-empty detections missing `class_id` before copying images or writing annotations. Pascal VOC checks the annotation path before creating the image directory, even for string subclasses. Image-only exports still work without class IDs. ([#3313](https://github.com/roboflow/supervision/pull/3313))
+- **Fixed**: Merging YOLO detection or pose datasets with the same mapping from consecutive IDs to unique class names preserves class assignments when exporting only labels or only `data.yaml`. If a merge reordered those IDs and an existing source YAML has a changed class mapping or cannot be read, partial export raises `ValueError`. Annotation-only and YAML-only `sv.DetectionDataset.as_yolo` and `sv.KeyPointsDataset.as_yolo` exports that remap source class IDs recheck the `data.yaml` paths supplied to `from_yolo`, so retargeting a symlink to a different class mapping after loading raises `ValueError`. Export labels and YAML together to normalize IDs. ([#3312](https://github.com/roboflow/supervision/pull/3312), [#3322](https://github.com/roboflow/supervision/pull/3322), [#3338](https://github.com/roboflow/supervision/pull/3338))
+- **Fixed**: Dataset exports check for file name collisions after Unicode normalization and case folding. In `sv.ClassificationDataset.as_folder_structure`, equivalent image names collide only when they map to the same destination, so they remain valid in different class directories. ([#3338](https://github.com/roboflow/supervision/pull/3338))
+- **Fixed**: `sv.DetectionDataset.from_labelme` loads rectangle annotations as boxes when the image dimensions are null and masks are not needed. ([#3331](https://github.com/roboflow/supervision/pull/3331))
 
 ### 0.33.4
 
