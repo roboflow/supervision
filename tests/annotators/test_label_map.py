@@ -116,11 +116,18 @@ class TestLabelMapAnnotator:
         assert scene.any()
 
     @pytest.mark.parametrize("opacity", [0.5, 1.0])
+    @pytest.mark.parametrize(
+        ("visible", "hidden"),
+        [
+            pytest.param(0, 0, id="same-id"),
+            pytest.param(1, 99, id="hidden-id-outside-lookup"),
+        ],
+    )
     def test_leaves_pixels_of_masked_label_entries_unpainted(
-        self, opacity: float
+        self, opacity: float, visible: int, hidden: int
     ) -> None:
-        """Only the visible copy of the same nonnegative label is painted."""
-        label_map = np.ma.array([[0, 0]], mask=[[False, True]])
+        """Only visible labels are painted, regardless of the hidden id."""
+        label_map = np.ma.array([[visible, hidden]], mask=[[False, True]])
         annotator = sv.LabelMapAnnotator(
             color=PALETTE, opacity=opacity, background_id=None
         )

@@ -129,6 +129,8 @@ class DepthAnnotator:
         Raises:
             TypeError: If `scene` is not a `numpy.ndarray` or `PIL.Image.Image`.
             ValueError: If `scene` is not a 3-channel `uint8` image.
+            ValueError: If a selective write could affect overlapping scene
+                pixels or the scene mask shares memory with the pixels.
             ValueError: If the scale is impossible for this map, for example
                 `"metric"` for a relative map.
             ValueError: If `display_range` gives no usable colour range for this
@@ -239,6 +241,8 @@ class NormalMapAnnotator:
             TypeError: If `scene` is not an image or `normal_map` is not a NumPy array.
             ValueError: If `scene` is not a 3-channel `uint8` image, or `normal_map`
                 is not a non-empty, three-channel real numeric array.
+            ValueError: If a selective write could affect overlapping scene
+                pixels or the scene mask shares memory with the pixels.
         """
         scene_array = _validate_map_scene(scene, "NormalMapAnnotator")
         colors, valid = _normal_map_colors(normal_map)
@@ -330,6 +334,8 @@ class GradientMapAnnotator:
             ValueError: If `scene` is not a 3-channel `uint8` image, if `gradient_map`
                 has an unsupported shape or dtype, if a scalar magnitude is negative,
                 or if its dimensions are empty.
+            ValueError: If a selective write could affect overlapping scene
+                pixels or the scene mask shares memory with the pixels.
         """
         scene_array = _validate_map_scene(scene, "GradientMapAnnotator")
         magnitudes, valid = _gradient_map_values(gradient_map)

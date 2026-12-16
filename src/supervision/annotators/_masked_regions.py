@@ -113,9 +113,9 @@ def blur_inside_mask(
 
     Masked entries in `region` count as background. For each channel, the
     same validity mask selects only visible values inside `region` for both
-    the window sum and the count. Dividing the sum by the count gives the
-    mean in `float64`. Hidden scene channels and
-    pixels outside `region` stay unchanged.
+    the window sum and the count. Visible values are converted to `float32`
+    before summation, so the `float64` mean can lose input precision.
+    Hidden scene channels and pixels outside `region` stay unchanged.
 
     Args:
         scene: Image of shape `(H, W)`, `(H, W, 1)`, `(H, W, 3)` or `(H, W, 4)`,
@@ -165,6 +165,8 @@ def pixelate_inside_mask(
 
     Square blocks of side `pixel_size` start at the scene's top-left corner.
     Each block averages each channel over visible values inside `region`.
+    Visible values are converted to `float32` before summation, so the
+    `float64` mean can lose input precision.
     Masked entries in `region` count as background. Hidden scene channels
     and background pixels neither contribute to the mean nor get overwritten.
 

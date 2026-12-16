@@ -230,22 +230,38 @@ class TestBlendColorsInsideMask:
         assert np.array_equal(backing, expected_backing)
 
     @pytest.mark.parametrize("opacity", [0.5, 1.0])
+    @pytest.mark.parametrize("masked_scene", [True, False])
     def test_rejects_overlapping_masked_pixels_before_writing(
-        self, opacity: float
+        self, opacity: float, masked_scene: bool
     ) -> None:
         """A visible pixel must never change a hidden pixel sharing its bytes."""
         backing = np.zeros(3, dtype=np.uint8)
         pixels = np.ndarray(
             shape=(1, 2, 3), dtype=np.uint8, buffer=backing, strides=(3, 0, 1)
         )
-        scene = np.ma.array(pixels, mask=[[[False] * 3, [True] * 3]])
-        where = np.ones((1, 2), dtype=bool)
+        masked = np.ma.array(pixels, mask=[[[False] * 3, [True] * 3]])
+        scene = masked if masked_scene else pixels
+        where = np.array([[True, masked_scene]])
         colors = np.full(scene.shape, 200, dtype=np.uint8)
 
         with pytest.raises(ValueError, match="overlapping"):
             _blend_colors_inside_mask(scene, where, colors, opacity)
 
         np.testing.assert_array_equal(backing, [0, 0, 0])
+
+    @pytest.mark.parametrize("opacity", [0.5, 1.0])
+    def test_rejects_scene_sharing_bytes_with_mask(self, opacity: float) -> None:
+        """Writing a visible channel must never change the scene mask."""
+        pixels = np.zeros((1, 2, 3), dtype=np.uint8)
+        scene = np.ma.array(pixels, mask=pixels.view(bool))
+        where = np.ones((1, 2), dtype=bool)
+        colors = np.full(scene.shape, 200, dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="overlapping"):
+            _blend_colors_inside_mask(scene, where, colors, opacity)
+
+        assert not pixels.any()
+        assert not scene.mask.any()
 
 
 @pytest.mark.parametrize("scene_alpha", [0, 6, 127, 130, 255])

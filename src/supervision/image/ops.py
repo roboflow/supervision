@@ -413,7 +413,8 @@ def _blend_colors_inside_mask(
         opacity: Weight of `colors`. `<= 0` changes nothing and `>= 1` copies `colors`.
 
     Raises:
-        ValueError: If a masked scene has potentially overlapping pixels.
+        ValueError: If a selective write could affect overlapping pixels or
+            the scene mask shares memory with the pixels.
 
     Examples:
         ```pycon
@@ -442,9 +443,11 @@ def _blend_colors_inside_mask(
     # `np.copyto` runs faster with a mask spelled out per channel than with a
     # broadcast `(H, W, 1)` one, so the mask is repeated over the channels.
     channel_mask = np.repeat(where[..., np.newaxis], scene.shape[2], axis=2)
+    # Either the selection or the scene mask can hide a pixel sharing these bytes.
+    _reject_overlapping_pixels(scene)
     if isinstance(scene, np.ma.MaskedArray):
-        # A visible channel could otherwise overwrite a hidden one sharing its bytes.
-        _reject_overlapping_pixels(scene)
+        if np.shares_memory(scene, scene.mask):
+            raise ValueError("Cannot draw into overlapping scene pixels and mask.")
         channel_mask &= ~np.ma.getmaskarray(scene)
     np.copyto(scene, painted, where=channel_mask)
 

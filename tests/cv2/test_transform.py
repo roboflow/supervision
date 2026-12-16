@@ -16,6 +16,7 @@ from supervision._cv2._transform import (
     _get_perspective_transform,
     _perspective_transform,
 )
+from supervision._cv2.constants import _BORDER_CONSTANT
 
 cv2: Any
 try:
@@ -87,6 +88,26 @@ def test_fallback_blur_preserves_shape_and_dtype() -> None:
 
     assert blurred.shape == source.shape
     assert blurred.dtype == source.dtype
+
+
+class TestFallbackBlurConstantBorder:
+    """Zero-padded blur supports only float32 images."""
+
+    def test_includes_padding_in_window_mean(self) -> None:
+        """Average underlying pixel values with zeros beyond the image edge."""
+        source = np.ma.array([[2, 6]], mask=[[False, True]], dtype=np.float32)
+
+        blurred = _blur(source, (2, 1), borderType=_BORDER_CONSTANT)
+
+        assert blurred.dtype == np.float32
+        np.testing.assert_array_equal(blurred, [[1, 4]])
+
+    def test_rejects_integer_input(self) -> None:
+        """Reject constant borders before the integer reflect-only path runs."""
+        source = np.ones((2, 2), dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="Unsupported blur border"):
+            _blur(source, (3, 3), borderType=_BORDER_CONSTANT)
 
 
 class TestFallbackBlurUint8:
