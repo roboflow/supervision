@@ -18,6 +18,8 @@ from PIL import Image
 from supervision.config import (
     CLASS_HEADING_METADATA_FIELD,
     IMAGE_DIMENSIONS_METADATA_FIELD,
+    KEYPOINTS_CLASS_NAME_DATA_FIELD,
+    KEYPOINTS_XY_DATA_FIELD,
     NATIVE_OBB_DATA_FIELD,
     ORIENTED_BOX_COORDINATES,
     SOURCE_IMAGE_METADATA_FIELD,
@@ -26,6 +28,7 @@ from supervision.detection._data import (
     merge_metadata_lenient,
     metadata_values_equal,
 )
+from supervision.detection._keypoints import _float_coordinates, _named_joints
 from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import (
     OverlapFilter,
@@ -218,7 +221,11 @@ def move_detections(
     *,
     round_mask_offset: bool = False,
 ) -> Detections:
-    """Translate detections by a pixel offset, repositioning boxes and masks.
+    """Translate detections by an offset, repositioning boxes, masks and key points.
+
+    Packed ``keypoints_xy`` coordinates follow the box offset. Empty text or byte
+    class names mark padding; without names, ``[0, 0]`` marks padding. Padding is
+    left unchanged, and invisible joints that are present still move.
 
     Args:
         detections: Detections object to be moved. The input is left unchanged;
@@ -260,6 +267,15 @@ def move_detections(
             xyxyxyxy=cast(npt.NDArray[np.number], moved_data[ORIENTED_BOX_COORDINATES]),
             offset=offset,
         )
+    if KEYPOINTS_XY_DATA_FIELD in moved_data:
+        keypoints_xy = _float_coordinates(moved_data[KEYPOINTS_XY_DATA_FIELD])
+        present = ~(keypoints_xy == 0).all(axis=-1)
+        keypoint_names = moved_data.get(KEYPOINTS_CLASS_NAME_DATA_FIELD)
+        if keypoint_names is not None:
+            present = _named_joints(np.asarray(keypoint_names, dtype=object))
+        moved_keypoints_xy = keypoints_xy + offset
+        moved_keypoints_xy[~present] = keypoints_xy[~present]
+        moved_data[KEYPOINTS_XY_DATA_FIELD] = moved_keypoints_xy
     moved_mask: npt.NDArray[np.bool_] | CompactMask | None
     # Only masks follow the pixel grid. In-memory crops round, raster reads truncate.
     mask_offset = offset
