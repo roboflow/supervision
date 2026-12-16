@@ -3714,6 +3714,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <ul>
 <li>
+<p><strong>Masks and key points</strong>: <code>sv.Detections.from_key_points</code> names a present joint by its slot when its name is <code>""</code> or <code>b""</code>. <code>sv.KeyPoints.from_detections</code> treats either empty name as padding, even at nonzero coordinates, and raises <code>ValueError</code> for boolean joint IDs mixed with integers, including in padding. If a deep copy raises <code>RuntimeError</code>, both conversions shallow-copy the affected per-object list or array. Selecting from <code>sv.KeyPoints</code> with one <code>keypoint_visibility</code> value per object no longer raises <code>IndexError</code>. Combining a zero-dimensional boolean row selector with a scalar anchor now preserves the object and joint axes. For example, <code>key_points[np.array(False), 1]</code> selects zero objects and keeps one joint column. (<a href="https://github.com/roboflow/supervision/pull/3340">#3340</a>)</p>
+</li>
+<li>
 <p><strong>Detections</strong>: <code>sv.Detections.complement</code> and <code>sv.DepthMap.measure_detections</code> accept oriented boxes stored as flat <code>(N, 8)</code> corners, the layout that <code>sv.Detections.with_nmm</code> and <code>sv.Detections.with_fusion</code> keep, as well as <code>(N, 4, 2)</code>. Chaining a fused result into either raised <code>ValueError</code> before. When every input is empty, <code>sv.Detections.fuse</code> now tries a shallow copy of each <code>data</code> or <code>metadata</code> value that cannot be deep-copied. Values that reject both copies remain shared with the input. (<a href="https://github.com/roboflow/supervision/pull/3339">#3339</a>)</p>
 </li>
 <li>
@@ -3998,7 +4001,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 09:01:43 UTC">December 16, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 09:13:00 UTC">December 16, 2026</span>
   </span>
 
     
