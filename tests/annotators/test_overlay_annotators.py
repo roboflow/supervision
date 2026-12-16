@@ -1692,6 +1692,29 @@ class TestBackgroundOverlayAnnotator:
             ),
             pytest.param(
                 lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                np.ma.asarray,
+                0,
+                id="mask-subclass",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda masks: masks[:, :-1],
+                0,
+                id="different-mask-height",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: CompactMask(
+                    rles=[np.array([0, 4], dtype=np.int32)],
+                    crop_shapes=np.empty((0, 2), dtype=np.int32),
+                    offsets=np.array([[1, 1]], dtype=np.int32),
+                    image_shape=(8, 10),
+                ),
+                0,
+                id="missing-crop-shape",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
                 lambda _: CompactMask(
                     rles=[np.array([0, 4], dtype=np.int32)],
                     crop_shapes=np.array([[2, 2]], dtype=np.int32),
@@ -1721,12 +1744,28 @@ class TestBackgroundOverlayAnnotator:
         monkeypatch.setattr(annotators_core, "_restore_mask_crops", restore)
         annotator = BackgroundOverlayAnnotator(color=Color.WHITE, opacity=1.0)
 
-        result = annotator.annotate(scene, detections)
+        def annotate(image: npt.NDArray[np.uint8] | Image.Image) -> str | None:
+            """Capture dense indexing errors and check successful in-place results."""
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                try:
+                    result = annotator.annotate(image, detections)
+                except IndexError as error:
+                    return str(error)
+            assert result is image
+            assert np.all(np.asarray(result)[1, 1] == 0)
+            assert np.all(np.asarray(result)[0, 0] == 255)
+            return None
+
+        reference = make_scene()
+        with patch.object(annotators_core, "_restores_mask_crops", return_value=False):
+            expected_error = annotate(reference)
+
+        error = annotate(scene)
 
         assert restore.call_count == expected_calls
-        assert result is scene
-        assert np.all(np.asarray(result)[1, 1] == 0)
-        assert np.all(np.asarray(result)[0, 0] == 255)
+        assert error == expected_error
+        np.testing.assert_array_equal(np.asarray(scene), np.asarray(reference))
 
     def test_invalid_runs_raise_before_changing_scene(self) -> None:
         """A negative run still fails even when the mask has no foreground."""
