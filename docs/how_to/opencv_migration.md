@@ -1,7 +1,7 @@
 ---
 comments: true
 description: Migrate Supervision installations after OpenCV becomes an ambient optional backend: use the included fallback by default or select one compatible OpenCV wheel for your application.
-date_modified: 2026-12-10
+date_modified: 2026-12-16
 ---
 
 # Migrate to Supervision Without an OpenCV Dependency
@@ -21,6 +21,11 @@ Import Matplotlib before the first text draw if its font configuration must appl
 The fallback keeps Supervision's documented APIs operational. Some text and anti-aliased drawing pixels can differ from OpenCV, so use the same backend while validating image-level baselines. JPEG and WebP files written by either backend now use the same default quality settings (JPEG quality 95, lossless WebP); PNG and TIFF stay lossless in both backends, but their encoded bytes are not guaranteed to be identical between backends. Videos written with `sv.VideoSink` use OpenCV's encoder rate control in both backends, so `mp4v` and `MJPG` videos come out at about the same bit rate and quality, though their bytes differ. That also means larger files than the fallback wrote before, and `vp09` encodes several times slower; pass `codec="avc1"` to `sv.VideoSink` for smaller files. Without OpenCV, non-interlaced 16-bit color PNGs that the built-in PNG reader accepts keep full precision when read with `cv2.IMREAD_UNCHANGED` (`-1`), with one exception since `0.33.1`: a long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels and width plus height above 16,385) decodes at 8 bits, because keeping 16 bits could take seconds per image, and transparency keyed to a 16-bit RGB value can be lost. OpenCV keeps 16 bits for such images with the same flag. The default color flag returns 8 bits with either backend.
 
 Since `0.33.3`, the fallback draws each line of `sv.draw_text` separately, including on Pillow builds with Raqm. Leading newlines and one trailing newline add no extra lines. Blank lines between lines of text preserve their spacing.
+
+### Image output in `0.34.0`
+
+- The fallback now encodes boolean images as 0 and 255, matching OpenCV 5.1. To keep 0 and 1, pass `array.astype(np.uint8)` to `sv.ImageSink.save_image` or cast in-memory images before exporting with `sv.ClassificationDataset.as_folder_structure`.
+- On macOS arm64, bilinear resizing with the fallback and OpenCV 5.1 can differ by over 100 intensity levels when halving a noisy `uint8` image with an odd width or height. This can affect `sv.PixelateAnnotator(pixel_size=2)` when the region being pixelated has an odd dimension.
 
 ## Prefer OpenCV behavior
 

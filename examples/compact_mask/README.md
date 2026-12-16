@@ -89,7 +89,7 @@ Crop RLE's `.crop()` method powers the `MaskAnnotator` optimisation — it never
 
 | Format              | Strategy                              | N=1 000    |
 | ------------------- | ------------------------------------- | ---------- |
-| Dense (current)     | All pairs, full-resolution pixels     | ~10 000 ms |
+| Dense (earlier)     | All pairs, full-resolution pixels     | ~10 000 ms |
 | Local Crop + Offset | Bbox pre-filter → pixel IoU           | **~5 ms**  |
 | Crop RLE            | Bbox pre-filter → expand intersection | ~15 ms     |
 
@@ -250,7 +250,7 @@ ______________________________________________________________________
 
 ### IoU (`mask_iou_batch` / `compact_mask_iou_batch`)
 
-Dense `mask_iou_batch` on N=200, FHD:
+For two batches of 200 FHD boolean masks, the float buffers fit the default `memory_limit` (5120 MiB). On NumPy 2.0 or newer, `mask_iou_batch` uses packed bits in the rows of intersecting foreground boxes unless it estimates that a float matrix product costs less. In that case, or on older NumPy versions, it uses the following float path.
 
 ```python
 # detection/overlap/iou.py — _mask_iou_batch_split
@@ -263,7 +263,7 @@ detection_flat = masks_detection.reshape(masks_detection.shape[0], pixels).astyp
 intersection_area = true_flat @ detection_flat.T  # one (N, M) float matrix product
 ```
 
-At FHD with N=200, each flattened mask set has shape `(200, 2073600)` in `float32`. `memory_limit` (default 5 GB) is compared with an estimate of the working buffers, so it is not a hard cap: the output and a minimum one-row chunk may exceed it. When the float copies are estimated not to fit, boolean masks use bit-packed counting on NumPy 2.0 or newer, and other inputs process `masks_true` in chunks. This 200-mask FHD case fits the default limit and uses the single matrix product.
+On this path each flattened mask set has shape `(200, 2073600)` in `float32`. `memory_limit` applies to estimated working buffers. The output and a minimum one-row chunk may exceed it. When the float copies are estimated not to fit, boolean masks use bit-packed counting on NumPy 2.0 or newer, and other inputs process `masks_true` in chunks.
 
 Compact `compact_mask_iou_batch` — three layered optimisations:
 
@@ -306,7 +306,7 @@ Area is obtained from `_rle_area` (sum odd-indexed runs), never touching the pix
 areas_a: npt.NDArray[np.int64] = masks_true.area
 ```
 
-At FHD-200-50%-v600, dense IoU takes 723.86 ms; compact takes 19.16 ms — a **38x speedup**. At 5% fill / sparse scenarios the speedup is even larger because fewer bbox pairs overlap.
+Before dense IoU used foreground boxes, FHD-200-50%-v600 took 723.86 ms with dense masks and 19.16 ms with compact masks — a **38x speedup**. At 5% fill / sparse scenarios the speedup was even larger because fewer bbox pairs overlap.
 
 | Factor                               | Reduction      |
 | ------------------------------------ | -------------- |
@@ -329,7 +329,7 @@ Both dense and compact paths now call `mask_iou_batch(masks, masks)` directly, c
 ious = mask_iou_batch(masks, masks, overlap_metric)
 ```
 
-`mask_iou_batch` dispatches internally: when passed a `CompactMask` it calls `compact_mask_iou_batch`, applying all three IoU optimisations (bbox pre-filter, sub-crop comparison, crop caching). When passed a dense ndarray it runs the dense path described above (float matrix product, bit-packed counting or chunking, depending on `memory_limit`).
+`mask_iou_batch` dispatches internally: when passed a `CompactMask` it calls `compact_mask_iou_batch`, applying all three IoU optimisations (bbox pre-filter, sub-crop comparison, crop caching). For dense arrays, the choice of float matrix multiplication, packed counting or tight crops depends on the NumPy version, dtype, batch size, mask dimensions, foreground boxes and `memory_limit`.
 
 All three IoU optimisations apply to the compact path:
 
@@ -340,7 +340,7 @@ All three IoU optimisations apply to the compact path:
 | Area from RLE, not pixel sum            | ~10x               |
 | **Measured range**                      | **15x – 369x**     |
 
-At FHD-200-50%-v600, dense NMS takes 500.13 ms; compact takes 22.20 ms — a **23x speedup**. Dense IoU/NMS is skipped for scenarios above 1 GB (4K-200 and SAT-200 tiers); compact NMS still runs on those.
+Before the dense IoU change, NMS at FHD-200-50%-v600 took 500.13 ms with dense masks and 22.20 ms with compact masks — a **23x speedup**. Dense IoU/NMS is skipped for scenarios above 1 GB (4K-200 and SAT-200 tiers); compact NMS still runs on those.
 
 ______________________________________________________________________
 
@@ -457,7 +457,7 @@ ______________________________________________________________________
 
 <!-- keep in sync: docs/how_to/use_compact_masks.md, "Headline results" table (FHD-200-50%-v600 values) and "Performance Notes" ranges. When this table or the matrix below changes, update both. -->
 
-Measured speedups at the **FHD-200-50%-v600** operating point (dense fill, complex polygons — a realistic hard case). Dense baseline = 1x.
+Measured speedups at the **FHD-200-50%-v600** operating point (dense fill, complex polygons — a realistic hard case). Dense baseline = 1x. The IoU and NMS results here and in the sample matrix predate foreground box comparisons for dense boolean masks.
 
 | Operation        | Dense cost | Compact cost | Speedup |
 | ---------------- | ---------- | ------------ | ------- |
@@ -679,7 +679,7 @@ The default sweep holds twelve 64×64 crops fixed (four disjoint groups of three
 
 ### Dense versus compact
 
-Measured on an Apple M3 Max, Python 3.12.8 and NumPy 2.3.1, with `--repeats 5`; times are the lower of two runs. Bold marks the better value in each pair. Masks are identical in both columns, and both produce the same merged areas.
+These historical NMM results predate changes to dense mask comparisons and copying. Measured on an Apple M3 Max, Python 3.12.8 and NumPy 2.3.1, with `--repeats 5`; times are the lower of two runs. Bold marks the better value in each pair. Masks are identical in both columns, and both produce the same merged areas.
 
 | Scenario                              | Dense stored (MiB) | Dense peak (MiB) | Dense time (ms) | Compact stored (MiB) | Compact peak (MiB) | Compact time (ms) |
 | ------------------------------------- | -----------------: | ---------------: | --------------: | -------------------: | -----------------: | ----------------: |
@@ -697,9 +697,9 @@ Measured on an Apple M3 Max, Python 3.12.8 and NumPy 2.3.1, with `--repeats 5`; 
 | 1024², full image, mixed              |          **3.000** |        **7.008** |        **1.08** |                3.996 |             28.483 |              17.9 |
 | 8×8192, full image, solid             |              0.188 |            0.445 |        **0.26** |            **0.000** |          **0.260** |              0.58 |
 
-The stored column resolves the apparent paradox. Dense NMM is quicker on a small canvas, but it pays for every pixel of every mask up front: 192 MiB stored plus 260 MiB of NMM scratch at 4096², about 450 MiB in total, against well under 1 MiB for compact masks with 64² crops. Doubling the canvas side quadruples the dense cost (about 7, 113 and 452 MiB in total at 512², 2048² and 4096² for the default sweep), while compact time and peak stay flat.
+The stored column resolves the apparent paradox. Dense NMM was quicker on a small canvas, but it paid for every pixel of every mask up front: 192 MiB stored plus 260 MiB of NMM scratch at 4096², about 450 MiB in total, against well under 1 MiB for compact masks with 64² crops. Doubling the canvas side quadrupled the dense cost (about 7, 113 and 452 MiB in total at 512², 2048² and 4096² for the default sweep), while compact time and peak stayed flat.
 
-Use compact masks when masks are small relative to the canvas, which is the case for aerial and satellite imagery, crowds and sliced inference. On the 200-object rows compact masks are 2.3–2.8× faster, and 68.8 MiB of scratch falls to 0.17–1.3 MiB. Use dense masks when masks fill a small canvas, such as a few hundred to a thousand pixels across: dense is then 3–24× faster, and with full-image masks also smaller, even in storage once the masks are fragmented, and compact NMM there is bounded rather than competitive. Choose compact in that regime only to keep one mask type across a pipeline.
+Use compact masks when masks are small relative to the canvas, which is the case for aerial and satellite imagery, crowds and sliced inference. On the 200-object rows compact masks were 2.3–2.8× faster, and 68.8 MiB of scratch fell to 0.17–1.3 MiB. In the 512²–1024² rows under “Masks fill the canvas”, dense NMM was 3–24× faster. In the two full-image rows at those sizes, dense masks also took less storage and peak memory.
 
 ### How the union scales
 
@@ -708,7 +708,7 @@ These are the properties the benchmark exercises:
 1. **Independent of canvas size.** With fixed encoded crops, time and peak stay flat as the canvas grows from 512² to 4096² and beyond. `--canvas 100000` runs without allocating a full-image union.
 2. **Bounded by fragmentation.** The RLE union sorts `K` foreground column intervals, and `K` depends on mask fragmentation and the columns foreground runs cross, not on the canvas. An O(masks) check estimates this work from RLE lengths plus crop widths against the union bbox area, and a fragmented union switches to a bbox-local dense OR capped at 16 Mi pixels.
 3. **Full-image, mixed and shallow-wide groups.** Groups whose crops cover the canvas, mix solid and fragmented masks or are wide and shallow take the same bounded dense path when both their estimated interval work and their exact interval count reach the dense threshold and the union fits the cap, instead of paying per-column interval expansion.
-4. **No N-mask dense stack.** Neither path builds one. Matching ORs each matched crop into a bbox-local union of its group and keeps up to 16 Mi pixels of decoded crops between rounds. A group whose box is over the 16 Mi-pixel cap, from its first mask or after growing, is matched on encoded masks, and those candidate updates borrow the matched RLE buffers instead of copying them.
+4. **No N-mask dense stack.** Matching decodes the crops it compares, even if the first crop exceeds 16 Mi pixels, and caches up to 16 Mi pixels of decoded crops between rounds. After a match, if the group's box exceeds 16 Mi pixels, further comparisons use an encoded union and borrow the matched RLE buffers. At that point the overlap threshold no longer rules out spatially overlapping crops before decoding.
 
 ### Limits
 
