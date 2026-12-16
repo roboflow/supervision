@@ -216,7 +216,7 @@ def move_detections(
     offset: npt.NDArray[Any],
     resolution_wh: tuple[int, int] | None = None,
     *,
-    _round_mask_offset: bool = False,
+    round_mask_offset: bool = False,
 ) -> Detections:
     """Translate detections by a pixel offset, repositioning boxes and masks.
 
@@ -228,7 +228,7 @@ def move_detections(
         resolution_wh: The width and height of the destination coordinate frame.
             Updates existing image-dimensions metadata and sets the desired mask
             resolution. Required for segmentation detections.
-        _round_mask_offset: Match rounded in-memory crops instead of truncating
+        round_mask_offset: Match rounded in-memory crops instead of truncating
             to raster window coordinates. Box offsets are unchanged.
 
     Returns:
@@ -264,7 +264,7 @@ def move_detections(
     # Only masks follow the pixel grid. In-memory crops round, raster reads truncate.
     mask_offset = offset
     if detections.mask is not None and isinstance(offset[0], (float, np.floating)):
-        if _round_mask_offset:
+        if round_mask_offset:
             mask_offset = np.asarray(offset, dtype=np.float64).round()
         mask_offset = np.asarray(mask_offset, dtype=np.intp)
     if detections.mask is None:
@@ -1012,7 +1012,7 @@ class InferenceSlicer:
             detections=detections,
             offset=offset[:2],
             resolution_wh=resolution_wh,
-            _round_mask_offset=round_mask_offset,
+            round_mask_offset=round_mask_offset,
         )
         return detections
 
@@ -1088,7 +1088,7 @@ class InferenceSlicer:
                 detections=det,
                 offset=offset[:2],
                 resolution_wh=resolution_wh,
-                _round_mask_offset=round_mask_offset,
+                round_mask_offset=round_mask_offset,
             )
             for det, offset in zip(detections_in_slices, offsets)
         ]
