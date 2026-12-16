@@ -1354,6 +1354,75 @@ class TestMoveDetectionsKeypoints:
         assert not np.shares_memory(moved.data[KEYPOINTS_XY_DATA_FIELD], points)
 
     @pytest.mark.parametrize(
+        "offset",
+        [
+            pytest.param((0, 0), id="zero"),
+            pytest.param((10, -10), id="signed-integer"),
+        ],
+    )
+    @pytest.mark.parametrize("as_list", [False, True])
+    @pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+    def test_preserves_large_integer_coordinates(
+        self, offset: tuple[int, int], as_list: bool, dtype: Any
+    ) -> None:
+        """Integer offsets retain precision for large real joints and padding."""
+        coordinate = 2**53 + 1
+        points = np.array([[[coordinate, 2], [coordinate, 1]]], dtype=dtype)
+        detections = Detections(
+            xyxy=np.array([[1, 2, 3, 4]], dtype=np.float32),
+            data={
+                KEYPOINTS_XY_DATA_FIELD: points.tolist() if as_list else points,
+                KEYPOINTS_CLASS_NAME_DATA_FIELD: np.array([["joint", ""]]),
+            },
+        )
+
+        moved = move_detections(detections=detections, offset=np.array(offset))
+
+        moved_points = np.asarray(moved.data[KEYPOINTS_XY_DATA_FIELD])
+        assert moved_points.tolist() == [
+            [[coordinate + offset[0], 2 + offset[1]], [coordinate, 1]]
+        ]
+        assert moved_points.dtype == np.int64
+        np.testing.assert_array_equal(detections.data[KEYPOINTS_XY_DATA_FIELD], points)
+
+    def test_keeps_unsigned_padding_above_int64_range(self) -> None:
+        """Unsigned padding determines the output dtype before any conversion."""
+        coordinate = 2**63 + 1
+        detections = Detections(
+            xyxy=np.array([[1, 2, 3, 4]], dtype=np.float32),
+            data={
+                KEYPOINTS_XY_DATA_FIELD: np.array(
+                    [[[3, 2], [coordinate, 1]]], dtype=np.uint64
+                ),
+                KEYPOINTS_CLASS_NAME_DATA_FIELD: np.array([["joint", ""]]),
+            },
+        )
+
+        moved = move_detections(detections=detections, offset=np.array([-2, 0]))
+
+        moved_points = np.asarray(moved.data[KEYPOINTS_XY_DATA_FIELD])
+        assert moved_points.tolist() == [[[1.0, 2.0], [float(coordinate), 1.0]]]
+        assert moved_points.dtype == np.float64
+
+    def test_avoids_integer_wraparound(self) -> None:
+        """Key points beyond the int64 range use the box translation fallback."""
+        coordinate = np.iinfo(np.int64).max
+        detections = Detections(
+            xyxy=np.array([[1, 2, 3, 4]], dtype=np.float32),
+            data={
+                KEYPOINTS_XY_DATA_FIELD: np.array(
+                    [[[coordinate, 2], [0, 0]]], dtype=np.int64
+                )
+            },
+        )
+
+        moved = move_detections(detections=detections, offset=np.array([1, 0]))
+
+        moved_points = np.asarray(moved.data[KEYPOINTS_XY_DATA_FIELD])
+        assert moved_points.tolist() == [[[float(2**63), 2.0], [0.0, 0.0]]]
+        assert moved_points.dtype == np.float64
+
+    @pytest.mark.parametrize(
         "dtype", [np.int32, np.float16, np.float32, np.float64, np.longdouble]
     )
     def test_applies_fractional_negative_offset(self, dtype: Any) -> None:
