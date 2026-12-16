@@ -1586,7 +1586,8 @@ def _non_max_merge_by_categories(
     """Map NMM groups from local to global indices after checking for NaN scores."""
     _warn_on_nan_confidence(scores)
     if categories is None:
-        global_indices = np.arange(len(scores), dtype=int)
+        # Array subclasses can report a logical length shorter than the row count.
+        global_indices = np.arange(scores.shape[0], dtype=int)
         return [
             global_indices[group].tolist() for group in group_within(global_indices)
         ]
@@ -1634,16 +1635,13 @@ def _group_overlapping_box_arrays(
     # Speculative pairs can have tiny intersections that greedy selection skips.
     # Only evaluate necessary pairs when the caller observes underflow.
     max_rows = 32 if np.geterr()["under"] == "ignore" else 1
-    # A speculative self-comparison can overflow even when all distinct pairs
-    # fit. Two box areas are bounded by eight times the largest coordinate squared.
-    # For coordinates large enough to overflow, compare one winner at a time.
+    # Avoid unused self-overlaps that overflow or subtract infinite areas.
     if (
         # More than two boxes; with two, the block is one row, so batching is moot.
         len(order) > 2
-        # Float or complex coordinates of 8+ bytes; others are far below overflow.
+        # Even narrow floating-point coordinates can be infinite.
         and boxes.dtype.kind in ("f", "c")
-        and boxes.itemsize >= 8
-        # Match the real coordinates used by box_iou_batch after its float64 cast.
+        # Two areas sum to at most eight times the largest real coordinate squared.
         and np.any(np.abs(np.asarray(boxes).real) > _MAX_AREA_SUM_COORDINATE)
     ):
         max_rows = 1

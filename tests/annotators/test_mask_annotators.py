@@ -236,13 +236,15 @@ class TestMaskAnnotator:
         )
         painted = image.copy()
         painted[masks.any(axis=0)] = Color.BLUE.as_bgr()
-        expected = cv2.addWeighted(painted, 0.3, image, 0.7, 0)
         annotator = MaskAnnotator(
             color=Color.BLUE, opacity=0.3, color_lookup=ColorLookup.INDEX
         )
 
-        with patch.object(cv2, "addWeighted", wraps=cv2.addWeighted) as blend:
-            result = annotator.annotate(image, detections)
+        # The sparse NumPy path requires underflow to be ignored.
+        with np.errstate(under="ignore"):
+            expected = cv2.addWeighted(painted, 0.3, image, 0.7, 0)
+            with patch.object(cv2, "addWeighted", wraps=cv2.addWeighted) as blend:
+                result = annotator.annotate(image, detections)
 
         np.testing.assert_array_equal(result, expected)
         assert blend.call_count == int(cv2._IS_CV2_AVAILABLE)

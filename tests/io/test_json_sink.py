@@ -1229,13 +1229,12 @@ class TestJSONSinkNonFiniteValues:
         # given
         file_name = str(tmp_path / "output.json")
         detections = _many_detections()
-        sink = sv.JSONSink(file_name)
-        sink.open()
-        for frame in range(50):
-            sink.append(detections, custom_data={"frame": frame})
+        with sv.JSONSink(file_name) as sink:
+            for frame in range(50):
+                sink.append(detections, custom_data={"frame": frame})
 
-        # when
-        _, write_bytes = peak_traced_bytes(sink.write_and_close)
+            # when
+            _, write_bytes = peak_traced_bytes(sink.write_and_close)
 
         # then
         # A sanitized copy of every row would take more memory than the file text.
