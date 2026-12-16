@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Masks and key points**: `sv.CompactMask.resize` to more than 2,147,483,647 pixels no longer raises `OverflowError` from an oversized run: it splits runs that exceed the int32 range and keeps the pixel totals. `sv.rle_to_mask` raises `ValueError` for nested or scalar counts and for counts that would wrap around in int32, and decoding wide runs or cropping a small box from full-image COCO counts needs memory close to the size of the output instead of the image. ([#3338](https://github.com/roboflow/supervision/pull/3338))
+- **Masks and key points**: `sv.CompactMask.resize` to more than 2,147,483,647 pixels no longer raises `OverflowError` from an oversized run: it splits runs that exceed the int32 range and keeps the pixel totals. `sv.rle_to_mask` raises `ValueError` for nested or scalar counts and for counts that would wrap around in int32, and decoding wide runs or cropping a small box from full-image COCO counts needs memory close to the size of the output instead of the image. ([#3338](https://github.com/roboflow/supervision/pull/3342))
 
 - **Masks and key points**: `sv.mask_iou_batch` compares dense boolean masks on larger images only where their boxes intersect, which speeds up `sv.Detections.with_nms` on masks, most of all above 32 masks. Requires NumPy 2.0 or later; the overlaps are identical. ([#3332](https://github.com/roboflow/supervision/pull/3332))
 
