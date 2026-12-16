@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `sv.metrics.MeanAveragePrecision` now counts a box IoU that lands exactly on an IoU threshold as a match at it, as pycocotools does, also for normalized and other small boxes. `sv.box_iou_batch_with_jaccard` added `np.spacing(1)` to every union, so a prediction `[0, 0, 0.65, 0.1]` on a target `[0, 0, 1, 0.1]` got an IoU of 0.6499999999999986 instead of 0.65 and scored mAP@[.50:.95] 0.3 instead of 0.4. The IoU now uses pycocotools' arithmetic, areas from `w * h` and no epsilon, clipped to [0, 1]; as in pycocotools, a box compared with itself can score slightly below 1.0. Boxes that do not overlap keep an IoU of 0, and NaN coordinates still give NaN. IoU values from `sv.box_iou_batch_with_jaccard` can differ from `0.34.0` in their last digits, with no deprecation, because the old values made mAP wrong. ([#3356](https://github.com/roboflow/supervision/pull/3356))
+
 ## Releases
 
 Each release links to its GitHub release page.
