@@ -1074,8 +1074,9 @@ def _resize_crop(
     """Resample one RLE crop by gathering source rows and columns.
 
     ``row_idx`` and ``col_idx`` are crop-local source indices, one per output row and
-    column, in non-decreasing order. A large crop with few runs is sampled run by
-    run. A small or fragmented one is decoded, indexed and re-encoded; see
+    column, in non-decreasing order. Small or fragmented crops are decoded,
+    indexed and re-encoded only when the target area fits in int32. Larger
+    targets always use runs, regardless of source fragmentation. See
     :func:`~supervision.detection.shapes.compact_mask._decodes_to_resize`.
 
     Args:
@@ -1171,6 +1172,9 @@ def _crop_coco_rle_counts(
     image_shape: tuple[int, int],
 ) -> tuple[npt.NDArray[np.int32], tuple[int, int], tuple[int, int]]:
     """Crop full-image F-order COCO counts to one box without a full-mask stack.
+
+    The cumulative run ends cover the entire input. Only boundaries of foreground
+    runs touching the selected columns are projected into the crop.
 
     Args:
         counts: F-order run lengths covering the whole image.
@@ -2572,9 +2576,9 @@ class CompactMask:
         Performance notes:
 
         * Crop boxes are computed for all masks at once with ``searchsorted``.
-        * Crops are resampled from runs or, for small or fragmented crops, by
-          indexing decoded pixels. Decoding a full-frame crop materialises the
-          entire image mask.
+        * Small or fragmented crops can use decoded pixels. Target crops above
+          2,147,483,647 pixels always use runs. Decoding a full-frame crop
+          materialises the entire image mask.
         * All-``False`` crops skip both.
         * Eight or more crops resampled from pixels use a thread pool if they are
           large.

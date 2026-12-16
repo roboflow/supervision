@@ -1156,6 +1156,12 @@ class TestRleToMask:
             pytest.param([0, 262_144], (262_144, 1), id="solid-row"),
             pytest.param([1, 262_140, 2, 1], (131_072, 2), id="partial-columns"),
             pytest.param([0, 6, 262_132, 6], (131_072, 2), id="separated-strips"),
+            pytest.param(
+                [0, 12_000] + [3_982_000, 12_000] * 2, (2_000, 4_000), id="tall-strips"
+            ),
+            pytest.param(
+                [0, 3_000] + [17_000, 3_000] * 8, (163, 1_000), id="many-strips"
+            ),
         ],
     )
     def test_wide_runs_keep_peak_near_output_size(

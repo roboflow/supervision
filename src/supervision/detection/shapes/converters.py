@@ -33,6 +33,8 @@ _BASE48_ARRAY_MAX_VALUE_CHARS = 12
 _RLE_BOX_DECODE_MIN_PIXELS = 1 << 15
 #: Pixels of direct expansion that locating one run costs.
 _RLE_BOX_DECODE_PIXELS_PER_RUN = 32
+#: Limit separate column fills so Python overhead stays bounded on fragmented masks.
+_RLE_MAX_SLICE_FILLS = 8
 #: Columns copied at a time when column-ordered pixels are written into a
 #: row-ordered mask, so the columns being read stay in the processor cache.
 _COLUMN_ORDER_COPY_COLUMNS = 64
@@ -1284,18 +1286,22 @@ def _rle_counts_to_image_mask(
         return mask
 
     # Each run covers every row strictly between its first and last columns.
-    # Mark those disjoint ranges in the output itself, then copy down the rows.
     wide = spans > 2
     if wide.any():
         left = columns[wide] + 1
         right = columns[wide] + spans[wide] - 1
-        row = mask[0].view(np.uint8)
-        row[left] = 1
-        row[right] = 1
-        middle = slice(left[0], right[-1] + 1)
-        np.bitwise_xor.accumulate(row[middle], out=row[middle])
-        # Leave background pages untouched when groups of columns are far apart.
-        np.copyto(mask[1:, middle], True, where=mask[0, middle])
+        if len(left) <= _RLE_MAX_SLICE_FILLS:
+            # Skip the gaps between distant strips on every row.
+            for start, stop in zip(left, right, strict=True):
+                mask[:, start:stop] = True
+        else:
+            # Mark disjoint ranges in the first row and copy them down together.
+            row = mask[0].view(np.uint8)
+            row[left] = 1
+            row[right] = 1
+            middle = slice(left[0], right[-1] + 1)
+            np.bitwise_xor.accumulate(row[middle], out=row[middle])
+            np.copyto(mask[1:, middle], True, where=mask[0, middle])
 
     # Only the two edge columns can be partial. Keep a single interval for
     # runs wholly inside one column, preserving the original column order.

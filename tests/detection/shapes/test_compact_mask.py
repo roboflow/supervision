@@ -177,6 +177,14 @@ class TestRleHelpers:
         rle = _mask_to_rle_counts(mask_2d)
         assert _rle_area(rle) == int(np.sum(mask_2d))
 
+    def test_area_preserves_foreground_total_above_int32_limit(self) -> None:
+        """Split foreground runs retain their area beyond the int32 range."""
+        rle = np.array([0, _INT32_LIMIT, 0, _INT32_LIMIT, 0, 2], dtype=np.int32)
+
+        area = _rle_area(rle)
+
+        assert area == 2**32
+
     @pytest.mark.parametrize(
         ("mask_2d", "expected_rle"),
         [
