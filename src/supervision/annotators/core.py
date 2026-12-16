@@ -1258,7 +1258,7 @@ class MaskAnnotator(BaseAnnotator):
             return scene
 
         x1, y1, x2, y2 = roi
-        scene_roi: npt.NDArray[np.uint8] = scene[y1:y2, x1:x2]
+        scene_roi: npt.NDArray[Any] = scene[y1:y2, x1:x2]
         is_bgra = _is_bgra(scene)
         colored_mask: npt.NDArray[np.uint8]
         if is_bgra and scene.dtype == np.uint8:

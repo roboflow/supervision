@@ -710,7 +710,7 @@ class TestMaskAnnotator:
         "dense", [pytest.param(False, id="distant"), pytest.param(True, id="dense")]
     )
     def test_bgra_masks_use_less_memory_than_one_composite(self, dense: bool) -> None:
-        """Both mask layouts match a whole composite at under half its peak memory."""
+        """Dense masks save memory and sparse masks retain their existing saving."""
         scene = np.full((480, 800, 4), (20, 90, 30, 127), dtype=np.uint8)
         masks = np.zeros((2, 480, 800), dtype=bool)
         height, width = (300, 500) if dense else (60, 90)
@@ -1265,11 +1265,7 @@ class TestBgraMaskAnnotators:
         assert np.any(darkened)
         assert not np.any(darkened & (result[:35, 10:100, 3] == 0))
 
-
-class TestBgraMaskAnnotatorBands:
-    """Verify :class:`~supervision.annotators.core.MaskAnnotator` on BGRA scenes."""
-
-    def test_underflow_leaves_the_entire_scene_unchanged(self) -> None:
+    def test_mask_underflow_leaves_scene_unchanged(self) -> None:
         """A failure below the first band leaves transparent pixels intact."""
         scene = np.zeros((64, 1, 4), dtype=np.uint8)
         scene[:32] = (10, 90, 210, 0)
@@ -1303,7 +1299,7 @@ class TestBgraMaskAnnotatorBands:
             pytest.param(1.0, id="opaque"),
         ],
     )
-    def test_matches_compositing_the_whole_scene(
+    def test_overlapping_masks_match_whole_scene_blend(
         self, compact: bool, opacity: float
     ) -> None:
         """Overlapping masks with holes get the pixels of one whole composite."""
@@ -1336,7 +1332,7 @@ class TestBgraMaskAnnotatorBands:
         assert result is scene
         np.testing.assert_array_equal(result, expected)
 
-    def test_paints_colors_only_and_composites_in_bands(self) -> None:
+    def test_full_mask_reaches_last_pixel_with_bounded_buffers(self) -> None:
         """The painted layer has no alpha and no composite is taller than a band."""
         scene = np.zeros((100, 60, 4), dtype=np.uint8)
         detections = Detections(
@@ -1365,7 +1361,7 @@ class TestBgraMaskAnnotatorBands:
         ("size", "preserves_sign"),
         [pytest.param(2, True, id="sparse"), pytest.param(6, False, id="dense")],
     )
-    def test_signed_scene_is_composited_whole_when_dense(
+    def test_uncovered_signed_pixels_keep_their_sign_only_for_sparse_masks(
         self, size: int, preserves_sign: bool
     ) -> None:
         """An int8 scene keeps its other pixels only where the mask is sparse."""
@@ -1386,7 +1382,11 @@ class TestBgraMaskAnnotatorBands:
         # The whole composite converts through uint8, which drops the sign.
         assert scene[7, 0].tolist() == [-7 if preserves_sign else 7] * 3 + [120]
 
-    def test_float_scene_is_still_converted_before_painting(self) -> None:
+    @pytest.mark.skipif(
+        np.lib.NumpyVersion(np.__version__) < "1.24.0",
+        reason="NumPy < 1.24 does not report invalid casts",
+    )
+    def test_nan_scene_raises_before_any_mask_is_painted(self) -> None:
         """Converting a float scene to uint8 can report NaN, so it is not skipped."""
         scene = np.full((10, 10, 4), np.nan, dtype=np.float32)
         detections = Detections(
