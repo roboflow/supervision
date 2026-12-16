@@ -267,16 +267,19 @@ def _validate_resolution(
     """Require two positive integer dimensions usable in floating-point scaling.
 
     Args:
-        resolution: Candidate `(width, height)` tuple.
-        name: Parameter name used in the finite-float error message.
+        resolution: A `(width, height)` tuple of positive Python or NumPy integers.
+            Python booleans are deprecated in `0.34.0` and raise `ValueError` in
+            `0.37.0`. Until then, `True` becomes 1 and `False` becomes 0.
+        name: Parameter name used in the warning and finite-float error message.
 
     Returns:
-        The validated `(width, height)` tuple, with NumPy integers as Python ints.
+        The validated `(width, height)` tuple, with NumPy integers and `True`
+        converted to Python integers.
 
     Raises:
-        ValueError: If `resolution` is not a tuple of two positive integers (Python
-            or NumPy; `bool` and `np.timedelta64` are not accepted), or a dimension
-            overflows when converted to a float.
+        ValueError: If `resolution` is not a tuple of two positive integers, or a
+            dimension overflows when converted to a float. Durations
+            (`np.timedelta64`) and zero dimensions (including `False`) are invalid.
     """
     if not (isinstance(resolution, tuple) and len(resolution) == 2):
         message = f"""
@@ -285,6 +288,13 @@ def _validate_resolution(
             """
         raise ValueError(message)
     width, height = resolution
+    if isinstance(width, bool) or isinstance(height, bool):
+        warn_deprecated(
+            f"Passing boolean dimensions in `{name}` is deprecated in `0.34.0` "
+            "and will raise `ValueError` in `0.37.0`. Use positive integers instead."
+        )
+        width = int(width) if isinstance(width, bool) else width
+        height = int(height) if isinstance(height, bool) else height
     if not (_is_integer(width) and _is_integer(height)):
         message = f"""
             Both elements in resolution must be integers.

@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from supervision import ClassificationDataset, Classifications, _cv2
+from supervision import ClassificationDataset, Classifications, ImageSink, _cv2
 from supervision._cv2._image import _add_weighted, _flip, _imwrite
 from tests.helpers import peak_traced_bytes
 
@@ -234,26 +234,49 @@ def test_folder_export_writes_jpeg_images(
     np.testing.assert_array_equal(saved, np.full((8, 10, 3), 120, dtype=np.uint8))
 
 
-@pytest.mark.parametrize(
-    ("dtype", "expected"),
-    [
-        pytest.param(np.bool_, [[0, 255], [255, 0]], id="bool-as-0-and-255"),
-        pytest.param(np.uint8, [[0, 1], [1, 0]], id="uint8-cast-keeps-0-and-1"),
-    ],
-)
-def test_fallback_imwrite_scales_only_boolean_images(
-    tmp_path: Path, dtype: type, expected: list[list[int]]
-) -> None:
-    """Save a boolean mask as 0 and 255, and its `astype(np.uint8)` copy as 0 and 1."""
-    mask = np.array([[False, True], [True, False]])
-    image_path = tmp_path / "mask.png"
+class TestFallbackMaskExport:
+    """Preserve mask samples through public exports without OpenCV."""
 
-    written = _imwrite(str(image_path), mask.astype(dtype))
+    def test_folder_export_keeps_boolean_samples(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Preserve zero and one in in-memory dataset images without OpenCV."""
+        mask = np.array([[False, True]])
+        dataset = ClassificationDataset(
+            classes=["object"],
+            images={"mask.png": mask},
+            annotations={"mask.png": Classifications(class_id=np.array([0]))},
+        )
+        monkeypatch.setattr(_cv2, "imwrite", _imwrite)
 
-    assert written
-    # Pillow reads the file back so that neither check depends on OpenCV.
-    with Image.open(image_path) as saved:
-        np.testing.assert_array_equal(np.asarray(saved), expected)
+        dataset.as_folder_structure(str(tmp_path))
+
+        with Image.open(tmp_path / "object" / "mask.png") as saved:
+            np.testing.assert_array_equal(np.asarray(saved), [[0, 1]])
+
+    @pytest.mark.parametrize(
+        ("image", "expected"),
+        [
+            pytest.param(np.array([[False, True]]), [[0, 1]], id="boolean"),
+            pytest.param(np.array([[0, 1]], dtype=np.uint8), [[0, 1]], id="uint8"),
+            pytest.param(np.array([[0, 255]], dtype=np.uint8), [[0, 255]], id="scaled"),
+        ],
+    )
+    def test_image_sink_preserves_mask_values(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        image: np.ndarray,
+        expected: list[list[int]],
+    ) -> None:
+        """Preserve boolean samples and both explicit uint8 ranges."""
+        monkeypatch.setattr(_cv2, "imwrite", _imwrite)
+
+        with ImageSink(target_dir_path=str(tmp_path)) as sink:
+            sink.save_image(image=image, image_name="mask.png")
+
+        with Image.open(tmp_path / "mask.png") as saved:
+            np.testing.assert_array_equal(np.asarray(saved), expected)
 
 
 class TestNonAsciiImagePaths:

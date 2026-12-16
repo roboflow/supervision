@@ -1239,14 +1239,26 @@ class TestDetectionsComplement:
         assert outside.metadata == {"frame": 5}
         assert outside.metadata is not detections.metadata
 
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_true_width_produces_single_column_mask(self) -> None:
+        """A deprecated True width still covers one column of the empty frame."""
+        outside = Detections.empty().complement(resolution_wh=(True, 6))
+
+        np.testing.assert_array_equal(outside.mask, np.ones((1, 6, 1), dtype=bool))
+
     @pytest.mark.parametrize(
         "resolution_wh",
         [
             pytest.param((0, 6), id="zero-width"),
             pytest.param((8, -1), id="negative-height"),
             pytest.param((8.0, 6.0), id="floats"),
-            pytest.param((True, 6), id="bool-width"),
+            pytest.param((False, 6), id="false-width"),
         ],
+    )
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
     )
     def test_raises_for_invalid_resolution(
         self, resolution_wh: tuple[Any, Any]

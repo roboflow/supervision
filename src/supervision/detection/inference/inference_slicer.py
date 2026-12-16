@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 import numpy as np
 import numpy.typing as npt
+from PIL import Image
 
 from supervision.config import (
     CLASS_HEADING_METADATA_FIELD,
@@ -34,10 +35,9 @@ from supervision.detection.overlap.iou import (
 from supervision.detection.shapes.boxes import move_boxes, move_oriented_boxes
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.masks import move_masks
-from supervision.image.conversion import pillow_to_cv2
 from supervision.image.ops import crop_image, get_image_resolution_wh
 from supervision.image.types import ImageType
-from supervision.utils.internal import SupervisionWarnings
+from supervision.utils.internal import SupervisionWarnings, warn_deprecated
 from supervision.utils.iterables import create_batches
 from supervision.validators import _is_integer
 
@@ -77,30 +77,48 @@ def _is_windowed_raster(image: object) -> TypeGuard[WindowedRasterDataset]:
     )
 
 
-def _crop_slice(image: ImageType, offset: npt.NDArray[Any]) -> npt.NDArray[Any]:
-    """Crop a tile before converting it to NumPy to avoid copying a full Pillow image.
+def _crop_slice(image: ImageType, offset: npt.NDArray[Any]) -> ImageType:
+    """Crop a tile while preserving the input image type and channel order.
 
     Args:
         image: A NumPy array or Pillow image.
         offset: Tile bounds in `(x_min, y_min, x_max, y_max)` order.
 
     Returns:
-        A NumPy tile with Pillow RGB channels converted to BGR.
+        A NumPy array or Pillow image matching the input.
 
     Example:
         ```pycon
         >>> from PIL import Image
         >>> image = Image.new("RGB", (3, 2))
         >>> image.putpixel((1, 0), (10, 20, 30))
-        >>> _crop_slice(image, np.array([1, 0, 3, 1])).tolist()
-        [[[30, 20, 10], [0, 0, 0]]]
+        >>> _crop_slice(image, np.array([1, 0, 3, 1])).getpixel((0, 0))
+        (10, 20, 30)
 
         ```
     """
-    tile = crop_image(image=image, xyxy=offset)
-    if isinstance(tile, np.ndarray):
-        return tile
-    return pillow_to_cv2(tile)
+    tile: ImageType = crop_image(image=image, xyxy=offset)
+    return tile
+
+
+def _is_size_dimension(value: object) -> bool:
+    """Accept integer pixel counts and legacy booleans or finite floats in pairs."""
+    if isinstance(value, (float, np.floating)):
+        return bool(np.isfinite(value))
+    return _is_integer(value) or isinstance(value, (bool, np.bool_))
+
+
+def _normalize_size_pair(size: tuple[int, int], *, name: str) -> tuple[int, int]:
+    """Normalize integer pairs but retain legacy values for stride arithmetic."""
+    if _is_integer(size[0]) and _is_integer(size[1]):
+        return int(size[0]), int(size[1])
+
+    warn_deprecated(
+        f"Passing booleans or tuple elements of type float for `{name}` is "
+        "deprecated in `0.34.0` and will raise ValueError in `0.37.0`. "
+        "Pass integer pixel counts instead."
+    )
+    return size
 
 
 def _differing_class_names(first: object, second: object) -> list[str]:
@@ -215,6 +233,9 @@ def move_detections(
         )
     else:
         assert resolution_wh is not None
+        # Match CompactMask's pixel origins without rounding box coordinates.
+        if isinstance(offset[0], (float, np.floating)):
+            offset = np.asarray(offset, dtype=np.intp)
         moved_mask = move_masks(
             masks=detections.mask, offset=offset, resolution_wh=resolution_wh
         )
@@ -252,38 +273,45 @@ class InferenceSlicer:
 
     Args:
         callback: Inference function called for each slice (or batch of slices).
-            Pillow tiles are converted to ``uint8`` NumPy arrays with
-            :func:`~supervision.image.conversion.pillow_to_cv2` (BGR for color
-            images, two-dimensional for grayscale).
+            NumPy arrays and rasters yield NumPy tiles. Pillow images yield
+            Pillow tiles in their original mode. Receiving Pillow tiles is
+            deprecated in ``0.34.0``. From ``0.37.0``, Pillow inputs will yield
+            NumPy tiles (BGR for color images, two-dimensional for grayscale).
+            To opt in now, pass the result of
+            :func:`~supervision.image.conversion.pillow_to_cv2` to the slicer.
 
             When ``batch_size=1`` (default) the function receives a single
-            ``np.ndarray`` and must return a single
-            :class:`~supervision.detection.core.Detections`. If your callback
-            previously received a Pillow image, convert the tile with
-            :func:`~supervision.image.conversion.cv2_to_pillow` before calling
-            Pillow methods such as ``getpixel()``.
+            tile and must return a single
+            :class:`~supervision.detection.core.Detections`.
 
-            When ``batch_size > 1`` the function receives
-            ``list[np.ndarray]`` (one array per slice) and must return
-            ``list[Detections]`` of the **same length** in the same order.
+            When ``batch_size > 1`` the function receives a list of tiles and
+            must return ``list[Detections]`` of the **same length** in the
+            same order.
             A length mismatch or non-list return raises :exc:`ValueError`.
 
             The two signatures are **not interchangeable**: a callback written
             for ``batch_size=1`` will fail when ``batch_size > 1``, and vice
             versa.
-        slice_wh: Size of each slice `(width, height)` in pixels. If int, both
-            width and height are set to this value. Python and NumPy integers
-            are accepted; floats and bools raise :exc:`ValueError`.
-        overlap_wh: Overlap size `(width, height)` between slices in pixels. If
-            int, both width and height are set to this value. Python and NumPy
-            integers are accepted; floats and bools raise :exc:`ValueError`.
+        slice_wh: Positive slice size `(width, height)` in pixels. Pass a Python
+            or NumPy integer to use the same size for both dimensions.
+            For both ``slice_wh`` and ``overlap_wh``, scalar booleans and tuples
+            containing booleans or finite floats are deprecated in ``0.34.0``
+            and will raise :exc:`ValueError` in ``0.37.0``. Until then, validation
+            and tile positions use the original values, including fractional
+            offsets for boxes. Mask origins use integer pixel indices.
+        overlap_wh: Non-negative overlap `(width, height)` in pixels, smaller
+            than the slice in each dimension. A single Python or NumPy integer
+            sets both dimensions.
         overlap_filter: Strategy to merge overlapping detections
             (`NON_MAX_SUPPRESSION`, `NON_MAX_MERGE`, or `KEEP_ALL`). Detections
             with `class_id` are filtered per class; detections without it are
             filtered class-agnostically. The default `NON_MAX_SUPPRESSION`
             and `NON_MAX_MERGE` require confidence scores. With `KEEP_ALL`,
             the callback may omit scores if it does so for every non-empty tile.
-        iou_threshold: IOU threshold used in merging overlap filtering.
+        iou_threshold: IoU threshold for overlap filtering, between 0 and 1
+            inclusive. Values outside this range are deprecated in ``0.34.0``
+            and will raise :exc:`ValueError` at construction in ``0.37.0``.
+            Currently they raise only when filtering non-empty detections.
         overlap_metric: Metric to compute overlap (`IOU` or `IOS`).
         thread_workers: Number of threads for concurrent slice inference.
             Must be a positive integer. Supervision probes slices until it finds
@@ -309,10 +337,8 @@ class InferenceSlicer:
             coordinates to image coordinates. Masks returned in compact form keep
             their existing crops, clipped to the image as needed.
         batch_size: Number of slices passed to the callback per call.
-            Defaults to ``1``, which uses the single-image callback contract
-            (``np.ndarray`` → :class:`~supervision.detection.core.Detections`).
-            Set to ``> 1`` to enable the batch callback contract
-            (``list[np.ndarray]`` → ``list[Detections]``).
+            Defaults to ``1`` for a single tile. Set to ``> 1`` to pass a list
+            of tiles instead.
 
             For GPU-backed models, prefer ``batch_size > 1`` with
             ``thread_workers=1``. A single batched forward pass is faster than
@@ -321,10 +347,8 @@ class InferenceSlicer:
             Must be a positive integer.
 
     Raises:
-        ValueError: If ``slice_wh`` is invalid.
-        ValueError: If ``overlap_wh`` is invalid or inconsistent with ``slice_wh``.
-        ValueError: If ``iou_threshold`` is not within the closed range from
-            ``0`` to ``1``, whatever the ``overlap_filter``.
+        ValueError: If ``slice_wh`` or ``overlap_wh`` is a scalar float, contains
+            non-finite or unsupported values, or has invalid dimensions.
         ValueError: If ``thread_workers`` is invalid.
         ValueError: If ``batch_size < 1``.
         ValueError: If the callback returns a non-list when ``batch_size > 1``.
@@ -363,7 +387,7 @@ class InferenceSlicer:
         slicer = sv.InferenceSlicer(callback, slice_wh=640, overlap_wh=100)
 
         image = Image.open("example.png")
-        detections = slicer(image)
+        detections = slicer(sv.pillow_to_cv2(image))
         ```
 
         ```python
@@ -412,6 +436,7 @@ class InferenceSlicer:
         callback: (
             Callable[[ImageType], Detections]
             | Callable[[list[npt.NDArray[Any]]], list[Detections]]
+            | Callable[[list[Image.Image]], list[Detections]]
         ),
         slice_wh: int | tuple[int, int] = 640,
         overlap_wh: int | tuple[int, int] = 100,
@@ -427,8 +452,14 @@ class InferenceSlicer:
         overlap_wh_norm = self._normalize_overlap_wh(overlap_wh)
 
         self._validate_overlap(slice_wh=slice_wh_norm, overlap_wh=overlap_wh_norm)
-        # Fail before any slice runs, not after the whole image in the overlap filter.
-        _validate_iou_threshold(iou_threshold)
+        try:
+            _validate_iou_threshold(iou_threshold)
+        except ValueError:
+            warn_deprecated(
+                "Passing an `iou_threshold` outside [0, 1] to InferenceSlicer is "
+                "deprecated in `0.34.0` and will raise ValueError at construction "
+                "in `0.37.0`. Pass a threshold between 0 and 1 inclusive."
+            )
 
         if thread_workers < 1:
             raise ValueError(
@@ -445,9 +476,10 @@ class InferenceSlicer:
         self.iou_threshold = iou_threshold
         self.overlap_metric = OverlapMetric.from_value(overlap_metric)
         self.overlap_filter = OverlapFilter.from_value(overlap_filter)
-        # Stored as single-image type; batch path calls with list[ndarray] via
-        # _run_callback_batch which suppresses the arg-type mismatch there.
-        self.callback: Callable[[npt.NDArray[Any]], Detections] = callback  # type: ignore[assignment]
+        # The batch path narrows the callback separately in _run_callback_batch.
+        self.callback = cast(
+            Callable[[npt.NDArray[Any] | Image.Image], Detections], callback
+        )
         self.thread_workers = thread_workers
         self.compact_masks = compact_masks
         self.batch_size = batch_size
@@ -527,7 +559,16 @@ class InferenceSlicer:
                 maps.
             ValueError: If only some non-empty tiles have confidence scores,
                 or if scores are missing when the overlap filter requires them.
+            ValueError: If suppression or merging runs on non-empty detections
+                with an ``iou_threshold`` outside ``[0, 1]``.
         """
+        if isinstance(image, Image.Image):
+            warn_deprecated(
+                "Receiving Pillow tiles in an InferenceSlicer callback is deprecated "
+                "in `0.34.0`. From `0.37.0`, the callback will receive NumPy BGR "
+                "tiles for color images. Pass `sv.pillow_to_cv2(image)` to the "
+                "slicer to opt in now."
+            )
         detections_list: list[Detections] = []
         resolution_wh = self._get_resolution_wh(image)
 
@@ -957,7 +998,8 @@ class InferenceSlicer:
             resolution_wh = get_image_resolution_wh(image)
 
         batch_callback = cast(
-            Callable[[list[npt.NDArray[Any]]], list[Detections]], self.callback
+            Callable[[list[npt.NDArray[Any]] | list[Image.Image]], list[Detections]],
+            self.callback,
         )
         detections_in_slices = batch_callback(slices)
         if not isinstance(detections_in_slices, list):
@@ -1004,28 +1046,23 @@ class InferenceSlicer:
     def _normalize_slice_wh(
         slice_wh: int | tuple[int, int],
     ) -> tuple[int, int]:
-        """Return ``slice_wh`` as a ``(width, height)`` pair of positive ints.
-
-        Python and NumPy integers are accepted; floats and bools raise, because a size
-        is a pixel count.
-        """
-        if _is_integer(slice_wh):
+        """Check positive slice dimensions before normalizing the pair."""
+        if _is_integer(slice_wh) or isinstance(slice_wh, bool):
             if slice_wh <= 0:
                 raise ValueError(
                     f"`slice_wh` must be a positive integer. Received: {slice_wh}"
                 )
-            return int(slice_wh), int(slice_wh)
+            return _normalize_size_pair((slice_wh, slice_wh), name="slice_wh")
 
-        # A float or bool would give fractional slice origins or 1 px slices.
         if isinstance(slice_wh, tuple) and len(slice_wh) == 2:
             width, height = slice_wh
-            if _is_integer(width) and _is_integer(height):
-                # Integer pair: only the sign is left to check.
+            if _is_size_dimension(width) and _is_size_dimension(height):
+                # Check raw values so a positive fraction remains valid.
                 if width <= 0 or height <= 0:
                     raise ValueError(
                         f"`slice_wh` values must be positive. Received: {slice_wh}"
                     )
-                return int(width), int(height)
+                return _normalize_size_pair(slice_wh, name="slice_wh")
 
         raise ValueError(
             "`slice_wh` must be an int or a tuple of two positive integers "
@@ -1037,30 +1074,25 @@ class InferenceSlicer:
     def _normalize_overlap_wh(
         overlap_wh: int | tuple[int, int],
     ) -> tuple[int, int]:
-        """Return ``overlap_wh`` as a ``(width, height)`` pair of non-negative ints.
-
-        Python and NumPy integers are accepted; floats and bools raise, because a size
-        is a pixel count.
-        """
-        if _is_integer(overlap_wh):
+        """Check non-negative overlap dimensions before normalizing the pair."""
+        if _is_integer(overlap_wh) or isinstance(overlap_wh, bool):
             if overlap_wh < 0:
                 raise ValueError(
                     "`overlap_wh` must be a non negative integer. "
                     f"Received: {overlap_wh}"
                 )
-            return int(overlap_wh), int(overlap_wh)
+            return _normalize_size_pair((overlap_wh, overlap_wh), name="overlap_wh")
 
-        # A float would give fractional slice origins.
         if isinstance(overlap_wh, tuple) and len(overlap_wh) == 2:
             overlap_w, overlap_h = overlap_wh
-            if _is_integer(overlap_w) and _is_integer(overlap_h):
-                # Integer pair: only the sign is left to check.
+            if _is_size_dimension(overlap_w) and _is_size_dimension(overlap_h):
+                # A negative fraction must not become zero.
                 if overlap_w < 0 or overlap_h < 0:
                     raise ValueError(
                         "`overlap_wh` values must be non negative. "
                         f"Received: {overlap_wh}"
                     )
-                return int(overlap_w), int(overlap_h)
+                return _normalize_size_pair(overlap_wh, name="overlap_wh")
 
         raise ValueError(
             "`overlap_wh` must be an int or a tuple of two non negative integers "

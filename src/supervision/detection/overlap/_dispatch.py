@@ -36,6 +36,7 @@ from supervision.detection.overlap.nms import (
 from supervision.detection.shapes.boxes import obb_polygon_area
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.masks import count_mask_pixels
+from supervision.utils.internal import warn_deprecated
 
 if TYPE_CHECKING:
     from supervision.detection.core import Detections
@@ -395,10 +396,10 @@ class OverlapStrategy:
     ]:
         """Run Weighted Box Fusion clustering and return the fused rows.
 
-        The fused scores, and the fused boxes of an axis-aligned fusion, use the
-        dtype that stacking `xyxy` and `confidence` into one array would give,
-        widened to at least float32; the class ids do not take part. An oriented
-        fusion returns its fused corners as float64.
+        Fused scores and axis-aligned boxes use the common dtype of `xyxy`,
+        `confidence` and, unless `class_agnostic`, `class_id`, widened to at least
+        `float32`. Including `class_id` is deprecated in `0.34.0` and ends in
+        `0.37.0`. Oriented fusion returns its fused corners as `float64`.
 
         Args:
             detections: Detections with `confidence` set.
@@ -424,14 +425,25 @@ class OverlapStrategy:
         overlap_metric = OverlapMetric.from_value(overlap_metric)
         build_operands = self.fusion_operands or self.operands
         operands = build_operands(detections, class_agnostic, "Fusion")
+        dtypes = [detections.xyxy.dtype, operands["scores"].dtype]
+        future_dtype = np.result_type(*dtypes, np.float32)
+        if operands["categories"] is not None:
+            dtypes.append(operands["categories"].dtype)
+        output_dtype = np.result_type(*dtypes, np.float32)
+        if output_dtype != future_dtype:
+            warn_deprecated(
+                "Using `class_id` to promote fused `xyxy` and `confidence` is "
+                "deprecated in `0.34.0`. From `0.37.0`, `class_id` will no longer "
+                "affect their dtype. Pass `xyxy` and `confidence` as `float64` to "
+                "keep `float64`, or cast `class_id` to `int16` for `float32` now "
+                "if all IDs fit."
+            )
         fused = self.fusion_kernel(
             **operands,
             iou_threshold=iou_threshold,
             overlap_metric=overlap_metric,
             num_models=num_models,
-            output_dtype=np.result_type(
-                detections.xyxy.dtype, operands["scores"].dtype, np.float32
-            ),
+            output_dtype=output_dtype,
             sources=sources,
             box_weights=FusionBoxWeights.from_value(box_weights).value,
             source_weights=source_weights,
