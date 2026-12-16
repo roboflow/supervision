@@ -96,6 +96,8 @@ class LabelMapAnnotator:
             ValueError: If `scene` is not a 3-channel `uint8` image, if `label_map` is
                 not a 2-D integer array of the scene's size, or if its ids span more
                 than 1,048,576 values from smallest to largest.
+            ValueError: If a selective write could affect overlapping scene
+                pixels or the scene mask shares memory with the pixels.
 
         Examples:
             ```pycon
@@ -164,7 +166,8 @@ class LabelMapAnnotator:
             else class_ids.astype(np.int64, copy=False)
         )
         offsets = wide - np.asarray(lowest, dtype=wide.dtype)
-        colors: npt.NDArray[np.uint8] = table[offsets]
+        # Indexing reads hidden offsets too, even though those pixels stay unpainted.
+        colors: npt.NDArray[np.uint8] = table[np.ma.filled(offsets, 0)]
         return colors
 
     @staticmethod

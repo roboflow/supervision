@@ -47,14 +47,15 @@ def _write_inside_mask(
     Args:
         pixels: Image crop of shape `(h, w)` or `(h, w, c)`, changed in place; it may
             be a view of the scene.
-        region: Boolean array of shape `(h, w)` selecting the pixels to store.
-        values: New pixel values with the same shape as `pixels`.
+        region: Boolean array of shape `(h, w, 1)` or `(h, w, c)` selecting channels.
+        values: Temporary pixel values with a trailing channel axis, rounded in place.
 
     Examples:
         ```pycon
         >>> pixels = np.array([[10, 20], [30, 40]], dtype=np.uint8)
         >>> region = np.array([[True, False], [False, True]])
-        >>> _write_inside_mask(pixels, region, np.array([[1.4, 9.0], [9.0, 2.6]]))
+        >>> values = np.array([[1.4, 9.0], [9.0, 2.6]])
+        >>> _write_inside_mask(pixels, region[..., None], values[..., None])
         >>> pixels.tolist()
         [[1, 20], [30, 3]]
 
@@ -62,25 +63,26 @@ def _write_inside_mask(
     """
     if np.issubdtype(pixels.dtype, np.integer):
         limits = np.iinfo(pixels.dtype)
-        values = np.clip(np.rint(values), limits.min, limits.max)
+        np.rint(values, out=values)
+        np.clip(values, limits.min, limits.max, out=values)
     # Converting the whole crop and copying under a broadcast mask is several times
     # faster than indexing the three-channel array with a boolean mask.
-    where = region[..., np.newaxis] if pixels.ndim == 3 else region
-    np.copyto(pixels, values.astype(pixels.dtype), where=where)
+    target = pixels[..., None] if pixels.ndim == 2 else pixels
+    np.copyto(target, values.astype(pixels.dtype), where=region)
 
 
 def _weighted_pixels(
     pixels: npt.NDArray[Any], region: npt.NDArray[np.bool_]
-) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.float32]]:
-    """Return the pixel values and the 0/1 weights, both zero outside `region`.
+) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.bool_]]:
+    """Return the selected pixel values and a mask of their visible channels.
 
     Args:
         pixels: Image crop of shape `(h, w)` or `(h, w, c)`.
         region: Boolean array of shape `(h, w)`.
 
     Returns:
-        The weighted pixels with shape `(h, w, c)` and the weights with shape
-            `(h, w)`; a grayscale crop gets a single channel axis.
+        The weighted pixels with shape `(h, w, c)` and boolean weights shared
+            across channels unless the scene masks individual channels.
 
     Examples:
         ```pycon
@@ -89,36 +91,37 @@ def _weighted_pixels(
         >>> weighted, weight = _weighted_pixels(pixels, region)
         >>> weighted[..., 0].tolist()
         [[10.0, 0.0], [0.0, 40.0]]
-        >>> weighted.shape, weight.tolist()
-        ((2, 2, 1), [[1.0, 0.0], [0.0, 1.0]])
+        >>> weighted.shape, weight[..., 0].tolist()
+        ((2, 2, 1), [[True, False], [False, True]])
 
         ```
     """
-    weight = region.astype(np.float32)
-    # `np.asarray` drops a masked array's mask, and `where` zero-fills the pixels
-    # outside the region, so no hidden value can reach the filter.
-    channels = np.asarray(pixels).reshape(*region.shape, -1).astype(np.float32)
-    return np.where(region[..., np.newaxis], channels, np.float32(0)), weight
+    valid = region[..., None]
+    if isinstance(pixels, np.ma.MaskedArray):
+        valid = valid & ~np.ma.getmaskarray(pixels).reshape(*region.shape, -1)
+    # Zero hidden values before filtering, including any NaNs under the mask.
+    channels = np.asarray(pixels).reshape(*region.shape, -1)
+    weighted = np.zeros(channels.shape, dtype=np.float32)
+    np.copyto(weighted, channels, where=valid, casting="unsafe")
+    return weighted, valid
 
 
 def blur_inside_mask(
     scene: npt.NDArray[Any], region: npt.NDArray[np.bool_], kernel_size: int
 ) -> None:
-    """Replace each pixel in `region` with the mean of the region pixels around it.
+    """Blur visible scene channels inside `region` using local means.
 
-    The result at a pixel is `blur(scene * region) / blur(region)`, so a pixel
-    outside `region` never contributes, however close it is. Pixels outside `region`
-    are left byte-identical.
+    Masked entries in `region` count as background. For each channel, the
+    same validity mask selects only visible values inside `region` for both
+    the window sum and the count. Visible values are converted to `float32`
+    before summation, so the `float64` mean can lose input precision.
+    Hidden scene channels and pixels outside `region` stay unchanged.
 
     Args:
         scene: Image of shape `(H, W)`, `(H, W, 1)`, `(H, W, 3)` or `(H, W, 4)`,
             changed in place.
         region: Boolean array of shape `(H, W)` marking the pixels to blur.
         kernel_size: Side of the square averaging window in pixels.
-
-    Note:
-        The sums are in `float32`, so for windows of more than about 65,000 pixels the
-        mean of an 8-bit image can be off by one level.
 
     Examples:
         ```pycon
@@ -132,41 +135,40 @@ def blur_inside_mask(
 
         ```
     """
+    region = np.ma.filled(region, False)
     bounds = _mask_bounds(region)
     if bounds is None:
         return
     x1, y1, x2, y2 = bounds
     crop_region = region[y1:y2, x1:x2]
     crop = scene[y1:y2, x1:x2]
-    weighted, weight = _weighted_pixels(crop, crop_region)
+    weighted, valid = _weighted_pixels(crop, crop_region)
     crop_height, crop_width = crop_region.shape
     # A window of twice the crop's length reaches every pixel of the crop from any
-    # pixel in it, so a larger one adds only zeros. Capping it keeps the padding, and
-    # the memory, bounded by the crop instead of by `kernel_size`.
+    # pixel in it, so a larger one adds only zeros.
     window_x = min(kernel_size, 2 * crop_width)
     window_y = min(kernel_size, 2 * crop_height)
-    # Zero padding at least as wide as the window keeps the border of the crop, and
-    # any reflection OpenCV makes there, from reading pixels outside the region.
-    pad = ((window_y, window_y), (window_x, window_x))
+    # Divide unscaled sums once so exact half ties survive integer rounding.
     window = (window_x, window_y)
-    total = np.asarray(cv2.blur(np.pad(weighted, (*pad, (0, 0))), window))
-    count = np.asarray(cv2.blur(np.pad(weight, pad), window))
-    total = total.reshape(*count.shape, -1)[window_y:-window_y, window_x:-window_x]
-    count = count[window_y:-window_y, window_x:-window_x]
-    # Inside the region the window holds at least the pixel itself.
-    mean = total / np.where(crop_region, count, 1.0)[..., np.newaxis]
-    _write_inside_mask(crop, crop_region, mean.reshape(crop.shape))
+    total = cv2.box_sum(
+        src=weighted, ksize=window, integral=np.issubdtype(crop.dtype, np.integer)
+    )
+    count = cv2.box_sum(valid.astype(np.float32), window, integral=True)
+    np.divide(total, count, out=total, where=valid)
+    _write_inside_mask(crop, valid, total)
 
 
 def pixelate_inside_mask(
     scene: npt.NDArray[Any], region: npt.NDArray[np.bool_], pixel_size: int
 ) -> None:
-    """Replace each pixel in `region` with the mean of its block's region pixels.
+    """Pixelate visible scene channels inside `region` using block means.
 
-    Blocks are `pixel_size` pixels square and aligned to the top-left corner of the
-    scene, so the result does not depend on where `region` lies. A block takes the mean
-    of only its pixels inside `region`, so a pixel outside it never contributes, and
-    pixels outside `region` are left byte-identical.
+    Square blocks of side `pixel_size` start at the scene's top-left corner.
+    Each block averages each channel over visible values inside `region`.
+    Visible values are converted to `float32` before summation, so the
+    `float64` mean can lose input precision.
+    Masked entries in `region` count as background. Hidden scene channels
+    and background pixels neither contribute to the mean nor get overwritten.
 
     Args:
         scene: Image of shape `(H, W)`, `(H, W, 1)`, `(H, W, 3)` or `(H, W, 4)`,
@@ -184,6 +186,7 @@ def pixelate_inside_mask(
 
         ```
     """
+    region = np.ma.filled(region, False)
     bounds = _mask_bounds(region)
     if bounds is None:
         return
@@ -195,7 +198,7 @@ def pixelate_inside_mask(
     y2 = min(height, -(-y2 // pixel_size) * pixel_size)
     crop_region = region[y1:y2, x1:x2]
     crop = scene[y1:y2, x1:x2]
-    weighted, weight = _weighted_pixels(crop, crop_region)
+    weighted, valid = _weighted_pixels(crop, crop_region)
     crop_height, crop_width = crop_region.shape
     # The crop starts on the grid, so a crop shorter than a block is one partial block.
     # Using its length as the block side keeps the padding and the expanded means
@@ -215,12 +218,10 @@ def pixelate_inside_mask(
         .sum(axis=(1, 3), dtype=np.float64)
     )
     count = (
-        np.pad(weight, to_blocks)
-        .reshape(blocks_high, block_y, blocks_wide, block_x)
+        np.pad(valid, (*to_blocks, (0, 0)))
+        .reshape(blocks_high, block_y, blocks_wide, block_x, valid.shape[2])
         .sum(axis=(1, 3), dtype=np.float64)
     )
-    mean = total / np.maximum(count, 1.0)[..., np.newaxis]
+    mean = total / np.maximum(count, 1.0)
     expanded = np.repeat(np.repeat(mean, block_y, axis=0), block_x, axis=1)
-    _write_inside_mask(
-        crop, crop_region, expanded[:crop_height, :crop_width].reshape(crop.shape)
-    )
+    _write_inside_mask(crop, valid, expanded[:crop_height, :crop_width])

@@ -724,6 +724,16 @@ def test_box_soft_non_max_suppression(
 @pytest.mark.parametrize(
     ("predictions", "masks", "iou_threshold", "expected_result", "exception"),
     [
+        pytest.param(
+            np.array([[0, 0, 2, 1, 0.8], [0, 0, 2, 1, 0.9]]),
+            np.ma.array(
+                np.ones((2, 1, 2), dtype=bool), mask=[[[True, False]], [[False, True]]]
+            ),
+            0.5,
+            np.array([True, True]),
+            DoesNotRaise(),
+            id="disjoint-visible-pixels",
+        ),
         (
             np.empty((0, 6)),
             np.empty((0, 5, 5)),
@@ -920,6 +930,7 @@ def test_mask_non_max_suppression(
     expected_result: np.ndarray | None,
     exception: AbstractContextManager[object],
 ) -> None:
+    """Keep predictions whose visible masks do not exceed the overlap threshold."""
     with exception:
         result = _mask_non_max_suppression(
             predictions=predictions, masks=masks, iou_threshold=iou_threshold
@@ -931,6 +942,14 @@ def test_mask_non_max_suppression(
 @pytest.mark.parametrize(
     ("predictions", "masks", "sigma", "expected_result", "exception"),
     [
+        pytest.param(
+            np.array([[0, 0, 1, 1, 0.8], [0, 0, 1, 1, 0.9]]),
+            np.ma.array(np.ones((2, 1, 1), dtype=bool), mask=True),
+            0.5,
+            np.array([0.8, 0.9]),
+            DoesNotRaise(),
+            id="fully-masked-scores-unchanged",
+        ),
         (
             np.empty((0, 6)),
             np.empty((0, 5, 5)),
@@ -1072,6 +1091,7 @@ def test_mask_soft_non_max_suppression(
     expected_result: np.ndarray | None,
     exception: AbstractContextManager[object],
 ) -> None:
+    """Decay scores only for overlapping visible masks in the same class."""
     with exception:
         result = _mask_soft_non_max_suppression(
             predictions=predictions, masks=masks, sigma=sigma
@@ -3174,19 +3194,28 @@ class TestCroppedMasks:
         assert boxes[1].tolist() == [0, 0, 0, 0]
         assert boxes[2].tolist() == [0, 0, shape[1], shape[0]]
 
-    def test_reads_data_of_masked_array(self) -> None:
-        """Foreground that a masked array hides still overlaps."""
-        pixels = np.zeros((2, 400, 400), dtype=bool)
+    @pytest.mark.parametrize("side", [32, 400])
+    def test_merges_only_visible_foreground(self, side: int) -> None:
+        """A fully masked detection stays separate from two overlapping masks."""
+        pixels = np.zeros((3, side, side), dtype=bool)
         pixels[:, 10:20, 10:20] = True
-        predictions = np.array([[10, 10, 20, 20, 0.9], [10, 10, 20, 20, 0.8]])
+        hidden = np.zeros_like(pixels)
+        hidden[0] = True
+        hidden[1, 10:12] = True
+        masks = np.ma.array(pixels, mask=hidden)
+        predictions = np.array(
+            [[10, 10, 20, 20, 0.9], [10, 10, 20, 20, 0.8], [10, 10, 20, 20, 0.7]]
+        )
 
-        groups = mask_non_max_merge(predictions, np.ma.array(pixels, mask=pixels))
+        groups = mask_non_max_merge(predictions, masks)
 
-        assert groups == [[0, 1]]
+        assert groups == [[0], [1, 2]]
+        np.testing.assert_array_equal(pixels[:, 10:20, 10:20], True)
 
     @pytest.mark.skipif(
         not _HAS_BITWISE_COUNT, reason="Packed masks need NumPy >= 2.0."
     )
+    @pytest.mark.parametrize("seed", range(8))
     @pytest.mark.parametrize("classes", [1, 3])
     @pytest.mark.parametrize("threshold", [0.0, 0.2, 0.5, 1.0])
     @pytest.mark.parametrize("metric", list(OverlapMetric))
@@ -3195,27 +3224,39 @@ class TestCroppedMasks:
         metric: OverlapMetric,
         threshold: float,
         classes: int,
+        seed: int,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Both routes group the same masks, and neither changes them."""
-        for seed in range(8):
-            masks = _random_masks(seed, (40, 65), count=12)
-            before = masks.copy()
-            rng = np.random.default_rng(seed)
-            predictions = np.zeros((len(masks), 6))
-            predictions[:, 4] = rng.random(len(masks))
-            predictions[:, 5] = rng.integers(0, classes, len(masks))
+        masks = _random_masks(seed, (40, 65), count=12)
+        before = masks.copy()
+        rng = np.random.default_rng(seed)
+        predictions = np.zeros((len(masks), 6))
+        predictions[:, 4] = rng.random(len(masks))
+        categories = rng.integers(0, classes, len(masks))
+        predictions[:, 5] = categories
+        packed = Mock(wraps=nms_module._group_overlapping_packed_masks)
+        cropped = Mock(wraps=nms_module._group_overlapping_cropped_masks)
+        monkeypatch.setattr(nms_module, "_group_overlapping_packed_masks", packed)
+        monkeypatch.setattr(nms_module, "_group_overlapping_cropped_masks", cropped)
+        monkeypatch.setattr(nms_module, "_PACK_WHOLE_MASK_MAX_PIXELS", masks[0].size)
+        expected = mask_non_max_merge(
+            predictions=predictions,
+            masks=masks,
+            iou_threshold=threshold,
+            overlap_metric=metric,
+        )
+        whole_mask_calls = packed.call_count, cropped.call_count
+        monkeypatch.setattr(nms_module, "_PACK_WHOLE_MASK_MAX_PIXELS", 0)
 
-            groups = []
-            for max_pixels in (masks[0].size, 0):
-                monkeypatch.setattr(
-                    nms_module, "_PACK_WHOLE_MASK_MAX_PIXELS", max_pixels
-                )
-                groups.append(
-                    nms_module.mask_non_max_merge(
-                        predictions, masks, threshold, overlap_metric=metric
-                    )
-                )
+        groups = mask_non_max_merge(
+            predictions=predictions,
+            masks=masks,
+            iou_threshold=threshold,
+            overlap_metric=metric,
+        )
 
-            assert groups[0] == groups[1]
-            np.testing.assert_array_equal(masks, before)
+        assert whole_mask_calls == (len(np.unique(categories)), 0)
+        assert cropped.call_count == np.count_nonzero(np.bincount(categories) > 1)
+        assert groups == expected
+        np.testing.assert_array_equal(masks, before)

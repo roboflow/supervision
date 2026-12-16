@@ -115,24 +115,53 @@ class TestLabelMapAnnotator:
         assert result is scene
         assert scene.any()
 
-    def test_leaves_pixels_of_masked_label_entries_unpainted(self) -> None:
-        """A label hidden by a masked array stays unpainted, even at full opacity."""
-        label_map = np.ma.array([[0, -1]], mask=[[False, True]])
-        annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=1.0, background_id=None)
+    @pytest.mark.parametrize("opacity", [0.5, 1.0])
+    @pytest.mark.parametrize(
+        ("visible", "hidden"),
+        [
+            pytest.param(0, 0, id="same-id"),
+            pytest.param(1, 99, id="hidden-id-outside-lookup"),
+        ],
+    )
+    def test_leaves_pixels_of_masked_label_entries_unpainted(
+        self, opacity: float, visible: int, hidden: int
+    ) -> None:
+        """Only visible labels are painted, regardless of the hidden id."""
+        label_map = np.ma.array([[visible, hidden]], mask=[[False, True]])
+        annotator = sv.LabelMapAnnotator(
+            color=PALETTE, opacity=opacity, background_id=None
+        )
 
         result = annotator.annotate(make_scene(1, 2), label_map)
 
         assert result[0, 0].any()
         assert not result[0, 1].any()
 
-    def test_keeps_mask_of_masked_array_scene(self) -> None:
-        """Painting into a masked-array scene leaves which pixels it hides unchanged."""
-        scene = np.ma.array(make_scene(1, 1), mask=True)
-        annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=1.0)
+    @pytest.mark.parametrize(
+        ("opacity", "expected"),
+        [
+            pytest.param(
+                0.5, [[58, 17, 36], [78, 72, 66]], id="blend-visible-channels"
+            ),
+            pytest.param(
+                1.0, [[96, 17, 32], [96, 64, 32]], id="replace-visible-channels"
+            ),
+        ],
+    )
+    def test_keeps_mask_of_masked_array_scene(
+        self, opacity: float, expected: list[list[int]]
+    ) -> None:
+        """Painting changes visible channels while preserving hidden data and masks."""
+        hidden = np.array([[[False, True, False], [False, False, False]]])
+        pixels = np.array([[[20, 17, 40], [60, 80, 100]]], dtype=np.uint8)
+        scene = np.ma.array(pixels, mask=hidden.copy())
+        palette = sv.ColorPalette.from_hex(["#204060"])
+        annotator = sv.LabelMapAnnotator(color=palette, opacity=opacity)
 
-        result = annotator.annotate(scene, np.array([[1]]))
+        result = annotator.annotate(scene, np.array([[1, 1]]))
 
-        assert np.ma.getmaskarray(result).all()
+        np.testing.assert_array_equal(np.ma.getmaskarray(result), hidden)
+        np.testing.assert_array_equal(np.asarray(result), [expected])
 
     def test_leaves_label_map_unchanged(self) -> None:
         """Annotating reads the label map and never writes to it."""

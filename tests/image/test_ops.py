@@ -21,6 +21,7 @@ from supervision.image.ops import (
     _clip_xyxy_to_size,
     _color_for_canvas,
     _composite_bands_over_bgra,
+    _composite_masked_over_bgra,
     _composite_over_bgra,
     _keep_single_channel_axis,
     _match_overlay_to_scene_channels,
@@ -184,45 +185,113 @@ def test_true_bounds_is_none_without_non_zero_pixels() -> None:
     assert _true_bounds(np.zeros((4, 6), dtype=bool)) is None
 
 
-@pytest.mark.parametrize("opacity", [0.5, 1.0])
-@pytest.mark.parametrize(
-    "where",
-    [
-        pytest.param(np.ones((4, 6), dtype=bool), id="full-mask"),
-        pytest.param(np.indices((4, 6)).sum(axis=0) % 2 == 0, id="partial-mask"),
-        pytest.param(np.zeros((4, 6), dtype=bool), id="empty-mask"),
-    ],
-)
-@pytest.mark.parametrize(
-    ("backing_shape", "layout"),
-    [
-        pytest.param((4, 6, 3), lambda array: array, id="contiguous"),
-        pytest.param((4, 6, 3), lambda array: array[::-1], id="flipped"),
-        pytest.param((4, 12, 3), lambda array: array[:, ::2], id="strided"),
-    ],
-)
-def test_blend_colors_inside_mask_writes_masked_pixels_through_scene_layout(
-    backing_shape: tuple[int, int, int],
-    layout: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]],
-    where: npt.NDArray[np.bool_],
-    opacity: float,
+class TestBlendColorsInsideMask:
+    """Check in-place color blending across scene layouts."""
+
+    @pytest.mark.parametrize("opacity", [0.5, 1.0])
+    @pytest.mark.parametrize(
+        "where",
+        [
+            pytest.param(np.ones((4, 6), dtype=bool), id="full-mask"),
+            pytest.param(np.indices((4, 6)).sum(axis=0) % 2 == 0, id="partial-mask"),
+            pytest.param(np.zeros((4, 6), dtype=bool), id="empty-mask"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("backing_shape", "layout"),
+        [
+            pytest.param((4, 6, 3), lambda array: array, id="contiguous"),
+            pytest.param((4, 6, 3), lambda array: array[::-1], id="flipped"),
+            pytest.param((4, 12, 3), lambda array: array[:, ::2], id="strided"),
+        ],
+    )
+    def test_writes_masked_pixels_through_scene_layout(
+        self,
+        backing_shape: tuple[int, int, int],
+        layout: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]],
+        where: npt.NDArray[np.bool_],
+        opacity: float,
+    ) -> None:
+        """Only the selected pixels change in the scene and its backing array."""
+        # Even values make the half-opacity blend exact, so it needs no rounding rule.
+        backing_values = (np.arange(np.prod(backing_shape)) % 100) * 2
+        backing = backing_values.astype(np.uint8).reshape(backing_shape)
+        scene = layout(backing)
+        color_values = (np.arange(scene.size) * 7 % 100) * 2
+        colors = color_values.astype(np.uint8).reshape(scene.shape)
+        blended = colors if opacity >= 1 else (scene // 2 + colors // 2)
+        expected_scene = np.where(where[..., None], blended, scene).astype(np.uint8)
+        expected_backing = backing.copy()
+        layout(expected_backing)[...] = expected_scene
+
+        _blend_colors_inside_mask(scene, where, colors, opacity)
+
+        assert np.array_equal(scene, expected_scene)
+        assert np.array_equal(backing, expected_backing)
+
+    @pytest.mark.parametrize("opacity", [0.5, 1.0])
+    @pytest.mark.parametrize("masked_scene", [True, False])
+    def test_rejects_overlapping_masked_pixels_before_writing(
+        self, opacity: float, masked_scene: bool
+    ) -> None:
+        """A visible pixel must never change a hidden pixel sharing its bytes."""
+        backing = np.zeros(3, dtype=np.uint8)
+        pixels = np.ndarray(
+            shape=(1, 2, 3), dtype=np.uint8, buffer=backing, strides=(3, 0, 1)
+        )
+        masked = np.ma.array(pixels, mask=[[[False] * 3, [True] * 3]])
+        scene = masked if masked_scene else pixels
+        where = np.array([[True, masked_scene]])
+        colors = np.full(scene.shape, 200, dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="overlapping"):
+            _blend_colors_inside_mask(scene, where, colors, opacity)
+
+        np.testing.assert_array_equal(backing, [0, 0, 0])
+
+    @pytest.mark.parametrize("opacity", [0.5, 1.0])
+    def test_rejects_scene_sharing_bytes_with_mask(self, opacity: float) -> None:
+        """Writing a visible channel must never change the scene mask."""
+        pixels = np.zeros((1, 2, 3), dtype=np.uint8)
+        scene = np.ma.array(pixels, mask=pixels.view(bool))
+        where = np.ones((1, 2), dtype=bool)
+        colors = np.full(scene.shape, 200, dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="overlapping"):
+            _blend_colors_inside_mask(scene, where, colors, opacity)
+
+        assert not pixels.any()
+        assert not scene.mask.any()
+
+
+@pytest.mark.parametrize("scene_alpha", [0, 6, 127, 130, 255])
+@pytest.mark.parametrize("opacity", [0.0, 0.1, 0.5, 0.75, 1.0])
+def test_sparse_bgra_matches_full_region_rounding(
+    scene_alpha: int, opacity: float
 ) -> None:
-    """Only the masked pixels of the scene view change, and they change in its array."""
-    # Even values make the half-opacity blend exact, so it needs no rounding rule.
-    backing_values = (np.arange(np.prod(backing_shape)) % 100) * 2
-    backing = backing_values.astype(np.uint8).reshape(backing_shape)
-    scene = layout(backing)
-    color_values = (np.arange(scene.size) * 7 % 100) * 2
-    colors = color_values.astype(np.uint8).reshape(scene.shape)
-    blended = colors if opacity >= 1 else (scene // 2 + colors // 2)
-    expected_scene = np.where(where[..., np.newaxis], blended, scene).astype(np.uint8)
-    expected_backing = backing.copy()
-    layout(expected_backing)[...] = expected_scene
+    """A sparse mask uses the full BGRA region when alpha promotes to float64."""
+    scene = np.full((1, 16, 4), (30, 40, 1, scene_alpha), dtype=np.uint8)
+    overlay = np.full((1, 16, 3), (150, 100, 50), dtype=np.uint8)
+    mask = np.zeros((1, 16), dtype=bool)
+    mask[0, 0] = True
+    coverage = np.float64(opacity)
+    alpha = mask[..., None].astype(np.float32) * coverage
+    weight = (1 - alpha) * (scene[..., 3:].astype(np.float32) / 255.0)
+    combined = alpha + weight
+    colors = scene[..., :3].astype(np.float32)
+    np.divide(
+        alpha * overlay + weight * colors, combined, out=colors, where=combined > 0
+    )
+    expected = cv2.convertScaleAbs(np.dstack([colors, combined * 255.0]))
+    # NumPy 1.x can keep a float64 scalar times a float32 array in float32.
+    expected_shape = scene.shape if alpha.dtype == np.float64 else (1, 1, 4)
 
-    _blend_colors_inside_mask(scene, where, colors, opacity)
+    with patch.object(cv2, "convertScaleAbs", wraps=cv2.convertScaleAbs) as convert:
+        _composite_masked_over_bgra(scene, overlay, mask, coverage)
 
-    assert np.array_equal(scene, expected_scene)
-    assert np.array_equal(backing, expected_backing)
+    convert.assert_called_once()
+    assert convert.call_args.args[0].shape == expected_shape
+    np.testing.assert_array_equal(scene, expected)
 
 
 def test_uint16_to_uint8_keeps_high_byte_across_full_range() -> None:

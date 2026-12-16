@@ -76,6 +76,40 @@ def test_facade_exports_required_opencv_symbol(symbol: str) -> None:
     assert hasattr(_cv2, symbol)
 
 
+@pytest.mark.parametrize(
+    ("pixels", "ksize", "integral", "expected"),
+    [
+        pytest.param(
+            [[[1], [2]], [[5], [6]]],
+            (2, 3),
+            True,
+            [[[6], [14]], [[6], [14]]],
+            id="exact-integer-sums-single-channel",
+        ),
+        pytest.param(
+            [[[1.25, -2.5], [2, 3]]],
+            (2, 1),
+            False,
+            [[[1.25, -2.5], [3.25, 0.5]]],
+            id="fractional-sums-per-channel",
+        ),
+    ],
+)
+def test_box_sum_uses_zero_padding(
+    pixels: list[list[list[float]]],
+    ksize: tuple[int, int],
+    integral: bool,
+    expected: list[list[list[float]]],
+) -> None:
+    """Sum zero-padded windows without dropping channels or rounding fractions."""
+    source = np.array(pixels, dtype=np.float32)
+
+    sums = _cv2.box_sum(source, ksize, integral=integral)
+
+    assert sums.dtype == np.float64
+    np.testing.assert_array_equal(sums, expected)
+
+
 @requires_opencv
 def test_facade_reports_opencv_backend() -> None:
     """Report OpenCV when the native backend is available."""
