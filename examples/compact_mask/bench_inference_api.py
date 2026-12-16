@@ -138,10 +138,9 @@ def count_rle_predictions(result: dict[str, Any]) -> int:
 def synthetic_dense_small_result() -> tuple[np.ndarray, str, dict[str, Any]]:
     """Return a small dense-mask adversarial payload where compact parsing is slower.
 
-    Uses a 64x64 image with 4 fully-filled masks. At this scale the dense ``(N, H, W)``
-    allocation cost is negligible, and compact parsing, which for images up to 128x128
-    decodes each mask with NumPy and re-encodes its crop, measures slower than the dense
-    path. The row shows how allocation savings affect the ``speedup`` column.
+    Uses a 64x64 image with 4 fully-filled masks. Compact parsing crops the COCO runs to
+    each box without decoding a dense mask. The row shows how allocation savings affect
+    the ``speedup`` column.
     """
     height, width = 64, 64
     image = np.zeros((height, width, 3), dtype=np.uint8)
