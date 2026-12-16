@@ -1745,17 +1745,21 @@ class TestBackgroundOverlayAnnotator:
 
         assert np.all(scene == 100)
 
-    def test_invalid_crop_raises_before_changing_scene(self) -> None:
-        """A second crop crossing the right edge still fails before copy-back."""
+    @pytest.mark.parametrize(
+        "x",
+        [pytest.param(8, id="partly-outside"), pytest.param(10, id="fully-outside")],
+    )
+    def test_invalid_crop_raises_before_changing_scene(self, x: int) -> None:
+        """A second crop extending past the right edge fails before copy-back."""
         scene = np.full((8, 10, 3), 100, dtype=np.uint8)
         masks = CompactMask.from_crops(
             crops=[np.ones((3, 3), dtype=bool)] * 2,
             offsets=np.array([[0, 0], [5, 2]], dtype=np.int32),
             image_shape=scene.shape[:2],
         )
-        masks.offsets[1, 0] = 8
+        masks.offsets[1, 0] = x
         detections = Detections(
-            xyxy=np.array([[0, 0, 3, 3], [8, 2, 11, 5]]), mask=masks
+            xyxy=np.array([[0, 0, 3, 3], [x, 2, x + 3, 5]]), mask=masks
         )
         annotator = BackgroundOverlayAnnotator()
 
