@@ -3489,6 +3489,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0340" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0334" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4037,6 +4048,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0340" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0334" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4472,6 +4494,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-annotators-and-drawing">Changelog: Annotators and drawing<a class="headerlink" href="#changelog-annotators-and-drawing" title="Permanent link">&para;</a></h1>
 <p>Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0340">0.34.0<a class="headerlink" href="#0340" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <code>sv.BlurAnnotator</code> and <code>sv.PixelateAnnotator</code> take <code>use_mask=True</code> to filter the pixels inside <code>detections.mask</code> instead of the box, using only pixels inside the mask, so you can blur or pixelate the background by passing <code>detections.complement(resolution_wh)</code>. <code>kernel_size</code> or <code>pixel_size</code> is required with it. Hidden entries of a masked array mask count as background, hidden scene channels stay unchanged, and a very large <code>kernel_size</code> does not allocate padded images in proportion to its area. (<a href="https://github.com/roboflow/supervision/pull/3295">#3295</a>, <a href="https://github.com/roboflow/supervision/pull/3343">#3343</a>)</li>
+<li><strong>Changed</strong>: <code>sv.MaskAnnotator</code> is faster with identical output. On BGRA scenes it paints only the pixels its masks cover when they are sparse, and blends large regions up to 32 rows at a time; it can paint larger BGR masks by channel, and without OpenCV it blends sparse masks within their individual crops. With 10 masks of 60×90 pixels spread over a 4K BGRA frame, a call takes about 9.6 ms instead of 70 ms and peak memory falls from about 210 MiB to 15 MiB. (<a href="https://github.com/roboflow/supervision/pull/3232">#3232</a>, <a href="https://github.com/roboflow/supervision/pull/3278">#3278</a>, <a href="https://github.com/roboflow/supervision/pull/3288">#3288</a>, <a href="https://github.com/roboflow/supervision/pull/3334">#3334</a>, <a href="https://github.com/roboflow/supervision/pull/3343">#3343</a>)</li>
+<li><strong>Changed</strong>: <code>sv.ColorAnnotator</code> blends boxes on eligible 8-bit BGRA scenes up to 32 rows at a time instead of the whole region around them. Output is identical; other scenes and opacities keep the previous blend. With 10 boxes of 600×500 pixels on a 4K BGRA frame, a call takes about 86 ms instead of 103 ms and peak memory falls from about 352 MiB to 38 MiB. (<a href="https://github.com/roboflow/supervision/pull/3333">#3333</a>)</li>
+<li><strong>Changed</strong>: <code>sv.HeatMapAnnotator</code> is faster with identical output. On scenes without an alpha channel it gathers the heat pixels once instead of twice. On BGRA scenes it composites up to 32 rows at a time, and only the heated pixels where they are sparse. With 10 heated spots spread over a 4K BGRA frame, a call takes about 20 ms instead of 90 ms and peak memory falls from about 259 MiB to 103 MiB. (<a href="https://github.com/roboflow/supervision/pull/3247">#3247</a>, <a href="https://github.com/roboflow/supervision/pull/3308">#3308</a>)</li>
+<li><strong>Changed</strong>: <code>sv.LabelAnnotator</code> on BGRA scenes composites each text line in a buffer of the text's size instead of the scene's, and on the Pillow fallback reuses measurements and small monochrome masks for repeated labels within a frame. Output is identical; BGR and gray scenes, mirrored and non-ASCII text, and text with coordinates outside the 32-bit range are drawn as before. With 10 short labels on a 4K BGRA frame, a call takes about 0.43 ms instead of 2.7 ms and peak memory falls from about 8.0 MiB to 0.07 MiB. (<a href="https://github.com/roboflow/supervision/pull/3280">#3280</a>, <a href="https://github.com/roboflow/supervision/pull/3306">#3306</a>)</li>
+<li><strong>Changed</strong>: <code>sv.HaloAnnotator</code> blurs only the parts of the frame around the masks instead of the whole frame, with unchanged results for 8-bit images. With 10 separate masks of 60×90 pixels on a 1080p BGR frame, a call takes about 5.2 ms instead of 14 ms and peak memory falls from about 16 MiB to 1.8 MiB. The whole frame is still blurred, as before, when there are more than 64 masks, when a mask has no pixels (for a compact mask, none in its stored crop, even if the crop extends past the frame), is outside the frame or does not match the frame size, when <code>kernel_size</code> is not a positive integer, when custom color classes or array subclasses for color lookup are used, or when the regions would cover half of the frame or more. (<a href="https://github.com/roboflow/supervision/pull/3231">#3231</a>)</li>
+<li><strong>Changed</strong>: <code>sv.CropAnnotator</code> copies only the crops instead of the whole scene when the boxes have a total area of less than half of it. On 8-bit BGRA scenes, crops and other overlays that are fully opaque, such as <code>sv.IconAnnotator</code> icons, can be pasted without blending when the scene has a compatible pixel layout; array subclasses such as masked arrays, non-uint8 overlays and scenes with incompatible strides are still blended. Output is identical. With 10 boxes of 160×320 pixels spread over an opaque 4K BGRA frame, a call takes about 2.3 ms instead of 31 ms and peak memory falls from about 43 MiB to 3.5 MiB. (<a href="https://github.com/roboflow/supervision/pull/3307">#3307</a>)</li>
+<li><strong>Changed</strong>: Without OpenCV, thick polyline outlines on contiguous uint8 BGR frames can use smaller per-segment masks when the edges cover a small part of their bounding box. (<a href="https://github.com/roboflow/supervision/pull/3289">#3289</a>)</li>
+<li><strong>Changed</strong>: Painting a partial selection with <code>sv.LabelMapAnnotator</code>, <code>sv.DepthAnnotator</code>, <code>sv.NormalMapAnnotator</code> or <code>sv.GradientMapAnnotator</code> onto a scene whose pixels overlap in memory, or a masked scene whose mask shares that memory, raises <code>ValueError</code>. Pass <code>scene.copy()</code> for such a scene. (<a href="https://github.com/roboflow/supervision/pull/3343">#3343</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.DepthAnnotator</code>, <code>sv.NormalMapAnnotator</code> and <code>sv.GradientMapAnnotator</code> preserve the scene's mask when drawing on a NumPy masked array, even when every map pixel is valid. (<a href="https://github.com/roboflow/supervision/pull/3297">#3297</a>)</li>
+<li><strong>Fixed</strong>: When blending a partially masked label map, <code>sv.LabelMapAnnotator</code> leaves masked entries unpainted and preserves the scene's mask. Fully masked label maps remain unsupported. (<a href="https://github.com/roboflow/supervision/pull/3343">#3343</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.DepthMap.measure_detections</code> measures depth inside each oriented box when detections have corners but no masks, given as <code>(N, 4, 2)</code> or as flat <code>(N, 8)</code>, the layout that <code>sv.Detections.with_nmm</code> and <code>sv.Detections.with_fusion</code> keep. It raises <code>ValueError</code> if the corners have another shape or a fully finite polygon has truncated pixel coordinates outside the <code>int32</code> range. A polygon with any non-finite corner yields <code>NaN</code>. Large finite depths no longer overflow when averaging the two middle pixels. Masks still take priority, and ordinary boxes keep their existing rounding and clipping. (<a href="https://github.com/roboflow/supervision/pull/3315">#3315</a>, <a href="https://github.com/roboflow/supervision/pull/3339">#3339</a>)</li>
+</ul>
 <h3 id="0334">0.33.4<a class="headerlink" href="#0334" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Fixed</strong>: <code>sv.DepthMap.value_at</code> selects the correct pixel and applies the bounds check at scaled boundaries when <code>resolution_wh</code> is set. (<a href="https://github.com/roboflow/supervision/pull/3290">#3290</a>)</li>
@@ -4938,7 +4975,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 23:53:57 UTC">December 14, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 12:42:12 UTC">December 16, 2026</span>
   </span>
 
     

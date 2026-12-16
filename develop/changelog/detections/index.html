@@ -3433,6 +3433,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0340" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0333" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4246,6 +4257,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0340" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0333" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4890,6 +4912,27 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-detections-tracking-and-zones">Changelog: Detections, tracking and zones<a class="headerlink" href="#changelog-detections-tracking-and-zones" title="Permanent link">&para;</a></h1>
 <p><code>Detections</code>, model connectors, overlap and NMS, zones, tracking, slicing and VLM parsing. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0340">0.34.0<a class="headerlink" href="#0340" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: <code>sv.Detections.complement(resolution_wh)</code> returns one detection whose mask is every pixel the others do not cover, so you can apply <code>sv.MaskAnnotator</code> to the background of a frame, for example to dim or tint everything outside your objects. It accepts oriented boxes stored as <code>(N, 4, 2)</code> or flat <code>(N, 8)</code> corners. (<a href="https://github.com/roboflow/supervision/pull/3257">#3257</a>, <a href="https://github.com/roboflow/supervision/pull/3339">#3339</a>)</li>
+<li><strong>Deprecated</strong>: A Pillow input to <code>sv.InferenceSlicer</code> still gives the callback Pillow tiles, and now warns. From <code>0.37.0</code> it will give NumPy tiles, with color images in BGR order. Pass <code>sv.pillow_to_cv2(image)</code> to the slicer to switch now. (<a href="https://github.com/roboflow/supervision/pull/3341">#3341</a>, <a href="https://github.com/roboflow/supervision/pull/3348">#3348</a>)</li>
+<li><strong>Changed</strong>: <code>sv.InferenceSlicer</code> accepts NumPy integers for <code>slice_wh</code> and <code>overlap_wh</code>. (<a href="https://github.com/roboflow/supervision/pull/3336">#3336</a>)</li>
+<li><strong>Deprecated</strong>: A <code>bool</code>, or a float inside a tuple, in <code>slice_wh</code> or <code>overlap_wh</code> warns and will raise <code>ValueError</code> in <code>0.37.0</code>; until then it is used as before. Pass whole-number sizes as <code>int</code>, for example <code>slice_wh=640</code> instead of <code>640.0</code>. (<a href="https://github.com/roboflow/supervision/pull/3336">#3336</a>, <a href="https://github.com/roboflow/supervision/pull/3348">#3348</a>)</li>
+<li><strong>Deprecated</strong>: An <code>iou_threshold</code> outside <code>0</code> to <code>1</code> in <code>sv.InferenceSlicer</code> warns at construction and will raise <code>ValueError</code> there in <code>0.37.0</code>. Until then it raises only when detections are filtered. (<a href="https://github.com/roboflow/supervision/pull/3311">#3311</a>, <a href="https://github.com/roboflow/supervision/pull/3348">#3348</a>)</li>
+<li><strong>Changed</strong>: <code>sv.InferenceSlicer</code> raises <code>ValueError</code> if only some non-empty tiles have confidence scores, even with <code>sv.OverlapFilter.KEEP_ALL</code>. Callbacks that omit scores for all non-empty tiles require <code>sv.OverlapFilter.KEEP_ALL</code>. The oriented-box warning about sequential inference appears once per call, even with <code>thread_workers=1</code>. (<a href="https://github.com/roboflow/supervision/pull/3341">#3341</a>)</li>
+<li><strong>Changed</strong>: <code>sv.Detections.complement</code>, <code>sv.Detections.from_sam3</code> and the <code>sv.Detections.from_vlm</code> parsers that use the shared resolution check (all but Moondream and Florence-2 segmentation, including Qwen2.5-VL's <code>input_wh</code>) accept NumPy integers other than <code>np.timedelta64</code>; before, <code>(np.int64(640), np.int64(480))</code> was rejected as not integers. <code>sv.InferenceSlicer</code> rejects <code>np.timedelta64</code> sizes, which were read as pixel counts. (<a href="https://github.com/roboflow/supervision/pull/3345">#3345</a>)</li>
+<li><strong>Deprecated</strong>: A <code>bool</code> dimension in those <code>resolution_wh</code> or <code>input_wh</code> arguments counts as 1 px, warns, and will raise <code>ValueError</code> in <code>0.37.0</code>. (<a href="https://github.com/roboflow/supervision/pull/3345">#3345</a>, <a href="https://github.com/roboflow/supervision/pull/3348">#3348</a>)</li>
+<li><strong>Deprecated</strong>: In <code>sv.Detections.with_fusion</code> and <code>sv.Detections.fuse</code>, letting an integer <code>class_id</code> widen the dtype of the fused <code>xyxy</code> and <code>confidence</code>, for example <code>float32</code> input with <code>int64</code> IDs giving <code>float64</code>, warns. The result is unchanged until <code>0.37.0</code>; from then only <code>xyxy</code> and <code>confidence</code> set the dtype, widened to at least <code>float32</code>. Pass <code>float64</code> boxes and scores to keep <code>float64</code>, or cast <code>class_id</code> to <code>int16</code> to get <code>float32</code> now. (<a href="https://github.com/roboflow/supervision/pull/3317">#3317</a>, <a href="https://github.com/roboflow/supervision/pull/3348">#3348</a>)</li>
+<li><strong>Changed</strong>: A fused oriented box whose envelope is finite but overflows a <code>float32</code> result, as happens near <code>3e38</code>, raises <code>ValueError</code> instead of returning <code>inf</code>; pass <code>float64</code> <code>xyxy</code> for such data. (<a href="https://github.com/roboflow/supervision/pull/3317">#3317</a>)</li>
+<li><strong>Fixed</strong>: With a fractional <code>slice_wh</code>, <code>sv.InferenceSlicer</code> places masks at the same rounded origin as the image crop. A compact mask could land one pixel off. (<a href="https://github.com/roboflow/supervision/pull/3348">#3348</a>)</li>
+<li><strong>Changed</strong>: <code>sv.Detections.with_nms</code> computes axis-aligned box overlaps in blocks, reducing temporary memory from quadratic to linear in the number of detections while preserving suppression results. With 20,000 boxes, a call takes about 523 ms instead of 4,178 ms and peak memory falls from about 21,746 MiB to 18 MiB. (<a href="https://github.com/roboflow/supervision/pull/3203">#3203</a>, <a href="https://github.com/roboflow/supervision/pull/3287">#3287</a>)</li>
+<li><strong>Changed</strong>: <code>sv.Detections.with_nmm</code> and <code>sv.mask_non_max_merge</code> are faster and keep the same merge groups. Box overlaps are computed in small batches, and winning rows are selected in one pass for boxes and for boolean and compact masks. Compact masks are matched against a decoded union of each group, reuse decoded crops between rounds and skip pairs whose crop boxes share too few pixels to reach the threshold. On larger images with NumPy 2.0 or later, pairs of dense boolean masks whose boxes do not intersect can be skipped and masks are not copied per class, except the mask of a class with just one detection. With 2,000 boxes, a call takes about 16 ms instead of 71 ms. (<a href="https://github.com/roboflow/supervision/pull/3277">#3277</a>, <a href="https://github.com/roboflow/supervision/pull/3279">#3279</a>, <a href="https://github.com/roboflow/supervision/pull/3300">#3300</a>, <a href="https://github.com/roboflow/supervision/pull/3301">#3301</a>, <a href="https://github.com/roboflow/supervision/pull/3328">#3328</a>)</li>
+<li><strong>Deprecated</strong>: Starting in <code>0.34.0</code>, <code>CompactMask</code> warns when a boolean row mask of the wrong length still selects rows, and will raise <code>IndexError</code> in <code>0.37.0</code>. Indexing <code>Detections</code> or <code>CompactMask</code> with a Python boolean, or <code>KeyPoints</code> rows with a boolean scalar or zero-dimensional boolean array, is deprecated in <code>0.34.0</code> and will raise <code>TypeError</code> in <code>0.37.0</code>. Use integer row indices or a one-dimensional mask with one boolean per row. (<a href="https://github.com/roboflow/supervision/pull/3221">#3221</a>)</li>
+<li><strong>Deprecated</strong>: Non-finite vertices in <code>sv.polygon_to_mask</code> are deprecated in <code>0.34.0</code> and will raise <code>ValueError</code> in <code>0.37.0</code>. (<a href="https://github.com/roboflow/supervision/pull/3221">#3221</a>, <a href="https://github.com/roboflow/supervision/pull/3228">#3228</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.polygon_to_mask</code>, <code>sv.Detections.from_inference</code> and <code>sv.Detections.from_sam3</code> clip finite polygon coordinates to the signed 32-bit range. Before, a coordinate beyond it could give a wrong mask, or raise <code>OverflowError</code> in <code>from_sam3</code>. <code>from_inference</code> still drops all masks in the batch if an integer vertex coordinate exceeds the <code>float64</code> range. (<a href="https://github.com/roboflow/supervision/pull/3221">#3221</a>, <a href="https://github.com/roboflow/supervision/pull/3228">#3228</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.Detections.fuse</code> keeps the fields that every input has when all inputs are empty. Before, fusing only empty inputs returned a result without <code>data</code>, <code>metadata</code>, <code>mask</code> and <code>tracker_id</code>; now the empty result keeps them, with the first input's dtypes and mask shape. A plain <code>sv.Detections.empty()</code> among the inputs has none of these fields, so the result then has none either. A <code>data</code> or <code>metadata</code> value that cannot be deep-copied is shallow-copied, and one that rejects both copies stays shared with the input. Metadata values whose comparison raises <code>ValueError</code> or <code>TypeError</code> count as conflicting: <code>merge</code> reports a conflict and <code>fuse</code> drops that key. (<a href="https://github.com/roboflow/supervision/pull/3316">#3316</a>, <a href="https://github.com/roboflow/supervision/pull/3339">#3339</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.box_non_max_merge</code> skips unnecessary self-comparisons that could raise <code>FloatingPointError</code> by subtracting infinite areas for <code>float16</code> or <code>float32</code> boxes, and <code>sv.Detections.with_nmm</code> groups every row even when the score array overrides <code>__len__</code>. (<a href="https://github.com/roboflow/supervision/pull/3341">#3341</a>)</li>
+</ul>
 <h3 id="0333">0.33.3<a class="headerlink" href="#0333" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Changed</strong>: <code>Detections.with_fusion(sources=...)</code> no longer builds a table of every cluster by every source when a source id repeats. Its memory now grows with the number of detections instead of its square: with 4000 non-overlapping detections and one repeated source id, the fusion peak drops from about 19.6 MB to 3.5 MB for boxes, and from about 18.6 MB to 2.5 MB for masks. Fused results are unchanged. (<a href="https://github.com/roboflow/supervision/pull/3259">#3259</a>)</li>
@@ -5872,7 +5915,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 13, 2026 08:16:23 UTC">December 13, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 12:42:12 UTC">December 16, 2026</span>
   </span>
 
     
