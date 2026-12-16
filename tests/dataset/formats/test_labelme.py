@@ -436,6 +436,32 @@ class TestLoadLabelmeAnnotations:
         assert detections.mask.shape == (1, 48, 64)
         assert detections.mask[0, 15:25, 15:25].all()
 
+    def test_rectangles_load_with_null_image_dimensions(self, tmp_path: Path) -> None:
+        """Load bounding boxes without using null image dimensions."""
+        payload = {
+            "imagePath": "a.jpg",
+            "imageWidth": None,
+            "imageHeight": None,
+            "shapes": [_rectangle("dog", 10, 10, 30, 30)],
+        }
+        (tmp_path / "a.json").write_text(json.dumps(payload))
+
+        _, _, annotations = load_labelme_annotations(
+            images_directory_path=str(tmp_path),
+            annotations_directory_path=str(tmp_path),
+        )
+
+        detections = annotations[str(tmp_path / "a.jpg")]
+        np.testing.assert_array_equal(detections.xyxy, [[10, 10, 30, 30]])
+        assert detections.mask is None
+
+    @pytest.mark.parametrize(
+        "dimensions",
+        [
+            pytest.param({}, id="missing"),
+            pytest.param({"imageWidth": None, "imageHeight": None}, id="null"),
+        ],
+    )
     @pytest.mark.parametrize(
         ("shapes", "force_masks"),
         [
@@ -452,10 +478,14 @@ class TestLoadLabelmeAnnotations:
         ],
     )
     def test_requires_image_dims_when_mask_needed(
-        self, tmp_path: Path, shapes: list[dict[str, Any]], force_masks: bool
+        self,
+        tmp_path: Path,
+        shapes: list[dict[str, Any]],
+        force_masks: bool,
+        dimensions: dict[str, Any],
     ) -> None:
-        """ValueError raised when mask rasterisation required but image dims missing."""
-        payload = {"shapes": shapes, "imagePath": "a.jpg"}
+        """Reject missing or null dimensions when masks are needed."""
+        payload = {"shapes": shapes, "imagePath": "a.jpg", **dimensions}
         (tmp_path / "a.json").write_text(json.dumps(payload))
 
         with pytest.raises(ValueError, match="imageWidth"):
