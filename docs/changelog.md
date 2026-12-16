@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `sv.MaskAnnotator` reuses foreground bounds for eligible dense boolean masks that match the frame. Output is identical. Compact masks, small stacks, stacks where every mask covers both the top-left and bottom-right pixels, and other ineligible inputs keep the previous path. With OpenCV and 20 small masks spread across a 1080p BGR frame, annotation takes about 2 ms instead of 4 ms and peak traced memory is unchanged.
+
 ## Releases
 
 Each release links to its GitHub release page.
