@@ -15,9 +15,11 @@ from supervision.detection.overlap.iou import (
     OverlapMetric,
     _count_dtype,
     _count_pixels,
+    _foreground_boxes,
     _is_mergeable_overlap,
     _is_suppressing_overlap,
     _overlap_from_areas,
+    _pack_boxed_masks,
     _pack_masks,
     _use_packed,
     _validate_iou_threshold,
@@ -33,6 +35,14 @@ from supervision.utils.internal import (
 )
 
 _Candidate = TypeVar("_Candidate")
+#: Packed words, tight box and area of the union that a merge group has reached.
+_PackedCandidate = tuple[
+    npt.NDArray[np.uint64], npt.NDArray[np.int64], npt.NDArray[np.floating]
+]
+#: Largest image, in pixels, whose boolean masks are merged by comparing them whole.
+#: On larger ones, finding the box of each mask costs less than comparing the pixels
+#: outside it.
+_PACK_WHOLE_MASK_MAX_PIXELS = 1 << 17
 
 
 class FusionBoxWeights(Enum):
@@ -826,6 +836,89 @@ def _group_overlapping_packed_masks(
     return _greedy_merge_groups(predictions[:, 4], iou_threshold, start, overlap, union)
 
 
+def _group_overlapping_cropped_masks(
+    predictions: npt.NDArray[np.floating],
+    masks: npt.NDArray[np.bool_],
+    rows: npt.NDArray[np.int_],
+    iou_threshold: float,
+    overlap_metric: OverlapMetric,
+) -> list[list[int]]:
+    """Internal function.
+
+    Equivalent of `_group_overlapping_packed_masks` for large images. Only the
+    foreground rows of each mask are packed, and each step is a popcount over the rows
+    of the merge candidate, for the masks whose boxes intersect its box. The masks are
+    read in place. Counts and dtypes are the same, so the groups are identical.
+
+    Args:
+        predictions: An array of shape `(n, 5)` containing
+            the bounding boxes coordinates in format `[x1, y1, x2, y2]`
+            and the confidence scores.
+        masks: A 3D array of binary masks holding those of the predictions.
+        rows: Row of `masks` of each prediction, shape `(n,)`.
+        iou_threshold: The intersection-over-union threshold
+            to use for non-maximum suppression.
+        overlap_metric: Metric used to compute the degree of overlap
+            between pairs of masks (e.g., IoU, IoS).
+
+    Returns:
+        Groups of prediction indices to be merged.
+            Each group may have 1 or more elements.
+    """
+    height, width = masks.shape[1:]
+    # Views of the caller's masks, so no mask is copied.
+    selected = [masks[row] for row in rows.tolist()]
+    boxes = _foreground_boxes(selected)
+    words = _pack_boxed_masks(selected, boxes)
+    count_dtype = _count_dtype(height * width)
+    areas = _count_pixels(words).astype(count_dtype)
+
+    def word_span(box: npt.NDArray[np.int64]) -> slice:
+        """Return the words that hold the rows of `box`."""
+        return slice(int(box[1]) * width // 64, -(-int(box[3]) * width // 64))
+
+    def start(idx: int) -> _PackedCandidate:
+        """Return the packed words, box and area of the prediction at `idx`."""
+        return words[idx], boxes[idx], areas[idx : idx + 1]
+
+    def overlap(
+        order: npt.NDArray[np.int_], candidate: _PackedCandidate
+    ) -> npt.NDArray[np.floating]:
+        """Return the overlaps of the predictions at `order` with the candidate."""
+        candidate_words, candidate_box, candidate_area = candidate
+        order_boxes = boxes[order]
+        near = np.flatnonzero(
+            # Columns and rows start before the candidate's end.
+            (order_boxes[:, :2] < candidate_box[2:]).all(axis=1)
+            # Columns and rows end after the candidate's start.
+            & (order_boxes[:, 2:] > candidate_box[:2]).all(axis=1)
+        )
+        span = word_span(candidate_box)
+        intersection_area = np.zeros((len(order), 1), dtype=count_dtype)
+        intersection_area[near, 0] = _count_pixels(
+            words[order[near], span] & candidate_words[span]
+        )
+        return _overlap_from_areas(
+            intersection_area, areas[order], candidate_area, overlap_metric
+        ).flatten()
+
+    def union(
+        candidate: _PackedCandidate, above_idx: npt.NDArray[np.int_]
+    ) -> _PackedCandidate:
+        """Grow the candidate with the predictions at `above_idx`."""
+        merged = candidate[0].copy()
+        box = candidate[1].copy()
+        for idx in above_idx[areas[above_idx] > 0]:
+            span = word_span(boxes[idx])
+            merged[span] |= words[idx, span]
+            np.minimum(box[:2], boxes[idx, :2], out=box[:2])
+            np.maximum(box[2:], boxes[idx, 2:], out=box[2:])
+        area = _count_pixels(merged[None, word_span(box)]).astype(count_dtype)
+        return merged, box, area
+
+    return _greedy_merge_groups(predictions[:, 4], iou_threshold, start, overlap, union)
+
+
 def mask_non_max_merge(
     predictions: npt.NDArray[np.floating],
     masks: npt.NDArray[Any] | CompactMask,
@@ -881,12 +974,31 @@ def mask_non_max_merge(
     """
 
     _validate_iou_threshold(iou_threshold)
+    if not isinstance(masks, CompactMask):
+        # A masked array's reductions skip the pixels it hides; read its data instead.
+        masks = np.asarray(masks)
 
     def group_within(global_indices: npt.NDArray[np.int_]) -> list[list[int]]:
         if isinstance(masks, CompactMask):
             return _group_overlapping_compact_masks(
                 predictions[global_indices],
                 cast(CompactMask, masks[global_indices]),
+                iou_threshold,
+                overlap_metric,
+            )
+        if (
+            # One mask overlaps nothing.
+            len(global_indices) > 1
+            # The bit-packed route applies.
+            and masks.ndim == 3
+            and _use_packed(masks)
+            # Finding the boxes pays off.
+            and masks[0].size > _PACK_WHOLE_MASK_MAX_PIXELS
+        ):
+            return _group_overlapping_cropped_masks(
+                predictions[global_indices],
+                masks,
+                global_indices,
                 iou_threshold,
                 overlap_metric,
             )

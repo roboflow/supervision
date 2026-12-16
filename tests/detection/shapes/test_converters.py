@@ -12,13 +12,23 @@ import pytest
 import supervision as sv
 from supervision import _cv2 as cv2
 from supervision.detection.shapes.converters import (
+    _BASE48_ARRAY_MIN_CHARS,
+    _BASE48_ARRAY_MIN_VALUES,
+    _RLE_BOX_DECODE_MIN_PIXELS,
     MIN_POLYGON_POINT_COUNT,
     _base48_decode,
+    _base48_decode_array,
     _base48_encode,
+    _base48_encode_array,
+    _compressed_rle_to_counts,
     _contour_search_box,
+    _counts_to_compressed_rle,
     _delta_decode,
+    _delta_decode_array,
     _delta_encode,
+    _image_mask_to_rle_counts,
     _mask_to_rle_counts,
+    _rle_counts_to_image_mask,
     _rle_counts_to_mask,
     is_compressed_rle,
     mask_to_polygons,
@@ -1024,6 +1034,97 @@ def test_mask_rle_compressed_round_trip() -> None:
     np.testing.assert_array_equal(mask, recovered)
 
 
+def _image_mask(kind: str) -> npt.NDArray[np.bool_]:
+    """Build a 200x240 mask, large enough for the decoder to locate its foreground."""
+    mask = np.zeros((200, 240), dtype=bool)
+    if kind == "one-object":
+        mask[40:90, 100:160] = True
+        mask[60:70, 120:130] = False
+    elif kind == "object-and-far-speck":
+        mask[40:90, 100:160] = True
+        mask[190:193, 3:5] = True
+    elif kind == "rectangle":
+        mask[40:90, 100:160] = True
+    elif kind == "full-height-columns":
+        mask[:, 50:53] = True
+        mask[:, 54] = True
+    elif kind == "full-width-row":
+        mask[120, :] = True
+    elif kind == "corners":
+        mask[0, 0] = mask[-1, 0] = mask[0, -1] = mask[-1, -1] = True
+    elif kind == "full":
+        mask[:] = True
+    elif kind == "fragmented":
+        mask[:] = np.random.default_rng(7).random(mask.shape) < 0.5
+    return mask
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "empty",
+        "one-object",
+        "object-and-far-speck",
+        "rectangle",
+        "full-height-columns",
+        "full-width-row",
+        "corners",
+        "full",
+        "fragmented",
+    ],
+)
+@pytest.mark.parametrize("compressed", [True, False])
+def test_rle_to_mask_decodes_image_sized_masks(kind: str, compressed: bool) -> None:
+    """Every foreground layout decodes to the encoded mask, laid out in rows."""
+    mask = _image_mask(kind)
+    assert mask.size > _RLE_BOX_DECODE_MIN_PIXELS
+
+    result = rle_to_mask(mask_to_rle(mask, compressed=compressed), (240, 200))
+
+    assert result.dtype == np.bool_
+    assert result.flags.c_contiguous
+    np.testing.assert_array_equal(result, mask)
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "one-object",
+        "object-and-far-speck",
+        "rectangle",
+        "full-height-columns",
+        "fragmented",
+    ],
+)
+@pytest.mark.parametrize("empty_runs", [False, True])
+def test_rle_counts_to_image_mask_matches_run_expansion(
+    kind: str, empty_runs: bool
+) -> None:
+    """The image decoder equals expanding every run, with or without empty runs."""
+    counts = _mask_to_rle_counts(_image_mask(kind))
+    if empty_runs:
+        counts = np.concatenate((counts[:1], [0, 0], counts[1:], [0, 0])).astype(
+            np.int32
+        )
+
+    result = _rle_counts_to_image_mask(counts, 200, 240)
+
+    np.testing.assert_array_equal(result, _rle_counts_to_mask(counts, 200, 240))
+
+
+@pytest.mark.parametrize(
+    "rle",
+    [
+        pytest.param([-2, 2, 16], id="uncompressed"),
+        pytest.param(_base48_encode(_delta_encode([-2, 2, 16])), id="compressed"),
+    ],
+)
+def test_rle_to_mask_rejects_negative_counts(rle: list[int] | str) -> None:
+    """Negative runs are rejected even when the counts sum to the image area."""
+    with pytest.raises(ValueError, match="non-negative"):
+        rle_to_mask(rle, (4, 4))
+
+
 # ---------------------------------------------------------------------------
 # is_compressed_rle
 # ---------------------------------------------------------------------------
@@ -1163,6 +1264,191 @@ def test_delta_encode(counts: list[int], expected: list[int]) -> None:
 def test_delta_round_trip(counts: list[int]) -> None:
     """_delta_decode(_delta_encode(counts)) == counts for any count list."""
     assert _delta_decode(_delta_encode(counts)) == counts
+
+
+# ---------------------------------------------------------------------------
+# _base48_decode_array / _delta_decode_array / _compressed_rle_to_counts
+# ---------------------------------------------------------------------------
+
+
+def _long_delta_values(seed: int) -> list[int]:
+    """Return enough mixed-sign values to encode past the array decoder's floor."""
+    rng = np.random.default_rng(seed)
+    magnitudes = 2 ** rng.integers(0, 40, size=_BASE48_ARRAY_MIN_CHARS)
+    return [int(v) for v in rng.integers(-magnitudes, magnitudes + 1)]
+
+
+@pytest.mark.parametrize("seed", list(range(10)))
+def test_base48_decode_array_matches_scalar_decoder(seed: int) -> None:
+    """The array decoder returns the scalar decoder's values for long texts."""
+    values = _long_delta_values(seed)
+    text = _base48_encode(values)
+    assert len(text) >= _BASE48_ARRAY_MIN_CHARS
+
+    result = _base48_decode_array(text)
+
+    assert result.dtype == np.int64
+    assert result.tolist() == _base48_decode(text) == values
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("52203", id="short"),
+        pytest.param("5\u4e00" * _BASE48_ARRAY_MIN_CHARS, id="non-ascii"),
+        pytest.param("5!~ " * _BASE48_ARRAY_MIN_CHARS + "0", id="outside-alphabet"),
+        pytest.param(
+            "5" * _BASE48_ARRAY_MIN_CHARS + "o" * 12 + "0", id="thirteen-characters"
+        ),
+    ],
+)
+def test_base48_decode_array_matches_scalar_decoder_on_any_text(text: str) -> None:
+    """Texts outside the usual alphabet or value length still decode alike."""
+    assert _base48_decode_array(text).tolist() == _base48_decode(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("52P", id="short"),
+        pytest.param("5" * _BASE48_ARRAY_MIN_CHARS + "P", id="long"),
+        pytest.param("P" * _BASE48_ARRAY_MIN_CHARS, id="never-ends"),
+    ],
+)
+def test_base48_decode_array_malformed(text: str) -> None:
+    """A text that ends inside a value is rejected like in the scalar decoder."""
+    with pytest.raises(ValueError, match=f"unexpected end at position {len(text)}"):
+        _base48_decode_array(text)
+
+
+def test_base48_decode_array_rejects_values_beyond_int64() -> None:
+    """A value too long for int64 raises instead of wrapping."""
+    text = "5" * _BASE48_ARRAY_MIN_CHARS + "o" * 13 + "0"
+
+    with pytest.raises(OverflowError):
+        _base48_decode_array(text)
+
+
+def test_delta_decode_array_decodes_in_place() -> None:
+    """The array decoder overwrites its input with the absolute counts."""
+    values = np.array([5, 2, 2, 0, 3], dtype=np.int64)
+
+    result = _delta_decode_array(values)
+
+    assert result is values
+    assert values.tolist() == _delta_decode([5, 2, 2, 0, 3])
+
+
+@pytest.mark.parametrize("seed", list(range(10)))
+def test_compressed_rle_to_counts_matches_scalar_decoders(seed: int) -> None:
+    """Compressed text decodes to the counts of the scalar decoder pair."""
+    mask = np.random.default_rng(seed).random((40, 50)) < 0.3
+    text = mask_to_rle(mask, compressed=True)
+    assert isinstance(text, str)
+    assert len(text) >= _BASE48_ARRAY_MIN_CHARS
+
+    result = _compressed_rle_to_counts(text)
+
+    assert result.dtype == np.int32
+    assert result.tolist() == _delta_decode(_base48_decode(text))
+    assert result.tolist() == _mask_to_rle_counts(mask).tolist()
+
+
+@pytest.mark.parametrize("count", [2**31, -(2**31) - 1, 2**40])
+def test_compressed_rle_to_counts_rejects_counts_beyond_int32(count: int) -> None:
+    """A run length outside int32 raises instead of wrapping."""
+    text = _base48_encode(_delta_encode([3, count, 5]))
+
+    with pytest.raises(OverflowError, match="int32"):
+        _compressed_rle_to_counts(text)
+
+
+# ---------------------------------------------------------------------------
+# _base48_encode_array / _counts_to_compressed_rle / _image_mask_to_rle_counts
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param([0], id="zero"),
+        pytest.param([15, 16, -16, -17], id="one-or-two-characters"),
+        pytest.param([511, 512, -512, -513], id="two-or-three-characters"),
+        pytest.param([2**31, -(2**31) - 1], id="beyond-int32"),
+        pytest.param([2**63 - 1, -(2**63)], id="int64-limits"),
+    ],
+)
+def test_base48_encode_array_matches_scalar_encoder(values: list[int]) -> None:
+    """The array encoder writes the scalar encoder's text at every length limit."""
+    text = _base48_encode_array(np.array(values, dtype=np.int64))
+
+    assert text == _base48_encode(values)
+    assert _base48_decode(text) == values
+
+
+@pytest.mark.parametrize("seed", list(range(10)))
+def test_base48_encode_array_matches_scalar_encoder_random(seed: int) -> None:
+    """Mixed signs and magnitudes encode to the scalar encoder's text."""
+    rng = np.random.default_rng(seed)
+    magnitudes = 2 ** rng.integers(0, 40, size=200)
+    values = rng.integers(-magnitudes, magnitudes + 1)
+
+    assert _base48_encode_array(values) == _base48_encode(values.tolist())
+
+
+@pytest.mark.parametrize(
+    "length",
+    [1, 2, 3, 4, _BASE48_ARRAY_MIN_VALUES - 1, _BASE48_ARRAY_MIN_VALUES, 500],
+)
+def test_counts_to_compressed_rle_matches_scalar_encoders(length: int) -> None:
+    """Counts encode to the text of the scalar pair on both sides of the floor."""
+    counts = np.random.default_rng(length).integers(0, 5000, length).astype(np.int32)
+    before = counts.copy()
+
+    text = _counts_to_compressed_rle(counts)
+
+    assert text == _base48_encode(_delta_encode(counts.tolist()))
+    np.testing.assert_array_equal(counts, before)
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_mask_to_rle_reads_data_of_masked_array(compressed: bool) -> None:
+    """Foreground that a masked array hides is still encoded."""
+    pixels = np.zeros((6, 8), dtype=bool)
+    pixels[1:3, 2:5] = True
+    hidden = np.ma.array(pixels, mask=pixels)
+
+    result = mask_to_rle(hidden, compressed=compressed)
+
+    assert result == mask_to_rle(pixels, compressed=compressed)
+
+
+@pytest.mark.parametrize(
+    ("rows", "columns"),
+    [
+        pytest.param(slice(0, 0), slice(0, 0), id="empty"),
+        pytest.param(slice(None), slice(None), id="full"),
+        pytest.param(slice(2, 5), slice(3, 6), id="inside"),
+        pytest.param(slice(0, 1), slice(0, 1), id="first-pixel"),
+        pytest.param(slice(-1, None), slice(-1, None), id="last-pixel"),
+        pytest.param(slice(-1, None), slice(3, 6), id="touches-bottom"),
+        pytest.param(slice(None), slice(3, 6), id="full-height-columns"),
+        pytest.param(slice(2, 5), slice(None, None, 4), id="separate-columns"),
+    ],
+)
+@pytest.mark.parametrize("dtype", [np.bool_, np.uint8, np.float32])
+def test_image_mask_to_rle_counts_matches_full_scan(
+    rows: slice, columns: slice, dtype: type[np.generic]
+) -> None:
+    """Scanning only the foreground columns gives the counts of the whole image."""
+    mask = np.zeros((7, 9), dtype=dtype)
+    mask[rows, columns] = 1
+
+    counts = _image_mask_to_rle_counts(mask)
+
+    assert counts.tolist() == _mask_to_rle_counts(mask).tolist()
+    assert int(counts.sum()) == mask.size
 
 
 # ---------------------------------------------------------------------------

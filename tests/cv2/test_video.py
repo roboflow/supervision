@@ -499,6 +499,34 @@ def test_fallback_capture_matches_opencv_display_rotation(
     )
 
 
+def test_fallback_capture_decodes_frames_in_parallel(tmp_path: Path) -> None:
+    """Frame threads return the frames of one thread, in order and after a seek."""
+    source_path = tmp_path / "panning.mp4"
+    fourcc = _cv2.VideoWriter_fourcc(*"mp4v")
+    writer = _VideoWriter(str(source_path), fourcc, 30.0, (96, 64))
+    for frame in _panning_texture_frames():
+        writer.write(frame)
+    writer.release()
+    with av.open(str(source_path)) as container:
+        container.streams.video[0].codec_context.thread_type = "NONE"
+        expected = [
+            frame.to_ndarray(format="bgr24") for frame in container.decode(video=0)
+        ]
+
+    capture = _VideoCapture(str(source_path))
+    assert capture._stream.codec_context.thread_type.name == "AUTO"
+    frames = [capture.read()[1] for _ in expected]
+    at_end, _ = capture.read()
+    assert capture.set(_cv2.CAP_PROP_POS_FRAMES, 7)
+    _, after_seek = capture.read()
+    capture.release()
+
+    assert len(expected) == 30
+    np.testing.assert_array_equal(frames, expected)
+    assert not at_end
+    np.testing.assert_array_equal(after_seek, expected[7])
+
+
 def test_fallback_writer_default_codec_round_trips(tmp_path: Path) -> None:
     """The guaranteed mp4v fallback writer creates a readable video."""
     target_path = tmp_path / "target.mp4"
