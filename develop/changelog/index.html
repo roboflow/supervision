@@ -3735,6 +3735,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Datasets and metrics</strong>: For annotation-only or YAML-only exports that require remapping source class IDs, <code>sv.DetectionDataset.as_yolo</code> and <code>sv.KeyPointsDataset.as_yolo</code> recheck the <code>data.yaml</code> paths supplied to <code>from_yolo</code>. Retargeting a symlink to a different class mapping after loading now raises <code>ValueError</code>. The shared export guard checks for collisions after Unicode normalization and case folding. In <code>sv.ClassificationDataset.as_folder_structure</code>, equivalent image names collide only when they map to the same destination, so they remain valid in different class directories. (<a href="https://github.com/roboflow/supervision/pull/3338">#3338</a>)</p>
 </li>
 <li>
+<p><strong>Annotators</strong>: When <code>use_mask=True</code> and detections carry segmentation masks, <code>sv.BlurAnnotator</code> and <code>sv.PixelateAnnotator</code> treat hidden mask entries as background and leave hidden scene channels unchanged. A very large <code>kernel_size</code> on a mask no longer allocates padded images in proportion to its area. When blending a partially masked label map, <code>sv.LabelMapAnnotator</code> leaves masked entries unpainted and preserves the scene's mask. Fully masked label maps remain unsupported. With NumPy <code>float64</code> opacity, <code>sv.MaskAnnotator</code> now rounds sparse masks on a BGRA scene the same way as compositing the same region in one pass. Painting a partial selection with <code>sv.LabelMapAnnotator</code>, <code>sv.DepthAnnotator</code>, <code>sv.NormalMapAnnotator</code> or <code>sv.GradientMapAnnotator</code> onto a scene whose pixels overlap in memory, or a masked scene whose mask shares that memory, now raises <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3343">#3343</a>)</p>
+</li>
+<li>
+<p><strong>Masks and key points</strong>: <code>sv.mask_iou_batch</code>, and with it <code>sv.mask_non_max_merge</code> and mask non-maximum suppression, count the masked pixels of a NumPy masked array as background instead of reading their hidden values. (<a href="https://github.com/roboflow/supervision/pull/3343">#3343</a>)</p>
+</li>
+<li>
 <p><strong>Masks and key points</strong>: <code>sv.polygon_to_mask</code> scans at most one frame height of offscreen rows, however far a vertex lies above the frame. The mask matches <code>cv2.fillPoly</code>. The fallback now clips edges like OpenCV, so some edge pixels can change. (<a href="https://github.com/roboflow/supervision/pull/3337">#3337</a>)</p>
 </li>
 <li>
@@ -4016,7 +4022,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 10:30:47 UTC">December 16, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 10:33:00 UTC">December 16, 2026</span>
   </span>
 
     
