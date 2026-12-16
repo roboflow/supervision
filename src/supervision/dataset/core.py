@@ -2591,6 +2591,11 @@ class ClassificationDataset(BaseDataset):
         Image files are copied unchanged; images held in memory are encoded to the
         format their name's extension selects.
 
+        Without OpenCV, exporting in-memory boolean images as 0 and 1 is
+        deprecated in `0.34.0`. From `0.37.0`, they will be written as 0 and 255.
+        Use `array.astype(np.uint8)` to keep 0 and 1 or `array.astype(np.uint8) * 255`
+        to use 0 and 255 now.
+
         Args:
             root_directory_path: The path to the directory
                 where the dataset will be saved.

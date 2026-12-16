@@ -264,6 +264,11 @@ owned = (
 
 ### Deprecation policy
 
+**We do not accept a breaking API change without a proper deprecation cycle, unless you prove that the past behaviour was wrong.** A change is breaking when code that runs on the last release raises after it, or gets a different type, value or meaning. Removing or renaming a name is one case; stricter input validation, a new callback argument type and a new result dtype are others. A breaking change needs one of these, and the pull request says which:
+
+- **A deprecation cycle** (the default): keep the old behaviour, warn, and name the version that changes it. Enhancements, stricter validation, cleanups and consistency changes all take this route.
+- **Proof that the past behaviour was wrong**: it returned an incorrect result, crashed or corrupted data, shown by a reproducer run on the last release. "Cleaner", "more consistent" or "matches the docstring" is not proof. The changelog entry says what breaks and why it could not be deprecated.
+
 Deprecated APIs must stay for at least **3 minor releases** before removal. For example, an API deprecated in `0.29.0` can be removed in `0.32.0`. Always state both the deprecation version and the planned removal version.
 
 - **Moved or renamed module**: a file at the old path that imports the public names from the new modules, lists them in `__all__` and calls `deprecate.deprecated_module` from `pydeprecate`, so the old path exports the same objects and warns when a name is read from it.

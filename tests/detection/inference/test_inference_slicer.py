@@ -4,6 +4,7 @@ import threading
 import warnings
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -21,6 +22,7 @@ from supervision.detection.inference.inference_slicer import (
     move_detections,
 )
 from supervision.detection.overlap.iou import OverlapFilter
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.image.types import ImageType
 from supervision.utils.internal import SupervisionWarnings
 
@@ -118,21 +120,58 @@ def test_inference_slicer_tracker_ids(
     np.testing.assert_array_equal(first.tracker_id, [11])
 
 
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
 class TestInferenceSlicerIouThreshold:
-    """The IoU threshold is checked when the slicer is built, for every filter."""
+    """Only filtering non-empty detections requires a valid IoU threshold."""
 
-    @pytest.mark.parametrize("overlap_filter", list(OverlapFilter))
+    @pytest.mark.parametrize(
+        "overlap_filter",
+        [OverlapFilter.NON_MAX_SUPPRESSION, OverlapFilter.NON_MAX_MERGE],
+    )
     @pytest.mark.parametrize("iou_threshold", [-0.1, 1.5, float("nan")])
-    def test_raises_before_any_slice_runs(
+    def test_raises_when_filtering_detections(
         self, overlap_filter: OverlapFilter, iou_threshold: float
     ) -> None:
-        """An out-of-range threshold raises at construction."""
+        """Invalid thresholds raise only when the filter processes detections."""
+        slicer = InferenceSlicer(
+            callback=lambda _: Detections(
+                xyxy=np.array([[0, 0, 2, 2]]), confidence=np.array([0.9])
+            ),
+            overlap_filter=overlap_filter,
+            iou_threshold=iou_threshold,
+        )
+
         with pytest.raises(ValueError, match="iou_threshold"):
-            InferenceSlicer(
-                callback=lambda _: Detections.empty(),
-                overlap_filter=overlap_filter,
-                iou_threshold=iou_threshold,
-            )
+            slicer(np.zeros((2, 2, 3), dtype=np.uint8))
+
+    @pytest.mark.parametrize("overlap_filter", list(OverlapFilter))
+    def test_empty_results_skip_threshold_check(
+        self, overlap_filter: OverlapFilter
+    ) -> None:
+        """An empty result passes through even with an invalid threshold."""
+        slicer = InferenceSlicer(
+            callback=lambda _: Detections.empty(),
+            overlap_filter=overlap_filter,
+            iou_threshold=-0.1,
+        )
+
+        result = slicer(np.zeros((2, 2, 3), dtype=np.uint8))
+
+        assert len(result) == 0
+
+    @pytest.mark.parametrize("iou_threshold", [-0.1, 1.5, float("nan")])
+    def test_keep_all_ignores_threshold(self, iou_threshold: float) -> None:
+        """KEEP_ALL returns detections without using the threshold."""
+        boxes = np.array([[0, 0, 2, 2]])
+        slicer = InferenceSlicer(
+            callback=lambda _: Detections(xyxy=boxes),
+            overlap_filter=OverlapFilter.KEEP_ALL,
+            iou_threshold=iou_threshold,
+        )
+
+        result = slicer(np.zeros((2, 2, 3), dtype=np.uint8))
+
+        np.testing.assert_array_equal(result.xyxy, boxes)
 
     @pytest.mark.parametrize("overlap_filter", list(OverlapFilter))
     @pytest.mark.parametrize("iou_threshold", [0.0, 1.0])
@@ -149,8 +188,9 @@ class TestInferenceSlicerIouThreshold:
         assert slicer.iou_threshold == iou_threshold
 
 
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
 class TestInferenceSlicerSizes:
-    """Slice and overlap sizes must be in-range integers, checked at construction."""
+    """Validate the original dimensions and preserve legacy tile positions."""
 
     @pytest.mark.parametrize(
         ("size_kwargs", "message"),
@@ -159,30 +199,42 @@ class TestInferenceSlicerSizes:
                 {"slice_wh": 640.0}, "`slice_wh` must be an int", id="float-slice"
             ),
             pytest.param(
-                {"slice_wh": (640.5, 640)},
+                {"slice_wh": (np.nan, 640)},
                 "`slice_wh` must be an int",
-                id="float-slice-pair",
+                id="nan-slice-pair",
             ),
             pytest.param(
-                {"slice_wh": True, "overlap_wh": 0},
-                "`slice_wh` must be an int",
-                id="bool-slice",
+                {"slice_wh": False},
+                "`slice_wh` must be a positive integer",
+                id="false-slice",
             ),
             pytest.param(
-                {"slice_wh": (True, 640), "overlap_wh": 0},
-                "`slice_wh` must be an int",
-                id="bool-slice-pair",
+                {"slice_wh": (0.0, 640)},
+                "`slice_wh` values must be positive",
+                id="zero-float-slice",
             ),
             pytest.param(
                 {"overlap_wh": 50.0}, "`overlap_wh` must be an int", id="float-overlap"
             ),
             pytest.param(
-                {"overlap_wh": (50.2, 0)},
+                {"overlap_wh": (0, np.inf)},
                 "`overlap_wh` must be an int",
-                id="float-overlap-pair",
+                id="infinite-overlap-pair",
             ),
             pytest.param(
-                {"overlap_wh": False}, "`overlap_wh` must be an int", id="bool-overlap"
+                {"overlap_wh": (0, -0.5)},
+                "`overlap_wh` values must be non negative",
+                id="negative-fractional-overlap",
+            ),
+            pytest.param(
+                {"slice_wh": (64.5, 64), "overlap_wh": (64.5, 0)},
+                "must be smaller than",
+                id="overlap-equals-fractional-width",
+            ),
+            pytest.param(
+                {"overlap_wh": (1.5, np.timedelta64(1, "ns"))},
+                "`overlap_wh` must be an int",
+                id="timedelta-overlap-pair",
             ),
             pytest.param(
                 {"slice_wh": np.timedelta64(640, "ns"), "overlap_wh": 0},
@@ -214,13 +266,24 @@ class TestInferenceSlicerSizes:
     def test_raises_on_invalid_size(
         self, size_kwargs: dict[str, Any], message: str
     ) -> None:
-        """A non-integer or out-of-range size raises when the slicer is built."""
+        """Unsupported types and out-of-range pixel counts raise at construction."""
         with pytest.raises(ValueError, match=message):
             InferenceSlicer(callback=lambda _: Detections.empty(), **size_kwargs)
 
     @pytest.mark.parametrize(
         ("slice_wh", "overlap_wh", "expected_sizes"),
         [
+            pytest.param(True, False, (True, True, False, False), id="scalar-bools"),
+            pytest.param(
+                (True, 640), (False, True), (True, 640, False, True), id="bool-pairs"
+            ),
+            pytest.param((0.9, 480), 0, (0.9, 480, 0, 0), id="subpixel-slice"),
+            pytest.param(
+                (640, np.float32(480.5)),
+                (50.9, 480),
+                (640, np.float32(480.5), 50.9, 480),
+                id="positive-fractional-stride",
+            ),
             pytest.param(
                 np.int64(640), np.int64(100), (640, 640, 100, 100), id="numpy-scalars"
             ),
@@ -232,10 +295,10 @@ class TestInferenceSlicerSizes:
             ),
         ],
     )
-    def test_accepts_numpy_integers(
-        self, slice_wh: Any, overlap_wh: Any, expected_sizes: tuple[int, ...]
+    def test_normalizes_pixel_counts(
+        self, slice_wh: Any, overlap_wh: Any, expected_sizes: tuple[Any, ...]
     ) -> None:
-        """NumPy integers are valid sizes and are stored as Python ints."""
+        """Normalize integers while retaining fractional and boolean dimensions."""
         slicer = InferenceSlicer(
             callback=lambda _: Detections.empty(),
             slice_wh=slice_wh,
@@ -244,7 +307,124 @@ class TestInferenceSlicerSizes:
 
         sizes = (*slicer.slice_wh, *slicer.overlap_wh)
         assert sizes == expected_sizes
-        assert all(type(size) is int for size in sizes)
+        assert tuple(map(type, sizes)) == tuple(map(type, expected_sizes))
+
+    @pytest.mark.parametrize(
+        ("slice_wh", "overlap_wh", "expected"),
+        [
+            pytest.param((64.5, 64.5), 0, [1, 65.5, 130, 194.5], id="slice"),
+            pytest.param(64, (10.5, 10.5), [1, 54.5, 108, 137], id="overlap"),
+        ],
+    )
+    def test_fractional_offsets_move_boxes_and_corners(
+        self, slice_wh: Any, overlap_wh: Any, expected: list[float]
+    ) -> None:
+        """Translate box bounds and oriented corners by the same fractional stride."""
+        image = np.zeros((200, 200, 3), dtype=np.uint8)
+        boxes = np.array([[1, 1, 3, 3]])
+        corners = np.array([[[1, 1], [3, 1], [3, 3], [1, 3]]])
+        slicer = InferenceSlicer(
+            callback=lambda _: Detections(
+                xyxy=boxes, data={ORIENTED_BOX_COORDINATES: corners}
+            ),
+            slice_wh=slice_wh,
+            overlap_wh=overlap_wh,
+            overlap_filter=OverlapFilter.KEEP_ALL,
+        )
+
+        result = slicer(image)
+
+        np.testing.assert_array_equal(result.xyxy[:, 0], np.tile(expected, 4))
+        np.testing.assert_array_equal(result.xyxy[:, 1], np.repeat(expected, 4))
+        np.testing.assert_array_equal(
+            np.asarray(result.data[ORIENTED_BOX_COORDINATES])[:, 0], result.xyxy[:, :2]
+        )
+
+    def test_numpy_boolean_pairs_produce_one_pixel_steps(self) -> None:
+        """NumPy booleans in both pairs support stride subtraction."""
+        sizes: dict[str, Any] = {
+            "slice_wh": (np.bool_(True), 2),
+            "overlap_wh": (np.bool_(False), 0),
+        }
+        slicer = InferenceSlicer(
+            callback=lambda _: Detections(xyxy=np.array([[0, 0, 1, 1]])),
+            overlap_filter=OverlapFilter.KEEP_ALL,
+            **sizes,
+        )
+
+        result = slicer(np.zeros((2, 3, 3), dtype=np.uint8))
+
+        assert slicer.slice_wh[0] is True
+        assert slicer.overlap_wh[0] is False
+        np.testing.assert_array_equal(result.xyxy[:, 0], [0, 1, 2])
+
+    @pytest.mark.parametrize(
+        ("width", "windowed", "origin"),
+        [
+            pytest.param(4.5, False, 4, id="tie-to-even"),
+            pytest.param(4.6, False, 5, id="round-up"),
+            pytest.param(4.6, True, 4, id="truncate-window"),
+        ],
+    )
+    @pytest.mark.parametrize("batch_size", [1, 2])
+    @pytest.mark.parametrize(
+        ("return_compact", "compact_masks"),
+        [
+            pytest.param(False, False, id="dense"),
+            pytest.param(True, False, id="compact"),
+            pytest.param(False, True, id="compact-on-return"),
+        ],
+    )
+    def test_fractional_offsets_place_masks_on_pixels(
+        self,
+        width: Any,
+        windowed: bool,
+        origin: int,
+        batch_size: int,
+        return_compact: bool,
+        compact_masks: bool,
+    ) -> None:
+        """Full-tile masks follow crop origins while box offsets stay fractional."""
+        image = np.zeros((2, 9, 3), dtype=np.uint8)
+
+        def read(window: tuple[tuple[int, int], tuple[int, int]]) -> np.ndarray:
+            """Read the requested rows and columns in raster band order."""
+            rows, cols = window
+            bands: np.ndarray = image[slice(*rows), slice(*cols)].transpose(2, 0, 1)
+            return bands
+
+        raster = SimpleNamespace(width=9, height=2, crs=None, read=read)
+
+        def callback(tile: np.ndarray) -> Detections:
+            """Cover the entire crop with one mask."""
+            dense = np.ones((1, *tile.shape[:2]), dtype=bool)
+            boxes = np.array([[0, 0, tile.shape[1], tile.shape[0]]])
+            if return_compact:
+                mask = CompactMask.from_dense(dense, boxes, tile.shape[:2])
+                return Detections(xyxy=boxes, mask=mask)
+            return Detections(xyxy=boxes, mask=dense)
+
+        def batch_callback(tiles: list[np.ndarray]) -> list[Detections]:
+            """Return one mask per crop in batch order."""
+            return [callback(tile) for tile in tiles]
+
+        slicer = InferenceSlicer(
+            callback=callback if batch_size == 1 else batch_callback,
+            batch_size=batch_size,
+            slice_wh=(width, 2),
+            overlap_wh=0,
+            overlap_filter=OverlapFilter.KEEP_ALL,
+            compact_masks=compact_masks,
+        )
+        expected = np.zeros((2, 2, 9), dtype=bool)
+        expected[0, :, :origin] = True
+        expected[1, :, origin:] = True
+
+        result = slicer(raster if windowed else image)
+
+        np.testing.assert_array_equal(result.xyxy[:, 0], [0, width])
+        assert isinstance(result.mask, CompactMask) == (return_compact or compact_masks)
+        np.testing.assert_array_equal(np.asarray(result.mask), expected)
 
 
 @pytest.mark.parametrize(
@@ -805,22 +985,22 @@ class TestInferenceSlicerMissingConfidence:
 
 
 @pytest.fixture
-def bgr_tiles() -> np.ndarray:
+def color_tiles() -> np.ndarray:
     """Provide four rectangular tiles with a distinct value at every channel."""
     return np.arange(4 * 2 * 3 * 3, dtype=np.uint8).reshape(4, 2, 3, 3)
 
 
 @pytest.fixture(params=["numpy", "pillow"])
 def color_image(
-    request: pytest.FixtureRequest, bgr_tiles: np.ndarray
+    request: pytest.FixtureRequest, color_tiles: np.ndarray
 ) -> np.ndarray | Image.Image:
     """Arrange the expected tiles in row-major order as a NumPy or Pillow image."""
-    top = np.hstack((bgr_tiles[0], bgr_tiles[1]))
-    bottom = np.hstack((bgr_tiles[2], bgr_tiles[3]))
-    bgr = np.vstack((top, bottom))
+    top = np.hstack((color_tiles[0], color_tiles[1]))
+    bottom = np.hstack((color_tiles[2], color_tiles[3]))
+    pixels = np.vstack((top, bottom))
     if request.param == "pillow":
-        return Image.fromarray(bgr[:, :, ::-1])
-    return bgr
+        return Image.fromarray(pixels)
+    return pixels
 
 
 class TestInferenceSlicerBatch:
@@ -894,13 +1074,16 @@ class TestInferenceSlicerBatch:
                 callback=lambda x: Detections.empty(), batch_size=batch_size
             )
 
-    def test_batch_size_one_callback_receives_ndarray(
-        self, color_image: ImageType, bgr_tiles: np.ndarray
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_single_tiles_preserve_input_type_and_pixels(
+        self, color_image: ImageType, color_tiles: np.ndarray
     ) -> None:
-        """Single-image callbacks receive complete BGR tiles in row-major order."""
-        received: list[np.ndarray] = []
+        """Single-image callbacks receive unchanged tiles in row-major order."""
+        received: list[np.ndarray | Image.Image] = []
 
-        def callback(tile: np.ndarray) -> Detections:
+        def callback(tile: np.ndarray | Image.Image) -> Detections:
             """Record each tile before returning an empty result."""
             received.append(tile)
             return Detections.empty()
@@ -912,16 +1095,19 @@ class TestInferenceSlicerBatch:
         slicer(color_image)
 
         assert len(received) == 4
-        assert all(isinstance(tile, np.ndarray) for tile in received)
-        np.testing.assert_array_equal(received, bgr_tiles)
+        assert all(isinstance(tile, type(color_image)) for tile in received)
+        np.testing.assert_array_equal(np.stack(received), color_tiles)
 
-    def test_batch_callback_receives_list_of_ndarrays(
-        self, color_image: ImageType, bgr_tiles: np.ndarray
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_batched_tiles_preserve_input_type_and_pixels(
+        self, color_image: ImageType, color_tiles: np.ndarray
     ) -> None:
-        """Batched callbacks receive complete BGR tiles in row-major order."""
-        received: list[list[np.ndarray]] = []
+        """Batched callbacks receive unchanged tiles in row-major order."""
+        received: list[list[ImageType]] = []
 
-        def callback(tiles: list[np.ndarray]) -> list[Detections]:
+        def callback(tiles: list[ImageType]) -> list[Detections]:
             """Record each batch before returning empty results."""
             received.append(tiles)
             return [Detections.empty() for _ in tiles]
@@ -935,8 +1121,8 @@ class TestInferenceSlicerBatch:
         assert [len(batch) for batch in received] == [2, 2]
         assert all(isinstance(batch, list) for batch in received)
         tiles = [tile for batch in received for tile in batch]
-        assert all(isinstance(tile, np.ndarray) for tile in tiles)
-        np.testing.assert_array_equal(tiles, bgr_tiles)
+        assert all(isinstance(tile, type(color_image)) for tile in tiles)
+        np.testing.assert_array_equal(np.stack(tiles), color_tiles)
 
     @pytest.mark.parametrize(
         ("image_wh", "batch_size", "expected_batch_sizes"),
