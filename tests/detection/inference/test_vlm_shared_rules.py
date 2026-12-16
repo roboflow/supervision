@@ -304,6 +304,14 @@ class TestVlmResolution:
             pytest.param((640, 10**400), "resolution_wh.*finite", id="height-overflow"),
             pytest.param((640.0, 480.0), "integers", id="float-tuple"),
             pytest.param([640, 480], "tuple", id="integer-list"),
+            pytest.param((True, 480), "integers", id="bool-width"),
+            pytest.param((640, True), "integers", id="bool-height"),
+            pytest.param(
+                (np.timedelta64(640, "ns"), 480), "integers", id="timedelta-ns-width"
+            ),
+            pytest.param(
+                (640, np.timedelta64(480, "D")), "integers", id="timedelta-days-height"
+            ),
         ],
     )
     def test_shared_validation_rejects_resolution(
@@ -368,6 +376,33 @@ class TestVlmResolution:
                 resolution_wh=(640, 480),
                 input_wh=input_wh,
             )
+
+    @pytest.mark.parametrize(
+        "vlm",
+        [
+            pytest.param(vlm, id=vlm.value)
+            for vlm in VLM
+            if vlm not in _RESOLUTION_EXCEPTIONS
+        ],
+    )
+    def test_shared_validation_accepts_numpy_integers(self, vlm: VLM) -> None:
+        """NumPy integer dimensions scale boxes exactly like Python ints."""
+        result = _resolution_response(vlm)
+        kwargs = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
+        expected = Detections.from_vlm(vlm, result, resolution_wh=(640, 480), **kwargs)
+
+        detections = Detections.from_vlm(
+            vlm, result, resolution_wh=(np.int64(640), np.int32(480)), **kwargs
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, expected.xyxy)
+
+    def test_shared_validation_returns_numpy_integers_as_python_ints(self) -> None:
+        """NumPy integer dimensions come back as Python ints."""
+        resolution = _validate_resolution((np.int64(640), np.uint16(480)))
+
+        assert resolution == (640, 480)
+        assert [type(size) for size in resolution] == [int, int]
 
     def test_shared_validation_accepts_largest_float_rounding_boundary(self) -> None:
         """An integer just above the largest float that still rounds to it passes."""

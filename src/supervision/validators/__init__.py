@@ -1,4 +1,6 @@
-from typing import Any
+from __future__ import annotations
+
+from typing import Any, TypeGuard
 
 import numpy as np
 
@@ -239,6 +241,26 @@ def _validate_keypoints_fields(
         _validate_data(data, n)
 
 
+def _is_integer(value: object) -> TypeGuard[int | np.integer[Any]]:
+    """Return whether ``value`` is a Python or NumPy integer, excluding ``bool``.
+
+    ``bool`` is a subclass of ``int``, so ``True`` would otherwise pass as a size of 1.
+    ``np.timedelta64`` is a subclass of ``np.integer``, but a duration is not a size.
+
+    Example:
+        ```pycon
+        >>> _is_integer(640), _is_integer(np.int64(640))
+        (True, True)
+        >>> _is_integer(True), _is_integer(640.0), _is_integer(np.timedelta64(7, "ns"))
+        (False, False, False)
+
+        ```
+    """
+    return isinstance(value, (int, np.integer)) and not isinstance(
+        value, (bool, np.timedelta64)
+    )
+
+
 def _validate_resolution(
     resolution: Any, *, name: str = "resolution_wh"
 ) -> tuple[int, int]:
@@ -249,11 +271,12 @@ def _validate_resolution(
         name: Parameter name used in the finite-float error message.
 
     Returns:
-        The validated `(width, height)` tuple.
+        The validated `(width, height)` tuple, with NumPy integers as Python ints.
 
     Raises:
-        ValueError: If `resolution` is not a tuple of two positive integers, or a
-            dimension is larger than the largest finite float.
+        ValueError: If `resolution` is not a tuple of two positive integers (Python
+            or NumPy; `bool` and `np.timedelta64` are not accepted), or a dimension
+            overflows when converted to a float.
     """
     if not (isinstance(resolution, tuple) and len(resolution) == 2):
         message = f"""
@@ -261,13 +284,17 @@ def _validate_resolution(
             {type(resolution)} with value {resolution}
             """
         raise ValueError(message)
-    w, h = resolution
-    if not (isinstance(w, int) and isinstance(h, int)):
+    width, height = resolution
+    if not (_is_integer(width) and _is_integer(height)):
         message = f"""
             Both elements in resolution must be integers.
-            Got types ({type(w)}, {type(h)})
+            Got types ({type(width)}, {type(height)})
             """
         raise ValueError(message)
+    # NumPy integers become Python ints; `int` subclasses stay as they are, so the
+    # overflow check below still bypasses their overrides.
+    w = int(width) if isinstance(width, np.integer) else width
+    h = int(height) if isinstance(height, np.integer) else height
     if w <= 0 or h <= 0:
         raise ValueError(
             f"Both dimensions in resolution must be positive. Got ({w}, {h})."
