@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `sv.MaskAnnotator` paints masks on a three-channel layer for 8-bit BGRA scenes and blends eligible regions up to 32 rows at a time instead of the whole region. Output is identical; other regions and opacities keep the previous blend. With two large overlapping masks on a 4K BGRA frame, a call takes about 140 ms instead of 310 ms and peak memory falls from about 483 MiB to 38 MiB. ([#3334](https://github.com/roboflow/supervision/pull/3334))
+
 - **Masks and key points**: `sv.mask_iou_batch` compares dense boolean masks on larger images only where their boxes intersect, which speeds up `sv.Detections.with_nms` on masks, most of all above 32 masks. Requires NumPy 2.0 or later; the overlaps are identical. ([#3332](https://github.com/roboflow/supervision/pull/3332))
 
 - **Video and utilities**: without OpenCV, video reading decodes several frames at once, as OpenCV does. Frames of intact files are identical; reading uses more memory, and the first frame can arrive later. ([#3330](https://github.com/roboflow/supervision/pull/3330))

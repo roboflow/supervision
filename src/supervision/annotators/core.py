@@ -1258,9 +1258,15 @@ class MaskAnnotator(BaseAnnotator):
             return scene
 
         x1, y1, x2, y2 = roi
-        scene_roi = scene[y1:y2, x1:x2]
-        colored_mask = np.array(scene_roi, copy=True, dtype=np.uint8)
+        scene_roi: npt.NDArray[Any] = scene[y1:y2, x1:x2]
         is_bgra = _is_bgra(scene)
+        colored_mask: npt.NDArray[np.uint8]
+        if is_bgra and scene.dtype == np.uint8:
+            # Alpha comes from the mask union, so only BGR colors need painting.
+            colored_mask = np.zeros((*scene_roi.shape[:2], 3), dtype=np.uint8)
+        else:
+            # Preserve conversion errors for other dtypes and the background for BGR.
+            colored_mask = np.array(scene_roi, copy=True, dtype=np.uint8)
         coverage = _annotation_coverage_for(scene)
         mask_union = _paint_masks_by_area(
             colored_mask,
