@@ -34,6 +34,7 @@ from supervision.detection.overlap.iou import (
 from supervision.detection.shapes.boxes import move_boxes, move_oriented_boxes
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.masks import move_masks
+from supervision.image.conversion import pillow_to_cv2
 from supervision.image.ops import crop_image, get_image_resolution_wh
 from supervision.image.types import ImageType
 from supervision.utils.internal import SupervisionWarnings
@@ -74,6 +75,32 @@ def _is_windowed_raster(image: object) -> TypeGuard[WindowedRasterDataset]:
         and hasattr(image, "width")
         and hasattr(image, "height")
     )
+
+
+def _crop_slice(image: ImageType, offset: npt.NDArray[Any]) -> npt.NDArray[Any]:
+    """Crop a tile before converting it to NumPy to avoid copying a full Pillow image.
+
+    Args:
+        image: A NumPy array or Pillow image.
+        offset: Tile bounds in `(x_min, y_min, x_max, y_max)` order.
+
+    Returns:
+        A NumPy tile with Pillow RGB channels converted to BGR.
+
+    Example:
+        ```pycon
+        >>> from PIL import Image
+        >>> image = Image.new("RGB", (3, 2))
+        >>> image.putpixel((1, 0), (10, 20, 30))
+        >>> _crop_slice(image, np.array([1, 0, 3, 1])).tolist()
+        [[[30, 20, 10], [0, 0, 0]]]
+
+        ```
+    """
+    tile = crop_image(image=image, xyxy=offset)
+    if isinstance(tile, np.ndarray):
+        return tile
+    return pillow_to_cv2(tile)
 
 
 def _differing_class_names(first: object, second: object) -> list[str]:
@@ -225,11 +252,16 @@ class InferenceSlicer:
 
     Args:
         callback: Inference function called for each slice (or batch of slices).
+            Pillow tiles are converted to ``uint8`` NumPy arrays with
+            :func:`~supervision.image.conversion.pillow_to_cv2` (BGR for color
+            images, two-dimensional for grayscale).
 
             When ``batch_size=1`` (default) the function receives a single
             ``np.ndarray`` and must return a single
-            :class:`~supervision.detection.core.Detections` — the original
-            single-image contract, fully backward-compatible.
+            :class:`~supervision.detection.core.Detections`. If your callback
+            previously received a Pillow image, convert the tile with
+            :func:`~supervision.image.conversion.cv2_to_pillow` before calling
+            Pillow methods such as ``getpixel()``.
 
             When ``batch_size > 1`` the function receives
             ``list[np.ndarray]`` (one array per slice) and must return
@@ -248,17 +280,18 @@ class InferenceSlicer:
         overlap_filter: Strategy to merge overlapping detections
             (`NON_MAX_SUPPRESSION`, `NON_MAX_MERGE`, or `KEEP_ALL`). Detections
             with `class_id` are filtered per class; detections without it are
-            filtered class-agnostically.
+            filtered class-agnostically. The default `NON_MAX_SUPPRESSION`
+            and `NON_MAX_MERGE` require confidence scores. With `KEEP_ALL`,
+            the callback may omit scores if it does so for every non-empty tile.
         iou_threshold: IOU threshold used in merging overlap filtering.
         overlap_metric: Metric to compute overlap (`IOU` or `IOS`).
         thread_workers: Number of threads for concurrent slice inference.
-            Must be a positive integer. When the first slice returns oriented
-            bounding boxes (OBB), Supervision probes additional slices until a
-            non-empty result is found, then falls back to sequential processing
-            for all remaining slices to avoid thread-safety issues in common OBB
-            inference backends. When passing a rasterio-style dataset, tile reads
-            are serialized via an internal lock regardless of this setting —
-            model inference runs in parallel, but ``raster.read()`` is protected.
+            Must be a positive integer. Supervision probes slices until it finds
+            oriented bounding boxes (OBB) or a non-empty result. For OBB, it
+            processes the remaining slices sequentially to avoid thread-safety
+            issues in common OBB inference backends. For rasterio-style datasets,
+            an internal lock serializes ``raster.read()`` calls even when
+            model inference runs in parallel.
             Note: the first slice always runs synchronously
             regardless of this setting, so for grids with few slices
             (e.g. two-slice images) effective parallelism is reduced.
@@ -389,6 +422,7 @@ class InferenceSlicer:
         compact_masks: bool = False,
         batch_size: int = 1,
     ):
+        """Configure the callback, tile grid, concurrency and overlap filtering."""
         slice_wh_norm = self._normalize_slice_wh(slice_wh)
         overlap_wh_norm = self._normalize_overlap_wh(overlap_wh)
 
@@ -419,8 +453,6 @@ class InferenceSlicer:
         self.batch_size = batch_size
         self._out_of_slice_bounds_warned: bool = False
         self._out_of_slice_bounds_lock = threading.Lock()
-        self._obb_thread_workers_warned: bool = False
-        self._obb_thread_workers_lock = threading.Lock()
         self._dropped_metadata_warned: bool = False
         self._dropped_tracker_ids_warned: bool = False
         self._merge_warning_lock = threading.Lock()
@@ -437,14 +469,13 @@ class InferenceSlicer:
         is known. If oriented bounding boxes are detected, all remaining slices are
         processed sequentially and a
         :class:`~supervision.utils.internal.SupervisionWarnings` warning is emitted
-        once per slicer instance.
+        once per call, even with ``thread_workers=1``.
 
-        Per-slice ``metadata`` is merged leniently: a key survives only when
-        every slice carries it with an equal value; otherwise it is dropped and
-        a :class:`~supervision.utils.internal.SupervisionWarnings` warning is
-        emitted once per slicer instance,
-        naming the dropped keys — a key meant to be global (``video_name``,
-        ``camera_id``, …) would otherwise vanish silently. The merged
+        A ``metadata`` key survives merging only when every non-empty slice
+        carries it with an equal value. The first time a slicer instance drops
+        keys because of missing or conflicting values, it emits a
+        :class:`~supervision.utils.internal.SupervisionWarnings` warning naming
+        those keys. Later merges can drop different keys without warning. The merged
         ``metadata`` dict returned is always freshly built, never the same
         dict object as any slice's own metadata.
 
@@ -494,6 +525,8 @@ class InferenceSlicer:
                 (e.g. with ``gdalwarp``) before calling.
             ValueError: If native OBB slices carry conflicting ``class_heading``
                 maps.
+            ValueError: If only some non-empty tiles have confidence scores,
+                or if scores are missing when the overlap filter requires them.
         """
         detections_list: list[Detections] = []
         resolution_wh = self._get_resolution_wh(image)
@@ -516,7 +549,7 @@ class InferenceSlicer:
                 )
                 if obb_detected or any(len(det) > 0 for det in batch_results):
                     break
-            if obb_detected and self.thread_workers > 1:
+            if obb_detected:
                 self._warn_obb_thread_workers("batches")
             if self.thread_workers == 1 or obb_detected:
                 for offset_batch in remaining_batches:
@@ -540,10 +573,9 @@ class InferenceSlicer:
 
         remaining_offsets = offsets[1:]
         obb_detected = ORIENTED_BOX_COORDINATES in first_detections.data
-        should_run_sequentially = self.thread_workers <= 1 or obb_detected
 
         probe_index = 0
-        if not should_run_sequentially and len(first_detections) == 0:
+        if not obb_detected and len(first_detections) == 0:
             while probe_index < len(remaining_offsets):
                 probe_offset = remaining_offsets[probe_index]
                 probe_detections = self._run_callback(image, probe_offset)
@@ -552,7 +584,6 @@ class InferenceSlicer:
 
                 if ORIENTED_BOX_COORDINATES in probe_detections.data:
                     obb_detected = True
-                    should_run_sequentially = True
                     break
 
                 if len(probe_detections) > 0:
@@ -560,9 +591,9 @@ class InferenceSlicer:
 
         remaining_offsets = remaining_offsets[probe_index:]
 
-        if should_run_sequentially:
-            if self.thread_workers > 1 and obb_detected:
-                self._warn_obb_thread_workers("slices")
+        if obb_detected:
+            self._warn_obb_thread_workers("slices")
+        if self.thread_workers == 1 or obb_detected:
             for offset in remaining_offsets:
                 detections_list.append(self._run_callback(image, offset))
         else:
@@ -607,14 +638,13 @@ class InferenceSlicer:
     ) -> tuple[Detections, bool]:
         """Merge per-slice detections, reconciling their metadata leniently.
 
-        Metadata keys that disagree across slices, or that only some slices carry,
-        are dropped rather than raising — slices legitimately differ in per-tile
+        Metadata keys that disagree across non-empty slices, or that only some
+        non-empty slices carry, are dropped because slices can differ in per-tile
         metadata. The source image is the one such key worth recovering: when any
         slice carried it, the caller restores the full input image — array or PIL
         alike, but not a windowed raster, which has no full in-memory image to hand
-        back. Any other key lost this way is reported once per slicer instance,
-        since a key the user meant to be global (``video_name``, ``camera_id``, …)
-        would otherwise vanish silently.
+        back. Each slicer instance warns only on the first merge that drops
+        keys because of missing or conflicting values.
 
         Tracker IDs are dropped when their presence differs across non-empty slices.
 
@@ -641,11 +671,23 @@ class InferenceSlicer:
         Raises:
             ValueError: If native OBB slices carry conflicting ``class_heading``
                 maps.
+            ValueError: If non-empty slices disagree on score presence or lack
+                scores required by the overlap filter.
         """
         # Check before the empty-slice filter below, which would hide an empty
         # native slice's contradicting class policy from the merge.
         _validate_native_class_headings(detections_list)
         metadata_slices = [d for d in detections_list if not d.is_empty()]
+        confidence_presence = {d.confidence is not None for d in metadata_slices}
+        requires_scores = self.overlap_filter != OverlapFilter.KEEP_ALL
+        missing_required_scores = requires_scores and False in confidence_presence
+        if len(confidence_presence) == 2 or missing_required_scores:
+            raise ValueError(
+                "The InferenceSlicer callback must provide confidence scores for "
+                "every detection or omit them for all non-empty tiles. For detections "
+                "without scores, set overlap_filter=sv.OverlapFilter.KEEP_ALL."
+            )
+
         tracker_id_presence = {d.tracker_id is not None for d in metadata_slices}
         mixed_tracker_ids = len(tracker_id_presence) == 2
         if mixed_tracker_ids:
@@ -714,8 +756,8 @@ class InferenceSlicer:
             keys = ", ".join(sorted(dropped_keys))
             warnings.warn(
                 "InferenceSlicer dropped metadata keys that were not identical "
-                f"across all slices: {keys}. Metadata must agree on every slice to "
-                "survive merging. If the value is genuinely per-detection, store it "
+                f"across the slices being merged: {keys}. "
+                "If the value is genuinely per-detection, store it "
                 "in `Detections.data` instead, which is merged per detection.",
                 category=SupervisionWarnings,
                 stacklevel=2,
@@ -764,37 +806,17 @@ class InferenceSlicer:
         )
         return merged
 
-    def _warn_obb_thread_workers(self, unit: str) -> None:
-        """Warn once per slicer that oriented boxes force sequential processing.
-
-        Args:
-            unit: What the remaining work is split into, `"slices"` or `"batches"`.
-
-        Example:
-            ```pycon
-            >>> slicer = InferenceSlicer(callback=lambda image: Detections.empty())
-            >>> with warnings.catch_warnings(record=True) as caught:
-            ...     warnings.simplefilter("always")
-            ...     slicer._warn_obb_thread_workers("slices")
-            ...     slicer._warn_obb_thread_workers("slices")
-            >>> len(caught)
-            1
-
-            ```
-        """
-        with self._obb_thread_workers_lock:
-            # Warn once per slicer; the lock makes the flag check-and-set atomic.
-            if not self._obb_thread_workers_warned:
-                self._obb_thread_workers_warned = True
-                warnings.warn(
-                    "InferenceSlicer detected oriented bounding boxes while "
-                    f"`thread_workers > 1`. Remaining {unit} will be processed "
-                    "sequentially because many OBB inference backends are not "
-                    "thread-safe and can crash when shared across threads.",
-                    category=SupervisionWarnings,
-                    # Point at the caller of `InferenceSlicer.__call__`.
-                    stacklevel=3,
-                )
+    @staticmethod
+    def _warn_obb_thread_workers(unit: str) -> None:
+        """Explain why oriented boxes require sequential inference."""
+        warnings.warn(
+            "InferenceSlicer detected oriented bounding boxes. "
+            f"Remaining {unit} will be processed sequentially because many "
+            "OBB inference backends are not thread-safe and can crash when "
+            "shared across threads.",
+            category=SupervisionWarnings,
+            stacklevel=3,
+        )
 
     def _warn_if_out_of_slice(
         self, detections: Detections, offset: npt.NDArray[Any]
@@ -870,7 +892,7 @@ class InferenceSlicer:
             )  # -> (H, W, C)
             resolution_wh = (image.width, image.height)
         else:
-            image_slice = crop_image(image=image, xyxy=offset)
+            image_slice = _crop_slice(image=image, offset=offset)
             resolution_wh = get_image_resolution_wh(image)
 
         detections = self.callback(image_slice)
@@ -931,7 +953,7 @@ class InferenceSlicer:
                 slices.append(np.ascontiguousarray(np.transpose(bands, (1, 2, 0))))
             resolution_wh = (image.width, image.height)
         else:
-            slices = [crop_image(image=image, xyxy=offset) for offset in offsets]
+            slices = [_crop_slice(image=image, offset=offset) for offset in offsets]
             resolution_wh = get_image_resolution_wh(image)
 
         batch_callback = cast(

@@ -8,6 +8,7 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision._cv2._common import _cast_array_like_opencv
+from supervision._cv2.constants import _BORDER_CONSTANT
 
 _FLT_EPSILON = float(np.finfo(np.float32).eps)
 _QUAD_SHAPES = ((4, 2), (4, 1, 2), (1, 4, 2))
@@ -16,15 +17,20 @@ _QUAD_SHAPES = ((4, 2), (4, 1, 2), (1, 4, 2))
 def _blur(
     src: npt.NDArray[Any], ksize: tuple[int, int], borderType: int = 4
 ) -> npt.NDArray[Any]:
-    """Apply a box filter with OpenCV's default reflect-101 boundary behavior.
+    """Apply a box filter with a reflect-101 border by default.
+
+    A zero border (`BORDER_CONSTANT`) requires `float32` input and filters the
+    underlying values regardless of any NumPy mask. Other dtypes with a zero border and
+    all modes except reflect-101 and constant raise `ValueError`.
 
     Parameter names mirror `cv2.blur(src, ksize, borderType=...)` so keyword calls bind
     on both backends; keep them when editing.
     """
     if min(ksize) <= 0:
         raise ValueError("Blur kernel dimensions must be positive")
-    if borderType != 4:
-        raise ValueError("Only OpenCV's default blur border is supported")
+    zero_border = borderType == _BORDER_CONSTANT and src.dtype == np.float32
+    if borderType != 4 and not zero_border:
+        raise ValueError("Unsupported blur border for this image dtype")
     if src.dtype == np.uint8:
         return _box_blur_uint8(src, ksize)
     if src.dtype in (np.uint16, np.int16):
@@ -33,7 +39,14 @@ def _blur(
     from scipy import ndimage
 
     size = (*ksize[::-1], 1) if src.ndim == 3 else ksize[::-1]
-    values = ndimage.uniform_filter(src.astype(np.float64), size=size, mode="mirror")
+    if zero_border:
+        values = ndimage.uniform_filter(
+            src, size=size, mode="constant", output=np.float64
+        )
+    else:
+        values = ndimage.uniform_filter(
+            src.astype(np.float64), size=size, mode="mirror"
+        )
     return np.ascontiguousarray(_cast_array_like_opencv(values, src.dtype))
 
 

@@ -418,6 +418,50 @@ else:
     split = _split  # type: ignore[assignment]
 
 
+def box_sum(
+    src: npt.NDArray[np.float32], ksize: tuple[int, int], *, integral: bool
+) -> npt.NDArray[np.float64]:
+    """Sum each channel over a centered window with zero padding.
+
+    Args:
+        src: Image with shape `(height, width, channels)`.
+        ksize: Window width and height in pixels.
+        integral: Whether the input contains only whole numbers.
+
+    Returns:
+        Window sums with the same shape as the input.
+
+    Example:
+        ```pycon
+        >>> pixels = np.array([[[3], [4]]], dtype=np.float32)
+        >>> box_sum(pixels, (3, 2), integral=True).tolist()
+        [[[7.0], [7.0]]]
+
+        ```
+    """
+    if _IS_CV2_AVAILABLE:
+        native_sums = cv2.boxFilter(
+            src=src,
+            ddepth=cv2.CV_64F,
+            ksize=ksize,
+            normalize=False,
+            borderType=BORDER_CONSTANT,
+        )
+        # OpenCV drops singleton channel axes.
+        return np.asarray(native_sums, dtype=np.float64).reshape(src.shape)
+
+    from scipy import ndimage
+
+    sums: npt.NDArray[np.float64] = ndimage.uniform_filter(
+        src, size=(*ksize[::-1], 1), mode="constant", output=np.float64
+    )
+    sums *= ksize[0] * ksize[1]
+    # Undo the filter's normalization error before dividing by the visible count.
+    if integral:
+        np.rint(sums, out=sums)
+    return sums
+
+
 def find_contours(image: npt.NDArray[Any]) -> list[npt.NDArray[Any]]:
     """Return the contour geometry required by mask-to-polygon conversion."""
     contours, _ = _find_contours_impl(image, _RETR_TREE, _CHAIN_APPROX_SIMPLE)
@@ -463,6 +507,7 @@ __all__ = [
     "addWeighted",
     "approxPolyDP",
     "blur",
+    "box_sum",
     "circle",
     "connectedComponents",
     "connectedComponentsWithStats",

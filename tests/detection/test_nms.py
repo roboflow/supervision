@@ -882,6 +882,24 @@ class TestMergeMaskRows:
         assert len(result) < len(detections)
 
 
+@pytest.mark.parametrize(
+    "dtype",
+    [pytest.param(np.float16, id="float16"), pytest.param(np.float32, id="float32")],
+)
+def test_box_non_max_merge_skips_infinite_self_overlap(
+    dtype: type[np.floating],
+) -> None:
+    """An infinite box has zero IoU with the other boxes and needs no self-IoU."""
+    predictions = np.array(
+        [[0, 0, 1, 1, 0.9], [2, 0, np.inf, 1, 0.8], [0, 2, 1, 3, 0.7]], dtype=dtype
+    )
+
+    with np.errstate(over="raise", invalid="raise", under="ignore"):
+        groups = sv.box_non_max_merge(predictions)
+
+    assert groups == [[0], [1], [2]]
+
+
 class TestDetectionsWithNMM:
     """NMM-specific behaviour tests for `Detections.with_nmm`."""
 
@@ -898,7 +916,16 @@ class TestDetectionsWithNMM:
 
         np.testing.assert_array_equal(result.xyxy, boxes)
 
-    def test_score_subclass_preserves_all_rows(self) -> None:
+    @pytest.mark.parametrize(
+        ("class_agnostic", "offset", "expected"),
+        [
+            pytest.param(False, 20, [[0, 0, 10, 10], [20, 0, 30, 10]], id="disjoint"),
+            pytest.param(True, 2, [[0, 0, 12, 10]], id="class-agnostic-union"),
+        ],
+    )
+    def test_score_subclass_preserves_all_rows(
+        self, class_agnostic: bool, offset: int, expected: list[list[int]]
+    ) -> None:
         """Group every physical score row even if an array overrides its length."""
 
         class Scores(np.ndarray):
@@ -908,16 +935,16 @@ class TestDetectionsWithNMM:
                 """Distinguish empty groups from populated ones."""
                 return int(self.shape[0] > 0)
 
-        boxes = np.array([[0.0, 0.0, 1.0, 1.0], [2.0, 2.0, 3.0, 3.0]])
+        boxes = np.array([[0, 0, 10, 10], [offset, 0, offset + 10, 10]], dtype=float)
         detections = Detections(
             xyxy=boxes,
             confidence=np.array([0.9, 0.8]).view(Scores),
             class_id=np.array([0, 0]),
         )
 
-        result = detections.with_nmm()
+        result = detections.with_nmm(class_agnostic=class_agnostic)
 
-        np.testing.assert_array_equal(result.xyxy, boxes)
+        np.testing.assert_array_equal(result.xyxy, expected)
 
     @pytest.mark.parametrize(
         ("masks", "row_calls"),

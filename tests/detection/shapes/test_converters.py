@@ -46,6 +46,7 @@ from supervision.detection.shapes.converters import (
 )
 from supervision.image.ops import _true_bounds
 from supervision.utils.internal import SupervisionWarnings
+from tests.helpers import peak_traced_bytes
 
 
 @pytest.mark.parametrize(
@@ -1112,17 +1113,69 @@ def test_rle_counts_to_image_mask_matches_run_expansion(
     np.testing.assert_array_equal(result, _rle_counts_to_mask(counts, 200, 240))
 
 
-@pytest.mark.parametrize(
-    "rle",
-    [
-        pytest.param([-2, 2, 16], id="uncompressed"),
-        pytest.param(_base48_encode(_delta_encode([-2, 2, 16])), id="compressed"),
-    ],
-)
-def test_rle_to_mask_rejects_negative_counts(rle: list[int] | str) -> None:
-    """Negative runs are rejected even when the counts sum to the image area."""
-    with pytest.raises(ValueError, match="non-negative"):
-        rle_to_mask(rle, (4, 4))
+class TestRleToMask:
+    """Check run validation and memory use on wide masks."""
+
+    @pytest.mark.parametrize(
+        ("counts", "resolution", "message"),
+        [
+            pytest.param([-2, 2, 16], (4, 4), "non-negative", id="negative"),
+            pytest.param(
+                _base48_encode(_delta_encode([-2, 2, 16])),
+                (4, 4),
+                "non-negative",
+                id="compressed-negative",
+            ),
+            pytest.param([[0, 40_000]], (200, 200), "one-dimensional", id="nested"),
+            pytest.param(np.array(4), (2, 2), "one-dimensional", id="scalar"),
+            pytest.param(
+                np.array([-(2**32), 2**32 + 4], dtype=np.int64),
+                (2, 2),
+                "non-negative",
+                id="negative-wraps-to-zero",
+            ),
+            pytest.param(
+                np.array([0, 2**32 + 4], dtype=np.uint64),
+                (2, 2),
+                "int32 range",
+                id="unsigned-wraps-to-area",
+            ),
+            pytest.param([0, 2**32 + 4], (2, 2), "int32 range", id="oversized-list"),
+        ],
+    )
+    def test_rejects_invalid_counts(
+        self, counts: Any, resolution: tuple[int, int], message: str
+    ) -> None:
+        """Invalid runs cannot become valid by summing or narrowing them."""
+        with pytest.raises(ValueError, match=message):
+            rle_to_mask(counts, resolution)
+
+    @pytest.mark.parametrize(
+        ("counts", "resolution"),
+        [
+            pytest.param([0, 262_144], (262_144, 1), id="solid-row"),
+            pytest.param([1, 262_140, 2, 1], (131_072, 2), id="partial-columns"),
+            pytest.param([0, 6, 262_132, 6], (131_072, 2), id="separated-strips"),
+            pytest.param(
+                [0, 12_000] + [3_982_000, 12_000] * 2, (2_000, 4_000), id="tall-strips"
+            ),
+            pytest.param(
+                [0, 3_000] + [17_000, 3_000] * 8, (163, 1_000), id="many-strips"
+            ),
+        ],
+    )
+    def test_wide_runs_keep_peak_near_output_size(
+        self, counts: list[int], resolution: tuple[int, int]
+    ) -> None:
+        """Long foreground runs decode without per-column interval arrays."""
+        width, height = resolution
+        expected = _rle_counts_to_mask(np.array(counts, dtype=np.int32), height, width)
+
+        result, peak = peak_traced_bytes(lambda: rle_to_mask(counts, resolution))
+
+        np.testing.assert_array_equal(result, expected)
+        assert result.flags.c_contiguous
+        assert peak < 3 * result.nbytes
 
 
 # ---------------------------------------------------------------------------
