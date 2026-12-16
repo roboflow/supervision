@@ -149,16 +149,6 @@ class TestInferenceSlicerIouThreshold:
         assert slicer.iou_threshold == iou_threshold
 
 
-@pytest.fixture
-def mock_callback() -> Callable[[np.ndarray], Detections]:
-    """Mock callback function for testing."""
-
-    def callback(_: np.ndarray) -> Detections:
-        return Detections(xyxy=np.array([[0, 0, 10, 10]]))
-
-    return callback
-
-
 @pytest.mark.parametrize(
     ("resolution_wh", "slice_wh", "overlap_wh", "expected_offsets"),
     [
@@ -504,26 +494,23 @@ def test_run_callback_does_not_rewarn_on_second_call() -> None:
     assert len(out_of_bounds_warnings) == 1
 
 
+def _slice_with_obb_warning(slicer: InferenceSlicer, image: np.ndarray) -> Detections:
+    """Check that this invocation emits exactly one oriented-box warning."""
+    with pytest.warns(SupervisionWarnings, match="oriented bounding boxes") as record:
+        result = slicer(image)
+    assert len(record) == 1
+    return result
+
+
 @pytest.mark.parametrize("thread_workers", [1, 4])
 def test_obb_callbacks_run_sequentially_and_warn_per_call(thread_workers: int) -> None:
     """Oriented boxes serialize inference and warn once per image."""
-    active_calls = 0
-    max_active_calls = 0
-    concurrent_callbacks = 0
-    callback_lock = threading.Lock()
+    caller_thread = threading.get_ident()
+    callback_threads: list[int] = []
 
     def obb_callback(_: np.ndarray) -> Detections:
-        nonlocal active_calls, max_active_calls, concurrent_callbacks
-
-        with callback_lock:
-            active_calls += 1
-            max_active_calls = max(max_active_calls, active_calls)
-            if active_calls > 1:
-                concurrent_callbacks += 1
-
-        with callback_lock:
-            active_calls -= 1
-
+        """Record the calling thread and return one oriented box."""
+        callback_threads.append(threading.get_ident())
         return Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=float),
             confidence=np.array([0.9]),
@@ -543,12 +530,9 @@ def test_obb_callbacks_run_sequentially_and_warn_per_call(thread_workers: int) -
         thread_workers=thread_workers,
     )
 
-    with pytest.warns(SupervisionWarnings, match="oriented bounding boxes") as record:
-        results = [slicer(image) for _ in range(2)]
+    results = [_slice_with_obb_warning(slicer, image) for _ in range(2)]
 
-    assert len(record) == 2
-    assert max_active_calls == 1
-    assert concurrent_callbacks == 0
+    assert callback_threads == [caller_thread] * 8
     assert [len(result) for result in results] == [4, 4]
 
 
@@ -655,28 +639,60 @@ class TestInferenceSlicerMissingConfidence:
     """Scoreless callbacks require an explicit choice to keep all detections."""
 
     @pytest.mark.parametrize(
-        "overlap_filter",
-        [OverlapFilter.NON_MAX_SUPPRESSION, OverlapFilter.NON_MAX_MERGE],
+        ("overlap_filter", "scores"),
+        [
+            pytest.param(
+                OverlapFilter.NON_MAX_SUPPRESSION, (None, None), id="no-scores-nms"
+            ),
+            pytest.param(OverlapFilter.NON_MAX_MERGE, (None, None), id="no-scores-nmm"),
+            pytest.param(
+                OverlapFilter.NON_MAX_SUPPRESSION, (0.9, None), id="mixed-nms"
+            ),
+            pytest.param(OverlapFilter.NON_MAX_MERGE, (None, 0.9), id="mixed-nmm"),
+            pytest.param(OverlapFilter.KEEP_ALL, (0.9, None), id="mixed-keep-all"),
+        ],
     )
     def test_error_names_missing_scores_and_remedy(
         self,
-        mock_callback: Callable[[np.ndarray], Detections],
         overlap_filter: OverlapFilter,
+        scores: tuple[float | None, float | None],
     ) -> None:
-        """Explain how a callback without scores can opt out of filtering."""
-        slicer = InferenceSlicer(callback=mock_callback, overlap_filter=overlap_filter)
-        image = np.zeros((32, 32, 3), dtype=np.uint8)
+        """Explain how to handle mixed or missing confidence scores across tiles."""
+        tile_scores = iter(scores)
 
-        with pytest.raises(ValueError, match=r"confidence.*OverlapFilter\.KEEP_ALL"):
-            slicer(image)
+        def callback(_: np.ndarray) -> Detections:
+            """Return one box with the next tile's optional score."""
+            score = next(tile_scores)
+            return Detections(
+                xyxy=np.array([[0, 0, 10, 10]]),
+                confidence=None if score is None else np.array([score]),
+            )
 
-    def test_keep_all_preserves_unscored_boxes(
-        self, mock_callback: Callable[[np.ndarray], Detections]
-    ) -> None:
-        """Keeping all slices leaves confidence absent and moves every box."""
         image = np.zeros((32, 64, 3), dtype=np.uint8)
         slicer = InferenceSlicer(
-            callback=mock_callback,
+            callback=callback, slice_wh=32, overlap_wh=0, overlap_filter=overlap_filter
+        )
+
+        message = (
+            r"callback must provide confidence scores for every detection or omit "
+            r"them for all non-empty tiles.*OverlapFilter\.KEEP_ALL"
+        )
+        with pytest.raises(ValueError, match=message):
+            slicer(image)
+
+    def test_keep_all_preserves_unscored_boxes(self) -> None:
+        """An empty tile with a score array does not affect unscored boxes."""
+        image = np.zeros((32, 96, 3), dtype=np.uint8)
+        image[:, 32:64] = 1
+
+        def callback(tile: np.ndarray) -> Detections:
+            """Leave the middle tile empty and return unscored boxes elsewhere."""
+            if tile[0, 0, 0] == 1:
+                return Detections.empty()
+            return Detections(xyxy=np.array([[0, 0, 10, 10]]))
+
+        slicer = InferenceSlicer(
+            callback=callback,
             slice_wh=32,
             overlap_wh=0,
             overlap_filter=OverlapFilter.KEEP_ALL,
@@ -686,16 +702,27 @@ class TestInferenceSlicerMissingConfidence:
 
         assert detections.confidence is None
         np.testing.assert_array_equal(
-            detections.xyxy, [[0, 0, 10, 10], [32, 0, 42, 10]]
+            detections.xyxy, [[0, 0, 10, 10], [64, 0, 74, 10]]
         )
 
 
+@pytest.fixture
+def bgr_tiles() -> np.ndarray:
+    """Provide four rectangular tiles with a distinct value at every channel."""
+    return np.arange(4 * 2 * 3 * 3, dtype=np.uint8).reshape(4, 2, 3, 3)
+
+
 @pytest.fixture(params=["numpy", "pillow"])
-def color_image(request: pytest.FixtureRequest) -> np.ndarray | Image.Image:
-    """Provide equivalent OpenCV and Pillow images with distinct color channels."""
+def color_image(
+    request: pytest.FixtureRequest, bgr_tiles: np.ndarray
+) -> np.ndarray | Image.Image:
+    """Arrange the expected tiles in row-major order as a NumPy or Pillow image."""
+    top = np.hstack((bgr_tiles[0], bgr_tiles[1]))
+    bottom = np.hstack((bgr_tiles[2], bgr_tiles[3]))
+    bgr = np.vstack((top, bottom))
     if request.param == "pillow":
-        return Image.new("RGB", (128, 128), (30, 20, 10))
-    return np.full((128, 128, 3), (10, 20, 30), dtype=np.uint8)
+        return Image.fromarray(bgr[:, :, ::-1])
+    return bgr
 
 
 class TestInferenceSlicerBatch:
@@ -770,9 +797,9 @@ class TestInferenceSlicerBatch:
             )
 
     def test_batch_size_one_callback_receives_ndarray(
-        self, color_image: ImageType
+        self, color_image: ImageType, bgr_tiles: np.ndarray
     ) -> None:
-        """Single-image callbacks receive one BGR array per tile."""
+        """Single-image callbacks receive complete BGR tiles in row-major order."""
         received: list[np.ndarray] = []
 
         def callback(tile: np.ndarray) -> Detections:
@@ -781,19 +808,19 @@ class TestInferenceSlicerBatch:
             return Detections.empty()
 
         slicer = InferenceSlicer(
-            callback=callback, slice_wh=64, overlap_wh=0, batch_size=1
+            callback=callback, slice_wh=(3, 2), overlap_wh=0, batch_size=1
         )
 
         slicer(color_image)
 
         assert len(received) == 4
         assert all(isinstance(tile, np.ndarray) for tile in received)
-        assert [tile[0, 0].tolist() for tile in received] == [[10, 20, 30]] * 4
+        np.testing.assert_array_equal(received, bgr_tiles)
 
     def test_batch_callback_receives_list_of_ndarrays(
-        self, color_image: ImageType
+        self, color_image: ImageType, bgr_tiles: np.ndarray
     ) -> None:
-        """Batched callbacks receive lists of BGR arrays."""
+        """Batched callbacks receive complete BGR tiles in row-major order."""
         received: list[list[np.ndarray]] = []
 
         def callback(tiles: list[np.ndarray]) -> list[Detections]:
@@ -801,18 +828,17 @@ class TestInferenceSlicerBatch:
             received.append(tiles)
             return [Detections.empty() for _ in tiles]
 
-        # 128x128, slice_wh=64, overlap=0 → 4 slices → 2 batches of 2
         slicer = InferenceSlicer(
-            callback=callback, slice_wh=64, overlap_wh=0, batch_size=2
+            callback=callback, slice_wh=(3, 2), overlap_wh=0, batch_size=2
         )
 
         slicer(color_image)
 
-        assert len(received) == 2
+        assert [len(batch) for batch in received] == [2, 2]
         assert all(isinstance(batch, list) for batch in received)
         tiles = [tile for batch in received for tile in batch]
         assert all(isinstance(tile, np.ndarray) for tile in tiles)
-        assert [tile[0, 0].tolist() for tile in tiles] == [[10, 20, 30]] * 4
+        np.testing.assert_array_equal(tiles, bgr_tiles)
 
     @pytest.mark.parametrize(
         ("image_wh", "batch_size", "expected_batch_sizes"),
@@ -907,17 +933,12 @@ class TestInferenceSlicerBatch:
     @pytest.mark.parametrize("thread_workers", [1, 4])
     def test_batch_obb_forces_sequential_and_warns(self, thread_workers: int) -> None:
         """An oriented batch forces sequential execution and warns once per image."""
-        active_calls = 0
-        max_active_calls = 0
-        lock = threading.Lock()
+        caller_thread = threading.get_ident()
+        callback_threads: list[int] = []
 
         def callback(tiles: list[np.ndarray]) -> list[Detections]:
-            nonlocal active_calls, max_active_calls
-            with lock:
-                active_calls += 1
-                max_active_calls = max(max_active_calls, active_calls)
-            with lock:
-                active_calls -= 1
+            """Record the batch thread and return an oriented box per tile."""
+            callback_threads.append(threading.get_ident())
             return [
                 Detections(
                     xyxy=np.array([[0, 0, 10, 10]], dtype=float),
@@ -941,11 +962,9 @@ class TestInferenceSlicerBatch:
             overlap_filter=OverlapFilter.KEEP_ALL,
         )
 
-        with pytest.warns(SupervisionWarnings, match="oriented bounding boxes") as seen:
-            results = [slicer(image) for _ in range(2)]
+        results = [_slice_with_obb_warning(slicer, image) for _ in range(2)]
 
-        assert len(seen) == 2
-        assert max_active_calls == 1
+        assert callback_threads == [caller_thread] * 10
         assert [len(result) for result in results] == [9, 9]
 
     def test_batch_warns_out_of_bounds_once(self) -> None:

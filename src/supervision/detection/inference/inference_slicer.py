@@ -77,7 +77,25 @@ def _is_windowed_raster(image: object) -> TypeGuard[WindowedRasterDataset]:
 
 
 def _crop_slice(image: ImageType, offset: npt.NDArray[Any]) -> npt.NDArray[Any]:
-    """Crop before converting Pillow tiles to avoid a full-image array allocation."""
+    """Crop a tile before converting it to NumPy to avoid copying a full Pillow image.
+
+    Args:
+        image: A NumPy array or Pillow image.
+        offset: Tile bounds in `(x_min, y_min, x_max, y_max)` order.
+
+    Returns:
+        A NumPy tile with Pillow RGB channels converted to BGR.
+
+    Example:
+        ```pycon
+        >>> from PIL import Image
+        >>> image = Image.new("RGB", (3, 2))
+        >>> image.putpixel((1, 0), (10, 20, 30))
+        >>> _crop_slice(image, np.array([1, 0, 3, 1])).tolist()
+        [[[30, 20, 10], [0, 0, 0]]]
+
+        ```
+    """
     tile = crop_image(image=image, xyxy=offset)
     if isinstance(tile, np.ndarray):
         return tile
@@ -258,8 +276,8 @@ class InferenceSlicer:
             (`NON_MAX_SUPPRESSION`, `NON_MAX_MERGE`, or `KEEP_ALL`). Detections
             with `class_id` are filtered per class; detections without it are
             filtered class-agnostically. The default `NON_MAX_SUPPRESSION`
-            and `NON_MAX_MERGE` require confidence scores. Use `KEEP_ALL`
-            for callbacks that return detections without scores.
+            and `NON_MAX_MERGE` require confidence scores. With `KEEP_ALL`,
+            the callback may omit scores if it does so for every non-empty tile.
         iou_threshold: IOU threshold used in merging overlap filtering.
         overlap_metric: Metric to compute overlap (`IOU` or `IOS`).
         thread_workers: Number of threads for concurrent slice inference.
@@ -502,8 +520,8 @@ class InferenceSlicer:
                 (e.g. with ``gdalwarp``) before calling.
             ValueError: If native OBB slices carry conflicting ``class_heading``
                 maps.
-            ValueError: If a non-empty result lacks confidence scores and
-                ``overlap_filter`` requires them.
+            ValueError: If only some non-empty tiles have confidence scores,
+                or if scores are missing when the overlap filter requires them.
         """
         detections_list: list[Detections] = []
         resolution_wh = self._get_resolution_wh(image)
@@ -649,11 +667,23 @@ class InferenceSlicer:
         Raises:
             ValueError: If native OBB slices carry conflicting ``class_heading``
                 maps.
+            ValueError: If non-empty slices disagree on score presence or lack
+                scores required by the overlap filter.
         """
         # Check before the empty-slice filter below, which would hide an empty
         # native slice's contradicting class policy from the merge.
         _validate_native_class_headings(detections_list)
         metadata_slices = [d for d in detections_list if not d.is_empty()]
+        confidence_presence = {d.confidence is not None for d in metadata_slices}
+        requires_scores = self.overlap_filter != OverlapFilter.KEEP_ALL
+        missing_required_scores = requires_scores and False in confidence_presence
+        if len(confidence_presence) == 2 or missing_required_scores:
+            raise ValueError(
+                "The InferenceSlicer callback must provide confidence scores for "
+                "every detection or omit them for all non-empty tiles. For detections "
+                "without scores, set overlap_filter=sv.OverlapFilter.KEEP_ALL."
+            )
+
         tracker_id_presence = {d.tracker_id is not None for d in metadata_slices}
         mixed_tracker_ids = len(tracker_id_presence) == 2
         if mixed_tracker_ids:
@@ -753,13 +783,6 @@ class InferenceSlicer:
         """
         if self.overlap_filter == OverlapFilter.KEEP_ALL:
             return merged
-        if merged.confidence is None and not merged.is_empty():
-            raise ValueError(
-                f"InferenceSlicer with {self.overlap_filter.name} requires "
-                "confidence scores for every detection. Return scores from "
-                "the callback or set overlap_filter=sv.OverlapFilter.KEEP_ALL "
-                "to keep all detections without filtering overlaps."
-            )
         class_agnostic = merged.class_id is None
         if self.overlap_filter == OverlapFilter.NON_MAX_SUPPRESSION:
             return merged.with_nms(
