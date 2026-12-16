@@ -274,8 +274,10 @@ class InferenceSlicer:
 
             When ``batch_size=1`` (default) the function receives a single
             ``np.ndarray`` and must return a single
-            :class:`~supervision.detection.core.Detections` — the original
-            single-image contract, fully backward-compatible.
+            :class:`~supervision.detection.core.Detections`. If your callback
+            previously received a Pillow image, convert the tile with
+            :func:`~supervision.image.conversion.cv2_to_pillow` before calling
+            Pillow methods such as ``getpixel()``.
 
             When ``batch_size > 1`` the function receives
             ``list[np.ndarray]`` (one array per slice) and must return
@@ -486,10 +488,10 @@ class InferenceSlicer:
         once per call, even with ``thread_workers=1``.
 
         A ``metadata`` key survives merging only when every non-empty slice
-        carries it with an equal value. A
-        :class:`~supervision.utils.internal.SupervisionWarnings` warning names
-        dropped keys once per slicer instance so that global keys such as
-        ``video_name`` or ``camera_id`` do not vanish silently. The merged
+        carries it with an equal value. The first time a slicer instance drops
+        keys because of missing or conflicting values, it emits a
+        :class:`~supervision.utils.internal.SupervisionWarnings` warning naming
+        those keys. Later merges can drop different keys without warning. The merged
         ``metadata`` dict returned is always freshly built, never the same
         dict object as any slice's own metadata.
 
@@ -657,9 +659,8 @@ class InferenceSlicer:
         metadata. The source image is the one such key worth recovering: when any
         slice carried it, the caller restores the full input image — array or PIL
         alike, but not a windowed raster, which has no full in-memory image to hand
-        back. Any other key lost this way is reported once per slicer instance,
-        since a key the user meant to be global (``video_name``, ``camera_id``, …)
-        would otherwise vanish silently.
+        back. Each slicer instance warns only on the first merge that drops
+        keys because of missing or conflicting values.
 
         Tracker IDs are dropped when their presence differs across non-empty slices.
 
