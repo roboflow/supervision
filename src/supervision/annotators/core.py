@@ -69,6 +69,7 @@ from supervision.image.conversion import (
     ensure_pil_image_for_class_method,
 )
 from supervision.image.ops import (
+    _COMPOSITE_BAND_ROWS,
     _color_for_canvas,
     _composite_bands_over_bgra,
     _composite_coverage_over_bgra,
@@ -5089,6 +5090,111 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
         return scene
 
 
+def _can_blend_comparison(
+    scene: npt.NDArray[Any],
+    masks: tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]],
+    colors: tuple[Color, Color, Color],
+    opacity: float,
+) -> bool:
+    """Check whether a byte lookup preserves whole-frame blending.
+
+    Example:
+        ```pycon
+        >>> scene = np.zeros((3, 5, 3), dtype=np.uint8)
+        >>> mask = np.ones((3, 5), dtype=bool)
+        >>> _can_blend_comparison(scene, (mask, mask), (Color.RED,) * 3, 0.5)
+        True
+
+        ```
+    """
+    # Only independent color pixels can be updated in flattened bands.
+    if (
+        # Keep custom assignment and layout errors on the original path.
+        type(scene) is not np.ndarray
+        or not scene.flags.c_contiguous
+        or not scene.flags.writeable
+        # The table indexes byte channels and has no grayscale conversion.
+        or scene.dtype != np.uint8
+        or not scene.size
+        or scene.ndim != 3
+        or scene.shape[2] not in (3, 4)
+        # Keep scalar promotion and out-of-range arithmetic unchanged.
+        or type(opacity) not in (float, int)
+        or not 0 <= opacity <= 1
+        # Computing unused table entries must not introduce numeric warnings.
+        or np.geterr()["under"] != "ignore"
+        # Coverage recording compares the original scene with the color layer.
+        or _annotation_coverage_for(scene) is not None
+    ):
+        return False
+    for mask in masks:
+        # Preserve indexing errors and custom boolean operations.
+        if (
+            # Only ordinary boolean masks encode membership as zero or one.
+            type(mask) is not np.ndarray
+            or mask.dtype != np.bool_
+            # A different resolution cannot index flattened scene pixels.
+            or mask.shape != scene.shape[:2]
+        ):
+            return False
+    for color in colors:
+        if type(color) is not Color:
+            return False
+        if any(type(channel) is not int for channel in color.as_bgr()):
+            return False
+    return scene.shape[2] == 3 or _composites_pixel_by_pixel(scene, opacity)
+
+
+def _blend_comparison(
+    scene: npt.NDArray[np.uint8],
+    masks: tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]],
+    colors: tuple[Color, Color, Color],
+    opacity: float,
+) -> None:
+    """Blend first-only, second-only and shared pixels in row bands.
+
+    Example:
+        ```pycon
+        >>> scene = np.zeros((1, 2, 3), dtype=np.uint8)
+        >>> mask = np.array([[True, False]])
+        >>> _blend_comparison(scene, (mask, mask), (Color.RED,) * 3, 0.5)
+        >>> scene.tolist()
+        [[[0, 0, 127], [0, 0, 0]]]
+
+        ```
+    """
+    # Bits one and two select the first, second or overlap color.
+    classes = masks[1].astype(np.uint8)
+    classes *= 2
+    classes += masks[0]
+    palette = np.array([color.as_bgr() for color in colors], dtype=np.uint8)
+    # Keep the original order of operations and truncate opaque channels.
+    table = (
+        (1 - opacity) * np.arange(256, dtype=np.uint8) + opacity * palette[..., None]
+    ).astype(np.uint8)
+    for start in range(0, len(scene), _COMPOSITE_BAND_ROWS):
+        rows = slice(start, start + _COMPOSITE_BAND_ROWS)
+        labels = classes[rows].ravel()
+        indices = np.flatnonzero(labels)
+        if not indices.size:
+            continue
+        pixels = scene[rows].reshape(-1, scene.shape[2])
+        keys = labels[indices] - 1
+        if _is_bgra(scene):
+            # Translucent pixels need straight-alpha compositing before rounding.
+            opaque = pixels[indices, 3] == 255
+            translucent = indices[~opaque]
+            if translucent.size:
+                alpha = _opacity_alpha((len(translucent), 1), opacity)
+                pixels[translucent] = _composite_over_bgra(
+                    pixels[translucent, None], palette[keys[~opaque], None], alpha
+                )[:, 0]
+            indices = indices[opaque]
+            keys = keys[opaque]
+        for channel in range(3):
+            pixels[indices, channel] = table[keys, channel, pixels[indices, channel]]
+
+
 class ComparisonAnnotator:
     """Highlights the differences between two sets of detections.
 
@@ -5204,6 +5310,13 @@ class ComparisonAnnotator:
         else:
             mask_1 = self._mask_from_xyxy(scene, detections_1)
             mask_2 = self._mask_from_xyxy(scene, detections_2)
+
+        if type(self) is ComparisonAnnotator:
+            colors = (self.color_1, self.color_2, self.color_overlap)
+            if _can_blend_comparison(scene, (mask_1, mask_2), colors, self.opacity):
+                _blend_comparison(scene, (mask_1, mask_2), colors, self.opacity)
+                self._draw_labels(scene)
+                return scene
 
         mask_overlap = mask_1 & mask_2
         mask_1 = mask_1 & ~mask_overlap

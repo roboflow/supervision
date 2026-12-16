@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: On eligible 8-bit BGR and BGRA images, `sv.ComparisonAnnotator` blends only covered pixels in short row bands. Output is identical, and grayscale images, array subclasses, unusual opacity values and other ineligible inputs keep the previous blend. Comparing two sets of 10 dense masks spread over a 1080p BGR image reduces peak traced allocations from about 19 MiB to 6 MiB.
+
 ## Releases
 
 Each release links to its GitHub release page.
