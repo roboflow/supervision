@@ -495,17 +495,19 @@ class KeyPoints:
         :meth:`~supervision.detection.core.Detections.from_key_points` and by
         Roboflow Workflows. Each joint moves to the column given by
         ``keypoints_class_id``; without that entry the columns stay as they are.
-        A cell is a joint when its ``keypoints_class_name`` is not ``""``, or,
-        without names, when it is not at ``[0, 0]``. When every joint has its COCO
-        name and ``keypoints_class_id`` gives its COCO slot, the skeletons get all
-        17 columns, even if the last joints are missing everywhere. Without that
-        entry nothing is widened.
+        In ``keypoints_class_name``, both ``""`` and ``b""`` mark padding even at
+        nonzero coordinates. Without names, only ``[0, 0]`` marks padding.
+        When every joint has its COCO name and ``keypoints_class_id`` gives its
+        COCO slot, the skeletons get all 17 columns, even if the last joints
+        are missing everywhere. Without that entry nothing is widened.
 
         ``xyxy`` goes to ``data["xyxy"]`` and ``confidence`` to
         ``detection_confidence``. ``mask``, ``tracker_id`` and ``metadata`` have
         no place in :class:`~supervision.key_points.core.KeyPoints` and are dropped.
-        So are the coordinates, scores, names, visibility flags and other aligned
-        values of padding cells. Detections without objects and without a
+        Joint-aligned ``keypoint_visibility`` and ``covariance`` move with the
+        coordinates in both directions. Per-object entries are copied unchanged.
+        Padding cells lose their coordinates, scores, names and other aligned
+        values. Detections without objects and without a
         ``keypoints_xy`` entry become empty key points, and their other ``data``
         entries are dropped.
 
@@ -1499,11 +1501,8 @@ class KeyPoints:
             if visible_selected is not None:
                 visible_selected = visible_selected.reshape(1, 1)
         elif xy_selected.ndim == 2:
-            # A scalar row selector picks one object; restore the leading size-1 axis.
-            if np.isscalar(index[0]) or (
-                # A 0-d array selects like a scalar, though `np.isscalar` rejects it.
-                isinstance(index[0], np.ndarray) and index[0].ndim == 0
-            ):
+            # Zero-dimensional row arrays already retain their axis after normalization.
+            if np.isscalar(index[0]):
                 xy_selected = xy_selected[np.newaxis, ...]
                 # The optional confidences take the same size-1 axis as `xy`.
                 if keypoint_confidence_selected is not None:

@@ -254,6 +254,17 @@ class BaseDataset(ABC):
         pass
 
 
+def _yolo_source_path(data_yaml_path: str) -> str:
+    """Anchor the YAML path at load time so export can detect retargeted links."""
+    path = Path(data_yaml_path)
+    if path.is_absolute():
+        return str(path)
+    # Windows tracks a working directory per drive. Expand only the drive so
+    # that '..' after a symlink still follows the supplied path on POSIX.
+    base = os.path.abspath(path.drive) if path.drive else os.getcwd()
+    return str(Path(base) / path)
+
+
 def _yolo_source_mapping(
     data_before: dict[str, Any],
     data_after: dict[str, Any],
@@ -777,10 +788,11 @@ class DetectionDataset(BaseDataset):
             image_path: Path of the image file. It must not already be in the dataset.
             annotation: Detections for the image. Its `class_id` values index
                 :attr:`~supervision.dataset.core.DetectionDataset.classes`. They are
-                optional here, but COCO and Pascal VOC export require them for
-                non-empty annotations. YOLO export requires them for every
-                detection left after its default crowd filter, including ones its
-                polygon area filter then drops.
+                optional here, but COCO, Pascal VOC, CreateML, and LabelMe require
+                explicit class IDs when exporting non-empty annotations.
+                YOLO export requires them for every detection left after its
+                default crowd filter, including ones its polygon area filter
+                then drops.
 
         Raises:
             ValueError: If `image_path` is already in the dataset, or if
@@ -1133,7 +1145,7 @@ class DetectionDataset(BaseDataset):
             classes,
             data_yaml_path,
         )
-        dataset._yolo_source_paths = (str(Path(data_yaml_path).resolve()),)
+        dataset._yolo_source_paths = (_yolo_source_path(data_yaml_path),)
         return dataset
 
     def as_yolo(
@@ -2248,7 +2260,7 @@ class KeyPointsDataset(BaseDataset):
             classes,
             data_yaml_path,
         )
-        dataset._yolo_source_paths = (str(Path(data_yaml_path).resolve()),)
+        dataset._yolo_source_paths = (_yolo_source_path(data_yaml_path),)
         return dataset
 
     def as_yolo(
@@ -2563,8 +2575,9 @@ class ClassificationDataset(BaseDataset):
     ) -> None:
         """Saves the dataset as a multi-class folder structure.
 
-        Images assigned to the same class must have unique basenames
-        (case-insensitive). Conflicts are rejected before any files are written.
+        Images assigned to the same class must have unique basenames after
+        Unicode normalization and case folding. Conflicts are rejected before
+        any files are written.
         Each class needs a distinct directory on the destination filesystem.
         Checking this can leave empty directories, but no images are written
         if a directory collision is detected. Without directory IDs, the
@@ -2584,9 +2597,10 @@ class ClassificationDataset(BaseDataset):
             show_progress: If True, display a progress bar during saving.
 
         Raises:
-            ValueError: If two class-relative output paths match ignoring case,
-                a destination is a dangling link, or two destinations have
-                the same resolved path or file identity.
+            ValueError: If two class-relative output paths match after Unicode
+                normalization and case folding, a destination is a dangling
+                link, or two destinations have the same resolved path or file
+                identity.
             ValueError: If a file-backed export could overwrite another source
                 or two in-memory images have existing destinations on the
                 same device without inode IDs.

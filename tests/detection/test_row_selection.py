@@ -462,14 +462,25 @@ class TestKeyPointsRowSelection:
         _assert_keypoint_rows(result, original, rows)
 
     @pytest.mark.parametrize(
-        ("index", "rows"),
+        ("index", "rows", "anchors"),
         [
-            pytest.param(np.array(True), [0], id="0d-true-selects-row-zero"),
-            pytest.param(np.array(False), [], id="0d-false-selects-no-rows"),
+            pytest.param(
+                np.array(True), [0], slice(None), id="0d-true-selects-row-zero"
+            ),
+            pytest.param(
+                np.array(False), [], slice(None), id="0d-false-selects-no-rows"
+            ),
+            pytest.param((np.array(False), 1), [], np.array([1]), id="empty-scalar"),
+            pytest.param(
+                (np.array(False), np.array(1)), [], np.array([1]), id="empty-0d"
+            ),
+            pytest.param(
+                (np.array(True), np.array(1)), [0], np.array([1]), id="single-0d"
+            ),
         ],
     )
     def test_retains_rows_for_zero_dimensional_bool(
-        self, index: Index1D, rows: list[int]
+        self, index: Index1D | Index2D, rows: list[int], anchors: np.ndarray | slice
     ) -> None:
         """A zero-dimensional boolean array selects the first object or none."""
         original = _keypoints()
@@ -479,7 +490,7 @@ class TestKeyPointsRowSelection:
         ):
             result = original.select(index)
 
-        _assert_keypoint_rows(result, original, np.array(rows, dtype=int))
+        _assert_keypoint_rows(result, original, np.array(rows, dtype=int), anchors)
 
     @pytest.mark.parametrize(
         ("index", "error", "match"),
@@ -522,14 +533,26 @@ class TestKeyPointsRowSelection:
         with pytest.raises(error, match=match):
             original[cast(Index1D, index)]
 
-    def test_numpy_bool_row_with_anchor_selects_first_object(self) -> None:
-        """A NumPy boolean scalar row selects the first object like a Python one."""
-        original = KeyPoints(xy=np.zeros((2, 3, 2)))
+    @pytest.mark.parametrize(
+        ("index", "expected"),
+        [
+            pytest.param((np.True_, 0), [[[0, 1], [2, 3], [4, 5]]], id="numpy-scalar"),
+            pytest.param(
+                (np.array(False), np.array(1)), np.empty((0, 1, 2)), id="empty-rows"
+            ),
+        ],
+    )
+    def test_numpy_bool_row_with_anchor(
+        self, index: Index2D, expected: npt.ArrayLike
+    ) -> None:
+        """Boolean row selection retains the selected skeleton and joint axes."""
+        original = KeyPoints(xy=np.arange(12, dtype=np.float32).reshape(2, 3, 2))
 
         with pytest.warns(SupervisionWarnings, match="Boolean scalar row indexing"):
-            result = original.select(cast(Index2D, (np.True_, 0)))
+            result = original[index]
 
-        assert result.xy.shape == (1, 3, 2)
+        assert isinstance(result, KeyPoints)
+        np.testing.assert_array_equal(result.xy, expected)
 
     @pytest.mark.filterwarnings("error::supervision.utils.internal.SupervisionWarnings")
     def test_rejects_invalid_result_before_boolean_warning(self) -> None:

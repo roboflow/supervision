@@ -69,7 +69,9 @@ def _polygons_union_mask(
     # One `fillPoly` call shares a single even-odd fill across all its contours,
     # so overlapping polygons would cancel each other out. Painting each polygon
     # separately onto the same canvas keeps their union.
-    valid = np.trunc(polygons[finite].astype(np.float64))
+    # Narrowing first can round a vertex just below a pixel boundary up to it.
+    dtype = np.result_type(polygons.dtype, np.float64)
+    valid = np.trunc(polygons[finite].astype(dtype, copy=False))
     limits = np.iinfo(np.int32)
     if np.any((valid < limits.min) | (valid > limits.max)):
         raise ValueError(
@@ -209,3 +211,42 @@ def _detections_to_union_mask(
         )
         return _polygons_union_mask(polygons, resolution_wh)
     return _boxes_union_mask(detections.xyxy, resolution_wh)
+
+
+def _oriented_box_corners(detections: Detections) -> npt.NDArray[np.number]:
+    """Read oriented boxes as four ordered points per detection.
+
+    Args:
+        detections: Detections with ordered ``(x, y)`` corners in
+            ``data[ORIENTED_BOX_COORDINATES]`` shaped ``(N, 4, 2)`` or ``(N, 8)``,
+            where ``N`` is the number of detections.
+
+    Returns:
+        Corners of shape ``(N, 4, 2)`` in the original order and dtype.
+
+    Raises:
+        ValueError: If the corners match neither layout for ``N`` detections.
+
+    Example:
+        ```pycon
+        >>> import supervision as sv
+        >>> flat = np.array([[1, 0, 3, 0, 3, 2, 1, 2]])
+        >>> detections = sv.Detections(
+        ...     xyxy=np.array([[1, 0, 3, 2]]),
+        ...     data={ORIENTED_BOX_COORDINATES: flat},
+        ... )
+        >>> _oriented_box_corners(detections).tolist()
+        [[[1, 0], [3, 0], [3, 2], [1, 2]]]
+
+        ```
+    """
+    corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+    count = len(detections)
+    if corners.shape == (count, 8):
+        return corners.reshape(count, 4, 2)
+    if corners.shape != (count, 4, 2):
+        raise ValueError(
+            f"data[{ORIENTED_BOX_COORDINATES!r}] must have shape "
+            f"({count}, 4, 2) or ({count}, 8); got shape {corners.shape}."
+        )
+    return corners

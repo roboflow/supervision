@@ -9,6 +9,7 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
+from supervision._cv2._drawing import _fill_poly
 from supervision.image.ops import _true_bounds
 from supervision.utils.internal import warn_deprecated
 
@@ -213,7 +214,10 @@ def polygon_to_mask(
     if vertices is None:
         # Non-finite vertices keep the unclipped cast until they raise in 0.37.0.
         vertices = polygon_arr.astype(np.int32)
-    cv2.fillPoly(mask, [vertices], color=(1,))
+    # OpenCV scans from the top vertex. Bound the offscreen rows it visits
+    # to one canvas height, as in the detection footprint rasterizer.
+    fill = _fill_poly if vertices[:, 1].min() < -height else cv2.fillPoly
+    fill(mask, [vertices], color=(1,))
     return mask
 
 

@@ -137,11 +137,9 @@ def _composite_over_bgra(
     )
 
 
-#: Share of a region the mask may cover for
-#: :func:`~supervision.image.ops._composite_masked_over_bgra` to composite only the
-#: masked pixels. Indexing them costs time and 16 bytes per pixel, so above about a
-#: quarter of the region compositing it whole is as fast, unlike plain fills, which
-#: switch at half of the frame.
+#: Below this coverage, gather sparse pixels within a band or fallback region.
+#: Indexing costs about 16 bytes per pixel. Above roughly one quarter coverage,
+#: compositing the whole region is just as fast.
 _MASKED_COMPOSITE_COVERAGE = 0.25
 
 
@@ -215,12 +213,12 @@ def _composite_masked_over_bgra(
 ) -> None:
     """Composite `overlay` over a BGRA scene in place where `mask` is set.
 
-    The composite leaves pixels with zero alpha unchanged, so when `mask` covers
-    less than :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` of the
-    scene only its pixels are composited, which keeps the float temporaries to the
-    mask's size. Otherwise, or when
-    :func:`~supervision.image.ops._composites_pixel_by_pixel` rejects the scene or
-    opacity, the whole scene is composited.
+    Writable uint8 regions with independent pixels and float32 alpha use
+    :func:`~supervision.image.ops._composite_bands_over_bgra` when
+    :func:`~supervision.image.ops._composites_pixel_by_pixel` permits it and
+    NumPy ignores underflow. Otherwise, gather only masked pixels below
+    :data:`~supervision.image.ops._MASKED_COMPOSITE_COVERAGE` when safe, or
+    composite the whole region.
 
     Args:
         scene: BGRA region of shape `(H, W, 4)`, modified in place.
@@ -240,6 +238,23 @@ def _composite_masked_over_bgra(
 
         ```
     """
+    # Use bands only when skipped pixels and write errors stay unchanged.
+    if (
+        # Other dtypes may change even at zero alpha.
+        scene.dtype == np.uint8
+        # Preserve write errors even when no pixels are covered.
+        and scene.flags.writeable
+        # A later underflow must not leave earlier bands painted.
+        and np.geterr()["under"] == "ignore"
+        # Rule out shared pixels, subclasses and unsafe opacities.
+        and _composites_pixel_by_pixel(scene, opacity)
+    ):
+        alpha = _opacity_alpha((1, 1), opacity, where=np.ones((1, 1), dtype=bool))
+        # Higher precision can round a lone pixel differently in a band.
+        if alpha.dtype == np.float32:
+            _composite_bands_over_bgra(scene, overlay, mask, alpha)
+            return
+
     covered = np.count_nonzero(mask)
     # Composite the whole scene, or only masked pixels when that is safe and cheaper.
     # A read-only scene keeps raising on the whole-scene write below.
