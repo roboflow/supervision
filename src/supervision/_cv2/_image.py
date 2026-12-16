@@ -23,6 +23,7 @@ from supervision._cv2.constants import (
     _INTER_LINEAR,
     _INTER_NEAREST,
 )
+from supervision.utils.internal import warn_deprecated
 
 
 def _flip(src: npt.NDArray[Any], flipCode: int) -> npt.NDArray[Any]:
@@ -1176,8 +1177,9 @@ def _opencv_encoder_values(
 
     OpenCV writes JPEG, BMP and WebP as 8-bit, PNG as 8- or 16-bit and TIFF in most
     types. It saturates any other type to `uint8`, rounding half to even with NaN
-    becoming 0, and logs an "Unsupported depth" warning instead of failing. Boolean
-    images are written as 0 and 255 in every format, as OpenCV 5.1 does.
+    becoming 0, and logs an "Unsupported depth" warning instead of failing.
+    The fallback converts boolean samples to 0 and 1 in every format. This is
+    deprecated in `0.34.0`. From `0.37.0` it will use 0 and 255 like OpenCV 5.1.
 
     Example:
         ```pycon
@@ -1189,7 +1191,13 @@ def _opencv_encoder_values(
     """
     values = np.asarray(image)
     if values.dtype == np.bool_:
-        return values.astype(np.uint8) * 255
+        warn_deprecated(
+            "Writing boolean images as 0 and 1 without OpenCV is deprecated in "
+            "`0.34.0`. From `0.37.0`, they will be written as 0 and 255. "
+            "Pass `array.astype(np.uint8)` to keep 0 and 1 or "
+            "`array.astype(np.uint8) * 255` to use 0 and 255 now."
+        )
+        return values.astype(np.uint8)
     supported = _OPENCV_ENCODER_DTYPES.get(image_format or "")
     if supported is None or values.dtype in supported:
         return values

@@ -24,7 +24,7 @@ Since `0.33.3`, the fallback draws each line of `sv.draw_text` separately, inclu
 
 ### Boolean images and arm64 resize
 
-- The fallback now encodes boolean images as 0 and 255, matching OpenCV 5.1. To keep 0 and 1, pass `array.astype(np.uint8)` to `sv.ImageSink.save_image` or cast in-memory images before exporting with `sv.ClassificationDataset.as_folder_structure`.
+- The fallback still encodes boolean images as 0 and 1 and warns as of `0.34.0`. From `0.37.0`, it will use 0 and 255, matching OpenCV 5.1. To silence the warning, pass `array.astype(np.uint8)` to keep 0 and 1 or `array.astype(np.uint8) * 255` to use 0 and 255 now. Apply the cast before calling `sv.ImageSink.save_image` or exporting in-memory images with `sv.ClassificationDataset.as_folder_structure`.
 - On macOS arm64, bilinear resizing with the fallback and OpenCV 5.1 can differ by over 100 intensity levels when halving a noisy `uint8` image with an odd width or height. This can affect `sv.PixelateAnnotator(pixel_size=2)` when the region being pixelated has an odd dimension.
 
 ## Prefer OpenCV behavior

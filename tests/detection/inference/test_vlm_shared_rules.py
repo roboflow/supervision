@@ -304,8 +304,11 @@ class TestVlmResolution:
             pytest.param((640, 10**400), "resolution_wh.*finite", id="height-overflow"),
             pytest.param((640.0, 480.0), "integers", id="float-tuple"),
             pytest.param([640, 480], "tuple", id="integer-list"),
-            pytest.param((True, 480), "integers", id="bool-width"),
-            pytest.param((640, True), "integers", id="bool-height"),
+            pytest.param((False, 480), "resolution must be positive", id="false-width"),
+            pytest.param(
+                (640, False), "resolution must be positive", id="false-height"
+            ),
+            pytest.param((True, 480.5), "integers", id="bool-width-float-height"),
             pytest.param(
                 (np.timedelta64(640, "ns"), 480), "integers", id="timedelta-ns-width"
             ),
@@ -313,6 +316,9 @@ class TestVlmResolution:
                 (640, np.timedelta64(480, "D")), "integers", id="timedelta-days-height"
             ),
         ],
+    )
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
     )
     def test_shared_validation_rejects_resolution(
         self,
@@ -397,11 +403,24 @@ class TestVlmResolution:
 
         np.testing.assert_array_equal(detections.xyxy, expected.xyxy)
 
-    def test_shared_validation_returns_numpy_integers_as_python_ints(self) -> None:
-        """NumPy integer dimensions come back as Python ints."""
-        resolution = _validate_resolution((np.int64(640), np.uint16(480)))
+    @pytest.mark.parametrize(
+        ("resolution_wh", "expected"),
+        [
+            pytest.param((np.int64(640), np.uint16(480)), (640, 480), id="numpy-ints"),
+            pytest.param((True, 480), (1, 480), id="true-width"),
+            pytest.param((640, True), (640, 1), id="true-height"),
+        ],
+    )
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_shared_validation_returns_python_ints(
+        self, resolution_wh: tuple[object, object], expected: tuple[int, int]
+    ) -> None:
+        """NumPy integer and deprecated boolean dimensions become Python ints."""
+        resolution = _validate_resolution(resolution_wh)
 
-        assert resolution == (640, 480)
+        assert resolution == expected
         assert [type(size) for size in resolution] == [int, int]
 
     def test_shared_validation_accepts_largest_float_rounding_boundary(self) -> None:

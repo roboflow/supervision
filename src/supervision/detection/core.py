@@ -2760,6 +2760,11 @@ class Detections:
         has the same value for the key. Fusion requires `confidence` and, unless
         `class_agnostic=True`, `class_id`.
 
+        For nonempty inputs, `class_id` can widen the dtype of fused `xyxy` and
+        `confidence` in class-aware fusion. This is deprecated in `0.34.0`. From
+        `0.37.0`, only `xyxy` and `confidence` determine the dtype, with a minimum
+        of `float32`. See :meth:`~supervision.detection.core.Detections.with_fusion`.
+
         When every input is empty, only fields and `data` keys present in all
         inputs survive, and metadata values must also agree across all inputs.
         The result copies those fields from the first input, preserving its dtypes,
@@ -4024,10 +4029,14 @@ class Detections:
         axis-aligned path.
 
         Fusion evaluates coordinates and scores as float64, and counts mask
-        votes exactly for those scores. The fused `xyxy` and `confidence` use the dtype
-        that stacking `xyxy` and `confidence` into one array would give, widened to
-        at least float32, whatever the dtype of `class_id`; a float32 input
-        therefore stays float32 and integer boxes become floating point.
+        votes exactly for those scores. For nonempty inputs, fused `xyxy` and
+        `confidence` use the common dtype of `xyxy`, `confidence` and, unless
+        `class_agnostic=True`, `class_id`, widened to at least `float32`.
+        Including `class_id` in this calculation is deprecated in `0.34.0`.
+        From `0.37.0`, `float32` boxes and scores will stay `float32` even with
+        `int64` class IDs. Pass `xyxy` and `confidence` as `float64` to keep
+        `float64`, or cast `class_id` to `int16` for `float32` now if all IDs fit.
+
         Scores are rounded to the output dtype before sorting, so close scores
         can tie and change which box wins in a subsequent
         :meth:`~supervision.detection.core.Detections.with_nms` or

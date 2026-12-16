@@ -82,6 +82,11 @@ class ImageSink:
     ) -> None:
         """Save image to target directory with optional custom filename.
 
+        Without OpenCV, saving boolean images as 0 and 1 is deprecated in
+        `0.34.0`. From `0.37.0`, they will be saved as 0 and 255. Pass
+        `array.astype(np.uint8)` to keep 0 and 1 or `array.astype(np.uint8) * 255`
+        to use 0 and 255 now.
+
         Args:
             image: Image to save with shape `(height, width, 3)`
                 in BGR format.

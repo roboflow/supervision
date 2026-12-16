@@ -1354,12 +1354,15 @@ class TestFallbackEncoderSampleTypes:
     def test_imencode_converts_unsupported_types_like_opencv(
         self, dtype: type, extension: str, channels: int
     ) -> None:
-        """Write sample types a format lacks as OpenCV's saturated 8-bit copy."""
+        """Match OpenCV saturation while preserving legacy boolean samples."""
         rng = np.random.default_rng(0)
         values = rng.uniform(-500, 70000, size=(4, 5, channels))
         values[0, 0] = 0.5
         image = (values > 30000) if dtype is np.bool_ else values.astype(dtype)
-        expected = cv2.imdecode(cv2.imencode(extension, image)[1], cv2.IMREAD_UNCHANGED)
+        reference = image.astype(np.uint8) if dtype is np.bool_ else image
+        expected = cv2.imdecode(
+            cv2.imencode(extension, reference)[1], cv2.IMREAD_UNCHANGED
+        )
 
         success, encoded = _imencode(extension, image)
 

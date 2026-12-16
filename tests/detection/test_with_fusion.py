@@ -314,7 +314,10 @@ class TestWithFusion:
                 True, np.array([0, 0]), np.float32, id="agnostic-float32-stays-float32"
             ),
             pytest.param(
-                False, np.array([0, 0]), np.float32, id="class-aware-int64-class-id"
+                False,
+                np.array([0, 0], dtype=np.int64),
+                np.float64,
+                id="class-aware-int64-class-id",
             ),
             pytest.param(
                 False,
@@ -324,13 +327,13 @@ class TestWithFusion:
             ),
         ],
     )
-    def test_output_dtype_ignores_class_id(
+    def test_output_dtype_follows_stacked_predictions(
         self,
         class_agnostic: bool,
         class_id: np.ndarray,
         expected_dtype: type[np.floating],
     ) -> None:
-        """`xyxy` and `confidence` keep their float32 dtype whatever `class_id` is."""
+        """Only class-aware fusion lets wide class IDs promote float32 inputs."""
         detections = _pair(
             xyxy=np.array([[0, 0, 10, 10], [1, 1, 11, 11]], dtype=np.float32),
             confidence=np.array([0.9, 0.8], dtype=np.float32),
@@ -353,7 +356,7 @@ class TestWithFusion:
         detections = Detections(
             xyxy=xyxy.astype(np.float32),
             confidence=np.ones(2, dtype=np.float32),
-            class_id=np.zeros(2, dtype=int),
+            class_id=np.zeros(2, dtype=np.int16),
             data={ORIENTED_BOX_COORDINATES: corners},
         )
 
