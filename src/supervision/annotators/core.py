@@ -1474,6 +1474,7 @@ class ColorAnnotator(BaseAnnotator):
             ):
                 x1, y1, x2, y2 = detections.xyxy[detection_idx].astype(int)
                 cv2.rectangle(box_colors, (x1, y1), (x2, y2), color.as_bgr(), -1)
+                # Draw 0/1 for a bool view. Only the fallback needs 0/255.
                 cv2.rectangle(coverage, (x1, y1), (x2, y2), 1, -1)
             if not coverage.any():
                 return scene
@@ -1486,11 +1487,11 @@ class ColorAnnotator(BaseAnnotator):
                 # Exclude shared pixels, array subclasses and unsafe opacities.
                 and _composites_pixel_by_pixel(scene, self.opacity)
             ):
-                # Match the rounding of 255 times the coverage scale.
+                # _opacity_alpha skips the rounding in 255 * (opacity / 255).
                 alpha = np.full((1, 1, 1), 255, dtype=np.float32) * (
                     self.opacity / 255.0
                 )
-                # Higher precision can round a lone pixel differently in a band.
+                # NumPy float64 opacity can promote alpha to float64, keeping one pass.
                 if alpha.dtype == np.float32:
                     _composite_bands_over_bgra(
                         scene=scene,

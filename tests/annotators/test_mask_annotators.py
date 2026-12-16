@@ -1110,11 +1110,7 @@ class TestBgraSceneAnnotators:
 
         assert result[6, 12, 3] == 255
 
-
-class TestBgraColorAnnotator:
-    """Verify :class:`~supervision.annotators.core.ColorAnnotator` on BGRA scenes."""
-
-    def test_underflow_leaves_the_entire_scene_unchanged(self) -> None:
+    def test_color_underflow_leaves_scene_unchanged(self) -> None:
         """A failure below the first band leaves transparent pixels intact."""
         scene = np.zeros((64, 1, 4), dtype=np.uint8)
         scene[:32] = (10, 90, 210, 0)
@@ -1154,7 +1150,7 @@ class TestBgraColorAnnotator:
             pytest.param(1.0, id="opaque"),
         ],
     )
-    def test_matches_painting_the_whole_scene(
+    def test_box_colors_match_whole_scene_blend(
         self, boxes: list[list[int]], opacity: float
     ) -> None:
         """Boxes get the pixels of compositing one full color layer, last box on top."""
@@ -1183,7 +1179,9 @@ class TestBgraColorAnnotator:
         "boxes",
         [pytest.param([], id="empty"), pytest.param([[200, 5, 220, 12]], id="outside")],
     )
-    def test_invisible_boxes_skip_compositing(self, boxes: list[list[int]]) -> None:
+    def test_invisible_boxes_leave_scene_unchanged(
+        self, boxes: list[list[int]]
+    ) -> None:
         """Empty or off-screen boxes leave the scene untouched without a blend."""
         scene = np.full((20, 20, 4), 100, dtype=np.uint8)
         detections = Detections(
@@ -1197,13 +1195,27 @@ class TestBgraColorAnnotator:
         bands.assert_not_called()
         assert (result == 100).all()
 
-    def test_float64_opacity_matches_painting_the_whole_scene(self) -> None:
+    @pytest.mark.parametrize(
+        ("opacity", "pixel", "expected_pixel"),
+        [
+            # Multiplying by opacity directly rounds blue down to 164.
+            pytest.param(0.013, (197, 0, 0, 17), [165, 0, 0, 20], id="coverage-scale"),
+            # Rounding this opacity to 0.5 can change green by one.
+            pytest.param(
+                np.float64(0.5 - 1e-9), (30, 131, 1, 7), [1, 4, 0, 131], id="float64"
+            ),
+        ],
+    )
+    def test_single_pixel_boxes_preserve_color_rounding(
+        self,
+        opacity: float,
+        pixel: tuple[int, int, int, int],
+        expected_pixel: list[int],
+    ) -> None:
         """One-pixel boxes are rounded as in a composite of the whole region."""
-        scene = np.full((70, 20, 4), (30, 131, 1, 7), dtype=np.uint8)
+        scene = np.full((70, 20, 4), pixel, dtype=np.uint8)
         coverage = np.zeros((70, 20), dtype=np.uint8)
         coverage[[2, 60], [3, 15]] = 255
-        # Rounding this opacity to 0.5 can change the green channel by one.
-        opacity = np.float64(0.5 - 1e-9)
         expected = _composite_coverage_over_bgra(
             scene.copy(), Color.BLACK.as_bgr(), coverage, opacity
         )
@@ -1214,6 +1226,7 @@ class TestBgraColorAnnotator:
         ).annotate(scene, detections)
 
         np.testing.assert_array_equal(result, expected)
+        assert result[2, 3].tolist() == expected_pixel
 
     def test_spread_out_boxes_use_less_memory_than_one_composite(self) -> None:
         """Distant boxes match a single composite with a lower peak allocation."""
@@ -1250,10 +1263,10 @@ class TestBgraColorAnnotator:
             pytest.param(np.uint8, 1.5, id="opacity-above-one"),
         ],
     )
-    def test_other_scenes_are_composited_whole(
+    def test_other_dtypes_and_opacities_preserve_box_colors(
         self, dtype: type[np.generic], opacity: float
     ) -> None:
-        """Scenes and opacities that bands could change differently skip them."""
+        """Other dtypes and out-of-range opacities retain whole-scene rounding."""
         scene = np.full((20, 20, 4), 100, dtype=dtype)
         detections = _create_detections(xyxy=[[2, 2, 8, 8]], class_id=[0])
 
