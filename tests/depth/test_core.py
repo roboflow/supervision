@@ -1264,6 +1264,33 @@ class TestDepthMapMeasureDetections:
 
         np.testing.assert_array_equal(measured.data[DEPTH_M_DATA_FIELD], [2.0, 20.0])
 
+    @pytest.mark.parametrize(
+        "layout", [pytest.param((4, 2), id="corners"), pytest.param((8,), id="flat")]
+    )
+    def test_depth_after_oriented_fusion(self, layout: tuple[int, ...]) -> None:
+        """The fused polygon includes its far boundary and preserves x and y."""
+        depth = np.arange(1, 65, dtype=np.float32).reshape(8, 8)
+        depth_map = sv.DepthMap(depth, kind="depth_m")
+        corners = np.array(
+            [
+                [[3.5, 1], [5.5, 1], [5.5, 3], [3.5, 3]],
+                [[4.5, 1], [6.5, 1], [6.5, 3], [4.5, 3]],
+            ]
+        )
+        detections = sv.Detections(
+            xyxy=sv.xyxyxyxy_to_xyxy(corners),
+            confidence=np.array([0.9, 0.9]),
+            class_id=np.array([0, 0]),
+            data={ORIENTED_BOX_COORDINATES: corners.reshape(2, *layout)},
+        )
+        fused = detections.with_fusion(threshold=0.3)
+
+        measured = depth_map.measure_detections(fused)
+
+        # The median of the nine pixels is at (x=5, y=2), where depth is 22 m.
+        np.testing.assert_array_equal(measured.data[DEPTH_M_DATA_FIELD], [22.0])
+        assert np.shape(measured.data[ORIENTED_BOX_COORDINATES]) == (1, *layout)
+
     def test_oriented_boxes_use_only_visible_pixels(self) -> None:
         """Clipped, off-screen and non-finite polygons keep their row positions."""
         corners = np.array(
