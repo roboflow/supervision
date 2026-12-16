@@ -1748,6 +1748,64 @@ def test_polygon_to_mask_clips_large_vertices(
     np.testing.assert_array_equal(mask, expected)
 
 
+class TestPolygonToMask:
+    """Check masks for polygons that extend above the frame."""
+
+    @pytest.mark.parametrize(
+        ("top", "expected_calls"),
+        [
+            pytest.param(-32, 1, id="one-height-above"),
+            pytest.param(-33, 0, id="past-one-height"),
+            pytest.param(-(2**28), 0, id="distant"),
+            pytest.param(-(2**31), 0, id="int32-min"),
+            pytest.param(-(2**40), 0, id="below-int32-min"),
+        ],
+    )
+    @pytest.mark.parametrize("seed", [0, 1, 42])
+    def test_preserves_mask_with_bounded_offscreen_scan(
+        self, monkeypatch: pytest.MonkeyPatch, top: int, expected_calls: int, seed: int
+    ) -> None:
+        """Preserve visible pixels even when vertices lie far above the frame."""
+        rng = np.random.default_rng(seed)
+        polygon = rng.integers(-30, 70, size=(9, 2), dtype=np.int64)
+        polygon[:3] = [[5, 15], [5, top], [28, top]]
+        polygon[3] = [28, 20]
+        polygon[4, 0] = -(2**40)
+        polygon[6, 0] = 2**40
+        polygon[7, 1] = 2**40
+        limits = np.iinfo(np.int32)
+        reference = polygon.clip(limits.min, limits.max).astype(np.int32)
+        # Shortening the two vertical sides above the frame preserves every crossing.
+        reference[1:3, 1] = -32
+        expected = np.zeros((32, 40), dtype=np.uint8)
+        cv2.fillPoly(expected, [reference], color=(1,))
+        fill_poly = Mock(wraps=cv2.fillPoly if expected_calls else None)
+        monkeypatch.setattr(cv2, "fillPoly", fill_poly)
+
+        mask = polygon_to_mask(polygon, resolution_wh=(40, 32))
+
+        assert fill_poly.call_count == expected_calls
+        np.testing.assert_array_equal(mask, expected)
+
+    def test_distant_diagonal_matches_opencv(self) -> None:
+        """Match OpenCV along both edges from a distant vertex."""
+        native_cv2 = pytest.importorskip("cv2")
+        polygon = np.array([[-(2**40), -(2**40)], [30, 29], [70, 30]], dtype=np.int64)
+        limits = np.iinfo(np.int32)
+        far, left, right = polygon.clip(limits.min, limits.max).astype(np.int32)
+        frame = (0, 0, 100, 100)
+        # Preserve edge direction for rounding and fill only the visible polygon.
+        _, start, _ = native_cv2.clipLine(frame, far, left)
+        _, _, end = native_cv2.clipLine(frame, right, far)
+        cropped = np.array([start, left, right, end], dtype=np.int32)
+        expected = np.zeros((100, 100), dtype=np.uint8)
+        native_cv2.fillPoly(expected, [cropped], color=(1,))
+
+        mask = polygon_to_mask(polygon, resolution_wh=(100, 100))
+
+        np.testing.assert_array_equal(mask, expected)
+
+
 @pytest.mark.parametrize("vertex", [np.nan, np.inf, -np.inf])
 def test_polygon_to_mask_retains_nonfinite_vertex_raster(vertex: float) -> None:
     """Warn while retaining the legacy raster for a non-finite vertex."""
