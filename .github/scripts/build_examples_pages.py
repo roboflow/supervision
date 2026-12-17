@@ -1,0 +1,306 @@
+"""Generate the Examples tab from the runnable examples in this checkout.
+
+Purpose:
+    Keep the site index, source links and individual pages in sync with the
+    example READMEs without requiring authors to maintain a second set of pages.
+Scope:
+    Read tracked sources under ``examples/`` relative to the MkDocs configuration.
+    Adapt GitHub list indentation and standalone video links for Python-Markdown.
+Usage:
+    MkDocs dispatches ``on_files`` on build and serve. Set ``DOCS_SOURCE_REF`` to
+    override the build's ``GITHUB_SHA`` or the local default, ``develop``.
+Outputs:
+    Virtual Markdown files only. The checkout and the Git index stay unchanged.
+Failure:
+    Git errors, collisions, missing sources and incomplete introductions stop the
+    build so a broken index cannot silently replace the published examples.
+Used by:
+    The hook in ``mkdocs.yml`` and offline tests in ``.github/_tests/``.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+from urllib.parse import quote
+
+if TYPE_CHECKING:
+    from mkdocs.config.defaults import MkDocsConfig  # type: ignore[import-not-found, unused-ignore]
+    from mkdocs.structure.files import Files  # type: ignore[import-not-found, unused-ignore]
+
+_REPO = "https://github.com/roboflow/supervision"
+_VIDEO = re.compile(
+    r"https://github\.com/(?:[\w.-]+/)+assets/(?:\d+/)?"
+    r"[\da-fA-F]{8}(?:-[\da-fA-F]{4}){3}-[\da-fA-F]{12}"
+)
+_LINK = re.compile(r"\[([^\[\]]*)\]\((?:[^()]|\([^()]*\))*\)")
+_LIST_OR_QUOTE = re.compile(r"(?:>|(?:[-*+]|\d+[.)])\s)")
+_NON_PROSE = re.compile(r"(?:#{1,6}(?:\s|$)|[-_*]{3,}$|https?://\S+$)")
+
+
+@dataclass(frozen=True)
+class Example:
+    """Keep the original README and its card metadata together with tracked files."""
+
+    name: str
+    title: str
+    summary: str
+    readme: str
+    heading_line: int
+    files: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _Line:
+    """Describe the extra indentation and Markdown context of one source line."""
+
+    text: str
+    padding: int
+    fenced: bool
+
+
+def _lines(readme: str) -> Iterator[_Line]:
+    """Share fence boundaries between title detection, summaries and re-indentation."""
+    fence = ""
+    padding = 0
+    for line in readme.splitlines(keepends=True):
+        content = line.lstrip(" ")
+        if fence:
+            # A shorter run of backticks inside a longer fence is literal code.
+            if content.startswith(fence) and not content.rstrip().strip(fence[0]):
+                # Align backtick closers with their opener before shifting the block.
+                if fence.startswith("`"):
+                    line = " " * padding + content
+                fence = ""
+            yield _Line(line, padding, True)
+            continue
+
+        padding = len(line) - len(content)
+        opener = re.match(r"`{3,}|~{3,}", content)
+        if opener:
+            fence = opener.group()
+            if fence.startswith("~"):
+                padding = 0
+        yield _Line(line, padding, bool(fence))
+
+
+def transform(readme: str) -> str:
+    """Adapt GitHub list indentation and video links for the docs renderer.
+
+    Args:
+        readme: Markdown source, including its original line endings.
+
+    Returns:
+        Markdown with doubled list indentation and a fallback for each video.
+
+    Example:
+        ```pycon
+        >>> transform("  - nested")
+        '    - nested'
+
+        ```
+    """
+    output = []
+    for line in _lines(readme):
+        indent = " " * line.padding
+        url = line.text.strip()
+        if not line.fenced and _VIDEO.fullmatch(url):
+            ending = line.text[len(line.text.rstrip("\r\n")) :]
+            output.append(
+                f'{indent * 2}<video controls preload="none" src="{url}"></video>\n'
+                f"{indent * 2}[video]({url}){ending}"
+            )
+        else:
+            output.append(indent + line.text)
+    return "".join(output)
+
+
+def _summary(lines: Iterable[_Line], path: Path) -> str:
+    """Read the first complete prose paragraph, stripping images and link targets."""
+    paragraph = []
+    continuation = False
+    for line in lines:
+        text = line.text.strip()
+        # Wrapped list and quote paragraphs can continue without another marker.
+        if not text or line.fenced or text.startswith("#"):
+            continuation = False
+        elif _LIST_OR_QUOTE.match(text):
+            continuation = True
+        if line.fenced or continuation or _NON_PROSE.match(text):
+            text = ""
+        # Remove images first so linked badges reduce to empty links.
+        text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+        text = _LINK.sub(r"\1", text).strip()
+        if text:
+            paragraph.append(text)
+        elif paragraph:
+            break
+
+    if not paragraph:
+        raise ValueError(f"{path.as_posix()} has no prose paragraph after the H1")
+    return " ".join(paragraph)
+
+
+def _tracked(root: Path, pathspec: str) -> list[Path]:
+    """Read NUL-delimited paths relative to the config, even in a subdirectory."""
+    git = shutil.which("git") or "git"
+    result = subprocess.run(  # noqa: S603 - fixed Git subcommand, no shell.
+        [git, "ls-files", "-z", "--", pathspec],
+        cwd=root,
+        check=True,
+        stdout=subprocess.PIPE,
+        timeout=30,
+    )
+    return [Path(name) for name in result.stdout.decode().split("\0") if name]
+
+
+def example_paths(paths: Iterable[Path]) -> list[Path]:
+    """Keep direct, visible example READMEs and reserve the index page name."""
+    sources = []
+    for path in paths:
+        name = path.parent.name
+        if len(path.parts) != 3 or name.startswith((".", "_")):
+            continue
+        if name == "index":
+            raise ValueError(f"{path.as_posix()} conflicts with examples/index.md")
+        sources.append(path)
+    return sources
+
+
+def _files(root: Path, folder: Path) -> tuple[str, ...]:
+    """List visible tracked files relative to the example for display on GitHub."""
+    paths = _tracked(root, f":(literal){folder.as_posix()}")
+    visible = []
+    for path in paths:
+        relative = path.relative_to(folder)
+        if relative.name == "README.md":
+            continue
+        if not any(part.startswith(".") for part in relative.parts):
+            visible.append(relative.as_posix())
+    return tuple(visible)
+
+
+def _read_example(root: Path, path: Path) -> Example:
+    """Locate the first unfenced title and take the introduction that follows it."""
+    try:
+        readme = (root / path).read_text(encoding="utf-8")
+    except FileNotFoundError as error:
+        raise ValueError(f"Missing tracked README: {path.as_posix()}") from error
+
+    lines = _lines(readme)
+    for number, line in enumerate(lines):
+        if line.fenced:
+            continue
+        heading = re.fullmatch(r"#\s+(.+)", line.text.strip())
+        if heading:
+            return Example(
+                name=path.parent.name,
+                title=heading[1],
+                summary=_summary(lines, path),
+                readme=readme,
+                heading_line=number,
+                files=_files(root, path.parent),
+            )
+    raise ValueError(f"{path.as_posix()} has no H1 outside code fences")
+
+
+def discover(root: Path) -> list[Example]:
+    """Read the tracked examples relative to the repository root.
+
+    Args:
+        root: Directory containing the site's MkDocs configuration.
+
+    Returns:
+        Validated examples in Git's path order.
+
+    Raises:
+        ValueError: A source is missing, lacks prose or a title, or conflicts
+            with another page.
+    """
+    if (root / "docs/examples").exists():
+        raise ValueError("docs/examples/ conflicts with generated example pages")
+    paths = _tracked(root, ":(glob)examples/*/README.md")
+    return [_read_example(root, path) for path in example_paths(paths)]
+
+
+def source_ref() -> str:
+    """Prefer a local override, then the built commit, then the development branch."""
+    return os.getenv("DOCS_SOURCE_REF") or os.getenv("GITHUB_SHA") or "develop"
+
+
+def render_page(example: Example, ref: str) -> str:
+    """Insert a GitHub source button and tracked file links after the README title.
+
+    Args:
+        example: Source and metadata for one page.
+        ref: Git ref matching the published code.
+
+    Returns:
+        Markdown ready for MkDocs, including the original H1.
+    """
+    folder = quote(f"{ref}/examples/{example.name}")
+    links = [f"[{name}]({_REPO}/blob/{folder}/{quote(name)})" for name in example.files]
+    header = (
+        f"\n[View source on GitHub]({_REPO}/tree/{folder}){{ .md-button }}\n\n"
+        f"Source ref: `{ref}`\n\n"
+    )
+    if links:
+        header += "**Files:** " + " · ".join(links) + "\n\n"
+    lines = example.readme.splitlines(keepends=True)
+    lines.insert(example.heading_line + 1, header)
+    return transform("".join(lines))
+
+
+def render_index(examples: Iterable[Example]) -> str:
+    """Present each example as a Material card with one version-relative link.
+
+    Args:
+        examples: Sources in display order.
+
+    Returns:
+        Markdown for the Examples tab.
+    """
+    cards = [
+        f"-   [**{example.title}**]({quote(example.name)}.md)\n\n"
+        f"    ---\n\n    {example.summary}\n\n"
+        for example in examples
+    ]
+    return (
+        '# Examples\n\n<div class="grid cards" markdown>\n\n'
+        + "".join(cards)
+        + "</div>\n"
+    )
+
+
+def on_files(files: Files, config: MkDocsConfig) -> Files:
+    """Register virtual pages during MkDocs file collection.
+
+    Args:
+        files: Files collected by MkDocs and earlier plugins.
+        config: Site configuration supplied by MkDocs.
+
+    Returns:
+        The collection extended with the index and editable example pages.
+    """
+    from mkdocs.structure.files import File  # type: ignore[import-not-found, unused-ignore]
+
+    examples = discover(Path(config.config_file_path).parent)
+    ref = source_ref()
+    files.append(
+        File.generated(config, "examples/index.md", content=render_index(examples))
+    )
+    for example in examples:
+        page = File.generated(
+            config=config,
+            src_uri=f"examples/{example.name}.md",
+            content=render_page(example, ref),
+        )
+        page.edit_uri = f"../examples/{example.name}/README.md"
+        files.append(page)
+    return files
