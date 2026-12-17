@@ -5023,8 +5023,19 @@ def _restores_mask_crops(
             return False
     runs = masks._rles
     # Area calculation iterates runs, whereas dense decoding indexes them.
-    if type(runs) is not list or any(type(run) is not np.ndarray for run in runs):
+    if type(runs) is not list:
         return False
+    for run in runs:
+        # Let the original decoder report errors before area calculation can.
+        if (
+            # Subclasses can override the slicing used to count foreground runs.
+            type(run) is not np.ndarray
+            # Area reduction expects a vector of alternating run lengths.
+            or run.ndim != 1
+            # Other dtypes can trigger different casting errors during reduction.
+            or run.dtype != np.int32
+        ):
+            return False
 
     # Clipping a crop could hide an out-of-bounds assignment error.
     boxes = masks.bbox_xyxy

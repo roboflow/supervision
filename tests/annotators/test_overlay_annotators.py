@@ -1634,6 +1634,25 @@ class TestAnnotatorsOnComplement:
         assert result[painted_pixel].any()
 
 
+def _single_run_mask(run: npt.NDArray[Any]) -> CompactMask:
+    """Build a one-pixel crop without normalizing its run array.
+
+    Example:
+        ```pycon
+        >>> mask = _single_run_mask(np.array([0, 1], dtype=np.int64))
+        >>> mask.crop(0).tolist()
+        [[True]]
+
+        ```
+    """
+    return CompactMask(
+        rles=[run],
+        crop_shapes=np.ones((1, 2), dtype=np.int32),
+        offsets=np.array([[1, 1]], dtype=np.int32),
+        image_shape=(8, 10),
+    )
+
+
 class _IndexedRuns(list[npt.NDArray[np.int32]]):
     """Expose the stored runs only through indexed access.
 
@@ -1764,6 +1783,30 @@ class TestBackgroundOverlayAnnotator:
                 0,
                 id="indexed-runs",
             ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: _single_run_mask(np.array(1, dtype=np.int32)),
+                0,
+                id="scalar-runs",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: _single_run_mask(np.array([[0], [1]], dtype=np.int32)),
+                0,
+                id="column-runs",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: _single_run_mask(np.array([0, 1], dtype=float)),
+                0,
+                id="float-runs",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: _single_run_mask(np.array([0, 1], dtype=np.int64)),
+                0,
+                id="int64-runs",
+            ),
         ],
     )
     def test_only_eligible_scenes_get_bounded_restoration(
@@ -1785,14 +1828,16 @@ class TestBackgroundOverlayAnnotator:
         monkeypatch.setattr(annotators_core, "_restore_mask_crops", restore)
         annotator = BackgroundOverlayAnnotator(color=Color.WHITE, opacity=1.0)
 
-        def annotate(image: npt.NDArray[np.uint8] | Image.Image) -> str | None:
+        def annotate(
+            image: npt.NDArray[np.uint8] | Image.Image,
+        ) -> tuple[type[Exception], str] | None:
             """Capture dense indexing errors and check successful in-place results."""
             with warnings.catch_warnings():
                 warnings.simplefilter("error")
                 try:
                     result = annotator.annotate(image, detections)
-                except IndexError as error:
-                    return str(error)
+                except (IndexError, TypeError, ValueError) as error:
+                    return type(error), str(error)
             assert result is image
             assert np.all(np.asarray(result)[1, 1] == 0)
             assert np.all(np.asarray(result)[0, 0] == 255)
