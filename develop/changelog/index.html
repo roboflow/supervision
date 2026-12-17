@@ -3713,7 +3713,15 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 <ul>
-<li><strong>Video and utilities</strong>: Download notebook source from the repository linked in the docs. The documentation site now serves rendered notebooks and no longer hosts direct <code>.ipynb</code> downloads. (<a href="https://github.com/roboflow/supervision/pull/3352">#3352</a>)</li>
+<li>
+<p><strong>Masks and key points</strong>: <code>sv.InferenceSlicer</code> now translates packed <code>keypoints_xy</code> into full-image coordinates alongside boxes in single and batched callbacks. In <code>0.34.0</code>, converted pose detections kept tile-local key points after their boxes moved, producing incorrect joint positions. Real joints now receive the box offset, including invisible joints; padding receives no offset. Integer coordinates and offsets use <code>int64</code> when translated values fit, otherwise <code>float64</code>; other inputs follow NumPy addition. Floating-point conversion may round large integers, including padding values. (<a href="https://github.com/roboflow/supervision/pull/3351">#3351</a>)</p>
+</li>
+<li>
+<p><strong>Datasets and metrics</strong>: LabelMe exports now write <code>imagePath</code> relative to the JSON directory, pointing to copied images or the original images for annotations-only exports. Previously, <code>0.34.0</code> wrote only the basename, so Labelme could not open exports with images in another directory, or could read an unrelated same-named image beside the JSON. The exporter uses an absolute path when a relative reference would not identify the intended image, such as across Windows drives or when resolving the annotation directory changes the directory used for relative lookup. (<a href="https://github.com/roboflow/supervision/pull/3350">#3350</a>)</p>
+</li>
+<li>
+<p><strong>Video and utilities</strong>: Download notebook source from the repository linked in the docs. The documentation site now serves rendered notebooks and no longer hosts direct <code>.ipynb</code> downloads. (<a href="https://github.com/roboflow/supervision/pull/3352">#3352</a>)</p>
+</li>
 </ul>
 <h2 id="releases">Releases<a class="headerlink" href="#releases" title="Permanent link">&para;</a></h2>
 <p>Each release links to its GitHub release page.</p>
@@ -3838,7 +3846,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 13:19:38 UTC">December 17, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 17, 2026 13:24:15 UTC">December 17, 2026</span>
   </span>
 
     
@@ -3866,9 +3874,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/tongwentao" class="md-author" title="@tongwentao">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/51501406?v=4&size=72" alt="tongwentao">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -3876,14 +3884,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+          
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+        </a>
+      
         <a href="https://github.com/panyapat-wongdee" class="md-author" title="@panyapat-wongdee">
           
           <img src="https://avatars.githubusercontent.com/u/216496681?v=4&size=72" alt="panyapat-wongdee">
-        </a>
-      
-        <a href="https://github.com/AhmetMert01" class="md-author" title="@AhmetMert01">
-          
-          <img src="https://avatars.githubusercontent.com/u/190357674?v=4&size=72" alt="AhmetMert01">
         </a>
       
       
