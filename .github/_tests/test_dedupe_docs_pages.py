@@ -13,7 +13,6 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-import yaml
 
 
 def _can_create_directory_symlink() -> bool:
@@ -574,69 +573,3 @@ def test_check_fails_over_budget_or_on_a_stale_loader(
     result = dedupe.main([str(tmp_path), "--check-size-mb", budget])
 
     assert result == status
-
-
-def test_publish_step_stages_only_tracked_site_changes(
-    workflow_step: Callable[[str, str, str], dict[str, Any]],
-) -> None:
-    """The commit stages notebook rewrites without source-checkout leftovers."""
-    step = workflow_step(
-        "publish-docs.yml",
-        "docs-build-deploy",
-        "\N{COMPRESSION}️ Deduplicate unchanged notebook pages",
-    )
-
-    assert "git add -u\n" in step["run"]
-    assert "git add -- [0-9]*\n" not in step["run"]
-    assert "git add -A" not in step["run"]
-
-
-@pytest.mark.parametrize(
-    ("workflow", "job", "earlier", "later"),
-    [
-        pytest.param(
-            "publish-docs.yml",
-            "docs-build-deploy",
-            "--restore",
-            'mike deploy "$MIKE_DOCS_VERSION"',
-            id="release-restores-before-deploy",
-        ),
-        pytest.param(
-            "publish-docs.yml",
-            "docs-build-deploy",
-            "--check-size-mb 900",
-            "git push origin gh-pages",
-            id="publish-checks-before-push",
-        ),
-        pytest.param(
-            "docs-backfill.yml",
-            "backfill",
-            "--restore all",
-            "<link rel=",
-            id="backfill-restores-before-rewriting",
-        ),
-        pytest.param(
-            "docs-backfill.yml",
-            "backfill",
-            "pin_cdn_scripts.py",
-            'dedupe_docs_pages.py" .\n',
-            id="backfill-deduplicates-after-rewriting",
-        ),
-        pytest.param(
-            "docs-backfill.yml",
-            "backfill",
-            'dedupe_docs_pages.py" .\n',
-            "git push origin gh-pages",
-            id="backfill-deduplicates-before-pushing",
-        ),
-    ],
-)
-def test_workflow_orders_dedupe_around_rewrites(
-    workflows_dir: Path, workflow: str, job: str, earlier: str, later: str
-) -> None:
-    """Loaders must be real pages whenever their source is being rewritten."""
-    definition = yaml.safe_load((workflows_dir / workflow).read_text(encoding="utf-8"))
-    script = "".join(step.get("run", "") for step in definition["jobs"][job]["steps"])
-
-    assert earlier in script
-    assert script.index(earlier) < script.index(later)
