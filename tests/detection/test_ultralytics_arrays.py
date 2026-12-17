@@ -61,6 +61,39 @@ def _boxes(backend: str, count: int, tracked: bool = False) -> SimpleNamespace:
 class TestUltralyticsArrayResults:
     """Keep tensor and NumPy Results equivalent across the public adapters."""
 
+    @pytest.mark.parametrize(
+        ("make_masks", "shape", "eligible"),
+        [
+            pytest.param(np.float64, (6, 9), True, id="float64"),
+            pytest.param(np.float16, (6, 9), False, id="float16"),
+            pytest.param(np.bool_, (6, 9), False, id="bool"),
+            pytest.param(np.int32, (6, 9), False, id="int32"),
+            pytest.param(
+                np.asarray, np.array([6, 9], dtype=object), False, id="array-shape"
+            ),
+            pytest.param(
+                np.asarray, (np.int64(6), np.int64(9)), False, id="numpy-dimensions"
+            ),
+            pytest.param(np.asarray, [6, 9], False, id="list-shape"),
+            pytest.param(np.ma.asarray, (6, 9), False, id="array-subclass"),
+            pytest.param(lambda a: a[..., None], (6, 9), False, id="extra-axis"),
+        ],
+    )
+    def test_only_uniform_mask_planes_can_share_resized_output(
+        self,
+        make_masks: Callable[[np.ndarray], np.ndarray],
+        shape: Any,
+        eligible: bool,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Only plain supported masks and integer shape tuples share output."""
+        masks = make_masks(np.ones((2, 2, 3), dtype=np.uint8))
+        monkeypatch.setattr(cv2, "_IS_CV2_AVAILABLE", True)
+
+        result = adapters._can_stack_resized_masks(masks, shape)
+
+        assert result is eligible
+
     @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="Native resize only")
     @pytest.mark.parametrize(
         ("shape", "factory"),
