@@ -133,15 +133,25 @@ class TestDedupe:
 
         assert report.replaced == []
 
+    @pytest.mark.parametrize(
+        "attributes",
+        [
+            pytest.param('class="md-tabs"', id="class-first"),
+            pytest.param(
+                "aria-label='Sections' class = 'md-tabs'", id="class-after-label"
+            ),
+        ],
+    )
     def test_renamed_header_tab_is_a_change(
-        self, dedupe: ModuleType, tmp_path: Path
+        self, dedupe: ModuleType, tmp_path: Path, attributes: str
     ) -> None:
-        """A loader would show the other release's tabs, so the page stays."""
-        for version, tab in [("1.0.0", "About"), ("1.1.0", "Community")]:
-            page = _write_page(tmp_path, version, "a")
-            page.write_text(
-                _tabs(tab) + page.read_text(encoding="utf-8"), encoding="utf-8"
-            )
+        """A renamed tab prevents page reuse regardless of navigation attributes."""
+        old = _write_page(tmp_path, "1.0.0", "a")
+        new = _write_page(tmp_path, "1.1.0", "a")
+        old_tabs = _tabs("About").replace('class="md-tabs"', attributes)
+        new_tabs = _tabs("Community").replace('class="md-tabs"', attributes)
+        old.write_text(old_tabs + old.read_text(encoding="utf-8"), encoding="utf-8")
+        new.write_text(new_tabs + new.read_text(encoding="utf-8"), encoding="utf-8")
 
         report = dedupe.dedupe(tmp_path)
 

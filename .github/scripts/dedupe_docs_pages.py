@@ -53,7 +53,9 @@ from packaging.version import InvalidVersion, Version
 # Up to the last closing tag: a notebook output can hold an article of its own.
 _ARTICLE_RE = re.compile(r"<article\b.*</article>", re.DOTALL)
 _NAVIGATION_RE = re.compile(
-    r'<header\b.*?</header>|<nav class="?md-tabs\b.*?</nav>|<footer\b.*?</footer>',
+    r"<header\b.*?</header>|"
+    r"<nav\b[^>]*\sclass\s*=\s*[\"']?md-tabs\b[^>]*>.*?</nav>|"
+    r"<footer\b.*?</footer>",
     re.DOTALL,
 )
 _LINK_RE = re.compile(
