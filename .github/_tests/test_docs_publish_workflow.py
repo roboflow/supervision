@@ -21,19 +21,19 @@ PUBLISH_JOB = "docs-build-deploy"
     [
         pytest.param(
             "\N{ROCKET} Deploy Development Docs",
-            "mike deploy --push develop",
+            "mike deploy develop",
             "develop",
             id="develop",
         ),
         pytest.param(
             "\N{ROCKET} Deploy Latest Docs",
-            "mike deploy --push latest",
+            "mike deploy latest",
             "latest",
             id="latest",
         ),
         pytest.param(
             "\N{ROCKET} Deploy Release Docs",
-            'mike deploy --push "$MIKE_DOCS_VERSION"',
+            'mike deploy "$MIKE_DOCS_VERSION"',
             "${{ steps.release_metadata.outputs.release_tag }}",
             id="release-tag",
         ),
@@ -130,7 +130,7 @@ def test_archive_step_runs_the_banner_script_in_banner_only_mode(
 
     assert "inject_outdated_banner.py --banner-only ." in step["run"]
     assert "git checkout gh-pages" in step["run"]
-    assert "git push origin gh-pages" in step["run"]
+    assert "git push " not in step["run"]
 
 
 def test_archive_step_restores_the_source_checkout(

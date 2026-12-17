@@ -5,11 +5,29 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import ModuleType
 from typing import Any
 
 import pytest
 import yaml
+
+
+def _can_create_directory_symlink() -> bool:
+    """Check whether the filesystem allows a directory symlink."""
+    with TemporaryDirectory() as root:
+        path = Path(root)
+        (path / "release").mkdir()
+        try:
+            (path / "alias").symlink_to("release", target_is_directory=True)
+        except OSError:
+            return False
+    return True
+
+
+_requires_directory_symlinks = pytest.mark.skipif(
+    not _can_create_directory_symlink(), reason="Directory symlinks are unavailable"
+)
 
 
 @pytest.fixture
@@ -129,6 +147,71 @@ class TestDedupe:
 
         assert report.replaced == []
 
+    @pytest.mark.parametrize(
+        ("markup", "resource"),
+        [
+            pytest.param(
+                '<iframe src="preview/"></iframe>',
+                "preview/index.html",
+                id="directory-index",
+            ),
+            pytest.param(
+                '<svg><image href="plot.png"></image></svg>', "plot.png", id="svg-image"
+            ),
+        ],
+    )
+    def test_differing_embedded_resource_keeps_page(
+        self, dedupe: ModuleType, tmp_path: Path, markup: str, resource: str
+    ) -> None:
+        """Matching markup can load different files in different releases."""
+        old = _write_page(tmp_path, "1.0.0", markup)
+        new = _write_page(tmp_path, "1.1.0", markup)
+        old_asset = old.parent / resource
+        old_asset.parent.mkdir(parents=True, exist_ok=True)
+        old_asset.write_bytes(b"old")
+        new_asset = new.parent / resource
+        new_asset.parent.mkdir(parents=True, exist_ok=True)
+        new_asset.write_bytes(b"new")
+
+        report = dedupe.dedupe(tmp_path)
+
+        assert report.replaced == []
+
+    def test_changed_github_navigation_keeps_page(
+        self, dedupe: ModuleType, tmp_path: Path
+    ) -> None:
+        """Different Github destinations matter even with the same link label."""
+        _write_page(
+            tmp_path,
+            "1.0.0",
+            "a",
+            head='<footer><a href="https://github.com/org/old">GitHub</a></footer>',
+        )
+        _write_page(
+            tmp_path,
+            "1.1.0",
+            "a",
+            head='<footer><a href="https://github.com/org/new">GitHub</a></footer>',
+        )
+
+        report = dedupe.dedupe(tmp_path)
+
+        assert report.replaced == []
+
+    @_requires_directory_symlinks
+    def test_latest_symlink_keeps_target_page_materialized(
+        self, dedupe: ModuleType, tmp_path: Path
+    ) -> None:
+        """The latest alias continues to serve the numbered release's real page."""
+        _write_page(tmp_path, "1.0.0", "a")
+        latest = _write_page(tmp_path, "1.1.0", "a")
+        (tmp_path / "latest").symlink_to("1.1.0", target_is_directory=True)
+
+        report = dedupe.dedupe(tmp_path)
+
+        assert report.replaced == []
+        assert "<article>a</article>" in latest.read_text(encoding="utf-8")
+
     def test_pages_outside_notebooks_are_left_alone(
         self, dedupe: ModuleType, tmp_path: Path
     ) -> None:
@@ -194,6 +277,18 @@ class TestDedupe:
 
         assert report.stale == []
         assert _loads_from(later) == "1.0.0"
+
+    def test_missing_intervening_page_does_not_break_reuse(
+        self, dedupe: ModuleType, tmp_path: Path
+    ) -> None:
+        """Reuse matching content from the most recent release containing the page."""
+        _write_page(tmp_path, "1.0.0", "a")
+        _write_page(tmp_path, "1.1.0", "b", section="how_to")
+        _write_page(tmp_path, "1.2.0", "a")
+
+        report = dedupe.dedupe(tmp_path)
+
+        assert _sources(report) == {"1.2.0": "1.0.0"}
 
     def test_older_release_that_replaces_a_source_takes_over_its_loaders(
         self, dedupe: ModuleType, tmp_path: Path
@@ -262,6 +357,26 @@ class TestRestore:
 
         assert [_loads_from(first), _loads_from(second)] == ["1.0.0", None]
 
+    @pytest.mark.parametrize(
+        "args",
+        [
+            pytest.param(["--restore", "1.0.0"], id="restore"),
+            pytest.param([], id="dedupe"),
+        ],
+    )
+    def test_command_fails_when_origin_changed(
+        self, dedupe: ModuleType, tmp_path: Path, args: list[str]
+    ) -> None:
+        """A stale loader stops a workflow before it can publish."""
+        origin = _write_page(tmp_path, "1.0.0", "a")
+        _write_page(tmp_path, "1.1.0", "a")
+        dedupe.dedupe(tmp_path)
+        origin.write_text("<article>changed</article>", encoding="utf-8")
+
+        status = dedupe.main([str(tmp_path), *args])
+
+        assert status == 1
+
     def test_restored_newest_release_has_no_outdated_banner(
         self, dedupe: ModuleType, tmp_path: Path
     ) -> None:
@@ -279,23 +394,32 @@ class TestRestore:
 class TestLoader:
     """What the replacement page asks the browser to do."""
 
-    def test_requested_version_gets_the_files_it_lacks(
+    def test_restore_keeps_requested_stylesheet(
         self, dedupe: ModuleType, tmp_path: Path
     ) -> None:
-        """Missing files are copied over; files it already has stay its own."""
-        head = '<script src="../../main.1.js"></script><link href="../../extra.css">'
-        _write_page(tmp_path, "1.0.0", "a", head=head)
-        (tmp_path / "1.0.0" / "main.1.js").write_text("theme", encoding="utf-8")
-        (tmp_path / "1.0.0" / "extra.css").write_text("source", encoding="utf-8")
-        _write_page(tmp_path, "1.1.0", "a")
-        (tmp_path / "1.1.0" / "extra.css").write_text("own", encoding="utf-8")
+        """A previous stylesheet cannot replace a requested version's theme."""
+        previous = _write_page(
+            tmp_path, "1.0.0", "a", head='<link rel="stylesheet" href="old.css">'
+        )
+        current = _write_page(
+            tmp_path, "1.1.0", "a", head='<link rel="stylesheet" href="new.css">'
+        )
+        (previous.parent / "old.css").write_text(
+            "body { color: red }", encoding="utf-8"
+        )
+        (current.parent / "new.css").write_text(
+            "body { color: blue }", encoding="utf-8"
+        )
 
         dedupe.dedupe(tmp_path)
 
-        assert (tmp_path / "1.1.0" / "main.1.js").read_text("utf-8") == "theme"
-        assert (tmp_path / "1.1.0" / "extra.css").read_text("utf-8") == "own"
+        report = dedupe.restore(tmp_path, "all")
 
-    def test_loader_never_navigates_away(
+        assert report.restored == ["1.1.0/notebooks/demo/index.html"]
+        assert 'href="new.css"' in current.read_text(encoding="utf-8")
+        assert 'href="old.css"' not in current.read_text(encoding="utf-8")
+
+    def test_loader_links_to_source_for_non_script_clients(
         self, dedupe: ModuleType, tmp_path: Path
     ) -> None:
         """Without the source page the reader keeps the URL and gets a link."""
@@ -305,23 +429,30 @@ class TestLoader:
         dedupe.dedupe(tmp_path)
 
         loader = page.read_text(encoding="utf-8")
-        assert "location.replace" not in loader
-        assert "http-equiv" not in loader
-        assert '<a href="../../../1.0.0/notebooks/demo/">' in loader
+        assert (
+            "<noscript><p>Read this page in version "
+            '<a href="../../../1.0.0/notebooks/demo/">' in loader
+        )
 
-    def test_banner_is_stripped_only_while_the_release_is_newest(
-        self, dedupe: ModuleType, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("demoted", "is_current"),
+        [
+            pytest.param(False, "true", id="newest"),
+            pytest.param(True, "false", id="archived"),
+        ],
+    )
+    def test_loader_marks_current_release(
+        self, dedupe: ModuleType, tmp_path: Path, demoted: bool, is_current: str
     ) -> None:
-        """The older-version warning returns once another release ships."""
+        """The loader flag records whether a newer release exists."""
         _write_page(tmp_path, "1.0.0", "a")
         page = _write_page(tmp_path, "1.1.0", "a")
-        dedupe.dedupe(tmp_path)
-        assert "var isCurrent = true;" in page.read_text(encoding="utf-8")
-        _write_page(tmp_path, "1.2.0", "b")
+        if demoted:
+            _write_page(tmp_path, "1.2.0", "b")
 
         dedupe.dedupe(tmp_path)
 
-        assert "var isCurrent = false;" in page.read_text(encoding="utf-8")
+        assert f"var isCurrent = {is_current};" in page.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -346,10 +477,10 @@ def test_check_fails_over_budget_or_on_a_stale_loader(
     assert result == status
 
 
-def test_publish_step_stages_version_directories_and_tracked_files(
+def test_publish_step_stages_only_tracked_site_changes(
     workflow_step: Callable[[str, str, str], dict[str, Any]],
 ) -> None:
-    """The gh-pages commit needs copied assets but no source-checkout leftovers."""
+    """The commit stages notebook rewrites without source-checkout leftovers."""
     step = workflow_step(
         "publish-docs.yml",
         "docs-build-deploy",
@@ -357,7 +488,7 @@ def test_publish_step_stages_version_directories_and_tracked_files(
     )
 
     assert "git add -u\n" in step["run"]
-    assert "git add -- [0-9]*\n" in step["run"]
+    assert "git add -- [0-9]*\n" not in step["run"]
     assert "git add -A" not in step["run"]
 
 
@@ -368,8 +499,15 @@ def test_publish_step_stages_version_directories_and_tracked_files(
             "publish-docs.yml",
             "docs-build-deploy",
             "--restore",
-            'mike deploy --push "$MIKE_DOCS_VERSION"',
+            'mike deploy "$MIKE_DOCS_VERSION"',
             id="release-restores-before-deploy",
+        ),
+        pytest.param(
+            "publish-docs.yml",
+            "docs-build-deploy",
+            "--check-size-mb 900",
+            "git push origin gh-pages",
+            id="publish-checks-before-push",
         ),
         pytest.param(
             "docs-backfill.yml",

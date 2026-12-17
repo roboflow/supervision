@@ -84,7 +84,7 @@ jobs:
           MKDOCS_GIT_COMMITTERS_APIKEY: ${{ secrets.GITHUB_TOKEN }}
           MIKE_DOCS_VERSION: develop
         run: |
-          mike deploy --push develop
+          mike deploy develop
 
       - name: 🚀 Deploy Latest Docs
         if: github.event_name == 'push' && github.ref == 'refs/heads/release/latest'
@@ -96,7 +96,7 @@ jobs:
           # which the `mike list` grep cannot detect. Always delete it first, tolerating
           # the "does not exist" error, so the deploy below can recreate it.
           mike delete latest || true
-          mike deploy --push latest
+          mike deploy latest
 
       - name: 🏷️ Determine release deployment metadata
         id: release_metadata
@@ -125,25 +125,17 @@ jobs:
             echo "is_latest_release=$is_latest_release"
           } >> "$GITHUB_OUTPUT"
 
-      # A release or post-release overwrites its own version tree, and later versions may
-      # hold loaders that read notebook pages from it. Make those real pages again first;
-      # the dedupe step below replaces the ones that still match.
+      # Redeploying a release may replace an article that other pages load. Restore the
+      # local Pages tree before the build and before archiving the previous release.
+      # The checked, deduplicated tip is pushed at the end.
       - name: ♻️ Restore pages that load from this release
         if: github.event_name == 'release' && github.event.action == 'published' && steps.release_metadata.outputs.is_rc != 'true'
-        env:
-          MIKE_DOCS_VERSION: ${{ steps.release_metadata.outputs.release_tag }}
         run: |
-          if [[ ! -f .github/scripts/dedupe_docs_pages.py ]]; then
-            echo "no dedupe script in this commit"
-            exit 0
-          fi
-          cp .github/scripts/dedupe_docs_pages.py /tmp/dedupe_docs_pages.py
+          cp .github/scripts/dedupe_docs_pages.py "$RUNNER_TEMP/dedupe_docs_pages.py"
           git checkout gh-pages
-          python /tmp/dedupe_docs_pages.py . --restore "$MIKE_DOCS_VERSION"
+          python "$RUNNER_TEMP/dedupe_docs_pages.py" . --restore all
           git add -u
-          git add -- [0-9]*
           git diff --cached --quiet || git commit -m "chore(docs): restore pages before redeploy"
-          git push origin gh-pages
           git checkout "$GITHUB_SHA"
 
       - name: 🚀 Deploy Release Docs
@@ -153,7 +145,7 @@ jobs:
           MIKE_DOCS_VERSION: ${{ steps.release_metadata.outputs.release_tag }}
           MIKE_IS_LATEST_RELEASE: ${{ steps.release_metadata.outputs.is_latest_release }}
         run: |
-          mike deploy --push "$MIKE_DOCS_VERSION"
+          mike deploy "$MIKE_DOCS_VERSION"
 
       # mike never rebuilds an archived tag's tree (see docs/theme/main.html), so the
       # release /latest/ pointed to a moment ago — built with
@@ -166,7 +158,6 @@ jobs:
         if: github.event_name == 'release' && github.event.action == 'published' && steps.release_metadata.outputs.is_rc != 'true' && steps.release_metadata.outputs.is_latest_release == 'true'
         run: |
           cp .github/scripts/inject_outdated_banner.py /tmp/inject_outdated_banner.py
-          git fetch origin gh-pages
           git checkout gh-pages
           python /tmp/inject_outdated_banner.py --banner-only .
           git add -u
@@ -174,7 +165,6 @@ jobs:
             echo "no demoted release tree to archive"
           else
             git commit -m "chore(docs): archive the previously-latest release"
-            git push origin gh-pages
           fi
           # Later steps read the release's own tree (docs/, .github/), which gh-pages
           # lacks — hand the workspace back on the exact commit the job started on.
@@ -218,7 +208,6 @@ jobs:
           else
             version_dir=""
           fi
-          git fetch origin gh-pages
           git checkout gh-pages
           for f in "${root_files[@]}"; do
             cp "/tmp/$f" "$f"
@@ -239,13 +228,9 @@ jobs:
           fi
           git add "${files_to_add[@]}"
           git diff --cached --quiet || git commit -m "chore: update GEO root files"
-          git push origin gh-pages
 
-      # Every release adds a full copy of the site and GitHub Pages rejects large ones,
-      # so keep each notebook page only in the versions where it changed. A run that finds
-      # nothing new changes nothing. Stage with care: this checkout still holds untracked
-      # files from the source tree and gh-pages ignores none of them, so take tracked
-      # changes plus new files in version directories only.
+      # Only the committed Pages tree is checked. The checkout can still contain
+      # untracked leftovers from the source branch such as .venv.
       - name: 🗜️ Deduplicate unchanged notebook pages
         if: >
           (github.event_name == 'push' && github.ref == 'refs/heads/develop') ||
@@ -253,18 +238,14 @@ jobs:
           (github.event_name == 'push' && github.ref == 'refs/heads/release/latest') ||
           (github.event_name == 'release' && github.event.action == 'published' && steps.release_metadata.outputs.is_rc != 'true')
         run: |
-          # Release deploys run on the tag, and tags cut before the script existed
-          # do not carry it.
-          if ! git cat-file -e "$GITHUB_SHA:.github/scripts/dedupe_docs_pages.py" 2>/dev/null; then
-            echo "no dedupe script in this commit"
-            exit 0
-          fi
-          git show "$GITHUB_SHA:.github/scripts/dedupe_docs_pages.py" > /tmp/dedupe_docs_pages.py
+          git show "$GITHUB_SHA:.github/scripts/dedupe_docs_pages.py" > "$RUNNER_TEMP/dedupe_docs_pages.py"
           git checkout gh-pages
-          python /tmp/dedupe_docs_pages.py . --report "$GITHUB_STEP_SUMMARY"
+          python "$RUNNER_TEMP/dedupe_docs_pages.py" . --report "$GITHUB_STEP_SUMMARY"
           git add -u
-          git add -- [0-9]*
           git diff --cached --quiet || git commit -m "chore(docs): deduplicate unchanged notebooks"
+          site=$(mktemp -d)
+          git archive gh-pages | tar -x -C "$site"
+          python "$RUNNER_TEMP/dedupe_docs_pages.py" "$site" --check-size-mb 900
           git push origin gh-pages
 
       - name: 📡 Notify IndexNow
@@ -292,16 +273,3 @@ jobs:
                 "https://supervision.roboflow.com/latest/how_to/process_datasets/"
               ]
             }' || true
-
-      # Last, so a full budget or a loader whose source changed turns the run red without
-      # blocking the publish. It reads an export of the commit: this checkout also holds
-      # `.venv` and other source-tree leftovers that Pages never serves.
-      - name: 📏 Check the docs site
-        run: |
-          if [[ ! -f /tmp/dedupe_docs_pages.py ]]; then
-            echo "the dedupe step did not run"
-            exit 0
-          fi
-          site=$(mktemp -d)
-          git archive gh-pages | tar -x -C "$site"
-          python /tmp/dedupe_docs_pages.py "$site" --check-size-mb 900

@@ -5,19 +5,17 @@ Purpose:
     removing any version. ``mike`` publishes a full copy of the site per release, and
     rendered notebooks are most of its weight.
 Scope:
-    Only ``notebooks/`` pages of the numbered version directories, walked oldest
-    first. A page matching the previous version's is replaced by a small loader, which
-    keeps the requested URL and pulls in the page from the version where the content
-    last changed. Every other page, and all of ``latest`` and ``develop``, stays a
-    real copy. Copied ``.ipynb`` files are deleted everywhere, because no page links
-    to them.
+    Walk numbered release directories oldest first. Compare each notebook with the
+    most recent release containing that notebook, including across version gaps.
+    Identical content can share a page via a JavaScript loader at the requested URL.
+    Its fallback links to the source version. Keep ``latest`` and ``develop`` as real
+    pages, including any numbered releases they point to. Remove published notebook
+    copies.
 
-    "Unchanged" compares the ``<article>`` element byte for byte, the local files it
-    embeds, and the header, tab and footer links. The theme hides the left menu on
-    notebook pages, so that is not compared. The loaded page resolves its relative
-    URLs in the requested version, so a file that version lacks is copied into it.
-    A loader records a hash of what was compared. It is only as good as its source, so
-    restore loaders before rewriting a source version, and deduplicate again after.
+    Compare article markup, local embedded files, and navigation links. Each loader
+    keeps the requested release's HTML around the article, including styles and scripts.
+    Keep a real page when a local embedded file cannot be checked.
+    The loader records a digest so restore can detect changes before source redeploys.
 Usage:
     ``python .github/scripts/dedupe_docs_pages.py <gh-pages checkout root>``. Add
     ``--dry-run`` to report without writing, ``--report PATH`` to append the
@@ -25,6 +23,10 @@ Usage:
     that source back into real pages, or ``--check-size-mb N`` to only verify: it
     fails when the compressed site exceeds ``N`` or a loader's source has changed.
     Safe to re-run.
+Outputs:
+    Loader HTML, restored notebook pages, and a summary of changes.
+Failure:
+    The CLI fails if a loader can no longer be restored or the size check fails.
 Used by:
     ``.github/workflows/publish-docs.yml`` and ``.github/workflows/docs-backfill.yml``.
 """
@@ -36,15 +38,15 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import sys
 import zlib
 from collections import Counter
 from dataclasses import dataclass, field
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 from string import Template
-from urllib.parse import unquote
+from urllib.parse import quote, unquote, urlsplit
 
 from packaging.version import InvalidVersion, Version
 
@@ -54,25 +56,33 @@ _NAVIGATION_RE = re.compile(
     r'<header\b.*?</header>|<nav class="?md-tabs\b.*?</nav>|<footer\b.*?</footer>',
     re.DOTALL,
 )
-_LINK_RE = re.compile(r'<a\b[^>]*?\bhref="?([^" >]*)[^>]*>(.*?)</a>', re.DOTALL)
+_LINK_RE = re.compile(
+    r'<a\b([^>]*?)\bhref=(?:"([^"]*)"|'
+    r"'([^']*)'|([^\s>]+))([^>]*)>(.*?)</a>",
+    re.DOTALL,
+)
 _TAG_RE = re.compile(r"<[^>]+>")
-# Material's search worker is named in inline JSON config rather than in an attribute.
-_SEARCH_WORKER_RE = re.compile(r'"search":\s*"([^"]+)"')
 _OUTDATED_RE = re.compile(
     r'<aside class="md-banner md-banner--warning">.*?</aside>', re.DOTALL
 )
 # The number after the tool name is the format of the hashed content.
-_MARKER_RE = re.compile(r"<!-- sv:docs-dedupe:1 source=(\S+) digest=(\w+) -->")
+_MARKER_RE = re.compile(
+    r"\A<!DOCTYPE html>\s+<!-- sv:docs-dedupe:[12] source=(\S+) digest=(\w+) -->"
+)
+_LOADER_SHELL_RE = re.compile(
+    r'<script id="sv-docs-shell" type="application/json">(.*?)</script>', re.DOTALL
+)
 _EMBED_ATTRIBUTES = ("src", "srcset", "poster", "data")
-_LOAD_ATTRIBUTES = (*_EMBED_ATTRIBUTES, "href")
 
-_LOADER = Template("""<!DOCTYPE html>
-<!-- sv:docs-dedupe:1 source=$source digest=$digest -->
+_LOADER = Template(
+    """<!DOCTYPE html>
+<!-- sv:docs-dedupe:2 source=$source digest=$digest -->
 <html>
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
 <title>Loading</title>
+<script id="sv-docs-shell" type="application/json">$shell</script>
 <script>
 (function () {
   var source = new URL($href, window.location.href);
@@ -87,7 +97,11 @@ _LOADER = Template("""<!DOCTYPE html>
       if (!response.ok) { throw new Error(response.status); }
       return response.text();
     })
-    .then(function (html) {
+    .then(function (sourceHtml) {
+      var article = sourceHtml.match(/<article\\b[\\s\\S]*<\\/article>/);
+      if (!article) { throw new Error("Missing notebook article"); }
+      var shell = JSON.parse(document.getElementById("sv-docs-shell").textContent);
+      var html = shell[0] + article[0] + shell[1];
       if (isCurrent) {
         html = html.replace(
           /<aside class="md-banner md-banner--warning">[\\s\\S]*?<\\/aside>/, "");
@@ -109,7 +123,8 @@ _LOADER = Template("""<!DOCTYPE html>
 <noscript>$message</noscript>
 </body>
 </html>
-""")
+"""
+)
 
 
 class _References(HTMLParser):
@@ -124,7 +139,9 @@ class _References(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         """Keep each wanted value, one per candidate of a ``srcset``."""
         for name, value in attrs:
-            if name not in self._attributes or not value:
+            # SVG <image> uses href instead of the src used by HTML images.
+            svg_image = tag == "image" and name in ("href", "xlink:href")
+            if not value or (name not in self._attributes and not svg_image):
                 continue
             if name == "srcset":
                 parts = [candidate.split() for candidate in value.split(",")]
@@ -143,7 +160,12 @@ class Report:
     stale: list[str] = field(default_factory=list)
 
     def markdown(self, *, dry_run: bool) -> str:
-        """Render the replaced-with tables as Markdown."""
+        """Render the replaced-with tables as Markdown.
+
+        Examples:
+            >>> Report().markdown(dry_run=True).splitlines()[0]
+            '## Docs dedupe (dry run)'
+        """
         title = "Docs dedupe (dry run)" if dry_run else "Docs dedupe"
         lines = [
             f"## {title}",
@@ -167,10 +189,18 @@ class Report:
 
 
 def version_dirs(root: Path) -> list[Path]:
-    """Return the numbered version directories under `root`, oldest release first."""
+    """Return the numbered version directories under `root`, oldest release first.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as root:
+        ...     (Path(root) / "1.0").mkdir()
+        ...     [directory.name for directory in version_dirs(Path(root))]
+        ['1.0']
+    """
     found: list[tuple[Version, Path]] = []
     for directory in root.iterdir():
-        if not directory.is_dir():
+        if directory.is_symlink() or not directory.is_dir():
             continue
         try:
             found.append((Version(directory.name), directory))
@@ -187,32 +217,50 @@ def _references(html: str, attributes: tuple[str, ...]) -> list[str]:
     return parser.found
 
 
-def _local_target(reference: str, page: Path, version_dir: Path) -> Path | None:
-    """Return the file inside `version_dir` that a relative `reference` loads."""
-    path = reference.split("#")[0].split("?")[0]
-    # Absolute, scheme-qualified, and anchor-only references load nothing local.
-    if not path or ":" in path or path.startswith("/"):
-        return None
+def _local_target(path: str, page: Path, version_dir: Path) -> Path | None:
+    """Resolve a published resource without following references outside its version."""
     target = Path(os.path.normpath(page.parent / unquote(path)))
-    if version_dir not in target.parents:
+    if not target.is_relative_to(version_dir):
         return None
-    return target if target.is_file() else None
+    try:
+        target = target.resolve()
+        if not target.is_relative_to(version_dir):
+            return None
+        if target.is_dir():
+            # A directory URL serves its index on Pages. Validate the final hop too.
+            target = (target / "index.html").resolve()
+        if target.is_relative_to(version_dir) and target.is_file():
+            return target
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return None
 
 
 def _navigation(html: str) -> str:
     """List the links a reader sees around a notebook."""
     entries = []
     for block in _NAVIGATION_RE.findall(html):
-        for target, label in _LINK_RE.findall(block):
-            # The repository badge carries release counters, not navigation.
-            if "github.com" not in target:
-                entries.append(f"{target} {' '.join(_TAG_RE.sub(' ', label).split())}")
+        for before, double, single, unquoted, after, label in _LINK_RE.findall(block):
+            target = double or single or unquoted
+            # Keep the repository destination while ignoring its hydrated counters.
+            if "md-source" in before + after and "md-source__repository" in label:
+                label = ""
+            entries.append(f"{target} {' '.join(_TAG_RE.sub(' ', label).split())}")
     return "\n".join(entries)
 
 
 def page_key(page: Path, version_dir: Path) -> str | None:
-    """Hash what a reader sees of a page, or return None without an article."""
-    if not page.is_file():
+    """Hash the article and its dependencies, or return None for an uncomparable page.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as root:
+        ...     page_key(Path(root) / "missing.html", Path(root)) is None
+        True
+    """
+    version_dir = version_dir.resolve()
+    page = page.resolve()
+    if not page.is_relative_to(version_dir) or not page.is_file():
         return None
     html = page.read_text(encoding="utf-8")
     article = _ARTICLE_RE.search(html)
@@ -221,55 +269,68 @@ def page_key(page: Path, version_dir: Path) -> str | None:
     content = article.group(0)
     digest = hashlib.sha256(content.encode())
     digest.update(_navigation(html).encode())
-    # The same markup can embed a different picture under the same name.
-    for reference in _references(content, _EMBED_ATTRIBUTES):
-        target = _local_target(reference, page, version_dir)
-        if target is not None:
-            data = target.read_bytes()
-            digest.update(f"\0{reference}\0{len(data)}\0".encode() + data)
+
+    # Matching markup can embed different files under the same relative names.
+    references = _references(content, _EMBED_ATTRIBUTES)
+    for reference in references:
+        try:
+            url = urlsplit(reference)
+        except ValueError:
+            return None
+        # Remote references and same-page anchors are already compared in the markup.
+        if url.scheme or url.netloc or not url.path:
+            continue
+        target = _local_target(url.path, page, version_dir)
+        if target is None:
+            return None
+        data = target.read_bytes()
+        digest.update(f"\0{reference}\0{len(data)}\0".encode() + data)
     return digest.hexdigest()[:16]
 
 
-def _marker(page: Path) -> tuple[str, str] | None:
+def _marker(html: str) -> tuple[str, str] | None:
     """Return the source version and hash of a loader, or None for a real page."""
-    if not page.is_file():
-        return None
-    marker = _MARKER_RE.search(page.read_text(encoding="utf-8"))
+    marker = _MARKER_RE.match(html)
     return (marker.group(1), marker.group(2)) if marker else None
 
 
-def _origin(root: Path, relative: Path, name: str) -> Path:
-    """Follow loaders from version `name` to the version holding the page itself.
-
-    A source turns into a loader when an older release with the same page shows up.
-    """
+def _origin(versions: dict[str, Path], relative: Path, name: str) -> Path | None:
+    """Follow valid release loaders to the version holding the real page."""
     seen: set[str] = set()
     while name not in seen:
-        seen.add(name)
-        marker = _marker(root / name / relative)
+        directory = versions.get(name)
+        if directory is None:
+            return None
+        page = directory / relative
+        if page.resolve() != page or not page.is_file():
+            return None
+        marker = _marker(page.read_text(encoding="utf-8"))
         if marker is None:
-            break
+            return directory
+        seen.add(name)
         name = marker[0]
-    return root / name
+    return None
 
 
-def _copy_missing_files(source_page: Path, source_dir: Path, version_dir: Path) -> None:
-    """Give `version_dir` every file the source page loads that it lacks.
-
-    Theme bundles are named by content, so another release may not have them. A file the
-    version already has stays its own.
-    """
-    html = source_page.read_text(encoding="utf-8")
-    references = _references(html, _LOAD_ATTRIBUTES) + _SEARCH_WORKER_RE.findall(html)
-    for reference in references:
-        target = _local_target(reference, source_page, source_dir)
-        # Links to other pages are not files the page loads.
-        if target is None or target.suffix == ".html":
-            continue
-        twin = version_dir / target.relative_to(source_dir)
-        if not twin.exists():
-            twin.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(target, twin)
+def _page_shell(html: str, *, loader: bool) -> tuple[str, str] | None:
+    """Return the requested version's HTML before and after the article."""
+    if loader:
+        match = _LOADER_SHELL_RE.search(html)
+        if match is None:
+            return None
+        try:
+            values = json.loads(match[1])
+        except ValueError:
+            return None
+        if isinstance(values, list) and len(values) == 2:
+            before, after = values
+            if isinstance(before, str) and isinstance(after, str):
+                return before, after
+        return None
+    article = _ARTICLE_RE.search(html)
+    if article is None:
+        return None
+    return html[: article.start()], html[article.end() :]
 
 
 def _script_literal(value: object) -> str:
@@ -282,16 +343,32 @@ def render_loader(
     version_dir: Path,
     source_dir: Path,
     digest: str,
+    shell: tuple[str, str],
     *,
     is_current: bool,
 ) -> str:
-    """Build the loader that serves `page` from the same path under `source_dir`."""
+    """Build a loader that shares the source article and keeps the requested shell.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as root:
+        ...     requested = Path(root) / "1.1"
+        ...     source = Path(root) / "1.0"
+        ...     html = render_loader(
+        ...         requested / "index.html", requested, source, "digest",
+        ...         ("<main>", "</main>"), is_current=True
+        ...     )
+        ...     "<noscript>" in html
+        True
+    """
     source_page = source_dir / page.relative_to(version_dir)
     link = Path(os.path.relpath(source_page, page.parent)).as_posix()
     if source_page.name == "index.html":
         link = link.removesuffix("index.html")
+    link = quote(link)
+    source_name = escape(source_dir.name)
     message = (
-        f'<p>Read this page in version <a href="{link}">{source_dir.name}</a>, '
+        f'<p>Read this page in version <a href="{link}">{source_name}</a>, '
         "where its content last changed.</p>"
     )
     return _LOADER.substitute(
@@ -299,6 +376,7 @@ def render_loader(
         digest=digest,
         href=_script_literal(link),
         current=_script_literal(is_current),
+        shell=_script_literal(shell),
         fallback=_script_literal(f'<!DOCTYPE html><meta charset="utf-8">{message}'),
         message=message,
     )
@@ -306,7 +384,11 @@ def render_loader(
 
 def _notebook_pages(version_dir: Path) -> list[Path]:
     """Return the rendered notebook pages of one version."""
-    return sorted(version_dir.glob("notebooks/**/*.html"))
+    return sorted(
+        page
+        for page in version_dir.glob("notebooks/**/*.html")
+        if page.resolve() == page
+    )
 
 
 def dedupe(root: Path, *, dry_run: bool = False) -> Report:
@@ -318,27 +400,55 @@ def dedupe(root: Path, *, dry_run: bool = False) -> Report:
 
     Returns:
         The pages replaced, notebooks removed, and loaders that no longer match.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as root:
+        ...     dedupe(Path(root), dry_run=True).replaced
+        []
     """
+    root = root.resolve()
     report = Report()
     directories = version_dirs(root)
+    versions = {directory.name: directory for directory in directories}
+    aliases = {(root / name).resolve() for name in ("develop", "latest")}
+    updates: list[tuple[Path, str]] = []
     # Page path inside a version -> (version that holds the latest change, its hash).
     latest_change: dict[Path, tuple[Path, str]] = {}
     for version_dir in directories:
         is_current = version_dir == directories[-1]
         for page in _notebook_pages(version_dir):
             relative = page.relative_to(version_dir)
-            marker = _marker(page)
+            html = page.read_text(encoding="utf-8")
+            marker = _marker(html)
+            shell = _page_shell(html, loader=marker is not None)
             if marker:
-                origin_dir, key = _origin(root, relative, marker[0]), marker[1]
+                origin_dir, key = _origin(versions, relative, marker[0]), marker[1]
                 # Another page sits where the replaced content was.
-                if page_key(origin_dir / relative, origin_dir) != key:
+                # Reject older loaders without the destination release's shell.
+                if (
+                    shell is None
+                    or origin_dir is None
+                    or page_key(origin_dir / relative, origin_dir) != key
+                ):
                     report.stale.append(page.relative_to(root).as_posix())
                     continue
-            else:
+            elif shell is not None:
                 origin_dir, own_key = version_dir, page_key(page, version_dir)
                 if own_key is None:
+                    latest_change.pop(relative, None)
                     continue
                 key = own_key
+            else:
+                latest_change.pop(relative, None)
+                continue
+            if version_dir in aliases:
+                # A numbered release that backs latest/develop must remain a real page.
+                if marker:
+                    report.stale.append(page.relative_to(root).as_posix())
+                else:
+                    latest_change[relative] = (version_dir, key)
+                continue
             previous = latest_change.get(relative)
             if previous is None or previous[1] != key:
                 latest_change[relative] = (origin_dir, key)
@@ -355,15 +465,24 @@ def dedupe(root: Path, *, dry_run: bool = False) -> Report:
             # Existing loaders are rendered again: the newest release stops being
             # current when the next one ships, which changes its banner handling.
             loader = render_loader(
-                page, version_dir, source_dir, key, is_current=is_current
+                page, version_dir, source_dir, key, shell, is_current=is_current
             )
-            if not dry_run:
-                _copy_missing_files(source_dir / relative, source_dir, version_dir)
-                page.write_text(loader, encoding="utf-8")
+            updates.append((page, loader))
 
-    # Only published trees: a CI checkout also holds untracked source leftovers.
+    if report.stale:
+        report.replaced.clear()
+        return report
+    if not dry_run:
+        for page, loader in updates:
+            page.write_text(loader, encoding="utf-8")
+
+    # Skip symlink aliases already counted through their numbered release.
     for directory in [*directories, root / "develop", root / "latest"]:
+        if directory.is_symlink():
+            continue
         for notebook in sorted(directory.glob("notebooks/**/*.ipynb")):
+            if notebook.resolve() != notebook:
+                continue
             report.notebooks[directory.name] += 1
             if not dry_run:
                 notebook.unlink()
@@ -380,39 +499,76 @@ def restore(root: Path, source: str, *, dry_run: bool = False) -> Report:
 
     Returns:
         The pages restored, and loaders that no longer match and were left alone.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as root:
+        ...     restore(Path(root), "all", dry_run=True).restored
+        []
     """
+    root = root.resolve()
     report = Report()
     directories = version_dirs(root)
+    versions = {directory.name: directory for directory in directories}
+    updates: list[tuple[Path, Path, tuple[str, str], bool]] = []
     for version_dir in directories:
         is_current = version_dir == directories[-1]
         for page in _notebook_pages(version_dir):
-            marker = _marker(page)
+            html = page.read_text(encoding="utf-8")
+            marker = _marker(html)
             if marker is None or source not in ("all", marker[0]):
                 continue
             relative = page.relative_to(version_dir)
-            source_dir = _origin(root, relative, marker[0])
-            if page_key(source_dir / relative, source_dir) != marker[1]:
+            source_dir = _origin(versions, relative, marker[0])
+            shell = _page_shell(html, loader=True)
+            # A loader must preserve its own HTML and still have the expected article.
+            if (
+                shell is None
+                or source_dir is None
+                or page_key(source_dir / relative, source_dir) != marker[1]
+            ):
                 report.stale.append(page.relative_to(root).as_posix())
                 continue
-            report.restored.append(page.relative_to(root).as_posix())
-            if dry_run:
-                continue
-            html = (source_dir / relative).read_text(encoding="utf-8")
-            # An older tree calls itself outdated, which the newest release is not.
-            if is_current:
-                html = _OUTDATED_RE.sub("", html, count=1)
-            _copy_missing_files(source_dir / relative, source_dir, version_dir)
-            page.write_text(html, encoding="utf-8")
+            updates.append((page, source_dir / relative, shell, is_current))
+    if report.stale:
+        return report
+    for page, source_page, shell, is_current in updates:
+        report.restored.append(page.relative_to(root).as_posix())
+        if dry_run:
+            continue
+        source_html = source_page.read_text(encoding="utf-8")
+        article = _ARTICLE_RE.search(source_html)
+        if article is None:
+            raise ValueError(f"Notebook article disappeared from {source_page}")
+        html = shell[0] + article[0] + shell[1]
+        # An older tree calls itself outdated, which the newest release is not.
+        if is_current:
+            html = _OUTDATED_RE.sub("", html, count=1)
+        page.write_text(html, encoding="utf-8")
     return report
 
 
 def compressed_size_mb(root: Path) -> float:
-    """Estimate the Pages upload size in MB by compressing every published file."""
+    """Estimate the Pages upload size in MB by compressing every published file.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as root:
+        ...     compressed_size_mb(Path(root))
+        0.0
+    """
     total = 0
     for directory, subdirectories, names in os.walk(root):
         subdirectories[:] = [name for name in subdirectories if name != ".git"]
         for name in names:
-            total += len(zlib.compress(Path(directory, name).read_bytes(), 6))
+            path = Path(directory, name)
+            # Archive symlinks store the link text, not the contents of the target.
+            data = (
+                os.fsencode(os.readlink(path))
+                if path.is_symlink()
+                else path.read_bytes()
+            )
+            total += len(zlib.compress(data, 6))
     return total / 1e6
 
 
@@ -430,7 +586,15 @@ def _check(root: Path, max_size_mb: float) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the dedupe, the restore, or the check, from the command line."""
+    """Run the dedupe, the restore, or the check, from the command line.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as root:
+        ...     main([root, "--dry-run"])
+        replaced 0 page(s), removed 0 notebook copies, 0 stale loader(s)
+        0
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("root", type=Path)
     parser.add_argument("--dry-run", action="store_true")
@@ -455,9 +619,10 @@ def main(argv: list[str] | None = None) -> int:
             f"replaced {len(report.replaced)} page(s), removed "
             f"{sum(report.notebooks.values())} notebook copies"
         )
-    # A stale loader must not hold back the publish; the size check turns the run red.
+    for page in report.stale:
+        print(f"::error::{page} has a missing or changed loader source.")
     print(f"{summary}, {len(report.stale)} stale loader(s)")
-    return 0
+    return int(bool(report.stale))
 
 
 if __name__ == "__main__":
