@@ -177,7 +177,7 @@ plugins:
   - mkdocs-jupyter:
       kernel_name: python3
       execute: false
-      include_source: True
+      include_source: False
   - mkdocstrings:
       default_handler: python
       handlers:

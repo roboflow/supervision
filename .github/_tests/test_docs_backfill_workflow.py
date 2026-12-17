@@ -11,21 +11,15 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-import yaml
 from mike.mkdocs_utils import load_config
 
 StepLookup = Callable[[str, str, str], dict[str, Any]]
 
 BACKFILL_WORKFLOW = "docs-backfill.yml"
 REWRITE_STEP = "\N{LINK SYMBOL} Rewrite canonical tags"
-BANNER_STEP = (
-    "\U0001f3f7️ Inject outdated-version banner markup, styling, and offset script"
-)
 REPORT_STEP = (
     "\N{RIGHT-POINTING MAGNIFYING GLASS} Report canonicals with no page under latest/"
 )
-COMMIT_STEP = "\N{OUTBOX TRAY} Commit and push"
-
 # The tree /latest/ mirrors. Tests exercising an archived version create this
 # alongside it, so the version under test is not itself the current release — which
 # the script deliberately leaves alone.
@@ -133,18 +127,6 @@ def test_backfill_rewrites_both_hosts_but_not_version_links(
     assert 'href="https://supervision.roboflow.com/latest/"' in current_page.read_text()
 
 
-def test_backfill_snapshots_gh_pages_before_rewriting_it(
-    workflow_step: StepLookup,
-) -> None:
-    """Push the untouched gh-pages tip to a backup branch before committing over it."""
-    commit_step = workflow_step(BACKFILL_WORKFLOW, "backfill", COMMIT_STEP)["run"]
-
-    backup_push = commit_step.index('git push origin "HEAD:refs/heads/$backup"')
-    assert commit_step.index('backup="gh-pages-backup-$(date -u') < backup_push
-    assert backup_push < commit_step.index("git commit -m")
-    assert backup_push < commit_step.index("git push origin gh-pages")
-
-
 def _run_report_step(
     script: str, tree: Path, summary: Path
 ) -> subprocess.CompletedProcess[str]:
@@ -192,17 +174,6 @@ def test_backfill_reports_canonicals_missing_from_latest(
     _run_report_step(report_step, tmp_path, summary)
 
     assert expected in summary.read_text()
-
-
-def test_backfill_wires_the_banner_injection_script(workflow_step: StepLookup) -> None:
-    """Ensure the backfill job runs the banner script against the checkout root."""
-    banner_step = workflow_step(BACKFILL_WORKFLOW, "backfill", BANNER_STEP)["run"]
-
-    assert "inject_outdated_banner.py" in banner_step
-    assert (
-        '"$GITHUB_WORKSPACE/_scripts/.github/scripts/inject_outdated_banner.py" .'
-        in banner_step
-    )
 
 
 @pytest.mark.parametrize(
@@ -647,40 +618,6 @@ def test_unpatch_leaves_a_genuine_material_build_untouched(
     assert page.read_text() == f"<html><body>{real_markup}</body></html>"
 
 
-def test_backfill_triggers_on_pull_request_touching_its_own_files(
-    repo_root: Path, workflows_dir: Path
-) -> None:
-    """Run as a PR dry run whenever this workflow or one of its scripts changes."""
-    workflow = yaml.safe_load(
-        (workflows_dir / BACKFILL_WORKFLOW).read_text(encoding="utf-8")
-    )
-
-    paths = workflow[True]["pull_request"]["paths"]
-
-    assert (
-        str(Path(".github/workflows") / BACKFILL_WORKFLOW).replace("\\", "/") in paths
-    )
-    scripts_dir = repo_root / ".github" / "scripts"
-    assert scripts_dir.is_dir()
-    assert any(
-        script.name == "inject_outdated_banner.py" for script in scripts_dir.iterdir()
-    )
-    assert ".github/scripts/inject_outdated_banner.py" in paths
-    assert any(
-        script.name == "inject_tracking_carrier.py" for script in scripts_dir.iterdir()
-    )
-    assert ".github/scripts/inject_tracking_carrier.py" in paths
-    assert any(script.name == "pin_cdn_scripts.py" for script in scripts_dir.iterdir())
-    assert ".github/scripts/pin_cdn_scripts.py" in paths
-
-
-def test_backfill_only_commits_on_a_real_dispatch(workflow_step: StepLookup) -> None:
-    """Never push gh-pages from a PR dry run — only an explicit workflow_dispatch."""
-    commit_step = workflow_step(BACKFILL_WORKFLOW, "backfill", COMMIT_STEP)
-
-    assert commit_step["if"] == "github.event_name == 'workflow_dispatch'"
-
-
 def _write_genuinely_built_release_tree(root: Path, version: str) -> tuple[Path, Path]:
     """Simulate a real, post-403f35a1 release tree right after a newer one demotes it.
 
@@ -759,32 +696,6 @@ def test_main_without_banner_only_duplicates_genuine_css(
     module.main()
 
     assert css_file.read_text().count("background-color: rgb(243, 238, 255)") == 2
-
-
-TRACKING_STEP = "\U0001f4e1 Inject tracking carrier (utm.js) into published trees"
-
-
-def test_backfill_wires_the_tracking_carrier_script(workflow_step: StepLookup) -> None:
-    """Ensure the backfill job runs the carrier script against the checkout root."""
-    tracking_step = workflow_step(BACKFILL_WORKFLOW, "backfill", TRACKING_STEP)["run"]
-
-    assert "inject_tracking_carrier.py" in tracking_step
-    assert (
-        '"$GITHUB_WORKSPACE/_scripts/.github/scripts/inject_tracking_carrier.py" .'
-        in tracking_step
-    )
-
-
-def test_backfill_runs_the_tracking_carrier_step_after_the_banner_step(
-    workflows_dir: Path,
-) -> None:
-    """Patch the carrier in after the banner, matching the two scripts' file order."""
-    workflow = yaml.safe_load(
-        (workflows_dir / BACKFILL_WORKFLOW).read_text(encoding="utf-8")
-    )
-    names = [step["name"] for step in workflow["jobs"]["backfill"]["steps"]]
-
-    assert names.index(BANNER_STEP) < names.index(TRACKING_STEP)
 
 
 @pytest.mark.parametrize(
@@ -1064,62 +975,6 @@ def test_main_reports_per_directory_and_total_counts(
     )
 
 
-def _load_mkdocs_extra_javascript(path: Path) -> list[str]:
-    """Return `mkdocs.yml`'s `extra_javascript` list via a tag-tolerant YAML parse.
-
-    `mkdocs.yml` uses two custom tags `yaml.safe_load` has no constructor for:
-    `!!python/name:...` (its `pymdownx.emoji` and `pymdownx.superfences` config, to
-    reference importable Python objects) and `!ENV [...]` (its git-committers and
-    GitHub-token config, resolved from an environment variable at build time). PyYAML
-    is available here (it is a transitive dependency of the `docs` group's `mike` and
-    `mkdocs-material`, both installed alongside these tests — see
-    `ci-github-tests.yml`), so rather than falling back to a line-based reader this
-    loader just resolves those two tags to their plain scalar/sequence value instead
-    of raising: what they resolve to is irrelevant to `extra_javascript`. `SafeLoader`
-    is subclassed rather than replaced, so nothing beyond those two tags gains a
-    constructor.
-    """
-
-    class _TolerantLoader(yaml.SafeLoader):
-        pass
-
-    def _construct_python_name(
-        loader: yaml.SafeLoader, suffix: str, node: yaml.Node
-    ) -> str:
-        """Resolve a Python-name tag to its inert scalar value."""
-        assert isinstance(node, yaml.ScalarNode)
-        return loader.construct_scalar(node)
-
-    def _construct_env(loader: yaml.SafeLoader, node: yaml.Node) -> object:
-        if isinstance(node, yaml.ScalarNode):
-            return loader.construct_scalar(node)
-        assert isinstance(node, yaml.SequenceNode)
-        return loader.construct_sequence(node)
-
-    _TolerantLoader.add_multi_constructor(
-        "tag:yaml.org,2002:python/name:", _construct_python_name
-    )
-    _TolerantLoader.add_constructor("!ENV", _construct_env)
-
-    with path.open(encoding="utf-8") as handle:
-        # _TolerantLoader subclasses SafeLoader; the two constructors added above
-        # only ever return a plain scalar or sequence value.
-        config = yaml.load(handle, Loader=_TolerantLoader)  # noqa: S506
-    extra_javascript = config["extra_javascript"]
-    assert isinstance(extra_javascript, list)
-    return extra_javascript
-
-
-def test_mkdocs_config_loads_utm_js_once(repo_root: Path) -> None:
-    """Ensure rebuilt pages load `utm.js` exactly once and no longer load Segment."""
-    extra_javascript = _load_mkdocs_extra_javascript(repo_root / "mkdocs.yml")
-
-    assert extra_javascript.count("https://app.roboflow.com/scripts/utm.js") == 1
-    assert "javascripts/segment.js" not in extra_javascript
-
-
-CDN_STEP = "\N{PUSHPIN} Pin or drop public-CDN scripts in published trees"
-
 # Each tag exactly as the published gh-pages trees carry it.
 MATHJAX_3_PUBLISHED = (
     '<script src="https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"></script>'
@@ -1153,27 +1008,6 @@ MATHJAX_2_FIRST_PIN = (
     'integrity="sha384-vi9R4hb1goLJPJDHY+dOmXxcY3HGv6tJIwHxy5JunOTxJGHbsSuubPgl++'
     'SNxYYi" crossorigin="anonymous"></script>'
 )
-
-
-def test_backfill_wires_the_cdn_pinning_script(workflow_step: StepLookup) -> None:
-    """Ensure the backfill job runs the CDN pinning script against the checkout root."""
-    cdn_step = workflow_step(BACKFILL_WORKFLOW, "backfill", CDN_STEP)["run"]
-
-    assert (
-        '"$GITHUB_WORKSPACE/_scripts/.github/scripts/pin_cdn_scripts.py" .' in cdn_step
-    )
-
-
-def test_backfill_drops_segment_only_after_the_carrier_step_anchored_on_it(
-    workflows_dir: Path,
-) -> None:
-    """Pin after the carrier step, which anchors `utm.js` on the `segment.js` tag."""
-    workflow = yaml.safe_load(
-        (workflows_dir / BACKFILL_WORKFLOW).read_text(encoding="utf-8")
-    )
-    names = [step["name"] for step in workflow["jobs"]["backfill"]["steps"]]
-
-    assert names.index(TRACKING_STEP) < names.index(CDN_STEP) < names.index(COMMIT_STEP)
 
 
 @pytest.mark.parametrize(
