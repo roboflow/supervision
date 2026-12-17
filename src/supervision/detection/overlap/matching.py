@@ -7,8 +7,8 @@ Purpose:
     objects.
 Scope:
     Matches two in-memory :class:`~supervision.detection.core.Detections`
-    instances using bounding-box IoU and,
-    unless requested otherwise, equal class identifiers. Class-aware matching
+    instances using axis-aligned box IoU by default, with optional mask or
+    oriented box IoU when both inputs carry that geometry. Class-aware matching
     requires both collections to provide class IDs. It does not rank by
     confidence, mutate inputs, calculate metrics, or perform model inference.
 Usage:
@@ -33,6 +33,7 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.detection.core import Detections
+from supervision.detection.overlap._dispatch import detection_iou
 from supervision.detection.overlap.iou import (
     _is_mergeable_overlap,
     _validate_iou_threshold,
@@ -41,7 +42,7 @@ from supervision.detection.overlap.iou import (
 
 
 def _greedy_match(
-    iou: npt.NDArray[np.float32],
+    iou: npt.NDArray[np.floating],
     matched_indices: tuple[npt.NDArray[np.intp], ...],
 ) -> Iterator[tuple[int, int]]:
     """Yield (target_idx, pred_idx) pairs in greedy highest-IoU-first one-to-one order.
@@ -170,6 +171,8 @@ def match_detections(
     detections_b: Detections,
     iou_threshold: float = 0.5,
     class_agnostic: bool = False,
+    *,
+    use_shared_geometry: bool = False,
 ) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64], npt.NDArray[np.int64]]:
     """Match detections from two sources into one-to-one pairs.
 
@@ -186,9 +189,8 @@ def match_detections(
     predictions in confidence order, with the latter evaluating the top 1, 10
     and 100 predictions per image and class.
 
-    Pairs below ``iou_threshold`` are
-    never matched, nor are pairs that do not overlap (IoU of 0), so
-    any overlapping pair meets the IoU requirement at ``iou_threshold=0``.
+    A pair's computed IoU must be positive and at least ``iou_threshold``,
+    even when ``iou_threshold=0``.
     By default a pair also requires equal ``class_id``
     values. ``confidence`` is ignored. Input order only breaks exact IoU ties.
 
@@ -199,11 +201,21 @@ def match_detections(
             Defaults to 0.5.
         class_agnostic (bool, optional): When True, matching ignores
             ``class_id`` and uses IoU only. Defaults to False.
+        use_shared_geometry (bool, optional): Defaults to False for axis-aligned
+            boxes (``xyxy``). If True, use the first geometry both inputs have
+            in this order: masks, oriented boxes, then ``xyxy``. Masks must
+            share the same height and width. Store oriented corners in
+            ``data[ORIENTED_BOX_COORDINATES]`` as NumPy arrays of shape
+            ``(N, 4, 2)`` or ``(N, 8)``. See
+            :func:`~supervision.detection.overlap.iou.oriented_box_iou_batch`
+            for coordinate and precision requirements.
 
     Raises:
-        ValueError: In either of the following cases.
+        ValueError: In any of the following cases.
             - `iou_threshold` is outside `[0, 1]`.
             - Class-aware matching is requested without class IDs on both inputs.
+            - The masks being compared have different spatial dimensions.
+            - The oriented box arrays being compared have invalid shapes.
 
     Returns:
         tuple[np.ndarray, np.ndarray, np.ndarray]: A tuple of
@@ -250,7 +262,10 @@ def match_detections(
         unmatched_b = np.arange(len(detections_b), dtype=np.int64)
         return matched_pairs, unmatched_a, unmatched_b
 
-    iou = box_iou_batch(detections_a.xyxy, detections_b.xyxy)
+    if use_shared_geometry:
+        iou = detection_iou(detections_a, detections_b)
+    else:
+        iou = box_iou_batch(detections_a.xyxy, detections_b.xyxy)
     candidates = _is_mergeable_overlap(iou, iou_threshold)
     if not class_agnostic:
         class_ids_a = detections_a.class_id
