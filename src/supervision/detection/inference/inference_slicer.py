@@ -629,6 +629,62 @@ class InferenceSlicer:
             ValueError: If suppression or merging runs on non-empty detections
                 with an ``iou_threshold`` outside ``[0, 1]``.
         """
+        _, detections_list = self._run_slices(image)
+        return self._merge_and_filter(detections_list, image)
+
+    def predict_slices(
+        self, image: ImageType | WindowedRasterDataset
+    ) -> list[tuple[npt.NDArray[Any], Detections]]:
+        """Run tiled inference and return per-slice detections before merging.
+
+        Shares the same slicing, batching, threading, OBB fallback, compact mask,
+        and windowed-raster handling as
+        :meth:`~supervision.detection.inference.inference_slicer.InferenceSlicer.__call__`,
+        without merging slices or applying overlap filtering. Returned pairs appear in
+        deterministic source slice order regardless of thread completion order.
+
+        Args:
+            image: The full image or open ``rasterio``-style dataset to slice and
+                run inference on.
+
+        Returns:
+            One ``(slice_xyxy, detections)`` pair per slice in source order,
+            where ``slice_xyxy`` is an integer array of shape ``(4,)``
+            ``[x_min, y_min, x_max, y_max]`` in full-image coordinates and
+            ``detections`` holds that slice's
+            :class:`~supervision.detection.core.Detections` translated into the
+            full-image coordinate frame.
+
+        Raises:
+            ValueError: If ``image`` is a rasterio-style dataset whose CRS is
+                geographic (non-projected).
+
+        Example:
+            ```pycon
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> def callback(tile: np.ndarray) -> sv.Detections:
+            ...     return sv.Detections(xyxy=np.array([[2, 2, 10, 10]]))
+            >>> slicer = sv.InferenceSlicer(
+            ...     callback=callback, slice_wh=32, overlap_wh=0
+            ... )
+            >>> image = np.zeros((32, 64, 3), dtype=np.uint8)
+            >>> slices = slicer.predict_slices(image)
+            >>> [(box.tolist(), det.xyxy.tolist()) for box, det in slices]
+            [([0, 0, 32, 32], [[2, 2, 10, 10]]), ([32, 0, 64, 32], [[34, 2, 42, 10]])]
+
+            ```
+        """
+        offsets, detections_list = self._run_slices(image)
+        return [
+            (offset.copy(), det)
+            for offset, det in zip(offsets, detections_list, strict=True)
+        ]
+
+    def _run_slices(
+        self, image: ImageType | WindowedRasterDataset
+    ) -> tuple[npt.NDArray[Any], list[Detections]]:
+        """Execute callbacks across all slices and translate to full-image coords."""
         if isinstance(image, Image.Image):
             warn_deprecated(
                 "Receiving Pillow tiles in an InferenceSlicer callback is deprecated "
@@ -666,14 +722,14 @@ class InferenceSlicer:
                     )
             else:
                 with ThreadPoolExecutor(max_workers=self.thread_workers) as executor:
-                    # `Executor.map` yields in submission order, so batches merge in
+                    # `Executor.map` yields in submission order, so batches stay in
                     # source order no matter which thread finishes first.
                     for batch_detections in executor.map(
                         partial(self._run_callback_batch, image), remaining_batches
                     ):
                         detections_list.extend(batch_detections)
 
-            return self._merge_and_filter(detections_list, image)
+            return offsets, detections_list
 
         first_offset = offsets[0]
         first_detections = self._run_callback(image, first_offset)
@@ -706,13 +762,13 @@ class InferenceSlicer:
                 detections_list.append(self._run_callback(image, offset))
         else:
             with ThreadPoolExecutor(max_workers=self.thread_workers) as executor:
-                # `Executor.map` yields in submission order, so slices merge in
+                # `Executor.map` yields in submission order, so slices stay in
                 # source order no matter which thread finishes first.
                 detections_list.extend(
                     executor.map(partial(self._run_callback, image), remaining_offsets)
                 )
 
-        return self._merge_and_filter(detections_list, image)
+        return offsets, detections_list
 
     def _merge_and_filter(
         self,
