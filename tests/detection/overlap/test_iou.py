@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
+from pycocotools import mask as mask_utils
 
 from supervision.detection.overlap import iou, nms
 from supervision.detection.overlap._fusion import (
@@ -1323,28 +1324,21 @@ class TestMaskIouBatch:
         assert result.shape == (3, 500)
 
 
-def _reference_jaccard_loop(
+def _pycocotools_box_iou(
     boxes_true: list[list[float]],
     boxes_detection: list[list[float]],
     is_crowd: list[bool],
 ) -> np.ndarray:
-    """Independent per-pair COCO Jaccard reference, shape (len(dt), len(gt))."""
-    eps = np.spacing(1)
-    out = np.zeros((len(boxes_detection), len(boxes_true)), dtype=np.float64)
-    for gt_idx, (gx, gy, gw, gh) in enumerate(boxes_true):
-        for dt_idx, (dx, dy, dw, dh) in enumerate(boxes_detection):
-            inter_w = max(min(dx + dw, gx + gw) - max(dx, gx), 0.0)
-            inter_h = max(min(dy + dh, gy + gh) - max(dy, gy), 0.0)
-            area_inter = inter_w * inter_h
-            area_det = max(dw, 0.0) * max(dh, 0.0)
-            area_gt = max(gw, 0.0) * max(gh, 0.0)
-            if is_crowd[gt_idx]:
-                out[dt_idx, gt_idx] = area_inter / (area_det + eps)
-            else:
-                out[dt_idx, gt_idx] = area_inter / (
-                    area_det + area_gt - area_inter + eps
-                )
-    return out
+    """COCO box IoU from pycocotools, clipped to [0, 1], shape (len(dt), len(gt))."""
+    overlaps = np.asarray(
+        mask_utils.iou(
+            np.asarray(boxes_detection, dtype=np.float64),
+            np.asarray(boxes_true, dtype=np.float64),
+            np.asarray(is_crowd, dtype=np.uint8),
+        )
+    )
+    np.clip(overlaps, 0.0, 1.0, out=overlaps)
+    return overlaps
 
 
 #: Nested mask areas above 2**23 whose float32 sum rounds but whose union does not.
@@ -1444,7 +1438,10 @@ def test_overlap_batch_accepts_metric_name(
 class TestBoxIouBatchWithJaccard:
     """Verify the vectorized COCO-style Jaccard IoU batch."""
 
-    # ~1080 pairs: (1x1) + (3x5=15) + (20x50=1000) + (8x8=64) + (3x4=12)
+    # ~1080 pairs per scale: (1x1) + (3x5=15) + (20x50=1000) + (8x8=64) + (3x4=12)
+    @pytest.mark.parametrize(
+        "scale", [pytest.param(1, id="pixels"), pytest.param(0.01, id="normalized")]
+    )
     @pytest.mark.parametrize(
         ("n_gt", "n_dt", "seed"),
         [
@@ -1455,8 +1452,10 @@ class TestBoxIouBatchWithJaccard:
             pytest.param(3, 4, 5, id="all-crowd-multi-gt"),
         ],
     )
-    def test_matches_per_pair_reference(self, n_gt: int, n_dt: int, seed: int) -> None:
-        """Vectorized output equals an independent per-pair Jaccard loop."""
+    def test_matches_pycocotools(
+        self, n_gt: int, n_dt: int, seed: int, scale: float
+    ) -> None:
+        """Vectorized output equals pycocotools' clipped box IoU bit for bit."""
         rng = np.random.default_rng(seed)
 
         def _boxes(n: int) -> list[list[float]]:
@@ -1464,17 +1463,17 @@ class TestBoxIouBatchWithJaccard:
             wh = rng.uniform(0, 40, (n, 2))
             if seed == 4 and n:  # inject zero/negative-width degenerate boxes
                 wh[rng.integers(0, n), 0] = rng.choice([0.0, -5.0])
-            boxes: list[list[float]] = np.hstack([xy, wh]).tolist()
+            boxes: list[list[float]] = (np.hstack([xy, wh]) * scale).tolist()
             return boxes
 
         boxes_true, boxes_detection = _boxes(n_gt), _boxes(n_dt)
         is_crowd = (rng.random(n_gt) < 0.3).tolist()
 
         result = box_iou_batch_with_jaccard(boxes_true, boxes_detection, is_crowd)
-        expected = _reference_jaccard_loop(boxes_true, boxes_detection, is_crowd)
+        expected = _pycocotools_box_iou(boxes_true, boxes_detection, is_crowd)
 
         assert result.shape == (n_dt, n_gt)
-        np.testing.assert_allclose(result, expected, atol=1e-12)
+        np.testing.assert_array_equal(result, expected)
 
     def test_crowd_uses_detection_area_as_union(self) -> None:
         """A crowd gt enclosing the detection scores 1.0 (union == detection area)."""
@@ -1517,7 +1516,7 @@ class TestBoxIouBatchWithJaccard:
         assert result[0, 0] == pytest.approx(expected_iou)
 
     def test_all_crowd_multi_gt_matches_reference(self) -> None:
-        """All-crowd 3-GT x 4-det batch matches per-pair reference loop."""
+        """All-crowd 3-GT x 4-det batch matches pycocotools' clipped IoU bit for bit."""
         rng = np.random.default_rng(5)
         n_gt, n_dt = 3, 4
 
@@ -1532,10 +1531,62 @@ class TestBoxIouBatchWithJaccard:
         is_crowd = [True] * n_gt
 
         result = box_iou_batch_with_jaccard(boxes_true, boxes_detection, is_crowd)
-        expected = _reference_jaccard_loop(boxes_true, boxes_detection, is_crowd)
+        expected = _pycocotools_box_iou(boxes_true, boxes_detection, is_crowd)
 
         assert result.shape == (n_dt, n_gt)
-        np.testing.assert_allclose(result, expected, atol=1e-12)
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize("is_crowd", [True, False])
+    @pytest.mark.parametrize(
+        "box",
+        [
+            pytest.param([5.0, 5.0, 0.0, 0.0], id="away-from-origin"),
+            pytest.param([0.0, 0.0, 0.0, 0.0], id="at-origin"),
+        ],
+    )
+    def test_zero_area_boxes_have_zero_overlap(
+        self, box: list[float], is_crowd: bool
+    ) -> None:
+        """Zero-area boxes overlap by 0.0 with no floating-point error raised."""
+        with np.errstate(all="raise"):
+            result = box_iou_batch_with_jaccard([box], [box], [is_crowd])
+
+        np.testing.assert_array_equal(result, [[0.0]])
+
+    @pytest.mark.parametrize("is_crowd", [True, False])
+    @pytest.mark.parametrize(
+        "box",
+        [
+            pytest.param([np.nan, 0.0, 10.0, 10.0], id="nan-position"),
+            pytest.param([np.nan, 0.0, 0.0, 0.0], id="nan-position-zero-area"),
+        ],
+    )
+    def test_nan_coordinate_gives_nan(self, box: list[float], is_crowd: bool) -> None:
+        """A NaN detection coordinate propagates to its IoU, as documented."""
+        boxes_true = [[0.0, 0.0, 10.0, 10.0]]
+
+        result = box_iou_batch_with_jaccard(boxes_true, [box], [is_crowd])
+
+        np.testing.assert_array_equal(result, [[np.nan]])
+
+    @pytest.mark.parametrize("is_crowd", [True, False])
+    @pytest.mark.parametrize(
+        "box",
+        [
+            pytest.param([2.0**53, 2.0**53, 1.25, 1.25], id="negative-union"),
+            pytest.param([2.0**52 + 1, 0.0, 0.5, 1.0], id="zero-union"),
+            pytest.param([2.0**53, 2.0**53, 2.5, 2.5], id="far-edge-rounds-down"),
+            pytest.param([-(2.0**53), -(2.0**53), 1.25, 1.25], id="negative-origin"),
+        ],
+    )
+    def test_box_far_from_origin_matches_itself(
+        self, box: list[float], is_crowd: bool
+    ) -> None:
+        """A box whose far edge rounds by up to its size still matches itself."""
+        with np.errstate(all="raise"):
+            result = box_iou_batch_with_jaccard([box], [box], [is_crowd])
+
+        np.testing.assert_array_equal(result, [[1.0]])
 
     @pytest.mark.parametrize(
         ("n_gt", "n_dt"),
