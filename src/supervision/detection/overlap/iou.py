@@ -580,6 +580,36 @@ def _box_overlap_float64(
     return out
 
 
+_SQRT_FLOAT64_EPS = float(np.sqrt(np.finfo(np.float64).eps))
+
+
+def _coco_box_side(
+    start: npt.NDArray[np.float64],
+    side: npt.NDArray[np.float64],
+    end: npt.NDArray[np.float64],
+) -> npt.NDArray[np.float64]:
+    """Return a COCO box side for its area: `side`, or `end - start` far out.
+
+    pycocotools takes the area as `w * h` and the intersection from the far edge
+    `end = start + side`. Far from the origin float64 spaces numbers widely, 2 apart
+    at `2**53`, so rounding can move `end` by up to the whole side, and `w * h` no
+    longer agrees with the intersection: a box could score 0 against itself. Where
+    `end` lies more than `2**26` (`1 / sqrt(eps)`) sides from the origin, use
+    `end - start`, which rounds as the intersection does, as `0.34.0` did.
+
+    Args:
+        start: ``(N,)`` array of near edges, `x` or `y`.
+        side: ``(N,)`` array of sides, `w` or `h`.
+        end: ``(N,)`` array of far edges, `start + side` in float64.
+
+    Returns:
+        ``(N,)`` array of sides for the area, at least 0.
+    """
+    # A product, unlike `np.spacing(0)`, cannot underflow when `end` is 0.
+    coarse = np.abs(end) * _SQRT_FLOAT64_EPS > np.abs(side)
+    return np.maximum(np.where(coarse, end - start, side), 0.0)
+
+
 def box_iou_batch_with_jaccard(
     boxes_true: Sequence[Sequence[float]],
     boxes_detection: Sequence[Sequence[float]],
@@ -650,8 +680,8 @@ def box_iou_batch_with_jaccard(
 
     # Boxes are [x, y, w, h]. Use pycocotools' `bbIou` arithmetic, so an IoU that
     # lands exactly on a COCO threshold matches as it does there: the
-    # intersection from the far corners `x + w`, each area from `w * h`, and no
-    # epsilon in the union.
+    # intersection from the far corners `x + w`, each area from `w * h` (see
+    # `_coco_box_side` for boxes far from the origin), and no epsilon in the union.
     gt_x2, gt_y2 = gt[:, 0] + gt[:, 2], gt[:, 1] + gt[:, 3]
     dt_x2, dt_y2 = dt[:, 0] + dt[:, 2], dt[:, 1] + dt[:, 3]
 
@@ -664,8 +694,12 @@ def box_iou_batch_with_jaccard(
         inter_y2 - inter_y1, 0.0
     )
 
-    area_det = np.maximum(dt[:, 2], 0.0) * np.maximum(dt[:, 3], 0.0)
-    area_gt = np.maximum(gt[:, 2], 0.0) * np.maximum(gt[:, 3], 0.0)
+    det_w = _coco_box_side(start=dt[:, 0], side=dt[:, 2], end=dt_x2)
+    det_h = _coco_box_side(start=dt[:, 1], side=dt[:, 3], end=dt_y2)
+    gt_w = _coco_box_side(start=gt[:, 0], side=gt[:, 2], end=gt_x2)
+    gt_h = _coco_box_side(start=gt[:, 1], side=gt[:, 3], end=gt_y2)
+    area_det = det_w * det_h
+    area_gt = gt_w * gt_h
 
     # For a crowd ground truth a detection may match any subregion, so its union
     # collapses to the detection area; otherwise use the standard box union.

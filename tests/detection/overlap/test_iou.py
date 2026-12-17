@@ -1537,12 +1537,19 @@ class TestBoxIouBatchWithJaccard:
         np.testing.assert_array_equal(result, expected)
 
     @pytest.mark.parametrize("is_crowd", [True, False])
-    def test_zero_area_boxes_have_zero_overlap(self, is_crowd: bool) -> None:
-        """Zero-area boxes overlap by 0.0 without dividing by a zero union."""
-        boxes = [[5.0, 5.0, 0.0, 0.0]]
-
-        with np.errstate(divide="raise", invalid="raise"):
-            result = box_iou_batch_with_jaccard(boxes, boxes, [is_crowd])
+    @pytest.mark.parametrize(
+        "box",
+        [
+            pytest.param([5.0, 5.0, 0.0, 0.0], id="away-from-origin"),
+            pytest.param([0.0, 0.0, 0.0, 0.0], id="at-origin"),
+        ],
+    )
+    def test_zero_area_boxes_have_zero_overlap(
+        self, box: list[float], is_crowd: bool
+    ) -> None:
+        """Zero-area boxes overlap by 0.0 with no floating-point error raised."""
+        with np.errstate(all="raise"):
+            result = box_iou_batch_with_jaccard([box], [box], [is_crowd])
 
         np.testing.assert_array_equal(result, [[0.0]])
 
@@ -1561,6 +1568,25 @@ class TestBoxIouBatchWithJaccard:
         result = box_iou_batch_with_jaccard(boxes_true, [box], [is_crowd])
 
         np.testing.assert_array_equal(result, [[np.nan]])
+
+    @pytest.mark.parametrize("is_crowd", [True, False])
+    @pytest.mark.parametrize(
+        "box",
+        [
+            pytest.param([2.0**53, 2.0**53, 1.25, 1.25], id="negative-union"),
+            pytest.param([2.0**52 + 1, 0.0, 0.5, 1.0], id="zero-union"),
+            pytest.param([2.0**53, 2.0**53, 2.5, 2.5], id="far-edge-rounds-down"),
+            pytest.param([-(2.0**53), -(2.0**53), 1.25, 1.25], id="negative-origin"),
+        ],
+    )
+    def test_box_far_from_origin_matches_itself(
+        self, box: list[float], is_crowd: bool
+    ) -> None:
+        """A box whose far edge rounds by up to its size still matches itself."""
+        with np.errstate(all="raise"):
+            result = box_iou_batch_with_jaccard([box], [box], [is_crowd])
+
+        np.testing.assert_array_equal(result, [[1.0]])
 
     @pytest.mark.parametrize(
         ("n_gt", "n_dt"),
