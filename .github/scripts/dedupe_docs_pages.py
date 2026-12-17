@@ -22,7 +22,8 @@ Usage:
     ``--dry-run`` to report without writing, ``--report PATH`` to append the
     replaced-with table, ``--restore VERSION`` (or ``all``) to turn the loaders of
     that source back into real pages, or ``--check-size-mb N`` to only verify: it
-    fails when the compressed site exceeds ``N`` or a loader's source has changed.
+    fails when the compressed site exceeds ``N`` or a loader's source has changed. It
+    only warns when the uncompressed site is over the documented Pages limit.
     Safe to re-run.
 Outputs:
     Loader HTML, restored notebook pages, and a summary of changes.
@@ -42,6 +43,7 @@ import re
 import sys
 import zlib
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from html import escape
 from html.parser import HTMLParser
@@ -73,6 +75,8 @@ _LOADER_SHELL_RE = re.compile(
     r'<script id="sv-docs-shell" type="application/json">(.*?)</script>', re.DOTALL
 )
 _EMBED_ATTRIBUTES = ("src", "srcset", "poster", "data")
+#: Documented GitHub Pages limit for the uncompressed site.
+_PAGES_LIMIT_MB = 1000
 
 _LOADER = Template(
     """<!DOCTYPE html>
@@ -555,21 +559,13 @@ def _loops_back(root: Path, directory: Path, name: str) -> bool:
     )
 
 
-def compressed_size_mb(root: Path) -> float:
-    """Estimate the Pages upload size in MB by compressing every published file.
+def _published_files(root: Path) -> Iterator[Path]:
+    """Yield every file path the Pages uploader archives.
 
-    The Pages uploader dereferences links, so linked content counts once for each
-    path that reaches it.
-
-    Examples:
-        >>> from tempfile import TemporaryDirectory
-        >>> with TemporaryDirectory() as root:
-        ...     compressed_size_mb(Path(root))
-        0.0
+    The uploader dereferences links, so linked content appears once for each path that
+    reaches it.
     """
     root = root.resolve()
-    sizes: dict[Path, int] = {}
-    total = 0
     for current, subdirectories, names in os.walk(root, followlinks=True):
         directory = Path(current)
         subdirectories[:] = [
@@ -579,12 +575,26 @@ def compressed_size_mb(root: Path) -> float:
         ]
         for name in names:
             path = directory / name
-            if not path.is_file():
-                continue
-            target = path.resolve()
-            if target not in sizes:
-                sizes[target] = len(zlib.compress(path.read_bytes(), 6))
-            total += sizes[target]
+            if path.is_file():
+                yield path
+
+
+def compressed_size_mb(root: Path) -> float:
+    """Estimate the Pages upload size in MB by compressing every published file.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as root:
+        ...     compressed_size_mb(Path(root))
+        0.0
+    """
+    sizes: dict[Path, int] = {}
+    total = 0
+    for path in _published_files(root):
+        target = path.resolve()
+        if target not in sizes:
+            sizes[target] = len(zlib.compress(path.read_bytes(), 6))
+        total += sizes[target]
     return total / 1e6
 
 
@@ -598,6 +608,13 @@ def _check(root: Path, max_size_mb: float) -> int:
         )
     size = compressed_size_mb(root)
     print(f"compressed site size {size:.0f} MB, budget {max_size_mb:.0f} MB")
+    unpacked = sum(path.stat().st_size for path in _published_files(root)) / 1e6
+    # A warning only: dropping duplicate notebook pages cannot reach this limit.
+    if unpacked > _PAGES_LIMIT_MB:
+        print(
+            f"::warning::site is {unpacked:.0f} MB uncompressed, over the documented "
+            f"GitHub Pages limit of {_PAGES_LIMIT_MB} MB"
+        )
     return 1 if stale or size > max_size_mb else 0
 
 

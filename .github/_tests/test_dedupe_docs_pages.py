@@ -573,3 +573,28 @@ def test_check_fails_over_budget_or_on_a_stale_loader(
     result = dedupe.main([str(tmp_path), "--check-size-mb", budget])
 
     assert result == status
+
+
+@pytest.mark.parametrize(
+    ("size", "warns"),
+    [
+        pytest.param(1_000, False, id="under-limit"),
+        pytest.param(2_000_000, True, id="over-limit"),
+    ],
+)
+def test_check_warns_when_unpacked_site_exceeds_pages_limit(
+    dedupe: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    size: int,
+    warns: bool,
+) -> None:
+    """A site that compresses well can pass the budget and still be over the limit."""
+    _write_page(tmp_path, "1.0.0", "a" * size)
+    monkeypatch.setattr(dedupe, "_PAGES_LIMIT_MB", 1)
+
+    status = dedupe.main([str(tmp_path), "--check-size-mb", "1"])
+
+    assert status == 0
+    assert ("::warning::site is 2 MB uncompressed" in capsys.readouterr().out) is warns
