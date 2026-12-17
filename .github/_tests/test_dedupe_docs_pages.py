@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -37,10 +40,16 @@ def dedupe(load_script: Callable[[str], ModuleType]) -> ModuleType:
 
 
 def _write_page(
-    root: Path, version: str, body: str, *, head: str = "", section: str = "notebooks"
+    root: Path,
+    version: str,
+    body: str,
+    *,
+    head: str = "",
+    section: str = "notebooks",
+    name: str = "demo",
 ) -> Path:
     """Write one page under `section` for `version` and return its path."""
-    page = root / version / section / "demo" / "index.html"
+    page = root / version / section / name / "index.html"
     page.parent.mkdir(parents=True, exist_ok=True)
     page.write_text(f"<head>{head}</head><article>{body}</article>", encoding="utf-8")
     return page
@@ -62,6 +71,32 @@ def _loads_from(page: Path) -> str | None:
     """Return the version a loader points at, or None for a real page."""
     marker = re.search(r"source=(\S+)", page.read_text(encoding="utf-8"))
     return marker.group(1) if marker else None
+
+
+_BANNER = '<aside class="md-banner md-banner--warning">old</aside>'
+_BANNER_PLACES = [
+    pytest.param(f"a{_BANNER}b", "", id="notebook-output"),
+    pytest.param("a", _BANNER, id="release-shell"),
+]
+#: Runs the loader script with the page it would fetch and prints what it writes.
+_LOADER_HARNESS = r"""
+const fs = require("node:fs");
+const vm = require("node:vm");
+const [loaderPath, sourcePath] = process.argv.slice(1);
+const loader = fs.readFileSync(loaderPath, "utf8");
+const source = fs.readFileSync(sourcePath, "utf8");
+const shell = loader.split('type="application/json">')[1].split("</script>")[0];
+const script = loader.split("<script>")[1].split("</script>")[0];
+let written = "";
+const document = {
+  open() {}, close() {}, write(html) { written += html; },
+  getElementById: () => ({ textContent: shell }),
+};
+const window = { location: { href: "https://example.org/p/", hash: "" } };
+const fetch = async () => ({ ok: true, text: async () => source });
+vm.runInNewContext(script, { window, document, fetch, URL });
+setImmediate(() => process.stdout.write(written));
+"""
 
 
 class TestDedupe:
@@ -300,13 +335,23 @@ class TestDedupe:
 
         assert _sources(report) == {"1.2.0": "1.0.0"}
 
+    @pytest.mark.parametrize(
+        "between",
+        [
+            pytest.param([], id="adjacent"),
+            pytest.param(["1.1.0"], id="after-differing-release"),
+        ],
+    )
     def test_older_release_that_replaces_a_source_takes_over_its_loaders(
-        self, dedupe: ModuleType, tmp_path: Path
+        self, dedupe: ModuleType, tmp_path: Path, between: list[str]
     ) -> None:
         """No loader may point at a page that became a loader itself."""
         source = _write_page(tmp_path, "1.0.0", "a")
-        dependent = _write_page(tmp_path, "1.1.0", "a")
+        dependent = _write_page(tmp_path, "1.2.0", "a")
         dedupe.dedupe(tmp_path)
+        for version in between:
+            _write_page(tmp_path, version, "b")
+            dedupe.dedupe(tmp_path)
         _write_page(tmp_path, "0.9.0", "a")
 
         report = dedupe.dedupe(tmp_path)
@@ -333,6 +378,21 @@ class TestDedupe:
         report = dedupe.dedupe(tmp_path)
 
         assert report.stale == ["1.1.0/notebooks/demo/index.html"]
+
+    def test_page_embedding_a_notebook_page_leaves_no_stale_loader(
+        self, dedupe: ModuleType, tmp_path: Path
+    ) -> None:
+        """Replacing an embedded notebook must not invalidate the embedding page."""
+        _write_page(tmp_path, "1.0.0", "inner")
+        for version in ("1.1.0", "1.2.0"):
+            _write_page(tmp_path, version, "inner")
+            frame = '<iframe src="../demo/"></iframe>'
+            _write_page(tmp_path, version, frame, name="outer")
+        dedupe.dedupe(tmp_path)
+
+        report = dedupe.dedupe(tmp_path, dry_run=True)
+
+        assert report.stale == []
 
 
 class TestRestore:
@@ -387,18 +447,19 @@ class TestRestore:
 
         assert status == 1
 
-    def test_restored_newest_release_has_no_outdated_banner(
-        self, dedupe: ModuleType, tmp_path: Path
+    @pytest.mark.parametrize(("body", "head"), _BANNER_PLACES)
+    def test_restored_page_is_verbatim_requested_page(
+        self, dedupe: ModuleType, tmp_path: Path, body: str, head: str
     ) -> None:
-        """The source page calls itself outdated; the newest release must not."""
-        banner = '<aside class="md-banner md-banner--warning">old</aside>'
-        _write_page(tmp_path, "1.0.0", "a", head=banner)
-        newest = _write_page(tmp_path, "1.1.0", "a")
+        """Neither notebook output nor the release's own banner is stripped."""
+        _write_page(tmp_path, "1.0.0", body)
+        newest = _write_page(tmp_path, "1.1.0", body, head=head)
+        before = newest.read_text(encoding="utf-8")
         dedupe.dedupe(tmp_path)
 
         dedupe.restore(tmp_path, "all")
 
-        assert "md-banner" not in newest.read_text(encoding="utf-8")
+        assert newest.read_text(encoding="utf-8") == before
 
 
 class TestLoader:
@@ -444,25 +505,53 @@ class TestLoader:
             '<a href="../../../1.0.0/notebooks/demo/">' in loader
         )
 
-    @pytest.mark.parametrize(
-        ("demoted", "is_current"),
-        [
-            pytest.param(False, "true", id="newest"),
-            pytest.param(True, "false", id="archived"),
-        ],
-    )
-    def test_loader_marks_current_release(
-        self, dedupe: ModuleType, tmp_path: Path, demoted: bool, is_current: str
+    @pytest.mark.skipif(shutil.which("node") is None, reason="requires Node.js")
+    @pytest.mark.parametrize(("body", "head"), _BANNER_PLACES)
+    def test_loaded_page_is_verbatim_requested_page(
+        self, dedupe: ModuleType, tmp_path: Path, body: str, head: str
     ) -> None:
-        """The loader flag records whether a newer release exists."""
-        _write_page(tmp_path, "1.0.0", "a")
-        page = _write_page(tmp_path, "1.1.0", "a")
-        if demoted:
-            _write_page(tmp_path, "1.2.0", "b")
-
+        """The browser gets the requested release's HTML around the shared article."""
+        source = _write_page(tmp_path, "1.0.0", body)
+        page = _write_page(tmp_path, "1.1.0", body, head=head)
+        before = page.read_text(encoding="utf-8")
         dedupe.dedupe(tmp_path)
+        node = shutil.which("node")
+        assert node is not None
 
-        assert f"var isCurrent = {is_current};" in page.read_text(encoding="utf-8")
+        completed = subprocess.run(
+            [node, "--eval", _LOADER_HARNESS, "--", str(page), str(source)],
+            capture_output=True,
+            check=True,
+            encoding="utf-8",
+        )
+
+        assert completed.stdout == before
+
+
+@_requires_directory_symlinks
+@pytest.mark.parametrize(
+    ("alias", "target", "copies"),
+    [
+        pytest.param("latest", "1.0.0", 2, id="directory-alias"),
+        pytest.param("copy.bin", "1.0.0/asset.bin", 2, id="file-alias"),
+        pytest.param("1.0.0/back", "..", 1, id="link-to-parent"),
+    ],
+)
+def test_size_counts_every_copy_the_uploader_dereferences(
+    dedupe: ModuleType, tmp_path: Path, alias: str, target: str, copies: int
+) -> None:
+    """The Pages uploader archives what a link points at, once per link."""
+    release = tmp_path / "1.0.0"
+    release.mkdir()
+    content = bytes(range(256)) * 400
+    (release / "asset.bin").write_bytes(content)
+    single = len(zlib.compress(content, 6)) / 1e6
+    is_directory = (tmp_path / alias).parent.joinpath(target).is_dir()
+    (tmp_path / alias).symlink_to(target, target_is_directory=is_directory)
+
+    size = dedupe.compressed_size_mb(tmp_path)
+
+    assert size == pytest.approx(copies * single)
 
 
 @pytest.mark.parametrize(
