@@ -449,8 +449,9 @@ def save_labelme_annotations(
         key=lambda image_path: f"{Path(image_path).stem}.json",
         output_kind="LabelMe annotation",
     )
-    annotations_directory = Path(annotations_directory_path).resolve()
-    annotations_directory.mkdir(parents=True, exist_ok=True)
+    requested_annotations_directory = Path(annotations_directory_path)
+    requested_annotations_directory.mkdir(parents=True, exist_ok=True)
+    annotations_directory = requested_annotations_directory.resolve()
     for image_path, image, detections in dataset:
         image_height, image_width = image.shape[:2]
         image_target = Path(image_path)

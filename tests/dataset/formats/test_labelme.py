@@ -955,6 +955,21 @@ class TestAsLabelmeRoundTrip:
         assert output["version"] == "5.5.0"
         assert output["shapes"][0]["shape_type"] == "rectangle"
 
+    def test_creates_requested_directory_before_resolving_path(
+        self, tmp_path: Path
+    ) -> None:
+        """Export creates missing path components before normalising the path."""
+        image_path = tmp_path / "source" / "a.png"
+        dataset = _dataset_with_image(image_path)
+        annotations_dir = tmp_path / "missing" / ".." / "annotations"
+
+        dataset.as_labelme(annotations_directory_path=str(annotations_dir))
+
+        annotation_path = annotations_dir / "a.json"
+        assert annotation_path.is_file()
+        output = json.loads(annotation_path.read_text())
+        assert (annotations_dir / output["imagePath"]).resolve() == image_path
+
     @pytest.mark.parametrize("copy_images", [False, True])
     def test_ignores_unrelated_image_beside_annotation(
         self, tmp_path: Path, copy_images: bool
